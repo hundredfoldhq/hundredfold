@@ -275,6 +275,25 @@ tab bar on a phone. It is always there: with none, it says what a repeating Todo
 opens the same editor as **+**. While the list loads, or cannot be read, it says so and does not say you have none. Select
 one to change it. A change applies to the Todos made from then on, never to ones already there.
 
+### Make each one a sub-Todo of a Todo
+
+A repeating Todo can make each Todo as a **sub-Todo** of one Todo, such as "Weekly report" under "Q1 reporting". Without
+this, its Todos are made on the board itself, as they always were.
+
+- In the editor, **Sub-Todo of** opens the same search as a Todo's **Parent** row. Choose a Todo, or **None**. With one chosen
+  the repeat is on that Todo's board, and **Board** shows it and cannot be changed.
+- On the parent's page, **Add a repeating sub-Todo** (the repeat icon beside **+** in **Sub-tasks**) opens the editor with the
+  parent filled in. The same section lists each repeating Todo under it once, with its rule, and opens it. The Todos it has made are
+  listed there like any other sub-Todos, and each one's page still says that it repeats.
+- The parent must be open (not done or cancelled), one you can read and add Todos to, and no deeper than sub-Todos may go (the
+  same three levels as any sub-Todo). Saving is refused otherwise, saying why, not when a Todo is made later.
+- **If the parent is closed, or its owner can no longer read it,** the repeat is **Paused: its parent Todo is closed**, and
+  makes nothing more. Its open Todos close with the parent, as any sub-Todo does. A closed Todo cannot be reopened, so give the
+  repeat another parent, or choose **None**, to start it again; it then owes none of the days it was stopped.
+- **If the parent is moved to another board,** the repeat goes with it: the Todos made from then on are on the new board. The
+  ones already made follow the usual rules for moving a Todo's sub-Todos.
+- A parent on a private board can only be chosen by someone who can read that board, and the Todos made under it are on it.
+
 ### The days to come
 
 Each Todo is made at most 12 hours before its day, so one that repeats daily would show today and perhaps tomorrow, and
@@ -333,7 +352,7 @@ Select it in the **Repeating** list:
   many stayed open. A deleted one cannot be brought back: make it again.
 
 A repeating Todo makes nothing while its board is archived, or while you may not add to that board. The list says so. Move
-it to another board to start it again.
+it to another board to start it again. One under a Todo [stops with it](#make-each-one-a-sub-todo-of-a-todo).
 
 ### Start an employee on each one
 
@@ -792,7 +811,8 @@ typed would reach them). It shows first exactly what it will do, and does exactl
   connection move to the operator's calendar, with their ids. The Google connection moves with its token file if the
   operator's has none; if it has, the operator's stays and the other is disconnected. Scheduler runs never move.
   Working hours nobody changed (the two every calendar starts with) do not move: whatever used them uses the operator's of
-  the same name instead.
+  the same name instead. A repeating Todo under a Todo keeps it; if the operator's calendar cannot read that Todo, the repeat
+  makes none until it has another parent, or none.
 - Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
   and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
   sentence of the calendar's own, and the reason you typed for it is lost: copy it first if you want it. If you have no personal board the move is refused, and none is made.
@@ -883,7 +903,7 @@ Who may do what through the tool:
 - The time zone, the default schedule and the work-hour schedules are written under the same rule, over the routes the app uses, so a session that may use a calendar and does not act for its owner reads them and cannot change them. Each is one kind of change to a call.
 - Turning a calendar on, and choosing which account is the operator, are a person's to do in the app, never a session's.
 
-An employee also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
+An employee also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. `args: { parentId }` makes each one a sub-Todo of that Todo (and, with no `board`, on its board); `parentId: null` takes it off; and `{ op: "repeat", args: { parentId } }` lists the ones under a Todo. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
 
 ### Your rules
 
@@ -1140,7 +1160,7 @@ client. Some parts also depend on their role on a board:
 
 - **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of
   the board can change them; a viewer can only read them. The start and due dates are the operator's to set.
-- **Repeating Todos** need a board where they are a collaborator or owner. Their personal board always works.
+- **Repeating Todos** need a board where they are a collaborator or owner. Their personal board always works. One that is a sub-Todo of a Todo needs them to read that Todo and be able to add to its board, and stops if they lose either.
 - **Reopening a skipped Todo.** **Reopen** is on the page of a Todo that was skipped on their own calendar. It is not there
   once the operator has assigned the Todo to an agent, or for one that was cancelled by hand or closed with its repeating
   Todo.

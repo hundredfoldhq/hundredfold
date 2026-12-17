@@ -3,7 +3,7 @@ import type { SeriesWire } from "@/lib/calendar-api"
 /** A must-do weekly series with a done, an open overdue, and a newer open occurrence. */
 export function seriesFixture(patch: Partial<SeriesWire> = {}): SeriesWire {
   return {
-    id: "ser_1", owner: "@operator", board: "ops", template: { title: "Weekly review", estimateMin: 60 },
+    id: "ser_1", owner: "@operator", board: "ops", parentId: null, template: { title: "Weekly review", estimateMin: 60 },
     rule: { freq: "weekly", interval: 1, days: ["fri"] }, fixedTime: null, kind: "must_do", stackLimit: 5, leadMin: 720,
     startsOn: "2026-02-06", endsOn: null, paused: false, openCount: 2, overdueCount: 2, atRisk: null, problem: null, private: false, nextPeriod: "2026-03-13",
     occurrences: [

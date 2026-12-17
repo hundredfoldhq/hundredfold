@@ -6,6 +6,7 @@ import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { writesReopenAt } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { sessionCalendars } from "../calendar/privacy/session-calendars.js";
+import { SERIES_BOARD_SQL } from "../calendar/series-schema.js";
 import { getSession } from "../sessions/registry.js";
 import { getScheduledMessage } from "../sessions/scheduled-messages.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
@@ -201,7 +202,7 @@ const decisionAsk: WriteRule = async (write) => {
 };
 
 const BLOCK_TODO_SQL = "SELECT todo_id FROM calendar_work_blocks WHERE id = ?";
-const SERIES_SQL = "SELECT board, template FROM calendar_series WHERE id = ?";
+const SERIES_SQL = `SELECT ${SERIES_BOARD_SQL} AS board, template FROM calendar_series WHERE id = ?`;
 /** One being made has to have a title, so there is no sending it without. */
 const seriesWords = (made: boolean): string => `put a repeating Todo's words on a board whose readers are not all members of the private board; make it on ${
   made ? "that board, or send the change without them" : "the private board instead"}`;
@@ -220,9 +221,13 @@ function seriesAssignee(write: MarkedWrite, template: unknown, stored: AssigneeO
 
 /** Whether a series write carries a Todo's words, or moves the ones it has to another board: what its assignee is handed. */
 const seriesHandsOn = (write: MarkedWrite, body: Record<string, unknown>): boolean =>
-  write.method === "POST" || body.template !== undefined || body.board !== undefined;
+  write.method === "POST" || body.template !== undefined || body.board !== undefined || body.parentId !== undefined;
 
 const reasoned = (write: MarkedWrite, body: Record<string, unknown>): boolean => !!text(body.reason) || !!text(write.query.get("reason"));
+
+/** The board a series write is for: a repeat under a Todo is on that Todo's board, whatever else it names. */
+const seriesBoard = (body: Record<string, unknown>, stored: string | undefined): string | undefined =>
+  boardOf(body.parentId) ?? text(body.board) ?? stored;
 
 /**
  * A repeating Todo's title and notes become the title of every Todo it makes, on its board. A write that carries them, or
@@ -233,7 +238,7 @@ function seriesWrite(write: MarkedWrite, body: Record<string, unknown>, id: stri
   const handsOn = seriesHandsOn(write, body);
   if (!handsOn && !reasoned(write, body)) return undefined;
   const stored = id ? write.db.prepare(SERIES_SQL).get(id) as { board: string; template: string } | undefined : undefined;
-  const board = text(body.board) ?? stored?.board;
+  const board = seriesBoard(body, stored?.board);
   if (board === undefined || !write.marked.mayWrite(board)) return seriesWords(id !== undefined);
   return handsOn ? seriesAssignee(write, body.template, stored && JSON.parse(stored.template)) : undefined;
 }

@@ -122,14 +122,21 @@ function useParentSearch(itemId: string, query: string): Search {
   return state
 }
 
-function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose }: {
+/**
+ * The search and the list of Todos that can be a parent. The rail's Parent row and the repeating Todo editor's "Sub-Todo of" field
+ * both use it: `itemId` is the Todo being moved ("" for none), `detachLabel` is what taking it off is called, and `depthCap`, when
+ * given, disables a Todo too deep to take another level of sub-Todos.
+ */
+export function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose, detachLabel = "Move to top level", depthCap }: {
   itemId: string
   parentId: string | null
   below: Set<string>
   pending: boolean
   error: string | null
   sheet: boolean
-  onChoose: (parentId: string | null) => void
+  onChoose: (parentId: string | null, candidate?: WorkItemCompactWire) => void
+  detachLabel?: string
+  depthCap?: number
 }) {
   const [query, setQuery] = useState("")
   const { results, failed } = useParentSearch(itemId, query)
@@ -145,7 +152,7 @@ function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose
         className="mb-1 w-full rounded-full bg-[var(--fill-quaternary)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)]"
       />
       {parentId !== null && (
-        <PickerRow testId="parent-detach" sheet={sheet} disabled={pending} label="Move to top level" onSelect={() => onChoose(null)} />
+        <PickerRow testId="parent-detach" sheet={sheet} disabled={pending} label={detachLabel} onSelect={() => onChoose(null)} />
       )}
       {results.map((candidate) => (
         <CandidateRow
@@ -153,9 +160,10 @@ function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose
           candidate={candidate}
           sheet={sheet}
           current={candidate.id === parentId}
-          disabled={pending || candidate.id === parentId || isClosed(candidate.status)}
+          tooDeep={depthCap !== undefined && (candidate.depth ?? 0) >= depthCap}
+          disabled={pending || candidate.id === parentId || isClosed(candidate.status) || (depthCap !== undefined && (candidate.depth ?? 0) >= depthCap)}
           underItem={below.has(candidate.id)}
-          onPick={() => onChoose(candidate.id)}
+          onPick={() => onChoose(candidate.id, candidate)}
         />
       ))}
       {failed && <PickerNote>Couldn't search Todos. Try again.</PickerNote>}
@@ -169,11 +177,13 @@ function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose
   )
 }
 
-function CandidateRow({ candidate, sheet, current, disabled, underItem, onPick }: {
+function CandidateRow({ candidate, sheet, current, disabled, tooDeep, underItem, onPick }: {
   candidate: WorkItemCompactWire
   sheet: boolean
   current: boolean
   disabled: boolean
+  /** Too deep to take a sub-Todo: said as the reason it cannot be picked. */
+  tooDeep: boolean
   /** The candidate sits below the Todo being moved: picking it asks the gateway, which refuses the loop. */
   underItem: boolean
   onPick: () => void
@@ -184,7 +194,7 @@ function CandidateRow({ candidate, sheet, current, disabled, underItem, onPick }
       sheet={sheet}
       checked={current}
       disabled={disabled}
-      reason={isClosed(candidate.status) ? "Closed" : undefined}
+      reason={isClosed(candidate.status) ? "Closed" : tooDeep ? "Too deep" : undefined}
       onSelect={onPick}
       glyph={<StatusCircle status={candidate.status} size={16} />}
       label={<><span className="mr-1.5 whitespace-nowrap text-[11px] text-[var(--text-tertiary)]" style={MONO}>{candidate.id}</span>{candidate.title}</>}

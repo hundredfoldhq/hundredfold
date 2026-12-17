@@ -163,6 +163,14 @@ succeeds (the "told once" marker is released on failure).
 | ended_at | text null | a deleted series ends; open occurrences stay (edge case) |
 | created_by, created_at, updated_at | text | |
 
+### `calendar_series_parents`
+The Todo a series makes its occurrences under (G10.2); no row means none. A side table, so `calendar_series` keeps its shape: a home released without it gains the empty table at boot and every repeat reads as before. With a row, the series' board is the parent's board as it is now (its root's department), computed on read, so a parent moved to another board takes the repeat with it; the `board` column keeps what was last saved and is what the series falls back to when the parent is gone.
+
+| column | type | notes |
+|---|---|---|
+| series_id | text PK | |
+| parent_id | text | the Todo each occurrence is made as a sub-Todo of. Closed, gone or unreadable to the owner: the series has a problem (`parent_closed`, `parent_unreadable`) and makes none |
+
 ### `calendar_occurrences`
 | column | type | notes |
 |---|---|---|
