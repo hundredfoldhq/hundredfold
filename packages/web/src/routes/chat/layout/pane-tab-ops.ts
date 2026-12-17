@@ -134,7 +134,8 @@ export function paneTabHandlers(groupId: string, ops: PaneTabOps, drawn?: readon
     const { tabId: sessionId } = resolveDragTab(ops.layout, draggedId)
     const index = storedIndex(sessionId, drawnIndex)
     const after = placeTab(ops.layout, groupId, sessionId, index)
-    ops.place(groupId, sessionId, index)
+    // The drag itself is handed on: the layout edit resolves it on its own layout, which is what takes the serial.
+    ops.place(groupId, draggedId, index)
     ops.select(sessionId, after)
   }
   return {

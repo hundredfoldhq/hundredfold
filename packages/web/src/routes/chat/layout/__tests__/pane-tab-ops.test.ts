@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { paneTabHandlers, paneTabItems, selectTab, tabsOfGroup, type PaneTabOps } from '../pane-tab-ops'
 import { fileTabId } from '../file-tab'
 import { viewTabId } from '../view-tab'
-import { NEW_CHAT_DRAG_TAB_ID, isNewChatTabId, todoTabId } from '../core-tab-ids'
+import { NEW_CHAT_DRAG_TAB_ID, isNewChatTabId, parseNewChatTabId, todoTabId } from '../core-tab-ids'
 import { pinTab, unpinTab } from '../pinned-tabs'
 import {
   closeSession, createSplitLayout, findGroup, focusSession, groupOfSession, groupsOf, openDocTab, openInFocusedGroup, keepTab, placeTab, showTab, splitGroup, type SplitLayout,
@@ -149,6 +149,9 @@ describe('paneTabHandlers routing (selectTab, as the provider wires it)', () => 
     expect(opened).toBeDefined()
     // The id the strip selects is the tab that was placed, never the drag's own, so the route follows to the pane's chat.
     expect(select).toHaveBeenCalledWith(opened)
+    // The serial it took is spent, so a later new chat is never numbered the same.
+    expect(run.layout.nextId).toBeGreaterThan(start.nextId)
+    expect(parseNewChatTabId(opened)?.serial).toBe(start.nextId)
     expect(run.route).toHaveBeenCalledWith('b')
   })
 
