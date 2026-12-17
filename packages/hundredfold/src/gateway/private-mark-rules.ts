@@ -387,6 +387,8 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/auto-dispatch*": refuse("write to company dispatch"),
   "/api/board-walk*": refuse("write to company dispatch"),
   "/api/hooks*": refuse("change board hooks"),
+  // The gateway's own server telling the gateway its tools are served: it carries no words, and a held chat may carry private content.
+  "/api/internal/held/tools-served": pass,
   "/api/cron*": refuse("write a scheduled prompt"),
   "/api/calendar*": calendar,
   "/api/work-items/:id/deadline-fixes": pathTodo,

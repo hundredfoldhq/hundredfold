@@ -27,9 +27,15 @@ export interface SessionSettingsOpts {
    * deny Claude Code's own tools too ({@link confinedClaudePermissions}).
    */
   confined?: boolean;
+  /**
+   * A held session (sessions/held): confined, and the engine is told on its own, as `--setting-sources ""` takes the
+   * carried key away, that the warning about bypassed permissions is already answered. The hook its message waits on
+   * refuses the message when the gateway's tools do not come ({@link HOLD_HOOK_TIMEOUT_S}).
+   */
+  held?: boolean;
 }
 
-interface HookCommand { type: "command"; command: string; }
+interface HookCommand { type: "command"; command: string; timeout?: number; }
 interface HookMatcher { matcher?: string; hooks: HookCommand[]; }
 
 // StopFailure fires INSTEAD of Stop when an API error ends the turn (rate_limit,
@@ -96,19 +102,26 @@ function buildStatusLineRecorderCommand(sessionId: string, dir: string): string 
   return `node -e ${shellQuote(script)} ${shellQuote(dir)} ${shellQuote(sessionId)}`;
 }
 
+/** The engine's own limit on the hook a held session's message waits on: longer than the relay's and the gateway's, shorter than its 30 seconds. */
+export const HOLD_HOOK_TIMEOUT_S = 25;
+
 export function buildSessionSettings(opts: SessionSettingsOpts): ClaudeSettings {
   // Relay is invoked as: node <relayScript> <hundredfoldSessionId>
   // It reads the hook JSON on stdin and POSTs to the gateway.
   const cmd = (): HookMatcher => ({
     hooks: [{ type: "command", command: `node ${shellQuote(opts.relayScript)} ${shellQuote(opts.sessionId)}` }],
   });
+  const heldSubmit = (): HookMatcher => ({
+    hooks: [{ type: "command", command: `node ${shellQuote(opts.relayScript)} ${shellQuote(opts.sessionId)} --hold`, timeout: HOLD_HOOK_TIMEOUT_S }],
+  });
   return {
     hooks: {
       SessionStart: [cmd()],
-      UserPromptSubmit: [cmd()],
+      UserPromptSubmit: [opts.held ? heldSubmit() : cmd()],
       Stop: [cmd()],
       StopFailure: [cmd()],
-      PreToolUse: [cmd(), ...(opts.carry?.preToolUse ?? [])],
+      // A held session loads nothing of the operator's own: not their hooks either.
+      PreToolUse: [cmd(), ...(opts.held ? [] : opts.carry?.preToolUse ?? [])],
       PostToolUse: [cmd()],
       ...(opts.toolFailureHook ? { PostToolUseFailure: [cmd()] } : {}),
       Notification: [cmd()],
@@ -117,12 +130,14 @@ export function buildSessionSettings(opts: SessionSettingsOpts): ClaudeSettings 
     ...(opts.statusLineDir ? { statusLine: { type: "command", command: buildStatusLineRecorderCommand(opts.sessionId, opts.statusLineDir) } } : {}),
     ...(opts.appendSystemPrompt ? { appendSystemPrompt: opts.appendSystemPrompt } : {}),
     ...(opts.carry?.attribution !== undefined ? { attribution: opts.carry.attribution } : {}),
-    ...(opts.carry?.skipDangerousModePermissionPrompt !== undefined
-      ? { skipDangerousModePermissionPrompt: opts.carry.skipDangerousModePermissionPrompt }
-      : {}),
+    ...(opts.held
+      ? { skipDangerousModePermissionPrompt: true }
+      : opts.carry?.skipDangerousModePermissionPrompt !== undefined
+        ? { skipDangerousModePermissionPrompt: opts.carry.skipDangerousModePermissionPrompt }
+        : {}),
     ...(opts.claudeMdExcludes?.length ? { claudeMdExcludes: opts.claudeMdExcludes } : {}),
     ...(opts.showThinkingSummaries ? { showThinkingSummaries: true } : {}),
-    ...(opts.confined ? { permissions: confinedClaudePermissions() } : {}),
+    ...(opts.confined || opts.held ? { permissions: confinedClaudePermissions() } : {}),
   };
 }
 

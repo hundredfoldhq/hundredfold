@@ -1,5 +1,6 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
+import type { HeldGrant } from "../sessions/held/held-sessions.js";
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
 import { behindStart, type Behind } from "../calendar/privacy/session-people.js";
 import { logger } from "../shared/logger.js";
@@ -104,6 +105,8 @@ export interface SpawnSessionInput {
   detachedFromParent?: boolean;
   /** Called in the transaction that writes the row, before the first message is stored or anything is told of the session. */
   onCreated?(sessionId: string): void;
+  /** The session is held (sessions/held), written in the write that makes it. A session of a member's employee is held whether or not this is said. */
+  held?: HeldGrant;
 }
 
 /**
@@ -351,6 +354,7 @@ function createSpawnedSession(
     sessionKey: provenance.sourceRef,
     replyContext: { source: "web" },
     userId: input.userId,
+    ...(input.held ? { held: input.held } : {}),
     // A session tagged with the portal name is a direct/COO session, not a
     // pseudo-employee (there is no org employee by the portal's name).
     // Coerce it to null so it buckets into the direct group rather than
