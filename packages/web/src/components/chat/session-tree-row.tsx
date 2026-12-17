@@ -2,7 +2,7 @@
  * the count a folded parent shows, and the glyph that says why a top-level row
  * is top-level. Shared by the desktop and phone rows so the two cannot drift. */
 
-import { Bot, ChevronRight, Repeat, Unlink } from "@/components/ui/icon"
+import { Bot, ChevronRight, EyeOff, Repeat, Unlink } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
 import type { TreeRootKind } from "@/components/chat/session-tree"
 
@@ -122,7 +122,7 @@ export function TreeToggle({
 
 const ROOT_MARKERS: Record<"orphan" | "cycle" | "dispatched", { Icon: typeof Bot; label: string; tip: string; tone: string }> = {
   orphan: {
-    Icon: Unlink,
+    Icon: EyeOff,
     label: "Orphaned: parent session not in this list",
     tip: "Spawned by a session that isn't in this list (archived, deleted, or not loaded yet)",
     tone: "text-[var(--system-orange)]",

@@ -25,7 +25,7 @@ import type { CallerIdentity } from "./session-comm-guards.js";
 /**
  * `GET /api/sessions/:id/inspector`: what the chat's context inspector shows that no other route
  * serves (specs/014-hero-ui/contracts/http.md). The context meter reads `context-usage` and the
- * teammates read `children`; this route never repeats them. `/context` is a different route (the
+ * session tree reads `children`; this route never repeats them. `/context` is a different route (the
  * message window around a search hit).
  *
  * Who may read it is who may read `GET /api/sessions/:id`: the member router refuses members before
