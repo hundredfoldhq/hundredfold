@@ -32,6 +32,7 @@ const setWorkItemStatus = vi.fn()
 const updateWorkItem = vi.fn()
 const keepWorkItem = vi.fn()
 const dispatchTodo = vi.fn()
+const scheduleDispatch = vi.fn()
 const getWorkItemTrees = vi.fn()
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -44,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       setWorkItemKept: (...args: unknown[]) => keepWorkItem(...args),
       dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
+      scheduleDispatch: (...args: unknown[]) => scheduleDispatch(...args),
       getWorkItemTree: vi.fn().mockRejectedValue(new Error("no tree")),
       getWorkItemTrees: (...args: unknown[]) => getWorkItemTrees(...args),
       getWorkItem: vi.fn().mockRejectedValue(Object.assign(new Error("nf"), { status: 404 })),
@@ -514,6 +516,71 @@ async function openMoveMenu(id: string) {
   await screen.findByRole("menu")
 }
 
+describe("Dispatch later on a card's menu", () => {
+  const openFlyout = async () => {
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    const menu = await menuOf()
+    // A flyout opens from its entry with the Right key, as the assign entries' do (a bare click on it is a toggle React Aria may close again).
+    const entry = menu.getByTestId("board-card-dispatch-later")
+    act(() => entry.focus())
+    fireEvent.keyDown(entry, { key: "ArrowRight" })
+    const flyout = await screen.findByTestId("board-card-dispatch-later-flyout")
+    await within(flyout).findByTestId("board-card-dispatch-later-pick")
+    return flyout
+  }
+
+  it("opens a flyout of the picker's quick times, 1am among them, and schedules the one chosen", async () => {
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-1", at: "x" })
+    renderBoard()
+    const flyout = within(await openFlyout())
+    for (const id of ["hour", "tomorrow", "midnight", "1am"]) expect(flyout.getByTestId(`board-card-dispatch-later-${id}`)).toBeTruthy()
+    expect(flyout.getByTestId("board-card-dispatch-later-1am").textContent).toMatch(/^1am(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2}, 01:00$/)
+    expect(flyout.getByTestId("board-card-dispatch-later-pick")).toBeTruthy()
+
+    const row1am = flyout.getByTestId("board-card-dispatch-later-1am")
+    fireEvent.click(row1am)
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+    const [id, at] = scheduleDispatch.mock.calls[0]
+    expect(id).toBe("TSK-1")
+    const when = new Date(at as string)
+    expect([when.getHours(), when.getMinutes()]).toEqual([1, 0])
+    expect(when.getTime()).toBeGreaterThan(Date.now())
+    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/^TSK-1: dispatch scheduled for /))
+  })
+
+  it("opens the date and time picker from Pick date & time…, and schedules what is confirmed", async () => {
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-1", at: "x" })
+    renderBoard()
+    fireEvent.click(within(await openFlyout()).getByTestId("board-card-dispatch-later-pick"))
+    expect(await screen.findByTestId("board-card-dispatch-later-dialog", {}, { timeout: 8000 })).toBeTruthy()
+    expect(screen.getByTestId("card-dispatch-time")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("card-dispatch-preset-1am"))
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+    expect(new Date(scheduleDispatch.mock.calls[0][1] as string).getHours()).toBe(1)
+    await waitFor(() => expect(screen.queryByTestId("board-card-dispatch-later-dialog")).toBeNull())
+  })
+
+  it("is offered on a backlog Todo only", async () => {
+    renderBoard()
+    rightClick(await screen.findByTestId("board-card-TSK-3"))
+    const menu = await menuOf()
+    expect(menu.getByTestId("board-card-open")).toBeTruthy()
+    expect(menu.queryByTestId("board-card-dispatch-later")).toBeNull()
+  })
+
+  it("is one row that opens the picker on a phone, where there is no hover for a flyout", async () => {
+    setViewport(true)
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-1", at: "x" })
+    renderBoard()
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click((await menuOf()).getByTestId("board-card-dispatch-later"))
+    expect(await screen.findByTestId("board-card-dispatch-later-dialog")).toBeTruthy()
+    expect(screen.queryByTestId("board-card-dispatch-later-flyout")).toBeNull()
+    fireEvent.click(screen.getByTestId("card-dispatch-preset-1am"))
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+  })
+})
+
 describe("Dispatch on a card's menu", () => {
   const dispatched = { workItemId: "TSK-1", sessionId: "ses-1", status: "running", reused: false }
 
@@ -527,7 +594,7 @@ describe("Dispatch on a card's menu", () => {
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const menu = await menuOf()
     const labels = menu.getAllByRole("menuitem").map((row) => row.textContent)
-    expect(labels.slice(0, 4)).toEqual(["Open", "Dispatch", "Turn auto-dispatch off", "Keep on Home"])
+    expect(labels.slice(0, 5)).toEqual(["Open", "Dispatch", "Dispatch later", "Turn auto-dispatch off", "Keep on Home"])
 
     fireEvent.click(menu.getByTestId("board-card-dispatch"))
 
