@@ -2,7 +2,7 @@ import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { requestPerson } from "../accounts/request-account.js";
 import { declaredModelOf } from "../calendar/own-employee.js";
 import { releaseEmployee, runModelOf } from "../calendar/planner.js";
-import { boardEmployees, personOf, revokeEmployeeOn, type BoardActor } from "../calendar/privacy/boards.js";
+import { personOf, type BoardActor } from "../calendar/privacy/boards.js";
 import { acceptPersonalEmployeeChange, changedOutside, employeeStanding, personalEmployeesOf, personalSlots } from "../calendar/privacy/personal-employees.js";
 import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
@@ -20,16 +20,13 @@ import type { ApiContext } from "./api.js";
  * A person's own employees (spec 013, personal-department.md section 3; calls C81 and C88). The route that makes one, changes
  * one and takes one away: the only writer of a personal employee's file and of its row, so that nothing else can make one.
  *
- *   GET    /api/personal-employees          the person's employees, and `lent`: those lent to their personal board before it had employees of its own
+ *   GET    /api/personal-employees          the person's employees
  *   POST   /api/personal-employees          {displayName, persona, engine?, model?}: a new one, under a name no session has used
  *   PATCH  /api/personal-employees/:name    the same fields; 404 for one that is not theirs
- *   DELETE /api/personal-employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so. A name lent to their
- *                                                  personal board is taken off it (`lent: true`)
+ *   DELETE /api/personal-employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so
  *
  * Only the person, and only where `@operator` is one account: where several owners share it, whose employee it would be is not
- * settled (`409 operator_account_unset`). The person's own board is the first one made, so its slug is `personal`, and these paths are then
- * the same as the board's own employee-grant routes (private-boards-api.ts): this one answers first, so what was lent to that board is
- * listed and taken off here. A board member is refused: theirs come later, with limits this does not build. It is
+ * settled (`409 operator_account_unset`). A board member is refused: theirs come later, with limits this does not build. It is
  * the operator's surface (control-plane-routes.ts), so neither an agent session nor a member reaches it.
  */
 
@@ -107,8 +104,7 @@ function list(ask: Ask): true {
   const roster = orgRegistry(ask.context.getConfig());
   const names = [...new Set(namesOf(ask).flatMap((person) => personalEmployeesOf(db, person)))];
   const employees = names.flatMap((name) => roster.get(name) ?? []);
-  const lent = boardEmployees(db, personalBoard(ask.host, ask.actor).body.department as string);
-  json(ask.res, { employees: employees.map((employee) => view(db, ask.context.getConfig(), employee, rowCreatedAt(db, employee.name))), lent });
+  json(ask.res, { employees: employees.map((employee) => view(db, ask.context.getConfig(), employee, rowCreatedAt(db, employee.name))) });
   return true;
 }
 
@@ -163,21 +159,11 @@ async function change(ask: Ask, name: string): Promise<true> {
 
 function remove(ask: Ask, name: string): true {
   const current = theirs(ask, name);
-  if (!current) return takeOffLent(ask, name);
+  if (!current) return notFound(ask.res), true;
   // A calendar that named it as the scheduler's employee names none from now on, in the same action: they asked for it to go.
   const calendars = releaseEmployee(initDb(), ask.person, name);
   unmakeOwnEmployee(ask.host, name, current.department);
   json(ask.res, { deleted: name, calendars });
-  return true;
-}
-
-/** An employee lent to their personal board before it had employees of its own: taken off it, which is all the board lends; 404 for any other name. */
-function takeOffLent(ask: Ask, name: string): true {
-  const department = personalBoard(ask.host, ask.actor).body.department as string;
-  if (!boardEmployees(initDb(), department).includes(name)) return notFound(ask.res), true;
-  revokeEmployeeOn(initDb(), department, name);
-  ask.context.emit("company:changed", { entity: "department", action: "updated", id: department });
-  json(ask.res, { deleted: name, lent: true });
   return true;
 }
 

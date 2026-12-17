@@ -221,12 +221,6 @@ export interface OwnEmployeeWire {
   file?: { persona: string; engine: string; model: string | null }
 }
 
-/** Their own employees, and the names lent to their personal board before it had employees of its own. */
-export interface OwnEmployeesWire {
-  employees: OwnEmployeeWire[]
-  lent: string[]
-}
-
 /** What a new or changed own employee is made of. */
 export interface OwnEmployeeFields {
   displayName?: string
@@ -269,12 +263,11 @@ export const accountsApi = {
   changeOwnerPassword: (currentPassword: string, newPassword: string) =>
     send<void>("POST", "/api/account/password", { currentPassword, newPassword }),
   // The person's own employees, on their personal board. The operator's surface: the gateway refuses it to anyone else.
-  listOwnEmployees: () => send<OwnEmployeesWire>("GET", "/api/personal-employees"),
+  listOwnEmployees: async () => (await send<{ employees: OwnEmployeeWire[] }>("GET", "/api/personal-employees")).employees,
   makeOwnEmployee: (fields: Required<Pick<OwnEmployeeFields, "displayName" | "persona">> & OwnEmployeeFields) =>
     send<OwnEmployeeWire>("POST", "/api/personal-employees", fields),
   changeOwnEmployee: (name: string, fields: OwnEmployeeFields) => send<OwnEmployeeWire>("PATCH", `/api/personal-employees/${enc(name)}`, fields),
-  /** Takes one of theirs away, or one lent to the board before it had employees of its own off it (`lent: true`). */
-  removeOwnEmployee: (name: string) => send<{ deleted: string; lent?: true }>("DELETE", `/api/personal-employees/${enc(name)}`),
+  removeOwnEmployee: (name: string) => send<{ deleted: string }>("DELETE", `/api/personal-employees/${enc(name)}`),
   getBoardRoster: (department: string) => send<BoardRosterWire>("GET", `/api/boards/${enc(department)}/members`),
   inviteToBoard: (department: string, email: string, role: BoardRole) =>
     send<InviteResultWire>("POST", `/api/boards/${enc(department)}/invites`, { email, role }),

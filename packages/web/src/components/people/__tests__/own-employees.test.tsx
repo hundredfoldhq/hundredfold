@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const api = vi.hoisted(() => ({ listOwnEmployees: vi.fn(), makeOwnEmployee: vi.fn(), changeOwnEmployee: vi.fn(), removeOwnEmployee: vi.fn() }))
 vi.mock("@/lib/accounts-api", async (importActual) => ({ ...(await importActual<typeof import("@/lib/accounts-api")>()), accountsApi: api }))
 // The picker of engines and models is the app's own and has its own tests; here it only says what was chosen.
-vi.mock("@/hooks/use-employees", () => ({ useOrg: () => ({ data: { employees: [{ name: "illustrator", displayName: "Illustrator" }] } }) }))
 vi.mock("@/components/chat/model-selector-row", () => ({
   ModelSelectorRow: ({ onChange }: { onChange: (next: { engine: string; model: string }) => void }) => (
     <button type="button" onClick={() => onChange({ engine: "codex", model: "gpt-mini" })}>Pick codex</button>
@@ -29,7 +28,7 @@ function show() {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  api.listOwnEmployees.mockResolvedValue({ employees: [], lent: [] })
+  api.listOwnEmployees.mockResolvedValue([])
 })
 
 describe("your employees", () => {
@@ -48,7 +47,7 @@ describe("your employees", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada" } })
     fireEvent.change(screen.getByLabelText("What it does"), { target: { value: "Keeps my reading list" } })
     fireEvent.click(screen.getByRole("button", { name: "Pick codex" }))
-    api.listOwnEmployees.mockResolvedValue({ employees: [own("ada")], lent: [] })
+    api.listOwnEmployees.mockResolvedValue([own("ada")])
     fireEvent.click(add)
     await waitFor(() => expect(api.makeOwnEmployee).toHaveBeenCalledWith({ displayName: "Ada", persona: "Keeps my reading list", engine: "codex", model: "gpt-mini" }))
     expect((await screen.findByTestId("own-employee-ada")).textContent).toContain("Follows the default model")
@@ -56,7 +55,7 @@ describe("your employees", () => {
   })
 
   it("sends only what a change changed, and nothing when nothing did", async () => {
-    api.listOwnEmployees.mockResolvedValue({ employees: [own("ada")], lent: [] })
+    api.listOwnEmployees.mockResolvedValue([own("ada")])
     api.changeOwnEmployee.mockResolvedValue(own("ada", { displayName: "Ada L" }))
     show()
     fireEvent.click(await screen.findByRole("button", { name: "Change Ada" }))
@@ -70,13 +69,13 @@ describe("your employees", () => {
   })
 
   it("removes one only once asked again, and says its chats stay and a Todo it holds does too", async () => {
-    api.listOwnEmployees.mockResolvedValue({ employees: [own("ada")], lent: [] })
+    api.listOwnEmployees.mockResolvedValue([own("ada")])
     api.removeOwnEmployee.mockResolvedValue({ deleted: "ada" })
     show()
     fireEvent.click(await screen.findByRole("button", { name: "Remove Ada" }))
     expect(api.removeOwnEmployee).not.toHaveBeenCalled()
     expect(screen.getByText("Remove Ada? Its chats stay, and a Todo it holds stays as it is.")).toBeTruthy()
-    api.listOwnEmployees.mockResolvedValue({ employees: [], lent: [] })
+    api.listOwnEmployees.mockResolvedValue([])
     fireEvent.click(within(screen.getByRole("group", { name: /Remove Ada\?/ })).getByRole("button", { name: "Remove" }))
     await waitFor(() => expect(api.removeOwnEmployee).toHaveBeenCalledWith("ada"))
     expect(await screen.findByText("You have none yet.")).toBeTruthy()
@@ -102,33 +101,11 @@ describe("your employees", () => {
   })
 
   it("labels one whose file was changed outside the app, with what the file says", async () => {
-    api.listOwnEmployees.mockResolvedValue({ employees: [own("ada", { changedOutside: true, file: { persona: "Now does other things", engine: "codex", model: "gpt-mini" } })], lent: [] })
+    api.listOwnEmployees.mockResolvedValue([own("ada", { changedOutside: true, file: { persona: "Now does other things", engine: "codex", model: "gpt-mini" } })])
     show()
     const row = await screen.findByTestId("own-employee-ada")
     expect(within(row).getByText("Changed outside the app")).toBeTruthy()
     expect(within(row).getByText("Now does other things")).toBeTruthy()
-  })
-})
-
-describe("added before", () => {
-  it("lists those lent to the board before, and takes one off by the same route, once asked again", async () => {
-    api.listOwnEmployees.mockResolvedValue({ employees: [own("ada")], lent: ["illustrator"] })
-    api.removeOwnEmployee.mockResolvedValue({ deleted: "illustrator", lent: true })
-    show()
-    const section = await screen.findByTestId("added-before")
-    expect(within(section).getByText("Illustrator")).toBeTruthy()
-    fireEvent.click(within(section).getByRole("button", { name: "Remove Illustrator" }))
-    expect(api.removeOwnEmployee).not.toHaveBeenCalled()
-    api.listOwnEmployees.mockResolvedValue({ employees: [own("ada")], lent: [] })
-    fireEvent.click(within(section).getByRole("button", { name: "Remove" }))
-    await waitFor(() => expect(api.removeOwnEmployee).toHaveBeenCalledWith("illustrator"))
-    await waitFor(() => expect(screen.queryByTestId("added-before")).toBeNull())
-  })
-
-  it("is not there when nothing was lent", async () => {
-    show()
-    await screen.findByText("You have none yet.")
-    expect(screen.queryByTestId("added-before")).toBeNull()
   })
 })
 
