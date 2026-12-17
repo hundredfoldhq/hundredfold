@@ -216,10 +216,7 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
   if (changesFit(series, next)) checkFixedTimeFits(next);
-  if (next.template.assignee && (next.template.assignee !== series.template.assignee || next.board !== series.board)) {
-    checkTemplateAssignee(write, next.template.assignee, next.board);
-  }
-  checkAutoStart(write, series, next);
+  checkTemplate(write, series, next);
   return next;
 }
 
@@ -239,6 +236,13 @@ function checkFixedTimeFits(series: Series): void {
   if (hour! * 60 + minute! + Math.ceil(estimate / GRID_MIN) * GRID_MIN > 24 * 60) {
     throw invalid("fixedTime and the estimate must end within the day for a series that repeats on one day and the next");
   }
+}
+
+/** What a changed template asks of its board: whom the Todos go to, and whom it starts. */
+function checkTemplate(write: Write, was: Series, next: Series): void {
+  const { assignee } = next.template;
+  if (assignee && (assignee !== was.template.assignee || next.board !== was.board)) checkTemplateAssignee(write, assignee, next.board);
+  checkAutoStart(write, was, next);
 }
 
 /** Whoever each Todo is handed to must be able to hold one there, as for a Todo made by hand. */

@@ -146,6 +146,12 @@ function jobFromBody(body: any): CronJob {
 
 const RESERVED_JOB_ID = "series";
 
+function reservedIdRefusal(id: unknown): string | undefined {
+  return typeof id === "string" && canonicalCronJobId(id) === RESERVED_JOB_ID
+    ? `"${RESERVED_JOB_ID}" is not available as a cron job id: it names the list of repeating Todos`
+    : undefined;
+}
+
 async function createJob(req: HttpRequest, res: ServerResponse, config: HundredfoldConfig): Promise<void> {
   const _parsed = await readJsonBody(req, res);
   if (!_parsed.ok) return;
@@ -162,9 +168,8 @@ async function createJob(req: HttpRequest, res: ServerResponse, config: Hundredf
     return badRequest(res, "cron job id must not have leading/trailing whitespace");
   }
   // `/api/cron/series` lists the repeating Todos that start an employee, so no job may answer to that id.
-  if (typeof body.id === "string" && canonicalCronJobId(body.id) === RESERVED_JOB_ID) {
-    return badRequest(res, `"${RESERVED_JOB_ID}" is not available as a cron job id: it names the list of repeating Todos`);
-  }
+  const reserved = reservedIdRefusal(body.id);
+  if (reserved) return badRequest(res, reserved);
   if (body.id && jobs.some((j) => canonicalCronJobId(j.id) === canonicalCronJobId(body.id))) {
     return badRequest(res, `a cron job with id "${body.id}" already exists`);
   }

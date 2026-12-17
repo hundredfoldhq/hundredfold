@@ -55,6 +55,22 @@ function shapeCronJob(job: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/**
+ * The repeating Todos that start an employee, which are not cron jobs but run the same errands. The gateway narrows them to what
+ * this caller may read. If they cannot be read the jobs are still listed, and the reply says so rather than showing none.
+ */
+async function repeatingTodos(ctx: Parameters<typeof gatewayGet>[0]): Promise<{ series: Array<Record<string, unknown>>; seriesUnread: boolean }> {
+  try {
+    const listed = await gatewayGet(ctx, "/api/cron/series");
+    const rows = listed.status < 400 && listed.body && typeof listed.body === "object" ? (listed.body as { series?: unknown }).series : undefined;
+    return Array.isArray(rows)
+      ? { series: rows.map((row) => shapeSeries(row as Record<string, unknown>)), seriesUnread: false }
+      : { series: [], seriesUnread: true };
+  } catch {
+    return { series: [], seriesUnread: true };
+  }
+}
+
 export function buildCronTools(): HundredfoldMcpTool[] {
   const list: HundredfoldMcpTool = {
     name: "list_cron_jobs",
@@ -65,18 +81,7 @@ export function buildCronTools(): HundredfoldMcpTool[] {
       const { status, body } = await gatewayGet(ctx, "/api/cron");
       if (status >= 400) throw gatewayFailure("listing cron jobs", status, body);
       const cronJobs = Array.isArray(body) ? body.map((j) => shapeCronJob(j as Record<string, unknown>)) : [];
-      // The repeating Todos that start an employee, which are not cron jobs but run the same errands. The gateway narrows them to what
-      // this caller may read. If they cannot be read the jobs are still listed, and the reply says so rather than showing none.
-      let series: Array<Record<string, unknown>> = [];
-      let seriesUnread = false;
-      try {
-        const listed = await gatewayGet(ctx, "/api/cron/series");
-        const rows = listed.status < 400 && listed.body && typeof listed.body === "object" ? (listed.body as { series?: unknown }).series : undefined;
-        if (Array.isArray(rows)) series = rows.map((row) => shapeSeries(row as Record<string, unknown>));
-        else seriesUnread = true;
-      } catch {
-        seriesUnread = true;
-      }
+      const { series, seriesUnread } = await repeatingTodos(ctx);
       return {
         cronJobs,
         ...(series.length > 0 ? { series } : {}),

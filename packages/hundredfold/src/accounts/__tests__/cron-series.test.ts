@@ -169,8 +169,8 @@ describe("who may be told of a series, whatever route asks", () => {
 
   it("needs the person whose calendar it is to hold a place on the board it is on: a calendar and an open board are not enough", () => {
     // A board member's calendar on a board they hold no place on (here the stub says it is readable) is not theirs to be told of by a list of every job.
-    const series = { owner: s.member.slot, board: s.otherBoard };
-    expect(mayReadSeries(h.db, person(s.member.slot, false), sees(true), series)).toBe(false);
+    const series = { owner: `user:${s.member.userId}`, board: s.otherBoard };
+    expect(mayReadSeries(h.db, person(`user:${s.member.userId}`, false), sees(true), series)).toBe(false);
     expect(mayReadSeries(h.db, person("@operator", true), sees(true), { owner: "@operator", board: "ops" })).toBe(true);
   });
 });

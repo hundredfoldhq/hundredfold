@@ -3,7 +3,7 @@ import {
   armDispatchSchedule, armedDispatchOf, disarmDispatchSchedule, notifyDispatchScheduleChanged,
 } from "../work-items/dispatch-schedule.js";
 import { writeWorkItemStartAt } from "../work-items/start-date.js";
-import { appendWorkItemEvent, getWorkItem, listWorkItemEvents, updateWorkItem } from "../work-items/store.js";
+import { appendWorkItemEvent, getWorkItem, listWorkItemEvents, updateWorkItem, type WorkItem } from "../work-items/store.js";
 import { readDateOnly, writeDateOnly } from "./precision.js";
 import type { Series, SeriesTemplate } from "./series.js";
 import { zonedInstant } from "./time.js";
@@ -79,6 +79,59 @@ export interface Rearmed {
   disarmed: number;
 }
 
+export interface SeriesChange {
+  before: Series;
+  after: Series;
+  zone: () => string;
+  now: number;
+}
+
+type Outcome = "armed" | "disarmed" | "left";
+
+/** The start date and the employee of one Todo, which move with the series only while they are still what the series gave it. Whether either moved. */
+function followSeries(db: DatabaseType, { before, after, zone }: SeriesChange, item: WorkItem, periodStart: string): boolean {
+  let changed = false;
+  const was = occurrenceStart(before, zone(), periodStart);
+  const next = occurrenceStart(after, zone(), periodStart);
+  const current: OccurrenceStart = { startAt: item.startAt ?? null, dateOnly: readDateOnly(db, item.id).start };
+  // Only a start date the series itself gave moves with it.
+  if (sameStart(current, was) && !sameStart(current, next)) {
+    writeWorkItemStartAt(db, item.id, next.startAt);
+    writeDateOnly(db, item.id, "start", next.dateOnly);
+    changed = true;
+  }
+  // Nor does an employee somebody changed by hand.
+  if ((item.assignee ?? null) === (before.template.assignee ?? null) && item.assignee !== after.template.assignee) {
+    updateWorkItem(item.id, { assignee: after.template.assignee ?? null }, seriesArmer(after.id));
+    changed = true;
+  }
+  return changed;
+}
+
+/** Whether the series is to leave this Todo alone: it is not open, or somebody else has said what happens to its start. */
+function notTheSeriesToChange(item: WorkItem | undefined, armed: ReturnType<typeof armedDispatchOf>, armer: string): boolean {
+  if (!item || item.status !== "backlog") return true;
+  return (armed !== undefined && armed.armedBy !== armer) || startIsDecided(item.id, armer);
+}
+
+/** One Todo of the series, followed to the change: armed, taken back, or left as somebody else decided it. */
+function rearmOne(db: DatabaseType, change: SeriesChange, wanted: boolean, { todoId, periodStart }: { todoId: string; periodStart: string }): Outcome {
+  const armer = seriesArmer(change.after.id);
+  const item = getWorkItem(todoId);
+  const armed = armedDispatchOf(db, todoId);
+  if (!item || notTheSeriesToChange(item, armed, armer)) return "left";
+  if (!wanted) {
+    if (!armed) return "left";
+    disarm(db, todoId, armer, "the repeating Todo no longer starts it");
+    return "disarmed";
+  }
+  const moved = followSeries(db, change, item, periodStart);
+  const at = getWorkItem(todoId)?.startAt;
+  if ((!moved && armed !== undefined) || !at) return "left";
+  armOccurrence(db, change.after.id, todoId, at, change.now);
+  return "armed";
+}
+
 /**
  * A series was changed (its time, its employee, the switch, pausing it): the Todos it has made that have not been started
  * follow it, and one that was started is left as it is. Three things stay with the people who set them: an arm set by hand, a
@@ -87,40 +140,15 @@ export interface Rearmed {
  * `occurrences` are the series' open Todos with their periods, `zone` is the calendar's, asked only when a start date is worked out.
  */
 export function rearmOccurrences(
-  db: DatabaseType, before: Series, after: Series, zone: () => string, occurrences: ReadonlyArray<{ todoId: string; periodStart: string }>, now: number,
+  db: DatabaseType, change: SeriesChange, occurrences: ReadonlyArray<{ todoId: string; periodStart: string }>,
 ): Rearmed {
-  const armer = seriesArmer(after.id);
+  const { after } = change;
   const wanted = startsEmployee(after.template) && !after.paused && after.endedAt === null;
   const result: Rearmed = { armed: 0, disarmed: 0 };
-  for (const { todoId, periodStart } of occurrences) {
-    const item = getWorkItem(todoId);
-    if (!item || item.status !== "backlog") continue;
-    const armed = armedDispatchOf(db, todoId);
-    if (armed && armed.armedBy !== armer) continue;
-    if (startIsDecided(todoId, armer)) continue;
-    if (!wanted) {
-      if (armed) { disarm(db, todoId, armer, "the repeating Todo no longer starts it"); result.disarmed++; }
-      continue;
-    }
-    const was = occurrenceStart(before, zone(), periodStart);
-    const next = occurrenceStart(after, zone(), periodStart);
-    const current: OccurrenceStart = { startAt: item.startAt ?? null, dateOnly: readDateOnly(db, todoId).start };
-    let changed = armed === undefined;
-    // Only a start date the series itself gave moves with it.
-    if (sameStart(current, was) && !sameStart(current, next)) {
-      writeWorkItemStartAt(db, todoId, next.startAt);
-      writeDateOnly(db, todoId, "start", next.dateOnly);
-      changed = true;
-    }
-    // Nor does an employee somebody changed by hand.
-    if ((item.assignee ?? null) === (before.template.assignee ?? null) && item.assignee !== after.template.assignee) {
-      updateWorkItem(todoId, { assignee: after.template.assignee ?? null }, armer);
-      changed = true;
-    }
-    const at = getWorkItem(todoId)?.startAt;
-    if (!changed || !at) continue;
-    armOccurrence(db, after.id, todoId, at, now);
-    result.armed++;
+  for (const occurrence of occurrences) {
+    const outcome = rearmOne(db, change, wanted, occurrence);
+    if (outcome === "armed") result.armed++;
+    if (outcome === "disarmed") result.disarmed++;
   }
   if (result.disarmed > 0) notifyDispatchScheduleChanged();
   return result;

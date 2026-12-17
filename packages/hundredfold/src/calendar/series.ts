@@ -437,7 +437,7 @@ export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series
     const ended = { ...series, endedAt: set.at };
     const version = writeSeries(db, set, ended);
     // A series that is over starts nobody: what it armed on the Todos that stay open is taken back.
-    rearmOccurrences(db, series, ended, () => "UTC", openOccurrences(db, series.id), Date.now());
+    rearmOccurrences(db, { before: series, after: ended, zone: () => "UTC", now: Date.now() }, openOccurrences(db, series.id));
     return { closed, left: open.length - closed, version };
   });
 }
@@ -450,7 +450,7 @@ export function rearmAfterChange(ctx: SweepContext, before: Series, after: Serie
   const { db } = ctx;
   reconcileOccurrences(db, ctx.now, after.id);
   const zone = () => ownerTimeZone(db, after.owner, ctx.config);
-  return db.transaction(() => rearmOccurrences(db, before, after, zone, openOccurrences(db, after.id), ctx.now)).immediate();
+  return db.transaction(() => rearmOccurrences(db, { before, after, zone, now: ctx.now }, openOccurrences(db, after.id))).immediate();
 }
 
 /* ── The sweep ──────────────────────────────────────────────────────────────── */
