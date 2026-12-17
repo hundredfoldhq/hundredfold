@@ -1,7 +1,7 @@
 import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
-import { formatCost, formatCount, formatDuration, formatExact, formatKind, NOT_REPORTED } from "./format"
+import { formatCost, formatCount, formatDuration, formatExact, formatKind, cacheWriteNotReported, NOT_REPORTED } from "./format"
 
 function Tile({ label, value, testId, wide = false, children }: { label: string; value: string; testId: string; wide?: boolean; children?: React.ReactNode }) {
   return (
@@ -79,7 +79,7 @@ export function StatTiles({ totals, loading, stale }: { totals: UsageAnalytics["
     ["Input", formatCount(tokens.input), formatExact(tokens.input)],
     ["Output", formatCount(tokens.output), formatExact(tokens.output)],
     ["Cache read", formatCount(tokens.cacheRead), formatExact(tokens.cacheRead)],
-    ["Cache write", tokens.cacheWrite === 0 && tokens.cacheRead > 0 ? NOT_REPORTED : formatCount(tokens.cacheWrite), formatKind(tokens, "cacheWrite")],
+    ["Cache write", cacheWriteNotReported(tokens.cacheRead, tokens.cacheWrite) ? NOT_REPORTED : formatCount(tokens.cacheWrite), formatKind(tokens, "cacheWrite")],
   ]
   return (
     <dl

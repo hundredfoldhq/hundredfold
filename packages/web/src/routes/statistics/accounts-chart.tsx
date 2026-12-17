@@ -7,7 +7,7 @@ import { emptyTokensText, kindValues, shownTotal, statusOf, type Frame } from ".
 import { ChartCard, ChartTable, type Series } from "./chart-parts"
 import { formatCost, formatExact, formatKind } from "./format"
 import { accountIndex, accountName, accountWithEngine, ACCOUNT_NOT_RECORDED } from "./names"
-import { RowBar, totalOf, useElementWidth, type RankedRow } from "./ranked-bars"
+import { figureOf, RowBar, totalOf, useElementWidth, type RankedRow } from "./ranked-bars"
 import { TOKEN_KINDS, type TokenKind } from "./usage-view"
 
 type Namer = (kind: "model", value: string) => string
@@ -81,7 +81,7 @@ function Figures({ row, shown }: { row: RankedRow; shown: Series[] }) {
   )
 }
 
-const kindsTextOf = (row: RankedRow, shown: Series[]) => shown.map((item) => `${item.label} ${formatExact(row.values[item.key] ?? 0)}`).join(", ")
+const kindsTextOf = (row: RankedRow, shown: Series[]) => shown.map((item) => `${item.label} ${figureOf(formatExact, item.key, row)}`).join(", ")
 
 /** The all-accounts row of an engine with several logins: a heading to the logins under it. */
 function EngineRow({ label, row, layout }: { label: string; row: RankedRow; layout: Layout }) {
