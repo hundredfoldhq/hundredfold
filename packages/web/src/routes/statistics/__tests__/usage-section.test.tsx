@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
+import type { UsageAnalytics, UsageSpend } from "@hundredfold/usage-analytics-wire"
 import { ApiError } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { formatCount } from "../format"
@@ -241,6 +241,69 @@ describe("engines that report no cache writes", () => {
     const notes = screen.getByTestId("usage-notices").textContent!
     expect(notes).toContain(`${usageFixture().byEngine[0]!.key} reported cache reads but no cache writes`)
     expect(notes).toContain("counts as input")
+  })
+
+  /** Cache reads in every bucket, a cache write in the second only, and no cache use at all in the third. */
+  const withoutWrites = (path: string) => {
+    const data = answerFor(path, {})
+    const bucket = (at: number, cacheRead: number, cacheWrite: number) => ({ ...data.buckets[at]!, tokens: { ...data.buckets[at]!.tokens, cacheRead, cacheWrite } })
+    const group = (spend: UsageSpend, cacheWrite: number) => ({ ...spend, tokens: { ...spend.tokens, cacheRead: 500, cacheWrite } })
+    return {
+      ...data,
+      totals: { ...data.totals, tokens: { ...data.totals.tokens, cacheRead: 500, cacheWrite: 0 } },
+      buckets: [bucket(0, 500, 0), bucket(1, 500, 5), bucket(2, 0, 0), ...data.buckets.slice(3)],
+      byEngine: data.byEngine.map((spend, at) => group(spend, at === 0 ? 0 : 7)),
+      byAccount: data.byAccount.map((spend, at) => group(spend, at === 0 ? 0 : 7)),
+    }
+  }
+  const cacheWriteCells = (card: string) => {
+    fireEvent.click(within(screen.getByTestId(card)).getByRole("button", { name: "Show as table" }))
+    const table = within(screen.getByTestId(card)).getByRole("table")
+    const at = within(table).getAllByRole("columnheader").findIndex((cell) => cell.textContent === "Cache write")
+    return within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[at - 1]!.textContent)
+  }
+
+  it("shows them as n/a in the tile, not 0", async () => {
+    getMock.mockImplementation(async (path: string) => withoutWrites(path))
+    renderAt("")
+    await ready()
+    const row = within(screen.getByTestId("tile-tokens")).getByText("Cache write").parentElement!
+    expect(row.lastElementChild!.textContent).toBe("n/a")
+  })
+
+  it("shows them as n/a in the engine, account and over-time tables, and a written or unused cache as a number", async () => {
+    getMock.mockImplementation(async (path: string) => withoutWrites(path))
+    renderAt("?range=7d")
+    await ready()
+    const engines = cacheWriteCells("chart-engines")
+    expect(engines[0]).toBe("n/a")
+    expect(engines[1]).toBe("7")
+    const accounts = cacheWriteCells("chart-accounts")
+    expect(accounts).toContain("n/a")
+    expect(accounts).toContain("7")
+    const buckets = cacheWriteCells("chart-tokens")
+    expect(buckets.slice(0, 3)).toEqual(["n/a", "5", "0"])
+  })
+
+  it("says n/a in what a pointer or a screen reader gets, where the figures are not in a table", async () => {
+    getMock.mockImplementation(async (path: string) => withoutWrites(path))
+    renderAt("?range=7d")
+    await ready()
+    const marks = within(screen.getByTestId("chart-tokens")).getAllByRole("img")
+    expect(marks[0]!.getAttribute("aria-label")).toContain("Cache write n/a")
+    expect(marks[1]!.getAttribute("aria-label")).toContain("Cache write 5")
+    expect(marks[2]!.getAttribute("aria-label")).toContain("Cache write 0")
+    const engines = within(screen.getByTestId("chart-engines")).getAllByRole("img")
+    expect(engines[0]!.getAttribute("aria-label")).toContain("Cache write n/a")
+    expect(engines[1]!.getAttribute("aria-label")).toContain("Cache write 7")
+    expect(within(screen.getByTestId("chart-accounts")).getAllByText(/Cache write n\/a/).length).toBeGreaterThan(0)
+    // The tooltips, which are what a pointer reads.
+    act(() => marks[0]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("n/aCache write")
+    act(() => engines[0]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("n/aCache write")
+    act(() => engines[1]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("7Cache write")
   })
 })
 

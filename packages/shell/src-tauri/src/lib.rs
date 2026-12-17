@@ -7,6 +7,7 @@ mod credentials;
 mod deep_link;
 #[cfg(desktop)]
 mod display;
+mod external_link;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_os = "linux")]
@@ -32,7 +33,6 @@ use tauri::{
     utils::config::WebviewUrl,
     webview::{NewWindowResponse, WebviewWindowBuilder},
 };
-use tauri_plugin_opener::OpenerExt;
 
 const MAIN_WINDOW: &str = "main";
 
@@ -278,16 +278,14 @@ pub fn run() {
                 .on_navigation(move |url| match navigation::decide(url) {
                     navigation::NavigationDecision::Local => true,
                     navigation::NavigationDecision::External => {
-                        let _ = navigation_handle
-                            .opener()
-                            .open_url(url.as_str(), None::<&str>);
+                        external_link::open(&navigation_handle, url);
                         false
                     }
                     navigation::NavigationDecision::Deny => false,
                 })
                 .on_new_window(move |url, _| {
                     if navigation::decide(&url) == navigation::NavigationDecision::External {
-                        let _ = popup_handle.opener().open_url(url.as_str(), None::<&str>);
+                        external_link::open(&popup_handle, &url);
                     }
                     NewWindowResponse::Deny
                 })

@@ -7,6 +7,7 @@ import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { SaveLink } from "@/components/save-link"
 import { isInstalledApp } from "@/lib/app-shell"
 import { gatewayFileRef } from "@/lib/gateway-file"
+import { rememberGallery } from "@/lib/gateway-gallery"
 
 export interface ImageLightboxItem {
   id: string
@@ -28,8 +29,8 @@ export interface ImageLightboxProps {
 /**
  * Shows a picture someone tapped. A picture the gateway holds is never a modal: it opens in the in-app viewer, as a
  * `view:` tab beside the chat where the layout has one and as the viewer's full-screen route anywhere else (the
- * phone, a page outside the chat), and the lightbox closes at once, so its callers need not know. The viewer shows
- * one file, so the gallery's previous/next does not come with it: each picture is its own tap, and its own tab.
+ * phone, a page outside the chat), and the lightbox closes at once, so its callers need not know. The pictures shown
+ * with it are filed first (lib/gateway-gallery.ts), so the viewer steps through them from the one that was tapped.
  *
  * A picture with no gateway address (a `data:` URL, another site's image) has no viewer to go to: the viewer only
  * fetches a registered gateway file (lib/gateway-file.ts), and a tab id naming any address would undo that. Those,
@@ -47,9 +48,10 @@ export function ImageLightbox(props: ImageLightboxProps) {
   useEffect(() => {
     if (modal || !file || handedOff.current === file.url) return
     handedOff.current = file.url
+    rememberGallery(props.gallery.flatMap((item) => gatewayFileRef(item.url, item.name, 'image/*') ?? []))
     if (openFile(file)) onClose()
     else setModal(true)
-  }, [file, modal, onClose, openFile])
+  }, [file, modal, onClose, openFile, props.gallery])
 
   if (modal || !file) return <LightboxDialog {...props} />
   return null
@@ -70,7 +72,9 @@ function LightboxDialog({
   const failureReported = useRef<string | null>(null)
   const [handle, setHandle] = useState<ImageViewerHandle | null>(null)
   const [zoom, setZoom] = useState(1)
+  const [actualScale, setActualScale] = useState<number | undefined>(undefined)
   useEffect(() => preloadImageViewer(), [])
+  useEffect(() => setActualScale(undefined), [image.id])
 
   // A native fetch that fails is the same event as the picture failing to load.
   useEffect(() => {
@@ -88,6 +92,9 @@ function LightboxDialog({
     const next = (current + direction + gallery.length) % gallery.length
     onNavigate(gallery[next])
   }, [gallery, image.id, onNavigate])
+
+  const current = gallery.findIndex((candidate) => candidate.id === image.id)
+  const position = gallery.length > 1 && current >= 0 ? { index: current + 1, count: gallery.length } : null
 
   // Zoomed in, the arrows move the picture (the stage's); at fit they step through the gallery.
   const zoomed = zoom > 1.01
@@ -136,6 +143,7 @@ function LightboxDialog({
             imageTestId="attachment-lightbox-image"
             handleRef={setHandle}
             onScaleChange={setZoom}
+            onActualScaleChange={setActualScale}
             onSwipe={(swipe) => {
               if (swipe === "down") onClose()
               else navigate(swipe === "left" ? 1 : -1)
@@ -169,8 +177,13 @@ function LightboxDialog({
           className="absolute bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-1 rounded-full py-1.5 pl-4 pr-1.5 max-[359px]:gap-0 max-[359px]:pl-1.5"
           style={{ background: "var(--material-thick-opaque)", boxShadow: "var(--shadow-overlay)" }}
         >
+          {position && (
+            <span data-testid="attachment-lightbox-position" aria-label={`Image ${position.index} of ${position.count}`} className="flex-none pr-2 text-[13px] tabular-nums text-[var(--text-secondary)] max-[359px]:hidden">
+              {position.index} / {position.count}
+            </span>
+          )}
           <span className="hidden min-w-0 truncate pr-2 text-[13px] font-medium text-[var(--text-primary)] min-[440px]:block">{image.name}</span>
-          <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="attachment-lightbox" />
+          <ImageZoomControls handle={handle} zoom={zoom} actualScale={actualScale} testIdPrefix="attachment-lightbox" />
           <OpenInTab image={image} href={newTabHref(image.url, media)} label={openInNewTabLabel} onOpened={onClose} />
           <SaveLink
             href={media.src ?? image.url}

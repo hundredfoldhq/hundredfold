@@ -125,6 +125,8 @@ describe("one owner account", () => {
     render(<><PersonCircle person="@operator" /><PersonName person="@operator" viewer="operator" /></>)
     await waitFor(() => expect(screen.getByTestId("person-circle").title).toBe("Olive Owner"))
     expect(screen.getByTestId("human-avatar").textContent).toBe("OO")
+    // The person slot is a circle, as the agent slot beside it is, even when it holds an account's initials.
+    expect(screen.getByTestId("human-avatar").style.borderRadius).toBe("50%")
     expect(screen.getByText("Olive Owner")).toBeTruthy()
   })
 
