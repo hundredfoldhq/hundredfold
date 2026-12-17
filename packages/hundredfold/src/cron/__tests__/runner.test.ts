@@ -499,3 +499,44 @@ describe("gateway cron run lifecycle", () => {
     expect(emit).toHaveBeenCalledWith("cron:run-finished", { jobId: "nightly", status: "error" });
   });
 });
+
+describe("runCronJob — a job that keeps no Todo (T111)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("runs, is in the run history and the chat, and makes no Todo when todo is false", async () => {
+    const { createWorkItem, linkSession } = await import("../../work-items/store.js");
+    const { appendRunLog } = await import("../jobs.js");
+    const sessionManager = makeMockSessionManager(0);
+
+    await runCronJob(makeJob({ id: "chore", todo: false }), sessionManager, makeConfig(), new Map());
+
+    expect(createWorkItem).not.toHaveBeenCalled();
+    expect(linkSession).not.toHaveBeenCalled();
+    expect(sessionManager.route).toHaveBeenCalledTimes(1);
+    // Nothing is waiting to be linked: the session is not made for a Todo.
+    expect(sessionManager.route.mock.calls[0][2].onSessionReady).toBeUndefined();
+    expect(appendRunLog).toHaveBeenCalledWith("chore", expect.objectContaining({ status: "success", sessionId: "sess-123" }));
+  });
+
+  it.each([[undefined], [true]])("makes its Todo as every job always has when todo is %s", async (todo) => {
+    const { createWorkItem } = await import("../../work-items/store.js");
+
+    await runCronJob(makeJob({ id: "kept", ...(todo === undefined ? {} : { todo }) }), makeMockSessionManager(0), makeConfig(), new Map());
+
+    expect(createWorkItem).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["false"], ["no"], [0], [null], [{}]])("refuses a job whose todo is %j, says why in its run log, and starts nothing", async (todo) => {
+    const { createWorkItem } = await import("../../work-items/store.js");
+    const { appendRunLog } = await import("../jobs.js");
+    const sessionManager = makeMockSessionManager(0);
+
+    await runCronJob(makeJob({ id: "typo", todo: todo as never }), sessionManager, makeConfig(), new Map());
+
+    expect(sessionManager.route).not.toHaveBeenCalled();
+    expect(createWorkItem).not.toHaveBeenCalled();
+    expect(appendRunLog).toHaveBeenCalledWith("typo", expect.objectContaining({ status: "error", error: expect.stringContaining("todo must be true or false") }));
+  });
+});

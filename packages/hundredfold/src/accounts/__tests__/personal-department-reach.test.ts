@@ -90,7 +90,9 @@ describe("cron and connectors", () => {
     "refuses to save a job naming %s, and saves one naming an ordinary employee", async (_label, employee) => {
       for (const who of [op, sam]) {
         const refused = await who("POST", "/api/cron", { id: `j-${employee}`, name: `Ask ${employee}`, schedule: "0 9 * * *", employee, prompt: "What is on your board?" });
-        expect(refused.status, refused.text).toBe(400);
+        // 409 personal_employee, and it says where to go instead (T111).
+        expect(refused.status, refused.text).toBe(409);
+        expect(JSON.parse(refused.text)).toMatchObject({ code: "personal_employee", error: expect.stringContaining("repeating Todo on the personal board") });
       }
       const { loadJobs } = await import("../../cron/jobs.js");
       expect(loadJobs().some((job) => job.employee === employee)).toBe(false);

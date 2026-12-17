@@ -718,6 +718,9 @@ export interface CronJob {
   model?: string;
   effortLevel?: string;
   employee?: string;
+  /** Whether each run keeps a Todo on the company board (cron/job-todo.ts). Left out, or `true`, it does, as every job always has;
+   *  `false` keeps none: the run history and the chat are all a run leaves. */
+  todo?: boolean;
   /** The prompt a fire routes to an engine session. Not used by an `action`
    *  job, whose prompt is empty. */
   prompt: string;
