@@ -23,8 +23,8 @@ type Theme = (typeof THEMES)[number]
 type Viewport = keyof typeof VIEWPORTS
 
 /** Cards per fixture: the default Claude card, one per extra account, and Codex. The `opencode` fixture is Claude, Codex and
- *  opencode's one account: its own bare engine card is not among them. */
-const CARD_COUNTS: Record<LimitsState, number> = { one: 2, two: 3, three: 4, 'host-asleep': 3, 'no-reading': 3, opencode: 3 }
+ *  opencode's one account: its own bare engine card is not among them. `openrouter` adds a card of OpenRouter's own. */
+const CARD_COUNTS: Record<LimitsState, number> = { one: 2, two: 3, three: 4, 'host-asleep': 3, 'no-reading': 3, opencode: 3, openrouter: 4 }
 
 const LIMIT_STATES: Array<{ state: LimitsState; name: string; text: RegExp[] }> = [
   { state: 'one', name: 'one-account', text: [/Live/] },
@@ -33,6 +33,7 @@ const LIMIT_STATES: Array<{ state: LimitsState; name: string; text: RegExp[] }> 
   { state: 'host-asleep', name: 'host-asleep', text: [/Host asleep · 2h ago/, /The host is asleep or unreachable; showing the last reading\./] },
   { state: 'no-reading', name: 'no-reading', text: [/No live reading/, /No quota windows observed yet\./] },
   { state: 'opencode', name: 'opencode-account', text: [/go-a/, /Reported by the provider/] },
+  { state: 'openrouter', name: 'openrouter', text: [/\$12\.40 credit left/, /\$12\.60 of \$25 used/, /\$9\.37 spent by this key/] },
 ]
 
 async function open(browser: Browser, theme: Theme, viewport: Viewport): Promise<Page> {

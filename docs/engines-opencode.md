@@ -197,6 +197,16 @@ For OpenCode Go and any account that clones it (`base: opencode-go`), the gatewa
 - **Freshness:** a reading is reused for 60 seconds (a failure for 30), and concurrent reads share one request, so page loads and the background refresh do not hammer the provider. The Engines page's refresh button (`POST /api/engine-limits/refresh`) asks again.
 - **Health, without double counting:** where the provider answered, its windows replace that provider's ledger buckets when the meter writes engine health, so the same spend is never counted twice. A window the provider reports as `rate-limited` (or at 100%) holds `opencode/<provider>` out until the reset the provider gave. Where it did not answer, the ledger meter writes health exactly as before.
 
+### Provider-reported spend (OpenRouter)
+
+OpenRouter meters money, not a plan's windows, so it is read the same way as OpenCode Go (a `providerUsage` on the engine and on each `accounts.opencode` entry, the same freshness, the same "did not answer" handling) but reports dollars. The gateway calls `GET https://openrouter.ai/api/v1/key` (what the key has spent, and its own spending limit if one is set) and `GET https://openrouter.ai/api/v1/credits` (the account's credits bought and used) with the key as a bearer token.
+
+- **Which key:** an alias account (`base: openrouter`) uses the key its `keyEnv` variable holds. The built-in `openrouter` provider uses the credential opencode stored for it, else `OPENROUTER_API_KEY` in the gateway's environment. The key goes only into the request header, as for Go.
+- **Which providers:** every declared OpenRouter account, and the built-in provider when the engine's model or an opencode employee's model runs on it. With none of those, OpenRouter is not read and nothing about it is shown.
+- **What shows:** a card with the credit left, what has been used of the credits bought, and what this key has spent (and what is left of its own limit, when it has one). With no account declared for the key, the opencode engine's own card carries it and is named OpenRouter, also when the default model is on another provider and only an employee runs on OpenRouter (the default provider's own reading keeps that card when no account covers it). `providerUsage.credit` is `{ keyUsedUsd, keyLimitUsd?, keyRemainingUsd?, totalUsd?, usedUsd?, remainingUsd? }`, with `windows` empty; `hundredfold limits` prints the same figures. The credits read is optional: when OpenRouter refuses it, the key's own figures stand alone.
+- **When there is no reading:** `unavailable` with a fixed code (`no-key`, `unauthorized`, `forbidden`, `rate-limited`, `http-error`, `network`, `timeout`, `bad-response`), never a spend of $0.
+- **Health:** a dollar reading has no window to feed the health meter, so OpenRouter's ledger buckets stay what the meter reads.
+
 ### Limits per account
 
 A declared account (`engines.opencode.accounts`, see [the design](design/opencode-accounts.md)) names its provider, so it has an allowance and an exhaustion of its own:

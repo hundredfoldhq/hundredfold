@@ -56,12 +56,24 @@ function uncoveredEngine(engine: EngineLimitEngineSnapshot, accounts: EngineLimi
   return buckets.length > 0 || hasOwnReading(left, covered) ? left : null
 }
 
+/** How the providers that report money rather than windows are named on a card of their own. */
+const PROVIDER_NAMES: Record<string, string> = { openrouter: "OpenRouter" }
+
+/** An opencode engine's own card: named for its provider when it is nothing but that provider's reading (an OpenRouter key
+ *  with no account declared for it), so the card reads as the provider's and not as a second "opencode". */
+function engineCardItem(engine: EngineLimitEngineSnapshot): CardItem {
+  const provider = engine.name === "opencode" ? engine.providerUsage?.provider : undefined
+  const name = provider === undefined ? undefined : PROVIDER_NAMES[provider]
+  const alone = provider !== undefined && !(engine.buckets ?? []).some((b) => !b.id.startsWith(`${provider}/`))
+  return { key: engine.name, engine, ...(name !== undefined && alone ? { title: name } : {}) }
+}
+
 /** One engine's cards when the gateway reports accounts for it: claude's first account is the engine's own reading;
  *  opencode's accounts cover only the providers they name, so its own card stays only while something outside them is metered. */
 function accountCardsOf(engine: EngineLimitEngineSnapshot, accounts: EngineLimitAccountSnapshot[]): CardItem[] {
   const own = engine.name === "opencode" ? uncoveredEngine(engine, accounts) : null
   return [
-    ...(own ? [{ key: engine.name, engine: own }] : []),
+    ...(own ? [engineCardItem(own)] : []),
     ...accounts.map((account) => ({ key: account.account, engine: account, account, title: account.label })),
   ]
 }
@@ -75,7 +87,7 @@ function accountCardsOf(engine: EngineLimitEngineSnapshot, accounts: EngineLimit
 export function cardsOf(data: EngineLimitsResponse | null): CardItem[] {
   return Object.values(data?.engines ?? {}).flatMap((engine) => {
     const accounts = data?.accounts?.[engine.name]
-    return accounts?.length ? accountCardsOf(engine, accounts) : [{ key: engine.name, engine }]
+    return accounts?.length ? accountCardsOf(engine, accounts) : [engineCardItem(engine)]
   })
 }
 

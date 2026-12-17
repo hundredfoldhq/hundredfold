@@ -1047,7 +1047,22 @@ export interface ProviderUsage {
   monthlyLimitUsd?: number;
   consumedUsd?: number;
   remainingUsd?: number;
+  /** Money the provider reports, for one that meters credit instead of percentages (OpenRouter): `windows` is empty then. */
+  credit?: ProviderCredit;
   unavailable?: { code: ProviderUsageReasonCode; message: string };
+}
+
+/** What a credit-metered provider reports, in dollars. */
+export interface ProviderCredit {
+  /** What this key has spent. */
+  keyUsedUsd: number;
+  /** The spending limit set on the key, when it has one, and what is left of it. */
+  keyLimitUsd?: number;
+  keyRemainingUsd?: number;
+  /** The account's credits as bought, used and left; absent when the provider would not say. */
+  totalUsd?: number;
+  usedUsd?: number;
+  remainingUsd?: number;
 }
 
 export interface EngineLimitContext {

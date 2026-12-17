@@ -110,3 +110,48 @@ describe("LimitsPage — provider-reported opencode usage", () => {
     expect(within(c).queryByTestId("provider-usage")).toBeNull()
   })
 })
+
+describe("LimitsPage — OpenRouter's spend and credit", () => {
+  const CREDIT: ProviderUsage = {
+    provider: "openrouter", source: "OpenRouter usage API", status: "ok", fetchedAt: iso(0), windows: [],
+    credit: { keyUsedUsd: 18.484, totalUsd: 30, usedUsd: 28.888, remainingUsd: 1.112 },
+  }
+  const LEDGER_OR = [{ id: "openrouter/some-model", windows: [win("30d", 43200, 77)] }]
+  const lines = (c: HTMLElement) => Array.from(c.querySelectorAll("[data-credit]")).map((n) => [n.getAttribute("data-credit"), n.textContent])
+
+  it("shows an account's credit left, its use and the key's own spend in dollars, with no window and not the ledger's percentage", () => {
+    show({}, [account({ label: "Router", provider: "openrouter", providerUsage: CREDIT, buckets: LEDGER_OR })])
+    const c = card("Router")
+    expect(lines(c)).toEqual([["left", "$1.11 credit left"], ["used", "$28.89 of $30 used"], ["spent", "$18.48 spent by this key"]])
+    expect(within(c).queryByTestId("model-buckets")).toBeNull()
+    expect(c.textContent).not.toContain("77%")
+  })
+
+  it("shows only the key's spend when the account's credits were not readable, and the key's own limit when it has one", () => {
+    show({}, [account({ label: "Router", provider: "openrouter", providerUsage: { ...CREDIT, credit: { keyUsedUsd: 4, keyLimitUsd: 25, keyRemainingUsd: 21 } } })])
+    expect(lines(card("Router"))).toEqual([["spent", "$4 spent by this key of its $25 limit · $21 left"]])
+  })
+
+  it("says usage is unavailable, and why, for an OpenRouter account with no key", () => {
+    show({}, [account({ label: "Router", provider: "openrouter", providerUsage: {
+      provider: "openrouter", source: "OpenRouter usage API", status: "unavailable", fetchedAt: iso(0),
+      unavailable: { code: "no-key", message: "No OpenRouter key is available to read usage with." },
+    } })])
+    expect(within(card("Router")).getByTestId("usage-unavailable").textContent).toContain("No OpenRouter key is available")
+    expect(within(card("Router")).queryByTestId("usage-credit")).toBeNull()
+  })
+
+  it("is a card of its own, named for OpenRouter, when the key has no account declared beside the opencode accounts", () => {
+    show({ buckets: LEDGER_OR, providerUsage: CREDIT }, [account({ buckets: [] })])
+    const cards = screen.getAllByTestId("engine-card")
+    expect(cards.map((c) => within(c).getByRole("heading", { level: 2 }).textContent)).toEqual(["OpenRouter", "Go account"])
+    expect(lines(cards[0]!)[0]).toEqual(["left", "$1.11 credit left"])
+    expect(cards[0]!.textContent).not.toContain("77%")
+  })
+
+  it("shows nothing for OpenRouter when it is not configured", () => {
+    show({}, [account({ buckets: [] })])
+    expect(screen.getAllByTestId("engine-card")).toHaveLength(1)
+    expect(screen.queryByText(/OpenRouter/)).toBeNull()
+  })
+})
