@@ -121,13 +121,21 @@ function useOpenMenu(latest: LatestOptions, setTarget: React.Dispatch<React.SetS
 
 /** A press on one of a card's assignee circles (a button inside the card, so the card's own press to open the Todo skips it): that
  *  slot's picker under the circle, or on a phone as a sheet. Enter or Space on the focused circle is a click with no pointer. */
-function useAssignCircleClick(latest: LatestOptions, open: OpenMenu) {
+function useAssignCircleClick(latest: LatestOptions, open: OpenMenu, lastClosed: React.RefObject<ClosedPicker | null>) {
   return useCallback((event: React.MouseEvent) => {
     const { card: cardAttr } = latest.current.anchors ?? BOARD_ANCHORS
     const trigger = (event.target as HTMLElement).closest<HTMLElement>(`[${ASSIGN_TRIGGER}]`)
     if (!trigger) return
     const slot = trigger.getAttribute(ASSIGN_TRIGGER)
     if (slot !== "employee" && slot !== "person") return
+    // A press on the circle of the picker that is open closes it (the outside press does, as the press begins); the click that ends
+    // that press must not open it again.
+    const closed = lastClosed.current
+    lastClosed.current = null
+    if (event.detail > 0 && endsClosingPress(closed, trigger, slot)) {
+      event.stopPropagation()
+      return
+    }
     const card = trigger.closest<HTMLElement>(`[${cardAttr}]`)
     const keyboard = event.detail === 0
     const point = () => {
@@ -136,7 +144,21 @@ function useAssignCircleClick(latest: LatestOptions, open: OpenMenu) {
       return { x: rect.left + 6, y: rect.bottom + 11, ...(keyboard ? { keyboard: true } : {}) }
     }
     if (open(event.nativeEvent, card, point, { trigger, slot })) event.stopPropagation()
-  }, [latest, open])
+  }, [latest, open, lastClosed])
+}
+
+/** The picker a press just closed, and when: the click that ends the same press reads it. */
+interface ClosedPicker {
+  trigger: HTMLElement
+  slot: AssignSlot
+  at: number
+}
+/** A press and its click are further apart than this only for a long hold, which opens the picker again. */
+const PRESS_REOPEN_MS = 500
+
+/** Whether a click on `trigger` ends the press that has just closed that circle's own picker. */
+function endsClosingPress(closed: ClosedPicker | null, trigger: HTMLElement, slot: AssignSlot): boolean {
+  return closed !== null && closed.trigger === trigger && closed.slot === slot && performance.now() - closed.at < PRESS_REOPEN_MS
 }
 
 /** Closing the menu: from an assignee circle's picker focus goes back to the circle; from a card, to the card's title. */
@@ -152,7 +174,8 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
   const latest = useRef(options)
   latest.current = options
   const open = useOpenMenu(latest, setTarget)
-  const onClick = useAssignCircleClick(latest, open)
+  const lastClosed = useRef<ClosedPicker | null>(null)
+  const onClick = useAssignCircleClick(latest, open, lastClosed)
 
   const onContextMenu = useCallback((event: React.MouseEvent) => {
     const { card: cardAttr } = latest.current.anchors ?? BOARD_ANCHORS
@@ -180,6 +203,7 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
   }, [target, live])
 
   const close = () => {
+    lastClosed.current = target?.view === "slot" && target.trigger && target.slot ? { trigger: target.trigger, slot: target.slot, at: performance.now() } : null
     setTarget(null)
     closeMenu(target, latest)
   }

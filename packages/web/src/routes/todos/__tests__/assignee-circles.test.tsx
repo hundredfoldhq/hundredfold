@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render as plainRender, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire } from "@/lib/api"
+import { fireEvent } from "@testing-library/react"
+import { AssigneeCircles } from "../assignee-circles"
 import { BoardCard } from "../board/card"
 import { TodoListRow } from "../list/list-row"
 
@@ -157,5 +159,17 @@ describe.each(surfaces)("on the %s, both slots are circles", (_name, draw) => {
     draw(compact({ humanAssignee: "user:ada1" }))
     const badge = within(screen.getByTestId("assignee-circles")).getByTestId("person-circle").firstElementChild as HTMLElement
     expect(badge.style.borderRadius).toBe("50%")
+  })
+})
+
+describe("a press on an assignee circle that opens a picker", () => {
+  it.each(["person", "employee"] as const)("is the %s circle's own: it does not reach the card's press, which would lift the card", (slot) => {
+    const lift = vi.fn()
+    render(<div onPointerDown={lift} data-testid="card"><AssigneeCircles assignee="mason" humanAssignee="@operator" byName={byName} assignId="TSK-1" /></div>)
+    fireEvent.pointerDown(screen.getByTestId(`assign-trigger-TSK-1-${slot}`))
+    expect(lift).not.toHaveBeenCalled()
+    // Beside it, the card's own press is heard.
+    fireEvent.pointerDown(screen.getByTestId("card"))
+    expect(lift).toHaveBeenCalledTimes(1)
   })
 })

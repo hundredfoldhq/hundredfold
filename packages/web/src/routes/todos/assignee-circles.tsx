@@ -97,7 +97,7 @@ function SlotButton({ slot, assignId, children }: { slot: AssignSlot; assignId: 
       // The press is the circle's own: it neither lifts the card nor opens the Todo. The picker opens from the board's click handler.
       onPointerDown={(event) => event.stopPropagation()}
       // Raised above the card title's stretched hit area (card.tsx). The hit area is larger than the circle, with the margin taking it back, so the layout is the plain circles'.
-      className="focus-outline relative z-[1] -m-0.5 flex-none cursor-pointer rounded-full p-0.5 outline-none transition-colors duration-150 hover:bg-[var(--fill-quaternary)]"
+      className="focus-outline relative z-[1] -m-0.5 flex-none cursor-pointer rounded-full p-0.5 outline-none max-[700px]:-m-1 max-[700px]:p-1 transition-colors duration-150 hover:bg-[var(--fill-quaternary)]"
     >
       {children}
     </button>

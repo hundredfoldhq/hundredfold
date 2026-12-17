@@ -383,6 +383,34 @@ describe("the assignee circles", () => {
     expect(screen.queryByTestId("assign-picker-employee")).toBeNull()
   })
 
+  it.each(["employee", "person"] as const)("close the %s picker when the same circle is pressed again, and a later press opens it again", async (slot) => {
+    renderBoard()
+    const trigger = await triggerOf("TSK-1", slot)
+    fireEvent.click(trigger, { detail: 1 })
+    await screen.findByTestId(`assign-picker-${slot}`)
+    // A real press is a pointer-down (the outside press closes the picker), then the click that ends it.
+    fireEvent.pointerDown(trigger)
+    await waitFor(() => expect(screen.queryByTestId(`assign-picker-${slot}`)).toBeNull())
+    fireEvent.click(trigger, { detail: 1 })
+    expect(screen.queryByTestId(`assign-picker-${slot}`)).toBeNull()
+    // The next press is a new one.
+    fireEvent.pointerDown(trigger)
+    fireEvent.click(trigger, { detail: 1 })
+    await screen.findByTestId(`assign-picker-${slot}`)
+  })
+
+  it.each(["employee", "person"] as const)("close the %s picker when anything outside it scrolls, rather than float over other cards", async (slot) => {
+    renderBoard()
+    fireEvent.click(await triggerOf("TSK-1", slot))
+    const picker = await screen.findByTestId(`assign-picker-${slot}`)
+    // Its own list scrolling is its own.
+    fireEvent.scroll(picker)
+    expect(screen.queryByTestId(`assign-picker-${slot}`)).toBeTruthy()
+    // The column the card is in.
+    fireEvent.scroll(cardOf("TSK-1").parentElement!)
+    await waitFor(() => expect(screen.queryByTestId(`assign-picker-${slot}`)).toBeNull())
+  })
+
   it("are plain circles on a closed card", async () => {
     renderBoard()
     fireEvent.click(await screen.findByTestId("board-closed-rail"))
