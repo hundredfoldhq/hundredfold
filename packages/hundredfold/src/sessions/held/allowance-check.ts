@@ -7,7 +7,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { notifyOperatorChannel } from "../operator-notification.js";
 import { HOLD_CHECK_PERSON, type HeldToolset } from "./held-sessions.js";
 import { monthOfPerson } from "./allowance-month.js";
-import { mayChoose, readAllowance } from "./member-allowance.js";
+import { mayChoose, readAllowance, type MemberAllowance } from "./member-allowance.js";
 
 /**
  * The check made before every turn of a board member's employee, and before a scheduler run on a member's calendar starts (call C96).
@@ -49,21 +49,32 @@ export function checkMemberTurn(db: DatabaseType, config: HundredfoldConfig, tur
   if (turn.person === HOLD_CHECK_PERSON) return { ok: true };
   const allowance = readAllowance(db, turn.person);
   const { since, startsAgain } = monthOfPerson(db, config, turn.person, now);
-  const day = formatDay(startsAgain);
   if (turn.toolset === "held-chat") {
-    if (!allowance?.on) return refuse("not-allowed", "Your assistants are not turned on. An owner can allow them.", startsAgain);
-    if (!mayChoose(allowance, turn.engine, undefined)) return refuse("engine", "This assistant runs on an engine your owners have not allowed.", startsAgain);
-    if (!mayChoose(allowance, turn.engine, turn.model)) return refuse("model", "This assistant runs on a model your owners have not allowed.", startsAgain);
+    const notAllowed = chatRefusal(allowance, turn, startsAgain);
+    if (notAllowed) return notAllowed;
   }
-  if (!allowance) return { ok: true };
-  const spend = spendOfPerson(db, turn.person, since);
+  return (allowance && spendRefusal(db, allowance, turn.person, since, startsAgain)) || { ok: true };
+}
+
+/** A chat or Todo work needs the member's employees on, and the engine and the model to be ones the owners ticked. */
+function chatRefusal(allowance: MemberAllowance | undefined, turn: MemberTurn, startsAgain: string): TurnRefusal | undefined {
+  if (!allowance?.on) return refuse("not-allowed", "Your assistants are not turned on. An owner can allow them.", startsAgain);
+  if (!mayChoose(allowance, turn.engine, undefined)) return refuse("engine", "This assistant runs on an engine your owners have not allowed.", startsAgain);
+  if (!mayChoose(allowance, turn.engine, turn.model)) return refuse("model", "This assistant runs on a model your owners have not allowed.", startsAgain);
+  return undefined;
+}
+
+/** The month's figure against the limit, then against a cost nobody knows. */
+function spendRefusal(db: DatabaseType, allowance: MemberAllowance, person: string, since: string, startsAgain: string): TurnRefusal | undefined {
+  const day = formatDay(startsAgain);
+  const spend = spendOfPerson(db, person, since);
   if (spend.costUsd >= allowance.limitUsd) {
     return refuse("limit", `Your assistants have used this month's allowance, so nothing of theirs starts until ${day}. Only an owner can raise it.`, startsAgain);
   }
-  if (spend.costUnknownRuns + chatTurnsWithoutCost(db, turn.person, since) > 0) {
+  if (spend.costUnknownRuns + chatTurnsWithoutCost(db, person, since) > 0) {
     return refuse("cost-unknown", `What a turn of your assistants cost this month is not known, so nothing of theirs starts until ${day}. The owners have been told.`, startsAgain);
   }
-  return { ok: true };
+  return undefined;
 }
 
 /** What the owners are told about a refusal, with the member's name: what they decide on, and never what was said. */

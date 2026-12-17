@@ -50,7 +50,6 @@ export async function runIfHeld(
     cwd: ensureHeldFolder(sessionId),
   };
   // The member's owners have allowed these turns up to a limit, and two at once (allowance-turn.ts).
-  const hold = getHold(sessionId)!;
-  const turn = { sessionId, hold, engine: session.engine, model: opts.model ?? session.model ?? undefined };
-  return await runWithinAllowance(turn, () => runHeldTurn(sessionId, () => run(held), () => whyNotAgain(sessionId)), () => whyNotAgain(sessionId));
+  const again = () => whyNotAgain(sessionId);
+  return await runWithinAllowance({ session, opts }, () => runHeldTurn(sessionId, () => run(held), again), again);
 }
