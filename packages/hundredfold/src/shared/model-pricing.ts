@@ -77,6 +77,11 @@ const MODEL_ALIASES: Readonly<Record<string, string>> = {
   "gpt-5.6": "gpt-5.6-sol",
 };
 
+/** Every model the table prices, newest first as the table lists them: what an owner may tick as one a member's employees run on. */
+export function pricedModels(): string[] {
+  return Object.keys(MODEL_PRICES).filter((model) => !MODEL_ALIASES[model]);
+}
+
 export function normalizeModelId(model: string): string {
   const unprefixed = model.trim().toLowerCase().replace(/^(?:anthropic|openai|openai-codex):/, "");
   const undated = unprefixed

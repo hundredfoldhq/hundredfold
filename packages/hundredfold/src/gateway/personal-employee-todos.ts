@@ -1,5 +1,6 @@
 import { initDb } from "../shared/db.js";
 import { assignWorkItem } from "../work-items/assignment.js";
+import { transition } from "../work-items/transitions.js";
 
 /**
  * What removing a person's own employee does to the Todos it holds (call C88). A Todo in backlog or blocked comes off it, each
@@ -44,4 +45,19 @@ export function takeOffTodos(employee: string, actor: string): { taken: string[]
   } catch {
     return { failed: stopped };
   }
+}
+
+/**
+ * For an account that is removed (call C88), once the employee's sessions have stopped: each Todo it was working on goes back to
+ * backlog, "not now", the one status an assignee can be taken off in from executing. Returns the id that could not be moved, if any.
+ */
+export function standDown(employee: string, actor: string): { failed: string } | undefined {
+  for (const id of workingOn(employee)) {
+    try {
+      transition(id, "backlog", actor, { agent: true, detail: { reason: "the employee was removed with its person's account" } });
+    } catch {
+      return { failed: id };
+    }
+  }
+  return undefined;
 }

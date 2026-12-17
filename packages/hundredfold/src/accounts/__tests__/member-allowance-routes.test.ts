@@ -44,6 +44,11 @@ describe("what an owner has allowed a member's employees", () => {
     expect(read.status, read.text).toBe(200);
     expect(read.body).toMatchObject({ person: `user:${member.userId}`, allowance: null, month: { costUsd: 0, costUnknownTurns: 0 } });
     expect(read.body.choices.engines).toEqual(["claude", "opencode"]);
+    // The models offered are those with a known price, concrete ones and not aliases: every one of them is accepted when ticked.
+    expect(read.body.choices.models).toEqual(expect.arrayContaining(["claude-sonnet-5-5", "gpt-5.5"]));
+    expect(read.body.choices.models).not.toContain("sonnet");
+    const { priceFor } = await import("../../shared/model-pricing.js");
+    expect((read.body.choices.models as string[]).filter((model) => priceFor(model) === undefined)).toEqual([]);
     expect(rowOf(member.userId)).toBeUndefined();
   });
 
