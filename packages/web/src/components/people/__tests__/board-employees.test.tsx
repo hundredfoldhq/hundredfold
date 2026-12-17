@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const api = vi.hoisted(() => ({
   getBoardEmployees: vi.fn(), addBoardEmployee: vi.fn(), removeBoardEmployee: vi.fn(),
   getMemberBoardEmployees: vi.fn(), memberAddBoardEmployee: vi.fn(), memberRemoveBoardEmployee: vi.fn(),
-  getBoardRoster: vi.fn(),
+  getBoardRoster: vi.fn(), listOwnEmployees: vi.fn(),
 }))
 const org = vi.hoisted(() => ({ getOrg: vi.fn(), getDepartments: vi.fn(async () => ({ departments: [{ slug: "mine", personal: true }] })) }))
 vi.mock("@/lib/accounts-api", async (importActual) => ({ ...(await importActual<typeof import("@/lib/accounts-api")>()), accountsApi: api }))
@@ -41,7 +41,7 @@ beforeEach(() => {
 describe("the employees on a private board", () => {
   it("lists those added, marks them Added, and adds one of the rest, never a system employee", async () => {
     api.addBoardEmployee.mockResolvedValue(["planner", "writer"])
-    show(<BoardEmployees department="mine" mode="operator" personal />)
+    show(<BoardEmployees department="mine" mode="operator" personal={false} />)
     expect((await screen.findByTestId("board-employee-planner")).textContent).toContain("Planner")
     await picker()
     expect(option("Planner").textContent).toContain("Added")
@@ -55,7 +55,7 @@ describe("the employees on a private board", () => {
   })
 
   it("adds nobody until Add is pressed, and says what the choice grants", async () => {
-    show(<BoardEmployees department="mine" mode="operator" personal />)
+    show(<BoardEmployees department="mine" mode="operator" personal={false} />)
     await picker()
     fireEvent.click(option("Writer"))
     expect(api.addBoardEmployee).not.toHaveBeenCalled()
@@ -67,7 +67,7 @@ describe("the employees on a private board", () => {
   it("adds by keyboard alone, and Enter on a row does not submit the form", async () => {
     const user = userEvent.setup()
     api.addBoardEmployee.mockResolvedValue(["planner", "writer"])
-    show(<BoardEmployees department="mine" mode="operator" personal />)
+    show(<BoardEmployees department="mine" mode="operator" personal={false} />)
     const listbox = await picker()
     listbox.focus()
     await user.keyboard("{Enter}")
@@ -81,16 +81,16 @@ describe("the employees on a private board", () => {
   })
 
   it("links the picker to what adding gives", async () => {
-    show(<BoardEmployees department="mine" mode="operator" personal />)
+    show(<BoardEmployees department="mine" mode="operator" personal={false} />)
     const listbox = await picker()
     const describedBy = listbox.getAttribute("aria-describedby")
     expect(describedBy).toBeTruthy()
-    expect(document.getElementById(describedBy!)?.textContent).toBe(grantText("operator", true))
+    expect(document.getElementById(describedBy!)?.textContent).toBe(grantText("operator"))
   })
 
   it("removes one only once asked again", async () => {
     api.removeBoardEmployee.mockResolvedValue([])
-    show(<BoardEmployees department="mine" mode="operator" personal />)
+    show(<BoardEmployees department="mine" mode="operator" personal={false} />)
     fireEvent.click(await screen.findByRole("button", { name: "Remove Planner" }))
     expect(api.removeBoardEmployee).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Remove" }))
@@ -100,14 +100,14 @@ describe("the employees on a private board", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("board-employees")))
   })
 
-  it("leaves out those of the board's own department, who are on it already, unless it is a personal one", async () => {
+  it("leaves out those of the board's own department, who are on it already", async () => {
     show(<BoardEmployees department="launch" mode="operator" personal={false} />)
     expect(await screen.findByText("There is no other employee to add.")).toBeTruthy()
   })
 
   it("goes to a member's own routes, and says why there is nobody to add", async () => {
     org.getOrg.mockResolvedValue({ departments: [], employees: [] })
-    show(<BoardEmployees department="hers" mode="member" personal />)
+    show(<BoardEmployees department="hers" mode="member" personal={false} />)
     expect(await screen.findByText(/once it has worked on a board you are on/)).toBeTruthy()
     expect(api.getMemberBoardEmployees).toHaveBeenCalledWith("hers")
     expect(api.getBoardEmployees).not.toHaveBeenCalled()
@@ -115,7 +115,7 @@ describe("the employees on a private board", () => {
 
   it("keeps the list and says why when a change is refused", async () => {
     api.addBoardEmployee.mockRejectedValue(new AccountsError(403, "Only this private board's owner can change who is on it"))
-    show(<BoardEmployees department="mine" mode="operator" personal />)
+    show(<BoardEmployees department="mine" mode="operator" personal={false} />)
     await picker()
     fireEvent.click(option("Writer"))
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
@@ -129,30 +129,46 @@ describe("the employees on a private board", () => {
 })
 
 describe("what adding one gives", () => {
-  it("is the calendar on a member's personal board alone, since the operator's is open to every employee", () => {
-    expect(grantText("member", true)).toMatch(/work on your calendar/)
-    expect(grantText("operator", true)).toMatch(/Every employee can already work on your calendar/)
-    expect(grantText("member", false)).toMatch(/does not open your calendar/)
-    expect(grantText("operator", false)).not.toMatch(/calendar/)
-    for (const mode of ["operator", "member"] as const) {
-      expect(grantText(mode, true)).toMatch(/never given a Todo/)
-      expect(grantText(mode, false)).toMatch(/given them to work on/)
-    }
+  it("is the board's Todos, and for a member says their calendar stays closed", () => {
+    expect(grantText("operator")).toMatch(/given them to work on/)
+    expect(grantText("operator")).not.toMatch(/calendar/)
+    expect(grantText("member")).toMatch(/does not open your calendar/)
   })
 })
 
 describe("the dialog of a personal board", () => {
-  it("has its employees and no people, whose routes it never asks", async () => {
+  it("has your employees and those added before, no people, and lends no more", async () => {
+    api.listOwnEmployees.mockResolvedValue([])
     show(<BoardShareDialog department="mine" mode="operator" people={false} employees personal open onClose={() => {}} />)
     expect(await screen.findByRole("heading", { name: "Employees on Personal" })).toBeTruthy()
-    expect(await screen.findByTestId("board-employee-planner")).toBeTruthy()
+    expect(await screen.findByTestId("own-employees")).toBeTruthy()
+    expect(await screen.findByRole("heading", { name: "Added before" })).toBeTruthy()
+    expect((await screen.findByTestId("board-employee-planner")).textContent).toContain("Planner")
     expect(screen.queryByLabelText("Email")).toBeNull()
+    expect(screen.queryByRole("listbox", { name: "Employee to add" })).toBeNull()
     expect(api.getBoardRoster).not.toHaveBeenCalled()
   })
 
-  it("closes the search on Escape and leaves the dialog open", async () => {
+  it("takes one added before off, once asked again", async () => {
+    api.listOwnEmployees.mockResolvedValue([])
+    api.removeBoardEmployee.mockResolvedValue([])
+    show(<BoardEmployees department="mine" mode="operator" personal />)
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Planner" }))
+    expect(api.removeBoardEmployee).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }))
+    await waitFor(() => expect(api.removeBoardEmployee).toHaveBeenCalledWith("mine", "planner"))
+  })
+
+  it("shows a member only what was added before, and none of the rest", async () => {
+    show(<BoardEmployees department="hers" mode="member" personal />)
+    expect(await screen.findByText("No employee has been added to this board.")).toBeTruthy()
+    expect(screen.queryByTestId("own-employees")).toBeNull()
+    expect(api.listOwnEmployees).not.toHaveBeenCalled()
+  })
+
+  it("closes the search on Escape and leaves the dialog open, on a board that lends", async () => {
     const onClose = vi.fn()
-    show(<BoardShareDialog department="mine" mode="operator" people={false} employees personal open onClose={onClose} />)
+    show(<BoardShareDialog department="mine" mode="operator" people={false} employees open onClose={onClose} />)
     await picker()
     fireEvent.click(screen.getByRole("button", { name: /search employees/i }))
     const search = screen.getByPlaceholderText(/filter/i)

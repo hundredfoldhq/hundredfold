@@ -155,11 +155,14 @@ export class AccountsError extends Error {
   readonly status: number
   /** Seconds to wait, from a 429's Retry-After header. */
   readonly retryAfterSeconds?: number
-  constructor(status: number, message: string, retryAfterSeconds?: number) {
+  /** The gateway's own name for the refusal, where it gave one. */
+  readonly code?: string
+  constructor(status: number, message: string, retryAfterSeconds?: number, code?: string) {
     super(message)
     this.name = "AccountsError"
     this.status = status
     this.retryAfterSeconds = retryAfterSeconds
+    this.code = code
   }
 }
 
@@ -175,14 +178,16 @@ export function parseRetryAfter(value: string | null, now = Date.now()): number 
 
 async function failure(res: Response): Promise<AccountsError> {
   let message = `Request failed (${res.status})`
+  let code: string | undefined
   try {
     const body = await res.json()
     if (body?.error) message = String(body.error)
     else if (body?.message) message = String(body.message)
+    if (typeof body?.code === "string") code = body.code
   } catch {
     /* keep the status message */
   }
-  return new AccountsError(res.status, message, parseRetryAfter(res.headers.get("Retry-After")))
+  return new AccountsError(res.status, message, parseRetryAfter(res.headers.get("Retry-After")), code)
 }
 
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -197,6 +202,31 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   if (res.status === 204) return undefined as T
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** A person's own employee, as `GET /api/boards/personal/employees` gives it. */
+export interface OwnEmployeeWire {
+  name: string
+  displayName: string
+  department: string
+  persona: string
+  engine: string
+  /** What its file names, null for none. Its chats load a Claude employee that names none with an alias, which is not this. */
+  model: string | null
+  /** The model its scheduler runs use, where a calendar names it as the scheduler's employee: null follows the default. */
+  runModel?: string | null
+  createdAt?: string
+  /** Its file is not what the person last saved there. */
+  changedOutside?: true
+  file?: { persona: string; engine: string; model: string | null }
+}
+
+/** What a new or changed own employee is made of. */
+export interface OwnEmployeeFields {
+  displayName?: string
+  persona?: string
+  engine?: string
+  model?: string
 }
 
 const enc = encodeURIComponent
@@ -232,6 +262,12 @@ export const accountsApi = {
     send<{ person?: PersonWire }>("POST", "/api/account/setup", input),
   changeOwnerPassword: (currentPassword: string, newPassword: string) =>
     send<void>("POST", "/api/account/password", { currentPassword, newPassword }),
+  // The person's own employees, on their personal board. The operator's surface: the gateway refuses it to anyone else.
+  listOwnEmployees: async () => (await send<{ employees: OwnEmployeeWire[] }>("GET", "/api/boards/personal/employees")).employees,
+  makeOwnEmployee: (fields: Required<Pick<OwnEmployeeFields, "displayName" | "persona">> & OwnEmployeeFields) =>
+    send<OwnEmployeeWire>("POST", "/api/boards/personal/employees", fields),
+  changeOwnEmployee: (name: string, fields: OwnEmployeeFields) => send<OwnEmployeeWire>("PATCH", `/api/boards/personal/employees/${enc(name)}`, fields),
+  removeOwnEmployee: (name: string) => send<{ deleted: string }>("DELETE", `/api/boards/personal/employees/${enc(name)}`),
   getBoardRoster: (department: string) => send<BoardRosterWire>("GET", `/api/boards/${enc(department)}/members`),
   inviteToBoard: (department: string, email: string, role: BoardRole) =>
     send<InviteResultWire>("POST", `/api/boards/${enc(department)}/invites`, { email, role }),

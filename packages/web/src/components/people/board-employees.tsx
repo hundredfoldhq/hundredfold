@@ -7,18 +7,15 @@ import { useOrg } from "@/hooks/use-employees"
 import type { Employee } from "@/lib/api"
 import { slugTitle } from "@/lib/department-name"
 import { accountsErrorText } from "./errors"
+import { OwnEmployees } from "./own-employees"
 import { RemoveControl } from "./remove-control"
 import { endpoints, HEADING, type ShareMode } from "./share-support"
 
-/** What being added gives an employee. It differs by board: only a personal board opens its owner's calendar, and the
- *  operator's calendar is open to every employee already. */
-export function grantText(mode: ShareMode, personal: boolean): string {
-  const todos = "An employee you add can read and change this board's Todos"
-  if (!personal) return `${todos}, and be given them to work on.${mode === "member" ? " Adding it here does not open your calendar to it." : ""}`
-  const never = "It is never given a Todo from this board to work on."
-  return mode === "member"
-    ? `${todos}, and work on your calendar, where it sees the titles of your Google events. ${never}`
-    : `${todos}, and see the titles of your Google events. Every employee can already work on your calendar. ${never}`
+/** What being added gives an employee on a board that lends them. A personal board lends none (it has employees of its own),
+ *  so only a member's other private boards come here. */
+export function grantText(mode: ShareMode): string {
+  const todos = "An employee you add can read and change this board's Todos, and be given them to work on."
+  return mode === "member" ? `${todos} Adding it here does not open your calendar to it.` : todos
 }
 
 /** Under the departments' key, which a grant made anywhere else refreshes. */
@@ -36,10 +33,10 @@ function useBoardEmployees(mode: ShareMode, department: string) {
 }
 
 /** Whom the viewer may choose from: the employees they can already see. A system employee owns no Todos, and one of the
- *  board's own department is on a board that is not personal without being added. Those already granted are marked
- *  added by the picker rather than left out. */
-function choicesFrom(employees: readonly Employee[], department: string, personal: boolean): Employee[] {
-  return employees.filter((employee) => !employee.system && (personal || employee.department !== department))
+ *  board's own department is on the board without being added. Those already granted are marked added by the picker rather
+ *  than left out. */
+function choicesFrom(employees: readonly Employee[], department: string): Employee[] {
+  return employees.filter((employee) => !employee.system && employee.department !== department)
 }
 
 const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-tertiary)]"
@@ -56,8 +53,9 @@ export function BoardEmployees({ department, mode, personal, titled = false }: {
   return (
     <section ref={section} tabIndex={-1} aria-label="Employees" className={`outline-none ${titled ? "mt-1" : "mt-5"}`} data-testid="board-employees">
       {!titled && <h3 className={HEADING}>Employees</h3>}
-      <p id={grantId} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{grantText(mode, personal)}</p>
-      {granted.isPending && <p className={NOTE}>Loading…</p>}
+      {personal && mode === "operator" && <div className="mb-5"><OwnEmployees /></div>}
+      {!personal && <p id={grantId} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{grantText(mode)}</p>}
+      {granted.isPending && !(personal && mode === "operator") && <p className={NOTE}>Loading…</p>}
       {granted.isError && <p role="alert" className={ERROR}>{accountsErrorText(granted.error, "Couldn't load the employees.")}</p>}
       {granted.isSuccess && (
         <Granted names={granted.data} department={department} mode={mode} personal={personal} busy={change.isPending} onChange={onChange} describedBy={grantId} />
@@ -80,8 +78,17 @@ function Granted({ names, department, mode, personal, busy, onChange, describedB
   const org = useOrg()
   const known = org.data?.employees ?? []
   const nameOf = (employee: string) => known.find((one) => one.name === employee)?.displayName ?? slugTitle(employee)
+  if (personal && names.length === 0) return mode === "member" ? <p className={NOTE}>No employee has been added to this board.</p> : null
   return (
     <>
+      {personal && (
+        <>
+          <h3 className={HEADING}>Added before</h3>
+          <p id={describedBy} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+            Lent to this board before it had employees of its own. They keep what they could read, are never given your Todos, and can be removed.
+          </p>
+        </>
+      )}
       {names.length === 0 && <p className={NOTE}>No employee has been added to this board yet.</p>}
       <ul className="flex flex-col gap-2">
         {names.map((employee) => (
@@ -92,9 +99,9 @@ function Granted({ names, department, mode, personal, busy, onChange, describedB
           </li>
         ))}
       </ul>
-      {org.isSuccess && (
+      {org.isSuccess && !personal && (
         <AddEmployee
-          choices={choicesFrom(known, department, personal)}
+          choices={choicesFrom(known, department)}
           added={names}
           none={known.length === 0 && mode === "member" ? "You can add an employee once it has worked on a board you are on." : "There is no other employee to add."}
           busy={busy}
@@ -102,7 +109,7 @@ function Granted({ names, department, mode, personal, busy, onChange, describedB
           describedBy={describedBy}
         />
       )}
-      {org.isError && <p role="alert" className={`mt-2 ${ERROR}`}>Couldn't load the employees you can add.</p>}
+      {org.isError && !personal && <p role="alert" className={`mt-2 ${ERROR}`}>Couldn't load the employees you can add.</p>}
     </>
   )
 }
