@@ -5,7 +5,7 @@ import { announceDeadlineChanges, commitChangeSet, type ChangeAuthor, type Chang
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "./placement-store.js";
 import { place } from "./placer/place.js";
 import type { DeadlineStatus, PlaceMode, PlacerResult } from "./placer/types.js";
-import { buildSnapshot } from "./snapshot.js";
+import { buildPlanningSnapshot } from "./snapshot.js";
 import { readCalendarOwner, type CalendarConfigSource } from "./store.js";
 
 /** Run the placer over one calendar and write what it says as one change set (plan §2). */
@@ -80,7 +80,7 @@ export function repairCalendar(db: DatabaseType, owner: string, options: RepairO
   if (!isPlaced(db, owner, options.config)) return undefined;
   let moves: DeadlineMove[] = [];
   const applied = commitChangeSet(db, owner, PLACER, (set) => {
-    const { snapshot, moved } = buildSnapshot(db, owner, options.config, undefined, options.now);
+    const { snapshot, moved } = buildPlanningSnapshot(db, owner, options.config, options.now, options.mode ?? "repair");
     const result = place(snapshot, new Date(options.now).toISOString(), options.mode ?? "repair");
     const before = new Map((db.prepare("SELECT todo_id AS todoId, state FROM calendar_deadline_states WHERE owner = ?").all(owner) as
       Array<{ todoId: string; state: string }>).map((row) => [row.todoId, row.state]));

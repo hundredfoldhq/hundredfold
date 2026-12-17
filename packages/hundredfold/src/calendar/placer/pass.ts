@@ -10,7 +10,7 @@
 
 import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"
 import { covers, overlaps, type Span } from "./intervals.js"
-import { aimOn, byUrgency, fill, makeJob, mayStretch, owesBreak, Workload, type Filling, type Job, type Placement } from "./order.js"
+import { aimOn, byUrgency, fill, keepPreview, makeJob, mayStretch, owesBreak, Workload, type Filling, type Job, type Placement } from "./order.js"
 import type { BlockSource, PlaceMode, PlacerBlock } from "./types.js"
 import { formatClock, formatDay, toMin, weekdayOf } from "../time.js"
 
@@ -396,7 +396,8 @@ function trim(state: State, job: Job): void {
 }
 
 /** Where a block of a Todo with a preferred time went, in a sentence; null for one that is not aimed at a time. */
-function aimedReason(state: State, job: Job, { start, aimed }: Placement, name: string, due: string): string | null {
+function aimedReason(state: State, job: Job, { start, aimed, kept }: Placement, name: string, due: string): string | null {
+  if (kept) return `Kept the time its repeat showed in ${name}${due}`
   if (!aimed || !job.preferred) return null
   const { calendar } = state
   const clock = formatClock(job.preferred.clock)
@@ -424,6 +425,18 @@ function reasonFor(state: State, job: Job, placement: Placement): string {
   if (aimed) return `${aimed}${first}`
   if (job.dueAt !== null && end > job.dueAt) return `Earliest free time in ${name}; no room before the deadline`
   return `Earliest free time in ${name}${due}${first}`
+}
+
+/**
+ * A Todo just made from a repeat, with no block yet, goes at its turn to the time its preview showed when that is still free: work due
+ * before it, which has its turn first, may have taken it.
+ */
+function keepPreviewTime(state: State, job: Job, work: Workload): void {
+  if (!job.schedulable || job.keeps.length === 0 || ownBlocks(state, job).length > 0) return
+  const filling: Filling = { job, left: ceilGrid(job.need), used: new Map() }
+  for (const placed of keepPreview(state.calendar, work, filling, state.options.until(job))) {
+    state.kept.push({ ...placed, reason: reasonFor(state, job, placed), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
 }
 
 function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
@@ -509,6 +522,7 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   state.kept.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))
   const left = new Map<string, number>()
   for (const job of jobs) {
+    keepPreviewTime(state, job, work)
     work = reconsiderAway(state, job, work)
     fillJob(state, job, work, left)
   }

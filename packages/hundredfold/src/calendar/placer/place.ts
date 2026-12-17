@@ -103,3 +103,19 @@ export function place(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): 
     days: dayLoads(calendar, actual),
   }
 }
+
+/**
+ * Where the work of the Todos in `ids` that have no block yet goes, from one repair pass over `snapshot`: the time a repeat's
+ * occurrences are shown at before their Todos exist (`calendar/preview-plan.ts`). Nothing is applied. A Todo with no room before the
+ * horizon is left out.
+ */
+export function plannedSpans(snapshot: PlacerSnapshot, now: Instant, ids: ReadonlySet<string>): Map<string, Array<{ start: Instant; end: Instant }>> {
+  const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
+  const pass = runPass(calendar, { mode: "repair", urgent: new Set(), until: () => calendar.horizonEnd })
+  const found = new Map<string, Array<{ start: Instant; end: Instant }>>()
+  for (const block of pass.blocks) {
+    if (block.id !== null || !ids.has(block.todoId)) continue
+    found.set(block.todoId, [...(found.get(block.todoId) ?? []), spanOf(block)])
+  }
+  return found
+}

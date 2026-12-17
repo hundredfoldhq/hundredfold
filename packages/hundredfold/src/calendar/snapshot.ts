@@ -5,9 +5,10 @@ import { readExternalEvents, removedSlots } from "./google/events-store.js";
 import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
 import { handPlaced } from "./placer/pass.js";
-import type { PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import type { PlaceMode, PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import { planPreviews, type PreviewPlan } from "./preview-plan.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
-import { seriesPreviews, type PreviewQuery } from "./series-preview.js";
+import { seriesPreviews, type PlannedTimes, type PreviewQuery } from "./series-preview.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
 import { addDays, localDate } from "./time.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -165,7 +166,11 @@ function heldOnOwnName(db: DatabaseType, ownName: string): WorkBlock[] {
   return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
 }
 
-export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[], now = Date.now()): Snapshot {
+interface Assembled extends Snapshot {
+  zone: string;
+}
+
+function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource, given: readonly ExternalEvent[] | undefined, now: number): Assembled {
   const schedules = listSchedules(db, owner);
   const known = new Set(schedules.map((schedule) => schedule.id));
   const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
@@ -194,5 +199,38 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
     settings,
   };
   const moved = new Set(rows.filter((row) => !isClosed(row.status) && row.calendar !== owner).map((row) => row.id));
+  return { snapshot, moved, zone: timeZone };
+}
+
+/** What the plan of the occurrences to come adds to a snapshot: the time they hold back, and the time a made Todo takes. */
+function withPlan(snapshot: PlacerSnapshot, plan: PreviewPlan): PlacerSnapshot {
+  if (plan.times.size === 0 && plan.keeps.size === 0) return snapshot;
+  const held = [...plan.times.values()].flat();
+  const reserved = [...(snapshot.reserved ?? []), ...held];
+  return {
+    ...snapshot,
+    ...(reserved.length > 0 ? { reserved } : {}),
+    todos: snapshot.todos.map((todo) => (plan.keeps.has(todo.id) ? { ...todo, keeps: plan.keeps.get(todo.id) } : todo)),
+  };
+}
+
+export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, given?: readonly ExternalEvent[], now = Date.now()): Snapshot {
+  const { snapshot, moved } = assemble(db, owner, config, given, now);
   return { snapshot, moved };
+}
+
+/**
+ * The snapshot for the run that places work: the time the placer finds for each occurrence of the owner's repeats to come is held
+ * back from other work, and a Todo made from one takes its time (`preview-plan.ts`). `mode` is how that run places. Every other
+ * reader of the calendar has it as `buildSnapshot` gives it, without them.
+ */
+export function buildPlanningSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number, mode: PlaceMode): Snapshot {
+  const { snapshot, moved, zone } = assemble(db, owner, config, undefined, now);
+  return { snapshot: withPlan(snapshot, planPreviews({ db, owner, config, now, zone, base: snapshot, mode }, snapshot.todos)), moved };
+}
+
+/** The time each occurrence of the owner's repeats with no fixed time is shown at, which a repair now would hold back for it. */
+export function plannedPreviews(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number): PlannedTimes {
+  const { snapshot, zone } = assemble(db, owner, config, undefined, now);
+  return planPreviews({ db, owner, config, now, zone, base: snapshot, mode: "repair" }, snapshot.todos).times;
 }

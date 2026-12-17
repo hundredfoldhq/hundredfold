@@ -135,7 +135,7 @@ function previewText(clock: Clock, preview: Row): string {
   const when = preview.start
     ? `${dayText(clock(preview.start))} ${clock(preview.start).time}–${clock(preview.end).time}`
     : `${String(preview.date)} any time`;
-  return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet")}`;
+  return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet", preview.planned === true && "time chosen by the calendar")}`;
 }
 
 function riskText(item: Row): string {
