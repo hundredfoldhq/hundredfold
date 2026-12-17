@@ -12,6 +12,7 @@ import { createSession, deleteSession } from "../../registry.js";
 import { timedEngine } from "../../run-timed.js";
 import { runEngineAttempt } from "../../turn/engine-run.js";
 import { removeHeldFolders } from "../folder.js";
+import { allowMember } from "../member-allowance.js";
 import { writeGate } from "../version-gate.js";
 
 /**
@@ -111,6 +112,8 @@ describe("a person's own employee's chat with no hold", () => {
 describe("a held chat of a member's own employee", () => {
   it("is let through to the hold's own checks, and an ordinary employee's chat is left alone", async () => {
     const person = memberIdentity(account("member").id);
+    // A member's employees take turns only once their owners have allowed them.
+    allowMember(db(), person, { limitUsd: 100, engines: ["claude"], models: ["sonnet"], account: null }, "@operator");
     const { id } = chatOf(person, { held: true });
     const engine = { name: "claude", run: vi.fn().mockResolvedValue(answered) };
     await timedEngine(engine).run(opts(id));
