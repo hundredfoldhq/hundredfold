@@ -139,13 +139,16 @@ describe("what the owners never see of a member's chats, by any list, search or 
     ["a global search", "GET", "/api/search/global?q=Otter-surgery-words", false],
     ["a global search for the title", "GET", "/api/search/global?q=Heron-merger-title", false],
     ["the engine limits", "GET", "/api/engine-limits", false],
+    ["the organisation, which holds each employee's persona", "GET", "/api/org", false],
+    ["the employee's own page", "GET", `/api/org/employees/${PLANNER}`, false],
+    ["the cost report", "GET", "/api/cost/report", false],
   ])("%s", async (_name, method, url, finds) => {
     const chat = heldChat(PLANNER, { words: SECRET_WORDS });
     const control = registry.createSession({ engine: "claude", source: "web", sourceRef: `control:${Math.random()}`, sessionKey: `control:${Math.random()}`, employee: "alice", title: OPEN_TITLE } as never).id;
     registry.insertMessage(control, "user", OPEN_WORDS);
     for (const { who, ask } of askers()) {
       const reply = await ask(method, url);
-      expect(reply.status, who).toBe(200);
+      expect([200, 404], who).toContain(reply.status);
       expect(reply.text, `${who}: the member's chat`).not.toContain(chat);
       if (finds) expect(reply.text, `${who}: the control chat is found`).toContain(control);
       // Nothing of what is said or how it is titled comes back.

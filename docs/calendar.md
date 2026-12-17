@@ -990,6 +990,27 @@ in the app makes a member's employee yet; this is what the owners set first, in 
   employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
 - On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.
 
+### A board member's chats with their employees
+
+Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`; the screens for it come later,
+and so does the route that makes a member's employee). A member lists, opens, starts, writes in, stops and archives the chats of their own
+employees that were held from the start. Any other chat, a scheduler run's included, is to them a chat that does not exist: the same answer
+as for an id nobody made. Search, the terminal, voice, files, attachments, copy and the queue's controls are not open to a member, and the
+socket they already have is sent only the words and changes of their own chats.
+
+- A message waits behind a turn that is running and never cuts it off. If their employees are off or at the limit, they are told so and
+  nothing waits. A message sent to a chat that was stopped starts it again.
+- **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
+  and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
+  last use, whether it runs and what it cost. They never see a title, what is said, the employee's persona or which Todo a chat is about,
+  in a list, a search, the cost report, a feed or a socket.
+- **An owner can stop** one chat, or every chat of the member's that runs or waits. The member is told it was an owner.
+- **Turning their employees off, disabling the account and deleting it** each end what is running and start nothing. Turning them off keeps
+  the chats and the scheduler goes on without an employee; disabling and switching on again finds everything as it was; deleting takes the
+  employees away and leaves the chats stored, which nobody can open.
+- **A member made an owner** has their held chats stopped. They read them in their own list, as any chat, and cannot write in them: a new chat
+  is free. **An owner made a member** has what runs of theirs stopped, and the chats they had as an owner do not open for them.
+
 ## Google Calendar
 
 ### Set it up (about 15 minutes, once per instance)

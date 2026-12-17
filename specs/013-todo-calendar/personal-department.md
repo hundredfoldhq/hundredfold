@@ -617,6 +617,15 @@ changing a chat's engine, the queue's controls, parents and children outside the
 **Voice stays closed**, though it asks the same question today: it runs on a provider and a key of its own, outside the
 limit below. It gets a separate question, which answers no.
 
+**As built.** `member-chat-access.ts` has the one question, `ownChatOf`: a chat held to the chat toolset for that member, that is not a
+scheduler run's and has an employee. For `GET /api/member/chats` (the chats, and the employees a chat can be started with),
+`POST /api/member/chats {employee, prompt}`, `GET /api/member/chats/:id` (with `before` and `limit` for older words),
+`POST /api/member/chats/:id/message {message}`, `POST …/stop` and `POST …/archive`, any other session, one that was never held and an id
+nobody made are answered alike: the same steps, the same `404` and body. A message waits behind a turn that runs and never cuts it off,
+and is asked of the allowance first, so a member whose employees are off or at the limit is told so and nothing waits. A member's next
+message starts a chat that was stopped. The socket they already have is sent `chat:changed` and `chat:delta` for these chats and for no
+other session; the terminal and voice sockets refuse. A `~` tag in a comment finds no member's chat and delivers nothing.
+
 ### Who pays, and what stops it (C96)
 
 It runs on the company's engine account. So it is **off until an owner allows it for that member**, on that member's page
@@ -659,6 +668,14 @@ Every owner sees the same, since this is about the company's money and machine.
 | Lowers the limit | From the next turn |
 | Disables the account | The same at once, and the member can open nothing. Switched on again, they find everything as it was |
 | Deletes the account, on People | What is running stops. Its employees are removed. Its chats stay stored, as its personal board does today, and nobody can open them |
+
+**As built.** `GET /api/people/:id/employee-chats` (owners only) gives each employee and each chat as the first table says, and
+`POST /api/people/:id/employee-chats/stop` and `POST /api/people/:id/employee-chats/:chat/stop` stop what runs or waits, all or one. A member's
+chat is closed to every reader but the member as a scheduler run is (every list, search, feed, socket and `/api/sessions/:id…` route answers as
+for an id nobody made), save an owner's stop, which the member is told of. Turning it off, disabling the account and deleting it end what
+runs, and tell the member it was an owner; deleting takes the employees away and leaves the chats stored for nobody to open. A member made an
+owner has their held chats stopped and reads them in the ordinary list, alone and without writing in them; an owner made a member has what
+runs of theirs stopped.
 
 **The member is told, where they add an employee:** "The people who run this machine pay for this and can see how much you
 use it. The app doesn't show them what you say. It is stored on their machine, and they could read it there."
