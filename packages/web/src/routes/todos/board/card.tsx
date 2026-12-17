@@ -225,7 +225,7 @@ export const BoardCard = memo(function BoardCard({
           )}
           {/* The label gives way before the name: it shortens to an ellipsis, the chip keeps its width. */}
           {item.movedToAnotherBoard && <MovedLabel testId={`board-moved-${item.id}`} className="min-w-0 shrink" />}
-          <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={assignTriggers && !ghost && canAssignFromBoard(item) ? item.id : undefined} />
+          <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={assignTriggers && !ghost && canAssignFromBoard(item) ? item.id : undefined} personOwned={item.personalBoard === true} />
           {onMove && !ghost && <MoveToMenu item={item} openChildren={rollup ? rollup.total - rollup.closed : 0} onMove={onMove} onViewAsBoard={rollup ? onViewAsBoard : undefined} />}
         </span>
       </div>

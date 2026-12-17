@@ -108,17 +108,17 @@ describe('closing, moving and pruning around a file-only pane', () => {
     expect(tabsOf(closed)).toEqual([[report], ['b']])
   })
 
-  it('takes a chat\'s own file tabs with it, but not another group\'s', () => {
+  it('closes a chat alone: its own file tabs and another group\'s stay', () => {
     const layout = showTab(openDocTab(reportSplitOut(), 'b', notes), notes)
     expect(tabsOf(layout)).toEqual([['a'], [report], ['b', notes]])
-    expect(tabsOf(closeSession(layout, 'b'))).toEqual([['a'], [report]])
+    expect(tabsOf(closeSession(layout, 'b'))).toEqual([['a'], [report], [notes]])
   })
 
-  it('closes the last chat with the files in its group, and leaves the file panes standing', () => {
+  it('closes the last chat alone, and leaves the files in its group and the file panes standing', () => {
     const lone = openDocTab(createSplitLayout(['a'], 'a'), 'a', report)
     const wide = splitGroup(materializeLayout(openDocTab(lone, 'a', notes), 1), groupId(lone, 'a'), 'right', report)
     expect(tabsOf(wide)).toEqual([['a', notes], [report]])
-    expect(tabsOf(closeSession(wide, 'a'))).toEqual([[report]])
+    expect(tabsOf(closeSession(wide, 'a'))).toEqual([[notes], [report]])
   })
 
   it('closing a file-only pane\'s tab closes the pane and leaves the chats', () => {
@@ -150,6 +150,22 @@ describe('closing, moving and pruning around a file-only pane', () => {
     // Without the chat they sat beside, the lone chat's files go; a file-only pane stays, chats or none.
     expect(pruneSessions(layout, (id) => id !== 'a').root).not.toBeNull()
     expect(tabsOf(pruneSessions(layout, () => false))).toEqual([[report]])
+  })
+
+  it('drops the files beside a pruned chat that was its group\'s only chat, and keeps them beside a sibling chat', () => {
+    const todo = 'todo:ACM-1'
+    const twoPanes = openDocTab(placeTab(createSplitLayout(['a'], 'a'), groupsOf(createSplitLayout(['a'], 'a'))[0].id, 'b', 1), 'a', todo)
+    const split = splitGroup(twoPanes, groupOfSession(twoPanes, 'b')!.id, 'right', 'b')
+    expect(tabsOf(split)).toEqual([['a', todo], ['b']])
+    expect(tabsOf(pruneSessions(split, (id) => id !== 'a'))).toEqual([['b']])
+    // A user's close of the same chat leaves them (closeSession): only a chat that is gone takes them.
+    expect(tabsOf(closeSession(split, 'a'))).toEqual([[todo], ['b']])
+
+    const lone = openDocTab(createSplitLayout(['a'], 'a'), 'a', todo)
+    expect(pruneSessions(lone, () => false).root).toBeNull()
+
+    const sibling = openDocTab(placeTab(createSplitLayout(['a'], 'a'), groupsOf(createSplitLayout(['a'], 'a'))[0].id, 'x', 1), 'a', todo)
+    expect(tabsOf(pruneSessions(sibling, (id) => id !== 'a'))).toEqual([[todo, 'x']])
   })
 })
 

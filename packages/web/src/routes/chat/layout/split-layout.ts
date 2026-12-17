@@ -21,9 +21,9 @@ import { isSubagentTabId } from './subagent-tab'
  * becomes that chat, in place, when its first send creates it (replaceSession). A document dragged
  * out to its own pane makes a document-only group, whose pane key is its shown tab (paneKeyOf). Every
  * tab anchors the layout: it lives in the app shell, which needs no chat, so it empties only when its last
- * tab closes (and the shell then shows the new-chat empty pane). Closing a group's only chat still closes
- * the documents opened beside it in that group (strandedFiles), but never a standalone tab (the Todos
- * board, an app page, a pinned tab: pinned-order.ts) and never another pane. The working set only ever
+ * tab closes (and the shell then shows the new-chat empty pane). Closing a tab closes that tab alone: the
+ * documents opened beside a group's only chat stay in its group (now a document pane), as does every
+ * standalone tab (the Todos board, an app page, a pinned tab: pinned-order.ts) and every other pane. The working set only ever
  * sees chats (workingSetFromLayout), and feeds session pruning; the URL follows the focused tab, whatever
  * its kind (components/shell/tabs/registry.ts). The grid sees every pane (paneKeysFromLayout).
  */
@@ -136,6 +136,21 @@ export function paneSessionOf(target: LayoutGroup, focusHistory: readonly string
  */
 export function routeSessionOf(target: LayoutGroup, focusHistory: readonly string[]): string {
   return shownOrRecent(target, focusHistory, isChatTabId)
+}
+
+/** Whether `sessionId` (a tab of `owner`) is the chat the route is on: its pane's, when that pane has
+ * focus, or the working set's when a pane with no chat has it instead. Closing it moves the route. */
+export function isRouteChat(layout: SplitLayout, owner: LayoutGroup, sessionId: string): boolean {
+  const shownInFocused = layout.focusedGroupId === owner.id
+    && (owner.activeTab === sessionId || paneSessionOf(owner, layout.focusHistory) === sessionId)
+  return shownInFocused || workingSetFromLayout(layout).focusedId === sessionId
+}
+
+/** Whether the pane of `groupId` is still in `layout` with no chat in it: a close took its only chat and left the
+ * documents beside it. The pane keeps the focus, so the route must move without refocusing another pane. */
+export function keepsChatlessPane(layout: SplitLayout, groupId: string): boolean {
+  const pane = findGroup(layout, groupId)
+  return pane !== null && !routeSessionOf(pane, layout.focusHistory)
 }
 
 /** The group's shown tab when `kind` accepts it, else its most recently focused tab that it accepts. */
@@ -511,8 +526,8 @@ function placeOnly(layout: SplitLayout, groupId: string, sessionId: string, inde
 
 /**
  * The file tabs a chat would strand by leaving its group: all of the group's when it is the group's
- * only chat (they belong to it, so closing it closes them). A move carries them along instead. A
- * standalone tab (the Todos board, a pinned tab) belongs to no chat and is never among them.
+ * only chat. A move carries them along. A standalone tab (the Todos board, a pinned tab) belongs to
+ * no chat and is never among them.
  */
 function strandedFiles(layout: SplitLayout, sessionId: string): string[] {
   const owner = isDocTabId(sessionId) ? null : groupOfSession(layout, sessionId)
@@ -559,13 +574,21 @@ function detachForMove(layout: SplitLayout, sessionId: string, destinationGroupI
   return detach(closesFocused ? { ...layout, focusedGroupId: destinationGroupId } : layout, sessionId, false)
 }
 
-/** Closes one tab. Its group closes with its last tab, and focus falls back by recency. A group's
- * only chat takes the file tabs beside it along (a file-only group has no chat to outlive). */
+/** Closes one tab, and only that one. Its group closes with its last tab, and focus falls back by
+ * recency. The file, Todo and other document tabs beside a group's only chat stay open: the group
+ * is then a document pane, as one a document was dragged out into is. */
 export function closeSession(layout: SplitLayout, sessionId: string): SplitLayout {
   if (!groupOfSession(layout, sessionId)) return layout
-  const closing = [sessionId, ...strandedFiles(layout, sessionId)]
-  const detached = closing.reduce((current, id) => detach(current, id), layout)
-  return refocus({ ...detached, focusHistory: detached.focusHistory.filter((id) => !closing.includes(id)) })
+  const detached = detach(layout, sessionId)
+  return refocus({ ...detached, focusHistory: detached.focusHistory.filter((id) => id !== sessionId) })
+}
+
+/** A chat that no longer exists (deleted, archived, or missing from the live session list at hydration) goes with
+ * the documents beside it when it is its group's only chat: they were opened from it and have nothing left to sit
+ * beside. Only a close the user asks for (closeSession) leaves them open. */
+export function closeVanishedChat(layout: SplitLayout, sessionId: string): SplitLayout {
+  const files = strandedFiles(layout, sessionId)
+  return files.reduce((current, id) => closeSession(current, id), closeSession(layout, sessionId))
 }
 
 /** Closes a whole group, every tab in it. */
@@ -576,16 +599,18 @@ export function closeGroup(layout: SplitLayout, groupId: string): SplitLayout {
 }
 
 /**
- * Swaps a session for another in the same tab slot, and focuses it. A replacement already in the
- * layout keeps its own slot and the departing tab simply closes, as in replaceWorkingSetSession.
+ * Swaps a session for another in the same tab slot, and focuses it. The departing session is gone (deleted or
+ * archived, with a fallback to show), or is a preview tab giving way. A replacement already in the layout keeps
+ * its own slot and the departing chat closes as a vanished one, its group's documents with it (closeVanishedChat);
+ * a replacement that takes the slot keeps them, since the group still has a chat.
  */
 export function replaceSession(layout: SplitLayout, removedId: string, rawReplacementId: string): SplitLayout {
   const replacementId = rawReplacementId.trim()
   const owner = groupOfSession(layout, removedId)
   if (!owner || !layout.root) return layout
-  if (!replacementId) return closeSession(layout, removedId)
+  if (!replacementId) return closeVanishedChat(layout, removedId)
   if (replacementId === removedId) return focusSession(layout, removedId)
-  if (groupOfSession(layout, replacementId)) return focusSession(closeSession(layout, removedId), replacementId)
+  if (groupOfSession(layout, replacementId)) return focusSession(closeVanishedChat(layout, removedId), replacementId)
   const tabs = owner.tabs.map((id) => (id === removedId ? replacementId : id))
   const activeTab = owner.activeTab === removedId ? replacementId : owner.activeTab
   const previewTab = owner.previewTab === removedId ? replacementId : owner.previewTab
@@ -865,7 +890,7 @@ export function moveHandle(sizes: readonly number[], index: number, delta: numbe
  * kinds are not sessions and always stay, unless the chat a document sat beside is pruned. */
 export function pruneSessions(layout: SplitLayout, keep: (sessionId: string) => boolean): SplitLayout {
   const doomed = groupsOf(layout).flatMap((g) => g.tabs).filter((id) => isChatTabId(id) && !keep(id))
-  const pruned = doomed.reduce(closeSession, layout)
+  const pruned = doomed.reduce(closeVanishedChat, layout)
   return { ...pruned, focusHistory: pruned.focusHistory.filter((id) => !isChatTabId(id) || keep(id)) }
 }
 

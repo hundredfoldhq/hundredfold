@@ -32,7 +32,7 @@ import { TodoList } from "../list/todo-list"
 import { BoardCard, cardLayoutKey, rollupOf, type CardEnrichment } from "./card"
 import { FilteredEmptyCard } from "./board-empty"
 import { BoardColumn, DragSlot } from "./column"
-import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail"
+import { ClosedColumnHeader, ClosedColumnList, ClosedRail, mergeClosedItems } from "./closed-rail"
 import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
@@ -524,6 +524,21 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const showStrip = mobile && mobileView === "board" && !data.isError && !data.isLoading && !filteredEmpty
   const position = useColumnPosition(boardScrollRef, showStrip, `${visibleStatuses.join()}|${closedOpen}`)
   const listStatusInScope = useCallback((s: WorkItemStatusWire) => isColumnInStatusFilter(filters.status, s), [filters.status])
+  // The closed column is one list across done and cancelled: newest-closed first, one "Show more" for both. A drop on
+  // it lands in the first in-scope closed status (Done unless the filter narrows to Cancelled alone).
+  const closedColumn = useMemo(() => {
+    const statuses = CLOSED_STATUSES.filter(listStatusInScope)
+    const paging = statuses.map((status) => data.columns[status])
+    return {
+      dropStatus: statuses[0] ?? CLOSED_STATUSES[0],
+      items: mergeClosedItems(statuses.map((status) => itemsByStatus[status] ?? []), (item) => moves.has(item.id)),
+      hasMore: paging.some((column) => column?.hasMore),
+      loadingMore: paging.some((column) => column?.loadingMore),
+      loadMore: () => {
+        for (const column of paging) if (column?.hasMore && !column.loadingMore) column.loadMore()
+      },
+    }
+  }, [data.columns, itemsByStatus, moves, listStatusInScope])
   const listColumns = useMemo(() => {
     const columns = {} as typeof data.columns
     for (const status of BOARD_STATUS_ORDER) {
@@ -582,8 +597,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     return titles
   }, [showSubTodos, data.columns])
 
-  const renderCards = (status: WorkItemStatusWire) => {
-    const items = (itemsByStatus[status] ?? []).filter((item) => item.id !== drag?.id)
+  const renderCards = (status: WorkItemStatusWire, source: WorkItemCompactWire[] = itemsByStatus[status] ?? []) => {
+    const items = source.filter((item) => item.id !== drag?.id)
     // A flat sub-board promises no position: no insertion line is drawn in any column while a card is lifted.
     const slotIndex = drag && drag.overStatus === status && !flat
       ? Math.min(drag.overIndex, items.length)
@@ -849,20 +864,15 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                   data-board-snap=""
                 >
                   <ClosedColumnHeader count={closedTotal} onCollapse={() => setClosedOpen(false)} />
-                  {CLOSED_STATUSES.filter(listStatusInScope).map((status) => (
-                    <ClosedColumnGroup
-                      key={status}
-                      status={status as "done" | "cancelled"}
-                      count={countByStatus[status] ?? 0}
-                      hasMore={data.columns[status]?.hasMore ?? false}
-                      loadMore={data.columns[status]?.loadMore ?? (() => {})}
-                      loadingMore={data.columns[status]?.loadingMore ?? false}
-                    >
-                      <div ref={registerColumn(status)} className="flex flex-col gap-2">
-                        {renderCards(status)}
-                      </div>
-                    </ClosedColumnGroup>
-                  ))}
+                  <ClosedColumnList
+                    hasMore={closedColumn.hasMore}
+                    loadMore={closedColumn.loadMore}
+                    loadingMore={closedColumn.loadingMore}
+                  >
+                    <div ref={registerColumn(closedColumn.dropStatus)} className="flex flex-col gap-2">
+                      {renderCards(closedColumn.dropStatus, closedColumn.items)}
+                    </div>
+                  </ClosedColumnList>
                 </section>
               ) : (
                 <ClosedRail count={closedTotal} onExpand={() => setClosedOpen(true)} />

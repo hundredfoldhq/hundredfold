@@ -1,6 +1,6 @@
 import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
@@ -489,7 +489,9 @@ describe("the board surface", () => {
     // Expanding shows the Done group.
     fireEvent.click(screen.getByTestId("board-closed-rail"))
     await waitFor(() => expect(screen.getByTestId("board-closed-column")).toBeTruthy())
-    expect(screen.getByTestId("board-closed-group-done").textContent).toContain("12")
+    // One header, one count, no nested Done/Cancelled sub-header.
+    expect(screen.getByTestId("board-closed-collapse").textContent).toContain("Closed14")
+    expect(screen.getByTestId("board-closed-list").textContent).not.toMatch(/Done|Cancelled/)
   })
 
   describe("closed column order", () => {
@@ -527,8 +529,8 @@ describe("the board surface", () => {
       serveClosedOrder()
       renderBoard("/todos/b/platform")
       fireEvent.click(await screen.findByTestId("board-closed-rail"))
-      await screen.findByTestId("board-closed-group-done")
-      expect(ids("board-closed-group-done")).toEqual(["board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1"])
+      await screen.findByTestId("board-closed-list")
+      expect(ids("board-closed-list")).toEqual(["board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1"])
     })
 
     it("does nothing when a closed card is reordered from the keyboard", async () => {
@@ -537,34 +539,43 @@ describe("the board surface", () => {
       serveClosedOrder()
       renderBoard("/todos/b/platform")
       fireEvent.click(await screen.findByTestId("board-closed-rail"))
-      await screen.findByTestId("board-closed-group-done")
+      await screen.findByTestId("board-closed-list")
       fireEvent.keyDown(screen.getByTestId("board-card-TSK-2"), { key: "ArrowDown", ctrlKey: true })
       expect(updateWorkItem).not.toHaveBeenCalled()
       expect(document.body.textContent).not.toContain("moved to position")
-      expect(ids("board-closed-group-done")).toEqual(["board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1"])
+      expect(ids("board-closed-list")).toEqual(["board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1"])
     })
 
-    it("lists Done and Cancelled cards newest-closed first, and puts a Todo moved to Done on top after a refresh", async () => {
+    it("lists Done and Cancelled cards in one newest-closed-first list, marks the cancelled ones, and puts a Todo moved to Done on top after a refresh", async () => {
       Object.assign(closedAt, {
-        "TSK-1": "2026-07-01", "TSK-2": "2026-07-03", "TSK-3": "2026-07-02",
-        "TSK-4": "2026-07-05", "TSK-5": "2026-07-04",
+        "TSK-1": "2026-07-01T00:00:00.000Z", "TSK-2": "2026-07-03T00:00:00.000Z", "TSK-3": "2026-07-02T00:00:00.000Z",
+        "TSK-4": "2026-07-04T00:00:00.000Z", "TSK-5": "2026-06-30T00:00:00.000Z",
       })
-      rows.done = ["TSK-1", "TSK-2", "TSK-3"].map((id) => compact({ id, status: "done" }))
-      rows.cancelled = ["TSK-4", "TSK-5"].map((id) => compact({ id, status: "cancelled" }))
+      // TSK-2 got a comment long after TSK-4 closed, so its updatedAt is the newest of all: only closedAt orders them.
+      const closedRow = (id: string, status: WorkItemStatusWire) =>
+        compact({ id, status, closedAt: closedAt[id], updatedAt: id === "TSK-2" ? "2026-08-01T00:00:00.000Z" : closedAt[id] })
+      rows.done = ["TSK-1", "TSK-2", "TSK-3"].map((id) => closedRow(id, "done"))
+      rows.cancelled = ["TSK-4", "TSK-5"].map((id) => closedRow(id, "cancelled"))
       serveClosedOrder()
       const { client } = renderBoard("/todos/b/platform")
       fireEvent.click(await screen.findByTestId("board-closed-rail"))
-      await screen.findByTestId("board-closed-group-done")
-      expect(ids("board-closed-group-done")).toEqual(["board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1"])
-      expect(ids("board-closed-group-cancelled")).toEqual(["board-card-TSK-4", "board-card-TSK-5"])
+      await screen.findByTestId("board-closed-list")
+      await waitFor(() => expect(ids("board-closed-list")).toHaveLength(5))
+      // Cancelled cards sit among the done ones by when they closed, not in a second group under them.
+      expect(ids("board-closed-list")).toEqual(
+        ["board-card-TSK-4", "board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1", "board-card-TSK-5"],
+      )
+      // The marker is on the card: its state circle names the state.
+      const marked = (id: string, state: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("img", { name: state })
+      expect(marked("TSK-4", "Cancelled")).toBeTruthy()
+      expect(marked("TSK-4", "Done")).toBeNull()
+      expect(marked("TSK-2", "Done")).toBeTruthy()
 
       // A Todo finishes: the next refresh lists it first.
-      closedAt["TSK-6"] = "2026-07-09"
-      rows.done = [...(rows.done ?? []), compact({ id: "TSK-6", status: "done" })]
+      closedAt["TSK-6"] = "2026-07-09T00:00:00.000Z"
+      rows.done = [...(rows.done ?? []), closedRow("TSK-6", "done")]
       await client.invalidateQueries({ queryKey: ["work-items"] })
-      await waitFor(() =>
-        expect(ids("board-closed-group-done")).toEqual(["board-card-TSK-6", "board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1"]),
-      )
+      await waitFor(() => expect(ids("board-closed-list")[0]).toBe("board-card-TSK-6"))
     })
   })
 
@@ -675,8 +686,8 @@ describe("the board surface", () => {
     await waitFor(() => {
       const cards = screen.getAllByTestId("board-card-TSK-4")
       expect(cards).toHaveLength(1)
-      expect(screen.getByTestId("board-closed-group-done").contains(cards[0])).toBe(true)
-      expect(screen.getByTestId("board-closed-group-done").textContent).toContain("Done1")
+      expect(screen.getByTestId("board-closed-list").contains(cards[0])).toBe(true)
+      expect(screen.getByTestId("board-closed-list").textContent).not.toContain("Done")
       expect(screen.getByTestId("board-closed-collapse").textContent).toContain("Closed1")
     })
   })

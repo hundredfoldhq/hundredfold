@@ -484,6 +484,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** With `movedToAnotherBoard`: whether their role on the board they filed it on lets them comment. */
   memberCanComment?: boolean
   updatedAt: string
+  /** When a done or cancelled Todo closed. Absent on an open one, and on older gateways. */
+  closedAt?: string | null
   /** Manual sort rank (design-todos §7.3). Null until the operator reorders. */
   rank?: number | null
   /** While a decision is open on this Todo: the whole decision, with what this reader may do. Absent otherwise. */
