@@ -1,0 +1,406 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoardHarness } from "./board-harness.js";
+import type { PersonalWorld } from "./personal-world.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-series-start-"));
+
+/**
+ * T110: a repeating Todo that starts its employee (call C89). The clock is the test's: the calendar's sweep is given the
+ * instant it runs at, the firing pass the instant it fires at, and the start itself is a stand-in that records who it was
+ * asked to start and for whom, so "once", "never" and "for nobody" are plain counts.
+ */
+
+let h: BoardHarness;
+let s: PersonalWorld;
+let world: typeof import("./operator-world.js");
+let w: typeof import("./personal-world.js");
+let store: typeof import("../../work-items/store.js");
+let fire: typeof import("../../gateway/dispatch-schedule-fire.js");
+let schedule: typeof import("../../work-items/dispatch-schedule.js");
+let seriesLib: typeof import("../../calendar/series.js");
+
+const MONDAY = "2027-01-04";
+const at = (day: string, time: string): string => `${day}T${time}:00.000Z`;
+
+interface Start { id: string; opts: { by?: unknown; behind?: unknown; actor?: string; promptSuffix?: string; userId?: string } }
+let starts: Start[] = [];
+const stand = vi.fn((item: { id: string }, _context: unknown, opts: Start["opts"]) => {
+  starts.push({ id: item.id, opts });
+  return { ok: true, status: 201, body: { workItemId: item.id, sessionId: "stub", status: "running", reused: false } } as never;
+});
+
+const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
+const sam = (method: string, url: string, body?: unknown) => world.asOwner(h, s.other, method, url, body);
+const member = (method: string, url: string, body?: unknown) => h.as(s.member, method, url, body);
+
+const sweep = (when: string) => {
+  vi.setSystemTime(new Date(when));
+  return seriesLib.sweepSeries(h.db, h.context.getConfig(), Date.parse(when));
+};
+/** The gateway's firing pass at an instant, with the stand-in for the start. */
+const pass = (when: string) => fire.fireDueDispatchSchedules(h.context, { now: new Date(when), start: stand as never });
+const startedIds = (): string[] => starts.map((one) => one.id);
+const events = (todoId: string, kind: string) => store.listWorkItemEvents(todoId).filter((event) => event.kind === kind);
+
+async function make(who: typeof op, body: Record<string, unknown> = {}) {
+  const reply = await who("POST", "/api/calendar/series", {
+    board: "ops", template: { title: "Standup", assignee: "alice", autoStart: true }, rule: { freq: "daily", interval: 1 }, kind: "skippable",
+    startsOn: MONDAY, leadMin: 0, ...body,
+  });
+  expect(reply.status, reply.text).toBe(201);
+  return reply.body.series as { id: string; occurrences: Array<{ todoId: string; periodStart: string }> };
+}
+const todoOf = (seriesId: string, period: string): string =>
+  h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? AND period_start = ?").pluck().get(seriesId, period) as string;
+const armOf = (todoId: string) => schedule.armedDispatchOf(h.db, todoId);
+
+beforeAll(async () => {
+  world = await import("./operator-world.js");
+  w = await import("./personal-world.js");
+  h = await world.startWorld();
+  s = await w.seedPersonal(h, await world.seedWorld(h));
+  store = await import("../../work-items/store.js");
+  fire = await import("../../gateway/dispatch-schedule-fire.js");
+  schedule = await import("../../work-items/dispatch-schedule.js");
+  seriesLib = await import("../../calendar/series.js");
+  for (const who of [op, sam]) expect((await who("PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+  expect((await member("PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+}, 120_000);
+afterAll(async () => { vi.useRealTimers(); await h?.close(); });
+
+beforeEach(() => {
+  starts = [];
+  stand.mockClear();
+  vi.setSystemTime(new Date(at(MONDAY, "08:00")));
+  for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) h.db.prepare(`DELETE FROM ${table}`).run();
+});
+afterEach(() => { vi.setSystemTime(new Date(at(MONDAY, "08:00"))); });
+
+describe("when each one starts", () => {
+  it("starts the employee as the day begins, once, for nobody, with no block and no auto-schedule", async () => {
+    const created = await make(op);
+    const todo = todoOf(created.id, MONDAY);
+    expect(armOf(todo)).toMatchObject({ armedBy: `series:${created.id}`, at: at(MONDAY, "00:00") });
+    expect(pass(at(MONDAY, "08:00")).fired).toBe(1);
+    expect(startedIds()).toEqual([todo]);
+    expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook" }, behind: ["nobody"], actor: `series:${created.id}` });
+    expect(starts[0]!.opts.userId).toBeUndefined();
+    expect(events(todo, "dispatch_schedule_fired")[0]!.detail).toMatchObject({ by: `series:${created.id}` });
+    // A second pass, and a restart (a new sweep and a new pass), start nobody again.
+    expect(pass(at(MONDAY, "08:01")).fired).toBe(0);
+    sweep(at(MONDAY, "08:02"));
+    expect(pass(at(MONDAY, "08:03")).fired).toBe(0);
+    expect(startedIds()).toEqual([todo]);
+    // It takes none of the person's time: no block, no auto-schedule, no fixed time, and it is not listed as unscheduled work.
+    const schedules = (await op("GET", `/api/work-items/${todo}/schedule`)).body;
+    expect(schedules).toMatchObject({ autoSchedule: false, fixedStart: null, seriesId: created.id });
+    const calendar = (await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-11")).body;
+    expect(calendar.blocks.filter((block: { todoId?: string }) => block.todoId === todo)).toEqual([]);
+    expect(calendar.unscheduled.filter((item: { todoId: string }) => item.todoId === todo)).toEqual([]);
+  });
+
+  it("starts at its set time, and not a minute before", async () => {
+    const created = await make(op, { fixedTime: "09:30", startsOn: MONDAY });
+    const todo = todoOf(created.id, MONDAY);
+    expect(armOf(todo)?.at).toBe(at(MONDAY, "09:30"));
+    expect(pass(at(MONDAY, "09:29")).fired).toBe(0);
+    expect(pass(at(MONDAY, "09:30")).fired).toBe(1);
+    expect(startedIds()).toEqual([todo]);
+    const schedules = (await op("GET", `/api/work-items/${todo}/schedule`)).body;
+    expect(schedules).toMatchObject({ autoSchedule: false, fixedStart: null });
+  });
+
+  it("starts once more when the gateway was off at the time, as late as it comes back, and says how late", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    // Nothing runs from Monday 09:30 until Wednesday afternoon.
+    expect(pass(at("2027-01-06", "14:00")).fired).toBe(1);
+    expect(startedIds()).toEqual([todo]);
+    expect(events(todo, "dispatch_schedule_fired")[0]!.detail?.lateMs).toBeGreaterThan(48 * 3_600_000);
+    expect(pass(at("2027-01-06", "14:05")).fired).toBe(0);
+  });
+
+  it("starts once across a clock that jumps forward and back", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    expect(pass(at(MONDAY, "09:00")).fired).toBe(0);
+    expect(pass(at("2027-02-01", "00:00")).fired).toBe(1);
+    // The clock goes back to before it was due, and forward again: it has been started, and nothing starts it twice.
+    expect(pass(at(MONDAY, "08:00")).fired).toBe(0);
+    expect(pass(at("2027-03-01", "00:00")).fired).toBe(0);
+    expect(startedIds()).toEqual([todoOf(created.id, MONDAY)]);
+  });
+
+  it.each([
+    ["the day the clocks go forward (a whole day)", {}, "2027-03-29", at("2027-03-28", "23:00")],
+    ["the day the clocks go forward (a set time)", { fixedTime: "09:30" }, "2027-03-28", at("2027-03-28", "08:30")],
+    ["the day the clocks go back (a whole day)", {}, "2027-10-31", at("2027-10-30", "23:00")],
+    ["the day the clocks go back (a set time)", { fixedTime: "09:30" }, "2027-10-31", at("2027-10-31", "09:30")],
+  ])("starts on %s at the right instant, once", async (_label, extra, date, instant) => {
+    vi.setSystemTime(new Date(at(date, "00:00")));
+    const created = await make(op, { ...extra, startsOn: date });
+    const todo = todoOf(created.id, date);
+    expect(armOf(todo)?.at).toBe(instant);
+    expect(pass(new Date(Date.parse(instant) - 60_000).toISOString()).fired).toBe(0);
+    expect(pass(instant).fired).toBe(1);
+    expect(pass(new Date(Date.parse(instant) + 3_600_000).toISOString()).fired).toBe(0);
+  });
+});
+
+describe("when it starts nobody", () => {
+  it("makes no more past the stack limit of a must-do, so starts no more, and starts the next when a place is free", async () => {
+    const created = await make(op, { kind: "must_do", stackLimit: 2, leadMin: 0 });
+    for (const day of ["2027-01-05", "2027-01-06", "2027-01-07"]) sweep(at(day, "08:00"));
+    pass(at("2027-01-07", "09:00"));
+    expect(startedIds()).toEqual([todoOf(created.id, MONDAY), todoOf(created.id, "2027-01-05")]);
+    h.db.prepare("UPDATE work_items SET status = 'done', closed_at = ? WHERE id = ?").run(new Date().toISOString(), todoOf(created.id, MONDAY));
+    sweep(at("2027-01-07", "10:00"));
+    pass(at("2027-01-07", "10:01"));
+    expect(startedIds()).toHaveLength(3);
+    expect(startedIds()[2]).toBe(todoOf(created.id, "2027-01-06"));
+  });
+
+  it("starts nobody for one that was skipped, by the calendar or by hand, or closed before its time", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const monday = todoOf(created.id, MONDAY);
+    // Skipped by hand before its time.
+    expect((await op("POST", `/api/calendar/occurrences/${monday}/skip`, {})).status).toBe(200);
+    expect(armOf(monday)).toBeUndefined();
+    // Closed (done) before its time: the arm is still there, and what is judged when it comes finds it closed.
+    sweep(at("2027-01-05", "08:00"));
+    const tuesday = todoOf(created.id, "2027-01-05");
+    h.db.prepare("UPDATE work_items SET status = 'done', closed_at = ? WHERE id = ?").run(new Date().toISOString(), tuesday);
+    // Skipped by the calendar: its successor fell due.
+    sweep(at("2027-01-06", "08:00"));
+    const wednesday = todoOf(created.id, "2027-01-06");
+    pass(at("2027-01-05", "09:31"));
+    expect(startedIds()).toEqual([]);
+    expect(events(tuesday, "dispatch_schedule_skipped")[0]!.detail?.reason).toMatch(/done, not backlog/);
+    pass(at("2027-01-06", "09:31"));
+    expect(startedIds()).toEqual([wednesday]);
+  });
+
+  it("makes its Todo all the same and starts nobody when the employee has gone, and says why once on the Todo", async () => {
+    w.writeEmployee("ops", "temp-hand");
+    await w.reloadOrg(h);
+    const created = await make(op, { template: { title: "Tidy", assignee: "temp-hand", autoStart: true }, fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    fs.rmSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "ops", "temp-hand.yaml"));
+    await w.reloadOrg(h);
+    pass(at(MONDAY, "09:30"));
+    pass(at(MONDAY, "09:45"));
+    expect(startedIds()).toEqual([]);
+    const said = events(todo, "dispatch_schedule_skipped");
+    expect(said).toHaveLength(1);
+    expect(said[0]!.detail?.reason).toMatch(/"temp-hand" is no longer in the roster/);
+    expect(store.getWorkItem(todo)!.status).toBe("backlog");
+  });
+});
+
+describe("judged each time it fires", () => {
+  async function fireWithout(change: () => unknown, expectReason: RegExp, body: Record<string, unknown> = {}, who: typeof op = op) {
+    const created = await make(who, { fixedTime: "09:30", ...body });
+    const todo = todoOf(created.id, MONDAY);
+    await change();
+    pass(at(MONDAY, "09:30"));
+    expect(startedIds(), `started ${startedIds()}`).toEqual([]);
+    expect(events(todo, "dispatch_schedule_skipped")[0]?.detail?.reason).toMatch(expectReason);
+    expect(events(todo, "dispatch_schedule_skipped")).toHaveLength(1);
+    return { created, todo };
+  }
+  const sql = (statement: string, ...args: unknown[]) => h.db.prepare(statement).run(...args);
+
+  it("when the series was deleted, paused or no longer starts anybody", async () => {
+    const one = await fireWithout(() => sql("UPDATE calendar_series SET ended_at = ?", new Date().toISOString()), /has been deleted/);
+    sql("DELETE FROM calendar_series WHERE id = ?", one.created.id);
+    starts = [];
+    await fireWithout(() => sql("UPDATE calendar_series SET paused = 1"), /is paused/);
+    sql("DELETE FROM calendar_series");
+    await fireWithout(() => sql("UPDATE calendar_series SET template = json_set(template, '$.autoStart', json('false'))"), /no longer starts/);
+  });
+
+  it("when the Todo no longer names an employee, or is not open", async () => {
+    await fireWithout(() => sql("UPDATE work_items SET assignee = NULL WHERE source_ref LIKE 'calendar-series:%'"), /names no employee/);
+    for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) sql(`DELETE FROM ${table}`);
+    await fireWithout(() => sql("UPDATE work_items SET status = 'executing' WHERE source_ref LIKE 'calendar-series:%' AND status = 'backlog'"), /executing, not backlog/);
+  });
+
+  it("when its person has stopped being an active owner, for an employee of theirs", async () => {
+    await fireWithout(() => sql("UPDATE users SET instance_role = 'member' WHERE id = ?", s.other.id), /not an active owner account/,
+      { board: s.otherBoard, template: { title: "Plan", assignee: s.sams, autoStart: true } }, sam);
+    sql("UPDATE users SET instance_role = 'owner' WHERE id = ?", s.other.id);
+  });
+
+  it("when the employee is no longer of the personal department, or the Todo is no longer on its board", async () => {
+    const ownBoard = { board: s.opBoard, template: { title: "Plan", assignee: s.planner, autoStart: true } };
+    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", s.opBoard, `${s.planner}.yaml`);
+    const kept = fs.readFileSync(file, "utf-8");
+    // Its file moved to another department: it is no longer one of its person's.
+    await fireWithout(async () => { fs.mkdirSync(path.join(path.dirname(path.dirname(file)), "ops"), { recursive: true }); fs.rmSync(file); fs.writeFileSync(path.join(path.dirname(path.dirname(file)), "ops", `${s.planner}.yaml`), kept.replace(`department: ${s.opBoard}`, "department: ops")); await w.reloadOrg(h); }, /personal department|not one of its person's/, ownBoard);
+    fs.rmSync(path.join(path.dirname(path.dirname(file)), "ops", `${s.planner}.yaml`));
+    fs.writeFileSync(file, kept);
+    await w.reloadOrg(h);
+    for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) sql(`DELETE FROM ${table}`);
+    starts = [];
+    // The Todo was moved off the personal board: a personal employee is reached by a repeating Todo on its own board and nowhere else.
+    await fireWithout(() => sql("UPDATE work_items SET department = 'ops' WHERE source_ref LIKE 'calendar-series:%'"), /one of a person's own employees/, ownBoard);
+  });
+});
+
+describe("saving one", () => {
+  it("needs an employee to start", async () => {
+    const reply = await op("POST", "/api/calendar/series", { board: "ops", template: { title: "x", autoStart: true }, rule: { freq: "daily", interval: 1 }, kind: "skippable" });
+    expect(reply.status).toBe(400);
+    expect(reply.body.error).toMatch(/template.autoStart needs template.assignee/);
+    expect((await op("POST", "/api/calendar/series", { board: "ops", template: { title: "x", autoStart: "yes" }, rule: { freq: "daily", interval: 1 }, kind: "skippable" })).status).toBe(400);
+  });
+
+  it("on a personal board takes only an employee of that department, else 409 personal_board", async () => {
+    const body = (assignee: string) => ({ board: s.opBoard, template: { title: "Plan", assignee, autoStart: true }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0 });
+    for (const outside of [s.outsider, s.sams, s.members, s.stray]) {
+      const reply = await op("POST", "/api/calendar/series", body(outside));
+      expect([outside, reply.status, reply.body.code]).toEqual([outside, 409, "personal_board"]);
+    }
+    expect((await op("POST", "/api/calendar/series", body(s.planner))).status).toBe(201);
+    // The same employees are no trouble for one that starts nobody.
+    const quiet = await op("POST", "/api/calendar/series", { ...body(s.planner), template: { title: "Plan", assignee: s.planner } });
+    expect(quiet.status).toBe(201);
+  });
+
+  it("starts a personal employee on its own board, through the same rules as pressing Dispatch", async () => {
+    const created = await make(op, { board: s.opBoard, template: { title: "Plan the day", assignee: s.planner, autoStart: true } });
+    expect(pass(at(MONDAY, "08:00")).fired).toBe(1);
+    expect(startedIds()).toEqual([todoOf(created.id, MONDAY)]);
+    expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook" }, behind: ["nobody"] });
+  });
+
+  it("is the operator's to switch on: a member may turn it off and not on", async () => {
+    const made = await member("POST", "/api/calendar/series", {
+      board: s.memberBoard, template: { title: "Read" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
+    });
+    expect(made.status, made.text).toBe(201);
+    const on = await member("PATCH", `/api/calendar/series/${made.body.series.id}`, { template: { assignee: "alice", autoStart: true } });
+    expect(on.status).toBe(400);
+    expect(on.body.error).toMatch(/operator's to set/);
+  });
+});
+
+describe("a board member's calendar", () => {
+  it("makes its Todo and starts nobody, whoever gave it the employee, and the member can change the words", async () => {
+    const made = await member("POST", "/api/calendar/series", {
+      board: s.memberBoard, template: { title: "Read" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
+    });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.series.id as string;
+    // An owner gave it a company employee that starts, as a file edited by hand or an older build could have.
+    h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', 'alice', '$.autoStart', json('true')) WHERE id = ?").run(id);
+    sweep(at("2027-01-05", "08:00"));
+    const second = todoOf(id, "2027-01-05");
+    pass(at("2027-01-05", "08:01"));
+    expect(startedIds()).toEqual([]);
+    expect(store.getWorkItem(second)).toMatchObject({ title: "Read", assignee: "alice" });
+    expect(events(second, "dispatch_schedule_skipped")[0]!.detail?.reason).toMatch(/board member's/);
+    // The member changes the words, and the next one has them.
+    expect((await member("PATCH", `/api/calendar/series/${id}`, { template: { title: "Read the new book" } })).status).toBe(200);
+    sweep(at("2027-01-06", "08:00"));
+    expect(store.getWorkItem(todoOf(id, "2027-01-06"))).toMatchObject({ title: "Read the new book" });
+    pass(at("2027-01-06", "08:01"));
+    expect(startedIds()).toEqual([]);
+  });
+
+  it("makes its Todo and starts nobody for an owner made a member, whatever it named before", async () => {
+    const created = await make(sam, { board: s.otherBoard, template: { title: "Plan", assignee: s.sams, autoStart: true }, fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
+    try {
+      pass(at(MONDAY, "09:30"));
+      expect(startedIds()).toEqual([]);
+      expect(events(todo, "dispatch_schedule_skipped")).toHaveLength(1);
+      expect(store.getWorkItem(todo)!.status).toBe("backlog");
+    } finally {
+      h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
+    }
+  });
+});
+
+describe("changing the series", () => {
+  const patch = (id: string, body: Record<string, unknown>) => op("PATCH", `/api/calendar/series/${id}`, body);
+
+  it("moves what has not been started to the new time and the new employee, and leaves a started one alone", async () => {
+    w.writeEmployee("ops", "bob");
+    await w.reloadOrg(h);
+    const created = await make(op, { fixedTime: "09:30" });
+    const first = todoOf(created.id, MONDAY);
+    pass(at(MONDAY, "09:30"));
+    sweep(at("2027-01-05", "08:00"));
+    const second = todoOf(created.id, "2027-01-05");
+    expect(armOf(second)?.at).toBe(at("2027-01-05", "09:30"));
+    expect((await patch(created.id, { fixedTime: "10:15", template: { assignee: "bob" } })).status).toBe(200);
+    expect(armOf(second)?.at).toBe(at("2027-01-05", "10:15"));
+    expect(store.getWorkItem(second)).toMatchObject({ assignee: "bob" });
+    expect(store.getWorkItem(first)).toMatchObject({ assignee: "alice" });
+    expect(armOf(first)).toBeUndefined();
+    expect(events(first, "dispatch_scheduled").length).toBe(1);
+    pass(at("2027-01-05", "10:15"));
+    expect(startedIds()).toEqual([first, second]);
+  });
+
+  it("takes back what it armed when the switch goes off, and arms again when it is turned back on", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    expect((await patch(created.id, { template: { autoStart: false } })).status).toBe(200);
+    expect(armOf(todo)).toBeUndefined();
+    expect(events(todo, "dispatch_schedule_cancelled")[0]!.detail).toMatchObject({ reason: expect.stringContaining("no longer starts") });
+    expect((await patch(created.id, { template: { autoStart: true } })).status).toBe(200);
+    expect(armOf(todo)?.armedBy).toBe(`series:${created.id}`);
+    pass(at(MONDAY, "09:30"));
+    expect(startedIds()).toEqual([todo]);
+  });
+
+  it("takes back what it armed when the series is paused or deleted", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    expect((await patch(created.id, { paused: true })).status).toBe(200);
+    expect(armOf(todo)).toBeUndefined();
+    expect((await patch(created.id, { paused: false })).status).toBe(200);
+    expect(armOf(todo)).toBeDefined();
+    expect((await op("DELETE", `/api/calendar/series/${created.id}`)).status).toBe(200);
+    expect(armOf(todo)).toBeUndefined();
+  });
+
+  it("does not replace a dispatch somebody set by hand on one, nor bring back one they cancelled, nor move a start date they changed", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    sweep(at("2027-01-05", "08:00"));
+    sweep(at("2027-01-06", "08:00"));
+    const [handSet, cancelled, edited] = [MONDAY, "2027-01-05", "2027-01-06"].map((day) => todoOf(created.id, day));
+    schedule.armDispatchSchedule(h.db, handSet!, "operator", null);
+    const routes = await import("../../gateway/dispatch-schedule-routes.js");
+    routes.cancelScheduledDispatch(store.getWorkItem(cancelled!)!, "operator");
+    const { writeWorkItemStartAt } = await import("../../work-items/start-date.js");
+    writeWorkItemStartAt(h.db, edited!, at("2027-01-06", "16:00"));
+    expect((await patch(created.id, { fixedTime: "11:00" })).status).toBe(200);
+    expect(armOf(handSet!)?.armedBy).toBe("operator");
+    expect(armOf(handSet!)?.at).toBe(at(MONDAY, "09:30"));
+    expect(armOf(cancelled!)).toBeUndefined();
+    expect(armOf(edited!)).toMatchObject({ armedBy: `series:${created.id}`, at: at("2027-01-06", "16:00") });
+  });
+});
+
+describe("an upgraded home", () => {
+  it("changes nothing for a repeat that starts nobody, and starts nobody new", async () => {
+    const created = await make(op, { template: { title: "Water the plants", estimateMin: 15 } });
+    sweep(at("2027-01-05", "08:00"));
+    expect(h.db.prepare("SELECT COUNT(*) FROM work_item_dispatch_schedules").pluck().get()).toBe(0);
+    const todo = todoOf(created.id, MONDAY);
+    expect((await op("GET", `/api/work-items/${todo}/schedule`)).body).toMatchObject({ autoSchedule: true, fixedStart: null });
+    expect(pass(at("2027-01-05", "12:00")).fired).toBe(0);
+    expect(startedIds()).toEqual([]);
+    // A series saved before the switch existed carries no `autoStart` in its template, and is saved again as it is.
+    const before = h.db.prepare("SELECT template FROM calendar_series WHERE id = ?").pluck().get(created.id) as string;
+    expect(JSON.parse(before)).not.toHaveProperty("autoStart");
+    expect((await op("PATCH", `/api/calendar/series/${created.id}`, { template: { title: "Water the plants" } })).status).toBe(200);
+    expect(JSON.parse(h.db.prepare("SELECT template FROM calendar_series WHERE id = ?").pluck().get(created.id) as string)).not.toHaveProperty("autoStart");
+  });
+});

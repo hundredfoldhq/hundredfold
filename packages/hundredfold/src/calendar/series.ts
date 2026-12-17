@@ -14,6 +14,7 @@ import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } fro
 import { actorOfChange, SERIES_ACTOR } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
 import { newId } from "./placement-store.js";
+import { armOccurrence, occurrenceStart, rearmOccurrences, startsEmployee, type Rearmed } from "./series-start.js";
 import { ownerSettings } from "./runs/config.js";
 import { hasOpenBelow, liveWorkOn } from "./series-live-work.js";
 import { seriesProblem } from "./series-access.js";
@@ -48,6 +49,11 @@ export interface SeriesTemplate {
   noChunks?: boolean;
   scheduleId?: string | null;
   dailyCapMin?: number | null;
+  /**
+   * Start the assignee on each Todo (call C89), at its set time or as its day begins. Takes `assignee`, and takes no time on the
+   * calendar: such a Todo has no block and is not auto-scheduled.
+   */
+  autoStart?: boolean;
 }
 
 export interface Series {
@@ -234,13 +240,15 @@ export const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) *
 
 function fieldsOf(series: Series, zone: string, date: string, estimate: { min: number; kind: "confirmed" | "default" }): ScheduleFields {
   const { template } = series;
-  const fixed = series.fixedTime !== null;
+  // One that starts its employee takes none of the person's time: its time is the start's, and it is a line on its day.
+  const starts = startsEmployee(template);
+  const fixed = series.fixedTime !== null && !starts;
   const base: ScheduleFields = {
     owner: series.owner,
     estimateMin: estimate.min,
     estimateKind: estimate.kind,
     progressMin: 0,
-    autoSchedule: !fixed,
+    autoSchedule: !fixed && !starts,
     minChunkMin: template.minChunkMin ?? null,
     noChunks: template.noChunks ?? false,
     scheduleId: template.scheduleId ?? null,
@@ -261,6 +269,7 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
   const settings = ownerSettings(series.owner);
   const estimate = template.estimateMin ? { min: template.estimateMin, kind: "confirmed" as const } : { min: settings.defaultEstimateMin, kind: "default" as const };
   const member = memberIdOf(series.owner) !== undefined;
+  const start = occurrenceStart(series, zone, owed.date);
   return commitChangeSet(db, series.owner, SERIES_AUTHOR, (set) => {
     const item = createWorkItem({
       title: template.title,
@@ -271,8 +280,9 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
       ...(member ? { createdOnBoard: series.board } : {}),
       dueAt: wholeDay(owed.lastDay),
       dueDateOnly: true,
-      // Placed within its period, never before it. A fixed time is at its own time, whatever the period.
-      ...(series.fixedTime === null ? { startAt: wholeDay(owed.date), startDateOnly: true } : {}),
+      // Placed within its period, never before it. A fixed time is at its own time, whatever the period. One that starts its
+      // employee starts at that time, or as its day begins: the same dispatch-for-later a person arms by hand.
+      ...(start.startAt ? { startAt: start.startAt, startDateOnly: start.dateOnly } : {}),
       ...(template.priority !== undefined ? { priority: template.priority } : {}),
       // A connector's Todo is read by no standing of its own: the owner is on it through its person and board.
       source: "connector",
@@ -284,6 +294,7 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
     if (member) writeTodoPerson(db, item.id, series.owner, SERIES_ACTOR, item.createdAt);
     const fields = fieldsOf(series, zone, owed.date, estimate);
     writeScheduleFields(db, item.id, fields, set.at);
+    if (startsEmployee(template) && start.startAt) armOccurrence(db, series.id, item.id, start.startAt, ctx.now);
     db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at, kind) VALUES (?, ?, ?, ?, ?)")
       .run(series.id, owed.date, item.id, new Date(owed.end).toISOString(), series.kind);
     set.record("todo_schedule", item.id, null, { seriesId: series.id, autoSchedule: fields.autoSchedule, fixedStart: fields.fixedStart });
@@ -420,9 +431,23 @@ export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series
     reconcileOccurrences(db, Date.now(), series.id);
     const open = openOccurrences(db, series.id);
     const closed = open.filter((occurrence) => mayClose?.(occurrence.todoId) === true && cancelOccurrence(db, set, occurrence, { mark: "closedWithSeries", outcome: "skipped_by_person", actor: author.actor, reason: author.reason ?? "The repeating Todo was deleted" })).length;
-    const version = writeSeries(db, set, { ...series, endedAt: set.at });
+    const ended = { ...series, endedAt: set.at };
+    const version = writeSeries(db, set, ended);
+    // A series that is over starts nobody: what it armed on the Todos that stay open is taken back.
+    rearmOccurrences(db, series, ended, () => "UTC", openOccurrences(db, series.id), Date.now());
     return { closed, left: open.length - closed, version };
   });
+}
+
+/**
+ * A series was saved: the Todos it made that have not been started follow it (`rearmOccurrences`). Done after the change is
+ * committed and before the sweep makes what is newly owed, which are armed as they are made.
+ */
+export function rearmAfterChange(ctx: SweepContext, before: Series, after: Series): Rearmed {
+  const { db } = ctx;
+  reconcileOccurrences(db, ctx.now, after.id);
+  const zone = () => ownerTimeZone(db, after.owner, ctx.config);
+  return db.transaction(() => rearmOccurrences(db, before, after, zone, openOccurrences(db, after.id), ctx.now)).immediate();
 }
 
 /* ── The sweep ──────────────────────────────────────────────────────────────── */
