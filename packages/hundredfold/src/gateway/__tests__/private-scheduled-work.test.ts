@@ -128,6 +128,27 @@ describe("a message a marked session schedules", () => {
     expect([edited.status, edited.body.code]).toEqual([200, undefined]);
     expect(messages.getScheduledMessage(before)?.message).toBe("the quote is in");
   });
+
+  it("hands its board to the session a message is scheduled for, though it goes out after the window", async () => {
+    makePrivate(db, "home");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const anchor = principal.ensureRemoteMcpAnchor("later@example.com", "codex").id;
+      const [recipient, offBoard] = [newSession("route-worker"), newSession("route-worker")];
+      expect((await call("GET", `/api/work-items/${privateTodo}`, undefined, asSession(anchor))).status).toBe(200);
+      expect((await call("GET", `/api/work-items/${privateTodo}`, undefined, asSession(offBoard))).status).toBe(404);
+      const id = (await schedules(anchor, recipient, "anchor-secret")).body.scheduledMessage.id as string;
+      vi.setSystemTime(Date.now() + 2 * 3_600_000);
+      const { fireScheduledMessage } = await import("../../sessions/scheduled-message-fire.js");
+      const fired = await fireScheduledMessage(id, { connection: () => ({ baseUrl: "http://gateway", token: "test-token" }) });
+      expect([fired?.sent, fired?.status]).toEqual([true, 200]);
+      expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(recipient)).toEqual(["home"]);
+      expect((await call("GET", `/api/sessions/${recipient}`, undefined, asSession(offBoard))).status).toBe(404);
+      expect((await call("GET", `/api/sessions/${recipient}/messages`, undefined, asSession(offBoard))).status).toBe(404);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("a message waiting in a session the operator may read", () => {
