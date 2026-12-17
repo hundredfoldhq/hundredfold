@@ -70,6 +70,13 @@ const allow = async (on: boolean): Promise<void> => {
   if (!on) expect((await owner("op", "DELETE", `/api/people/${cleo.userId}/employee-allowance`)).status).toBe(200);
 };
 
+/** The chat as it would be if nothing else hid it: the personal board's mark that every chat of a personal employee is made with is gone. */
+function unmarked(id: string): string {
+  h.db.prepare("DELETE FROM session_private_marks WHERE session_id = ?").run(id);
+  h.db.prepare("DELETE FROM personal_employee_sessions WHERE session_id = ?").run(id);
+  return id;
+}
+
 function heldChat(employee: string, extra: { title?: string; words?: string; todo?: string } = {}): string {
   const id = registry.createSession({
     engine: "claude", source: "web", sourceRef: `owners:${Math.random()}`, sessionKey: `owners:${Math.random()}`, employee, model: "sonnet", people: [`user:${cleo.userId}`],
@@ -144,12 +151,14 @@ describe("what the owners never see of a member's chats, by any list, search or 
     ["the cost report", "GET", "/api/cost/report", false],
   ])("%s", async (_name, method, url, finds) => {
     const chat = heldChat(PLANNER, { words: SECRET_WORDS });
+    const bare = unmarked(heldChat(PLANNER, { words: SECRET_WORDS }));
     const control = registry.createSession({ engine: "claude", source: "web", sourceRef: `control:${Math.random()}`, sessionKey: `control:${Math.random()}`, employee: "alice", title: OPEN_TITLE } as never).id;
     registry.insertMessage(control, "user", OPEN_WORDS);
     for (const { who, ask } of askers()) {
       const reply = await ask(method, url);
       expect([200, 404], who).toContain(reply.status);
       expect(reply.text, `${who}: the member's chat`).not.toContain(chat);
+      expect(reply.text, `${who}: the member's chat, with no board's mark on it`).not.toContain(bare);
       if (finds) expect(reply.text, `${who}: the control chat is found`).toContain(control);
       // Nothing of what is said or how it is titled comes back.
       expect(reply.text, who).not.toContain(MARK);
@@ -171,19 +180,23 @@ describe("what the owners never see of a member's chats, by any list, search or 
     ["pause its queue", "POST", (id: string) => `/api/sessions/${id}/queue/pause`],
     ["read its files", "GET", (id: string) => `/api/sessions/${id}/files/read?path=x`],
   ])("%s: answered as for an id nobody made", async (_name, method, url) => {
-    const chat = heldChat(PLANNER);
+    const [chat, bare] = [heldChat(PLANNER), unmarked(heldChat(PLANNER))];
     for (const { who, ask } of askers()) {
       const body = method === "GET" || method === "DELETE" ? undefined : { message: "hello", title: "x" };
       const unknown = await ask(method, url(MADE_UP), body);
-      const reply = await ask(method, url(chat), body);
-      expect({ status: reply.status, text: reply.text }, who).toEqual({ status: unknown.status, text: unknown.text });
+      for (const id of [chat, bare]) {
+        const reply = await ask(method, url(id), body);
+        expect({ status: reply.status, text: reply.text }, `${who}: ${id === bare ? "with no board's mark" : "marked"}`).toEqual({ status: unknown.status, text: unknown.text });
+      }
     }
-    expect(registry.getSession(chat)?.archivedAt ?? null).toBeNull();
-    expect(registry.getMessages(chat)).toHaveLength(1);
+    for (const id of [chat, bare]) {
+      expect(registry.getSession(id)?.archivedAt ?? null).toBeNull();
+      expect(registry.getMessages(id)).toHaveLength(1);
+    }
   });
 
-  it("goes to no owner's socket, whoever the owner is, and to the member alone", () => {
-    const chat = heldChat(PLANNER);
+  it.each([["marked", false], ["with no board's mark on it", true]])("goes to no owner's socket, whoever the owner is, and to the member alone: %s", (_name, bare) => {
+    const chat = bare ? unmarked(heldChat(PLANNER)) : heldChat(PLANNER);
     const person = `user:${cleo.userId}`;
     const readers = [
       { who: "the operator", reader: { kind: "person" as const, slots: ["@operator"], owner: true } },

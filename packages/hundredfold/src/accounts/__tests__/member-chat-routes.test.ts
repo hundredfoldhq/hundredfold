@@ -109,6 +109,24 @@ function build(): Array<{ label: string; id: string }> {
     { label: "the operator's scheduler run", id: s.opRun },
     { label: "the member's own scheduler run", id: ownRun(cleo) },
     { label: "a chat of an employee they had as an owner, made unheld", id: exUnheld },
+    { label: "a scheduler run's session before its row is written: held to the calendar's two tools, and no row names it yet", id: (() => {
+      const person = `user:${cleo.userId}`;
+      return registry.createSession({
+        engine: "claude", source: "calendar", sourceRef: `early-run:${Math.random()}`, sessionKey: `early-run:${Math.random()}`, employee: PLANNER,
+        held: { person, toolset: "calendar-run", tools: ["calendar_run_context", "calendar_run_submit"] }, people: [person],
+      } as never).id;
+    })() },
+    { label: "a chat of theirs that a scheduler run's row names", id: (() => {
+      const id = heldChat(cleo, PLANNER);
+      h.db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES (?, ?, 'manual', 'applied', 'f', ?, ?)")
+        .run(`run_named_${Math.random()}`, `user:${bo.userId}`, new Date().toISOString(), id);
+      return id;
+    })() },
+    { label: "a chat held for them with no employee", id: (() => {
+      const id = heldChat(cleo, PLANNER);
+      h.db.prepare("UPDATE sessions SET employee = NULL WHERE id = ?").run(id);
+      return id;
+    })() },
     { label: "their own employee's chat that was never held", id: (() => {
       // An unheld chat of cleo's own employee: the hold row is taken away, as one made before holds existed has none.
       const id = heldChat(cleo, SCRIBE);

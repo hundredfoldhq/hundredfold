@@ -168,6 +168,21 @@ describe("a member's socket, told nothing of any other session", () => {
     h.rt.memberSockets.remove(socket);
   });
 
+  it("is told nothing, and is not closed on, an event for a chat whose row is gone or that has no employee", () => {
+    const socket = listen(cleo);
+    const gone = heldChat(cleo, PLANNER);
+    registry.deleteSession(gone);
+    const bare = heldChat(cleo, PLANNER);
+    h.db.prepare("UPDATE sessions SET employee = NULL WHERE id = ?").run(bare);
+    for (const id of [gone, bare]) {
+      hear("session:updated", { sessionId: id });
+      hear("session:delta", { sessionId: id, type: "text", content: "words" });
+    }
+    expect(socket.frames).toEqual([]);
+    expect(socket.closedWith).toBeUndefined();
+    h.rt.memberSockets.remove(socket);
+  });
+
   it("the other member hears nothing of this member's chat either", () => {
     const mine = listen(cleo);
     const theirs = listen(bo);
