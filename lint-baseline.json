@@ -716,7 +716,6 @@
       "max-params"
     ],
     "packages/web/src/routes/todos/filter-bar.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/list/list-group.tsx": [
@@ -790,7 +789,6 @@
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/todo-filter-sheet.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/routes/todos/todo-status-mutation.ts": [

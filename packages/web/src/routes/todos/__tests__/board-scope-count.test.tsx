@@ -101,12 +101,12 @@ describe("useBoardScopeCount", () => {
   })
 
   it("keeps the board's own scope in the total, and drops only the chips", async () => {
-    await count({ fields: { sprint: { values: ["active"] }, agent: { values: ["senior-developer"] } } }, { kind: "department", slug: "marid" })
+    await count({ fields: { sprint: { values: ["active"] }, agent: { values: ["scout"] } } }, { kind: "department", slug: "platform" })
     const calls = listWorkItems.mock.calls.map(([params]) => params)
     const shown = calls.find((params) => sprintsOf(params))
     const total = calls.find((params) => !sprintsOf(params))
-    expect(shown).toMatchObject({ department: "marid", rootsOnly: true, match: [{ field: "assignee", values: ["senior-developer"] }, { field: "sprint", values: ["active"] }] })
-    expect(total).toMatchObject({ department: "marid", rootsOnly: true })
+    expect(shown).toMatchObject({ department: "platform", rootsOnly: true, match: [{ field: "assignee", values: ["scout"] }, { field: "sprint", values: ["active"] }] })
+    expect(total).toMatchObject({ department: "platform", rootsOnly: true })
     expect(total.match).toBeUndefined()
   })
 })
