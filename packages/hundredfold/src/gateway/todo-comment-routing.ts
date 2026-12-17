@@ -1,3 +1,4 @@
+import { heldAuthorLabel } from "./held/annotation.js";
 import { logger } from "../shared/logger.js";
 import { scopedMentionRefusal, scopedReplyAllowed } from "./department-scope/comments.js";
 import type { Employee, Session } from "../shared/types.js";
@@ -62,7 +63,7 @@ export interface CommentWake {
 
 /** A comment's author as an agent should read them: a board member as "<name> (board member)", never as the operator. */
 function authorLabel(comment: WorkItemComment): string {
-  return isMemberIdentity(comment.author) ? memberLabel(comment.author) : comment.author;
+  return isMemberIdentity(comment.author) ? heldAuthorLabel(initDb(), comment.sessionId) ?? memberLabel(comment.author) : comment.author;
 }
 
 /** Whether the operator wrote the comment. The remote MCP connector is the operator's own door, though its comments carry its session. */

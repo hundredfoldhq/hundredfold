@@ -1,6 +1,7 @@
 import { getWorkItemSpend, listWorkItemEvents, type queryWorkItems, type WorkItem, type WorkItemEvent, type WorkItemTree, type WorkItemTreeNode } from "../work-items/store.js";
 import { isTodoId } from "../work-items/id.js";
 import { commentsTail, type CommentPage } from "../work-items/comments.js";
+import { heldAuthorLabel } from "./held/annotation.js";
 import { isMemberIdentity, memberDisplayName, outwardComment } from "../work-items/member-identity.js";
 import { blockedSet, isBlocked, listRelations, type WorkItemRelationView } from "../work-items/relations.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
@@ -302,8 +303,14 @@ function sessionRef(item: WorkItem): Record<string, string> | null {
 }
 
 /** A comment page as every outward serialiser shows it: a board member's comment is of the `member` kind, not the `system` it is stored as. */
-export function outwardCommentPage<T extends CommentPage>(page: T, reader: DecisionReader = OPERATOR_READER): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment> & { decision?: DecisionWire }> } {
-  return { ...page, comments: withComments(initDb(), page.comments.map((comment) => outwardComment(comment)), reader) };
+export function outwardCommentPage<T extends CommentPage>(page: T, reader: DecisionReader = OPERATOR_READER): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment> & { decision?: DecisionWire; authorLabel?: string }> } {
+  const db = initDb();
+  // A board member's employee wrote as its member: a reader is told whose words they are (call C93).
+  const labelled = page.comments.map((comment) => {
+    const label = heldAuthorLabel(db, comment.sessionId);
+    return label ? { ...outwardComment(comment), authorLabel: label } : outwardComment(comment);
+  });
+  return { ...page, comments: withComments(db, labelled, reader) };
 }
 
 type NamedMember = { kind: "member"; displayName: string; owner?: true };
