@@ -7,7 +7,7 @@ import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkIte
 import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todos"
 import { useQueryInvalidation } from "@/hooks/use-query-invalidation"
 import TodoBoardPage from "../board/board-page"
-import { boardColumnQueryKey, boardScopeParams } from "../board/use-board"
+import { STARTABLE_REFETCH_MS, boardColumnQueryKey, boardScopeParams, startableRefetch } from "../board/use-board"
 import { clearBoardScrollCache } from "../board/board-route"
 import { useSetWorkItemStatus } from "../use-todos"
 import type { GatewayEvent, GatewayEventListener } from "@hundredfold/gateway-events"
@@ -464,6 +464,12 @@ describe("the board surface", () => {
     expect(calls.some((p) => p.limit === 1 && p.startable === true)).toBe(true)
     expect(calls.some((p) => p.limit === 1 && !p.startable)).toBe(true)
     expectColumnCountMatchesCards("backlog")
+  })
+
+  it("asks again every minute only while the start-date filter is on", () => {
+    expect(startableRefetch({ status: "open", startable: true })).toBe(STARTABLE_REFETCH_MS)
+    expect(STARTABLE_REFETCH_MS).toBe(60_000)
+    expect(startableRefetch({ status: "open" })).toBe(false)
   })
 
   it("sends no start-date filter when it is off", async () => {

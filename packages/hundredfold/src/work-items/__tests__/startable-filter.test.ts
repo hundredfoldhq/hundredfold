@@ -58,6 +58,30 @@ describe("startable list filter", () => {
   });
 });
 
+describe("startable and status", () => {
+  it("hides only backlog Todos: one already under way or closed stays, whatever its start date", () => {
+    const future = "2027-06-01T09:00:00.000Z";
+    const running = store.createWorkItem({ title: "running, future start", startAt: future });
+    const closed = store.createWorkItem({ title: "done, future start", startAt: future });
+    const waiting = store.createWorkItem({ title: "waiting, future start", startAt: future });
+    // The filter reads the stored status; the transition rules are not what is under test.
+    db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run("executing", running.id);
+    db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run("done", closed.id);
+    const startable = { instant: NOW, day: TODAY };
+    const titles = titlesWith(startable);
+    expect(titles).toContain("running, future start");
+    expect(titles).toContain("done, future start");
+    expect(titles).not.toContain("waiting, future start");
+    const page = store.queryWorkItems({ startable, limit: 1 });
+    expect(page.totals.executing).toBe(1);
+    expect(page.totals.done).toBe(1);
+    // The five startable backlog Todos of the first test; every backlog Todo with a start ahead is out, this one too.
+    expect(page.totals.backlog).toBe(5);
+    expect(store.queryWorkItems({ limit: 1 }).totals.backlog).toBe(8);
+    expect(waiting.status).toBe("backlog");
+  });
+});
+
 describe("startable query param", () => {
   const read = (qs: string) => query.readWorkItemQueryParams(new URL(`http://x/api/work-items?${qs}`));
 

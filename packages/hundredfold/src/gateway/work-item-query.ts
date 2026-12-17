@@ -237,7 +237,7 @@ const readSprintFilter: FilterReader = (url, filter) => {
   return undefined;
 };
 
-/** `startable=true` leaves out Todos whose start date is still ahead, read now. `zone` (an IANA name, the host's when
+/** `startable=true` leaves out backlog Todos whose start date is still ahead, read now. `zone` (an IANA name, the host's when
  *  left out) says where a whole-day start begins. Anything but `true` is no filter. */
 const readStartableFilter: FilterReader = (url, filter) => {
   if (readCleanSearchParam(url, 'startable') !== 'true') return undefined;

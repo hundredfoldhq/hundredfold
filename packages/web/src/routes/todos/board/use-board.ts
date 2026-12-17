@@ -163,7 +163,7 @@ export function boardColumnQueryKey(board: BoardId, status: WorkItemStatusWire, 
 /** The gateway reads "now" at each request, so a Todo whose start date passes while the board is open comes back on the
  *  next read. With the Start filter on, the board asks again this often; with it off, it does not poll. */
 export const STARTABLE_REFETCH_MS = 60_000
-const startableRefetch = (filters: TodoFilters): number | false => (filters.startable ? STARTABLE_REFETCH_MS : false)
+export const startableRefetch = (filters: TodoFilters): number | false => (filters.startable ? STARTABLE_REFETCH_MS : false)
 
 function filterKeyParts(filters: TodoFilters): string[] {
   return [
