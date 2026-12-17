@@ -2,7 +2,7 @@ import type { Employee, EngineLimitBucket, EngineLimitEngineSnapshot, Hundredfol
 import { goKeyFor, declaredGoProviders, isGoProvider, type GoKeyDeps } from "./opencode-go-key.js";
 import { readGoUsage, unavailableUsage, type ReadGoUsageOptions } from "./opencode-go-usage.js";
 import { declaredOpenrouterProviders, isOpenrouterProvider, openrouterKeyFor } from "./openrouter-key.js";
-import { readOpenrouterUsage, unavailableOpenrouterUsage, type ReadOpenrouterUsageOptions } from "./openrouter-usage.js";
+import { OPENROUTER_PROVIDER, readOpenrouterUsage, unavailableOpenrouterUsage, type ReadOpenrouterUsageOptions } from "./openrouter-usage.js";
 import { meteredLimitFor, OPENCODE_UNMETERED_FALLBACK_REASON, OPENCODE_UNMETERED_REASON } from "./engine-limits-opencode.js";
 import { rosterEmployees } from "./engine-limits-accounts.js";
 
@@ -91,19 +91,30 @@ function reasonFields(reason: string | undefined): { unsupportedReason?: string 
 }
 
 /**
- * The engine snapshot with the provider's reading on it, when the engine's own default provider is a Go provider
- * and has one that no declared account covers (an account's card carries its own). A reading that arrived turns an
- * engine that had nothing to meter into a snapshot; one that did not leaves every other field as it was.
+ * The reading the engine's own card carries: the default provider's, when no declared account covers it; failing that
+ * OpenRouter's, when a model other than the default (an employee's) runs on the built-in provider and no account covers
+ * it. `providerUsage` is one field, so the default provider's reading takes it where both exist.
+ */
+function engineReading(snap: EngineLimitEngineSnapshot, config: HundredfoldConfig, usage: ReadonlyMap<string, ProviderUsage>): ProviderUsage | undefined {
+  const declared = new Set([...declaredGoProviders(config), ...declaredOpenrouterProviders(config)]);
+  const provider = providerOf(config.engines.opencode?.model ?? snap.defaultModel);
+  const own = provider === undefined || declared.has(provider) ? undefined : usage.get(provider);
+  return own ?? (declared.has(OPENROUTER_PROVIDER) ? undefined : usage.get(OPENROUTER_PROVIDER));
+}
+
+/**
+ * The engine snapshot with the provider's reading on it, when the engine's own default provider has one that no
+ * declared account covers (an account's card carries its own), or else an OpenRouter reading no account covers.
+ * A reading that arrived turns an engine that had nothing to meter into a snapshot; one that did not leaves every
+ * other field as it was.
  */
 export function withEngineUsage(
   snap: EngineLimitEngineSnapshot,
   config: HundredfoldConfig,
   usage: ReadonlyMap<string, ProviderUsage>,
 ): EngineLimitEngineSnapshot {
-  const provider = providerOf(config.engines.opencode?.model ?? snap.defaultModel);
-  const reading = provider === undefined ? undefined : usage.get(provider);
-  if (provider === undefined || reading === undefined) return snap;
-  if (declaredGoProviders(config).includes(provider) || declaredOpenrouterProviders(config).includes(provider)) return snap;
+  const reading = engineReading(snap, config, usage);
+  if (reading === undefined) return snap;
   const { unsupportedReason, ...rest } = snap;
   if (reading.status === "ok" && snap.available) return { ...rest, status: "snapshot", providerUsage: reading };
   // "No quota endpoint" is untrue of a provider that has one; the reading says why it could not be had.

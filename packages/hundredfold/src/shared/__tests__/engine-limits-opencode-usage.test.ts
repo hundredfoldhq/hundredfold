@@ -228,6 +228,21 @@ describe("OpenRouter's reading", () => {
     expect(covered.providerUsage).toBeUndefined();
   });
 
+  it("shows OpenRouter on the engine's own card when only an employee runs on it, beside a default provider an account covers", () => {
+    const credit = { keyUsedUsd: 3.5 };
+    const reading: ProviderUsage = { source: "OpenRouter usage API", status: "ok", fetchedAt: NOW.toISOString(), windows: [], provider: "openrouter", credit };
+    const goReading = { ...reading, provider: "opencode-go", windows: [], credit: undefined };
+    const config = cfg({ model: "opencode-go/flash", accounts: { go: { provider: "opencode-go" } } });
+    const snap = withEngineUsage({ ...unmetered(), defaultModel: "opencode-go/flash" }, config, new Map([["openrouter", reading], ["opencode-go", goReading]]));
+    expect(snap).toMatchObject({ status: "snapshot", providerUsage: { provider: "openrouter", credit } });
+    // The default provider's own reading, when no account covers it, keeps the field.
+    const bare = withEngineUsage({ ...unmetered(), defaultModel: "opencode-go/flash" }, cfg(), new Map([["openrouter", reading], ["opencode-go", goReading]]));
+    expect(bare.providerUsage?.provider).toBe("opencode-go");
+    // And an account that declares OpenRouter keeps it for its own card.
+    const declared = withEngineUsage(unmetered(), cfg({ model: "opencode-go/flash", accounts: { main: { provider: "openrouter" } } }), new Map([["openrouter", reading]]));
+    expect(declared.providerUsage).toBeUndefined();
+  });
+
   it("puts the reading on the account's snapshot", () => {
     const reading: ProviderUsage = { source: "OpenRouter usage API", status: "ok", fetchedAt: NOW.toISOString(), windows: [], provider: "router-b", credit: { keyUsedUsd: 3.5 } };
     const [account] = collectOpencodeAccounts(cfg({ accounts: ROUTER_ACCOUNTS }), { ...unmetered(), buckets: [] }, { employees: [], env: {}, health: {}, now: NOW, providerUsage: new Map([["router-b", reading]]) })!;
