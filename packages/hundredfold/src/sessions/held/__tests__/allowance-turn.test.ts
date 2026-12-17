@@ -6,6 +6,7 @@ import { memberIdentity } from "../../../work-items/member-identity.js";
 import { chatTurnsWithoutCost, spendOfPerson } from "../../../calendar/runs/spend.js";
 import { createSession, deleteSession, recordTurnAccounting } from "../../registry.js";
 import { accountingOf } from "../../turn/accounting.js";
+import { applyTurnCost } from "../../../engines/claude-turn-cost.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
 import { allowMember, turnOffMember } from "../member-allowance.js";
@@ -147,6 +148,30 @@ describe("the check before every turn of a member's employee", () => {
     // A turn that reached a model, and has no figure and no earlier record, is the one that is unknown.
     recordTurnAccounting(session, { numTurns: 1, usage: [{ model: "a-model-without-a-price", inputTokens: 5, outputTokens: 5 }] }, { receipt: true });
     expect(chatTurnsWithoutCost(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
+  });
+
+  it("is held by a turn the engine itself could not cost (its transcript unreadable), which leaves no tokens, and not by a refusal or an error", async () => {
+    const person = allowed({ limitUsd: 1000 });
+    initDb().prepare("DELETE FROM turn_usage").run();
+    initDb().prepare("DELETE FROM member_unknown_turns").run();
+    const session = chat(person);
+    initDb().prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'e', 'd', ?, ?)").run(session, person, new Date().toISOString());
+    const settle = (result: EngineResult) => recordTurnAccounting(session, accountingOf(result, MODEL), { receipt: true });
+    // The claude engine, which could not read what the turn cost: it drops the cost and the tokens and says the turn is unpriced.
+    const unreadable = { name: "claude", run: vi.fn().mockImplementation(async () => {
+      const result: EngineResult = { sessionId: "e", result: "an answer", numTurns: 1 };
+      applyTurnCost(result, "unreadable", MODEL, { turnFrom: Date.now(), conversation: "c1" });
+      return result;
+    }) };
+    const first = await timedEngine(unreadable).run(opts(session));
+    expect(first).toMatchObject({ result: "an answer", unpricedTurns: 1 });
+    settle(first);
+    expect(initDb().prepare("SELECT turns, cost, input_tokens AS tokens FROM turn_usage WHERE session_id = ?").all(session)).toEqual([{ turns: 1, cost: null, tokens: null }]);
+    expect(await timedEngine(answers()).run(opts(session))).toMatchObject({ error: expect.stringMatching(/not known/) });
+    // An owner saving the allowance clears it, and the next turn runs.
+    allowMember(initDb(), person, { ...GOOD, limitUsd: 1000 }, "@operator", new Date(Date.now() + 1).toISOString());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await timedEngine(answers()).run(opts(session))).toMatchObject({ result: "ok" });
   });
 
   it("judges the model a turn really runs on: the turn's, else the session's, else the engine's configured one, and none is refused", async () => {

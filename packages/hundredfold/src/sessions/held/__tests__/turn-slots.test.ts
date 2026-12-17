@@ -4,7 +4,7 @@ import { initDb } from "../../../shared/db.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
 import { createSession, deleteSession } from "../../registry.js";
-import { markSessionStopped } from "../../stopped-marker.js";
+import { clearSessionStopped, markSessionStopped } from "../../stopped-marker.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
 import { allowMember } from "../member-allowance.js";
@@ -165,6 +165,28 @@ describe("two turns at once for a member", () => {
     expect(slow.started).not.toContain(stopped);
     slow.end(1);
     slow.end(2);
+    await Promise.all(turns);
+  });
+
+  it("ends a turn stopped while it waited even when the person sends something else straight after, which does run", async () => {
+    const person = allowed();
+    const slow = slowEngine();
+    const stopped = chat(person);
+    const turns = [timedEngine(slow.engine).run(opts(chat(person))), timedEngine(slow.engine).run(opts(chat(person))), timedEngine(slow.engine).run(opts(stopped))];
+    await tick();
+    expect(turnsOf(person)).toEqual({ running: 2, waiting: 1 });
+    markSessionStopped(stopped);
+    // The message route clears the stop the moment it accepts the next message, and that message's turn takes its place in line.
+    clearSessionStopped(stopped);
+    const next = timedEngine(slow.engine).run(opts(stopped));
+    await tick();
+    slow.end(0);
+    expect(await turns[2]).toMatchObject({ result: "", error: expect.stringMatching(/this chat was stopped/) });
+    await tick();
+    expect(slow.started.filter((id) => id === stopped)).toEqual([stopped]);
+    slow.end(1);
+    slow.end(2);
+    expect(await next).toMatchObject({ result: "answer 2" });
     await Promise.all(turns);
   });
 

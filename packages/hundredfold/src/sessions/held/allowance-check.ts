@@ -74,6 +74,21 @@ export function unknownSince(allowance: MemberAllowance | undefined, since: stri
   return cleared !== undefined && cleared + 1 > Date.parse(since) ? new Date(cleared + 1).toISOString() : since;
 }
 
+/**
+ * Turns since `from` whose cost is not known: a scheduler run with none; a chat turn that reached a model and reported tokens with
+ * no figure for them; and a turn the engine itself said it could not cost, which leaves no tokens and is written down as it ends
+ * (`recordUnknownTurn`). A turn that was refused or failed before any model ran is none of them.
+ */
+export function unknownTurnsOf(db: DatabaseType, person: string, from: string): number {
+  const said = db.prepare("SELECT COUNT(*) FROM member_unknown_turns WHERE person = ? AND at_ms >= ?").pluck().get(person, Date.parse(from)) as number;
+  return runsWithoutCost(db, person, from) + chatTurnsWithoutCost(db, person, from) + said;
+}
+
+/** Writes down that the turn that just ended, of this person's, has a cost nobody knows. */
+export function recordUnknownTurn(db: DatabaseType, person: string, at: number = Date.now()): void {
+  db.prepare("INSERT INTO member_unknown_turns (person, at_ms) VALUES (?, ?)").run(person, at);
+}
+
 /** The month's figure against the limit, then against a cost nobody knows. */
 function spendRefusal(db: DatabaseType, allowance: MemberAllowance, person: string, since: string, startsAgain: string): TurnRefusal | undefined {
   const day = formatDay(startsAgain);
@@ -84,7 +99,7 @@ function spendRefusal(db: DatabaseType, allowance: MemberAllowance, person: stri
     return refuse("limit", message, startsAgain);
   }
   const from = unknownSince(allowance, since);
-  if (runsWithoutCost(db, person, from) + chatTurnsWithoutCost(db, person, from) > 0) {
+  if (unknownTurnsOf(db, person, from) > 0) {
     return refuse("cost-unknown", `What a turn of your assistants cost this month is not known, so nothing of theirs starts until an owner saves your allowance, or until ${day}. The owners have been told.`, startsAgain);
   }
   return undefined;

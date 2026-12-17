@@ -1,7 +1,7 @@
 import { accountOfPerson } from "../calendar/privacy/request-person.js";
-import { chatTurnsWithoutCost, runsWithoutCost, spendOfPerson } from "../calendar/runs/spend.js";
+import { spendOfPerson } from "../calendar/runs/spend.js";
 import { json } from "../gateway/route-helpers.js";
-import { checkMemberTurn, unknownSince } from "../sessions/held/allowance-check.js";
+import { checkMemberTurn, unknownSince, unknownTurnsOf } from "../sessions/held/allowance-check.js";
 import { monthOfPerson } from "../sessions/held/allowance-month.js";
 import { allowanceChoices, allowMember, checkedAllowance, readAllowance, turnOffMember } from "../sessions/held/member-allowance.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -47,7 +47,7 @@ function monthView(ctx: AccountRouteContext, person: string): Record<string, unk
     hold: verdict.ok ? null : { reason: verdict.reason, message: verdict.message },
     since: month.since, startsAgain: month.startsAgain, timeZone: month.zone,
     costUsd: spend.costUsd, runsCostUsd: spend.runsCostUsd, chatsCostUsd: spend.chatsCostUsd, chats: spend.chats, runs: spend.runs,
-    costUnknownTurns: runsWithoutCost(db, person, from) + chatTurnsWithoutCost(db, person, from),
+    costUnknownTurns: unknownTurnsOf(db, person, from),
   };
 }
 

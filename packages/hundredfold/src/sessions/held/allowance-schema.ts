@@ -6,6 +6,9 @@
  * `limit_usd` has no default: an owner writes the figure, and 0 is one. `cost_cleared_at` is when an owner last saved the row: a
  * turn of unknown cost that ran before it no longer holds the member's next turns, and counts at zero.
  *
+ * `member_unknown_turns`: a turn the engine itself said it could not cost (it reported no cost and no tokens, the ledger having
+ * no column for that), written as the turn ends. A refused turn, or one that failed before a model ran, says no such thing.
+ *
  * `member_allowance_notices`: what the owners were told about a member in a month, so that each is said once.
  */
 export const MEMBER_ALLOWANCE_DDL = `
@@ -21,6 +24,11 @@ CREATE TABLE IF NOT EXISTS member_employee_allowance (
   turned_off_by  TEXT,
   turned_off_at  TEXT
 );
+CREATE TABLE IF NOT EXISTS member_unknown_turns (
+  person  TEXT NOT NULL,
+  at_ms   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_member_unknown_turns ON member_unknown_turns (person, at_ms);
 CREATE TABLE IF NOT EXISTS member_allowance_notices (
   person   TEXT NOT NULL,
   kind     TEXT NOT NULL,

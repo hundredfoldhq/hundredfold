@@ -1,7 +1,8 @@
 import { initDb } from "../../shared/db.js";
 import { loadConfig } from "../../shared/config.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig, Session } from "../../shared/types.js";
-import { checkMemberTurn, tellOwnersOnce, type TurnRefusal } from "./allowance-check.js";
+import { stopCountOf } from "../stopped-marker.js";
+import { checkMemberTurn, recordUnknownTurn, tellOwnersOnce, type TurnRefusal } from "./allowance-check.js";
 import { monthOfPerson } from "./allowance-month.js";
 import { getHold, HOLD_CHECK_PERSON } from "./held-sessions.js";
 import { takeTurnSlot } from "./turn-slots.js";
@@ -19,6 +20,7 @@ export interface AllowedTurn {
   opts: Pick<EngineRunOpts, "model">;
 }
 
+const STOPPED = "held: this chat was stopped";
 const refused = (error: string): EngineResult => ({ sessionId: "", result: "", error });
 
 /** Says why a turn did not start, and tells the owners of it once in the month where it is theirs to act on. */
@@ -53,15 +55,20 @@ export async function runWithinAllowance(
   const ask = () => checkMemberTurn(initDb(), loadConfig(), { person, toolset, engine: session.engine, model });
   const first = ask();
   if (!first.ok) return refusal(person, first);
+  // A stop that comes while the turn waits for a place ends it, even if something is sent to the chat straight after.
+  const stopsBefore = stopCountOf(session.id);
   const slot = await takeTurnSlot(person);
   try {
     if (slot.waited) {
-      const gone = cannotRunAfterWaiting();
+      const gone = stopCountOf(session.id) !== stopsBefore ? STOPPED : cannotRunAfterWaiting();
       if (gone) return refused(gone);
       const second = ask();
       if (!second.ok) return refusal(person, second);
     }
-    return await run();
+    const result = await run();
+    // A turn the engine said it could not cost holds the member's next ones, as one that reported tokens with no figure does.
+    if ((result.unpricedTurns ?? 0) > 0) recordUnknownTurn(initDb(), person);
+    return result;
   } finally {
     slot.release();
   }
