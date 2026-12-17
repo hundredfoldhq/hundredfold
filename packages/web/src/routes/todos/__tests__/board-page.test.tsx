@@ -515,10 +515,13 @@ describe("the board surface", () => {
     it("lists Done and Cancelled cards in one newest-closed-first list, marks the cancelled ones, and puts a Todo moved to Done on top after a refresh", async () => {
       Object.assign(closedAt, {
         "TSK-1": "2026-07-01T00:00:00.000Z", "TSK-2": "2026-07-03T00:00:00.000Z", "TSK-3": "2026-07-02T00:00:00.000Z",
-        "TSK-4": "2026-07-02T12:00:00.000Z", "TSK-5": "2026-06-30T00:00:00.000Z",
+        "TSK-4": "2026-07-04T00:00:00.000Z", "TSK-5": "2026-06-30T00:00:00.000Z",
       })
-      rows.done = ["TSK-1", "TSK-2", "TSK-3"].map((id) => compact({ id, status: "done", updatedAt: closedAt[id] }))
-      rows.cancelled = ["TSK-4", "TSK-5"].map((id) => compact({ id, status: "cancelled", updatedAt: closedAt[id] }))
+      // TSK-2 got a comment long after TSK-4 closed, so its updatedAt is the newest of all: only closedAt orders them.
+      const closedRow = (id: string, status: WorkItemStatusWire) =>
+        compact({ id, status, closedAt: closedAt[id], updatedAt: id === "TSK-2" ? "2026-08-01T00:00:00.000Z" : closedAt[id] })
+      rows.done = ["TSK-1", "TSK-2", "TSK-3"].map((id) => closedRow(id, "done"))
+      rows.cancelled = ["TSK-4", "TSK-5"].map((id) => closedRow(id, "cancelled"))
       serveClosedOrder()
       const { client } = renderBoard("/todos/b/platform")
       fireEvent.click(await screen.findByTestId("board-closed-rail"))
@@ -526,7 +529,7 @@ describe("the board surface", () => {
       await waitFor(() => expect(ids("board-closed-list")).toHaveLength(5))
       // Cancelled cards sit among the done ones by when they closed, not in a second group under them.
       expect(ids("board-closed-list")).toEqual(
-        ["board-card-TSK-2", "board-card-TSK-4", "board-card-TSK-3", "board-card-TSK-1", "board-card-TSK-5"],
+        ["board-card-TSK-4", "board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1", "board-card-TSK-5"],
       )
       // The marker is on the card: its state circle names the state.
       const marked = (id: string, state: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("img", { name: state })
@@ -536,7 +539,7 @@ describe("the board surface", () => {
 
       // A Todo finishes: the next refresh lists it first.
       closedAt["TSK-6"] = "2026-07-09T00:00:00.000Z"
-      rows.done = [...(rows.done ?? []), compact({ id: "TSK-6", status: "done", updatedAt: closedAt["TSK-6"] })]
+      rows.done = [...(rows.done ?? []), closedRow("TSK-6", "done")]
       await client.invalidateQueries({ queryKey: ["work-items"] })
       await waitFor(() => expect(ids("board-closed-list")[0]).toBe("board-card-TSK-6"))
     })

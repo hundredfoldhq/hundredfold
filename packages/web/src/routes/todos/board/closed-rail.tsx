@@ -59,13 +59,13 @@ export function ClosedColumnList({ children, hasMore, loadMore, loadingMore }: C
 }
 
 /** Merges the per-status lists (each already newest-closed first from the gateway) into one, keeping each list's own
- *  order and taking the newer head each step. The compact row carries no close time, so the two lists are weighed by
- *  `updatedAt`, which a close stamps; a card with an optimistic move is the newest closed, so it leads. */
+ *  order and taking the newer head each step, by close time (`updatedAt` on a gateway that omits it, which a later
+ *  comment can bump). A card with an optimistic move is the newest closed, so it leads. */
 export function mergeClosedItems(
   lists: WorkItemCompactWire[][],
   fresh: (item: WorkItemCompactWire) => boolean,
 ): WorkItemCompactWire[] {
-  const at = (item: WorkItemCompactWire) => (fresh(item) ? Infinity : Date.parse(item.updatedAt) || 0)
+  const at = (item: WorkItemCompactWire) => (fresh(item) ? Infinity : Date.parse(item.closedAt ?? item.updatedAt) || 0)
   const heads = lists.map(() => 0)
   const out: WorkItemCompactWire[] = []
   for (;;) {
