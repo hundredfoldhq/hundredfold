@@ -82,7 +82,7 @@ export function TaskTabs({ value, onChange, counts, mobile, panels }: {
   const { root, hold } = useScrollHold(value)
   return (
     <div ref={root}>
-      <Tabs value={value} onValueChange={(next) => { hold(); onChange(next as TaskTabId) }} className="mt-5">
+      <Tabs value={value} onValueChange={(next) => { if (next !== value) hold(); onChange(next as TaskTabId) }} className="mt-5">
         {/* One row that scrolls sideways rather than wrapping; a phone's targets are 44px tall. */}
         <TabsList variant="line" aria-label="Todo sections" className="max-w-full overflow-x-auto">
           {TASK_TABS.map((tab) => (

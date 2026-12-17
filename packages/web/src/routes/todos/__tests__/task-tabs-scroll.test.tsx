@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { afterEach, describe, expect, it } from "vitest"
@@ -35,8 +35,11 @@ function installLayout(scroller: HTMLElement) {
   return { scrollTo: (top: number) => { stored = top }, setStored: (top: number) => { stored = top } }
 }
 
+let setTabFromCode: (tab: TaskTabId) => void = () => {}
+
 function Page() {
   const [tab, setTab] = useState<TaskTabId>("comments")
+  setTabFromCode = setTab
   return (
     <div data-scrollable data-testid="scroller">
       <TaskTabs
@@ -114,5 +117,16 @@ describe("Todo tabs keep the scroll offset", () => {
     layout.setStored(100)
     fireEvent.scroll(scroller)
     expect(panel.style.minHeight).toBe("")
+  })
+
+  it("keeps nothing from choosing the tab that is already chosen: a later change made by code is not held", async () => {
+    const { scroller, layout } = setup(1500)
+    await userEvent.click(screen.getByRole("tab", { name: "Comments" }))
+    layout.setStored(0)
+    fireEvent.scroll(scroller)
+    act(() => setTabFromCode("files"))
+    expect(screen.getByTestId("task-tab-files").textContent).toBe("files")
+    expect(screen.getByTestId("task-tab-files").style.minHeight).toBe("")
+    expect(scroller.scrollTop).toBe(0)
   })
 })
