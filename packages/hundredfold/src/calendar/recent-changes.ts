@@ -70,17 +70,28 @@ function withWords(
   return { ...image, ...Object.fromEntries(given.filter(([, words]) => words !== undefined)) };
 }
 
-function wordsReason(db: DatabaseType, visibility: Visibility, held: ChangeWords | undefined, heard: Set<string>): string | null {
-  return hearWords(db, visibility, held?.reason, heard) ?? null;
+/**
+ * A change's reason as this reader may have it, and whether one is being held back from them: private words kept apart from the
+ * record that they may not read, or a run's words whose session carried a board they are not on. A reply that says only `null`
+ * would read as no reason given.
+ */
+function reasonOf(
+  db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>,
+): { reason: string | null; reasonWithheld?: true } {
+  const spoken = hearWords(db, visibility, held?.reason, heard);
+  if (spoken !== undefined) return { reason: spoken };
+  const reason = reasonFor(db, visibility, change, heard);
+  const heldBack = reason === null && (held?.reason !== undefined || Boolean(change.reason));
+  return heldBack ? { reason: null, reasonWithheld: true } : { reason };
 }
 
-/** The images and the reason of a change as this reader may have them: with the private words they may read put back. */
+/** The images and the reason of a change as this reader may have them: with the private words they may read put back in. */
 function told(db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>) {
   const todoId = todoOfChange(change);
   return {
     before: withWords(db, visibility, listed(change.before, todoId), held?.before, heard),
     after: withWords(db, visibility, listed(change.after, todoId), held?.after, heard),
-    reason: wordsReason(db, visibility, held, heard) ?? reasonFor(db, visibility, change, heard),
+    ...reasonOf(db, visibility, change, held, heard),
   };
 }
 

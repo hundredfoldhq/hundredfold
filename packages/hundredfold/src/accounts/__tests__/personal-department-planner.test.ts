@@ -746,26 +746,27 @@ describe("what a month costs a person", () => {
   });
 });
 
-describe("why a block moved, asked of the calendar tool", () => {
-  /** The `calendar` tool as one session calls it, its calls answered by the gateway's real routes. */
-  async function toolOf(sessionId: string) {
-    const identity = await import("../../mcp/identity.js");
-    const mcp = await import("../../mcp/server.js");
-    const belt = mcp.buildTools({ calendarEnabled: true });
-    const fetchFn = (async (url: string, init: RequestInit) => {
-      const { pathname, search } = new URL(url);
-      const reply = await h.request(init.method ?? "GET", pathname + search, {
-        bearer: true, headers: await asSession(sessionId), ...(init.body === undefined ? {} : { body: JSON.parse(String(init.body)) }),
-      });
-      return { status: reply.status, text: async () => reply.text, headers: { get: () => null } };
-    }) as unknown as typeof fetch;
-    const ctx = { gatewayUrl: "http://gateway.test", token: "t", fetchFn, callerSessionId: sessionId, sessionCapability: identity.ensureSessionCapability(sessionId) };
-    return async (args: Record<string, unknown>): Promise<string> => {
-      const reply = await mcp.handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "calendar", arguments: args } }, belt, ctx);
-      return (reply!.result as { content: Array<{ text: string }> }).content[0]!.text;
-    };
-  }
+/** The `calendar` tool as one session calls it, its calls answered by the gateway's real routes. */
+async function toolOf(sessionId: string) {
+  const identity = await import("../../mcp/identity.js");
+  const mcp = await import("../../mcp/server.js");
+  const belt = mcp.buildTools({ calendarEnabled: true });
+  const fetchFn = (async (url: string, init: RequestInit) => {
+    const { pathname, search } = new URL(url);
+    const reply = await h.request(init.method ?? "GET", pathname + search, {
+      bearer: true, headers: await asSession(sessionId), ...(init.body === undefined ? {} : { body: JSON.parse(String(init.body)) }),
+    });
+    return { status: reply.status, text: async () => reply.text, headers: { get: () => null } };
+  }) as unknown as typeof fetch;
+  const ctx = { gatewayUrl: "http://gateway.test", token: "t", fetchFn, callerSessionId: sessionId, sessionCapability: identity.ensureSessionCapability(sessionId) };
+  return async (args: Record<string, unknown>): Promise<string> => {
+    const reply = await mcp.handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "calendar", arguments: args } }, belt, ctx);
+    return (reply!.result as { content: Array<{ text: string }> }).content[0]!.text;
+  };
+}
 
+
+describe("why a block moved, asked of the calendar tool", () => {
   const WORDS = { moved: "Moved after the Tuesday call, which left no room before it", removed: "Dropped: the draft was finished by hand", kept: "the review stays on Friday, which suits the reviewer" };
   let plannerChat: string;
   let plannerName: string;
@@ -893,5 +894,125 @@ describe("why a block moved, asked of the calendar tool", () => {
     expect(await ask({ op: "changes", args: { runId: "run_nobody" } })).toMatch(/^Error: reading the run failed \(404\)/);
     expect(await ask({ op: "changes", owner: s.other.slot })).toMatch(/^Error: reading the changes refused \(403\)/);
     expect(await ask({ op: "changes", args: { runId: ".." } })).toBe("Error: changes needs runId");
+  });
+});
+
+describe("the model a run will really use is the one judged", () => {
+  /** What the harness hands out as the configuration, with `model` as the instance's default model. */
+  const handOut = h_getConfig();
+  function h_getConfig() { return { saved: undefined as undefined | typeof h.context.getConfig }; }
+  const withDefault = (model: string): void => {
+    handOut.saved ??= h.context.getConfig;
+    const real = handOut.saved;
+    h.context.getConfig = () => { const given = real(); return { ...given, engines: { ...given.engines, [given.engines.default]: { model } } } as typeof given; };
+  };
+  const restore = (): void => { if (handOut.saved) h.context.getConfig = handOut.saved; handOut.saved = undefined; };
+  const plannerOf = (): string => h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() as string;
+  const problems = async (): Promise<string[]> => (await import("../../calendar/runs/gates.js")).checkConfig(h.context.getConfig(), "@operator").problems;
+
+  /** Start a run on the operator's calendar and give back what its row says it runs on, or why none started. */
+  async function fired(title: string): Promise<{ model: string | null } | { skipped: string }> {
+    h.db.prepare("UPDATE calendar_runs SET status = 'applied', ended_at = ? WHERE status = 'running'").run(new Date().toISOString());
+    await plannableTodo(title);
+    const reply = await op("POST", "/api/calendar/runs", {});
+    expect(reply.status, reply.text).toBeLessThan(300);
+    if (reply.body.skipped) return { skipped: reply.body.skipped };
+    return { model: h.db.prepare("SELECT model FROM calendar_runs WHERE id = ?").pluck().get(reply.body.runId) as string | null };
+  }
+
+  it("is the instance's default for a planner nobody chose a model for: its file records none, and changing the default holds nothing", async () => {
+    try {
+      withDefault("opus");
+      // Made on an instance whose default model is set, as a shipped one is: it records none.
+      expect((await op("DELETE", `/api/boards/personal/employees/${plannerOf()}`)).status).toBe(200);
+      expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+      const turnedOn = await op("PATCH", SETTINGS, { enabled: true });
+      expect(turnedOn.body.plannerMade).toMatchObject({ made: true });
+      const file = fs.readFileSync(fileOf(s.opBoard, plannerOf()), "utf-8");
+      expect(file).not.toMatch(/^model:/m);
+      expect(await problems()).toEqual([]);
+      expect(await fired("Check the opus run")).toEqual({ model: "opus" });
+      withDefault("sonnet");
+      expect(await problems()).toEqual([]);
+      expect(await fired("Check the sonnet run")).toEqual({ model: "sonnet" });
+    } finally {
+      restore();
+    }
+  });
+
+  it("is judged against a list the operator wrote, for an own employee that names none: held with a reason naming the model, never swapped", async () => {
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    try {
+      config.calendar!.runs = { allowed: { models: ["opus"] } };
+      withDefault("opus");
+      expect(await problems()).toEqual([]);
+      expect(await fired("Listed and default agree")).toEqual({ model: "opus" });
+      // The default moves on and the list does not: the model the run would use is not on it.
+      withDefault("sonnet");
+      expect(await problems()).toEqual([expect.stringMatching(new RegExp(`employee ${plannerOf()} runs on the model sonnet, which the operator does not allow: add it to calendar\\.runs\\.allowed\\.models`))]);
+      expect(await fired("Held for want of the model")).toEqual({ skipped: "config_problem" });
+    } finally {
+      config.calendar!.runs = original;
+      restore();
+    }
+  });
+});
+
+describe("a person's own employees after the operator is handed over", () => {
+  it("are still theirs, and what their chats cost is still in the month's figure, under whichever slot the person holds", async () => {
+    const world2 = await import("./operator-world.js");
+    const { checkConfig } = await import("../../calendar/runs/gates.js");
+    const { spendOfPerson, spendOfEveryone } = await import("../../calendar/runs/spend.js");
+    const samPlanner = h.db.prepare("SELECT employee FROM personal_employees WHERE person = ?").pluck().get(s.other.slot) as string;
+    const samCalendar = s.other.slot;
+    // Something typed on Sam's own calendar, so that it is kept when the account stands for the operator.
+    expect((await sam("POST", "/api/calendar/busy", { title: "Dentist", start: "2027-02-01T10:00:00.000Z", end: "2027-02-01T11:00:00.000Z" })).status).toBe(201);
+    const month = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
+    const id = crypto.randomUUID();
+    h.db.prepare("INSERT INTO sessions (id, engine, source, source_ref, session_key, employee, created_at, last_activity, status) VALUES (?, 'claude', 'web', ?, ?, ?, ?, ?, 'idle')")
+      .run(id, `web:${id}`, `web:${id}`, samPlanner, new Date().toISOString(), new Date().toISOString());
+    h.db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, ?, ?, ?, ?)").run(id, samPlanner, s.otherBoard, s.other.slot, new Date().toISOString());
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, cost) VALUES ('t_handover', ?, 'claude', 'sonnet', ?, 'web', ?, 1, 3)").run(id, samPlanner, Date.now());
+    expect(checkConfig(h.context.getConfig(), samCalendar).problems).toEqual([]);
+    const before = spendOfPerson(h.db, s.other.slot, month).chatsCostUsd;
+    expect(before).toBeGreaterThanOrEqual(3);
+    // What chats begun as `@operator` cost: after the handover the role is Sam's, and so are they.
+    const operators = spendOfPerson(h.db, "@operator", month).chatsCostUsd;
+    try {
+      const handed = await world2.asOwner(h, s.op, "PATCH", "/api/calendar/operator-account", { accountId: s.other.id, confirm: true });
+      expect(handed.status, handed.text).toBe(200);
+      // Sam's own-name calendar is kept, and the planner made under their own name is still theirs.
+      expect(checkConfig(h.context.getConfig(), samCalendar).problems).toEqual([]);
+      // Sam is the operator now: their $3 is in the operator's figure, with the role's own, and each once.
+      expect(spendOfPerson(h.db, "@operator", month).chatsCostUsd).toBeCloseTo(before + operators, 6);
+      expect(spendOfEveryone(h.db, month).map((row) => row.owner).filter((owner) => owner === s.other.slot || owner === "@operator")).toEqual(["@operator"]);
+    } finally {
+      world2.forgetChoice(h);
+      expect((await world2.confirm(h, s.op)).status).toBe(200);
+    }
+  });
+});
+
+describe("a reason that is held back is said to be", () => {
+  it("withheld, for an agent's reason that carries private words and the reader may not read", async () => {
+    // The planner's chat carries the personal board: its reason on a day's change is kept apart.
+    const started = await op("POST", "/api/sessions", { prompt: "plan my week", employee: h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() });
+    expect(started.status, started.text).toBeLessThan(300);
+    const writer = started.body.id as string;
+    (await import("../../calendar/privacy/marks.js")).recordMarks(h.db, writer, [s.opBoard]);
+    const put = await tool(writer, "PUT", "/api/calendar/overrides/2027-03-02", { kind: "off", reason: "Heron merger day" });
+    expect(put.status, put.text).toBe(200);
+    const { createSession } = await import("../../sessions/registry.js");
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    const reader = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice", people: ["@operator"] } as never).id;
+    recordRequester(h.db, reader, { person: "@operator", source: "dispatch", scopeBoard: "ops" });
+    const listed = await tool(reader, "GET", "/api/calendar/changes?owner=%40operator");
+    const change = (listed.body.changes as Array<Record<string, unknown>>).find((entry) => entry.entity === "override" && String(entry.entityId).endsWith("2027-03-02"))!;
+    expect(change).toMatchObject({ reason: null, reasonWithheld: true });
+    expect(JSON.stringify(listed.body)).not.toContain("Heron");
+    // The tool says so, and the writer's own chat is given the words.
+    expect(await (await toolOf(reader))({ op: "changes", owner: "@operator" })).toMatch(/override @operator\/2027-03-02.*Why: a reason is withheld/);
+    expect(await (await toolOf(writer))({ op: "changes" })).toMatch(/override @operator\/2027-03-02.*Why: Heron merger day/);
   });
 });

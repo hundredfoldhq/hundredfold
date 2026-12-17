@@ -65,11 +65,12 @@ const RUNS_OF_SQL = `SELECT engine, model, status = 'running' AS running,
  * employee is now, less the sessions that are a scheduler run's, which are in the runs' figure.
  */
 function chatsOf(db: DatabaseType, person: string, since: string): { costUsd: number; chats: number } {
+  // Under any slot the person holds now: a chat begun under the account's own name is the operator's once the account is chosen, and the other way round.
   return db.prepare(
     `SELECT COALESCE(SUM(cost), 0) AS costUsd, COUNT(DISTINCT session_id) AS chats FROM turn_usage
-      WHERE at_ms >= ? AND session_id IN (SELECT session_id FROM personal_employee_sessions WHERE person = ?)
+      WHERE at_ms >= ? AND session_id IN (SELECT session_id FROM personal_employee_sessions WHERE person IN (SELECT value FROM json_each(?)))
         AND session_id NOT IN (SELECT session_id FROM calendar_runs WHERE session_id IS NOT NULL)`,
-  ).get(Date.parse(since), person) as { costUsd: number; chats: number };
+  ).get(Date.parse(since), JSON.stringify(personalSlots(db, person))) as { costUsd: number; chats: number };
 }
 
 /** One person's row: the one function that says what a person has cost this month. */

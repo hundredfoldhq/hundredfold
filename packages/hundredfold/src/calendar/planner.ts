@@ -67,16 +67,17 @@ const named = (name: string) => [{ path: ["employee"], value: name }];
 interface PlannerRunner { engine: string; model?: string }
 
 /**
- * The model of the planner on an engine, from what the operator allows: the engine's own configured one where that is allowed, else
- * an allowed one that engine runs, else none, which is how a calendar with no employee runs on it. Never one the list leaves out,
- * which a calendar file naming the planner would be held to.
+ * The model the planner's file records: none, unless the operator wrote a list of allowed models that leaves out the one it would
+ * run on. A planner with none follows the instance's default, so changing the default holds no calendar; one the list leaves out
+ * gets a model the list names that the engine runs, which is the operator's choice and not the planner's.
  */
 function plannerModel(config: HundredfoldConfig, engine: string): string | undefined {
-  const allowed = allowList(config).models;
+  const written = config.calendar?.runs?.allowed?.models;
+  if (written === undefined) return undefined;
   const configured = (config.engines as unknown as Record<string, { model?: unknown } | undefined>)[engine]?.model;
   const own = typeof configured === "string" ? configured.trim() : "";
-  if (own && allowed.includes(own)) return own;
-  return allowed.find((model) => runnerModelMatches(config, engine, model));
+  if (own && written.includes(own)) return undefined;
+  return written.find((model) => runnerModelMatches(config, engine, model));
 }
 
 /**

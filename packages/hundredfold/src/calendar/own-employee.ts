@@ -7,7 +7,7 @@ import { resolveHundredfoldHome } from "../shared/paths.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { ownerSlots } from "./google/boards.js";
 import { personOf } from "./privacy/boards.js";
-import { employeeStanding } from "./privacy/personal-employees.js";
+import { employeeStanding, personalSlots } from "./privacy/personal-employees.js";
 
 /** Whose a calendar is, and which employees it may name without the operator's list (calls C86 and C88). */
 
@@ -18,11 +18,14 @@ export const calendarPersonOf = (db: DatabaseType, owner: string): string =>
 /**
  * Whether `name` is an employee of the calendar's own person, who is still an active owner: the one kind of employee a calendar
  * file may name without the operator's allow-list. A file that names another person's, or one in a personal department that no
- * row backs, is not.
+ * row backs, is not. A person is the slots they hold now, read as the calendar reads them: after the operator is handed over, the
+ * new operator's own-name calendar and the employee made under their own name are one person's.
  */
 export function isOwnEmployee(db: DatabaseType, owner: string, name: string): boolean {
   const standing = employeeStanding(db, name);
-  return standing.kind === "personal" && standing.activeOwner && standing.person === calendarPersonOf(db, owner);
+  if (standing.kind !== "personal" || !standing.activeOwner) return false;
+  const calendar = personalSlots(db, calendarPersonOf(db, owner));
+  return personalSlots(db, standing.person).some((slot) => calendar.includes(slot));
 }
 
 /**

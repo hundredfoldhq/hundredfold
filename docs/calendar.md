@@ -442,9 +442,12 @@ itself stays what it was: the calendar's two tools, the shipped skill and your r
 is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
 several owner accounts still share the operator (say which account is the operator first), or for a board member, and turning the
 calendar on works as it did, with `employee: null`. Turning it off and on again makes no second one while the first is named in the
-file. It is made on an engine and model the operator allows (`calendar.runs.allowed`), the instance's default first, and before its name
-is written to your file the file is checked as a run will check it: if the planner would give it a problem it did not have, the
-planner is taken back and you are told why, with the calendar left as it was. The employee itself needs no place in
+file. It is made on an engine the operator allows (`calendar.runs.allowed`), the instance's default first. Its file records no model, so
+it follows the instance's default model and changing that holds no calendar; only where the operator's list of models leaves the
+default out does it record one the list names. A run is judged by the model it will really use (the employee's own, else the
+engine's configured one), and a model that is not on a list the operator wrote holds the run, with a reason that names the model and
+where to change it; it is never swapped for another. Before its name is written to your file the file is checked as a run will check
+it: if the planner would give it a problem it did not have, the planner is taken back and you are told why, with the calendar left as it was. The employee itself needs no place in
 `calendar.runs.allowed.employees`. A file that names another person's employee, or a file in a personal department that none of
 their rows backs, is refused when it is saved and when a run starts.
 

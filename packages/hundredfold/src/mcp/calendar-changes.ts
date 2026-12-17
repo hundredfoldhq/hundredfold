@@ -44,9 +44,9 @@ function whoText(change: Row): string {
 }
 
 function reasonText(change: Row): string {
-  if (typeof change.reason === "string" && change.reason.trim()) return `Why: ${one(change.reason)}`;
-  // A run always gives its reason, so a run's change that has none here is one this reader may not have it of.
-  return typeof change.runId === "string" ? `Why: ${WITHHELD}.` : "Why: none recorded.";
+  // The gateway says when it holds a reason back, so that none given and none for this reader are not the same.
+  if (change.reasonWithheld === true) return `Why: ${WITHHELD}.`;
+  return typeof change.reason === "string" && change.reason.trim() ? `Why: ${one(change.reason)}` : "Why: none recorded.";
 }
 
 function changeLine(change: Row): string {

@@ -71,15 +71,27 @@ function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, 
   return [...(own ? ownEmployeeProblems(config, settings, employee) : []), ...confined];
 }
 
-/** The engine and model of a person's own employee are the person's to choose, and the operator's list still says which a run may use. */
+/**
+ * The engine and model of a person's own employee are the person's to choose, and the operator's list still says which a run may
+ * use. What is judged is the model the run will really use (`resolveRunner`, which the run passes to its session in so many
+ * words): the employee's own, else the engine's configured one, which is the instance default for the default engine. Where the
+ * operator has written no list the instance default is the list, so changing the default holds nothing; where there is neither a
+ * list nor a default there is nothing to judge a model nobody chose by. A model that is not on a list the operator wrote holds the run, and is never swapped.
+ */
 function ownEmployeeProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee): string[] {
-  const allowed = allowList(config);
-  const engine = settings.engine ?? employee.engine;
-  const model = settings.model ?? declaredModelOf(employee.name);
+  const { engine, model } = resolveRunner(config, settings);
   return [
-    ...(allowed.engines.includes(engine) ? [] : [`employee ${employee.name} runs on ${engine}, which the operator does not allow (calendar.runs.allowed.engines)`]),
-    ...(model && !allowed.models.includes(model) ? [`employee ${employee.name} runs on the model ${model}, which the operator does not allow (calendar.runs.allowed.models)`] : []),
+    ...(allowList(config).engines.includes(engine) ? [] : [`employee ${employee.name} runs on ${engine}, which the operator does not allow (calendar.runs.allowed.engines)`]),
+    ...ownModelProblems(config, settings, employee, model),
   ];
+}
+
+function ownModelProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee, model: string | undefined): string[] {
+  const allowed = allowList(config).models;
+  const chosen = settings.model !== null || declaredModelOf(employee.name) !== undefined;
+  const judged = chosen || config.calendar?.runs?.allowed?.models !== undefined || allowed.length > 0;
+  if (model === undefined || !judged || allowed.includes(model)) return [];
+  return [`employee ${employee.name} runs on the model ${model}, which the operator does not allow: add it to calendar.runs.allowed.models, or give the employee another model`];
 }
 
 function engineProblems(config: HundredfoldConfig, settings: RunSettings): string[] {
@@ -111,15 +123,26 @@ export interface JobOverrides {
   effortLevel?: string;
 }
 
-/** The job's model, else the config's, else the employee's own on the engine they are on. */
-function runnerModel(settings: RunSettings, job: JobOverrides, employee: Employee | undefined, engine: string): string | undefined {
-  return job.model || settings.model || (employee?.engine === engine ? employee.model : undefined);
+/**
+ * The job's model, else the config's, else the employee's own on the engine they are on. A person's own employee that names none
+ * runs on the engine's configured model, as a run with no employee does, and not on the alias the roster gives every Claude employee.
+ */
+function runnerModel(config: HundredfoldConfig, settings: RunSettings, job: JobOverrides, employee: Employee | undefined, engine: string): string | undefined {
+  const chosen = job.model || settings.model;
+  if (chosen || employee?.engine !== engine) return chosen || undefined;
+  const own = employeeStanding(initDb(), employee.name).kind === "personal" && declaredModelOf(employee.name) === undefined;
+  return (own ? configuredModel(config, engine) : undefined) ?? employee.model;
 }
+
+const configuredModel = (config: HundredfoldConfig, engine: string): string | undefined => {
+  const model = (config.engines as unknown as Record<string, { model?: unknown } | undefined>)[engine]?.model;
+  return typeof model === "string" && model.trim() ? model.trim() : undefined;
+};
 
 export function resolveRunner(config: HundredfoldConfig, settings: RunSettings, job: JobOverrides = {}): Runner {
   const employee = settings.employee === null ? undefined : orgRegistry(config).get(settings.employee);
   const engine = job.engine || settings.engine || employee?.engine || config.engines.default;
-  return { employee, engine, model: runnerModel(settings, job, employee, engine), effort: job.effortLevel || settings.effort || undefined };
+  return { employee, engine, model: runnerModel(config, settings, job, employee, engine), effort: job.effortLevel || settings.effort || undefined };
 }
 
 export interface ConfigCheck {
