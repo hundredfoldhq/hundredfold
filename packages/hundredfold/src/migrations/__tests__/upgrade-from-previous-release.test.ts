@@ -1,16 +1,19 @@
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { compareSemver, isStrictSemver } from "../../shared/version.js"
+import { fillSettings, parseRunConfig } from "../../calendar/runs/config.js"
 import { syncTemplateSkills } from "../sync-template-skills.js"
 
 // A home stamped with the release before the newest bundle, upgraded to the
 // shipped template. The home is built from the bundle's own base payloads, which
 // are the files that release shipped, so this runs against what an install following
 // that release really has. Every skill the bundle changes must arrive, and a second
-// boot must change nothing. The boot sync only touches skills: the bundle's other
-// records (CLAUDE.md, calendar.md, docs/) are not written by it and are not asserted here.
+// boot must change nothing. The boot sync only touches skills: the other records
+// (CLAUDE.md, calendar.md, docs/) are the operator's own files, so they must come out
+// of the upgrade exactly as they went in.
 
 // Resolved from the package root, as shipped-migration-bundles.test.ts does: TEMPLATE_DIR points at the built layout.
 const TEMPLATE_DIR = path.resolve("template")
@@ -36,6 +39,7 @@ const version = fs.readdirSync(migrationsRoot, { withFileTypes: true })
 const bundle = path.join(migrationsRoot, version)
 const manifest = JSON.parse(fs.readFileSync(path.join(bundle, "manifest.json"), "utf8")) as { baseVersion: string; files: ManifestRecord[] }
 const skillRecords = manifest.files.filter((entry) => entry.path.startsWith("skills/") && entry.operation !== "remove")
+const operatorRecords = manifest.files.filter((entry) => !entry.path.startsWith("skills/"))
 
 function homeAtBaseVersion(): string {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-upgrade-"))
@@ -88,6 +92,18 @@ describe(`a home stamped ${manifest.baseVersion} upgraded to ${version}`, () => 
     expect(result.backupDir).not.toBeNull()
   })
 
+  it("leaves the operator's own files as they were", () => {
+    expect(operatorRecords.length).toBeGreaterThan(0)
+    const home = homeAtBaseVersion()
+
+    upgrade(home)
+
+    for (const entry of operatorRecords) {
+      expect(fs.readFileSync(path.join(home, entry.path)), entry.path)
+        .toEqual(fs.readFileSync(path.join(bundle, entry.basePayload!)))
+    }
+  })
+
   it("changes nothing on the second boot", () => {
     const home = homeAtBaseVersion()
     upgrade(home)
@@ -97,5 +113,36 @@ describe(`a home stamped ${manifest.baseVersion} upgraded to ${version}`, () => 
 
     expect(second).toEqual({ added: [], updated: [], removed: [], backupDir: null })
     expect(snapshot(home)).toEqual(afterFirst)
+  })
+})
+
+// The 0.34.1 bundle is based on the template main held when installs recorded 0.34.0.
+const BASE_COMMIT = "a91e1ded7"
+
+function baseCommitAvailable(): boolean {
+  try {
+    execFileSync("git", ["cat-file", "-e", `${BASE_COMMIT}^{commit}`], { stdio: "ignore" })
+    return true
+  } catch {
+    return false
+  }
+}
+
+describe.skipIf(version !== "0.34.1")("0.34.1 bundle: its base is what a 0.34.0 install has", () => {
+  // A shallow checkout may not hold the commit; the hashes in the manifest are still checked by shipped-migration-bundles.
+  it.skipIf(!baseCommitAvailable())("carries base payloads equal to the template files at the 0.34.0 commit", () => {
+    expect(manifest.files.length).toBeGreaterThan(0)
+    for (const entry of manifest.files) {
+      const shipped = execFileSync("git", ["show", `${BASE_COMMIT}:./template/${entry.path}`], { encoding: null })
+      expect(fs.readFileSync(path.join(bundle, entry.basePayload!)), entry.path).toEqual(shipped)
+    }
+  })
+
+  it("treats a calendar.md without runs.enabled as AI runs on", () => {
+    const base = fs.readFileSync(path.join(bundle, "files/base/calendar.md"), "utf8")
+    const parsed = parseRunConfig(base)
+    expect(parsed.problems).toEqual([])
+    expect(parsed.set.runs).not.toHaveProperty("enabled")
+    expect(fillSettings(parsed.set).runs).toEqual({ enabled: true, hourly: true })
   })
 })

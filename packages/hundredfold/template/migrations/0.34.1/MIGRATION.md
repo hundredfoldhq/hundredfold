@@ -1,15 +1,17 @@
 # Instance migration bundle: 0.34.0 → 0.34.1
 
 <!-- BEGIN RELEASE RATIONALE -->
-The calendar's reference text catches up with the screens and tools it describes. Nothing here changes how an existing instance runs; the files are guidance read by employees, so a customised copy should be reconciled, not replaced.
+The calendar's reference text catches up with the screens and tools it describes. Nothing here changes how an existing instance runs.
 
-`calendar.md` (the calendar settings file new calendars are made from) gains `runs.enabled`, which stops every AI run of a calendar when false and so spends nothing, while the placer still places blocks from the other settings; a missing value means true. `runs.hourly` keeps its meaning. Its rules comment now says "unavailable time and days off" where it said "busy time and time off".
+What arrives by itself: on its next start the gateway rewrites the three shipped skills this release changes, `calendar`, `calendar-scheduler` and `cron-manager`, from the template. An instance does nothing for those.
 
-The calendar skill and its entry in `CLAUDE.md` and `docs/skills.md` describe blocked time as Block time, Unavailable and Fixed event, and whole days as Days off. The skill also documents the calendar tool's `repeat`, `changes` and `settings` ops, the read's list of repeating Todos not yet made, taking a Todo off the calendar, and the settings a calendar has. The scheduler skill's wording follows.
+What does not: the four files below are the operator's own once an instance exists, and neither the gateway nor this bundle writes them. This release's bundle records what changed in them; apply it by hand if you want it, and an instance that keeps its own copies loses nothing. Do not take these files as delivered.
 
-Cron jobs gain an optional `todo` field: `"todo": false` makes no Todo for each run, and a job without it is unchanged. A cron job cannot name a person's own employee (saving one is refused, and one in the file does not run); a repeating Todo in their personal department does that work instead. `docs/cron.md` and the `cron-manager` skill say so, and `docs/cron.md` describes the Cron list's repeating Todos.
+- `CLAUDE.md` and `docs/skills.md`: the calendar skill's one-line description now says "unavailable time, days off" where it said "busy time, time off".
+- `calendar.md` (the file a new calendar's settings are made from): gains `runs.enabled`. When false, no AI run of that calendar happens (the hourly run, a run a change asks for, Run now), so it spends nothing, and blocks are still placed from the other settings. A calendar file without it behaves as true, so an existing file needs no edit. Its rules comment says "unavailable time and days off" where it said "busy time and time off".
+- `docs/cron.md`: describes the optional cron job field `todo` (`"todo": false` makes no Todo for each run; a job without it is unchanged), the rule that a cron job cannot name a person's own employee (a repeating Todo in their personal department does that work), and the repeating Todos the Cron list now shows.
 
-An instance that edited any of these files three-way merges them as usual. Where it already added its own section under the same heading, keep one copy.
+The three skills now describe blocked time as Block time, Unavailable and Fixed event, whole days as Days off, the calendar tool's `repeat`, `changes` and `settings` ops, taking a Todo off the calendar, and the `todo` field and personal-employee rule for cron jobs.
 <!-- END RELEASE RATIONALE -->
 
 This file is generated. The manifest is authoritative; each record below appears exactly once.
