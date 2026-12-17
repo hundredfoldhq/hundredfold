@@ -3,7 +3,7 @@ import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privac
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isRun } from "../calendar/privacy/run-sessions.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
-import { unheldTurnRefusal } from "../sessions/held/unheld-refusal.js";
+import { endedHeldChatRefusal, unheldTurnRefusal } from "../sessions/held/unheld-refusal.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import { getSession } from "../sessions/registry.js";
@@ -41,9 +41,12 @@ const NO_SESSION = "00000000-0000-4000-8000-000000000000";
  * nothing from a session off its boards, save the one it reports to and its own children (FR-078). A person may write only
  * into a chat they may read.
  */
-/** A closed run, and a chat with a person's own employee that was not made held and takes no turn once its person is not an owner (part of call C91). */
+/**
+ * A closed run, a chat with a person's own employee that was not made held and takes no turn once its person is not an owner (part of call C91),
+ * and a held chat whose person is no longer the member it was made for: an owner made from a member reads their old chats and writes in none.
+ */
 function takesNoMessage(seen: Visibility, target: Session): boolean {
-  return isClosedRun(seen, target.id) || unheldTurnRefusal(initDb(), target) !== undefined;
+  return isClosedRun(seen, target.id) || unheldTurnRefusal(initDb(), target) !== undefined || endedHeldChatRefusal(initDb(), target.id) !== undefined;
 }
 
 export function mayMessageSession(seen: Visibility, target: Session): boolean {

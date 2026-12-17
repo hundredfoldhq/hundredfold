@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { HOLD_CHECK_PERSON } from "../../sessions/held/held-sessions.js";
 import { call, dbModule, loadApi, registry, resetFallbackFixture, toolHeaders, unloadApi } from "./session-fallback-api-harness.js";
 
-/** What the operator may do to a held chat's engine, and how a version that failed the check is tried again. */
+/**
+ * What the operator may do to a held chat's engine, and how a version that failed the check is tried again. The chat here is the check's
+ * own, which is nobody's: a member's chat is closed to every owner, and a request to change its engine is answered as for an id nobody made.
+ */
 
 vi.mock("../../shared/models.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/models.js")>()),
@@ -13,8 +17,7 @@ afterAll(unloadApi);
 beforeEach(resetFallbackFixture);
 
 const heldChat = (engine = "claude") => {
-  const person = `user:held-${Math.random()}`;
-  return registry.createSession({ engine, source: "web", sourceRef: `held-engine-${Math.random()}`, held: { person, toolset: "held-chat", tools: ["held_check"] } } as never);
+  return registry.createSession({ engine, source: "web", sourceRef: `held-engine-${Math.random()}`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] } } as never);
 };
 
 describe("moving a held chat to another engine", () => {

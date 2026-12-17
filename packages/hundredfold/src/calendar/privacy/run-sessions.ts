@@ -1,4 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { getHold } from "../../sessions/held/held-sessions.js";
+import { chatPersonOf, chatPersons, chatSessionsOf } from "../../sessions/held/member-chats.js";
 import type { Reader } from "./readable.js";
 
 /**
@@ -10,6 +12,11 @@ import type { Reader } from "./readable.js";
  *
  * Whose run it is comes from the `calendar_runs` row, which the gateway writes with the session and never deletes: not
  * from the session, its key or its words. That holds for a run made before this rule, since the row is all it asks.
+ *
+ * A chat of a board member's own employee is closed the same way (call C97), and to the same readers: the member's own, in the app. The
+ * owners see what the chats cost and which employee ran, never a title or a word, by any list, search, feed or socket. Whose chat it
+ * is comes from the hold row alone, so it stays so for an account that is disabled, removed or made an owner: an owner made from a member
+ * reads their old chats in the ordinary list, and nobody else does.
  */
 
 /** The calendar a session's run plans; undefined for a session that is no run's. */
@@ -20,6 +27,31 @@ export function runOwner(db: DatabaseType, sessionId: string): string | undefine
 /** Whether the session is a scheduler run's, whoever's calendar it planned. */
 export function isRun(db: DatabaseType, sessionId: string): boolean {
   return runOwner(db, sessionId) !== undefined;
+}
+
+/** A closed session's person, and whether it is a scheduler run's or a chat's: they are opened by different readers. */
+export interface ClosedOwner { person: string; kind: "run" | "chat" }
+
+/** The person whose scheduler run or whose own employee's chat this session is, or undefined: the one whose it is to open. */
+export function closedOwnerOf(db: DatabaseType, sessionId: string): ClosedOwner | undefined {
+  const run = runOwner(db, sessionId);
+  if (run !== undefined) return { person: run, kind: "run" };
+  const chat = chatPersonOf(db, sessionId);
+  return chat === undefined ? undefined : { person: chat, kind: "chat" };
+}
+
+/**
+ * Whether this reader may open a chat of `person`'s: the person themselves in the app (a member made an owner reads their old chats), and a
+ * session held for them, which is one of their own employees writing into another of their chats (the held router judges which, call C94).
+ */
+export function opensChatsOf(reader: Reader, person: string): boolean {
+  if (opensRunsOf(reader, person)) return true;
+  return reader.kind === "session" && getHold(reader.sessionId)?.person === person;
+}
+
+/** Whether this reader may open what `owner` has closed: a run is read by its person alone, a chat by them and by their own held employees. */
+export function opensClosed(reader: Reader, closed: ClosedOwner): boolean {
+  return closed.kind === "run" ? opensRunsOf(reader, closed.person) : opensChatsOf(reader, closed.person);
 }
 
 /**
@@ -38,12 +70,15 @@ const runOwners = (db: DatabaseType): string[] => db.prepare("SELECT DISTINCT ow
 const sessionsOf = (db: DatabaseType, owners: readonly string[]): string[] =>
   (owners.length > 0 ? db.prepare(SESSIONS_OF_SQL).pluck().all(JSON.stringify(owners)) as string[] : []);
 
-/** Every run's session the reader may not open. The reader is asked for only once there is a run. */
+/** Every run's session and member's chat the reader may not open. The reader is asked for only once there is one. */
 export function closedRunSessions(db: DatabaseType, reader: () => Reader): string[] {
-  return sessionsOf(db, runOwners(db).filter((owner) => !opensRunsOf(reader(), owner)));
+  const closedRuns = runOwners(db).filter((owner) => !opensRunsOf(reader(), owner));
+  const closedChats = chatPersons(db).filter((person) => !opensChatsOf(reader(), person));
+  return [...sessionsOf(db, closedRuns), ...chatSessionsOf(db, closedChats)];
 }
 
-/** The sessions of every run, which the gateway hands no one's message or notice, and which no tag, copy or manager's notice reaches. */
+/** The sessions of every run and every member's chat, which the gateway hands no one's message or notice, and which no tag, copy or manager's notice reaches. */
 export function runSessions(db: DatabaseType): string[] {
-  return sessionsOf(db, runOwners(db));
+  const everyone = [...new Set([...runOwners(db), ...chatPersons(db)])];
+  return [...sessionsOf(db, everyone), ...chatSessionsOf(db, everyone)];
 }

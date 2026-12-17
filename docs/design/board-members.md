@@ -156,18 +156,18 @@ general API's routes needs auditing, and a route added later is closed to member
 deliberately added to the member router. Tests prove a member cookie is refused on
 `/api/remote-mcp`, the plugin-events upgrade, `/ws/pty/x`, and a sample of general routes.
 
-**Voice mode and chat.** Members have no chat today (see Roles: chat and anything that wakes an agent are the
-operator's), so a member has no session to speak into. Voice mode authorises through one predicate, "may this
-member send messages to this session" (`accounts/member-chat-access.ts`), which answers no for every member. The
-member router admits `/ws/voice/:id` only when it answers yes, and a member's voice socket is then tied to the
-member sweep with that predicate beside the sign-in: it is closed (4401) within one sweep once either is gone. When
-member chat exists it answers here and voice follows; deciding which sessions and roles that covers is a change
-to this security model and is the operator's call, not made here.
+**Voice mode and chat.** A member has no chat with anyone but their own employees (see Roles: chat and anything that
+wakes an agent are the operator's), so a member has no session to speak into. Two questions are asked
+(`accounts/member-chat-access.ts`). "May this member send messages to this session" answers yes for a chat with one of the member's own
+employees that was held from the start, and no for every other session. Voice has a question of its own, "may this member use voice on
+this session", which answers no for every member and every session: it spends on a provider that the member's limit does not count. The
+member router admits `/ws/voice/:id` only when that answers yes, and a member's voice socket would be tied to the member sweep with it
+beside the sign-in. A `~` tag in a member's comment has a third question that also answers no.
 
-*(Planned, not built; spec 013, C95.)* A member will chat with their own employees that are **held** (they have no shell
-and no files), through routes under `/api/member/chats`, and with nobody else's. The predicate then answers yes for those
-chats. Voice gets a predicate of its own that still answers no, because it spends on a provider that the member's limit does
-not count. `/ws/pty/*` stays closed.
+*(Spec 013, C95, built for the gateway.)* A member chats with their own employees that are **held** (they have no shell
+and no files), through routes under `/api/member/chats`, and with nobody else's; any other session is answered as one that does
+not exist. `/ws/pty/*` and `/ws/voice/*` stay closed. A member has the chat frames of their own chats on the `/ws` socket they already have.
+Which owner may see what of a member's chats is C97: the count, the cost and the stop, never the words.
 
 **Accounts require gateway auth.** Where `shouldRequireGatewayAuth` is false (loopback-only,
 no auth), every same-origin browser is the operator, so a member identity would be
@@ -188,7 +188,7 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
 
-*(Spec 013, C94 built; C95 to C97 planned.)* A member whose employee is held (spec 013, C91) may assign and start their own
+*(Spec 013, C94 to C97 built for the gateway.)* A member whose employee is held (spec 013, C91) may assign and start their own
 employees on their own personal board, with `POST /api/member/todos/:id/assign` and `POST /api/member/todos/:id/start`, and goes
 on editing the tree afterwards (see below). Chatting with them and reading those chats is C95. The table stands for every other board.
 

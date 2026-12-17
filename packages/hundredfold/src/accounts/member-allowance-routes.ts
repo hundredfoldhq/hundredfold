@@ -81,6 +81,8 @@ export function deleteAllowance(ctx: AccountRouteContext, params: Record<string,
   const person = memberIdentity(userId);
   if (!readAllowance(ctx.rt.getDb(), person)) return json(ctx.res, { error: "Their employees were never allowed", code: "not_allowed" }, 404);
   turnOffMember(ctx.rt.getDb(), person, whoWrites(ctx), new Date(ctx.rt.now()).toISOString());
+  // Their chats and Todo work that run stop now, and none starts: the member is told it was an owner (call C97).
+  ctx.deps.endMemberChats?.(person, "turned-off");
   json(ctx.res, view(ctx, userId));
 }
 
