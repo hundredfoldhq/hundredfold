@@ -206,6 +206,20 @@ describe("on a list row that gives its circles triggers", () => {
     expect(within(owner).getByTestId("person-circle")).toBeTruthy()
   })
 
+  it("names the owner as the viewer reads them: \"Operator\" to a board member", () => {
+    auth.value = { principal: { kind: "member", user: { id: "me", email: "m@example.test", displayName: "Mia" }, boards: [] }, authState: { accountsEnabled: true, hasAccounts: true } }
+    row(compact({ personalBoard: true, humanAssignee: "@operator" }))
+    expect(screen.getByRole("img", { name: "Operator, board owner" })).toBeTruthy()
+  })
+
+  it("draws the empty person circle, with no owner name, where a personal-board Todo has no person", () => {
+    row(compact({ personalBoard: true, humanAssignee: null }))
+    expect(screen.queryByRole("img", { name: /board owner/ })).toBeNull()
+    expect(screen.getByTestId("person-circle-empty")).toBeTruthy()
+    expect(screen.queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
+    expect(screen.getByTestId("assign-trigger-TSK-1-employee")).toBeTruthy()
+  })
+
   it("keeps both circles as triggers on an ordinary board", () => {
     row(compact({ humanAssignee: "@operator" }))
     expect(screen.getByTestId("assign-trigger-TSK-1-person")).toBeTruthy()
