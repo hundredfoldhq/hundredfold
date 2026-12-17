@@ -85,7 +85,10 @@ async function look(page, scene, entry, file) {
   const phone = entry.viewport === 'phone'
   if (scene.setup) await scene.setup(page, { world, phone })
   // A scene whose look depends on the time of day is held at one: today, at that hour in the calendar's zone.
-  if (scene.time) await page.clock.setFixedTime(new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(Date.now())}T${scene.time}:00Z`))
+  // Any other is held at the instant the sandbox and the seed are (CALENDAR_CHECK_AT, fake-clock.mjs), so the check gives the same answer at any hour.
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(Date.now())
+  if (scene.time) await page.clock.setFixedTime(new Date(`${day}T${scene.time}:00Z`))
+  else if (process.env.CALENDAR_CHECK_AT) await page.clock.setFixedTime(new Date(process.env.CALENDAR_CHECK_AT))
   await page.goto(baseUrl + valueFor(scene.url, { world, phone }), { waitUntil: 'networkidle' })
   await scene.open(page, { world, phone })
   await atRest(page)
