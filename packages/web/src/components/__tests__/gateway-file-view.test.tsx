@@ -211,6 +211,30 @@ describe('the gateway file viewer zooms a picture', () => {
     await waitFor(() => expect(image.dataset.zoom).toBe('1'))
   })
 
+  it('measures 1:1 again when the frame is resized: wider than the picture, there is no larger size to go to', async () => {
+    let resized: () => void = () => {}
+    vi.stubGlobal('ResizeObserver', class { constructor(callback: () => void) { resized = callback } observe() {} disconnect() {} unobserve() {} })
+    const image = await picture({ natural: 1200, drawn: 800 })
+    fireEvent.load(image)
+    const button = screen.getByRole('button', { name: 'Actual size' }) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    Object.defineProperty(image, 'offsetWidth', { configurable: true, value: 1200 })
+    resized()
+    await waitFor(() => expect(button.disabled).toBe(true))
+    expect(button.title).toBe('Already shown at its own size')
+    vi.unstubAllGlobals()
+  })
+
+  it('zooms for the primary button only: a right or middle click is not a tap', async () => {
+    const image = await picture()
+    for (const button of [1, 2]) {
+      fireEvent.pointerDown(image, { pointerId: 1, button, clientX: 50, clientY: 50 })
+      fireEvent.pointerUp(image, { pointerId: 1, button, clientX: 50, clientY: 50 })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(image.dataset.zoom).toBe('1')
+  })
+
   it('turns Actual size off for a picture already at its own size', async () => {
     const image = await picture({ natural: 24, drawn: 24 })
     fireEvent.load(image)
@@ -278,6 +302,42 @@ describe('the gateway file viewer steps through the pictures opened together', (
     expect(screen.getByTestId('gateway-file-image').dataset.zoom).toBe('1')
     fireEvent.keyDown(screen.getByRole('group', { name: 'two.png, zoom with + and -' }), { key: 'ArrowLeft' })
     await waitFor(() => expect(shownName()).toBe('one.png'))
+  })
+
+  it('takes focus on open and keeps it through steps, so arrows pressed in turn on the focused element all land', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const view = screen.getByTestId('gateway-file-view')
+    await waitFor(() => expect(document.activeElement).toBe(view))
+    const press = (key: string) => fireEvent.keyDown(document.activeElement ?? document.body, { key })
+    press('ArrowRight')
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    await waitFor(() => expect(view.contains(document.activeElement)).toBe(true))
+    press('ArrowRight')
+    await waitFor(() => expect(shownName()).toBe('three.png'))
+    press('ArrowLeft')
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(view.contains(document.activeElement)).toBe(true)
+  })
+
+  it('takes focus from the tile that was tapped to open it, not only from the page', async () => {
+    rememberGallery(group)
+    const tile = document.createElement('button')
+    document.body.append(tile)
+    tile.focus()
+    await open(group[0])
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('gateway-file-view')))
+    tile.remove()
+  })
+
+  it('leaves focus on a button the reader used to step', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const next = screen.getByRole('button', { name: 'Next image' })
+    next.focus()
+    fireEvent.click(next)
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(document.activeElement).toBe(next)
   })
 
   it('on the full page hears the arrows on the window, and Escape goes back', async () => {

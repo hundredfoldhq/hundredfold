@@ -163,6 +163,8 @@ function usePointerGestures(scaleRef: RefObject<number>, handle: Handle, image: 
     }, COMPAT_MOUSE_DELAY_MS)
   }
   const onPointerDown = (event: StageEvent) => {
+    // Only the primary button (or a touch or pen) presses the picture: a right click is the context menu's, a middle click the browser's.
+    if (event.button !== 0) return
     // Keep the gesture's events coming when the pointer leaves the stage, so a drag released outside still ends.
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -202,6 +204,7 @@ function escapeToFit(scaleRef: RefObject<number>, handle: Handle) {
     if (event.key !== "Escape" || !isZoomed(scaleRef.current) || !isPlainKey(event.nativeEvent)) return
     handle.current.fit()
     event.preventDefault()
+    event.stopPropagation()
   }
 }
 
@@ -231,11 +234,23 @@ function usePublishedHandle(handleRef: ImageViewerStageProps["handleRef"], handl
 }
 
 /** What a loaded picture tells the stage: a larger one raises the zoom ceiling to reach 1:1 and beyond, and the caller is told where 1:1 is. */
-function useImageLoad(actualScale: () => number, setMaxScale: (max: number) => void, onActualScaleChange: ((scale: number) => void) | undefined) {
-  return () => {
+function useImageLoad(frame: RefObject<HTMLDivElement | null>, image: RefObject<HTMLImageElement | null>, actualScale: () => number, setMaxScale: (max: number) => void, onActualScaleChange: ((scale: number) => void) | undefined) {
+  const measure = () => {
     setMaxScale(Math.min(HARD_MAX_SCALE, Math.max(DEFAULT_MAX_SCALE, Math.ceil(actualScale() * 2))))
     onActualScaleChange?.(actualScale())
   }
+  // Where 1:1 is depends on how big the frame draws the picture, so it is measured again when the frame is resized
+  // (a window, a split pane, a rotated phone), once the picture is in.
+  const latest = useRef(measure)
+  latest.current = measure
+  useEffect(() => {
+    const element = frame.current
+    if (!element || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(() => { if (image.current?.naturalWidth) latest.current() })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [frame, image])
+  return measure
 }
 
 export default function ImageViewerStage({ src, alt, keys, label, stageTestId, imageTestId, handleRef, onScaleChange, onActualScaleChange, onSwipe, onError }: ImageViewerStageProps) {
@@ -247,7 +262,7 @@ export default function ImageViewerStage({ src, alt, keys, label, stageTestId, i
   const { handle, actualScale } = useViewerHandle(api, frame, image, scaleRef)
   usePublishedHandle(handleRef, handle)
   useWindowKeys(keys, api, handle, scaleRef)
-  const onLoad = useImageLoad(actualScale, setMaxScale, onActualScaleChange)
+  const onLoad = useImageLoad(frame, image, actualScale, setMaxScale, onActualScaleChange)
   const gestures = { ...usePointerGestures(scaleRef, handle, image, onSwipe), onKeyDown: escapeToFit(scaleRef, handle) }
 
   return (

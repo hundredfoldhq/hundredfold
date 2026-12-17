@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react"
 import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "@/components/ui/icon"
 import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle, type Swipe } from "@/components/ui/image-viewer"
 import { MarkdownView, SyntaxHighlighter, oneDark, oneLight } from "@/components/markdown-view"
@@ -312,7 +312,7 @@ function useViewerKeys({ embedded, stepping, step, onBack, resetKey }: { embedde
   useEffect(() => { zoomed.current = false }, [resetKey])
   const onZoom = useCallback((zoom: number) => { zoomed.current = zoom > 1.01 }, [])
   const onKey = useCallback((event: KeyboardEvent | ReactKeyboardEvent) => {
-    if (!isPlain(event) || zoomed.current) return
+    if (!isPlain(event) || event.defaultPrevented || zoomed.current) return
     const direction = ARROW_DIRECTION[event.key]
     if (direction && stepping) {
       event.preventDefault()
@@ -377,6 +377,21 @@ function Stage({ stepping, step, children }: { stepping: boolean; step: (directi
   )
 }
 
+/**
+ * A group's arrow keys need focus inside the view: a fresh open takes it (the reader just asked for this picture), and
+ * a step keeps it. Stepping replaces the stage, and a focused node that goes takes focus to the page, so focus that
+ * was on the stage or nowhere comes back to the view; focus on a button the reader used stays on it.
+ */
+function useGalleryFocus(root: RefObject<HTMLDivElement | null>, stepping: boolean, url: string) {
+  useEffect(() => {
+    if (stepping) root.current?.focus({ preventScroll: true })
+  }, [root, stepping])
+  useEffect(() => {
+    const active = document.activeElement
+    if (stepping && (!active || active === document.body)) root.current?.focus({ preventScroll: true })
+  }, [root, stepping, url])
+}
+
 /** A file shown inside the app: in a tab beside a chat (`embedded`), or full screen as the `/view` route's page. */
 export function GatewayFileView({ file: opened, embedded = false, onBack, actions }: {
   file: GatewayFileRef
@@ -391,16 +406,20 @@ export function GatewayFileView({ file: opened, embedded = false, onBack, action
   useFullPageTitle(embedded, shown.name)
 
   const stepping = count > 1
+  const root = useRef<HTMLDivElement>(null)
+  useGalleryFocus(root, stepping, file.url)
   const { onZoom, onKey } = useViewerKeys({ embedded, stepping, step, onBack, resetKey: file.url })
   const onSwipe = useCallback((swipe: Swipe) => { if (swipe !== "down") step(swipe === "left" ? 1 : -1) }, [step])
 
   return (
     <div
+      ref={root}
+      tabIndex={-1}
       data-testid="gateway-file-view"
       data-embedded={embedded ? "true" : "false"}
       // Captured: the zoom library takes every arrow for itself on its way up from the picture, so the group must hear it first.
       onKeyDownCapture={embedded ? onKey : undefined}
-      className={`flex min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text-primary)] ${embedded ? "h-full flex-1" : "h-[100dvh] w-full"}`}
+      className={`flex min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text-primary)] outline-none ${embedded ? "h-full flex-1" : "h-[100dvh] w-full"}`}
     >
       <Header
         file={shown}

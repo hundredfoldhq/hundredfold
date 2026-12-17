@@ -72,6 +72,14 @@ describe("a Todo's images step through each other in the viewer", () => {
     expect(galleryOf({ url: urlOf("wia_00000000000a"), name: "shot-1.png" })).toHaveLength(1)
   })
 
+  it("runs the slideshow in the order the strips draw: the Todo's own files before the comments', whatever order the API lists them", () => {
+    const own = attachment("wia_00000000000e", { filename: "own.png", mime: "image/png", commentId: null })
+    const fromComment = attachment("wia_00000000000f", { filename: "from-comment.png", mime: "image/png", commentId: "wic_000000000001" })
+    setup(<AttachmentsSection attachments={[fromComment, own]} onUpload={vi.fn()} onRemove={vi.fn()} />, vi.fn<OpenViewTab>(() => true))
+    fireEvent.click(screen.getByTestId("attachment-tile-wia_00000000000e"))
+    expect(galleryOf({ url: urlOf("wia_00000000000e"), name: "own.png" }).map((file) => file.name)).toEqual(["own.png", "from-comment.png"])
+  })
+
   it("keeps a video and a file out of the slideshow", () => {
     setup(<AttachmentChips attachments={[shots[0], clip, pdf, shots[1]]} workItemId="TSK-1" />, vi.fn<OpenViewTab>(() => true))
     fireEvent.click(screen.getByTestId("comment-attachment-wia_00000000000b"))

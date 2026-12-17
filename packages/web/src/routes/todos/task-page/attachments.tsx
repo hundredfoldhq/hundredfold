@@ -80,7 +80,8 @@ export function AttachmentsSection({
   const itemLevel = current.filter((attachment) => attachment.commentId === null)
   const commentLevel = current.filter((attachment) => attachment.commentId !== null)
   const earlierVersions = attachments.filter((attachment) => attachment.supersededBy)
-  const previewable = current.filter((attachment) => preview.canPreview(attachment))
+  // The slideshow runs in the order the strips draw: the Todo's own files, then the comments'.
+  const previewable = [...itemLevel, ...commentLevel].filter((attachment) => preview.canPreview(attachment))
 
   // A plain tap opens the file in the app's viewer (Save/Share is there); a modified or middle click is the link's own, a browser tab.
   const openAttachment = (attachment: WorkItemAttachmentWire, event: Parameters<typeof openFile>[1]) => {

@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation } from "react-router-dom"
 import { ImageLightbox, type ImageLightboxItem } from "../image-lightbox"
 import { ViewTabOpenContext, type OpenViewTab } from "@/components/chat/file-open-context"
 import { viewTabId } from "@/routes/chat/layout/view-tab"
-import { clearGalleries, galleryOf } from "@/lib/gateway-gallery"
+import { clearGalleries, galleryOf, rememberGallery } from "@/lib/gateway-gallery"
 
 /* A picture the gateway holds never opens in a modal: the lightbox hands it to the in-app viewer (a `view:` tab
  * beside the chat where the layout has one, else the viewer's full-screen route) and closes. A picture with no
@@ -104,7 +104,8 @@ describe("ImageLightbox for a gateway picture", () => {
     expect(galleryOf({ url: "/api/files/shot-b", name: "shot-b.png" }).map((file) => file.name)).toEqual(["shot-a.png", "shot-b.png", "shot-c.png"])
   })
 
-  it("files no gallery for a lone picture", () => {
+  it("files no gallery for a lone picture, and drops an earlier group it was in", () => {
+    rememberGallery([{ url: "/api/files/shot-a", name: "shot-a.png" }, { url: "/api/files/shot-b", name: "shot-b.png" }])
     inApp(<Caller image={shot} gallery={[shot]} onClose={vi.fn()} />, vi.fn<OpenViewTab>(() => true))
     expect(galleryOf({ url: "/api/files/shot-a", name: "shot-a.png" })).toHaveLength(1)
   })
