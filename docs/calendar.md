@@ -60,25 +60,57 @@ is kept for when you turn it back on.
 
 ## Plan your week
 
+### What you see
+
+**The colour says which board the work is from, and the fill says what it is.** Work is solid, in its board's colour. Personal
+work also has a folded corner. An event, from Google or a Fixed event, is outlined. Unavailable is flat grey, Block time is
+hatched, and a repeat that is not a Todo yet is dashed. Work that is done is pale. Hours outside your working day are shaded.
+
+Your personal board is violet. The others take a colour each in the order they were made, so a new board never changes the
+colour of another; after the fifth the colours repeat. Nobody has to choose one. Select a block to see its board, or open the
+lists in the tab for a key to all of them.
+
+An icon on a block says one of four things: it is done, its deadline will be missed or is at risk, it is pinned, or it repeats.
+A block that a meeting landed on is kept beside the meeting with the at-risk icon.
+
+**Due** and **Any time**, over the hours, hold what has no place on them. Due is for deadlines: those that will be missed, in red,
+then the others by time. Any time is for repeats with no set time, and for events that last all day. A day shows two deadlines
+and one other thing, then a count; select the count to see the rest. On a phone, tap the rows for the whole list; with other
+tabs open it shows one deadline before the count. Beside a date, a
+flag says something is due then and a red triangle that it will be missed.
+
+**The scheduler** is one button in the tab's toolbar, such as **Up to date** or **3 moved**. Behind it are what moved and why,
+**Undo**, **Re-plan from now**, **Run now**, the history, when Google last synced, and a day that is over its capacity. On a phone it
+is the line under the day's name. In the sidebar it is a row at the foot, there only when something moved or it needs you.
+
+**The sidebar** has **View all** at the top, which opens the calendar's tab. Drag it to put the tab where you want it, among the
+tabs or beside a pane. Under it are the day's name, which opens a month to choose another, a week to step through, the day, and
+the lists: **At risk**, **Unscheduled** and **Repeating**. In the tab the same lists open beside the grid, from the button next to the
+scheduler's.
+
 ### The views
 
 The tab has three views: **Day**, **Week** and **Month**. **Today** goes back to now, and **Previous** and **Next** step a day,
-seven days or a month.
+seven days or a month. Select a day's name to open the day.
 
 - **The hours run from 00:00 to 24:00** in the tab, the sidebar and a phone's day. They scroll in an area of their own, under
   the day names, **Due** and **Any time**, which stay where they are. The grid opens with the time now a third of the way
   down when today is shown, and otherwise half an hour before the first of the working hours and the first thing on the
   days shown. After that nothing moves it: not new data and not stepping to another week. **Show in calendar** on a Todo
-  still brings its block into view. Hours outside your working day are shaded.
+  still brings its block into view. When the rows over the hours come or go, the hours stay where they are on the screen.
 - **Week starts today** and shows as many days as fit at about 132 pixels, from 7 to 14, by the width of the pane it is in
   and not of the window. Every day is shown, a weekend as much as a weekday, since a day you cannot see is one you cannot put
   anything on. Earlier releases also had a 7-day view; it is now Week.
-- **Month** is a grid of the whole weeks that hold the month, Monday first, up to 42 days. In a day: deadlines first (the
-  ones that will be missed before the others), then days off, then work and Fixed events in order. Only an event shows a
-  time, since work can move. A Todo in several blocks is one line a day, and a repeat that happens every day is left out. What
-  does not fit is **N more**. The date, or **N more**, opens that day. A private item is **Busy** here as everywhere.
-- **On a phone** the day is the same grid at a larger size, with the row of days above it. **Week** is a list a day, as it
-  was. **Month** is a small month with a mark on the days that hold something, and the picked day's list under it.
+- **Month** is a grid of the whole weeks that hold the month, Monday first, up to 42 days. In a day: up to two deadlines (the
+  ones that will be missed before the others), then work and events in order, as many as the height has room for. Only an
+  event shows a time, since work can move. A Todo in several blocks is one line a day, and what happens every day, a repeat or
+  an event of every working day, is left out. A day off is named beside its date. What does not fit is **N more**, beside the
+  date too. Select the day to open it. A private item is **Busy** here as everywhere.
+- **On a phone** the day is the same grid at a larger size, under a row of seven days. Swipe the hours to step a day, or the row
+  of days to step a week. **Week** is a list a day. **Month** is a small month with a dot for each thing on a day, in its
+  board's colour, and the picked day's list under it; swipe it to step a month. The button that names the view also has **Go to
+  today**, the week or month before and after, **No tasks** for the day, whose calendar is shown, **New chat** and **Search**.
+  Other open tabs stay in their row at the top. **+** offers the next half hour; press **Change** for another time.
 
 ### Put a Todo on the calendar
 
@@ -139,9 +171,9 @@ a day to place it. On a phone, tap the block and use **Move to**, or tap **Place
 
 **Click or drag on empty time** to make something there. A click is 30 minutes from the quarter hour under the pointer (the
 last is 23:30 to 24:00); a drag, up or down, is its own length in 15 minute steps and stays in its day. The slot is drawn, and
-a menu opens beside it headed with the day and times. It offers the same things as **+**, except **Repeating Todo**: **Block
-time**, **Unavailable**, **Days off**, **Fixed event** and **Todo**, each opened with that time filled in (**Days off** takes
-the day). **Todo** opens the new-Todo form, and saving it gives the Todo a pinned block at the slot, as dragging one from
+a menu opens beside it headed with the day and times. It offers the same things as **+**, except **Repeating Todo**: **Todo**,
+**Fixed event**, **Block time**, **Unavailable** and **Days off**, each opened beside the slot with that time filled in (**Days
+off** takes the day). Held at the top or the bottom of the hours, a drag scrolls them. **Todo** opens the new-Todo form, and saving it gives the Todo a pinned block at the slot, as dragging one from
 Unscheduled does, with the slot's length as a suggested estimate. If the block is refused (it is on somebody else's calendar,
 or in the past) the Todo is kept, and the calendar says why. **Escape**, or a click outside the menu, drops the slot and
 makes nothing. Pressing on a block never starts one.
@@ -164,19 +196,19 @@ A block that has passed without being marked done does not count as progress. Th
 
 ### Catch up after a bad day
 
-Press **Re-plan from now** (on a phone, tap a block to find it). Unfinished blocks from before now are let go, except
+Press the scheduler's button, then **Re-plan from now**; a block's own menu has it too. Unfinished blocks from before now are let go, except
 pinned ones and fixed times, and the work is placed again from now on. What you marked done is kept. This also asks for
 a [scheduler run](#the-scheduler).
 
 ### Lighten a full day
 
-Each day shows its planned work against its free time. From 85% it says **Near capacity**. When a day is over capacity,
-**Move lowest-priority work** moves what can wait to later days, as long as it still meets its deadline.
+Each day in the tab says how much time is left in it, or how far its work runs over, such as **15m over**. When a day is over
+capacity, **Move lowest-priority work**, behind the scheduler's button, moves what can wait to later days, as long as it still meets its deadline.
 
 ## Deadlines
 
 A Todo's due date is its deadline. It shows at the top of its day. Without a time of day, it means the end of that day.
-A day with many shows the ones in trouble and two more. The rest are behind a count, such as **3 more**.
+A day with many shows two, the ones that will be missed first. The rest are behind a count, such as **3 more**.
 
 Deadlines of Todos that have an estimate, a block or a fixed time are checked after every change, and every five minutes:
 
@@ -236,8 +268,8 @@ Each Todo appears up to 12 hours before its day starts. It is not planned before
 the day before the next one**. One that repeats daily is due the same day. One for every Thursday has until the end of
 Wednesday, so use a fixed time if it must happen on the Thursday itself.
 
-Your repeating Todos are in the **Repeating** list, in the calendar's sidebar and under the calendar on its tab and on the
-phone. It is always there: with none, it says what a repeating Todo is and has a button, **Make a repeating Todo**, that
+Your repeating Todos are in the **Repeating** list, at the foot of the calendar's sidebar, beside the grid in its tab and over the
+tab bar on a phone. It is always there: with none, it says what a repeating Todo is and has a button, **New repeating Todo**, that
 opens the same editor as **+**. While the list loads, or cannot be read, it says so and does not say you have none. Select
 one to change it. A change applies to the Todos made from then on, never to ones already there.
 
@@ -319,7 +351,7 @@ about as usual.
 
 Press **+** to block out time, or click an empty stretch of the grid. There are four kinds, each with an optional **note**
 that says why. On the grid, Block time is **hatched** with its note inside in small text (the whole note is in the block's
-name), a Fixed event is **outlined**, and Unavailable is **flat grey**. Days off are named above the day and not hatched.
+name), a Fixed event is **outlined**, and Unavailable is **flat grey**. A day off says **Off** beside its name, and is shaded and not hatched.
 
 | Kind | What it is |
 |---|---|
@@ -354,8 +386,9 @@ Google events, and does not write these back.
 ### Take days off
 
 Press **+**, then **Days off**, and choose the first and last day. To have them come back, such as every Friday, choose a **Repeat**; changing a repeating one later, its note for instance, keeps the repeat. Work on those days moves elsewhere within seconds.
-Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Days off** at the
-top of the day and delete it.
+Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Off** beside
+the day's name, or what the days are called where there is room for it, and delete it (on a phone, **Edit days off** in the
+view's menu).
 
 ### Add a note
 
@@ -365,7 +398,7 @@ what an agent writes after reading something private is kept as [private words](
 
 ### Change one day
 
-Open the **…** menu on a day and choose **Block time** or **No tasks**. **No tasks** applies to that day only and
+Open the **…** menu on a day, which comes with the pointer or the keyboard on its name, and choose **Block time** or **No tasks**. **No tasks** applies to that day only and
 never adds hours. **Reset to normal hours** removes a change to the day, including the Start later, Stop early and Block a time
 changes that were made before these kinds existed. Hours such a change closed are drawn hatched on the grid; select them to
 reset that day.
@@ -697,7 +730,7 @@ typed would reach them). It shows first exactly what it will do, and does exactl
   the same name instead.
 - Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
   and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
-  sentence of the calendar's own instead of its reason. If you have no personal board the move is refused, and none is made.
+  sentence of the calendar's own, and the reason you typed for it is lost: copy it first if you want it. If you have no personal board the move is refused, and none is made.
 - What cannot be hidden is said before the button: the names of working hours, and the calendar file, which lands in
   `calendar/operator.md` when that is still as shipped (otherwise it stays, and yours is shown to copy from). Where the two
   calendars are in different zones, whole days keep their dates, and working hours with no zone of their own, changed days and
@@ -707,6 +740,8 @@ typed would reach them). It shows first exactly what it will do, and does exactl
 - Afterwards the other calendar is off and empty, and comes back, empty, if you end the choice. Undoing a change made there
   before the move is refused. A calendar that holds only what stays behind (a time zone, a day the operator's has too) is
   still turned off by the button. Pressing again, once it is off, answers that there is nothing to bring over.
+
+If the calendar file cannot be moved, the rest still moves and the dialog says so. Press **Bring over** again to finish.
 
 The button sends the fingerprint of what you read. If anything changed since, nothing moves and you are shown what it would be
 now. A scheduler run open while you press, and a Google sync under way, are not cut in half: a run's plan for a block that has

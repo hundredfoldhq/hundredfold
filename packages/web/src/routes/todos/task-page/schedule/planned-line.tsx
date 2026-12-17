@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
-import { CalendarClock } from "@/components/ui/icon"
+import { Ban } from "@/components/ui/icon"
 import type { PlannedWire, TodoScheduleWire } from "@/lib/todo-schedule-api"
+import { boardLook, boardProps, NO_BOARD } from "@/routes/calendar/board"
 import { formatMinutes } from "./duration"
 import { blockText } from "./planned-text"
 import type { useTodoSchedule } from "./use-todo-schedule"
@@ -12,35 +13,48 @@ import type { useTodoSchedule } from "./use-todo-schedule"
 
 type Schedule = ReturnType<typeof useTodoSchedule>
 
-function Blocks({ planned }: { planned: Extract<PlannedWire, { state: "planned" }> }) {
+type PlannedBlock = PlannedWire & { state: "planned" }
+
+const ROW = "flex min-h-[30px] items-center rounded-[6px] px-2.5 py-1 tabular-nums"
+
+/** One of its blocks, tinted in its board's colour, and solid while it is under way, as the calendar draws it. */
+function BlockRow({ block, zone }: { block: PlannedBlock["blocks"][number]; zone: string }) {
+  const now = Date.now()
+  const going = Date.parse(block.start) <= now && now < Date.parse(block.end)
+  return (
+    <span className={`${ROW} ${going ? "bg-[var(--b)] font-semibold text-white" : "bg-[color-mix(in_oklab,var(--b)_13%,var(--surface))] font-medium text-[color-mix(in_oklab,var(--b)_62%,var(--foreground))]"}`}>
+      {blockText(block, zone)}
+    </span>
+  )
+}
+
+function Blocks({ planned }: { planned: PlannedBlock }) {
   const [open, setOpen] = useState(false)
   const [next, ...more] = planned.blocks
   if (!next) return null
   return (
-    <div className="flex min-w-0 flex-col gap-0.5" data-testid="rail-planned-blocks">
-      <p className="font-semibold tabular-nums text-[var(--text-primary)]">
-        {planned.atFixedTime && <span className="mr-1 font-normal text-[var(--text-secondary)]">At its fixed time:</span>}
-        {blockText(next, planned.timeZone)}
-      </p>
+    <div className="flex min-w-0 flex-col gap-0.5 text-[13px]" data-testid="rail-planned-blocks">
+      {planned.atFixedTime && <p className="text-[12px] text-[var(--text-secondary)]">At its fixed time:</p>}
+      <BlockRow block={next} zone={planned.timeZone} />
+      {open && (
+        <ul className="m-0 flex list-none flex-col gap-0.5 p-0" data-testid="rail-planned-all">
+          {more.map((block) => <li key={block.id} className="flex flex-col"><BlockRow block={block} zone={planned.timeZone} /></li>)}
+        </ul>
+      )}
       {more.length > 0 && (
         <button
           type="button"
           aria-expanded={open}
           data-testid="rail-planned-more"
           onClick={() => setOpen(!open)}
-          className="focus-outline w-fit rounded-[var(--radius-sm)] text-left text-[12px] text-[var(--text-secondary)] underline-offset-2 hover:underline max-[700px]:min-h-11"
+          className="focus-outline w-fit rounded-[var(--radius-sm)] px-2.5 py-0.5 text-left text-[12px] text-[var(--text-secondary)] underline-offset-2 hover:underline max-[700px]:min-h-11"
         >
           {open ? "Hide" : `and ${more.length} more`}
         </button>
       )}
-      {open && (
-        <ul className="m-0 flex list-none flex-col gap-0.5 p-0 tabular-nums text-[var(--text-secondary)]" data-testid="rail-planned-all">
-          {more.map((block) => <li key={block.id}>{blockText(block, planned.timeZone)}</li>)}
-        </ul>
-      )}
-      {planned.atFixedTime && <p className="text-[12px] text-[var(--text-tertiary)]">Change it under Fixed time.</p>}
+      {planned.atFixedTime && <p className="text-[12px] text-[var(--text-secondary)]">Change it under Fixed time.</p>}
       {planned.rest && (
-        <p className="text-[12px] text-[var(--text-tertiary)]" data-testid="rail-planned-rest">
+        <p className="text-[12px] text-[var(--text-secondary)]" data-testid="rail-planned-rest">
           {formatMinutes(planned.rest.min)} not placed: {planned.rest.text}
         </p>
       )}
@@ -84,27 +98,20 @@ function Undo({ undo }: { undo: NonNullable<Schedule["undo"]> }) {
 export function PlannedLine({ view, schedule, editable }: { view: TodoScheduleWire; schedule: Schedule; editable: boolean }) {
   const planned = view.planned
   if (!planned) return null
+  const { style } = boardProps(view.board ? boardLook({ boards: [view.board] }, view.board.slug) : NO_BOARD)
   return (
-    <div
-      data-testid="rail-planned"
-      className="my-2 flex flex-col gap-1.5 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-2.5 py-2 text-[length:var(--text-subheadline)]"
-    >
-      <div className="flex items-start gap-2">
-        <CalendarClock size={14} aria-hidden className="mt-0.5 flex-none text-[var(--text-tertiary)]" />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[length:var(--text-footnote)] font-semibold text-[var(--text-tertiary)]">Planned</span>
-          {planned.state === "planned"
-            ? <Blocks planned={planned} />
-            : (
-              <p data-testid="rail-planned-none" className="text-[var(--text-primary)]">
-                <span className="font-semibold">Not scheduled</span>
-                <span className="text-[var(--text-secondary)]">: {planned.text}</span>
-              </p>
-            )}
-        </div>
-      </div>
+    <section data-testid="rail-planned" aria-label="Planned" style={style} className="my-3 flex flex-col gap-2">
+      <h4 className="text-[13px] font-semibold text-[var(--text-primary)]">Planned</h4>
+      {planned.state === "planned"
+        ? <Blocks planned={planned} />
+        : (
+          <p data-testid="rail-planned-none" className="flex items-start gap-1.5 text-[13px] text-[var(--text-secondary)]">
+            <Ban size={14} aria-hidden className="mt-[3px] flex-none" />
+            <span><span className="font-medium">Not scheduled</span>: {planned.text}</span>
+          </p>
+        )}
       <Actions view={view} schedule={schedule} planned={planned} editable={editable} />
       {schedule.undo && <Undo undo={schedule.undo} />}
-    </div>
+    </section>
   )
 }

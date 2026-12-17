@@ -216,7 +216,7 @@ export function OperatorAccountSection({ asked }: { asked: boolean }) {
         <BringOver data={data} me={me} open={() => setBringing(true)} />
         <History data={data} />
       </FieldBlock>
-      {bringing && <BringOverDialog onClose={() => setBringing(false)} onDone={() => { setBringing(false); void qc.invalidateQueries({ queryKey: CALENDAR_KEY }) }} />}
+      {bringing && <BringOverDialog onClose={() => setBringing(false)} onMoved={() => void qc.invalidateQueries({ queryKey: CALENDAR_KEY })} />}
       {closing && <ClosingDialog action={closing} accounts={data.choices} onClose={() => setClosing(null)} onDone={done} />}
     </Section>
   )

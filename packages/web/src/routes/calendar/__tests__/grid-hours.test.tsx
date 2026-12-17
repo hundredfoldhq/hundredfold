@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
 import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
+import { coveredOf } from "../grid/day-column"
 import { calendarFixture, SETTINGS } from "./fixtures"
 
 /** The grid runs the whole day, opens where the day starts, and shows as many days as the pane holds (plan call C72). */
@@ -69,7 +70,7 @@ describe("all 24 hours", () => {
     expect(screen.queryByText("Early")).toBeNull()
     expect(screen.queryByText("Late")).toBeNull()
     const column = hours.querySelector<HTMLElement>(`[data-cal-column="${TODAY}"]`)!
-    expect([column.dataset.calFrom, column.dataset.calTo, column.style.height]).toEqual(["0", "1440", `${24 * 48}px`])
+    expect([column.dataset.calFrom, column.dataset.calTo, column.style.height]).toEqual(["0", "1440", `${24 * 56}px`])
     // The first hour has no label above its line; the last is 23:00.
     expect(within(hours).getByText("23:00")).toBeTruthy()
     expect(within(hours).queryByText("00:00")).toBeNull()
@@ -82,7 +83,7 @@ describe("all 24 hours", () => {
     expect(head.contains(screen.getByTestId(`day-header-${TODAY}`))).toBe(true)
     expect(head.contains(screen.getByText("Due"))).toBe(true)
     expect(hours.contains(head)).toBe(false)
-    expect(hours.className).toContain("overflow-y-auto")
+    expect(hours.className).toContain("cal-scroll")
   })
 
   it("shades the hours outside the working day and never hatches them", async () => {
@@ -90,10 +91,24 @@ describe("all 24 hours", () => {
     await screen.findByTestId("hours-scroll")
     const rest = screen.getAllByTestId("rest-hours")
     expect(rest.length).toBeGreaterThan(0)
-    expect(rest.every((band) => !band.className.includes("repeating-linear-gradient"))).toBe(true)
+    expect(rest.every((band) => band.className === "cal-shut")).toBe(true)
     // Friday's working day is 09:00 to 17:30: 09:00 is 37.5% down the day.
     const column = document.querySelector(`[data-cal-column="${TODAY}"]`)!
     expect(within(column as HTMLElement).getAllByTestId("rest-hours")[0]!.style.height).toBe(`${(540 / 1440) * 100}%`)
+  })
+})
+
+describe("what lies over what", () => {
+  it("puts blocked time under the day's cards, and no other thing: work over a meeting can be read", async () => {
+    const busy = (id: string, kind: "block" | "unavailable") => ({
+      id, kind, note: null, title: kind === "block" ? null : "Dentist", start: `${TODAY}T10:00:00.000Z`, end: `${TODAY}T11:00:00.000Z`, allDay: false, repeat: null,
+      bufferBeforeMin: null, bufferAfterMin: null, seriesStart: `${TODAY}T10:00:00.000Z`, seriesEnd: `${TODAY}T11:00:00.000Z`,
+    })
+    show({ blocks: [block("a", "10:30", "11:30")], busy: [busy("b", "block"), busy("c", "unavailable")] })
+    await screen.findByTestId("cal-item-a")
+    const slots = [...document.querySelectorAll<HTMLElement>(".cal-slot")]
+    expect(slots.filter((slot) => slot.hasAttribute("data-ground")).map((slot) => slot.dataset.testid)).toEqual([expect.stringContaining("b")])
+    expect(slots).toHaveLength(3)
   })
 })
 
@@ -101,19 +116,19 @@ describe("where the hours open", () => {
   it("puts now a third of the way down when today is shown", async () => {
     show()
     const hours = await screen.findByTestId("hours-scroll")
-    // 20:00 is 960px down at 48px an hour, and a third of 600px is 200.
-    expect(hours.scrollTop).toBe(760)
+    // 20:00 is 1120px down at 56px an hour, and a third of 600px is 200.
+    expect(hours.scrollTop).toBe(920)
   })
 
   it("opens half an hour before the first of the working hours and the first item when today is not shown", async () => {
     setCalendarUi({ anchor: "2026-03-09" })
     const { unmount } = show()
-    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(((9 * 60 - 30) / 60) * 48)
+    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(((9 * 60 - 30) / 60) * 56)
     unmount()
     resetCalendarUi()
     setCalendarUi({ anchor: "2026-03-09" })
     show({ blocks: [block("a", "06:30", "07:30", { start: "2026-03-09T06:30:00.000Z", end: "2026-03-09T07:30:00.000Z" })] })
-    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(6 * 48)
+    expect((await screen.findByTestId("hours-scroll")).scrollTop).toBe(6 * 56)
   })
 
   it("is not moved afterwards: not by new data, and not by stepping a week", async () => {
@@ -158,5 +173,17 @@ describe("how many days Week shows", () => {
     expect(screen.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent)).toEqual(["Day", "Week", "Month"])
     expect((screen.getByRole("radio", { name: "Week" }) as HTMLInputElement).checked).toBe(true)
     expect(columns().length).toBeGreaterThanOrEqual(7)
+  })
+})
+
+describe("the note of blocked time", () => {
+  it("goes in the longest stretch no card lies over", () => {
+    expect(coveredOf(840, 930, [], 1)).toEqual({ above: 0, below: 0 })
+    expect(coveredOf(840, 930, [{ start: 810, end: 870 }, { start: 840, end: 885 }], 1)).toEqual({ above: 45, below: 0 })
+    expect(coveredOf(840, 960, [{ start: 900, end: 915 }], 1)).toEqual({ above: 0, below: 60 })
+  })
+
+  it("stays where it was under cards that hide all of it", () => {
+    expect(coveredOf(840, 930, [{ start: 800, end: 1000 }], 1)).toBeUndefined()
   })
 })

@@ -14,6 +14,9 @@ export interface Prefill {
   /** Clock times in the calendar's zone. */
   start?: string
   end?: string
+  /** The instants those times stand for, and the day the end falls on there: on the day the clocks go back a time comes
+   *  twice, and its clock alone does not say which. */
+  at?: { start: string; end: string; endDay: string }
 }
 
 export interface BusyForm {
@@ -33,6 +36,8 @@ export interface BusyForm {
   repeat: RepeatChoice
   before: string
   after: string
+  /** The times the form was opened with, and their instants, which hold for as long as none of them is changed. */
+  held?: { day: string; start: string; end: string; endsOn: string | null; from: string; to: string }
 }
 
 export const DEFAULT_BUFFER = "default"
@@ -61,27 +66,41 @@ function openedWith(prefill: Prefill | undefined): { start: string; end: string 
   return { start, end: from + HOUR >= 24 * HOUR ? "23:55" : clock(from + HOUR) }
 }
 
-const blankForm = (day: string, kind: EditorKind, prefill: Prefill | undefined): BusyForm => ({
-  title: "", note: "", day, heldDay: day, lastDay: day, endsOn: null, allDay: kind === "days_off", repeat: "none",
-  before: DEFAULT_BUFFER, after: DEFAULT_BUFFER, ...openedWith(prefill),
-})
+/** The day an end falls on, where the clock times alone would say another. */
+const endsOnOf = (day: string, start: string, end: string, endDay: string): string | null =>
+  (endDayOf(day, minuteOf(start) ?? 0, minuteOf(end) ?? 0) === endDay ? null : endDay)
+
+/** The end of a day reads 24:00 on that day, and not 00:00 on the next. */
+const endText = (minute: number): string => (minute === 0 ? "24:00" : clock(minute))
+
+function blankForm(day: string, kind: EditorKind, prefill: Prefill | undefined): BusyForm {
+  const times = openedWith(prefill)
+  const at = prefill?.at
+  const endsOn = at ? endsOnOf(day, times.start, times.end, at.endDay) : null
+  return {
+    title: "", note: "", day, heldDay: day, lastDay: day, endsOn, allDay: kind === "days_off", repeat: "none", before: DEFAULT_BUFFER, after: DEFAULT_BUFFER, ...times,
+    ...(at ? { held: { day, ...times, endsOn, from: at.start, to: at.end } } : {}),
+  }
+}
+
+/** A stored block's own times as the form has them. Midnight is the end of the day before, and is written as that. */
+function storedTimes(busy: BusyWire, zone: string): Pick<BusyForm, "day" | "start" | "end" | "endsOn"> {
+  const start = zoned(busy.seriesStart, zone)
+  const ends = zoned(busy.seriesEnd, zone)
+  const from = clock(start.minute)
+  if (busy.allDay) return { day: start.day, start: from, end: clock(ends.minute), endsOn: null }
+  const end = endText(ends.minute)
+  return { day: start.day, start: from, end, endsOn: endsOnOf(start.day, from, end, ends.minute === 0 ? addDays(ends.day, -1) : ends.day) }
+}
+
+const bufferText = (minutes: number | null): string => (minutes === null ? DEFAULT_BUFFER : String(minutes))
 
 function storedForm(busy: BusyWire, zone: string): BusyForm {
-  const start = zoned(busy.seriesStart, zone)
-  const end = zoned(busy.seriesEnd, zone)
+  const times = storedTimes(busy, zone)
   return {
-    title: busy.title ?? "",
-    note: busy.note ?? "",
-    day: start.day,
-    heldDay: start.day,
-    lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
-    start: clock(start.minute),
-    end: clock(end.minute),
-    endsOn: busy.allDay || end.day === endDayOf(start.day, start.minute, end.minute) ? null : end.day,
-    allDay: busy.allDay,
-    repeat: busy.repeat?.freq ?? "none",
-    before: busy.bufferBeforeMin === null ? DEFAULT_BUFFER : String(busy.bufferBeforeMin),
-    after: busy.bufferAfterMin === null ? DEFAULT_BUFFER : String(busy.bufferAfterMin),
+    title: busy.title ?? "", note: busy.note ?? "", ...times, heldDay: times.day, lastDay: zoned(Date.parse(busy.seriesEnd) - 1, zone).day,
+    held: { ...times, from: busy.seriesStart, to: busy.seriesEnd }, allDay: busy.allDay, repeat: busy.repeat?.freq ?? "none",
+    before: bufferText(busy.bufferBeforeMin), after: bufferText(busy.bufferAfterMin),
   }
 }
 
@@ -100,14 +119,19 @@ const buffer = (value: string): number | null => (value === DEFAULT_BUFFER ? nul
 const wholeDays = (form: BusyForm): { start: string; end: string } | string =>
   (!form.day || form.lastDay < form.day ? "The last day is before the first" : { start: form.day, end: form.lastDay })
 
+/** The instants the form was opened with, while it still says the times they stand for. */
+function heldTimes({ held, day, start, end, endsOn }: BusyForm): { start: string; end: string } | undefined {
+  const same = held && held.day === day && held.start === start && held.end === end && held.endsOn === endsOn
+  return same ? { start: held.from, end: held.to } : undefined
+}
+
 /** Timed values go as instants, so they are read the same whoever's zone the calendar keeps; whole days as dates. */
 function timesOf(form: BusyForm, zone: string, kind: EditorKind, was: BusyWire | undefined): { start: string; end: string } | string {
   if (form.allDay) return wholeDays(form)
   const from = minuteOf(form.start)
   const to = minuteOf(form.end)
   if (!form.day || form.endsOn === "" || from === undefined || to === undefined) return "Give a day, a start and an end"
-  const start = instantAt(form.day, from, zone)
-  const end = instantAt(form.endsOn ?? endDayOf(form.day, from, to), to, zone)
+  const { start, end } = heldTimes(form) ?? { start: instantAt(form.day, from, zone), end: instantAt(form.endsOn ?? endDayOf(form.day, from, to), to, zone) }
   if (Date.parse(end) <= Date.parse(start)) return "The end must be after the start"
   return blockProblem(kind, { start, end }, zone, was) ?? { start, end }
 }

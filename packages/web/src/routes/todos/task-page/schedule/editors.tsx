@@ -1,8 +1,10 @@
 import { useState } from "react"
 import { Input } from "@/components/ui/input"
-import { todoDateValue } from "@/lib/todo-dates"
+import { todoDateValue, wallClockIn } from "@/lib/todo-dates"
 import type { SchedulePatchWire, TodoScheduleWire } from "@/lib/todo-schedule-api"
+import { DateField } from "../../pickers/date-field"
 import { PickerNote, PickerRow } from "../../pickers/picker-shell"
+import { TimeField } from "../../pickers/time-field"
 import { formatMinutes, parseMinutes } from "./duration"
 import type { ScheduleField } from "./fields"
 
@@ -58,17 +60,16 @@ export function ChoiceEditor({ field, sheet, onPick }: EditorProps & { field: Sc
 
 /** Why a fixed time cannot be saved yet, by the gateway's own rules. */
 function fixedProblem(day: string, time: string, minutes: number | null): string | undefined {
-  if (!day || !time) return "Choose a date and a time."
-  if (Number(time.slice(3, 5)) % 5 !== 0) return "Start on a 5-minute step."
+  if (!day || !/^\d{2}:\d{2}$/.test(time)) return "Choose a date and a time."
   if (minutes === null) return "Write the length like 45m or 1h."
   return minutes >= 5 && minutes % 5 === 0 ? undefined : "The length goes in steps of 5 minutes."
 }
 
-function FixedInput({ label, sheet, ...input }: { label: string; sheet: boolean } & React.ComponentProps<"input">) {
+function FixedRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex items-center gap-2 px-1.5 py-1 text-[12.5px] font-medium text-[var(--text-secondary)]">
       <span className="w-14 flex-none">{label}</span>
-      <Input {...input} className={inputClass(sheet)} />
+      {children}
     </label>
   )
 }
@@ -82,9 +83,9 @@ export function FixedTimeEditor({ view, zone, sheet, onPick }: EditorProps & { v
   const problem = fixedProblem(day, time, minutes)
   return (
     <>
-      <FixedInput label="Date" sheet={sheet} type="date" value={day} data-testid="schedule-fixed-date" onChange={(e) => setDay(e.target.value)} />
-      <FixedInput label="Start" sheet={sheet} type="time" step={300} value={time} data-testid="schedule-fixed-time" onChange={(e) => setTime(e.target.value)} />
-      <FixedInput label="Length" sheet={sheet} value={length} data-testid="schedule-fixed-length" onChange={(e) => setLength(e.target.value)} />
+      <FixedRow label="Date"><DateField aria-label="Date" today={wallClockIn(Date.now(), zone).day} value={day} onChange={setDay} data-testid="schedule-fixed-date" className={inputClass(sheet)} /></FixedRow>
+      <FixedRow label="Start"><TimeField value={time} onChange={setTime} data-testid="schedule-fixed-time" className={inputClass(sheet)} /></FixedRow>
+      <FixedRow label="Length"><Input value={length} data-testid="schedule-fixed-length" onChange={(e) => setLength(e.target.value)} className={inputClass(sheet)} /></FixedRow>
       <PickerNote>{problem ?? `Time zone: ${zone}`}</PickerNote>
       <PickerRow
         sheet={sheet}

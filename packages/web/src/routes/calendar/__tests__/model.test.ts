@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { BlockWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
-import { chunkOf, closedBy, dayModel, foldDeadlines, layoutLanes, monthBounds, monthGrid, openingTop, parseView, readBounds, restHours, viewDays, weekDayCount } from "../model"
+import { chunkOf, closedBy, dayModel, dueOrder, dueMark, layoutLanes, monthBounds, monthGrid, openingTop, parseView, readBounds, restHours, viewDays, weekDayCount } from "../model"
 import { firstOffer } from "../lists/unscheduled-list"
 import { agenda, freeStretches } from "../phone/agenda"
-import { clock, daysBetween, instantAt, spanLabel, zoned } from "../time"
+import { clock, daysBetween, instantAt, spanParts, zoned } from "../time"
 import { calendarFixture } from "./fixtures"
 
 const WEST = "America/Los_Angeles"
@@ -17,24 +17,21 @@ const block = (patch: Partial<BlockWire>): BlockWire => ({
 const deadline = (patch: Partial<DeadlineWire>): DeadlineWire =>
   ({ todoId: "TSK-2", title: "Send the quote", dueAt: "2026-03-06T00:00:00.000Z", dateOnly: true, kind: "soft", state: null, ...patch })
 
-describe("folding a day's deadlines", () => {
+describe("a day's deadlines", () => {
   const ids = (list: DeadlineWire[]) => list.map((one) => one.todoId)
 
-  it("always shows the ones in trouble, then two of the others, hard ones first", () => {
-    const { shown, folded } = foldDeadlines([
-      deadline({ todoId: "A", state: "on_track" }),
-      deadline({ todoId: "B", state: "at_risk" }),
-      deadline({ todoId: "C", state: null }),
-      deadline({ todoId: "D", state: "on_track", kind: "hard" }),
-      deadline({ todoId: "E", state: "will_miss" }),
-      deadline({ todoId: "F", state: "missed" }),
-    ])
-    expect(ids(shown)).toEqual(["B", "E", "F", "D", "A"])
-    expect(ids(folded)).toEqual(["C"])
+  it("are said with what will be missed first, then by time, and those with no time last", () => {
+    const at = (time: string) => ({ dateOnly: false, dueAt: `2026-03-06T${time}:00.000Z` })
+    expect(ids(dueOrder([
+      deadline({ todoId: "whole", state: "on_track" }), deadline({ todoId: "late", state: "will_miss", ...at("17:00") }),
+      deadline({ todoId: "noon", state: "at_risk", ...at("12:00") }), deadline({ todoId: "nine", ...at("09:00") }), deadline({ todoId: "gone", state: "missed", ...at("08:00") }),
+    ]))).toEqual(["gone", "late", "nine", "noon", "whole"])
   })
 
-  it("folds nothing when there are two others or fewer", () => {
-    expect(foldDeadlines([deadline({ todoId: "A" }), deadline({ todoId: "B" })]).folded).toEqual([])
+  it("mark their date: a flag for something due, a triangle when one will be missed, and nothing for none", () => {
+    expect(dueMark({ deadlines: [deadline({ state: "at_risk" })] })).toBe("due")
+    expect(dueMark({ deadlines: [deadline({}), deadline({ state: "will_miss" })] })).toBe("late")
+    expect(dueMark({ deadlines: [] })).toBeUndefined()
   })
 })
 
@@ -66,8 +63,9 @@ describe("zone arithmetic", () => {
   })
 
   it("labels a span inside a month and across two", () => {
-    expect(spanLabel("2026-03-13", "2026-03-19")).toBe("13 – 19 Mar")
-    expect(spanLabel("2026-03-30", "2026-04-05")).toBe("30 Mar – 5 Apr")
+    expect(spanParts("2026-03-13", "2026-03-19")).toEqual({ days: "13 – 19 March", year: "2026" })
+    expect(spanParts("2026-03-30", "2026-04-05")).toEqual({ days: "30 March – 5 April", year: "2026" })
+    expect(spanParts("2026-03-13", "2026-03-13").days).toBe("Friday 13 March")
     expect(clock(24 * 60)).toBe("24:00")
   })
 })
@@ -150,8 +148,8 @@ describe("the grid's hours and days", () => {
   })
 
   it("have as many days as fit at about 132px, from 7 to 14, by the pane", () => {
-    // The 48px of hour labels come off first.
-    expect([null, 500, 972, 1000, 1236, 1500, 1800, 1932, 3000].map(weekDayCount)).toEqual([7, 7, 7, 7, 9, 11, 13, 14, 14])
+    // The 52px of hour names come off first.
+    expect([null, 500, 976, 1000, 1240, 1500, 1800, 1932, 3000].map(weekDayCount)).toEqual([7, 7, 7, 7, 9, 10, 13, 14, 14])
   })
 
   it("are the default schedule's: one that covers every day stretches no hours", () => {

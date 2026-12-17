@@ -20,22 +20,22 @@ export function ClosedHours({ day, owner, sheet, style }: { day: string; owner: 
           aria-label={label}
           data-cal-item=""
           data-testid="closed-hours"
-          className="focus-outline absolute inset-x-0 bg-[repeating-linear-gradient(135deg,transparent,transparent_5px,var(--fill-secondary)_5px,var(--fill-secondary)_7px)] outline-none"
+          className="cal-closed"
           style={style}
         />
       )}
     >
       {(close) => (
-        <div className="flex flex-col gap-2.5" data-testid="closed-hours-detail">
+        <div className="cal cal-pop" data-testid="closed-hours-detail">
           <div className="min-w-0">
-            <h3 className="text-[15px] font-semibold text-[var(--text-primary)]">{dayLong(day)}</h3>
-            <p className="text-[12px] text-[var(--text-secondary)]">An earlier change closed these hours. Nothing is placed in them.</p>
+            <h3 className="text-[16px] font-semibold">{dayLong(day)}</h3>
+            <p className="cal-said2">An earlier change closed these hours. Nothing is placed in them.</p>
           </div>
           <Button variant="secondary" disabled={write.pending} onClick={() => write.run(() => resetOverride(owner, day), close)} className="w-full max-[700px]:!h-11">
             <RotateCcw aria-hidden />
             Reset to normal hours
           </Button>
-          {write.error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{write.error}</p>}
+          {write.error && <p role="alert" className="cal-err">{write.error}</p>}
         </div>
       )}
     </Anchored>

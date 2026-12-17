@@ -25,7 +25,7 @@ async function heading() {
       <MemoryRouter><SidebarDay /></MemoryRouter>
     </QueryClientProvider>,
   )
-  return (await screen.findByRole("heading", { name: "Today" })).closest("header")!
+  return (await screen.findByRole("heading", { name: "Calendar" })).closest("header")!
 }
 
 beforeEach(() => {
@@ -39,19 +39,19 @@ describe("the calendar sidebar's top row", () => {
     installBridge("macos", fakeWindow().controls)
     const row = await heading()
     expect(row.hasAttribute("data-window-top-row")).toBe(true)
-    // Half a rem here and half a rem on the scroller make the 1rem gutter the other sidebars use, plus the notch.
-    expect(row.className).toContain("pl-[calc(0.5rem+var(--window-controls-notch))]")
+    // calendar.css steps it over the notch, past the 1rem gutter the other sidebars have.
+    expect(row.className).toContain("cal-side__top")
   })
 
-  it("moves the window from its empty space only, never from the day buttons", async () => {
+  it("moves the window from its empty space only, never from its buttons", async () => {
     installBridge("macos", fakeWindow().controls)
     const row = await heading()
     expect(row.getAttribute("data-tauri-drag-region")).toBe("")
     expect(row.querySelector("h2")!.getAttribute("data-tauri-drag-region")).toBe("")
-    for (const button of Array.from(row.querySelectorAll("button"))) {
+    for (const button of Array.from(row.querySelectorAll("button, a"))) {
       expect(button.hasAttribute("data-tauri-drag-region")).toBe(false)
     }
-    expect(row.querySelectorAll("button")).toHaveLength(2)
+    expect(row.querySelectorAll("button, a")).toHaveLength(2)
   })
 
   it("carries the drag region on Windows and Linux too, where the page draws the title bar", async () => {

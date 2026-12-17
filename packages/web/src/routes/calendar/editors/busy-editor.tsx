@@ -5,9 +5,11 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Trash2 } from "@/components/ui/icon"
 import { BUSY_KIND_LABEL, DAYS_OFF } from "../labels"
-import { useCalendarWrite } from "../use-calendar"
+import { useCalendarWrite, useToday } from "../use-calendar"
+import { DateField } from "../../todos/pickers/date-field"
+import { TimeField } from "../../todos/pickers/time-field"
 import { busyForm, busyInput, DEFAULT_BUFFER, editorKindOf, onDay, type BusyForm, type EditorKind, type Prefill, type RepeatChoice } from "./busy-form"
-import { CalendarDialog, EditorError, Field } from "./calendar-dialog"
+import { CalendarDialog, EditorError, EditorFoot, Field } from "./calendar-dialog"
 
 const REPEATS: Array<[RepeatChoice, string]> = [["none", "Does not repeat"], ["daily", "Every day"], ["weekly", "Every week"], ["monthly", "Every month"]]
 const BUFFERS = ["0", "5", "10", "15", "20", "30", "45", "60"]
@@ -49,21 +51,23 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
 }
 
 function Times({ form, change, kind }: { form: BusyForm; change: Change; kind: EditorKind }) {
+  const { today } = useToday()
   if (kind === "days_off") {
     return (
       <div className="grid grid-cols-2 gap-2">
-        <Field label="From"><Input type="date" value={form.day} onChange={(event) => change({ ...onDay(form, event.target.value), lastDay: event.target.value > form.lastDay ? event.target.value : form.lastDay })} /></Field>
-        <Field label="To"><Input type="date" value={form.lastDay} min={form.day} onChange={(event) => change({ lastDay: event.target.value })} /></Field>
+        <Field label="From"><DateField aria-label="From" today={today} value={form.day} onChange={(day) => change({ ...onDay(form, day), lastDay: day > form.lastDay ? day : form.lastDay })} /></Field>
+        <Field label="To"><DateField aria-label="To" today={today} value={form.lastDay} min={form.day} onChange={(lastDay) => change({ lastDay })} /></Field>
       </div>
     )
   }
   return (
-    <div className="grid grid-cols-[minmax(0,1.4fr)_1fr_1fr] gap-2">
-      <Field label="Day"><Input type="date" value={form.day} onChange={(event) => change(onDay(form, event.target.value))} /></Field>
-      <Field label="Start"><Input type="time" value={form.start} onChange={(event) => change({ start: event.target.value })} /></Field>
-      <Field label="End"><Input type="time" value={form.end} onChange={(event) => change({ end: event.target.value })} /></Field>
+    <div className="grid grid-cols-2 gap-2.5">
+      <div className="col-span-2"><Field label="Day"><DateField aria-label="Day" today={today} value={form.day} onChange={(day) => change(onDay(form, day))} /></Field></div>
+      <Field label="Start"><TimeField value={form.start} onChange={(start) => change({ start })} /></Field>
+      {/* The length of each choice is worth saying only where it ends on the day it starts. */}
+      <Field label="End"><TimeField end after={form.endsOn === null ? form.start : undefined} value={form.end} onChange={(end) => change({ end })} /></Field>
       {form.endsOn !== null && (
-        <Field label="Ends on"><Input type="date" value={form.endsOn} min={form.day} onChange={(event) => change({ endsOn: event.target.value })} /></Field>
+        <Field label="Ends on"><DateField aria-label="Ends on" today={today} value={form.endsOn} min={form.day} onChange={(endsOn) => change({ endsOn })} /></Field>
       )}
     </div>
   )
@@ -81,7 +85,7 @@ function Buffers({ form, change }: { form: BusyForm; change: Change }) {
         <Choice label="Buffer before" value={form.before} options={options(form.before)} onChange={(before) => change({ before })} />
         <Choice label="Buffer after" value={form.after} options={options(form.after)} onChange={(after) => change({ after })} />
       </div>
-      <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)]">Work is kept out of the buffers.</p>
+      <p className="cal-said2 mt-1.5">Work is kept out of the buffers.</p>
     </fieldset>
   )
 }
@@ -116,12 +120,13 @@ export function BusyEditor({ busy, kind = "unavailable", day, prefill, owner, zo
   onClose: () => void
 }) {
   const shape = busy ? editorKindOf(busy) : kind
-  const [form, setForm] = useState(() => busyForm(busy, day ?? prefill?.day ?? "", zone, shape, prefill))
+  const [opened] = useState(() => busyForm(busy, day ?? prefill?.day ?? "", zone, shape, prefill))
+  const [form, setForm] = useState(opened)
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   const { save, remove, pending, error } = useBusySave(busy, owner, zone, shape, onClose)
   const words = KINDS[shape]
   return (
-    <CalendarDialog title={busy ? `Edit ${words.name.toLowerCase()}` : words.name} sheet={sheet} onClose={onClose}>
+    <CalendarDialog title={busy ? `Edit ${words.name.toLowerCase()}` : words.name} sheet={sheet} onClose={onClose} changed={form !== opened}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save(form) }}>
         {shape !== "days_off" && (
           <Field label={words.title}><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder={words.placeholder} /></Field>
@@ -134,9 +139,9 @@ export function BusyEditor({ busy, kind = "unavailable", day, prefill, owner, zo
         <Field label="Note (optional)">
           <Input value={form.note} maxLength={NOTE_MAX} onChange={(event) => change({ note: event.target.value })} placeholder="Why this time is blocked" />
         </Field>
-        <p className="text-[12px] text-[var(--text-secondary)]">{words.hint}</p>
+        <p className="cal-said2">{words.hint}</p>
         <EditorError>{error}</EditorError>
-        <div className="flex items-center justify-between gap-2">
+        <EditorFoot className="items-center">
           {busy ? (
             <Button type="button" variant="destructive-soft" disabled={pending} onClick={remove}><Trash2 aria-hidden />Delete</Button>
           ) : <span />}
@@ -144,7 +149,7 @@ export function BusyEditor({ busy, kind = "unavailable", day, prefill, owner, zo
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={pending}>Save</Button>
           </div>
-        </div>
+        </EditorFoot>
       </form>
     </CalendarDialog>
   )

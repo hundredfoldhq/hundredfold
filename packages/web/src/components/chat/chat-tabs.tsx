@@ -35,6 +35,8 @@ export interface ChatHeaderPillsProps {
   moreMenu?: ReactNode
   /** Mobile: the labelled session tabs, in a row directly under the nav bar. */
   mobileWorkingSet?: ReactNode
+  /** Mobile: the tab in front heads itself, so the nav bar stands down and the session tabs are all there is. */
+  stripOnly?: boolean
   /** Hide the desktop-only title and actions when every grid pane owns chrome. */
   hideDesktop?: boolean
 
@@ -105,30 +107,10 @@ function DesktopThreadChrome({ title, chatId, backTo, onNew, moreMenu }: Pick<Ch
   )
 }
 
-// The chat thread chrome. The old left toggle pill is gone — the sidebar toggle
-// now lives at the top of the nav ribbon, and the conversation title relocates to
-// a slim inline title (desktop) / a centered nav-bar title (mobile thread). The
-// right actions pill (compose · more) stays.
-export function ChatHeaderPills({
-  title,
-  subtitle,
-  chatId,
-  hideOnMobile,
-  onBack,
-  backTo,
-  onNew,
-  moreMenu,
-  mobileWorkingSet,
-  hideDesktop,
-}: ChatHeaderPillsProps) {
-  // Only the centred nav-bar title animates its change: it swaps whole
-  // conversations under a fixed-height bar — except a tab press, which moves
-  // between chats already open and swaps them silently. The desktop title is
-  // left as it was, and neither animates while the chat list stands in its place.
-  const navTitle = title || 'Untitled'
-  const titleEntering = useTitleArrival(navTitle, !hideOnMobile, chatId)
-  // The chat list in the thread's place ends a tab switch, so reopening that chat from it is an open.
-  useEndTabSwitchWhile(Boolean(hideOnMobile))
+type MobileNavBarProps = Pick<ChatHeaderPillsProps, 'subtitle' | 'chatId' | 'backTo' | 'onBack' | 'onNew' | 'moreMenu'> & { navTitle: string; titleEntering: boolean }
+
+// The phone's nav row: back · centred title · compose · more.
+function MobileNavBar({ navTitle, titleEntering, subtitle, chatId, backTo, onBack, onNew, moreMenu }: MobileNavBarProps) {
   // Mobile nav bar: both side tracks are locked to the wider cluster, which is
   // what puts the middle track on the header's centre line. Callback refs keep
   // the observer attached across the back control's two shapes.
@@ -149,6 +131,95 @@ export function ChatHeaderPills({
     return () => observer.disconnect()
   }, [backControl, actions])
 
+  // Both side tracks lock to the WIDER cluster, so the title sits on the header's centre line instead of centred between
+  // two asymmetric controls. A labelled back control mirrors its width onto the right, and the title truncates into what
+  // is left rather than overlap.
+  return (
+    <div
+      className="relative grid h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-1.5"
+      style={{ gridTemplateColumns: `${sideTrack}px minmax(0,1fr) ${sideTrack}px` }}
+    >
+      {/* Back control. A drill-in reads `‹ Parent` and returns to the
+          parent thread (iOS previous-screen-title idiom); otherwise the
+          bare chevron pops to the chat list (accessible name in
+          aria-label, HIG icons-over-labels). */}
+      {backTo ? (
+        <button
+          ref={setBackControl}
+          onClick={backTo.onClick}
+          aria-label={`Back to ${backTo.label}`}
+          title={`Back to ${backTo.label}`}
+          className="inline-flex h-11 max-w-[34vw] shrink-0 items-center justify-self-start gap-0.5 rounded-full pl-1 pr-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] active:bg-[var(--fill-secondary)]"
+        >
+          <ChevronLeft size={22} className="shrink-0" />
+          <span className="truncate text-[length:var(--text-subheadline)] font-medium">{backTo.label}</span>
+        </button>
+      ) : (
+        <button
+          ref={setBackControl}
+          onClick={onBack}
+          aria-label="Back to chats"
+          title="Back to chats"
+          className="inline-flex size-11 shrink-0 items-center justify-center justify-self-start rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] active:bg-[var(--fill-secondary)]"
+        >
+          <ChevronLeft size={24} className="shrink-0" />
+        </button>
+      )}
+      <div className="pointer-events-none flex min-w-0 flex-col items-center">
+        <span
+          data-title-enter={titleEntering || undefined}
+          className="max-w-full truncate text-center text-body font-[var(--weight-semibold)] text-[var(--text-primary)]"
+        >
+          {navTitle}
+        </span>
+        {/* The employee, and the session's main Todo with a "+N" for the rest (FR-054), on one line. */}
+        <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5">
+          {subtitle ? (
+            <span
+              data-chat-mobile-employee
+              className="min-w-0 truncate text-center text-[length:var(--text-caption1)] leading-tight text-[var(--text-tertiary)]"
+            >
+              {subtitle}
+            </span>
+          ) : null}
+          <SessionTodoLinks sessionId={chatId ?? null} size="sm" />
+        </div>
+      </div>
+      <div ref={setActions} className="flex shrink-0 items-center justify-self-end">
+        <PillButton onClick={onNew} title="New chat (N)" ariaLabel="New chat">
+          <SquarePen size={18} />
+        </PillButton>
+        {moreMenu}
+      </div>
+    </div>
+  )
+}
+
+// The chat thread chrome. The old left toggle pill is gone — the sidebar toggle
+// now lives at the top of the nav ribbon, and the conversation title relocates to
+// a slim inline title (desktop) / a centered nav-bar title (mobile thread). The
+// right actions pill (compose · more) stays.
+export function ChatHeaderPills({
+  title,
+  subtitle,
+  chatId,
+  hideOnMobile,
+  onBack,
+  backTo,
+  onNew,
+  moreMenu,
+  mobileWorkingSet,
+  stripOnly = false,
+  hideDesktop,
+}: ChatHeaderPillsProps) {
+  // Only the centred nav-bar title animates its change: it swaps whole
+  // conversations under a fixed-height bar — except a tab press, which moves
+  // between chats already open and swaps them silently. The desktop title is
+  // left as it was, and neither animates while the chat list stands in its place.
+  const navTitle = title || 'Untitled'
+  const titleEntering = useTitleArrival(navTitle, !hideOnMobile && !stripOnly, chatId)
+  // The chat list in the thread's place ends a tab switch, so reopening that chat from it is an open.
+  useEndTabSwitchWhile(Boolean(hideOnMobile))
   return (
     <>
       {!hideDesktop && <DesktopThreadChrome title={title} chatId={chatId} backTo={backTo} onNew={onNew} moreMenu={moreMenu} />}
@@ -157,73 +228,13 @@ export function ChatHeaderPills({
           over the list (the tab bar + list header own that screen). One panel
           surface carries both rows (the nav bar and the session tabs), with a
           separator along its bottom edge. */}
-      {!hideOnMobile && (
+      {!hideOnMobile && (!stripOnly || mobileWorkingSet) && (
         <div
           data-chat-mobile-header
           className="absolute inset-x-0 top-0 z-10 border-b border-[var(--separator)] bg-surface lg:hidden"
           style={{ paddingTop: 'max(var(--safe-top), 0px)' }}
         >
-          {/* Both side tracks lock to the WIDER cluster, so the title sits on
-              the header's centre line instead of centred between two asymmetric
-              controls. A labelled back control mirrors its width onto the right,
-              and the title truncates into what is left rather than overlap. */}
-          <div
-            className="relative grid h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-1.5"
-            style={{ gridTemplateColumns: `${sideTrack}px minmax(0,1fr) ${sideTrack}px` }}
-          >
-            {/* Back control. A drill-in reads `‹ Parent` and returns to the
-                parent thread (iOS previous-screen-title idiom); otherwise the
-                bare chevron pops to the chat list (accessible name in
-                aria-label, HIG icons-over-labels). */}
-            {backTo ? (
-              <button
-                ref={setBackControl}
-                onClick={backTo.onClick}
-                aria-label={`Back to ${backTo.label}`}
-                title={`Back to ${backTo.label}`}
-                className="inline-flex h-11 max-w-[34vw] shrink-0 items-center justify-self-start gap-0.5 rounded-full pl-1 pr-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] active:bg-[var(--fill-secondary)]"
-              >
-                <ChevronLeft size={22} className="shrink-0" />
-                <span className="truncate text-[length:var(--text-subheadline)] font-medium">{backTo.label}</span>
-              </button>
-            ) : (
-              <button
-                ref={setBackControl}
-                onClick={onBack}
-                aria-label="Back to chats"
-                title="Back to chats"
-                className="inline-flex size-11 shrink-0 items-center justify-center justify-self-start rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] active:bg-[var(--fill-secondary)]"
-              >
-                <ChevronLeft size={24} className="shrink-0" />
-              </button>
-            )}
-            <div className="pointer-events-none flex min-w-0 flex-col items-center">
-              <span
-                data-title-enter={titleEntering || undefined}
-                className="max-w-full truncate text-center text-body font-[var(--weight-semibold)] text-[var(--text-primary)]"
-              >
-                {navTitle}
-              </span>
-              {/* The employee, and the session's main Todo with a "+N" for the rest (FR-054), on one line. */}
-              <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5">
-                {subtitle ? (
-                  <span
-                    data-chat-mobile-employee
-                    className="min-w-0 truncate text-center text-[length:var(--text-caption1)] leading-tight text-[var(--text-tertiary)]"
-                  >
-                    {subtitle}
-                  </span>
-                ) : null}
-                <SessionTodoLinks sessionId={chatId ?? null} size="sm" />
-              </div>
-            </div>
-            <div ref={setActions} className="flex shrink-0 items-center justify-self-end">
-              <PillButton onClick={onNew} title="New chat (N)" ariaLabel="New chat">
-                <SquarePen size={18} />
-              </PillButton>
-              {moreMenu}
-            </div>
-          </div>
+          {!stripOnly && <MobileNavBar {...{ navTitle, titleEntering, subtitle, chatId, backTo, onBack, onNew, moreMenu }} />}
           {mobileWorkingSet ? (
             <div data-mobile-session-tabs-row className="flex h-[var(--mobile-session-tabs-height)] items-stretch">
               {mobileWorkingSet}

@@ -1,7 +1,8 @@
 import type {
   BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, PreviewWire, ScheduleWire,
 } from "@/lib/calendar-api"
-import { addDays, daysInMonth, DAY_MIN, instantAt, minuteOf, mondayOf, monthStart, weekdayKey, zoned } from "./time"
+import { offName } from "./labels"
+import { addDays, daysBetween, daysInMonth, DAY_MIN, instantAt, minuteOf, mondayOf, monthStart, weekdayKey, zoned } from "./time"
 
 /* `GET /api/calendar` as days a view can draw. Everything is read in the reader's zone, except what the gateway
  * stores as a whole day, which keeps its own day wherever it is read from. */
@@ -170,6 +171,19 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
   }
 }
 
+/** A calendar nothing is known of yet: its days, its hours and the time it is are drawn from this until it has been read. */
+export const unreadCalendar = (timeZone: string): CalendarWire => ({
+  owner: "", timeZone, from: "", to: "", schedules: [], overrides: [], busy: [], external: [], blocks: [], deadlines: [], unscheduled: [], atRisk: [], days: [],
+  lastRun: null, sync: { connected: false, lastSyncAt: null, status: null, lastError: null }, changedSinceSeen: [], nextRunAt: null,
+})
+
+/** A day as the row of seven gives it. */
+export const stripDay = (day: DayModel) =>
+  ({ day: day.day, isToday: day.isToday, off: isDayOff(day), offName: offName(day.timeOff), closed: isDayOff(day) || (day.scheduled && day.work.length === 0), mark: dueMark(day) })
+
+/** The seven days, from today in whole weeks, that hold `day`. */
+export const weekOf = (day: string, today: string): string[] => daysFrom(addDays(today, Math.floor(daysBetween(today, day) / 7) * 7), 7)
+
 /* ── Which days a view shows ────────────────────────────────────────────────── */
 
 export type ViewMode = "day" | "week" | "month"
@@ -188,7 +202,9 @@ export const DAY_COLUMN_PX = 132
 export const WEEK_MIN_DAYS = 7
 export const WEEK_MAX_DAYS = 14
 /** The hours' labels, to the left of the first column. */
-export const HOUR_GUTTER_PX = 48
+export const HOUR_GUTTER_PX = 52
+/** A phone's reaches the edge of the screen, which its words stay clear of. */
+export const PHONE_GUTTER_PX = 60
 
 /** How many days the Week view shows in a pane `width` wide: as many as fit at about 132px, from 7 to 14. A pane that has
  *  not been measured shows 7. */
@@ -223,16 +239,16 @@ export const MAX_READ_DAYS = 42
  *  month's weeks may start a week before the one it was opened from. */
 export const monthBounds = (grid: MonthGrid): { from: string; to: string } => ({ from: grid.days[0]!, to: grid.days[grid.days.length - 1]! })
 
-/** How many deadlines a day shows besides the ones in trouble, before it folds the rest. */
-const CALM_SHOWN = 2
+/** Whether a deadline will be, or has been, missed: the one thing on the calendar that is red. */
+export const isLate = (deadline: { state?: string | null }): boolean => deadline.state === "will_miss" || deadline.state === "missed"
 
-/** A day's deadlines as its strip shows them: every one in trouble, then a few of the others, hard ones first. */
-export function foldDeadlines(deadlines: DeadlineWire[]): { shown: DeadlineWire[]; folded: DeadlineWire[] } {
-  const calm = (deadline: DeadlineWire) => !deadline.state || deadline.state === "on_track"
-  const troubled = deadlines.filter((deadline) => !calm(deadline))
-  const others = deadlines.filter(calm).sort((a, b) => Number(b.kind === "hard") - Number(a.kind === "hard"))
-  return { shown: [...troubled, ...others.slice(0, CALM_SHOWN)], folded: others.slice(CALM_SHOWN) }
-}
+/** What is due on a day in the order it is said: what will be missed first, then by time, and what has none last. */
+export const dueOrder = (deadlines: readonly DeadlineWire[]): DeadlineWire[] =>
+  [...deadlines].sort((a, b) => Number(isLate(b)) - Number(isLate(a)) || Number(a.dateOnly) - Number(b.dateOnly) || a.dueAt.localeCompare(b.dueAt))
+
+/** What the date of a day says beside it: something is due, and whether it will be missed. */
+export type DueMark = "late" | "due" | undefined
+export const dueMark = ({ deadlines }: Pick<DayModel, "deadlines">): DueMark => (deadlines.some(isLate) ? "late" : deadlines.length > 0 ? "due" : undefined)
 
 /** The hours of a day outside the working day, which the grid shades: all of a day off, and what the days' schedule leaves. A
  *  day with no schedule known has none. */
@@ -248,9 +264,6 @@ export function restHours(day: Pick<DayModel, "override" | "timeOff" | "work" | 
   if (from < DAY_MIN) rest.push([from, DAY_MIN])
   return rest
 }
-
-/** Whether something covers the whole day, time off or an event, for the strip to name. */
-export const hasAllDay = (day: Pick<DayModel, "timeOff" | "allDay">): boolean => day.timeOff.length > 0 || day.allDay.length > 0
 
 /** A day nothing is planned on: time off, or one marked as having no tasks. */
 export const isDayOff = (day: Pick<DayModel, "override" | "timeOff">): boolean => day.override?.kind === "off" || day.timeOff.length > 0
