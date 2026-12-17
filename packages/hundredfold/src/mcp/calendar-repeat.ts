@@ -53,11 +53,12 @@ export function seriesText(series: Row): string {
   const to = series.endsOn ? ` until ${String(series.endsOn)}` : "";
   const at = series.fixedTime ? ` at ${String(series.fixedTime)}` : "";
   const kind = series.kind === "skippable" ? "skippable" : "must-do";
-  return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${String(series.board)}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}`;
+  const under = typeof series.parentId === "string" ? ` as sub-Todos of ${series.parentId}` : "";
+  return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${String(series.board)}${under}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}`;
 }
 
 async function list(call: Call): Promise<string> {
-  const reply = await send(call, "reading the repeating Todos", "GET", `/api/calendar/series?${query(call.fields, "owner", "board")}`);
+  const reply = await send(call, "reading the repeating Todos", "GET", `/api/calendar/series?${query(call.fields, "owner", "board", "parentId")}`);
   const series = (reply.series as Row[] | undefined) ?? [];
   if (series.length === 0) return `${String(reply.owner)} has no repeating Todos.`;
   return [`Repeating Todos of ${String(reply.owner)}:`, ...series.map((row) => `- ${seriesText(row)}`)].join("\n");
@@ -116,8 +117,8 @@ export async function repeat(call: Call): Promise<string> {
   if (fields.remove !== undefined && fields.remove !== true) throw new HundredfoldMcpToolError("remove must be true");
   if (fields.remove === true) return end(call);
   if (fields.id === undefined) {
-    // A read is a call with nothing to make; `board` narrows it.
-    return Object.keys(without(fields, "owner", "board", "reason")).length === 0 ? list(call) : write(call);
+    // A read is a call with nothing to make; `board` and `parentId` (a Todo) narrow it.
+    return Object.keys(without(fields, "owner", "board", "parentId", "reason")).length === 0 ? list(call) : write(call);
   }
   if (Object.keys(without(fields, "id", "owner", "reason")).length === 0) {
     throw new HundredfoldMcpToolError("repeat with an id needs what to change, or remove: true to end it");
