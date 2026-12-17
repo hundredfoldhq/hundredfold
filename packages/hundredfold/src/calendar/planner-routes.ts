@@ -18,6 +18,7 @@ const REFUSED: Readonly<Record<Exclude<PlannerOutcome, { made: true }>["reason"]
   named: [409, "planner_not_needed", "This calendar's file already names the employee that runs the scheduler. Change it in the settings"],
   uneditable: [422, "calendar_config_uneditable", "The calendar file cannot be changed without touching the rest of it, or has problems to put right first. Name the planner in the file itself, or fix it and ask again"],
   no_engine: [409, "planner_no_engine", "No engine a scheduler run can be confined on is allowed here (calendar.runs.allowed.engines), so a planner could not run"],
+  would_hold_runs: [409, "planner_would_hold_runs", "Naming a planner would give this calendar a problem that holds its runs back, so none was made (the problems are listed)"],
   failed: [500, "planner_failed", "The planner could not be made, and nothing of it was kept"],
 };
 
@@ -37,7 +38,7 @@ async function offer(r: CalendarRequest): Promise<void> {
   const outcome = makePlanner({ getConfig: r.deps.getConfig, emit: r.deps.emit }, owner);
   if (!outcome.made) {
     const [status, code, error] = REFUSED[outcome.reason];
-    return json(r.res, { error, code, planner: plannerState(db, owner) }, status);
+    return json(r.res, { error, code, ...(outcome.problems ? { problems: outcome.problems } : {}), planner: plannerState(db, owner) }, status);
   }
   json(r.res, { made: true, employee: outcome.employee, planner: plannerState(db, owner) }, 201);
 }

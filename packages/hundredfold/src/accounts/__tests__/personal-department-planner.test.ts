@@ -297,6 +297,114 @@ describe("a failure to make the planner", () => {
   });
 });
 
+describe("a planner never holds the calendar it was made for", () => {
+  const withoutPlanner = async (): Promise<void> => {
+    if (rowOf("planner")) expect((await op("DELETE", "/api/boards/personal/employees/planner")).status).toBe(200);
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+  };
+  const employeeYaml = (): Record<string, unknown> => yamlLoad(fs.readFileSync(fileOf(s.opBoard, "planner"), "utf-8")) as Record<string, unknown>;
+  let yamlLoad: (text: string) => unknown;
+  let problemsOfFile: () => string[];
+  beforeAll(async () => {
+    yamlLoad = (await import("js-yaml")).default.load;
+    const gates = await import("../../calendar/runs/gates.js");
+    problemsOfFile = () => gates.checkConfig(h.context.getConfig(), "@operator").problems;
+  });
+
+  /** Turn the calendar on under an operator's list, and give back what the planner came to run on. */
+  async function turnedOnUnder(
+    allowed: { engines?: string[]; models?: string[] }, defaultModel?: string,
+  ): Promise<{ reply: Awaited<ReturnType<typeof op>>; yaml: Record<string, unknown> | undefined }> {
+    await withoutPlanner();
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    // The harness hands out its configuration afresh, so the instance's default model is put in what it hands out.
+    const handOut = h.context.getConfig;
+    if (defaultModel) h.context.getConfig = () => { const given = handOut(); return { ...given, engines: { ...given.engines, [given.engines.default]: { model: defaultModel } } } as typeof given; };
+    try {
+      config.calendar!.runs = { allowed };
+      const reply = await op("PATCH", SETTINGS, { enabled: true });
+      expect(reply.status, reply.text).toBe(200);
+      // Whatever it made, the calendar it was made for is not held back by it.
+      const yaml = rowOf("planner") ? employeeYaml() : undefined;
+      if (reply.body.plannerMade.made) expect(problemsOfFile()).toEqual([]);
+      return { reply, yaml };
+    } finally {
+      config.calendar!.runs = original;
+      h.context.getConfig = handOut;
+    }
+  }
+
+  it("is made on an engine and model the operator allows: a list that leaves out the default model gets one it names", async () => {
+    const config = h.context.getConfig();
+    const { getModelRegistry } = await import("../../shared/models.js");
+    const ids = getModelRegistry(config)[config.engines.default]?.models.map((model) => model.id) ?? [];
+    expect(ids.length, "the default engine has two models to choose between").toBeGreaterThan(1);
+    const [own, other] = ids as [string, string];
+    // The instance's default model is `own`; the operator's list names `other` and leaves it out.
+    const { reply, yaml } = await turnedOnUnder({ engines: [config.engines.default], models: [other] }, own);
+    expect(reply.body.plannerMade).toEqual({ made: true, employee: "planner" });
+    expect(yaml).toMatchObject({ engine: config.engines.default, model: other });
+  });
+
+  it("is made on an engine the list names when it leaves out the default one, with the model the list gives for it", async () => {
+    const config = h.context.getConfig();
+    expect(config.engines.default).not.toBe("opencode");
+    const { reply, yaml } = await turnedOnUnder({ engines: ["opencode"], models: ["some/model"] });
+    expect(reply.body.plannerMade).toEqual({ made: true, employee: "planner" });
+    expect(yaml).toMatchObject({ engine: "opencode", model: "some/model" });
+  });
+
+  it("is made on an allowed engine with no model of its own where the list names neither the default engine nor a model that engine runs", async () => {
+    const { reply, yaml } = await turnedOnUnder({ engines: ["opencode"], models: ["a-model-opencode-does-not-run"] });
+    expect(reply.body.plannerMade).toEqual({ made: true, employee: "planner" });
+    expect(yaml).toMatchObject({ engine: "opencode" });
+    expect(yaml).not.toHaveProperty("model");
+  });
+
+  it("is not made where no engine a run can be confined on is allowed, and the calendar is on without one", async () => {
+    const { reply } = await turnedOnUnder({ engines: ["codex"], models: [] });
+    expect(reply.body.plannerMade).toEqual({ made: false, reason: "no_engine", employee: null });
+    expect([rowOf("planner"), reply.body.enabled]).toEqual([undefined, true]);
+  });
+
+  it("is taken back, with a reason of its own, when naming it would give the calendar a problem it did not have", async () => {
+    await withoutPlanner();
+    // The file chose a model by hand: it runs on the default engine, and not on the one the list leaves to a planner.
+    const bytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    const chosen = bytes.replace("model: null", "model: opus");
+    expect(chosen).not.toBe(bytes);
+    fs.writeFileSync(calendarFile("@operator"), chosen);
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    const before = snapshot();
+    try {
+      config.calendar!.runs = { allowed: { engines: ["opencode"], models: ["opus"] } };
+      expect(problemsOfFile()).toEqual([]);
+      const reply = await op("PATCH", SETTINGS, { enabled: true });
+      expect(reply.status, reply.text).toBe(200);
+      expect(reply.body.plannerMade).toEqual({
+        made: false, reason: "would_hold_runs", employee: null, problems: [expect.stringMatching(/model opus is not one opencode runs/)],
+      });
+      expect(reply.body.enabled).toBe(true);
+      // Nothing of the attempt is kept: not the employee, its file, nor a name in the calendar file, which is as it was.
+      expect(rowOf("planner")).toBeUndefined();
+      expect(snapshot()).toEqual({ ...before, "personal_employees rows": before["personal_employees rows"] });
+      expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(chosen);
+      expect(problemsOfFile()).toEqual([]);
+      // Asked for again, it is the same answer, with the problems, and the same nothing.
+      const asked = await op("POST", "/api/calendar/planner", {});
+      expect([asked.status, asked.body.code, asked.body.problems]).toEqual([409, "planner_would_hold_runs", [expect.stringMatching(/opencode/)]]);
+    } finally {
+      config.calendar!.runs = original;
+      fs.writeFileSync(calendarFile("@operator"), bytes);
+    }
+    // Under the instance's own list it is made as before, which is the end of this describe: the planner is there for what follows.
+    expect((await op("POST", "/api/calendar/planner", {})).status).toBe(201);
+    expect(problemsOfFile()).toEqual([]);
+  });
+});
+
 const CONFIG = "/api/calendar/config";
 
 /** Save the whole calendar file as its person, over the version they read. */

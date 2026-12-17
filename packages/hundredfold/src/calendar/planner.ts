@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { isWalkEngine } from "../board-walk/settings.js";
+import { isWalkEngine, runnerModelMatches } from "../board-walk/settings.js";
 import { checkedNewEmployee, makeOwnEmployee, operatorIsShared, unmakeOwnEmployee, type NewFields } from "../gateway/personal-employee-make.js";
 import { ownerPersonalBoard, type BoardHost } from "../gateway/private-boards.js";
 import { initDb } from "../shared/db.js";
@@ -9,7 +9,7 @@ import { personIsActiveOwner } from "./privacy/personal-employees.js";
 import { calendarPersonOf } from "./own-employee.js";
 import { editConfigText } from "./runs/config-edit.js";
 import { inspectConfig, ownerSettings, readConfigText, readsExactly, writeConfigText } from "./runs/config.js";
-import { allowList } from "./runs/gates.js";
+import { allowList, checkConfigText } from "./runs/gates.js";
 import { readCalendarOwner } from "./store.js";
 
 /**
@@ -59,17 +59,36 @@ export function plannerState(db: DatabaseType, owner: string): PlannerState {
 /** What making a planner did, as the settings reply says it: made, or why not. */
 export type PlannerOutcome =
   | { made: true; employee: string }
-  | { made: false; reason: PlannerUnavailable | "named" | "uneditable" | "no_engine" | "failed"; employee: string | null };
+  | { made: false; reason: PlannerUnavailable | "named" | "uneditable" | "no_engine" | "would_hold_runs" | "failed"; employee: string | null; problems?: string[] };
 
 const named = (name: string) => [{ path: ["employee"], value: name }];
 
+/** The engine the planner runs on, and its model where one is declared. */
+interface PlannerRunner { engine: string; model?: string }
+
 /**
- * The engine the planner runs on: the instance's default where a run can be confined on it and the operator allows it, else the
- * first such engine that is allowed. None means no run could ever be its, so none is made.
+ * The model of the planner on an engine, from what the operator allows: the engine's own configured one where that is allowed, else
+ * an allowed one that engine runs, else none, which is how a calendar with no employee runs on it. Never one the list leaves out,
+ * which a calendar file naming the planner would be held to.
  */
-function plannerEngine(config: HundredfoldConfig): string | undefined {
+function plannerModel(config: HundredfoldConfig, engine: string): string | undefined {
+  const allowed = allowList(config).models;
+  const configured = (config.engines as unknown as Record<string, { model?: unknown } | undefined>)[engine]?.model;
+  const own = typeof configured === "string" ? configured.trim() : "";
+  if (own && allowed.includes(own)) return own;
+  return allowed.find((model) => runnerModelMatches(config, engine, model));
+}
+
+/**
+ * What the planner runs on, from what the operator allows: the instance's default engine where a run can be confined on it and it is
+ * allowed, else the first such engine that is. None means no run could ever be its, so none is made.
+ */
+function plannerRunner(config: HundredfoldConfig): PlannerRunner | undefined {
   const usable: string[] = allowList(config).engines.filter((engine) => isWalkEngine(engine));
-  return usable.includes(config.engines.default) ? config.engines.default : usable[0];
+  const engine = usable.includes(config.engines.default) ? config.engines.default : usable[0];
+  if (engine === undefined) return undefined;
+  const model = plannerModel(config, engine);
+  return model === undefined ? { engine } : { engine, model };
 }
 
 /** What the file must be, before anything is made for it: a file there, without problems, naming no employee and able to take one. */
@@ -84,14 +103,20 @@ function fileReady(owner: string): { text: string } | Extract<PlannerOutcome, { 
   return takes ? { text } : { made: false, reason: "uneditable", employee: null };
 }
 
-/** The fields of the planner: it runs on the model a run would have used without it, so naming it changes nothing about what a run costs. */
-function plannerFields(config: HundredfoldConfig, department: string, engine: string): NewFields {
-  const model = (config.engines as unknown as Record<string, { model?: unknown } | undefined>)[engine]?.model;
-  const fields = checkedNewEmployee(config, department, {
-    displayName: PLANNER_DISPLAY_NAME, persona: PLANNER_PERSONA, engine, ...(typeof model === "string" && model.trim() ? { model: model.trim() } : {}),
-  });
+/** The fields of the planner: the engine and model a run could use without it, so that naming it holds no run back. */
+function plannerFields(config: HundredfoldConfig, department: string, { engine, model }: PlannerRunner): NewFields {
+  const fields = checkedNewEmployee(config, department, { displayName: PLANNER_DISPLAY_NAME, persona: PLANNER_PERSONA, engine, ...(model ? { model } : {}) });
   if (typeof fields === "string") throw new Error(fields);
   return fields;
+}
+
+/**
+ * What naming the employee would make of the calendar, judged as a run will judge it: a problem the file did not have is the
+ * planner's doing, and a calendar that worked is not given one that does not. Problems it had already are the person's own to put right.
+ */
+function newProblems(config: HundredfoldConfig, owner: string, before: string, after: string): string[] {
+  const had = new Set(checkConfigText(config, before, owner).problems);
+  return checkConfigText(config, after, owner).problems.filter((problem) => !had.has(problem));
 }
 
 /**
@@ -106,14 +131,20 @@ export function makePlanner(host: BoardHost, owner: string): PlannerOutcome {
     if (unavailable) return { made: false, reason: unavailable, employee: null };
     const ready = fileReady(owner);
     if ("made" in ready) return ready;
-    const engine = plannerEngine(host.getConfig());
-    if (engine === undefined) return { made: false, reason: "no_engine", employee: null };
+    const runner = plannerRunner(host.getConfig());
+    if (runner === undefined) return { made: false, reason: "no_engine", employee: null };
     const department = ownerPersonalBoard(host, owner);
-    const made = makeOwnEmployee(host, calendarPersonOf(db, owner), department, plannerFields(host.getConfig(), department, engine));
+    const made = makeOwnEmployee(host, calendarPersonOf(db, owner), department, plannerFields(host.getConfig(), department, runner));
     if (!made.ok) throw new Error(made.error);
     try {
       const edited = editConfigText(ready.text, named(made.name));
       if (edited === undefined) throw new Error("the calendar file could not take the name");
+      // Judged before the name is written: the file keeps what it was if the calendar would stop running with it.
+      const problems = newProblems(host.getConfig(), owner, ready.text, edited);
+      if (problems.length > 0) {
+        unmakeOwnEmployee(host, made.name, department);
+        return { made: false, reason: "would_hold_runs", employee: null, problems };
+      }
       writeConfigText(owner, edited);
     } catch (error) {
       unmakeOwnEmployee(host, made.name, department);
