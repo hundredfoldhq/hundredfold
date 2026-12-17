@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { orgRegistry } from "../org-registry.js";
@@ -18,4 +19,15 @@ export function heldAuthorLabel(db: DatabaseType, sessionId: string | null | und
   const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined;
   const person = db.prepare("SELECT display_name FROM users WHERE id = ?").pluck().get(userId) as string | undefined;
   return `${employee ? orgRegistry().get(employee)?.displayName ?? employee : "An assistant"} (for ${person ?? "a former member"}, a board member)`;
+}
+
+/** Who made a Todo, when a held session did: the label its creator is shown under, beside the member's own name. */
+export function heldCreatorLabel(db: DatabaseType, item: { sourceRef?: string | null }): string | undefined {
+  return heldAuthorLabel(db, heldSessionOfRef(item.sourceRef));
+}
+
+/** Who did an event, when a held session did (its edit of a Todo records the session in its detail). */
+export function heldEventLabel(db: DatabaseType, event: { detail?: Record<string, unknown> | null }): string | undefined {
+  const session = event.detail?.actorSessionId;
+  return typeof session === "string" ? heldAuthorLabel(db, session) : undefined;
 }
