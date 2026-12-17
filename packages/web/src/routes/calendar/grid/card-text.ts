@@ -110,6 +110,8 @@ export const eventSub = ({ todoId, ignored }: ExternalWire): string =>
 
 /** What a repeat that has no Todo yet says it is, in words, so a dash is never all that tells it from a Todo. */
 export const PREVIEW_SUB = "Repeating, not a Todo yet"
+/** Said where there is room on a repeat that has no set time: the calendar picked this time, and its Todo will take it. */
+export const PLANNED_DETAIL = "Time chosen by the calendar"
 
 /** A repeat that is private to a reader has no title to give; it is still a repeat, and says so. */
 export const previewTitle = (preview: PreviewWire): string => preview.title || "Repeating Todo"
@@ -141,5 +143,6 @@ export function cardText(item: CalendarItem, data: Pick<CalendarWire, "blocks" |
   if (item.kind === "block") return blockText(item.block, boardLook(data, item.block.board), { ...context, blocks: data.blocks })
   if (item.kind === "busy") return busyText(item.busy)
   if (item.kind === "external") return externalText(item.external)
-  return { title: previewTitle(item.preview), sub: PREVIEW_SUB, detail: "", tone: "preview", mark: Repeat, board: boardLook(data, item.preview.board) }
+  const { preview } = item
+  return { title: previewTitle(preview), sub: PREVIEW_SUB, detail: preview.planned ? PLANNED_DETAIL : "", tone: "preview", mark: Repeat, board: boardLook(data, preview.board) }
 }

@@ -33,7 +33,10 @@ you may not see.
 
 A repeating Todo's Todo is made at most 12 hours before its day, so the read also lists "Repeating Todos
 to come, not Todos yet": the days after that, each with its repeat's id. They are not Todos: there is no
-number to act on, and one with a time holds that time, so nothing is planned there. Change the repeat, not
+number to act on, and one with a time holds that time, so nothing is planned there. A repeat with no fixed time
+has a time for each day of the planning horizon too, chosen by the planner (at its `preferredTime` if it has
+one; those lines say "time chosen by the calendar"): it is held the same way, and the Todo takes that time when
+it is made if it is still free. A day with no free time is a line with no hour. Change the repeat, not
 the line (`op: "repeat"` changes it).
 
 ## Times

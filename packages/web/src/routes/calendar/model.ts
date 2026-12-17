@@ -80,7 +80,7 @@ function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] 
   for (const busy of data.busy) add({ kind: "busy", key: `${busy.id}@${busy.start}`, busy }, busy.allDay ? null : clip(busy.start, busy.end, day, zone))
   for (const external of data.external) add({ kind: "external", key: external.id, external }, external.allDay ? null : clip(external.start, external.end, day, zone))
   for (const preview of data.previews ?? []) {
-    add({ kind: "preview", key: `preview-${preview.seriesId}-${preview.date}`, preview }, preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
+    add({ kind: "preview", key: `preview-${preview.seriesId}-${preview.date}-${preview.start ?? ""}`, preview }, preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
   }
   return items
 }

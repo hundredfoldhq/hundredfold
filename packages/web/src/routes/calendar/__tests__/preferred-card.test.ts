@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import type { BlockWire } from "@/lib/calendar-api"
+import type { BlockWire, PreviewWire } from "@/lib/calendar-api"
 import { cardText } from "../grid/card-text"
 import { calendarFixture } from "./fixtures"
 
@@ -25,5 +25,21 @@ describe("the card of a block of a Todo with a preferred time", () => {
     expect(text({}).around).toBeUndefined()
     expect(text({ preferredTime: "12:30", source: "fixed" }).around).toBeUndefined()
     expect(text({ preferredTime: "12:30", doneMin: 30 }).around).toBeUndefined()
+  })
+})
+
+/* A preview of a repeat with no fixed time is drawn at the time the calendar chose, and says so (the days to come). */
+
+describe("the card of a preview the calendar gave a time", () => {
+  const preview = (patch: Partial<PreviewWire> = {}): PreviewWire =>
+    ({ seriesId: "ser_1", date: "2026-03-10", start: "2026-03-10T12:30:00.000Z", end: "2026-03-10T13:30:00.000Z", title: "Stretch", private: false, ...patch })
+  const text = (item: PreviewWire) => cardText({ kind: "preview", preview: item } as never, calendarFixture({ previews: [item] }))
+
+  it("says the time was chosen where there is room, and is still a repeat that is not a Todo yet", () => {
+    expect(text(preview({ planned: true }))).toMatchObject({ title: "Stretch", sub: "Repeating, not a Todo yet", detail: "Time chosen by the calendar", tone: "preview" })
+  })
+
+  it("says nothing more of one at a fixed time", () => {
+    expect(text(preview()).detail).toBe("")
   })
 })

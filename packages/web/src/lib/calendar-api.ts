@@ -140,6 +140,8 @@ export interface PreviewWire {
    * starts, or null when it starts as its day begins. Drawn as a line on its day.
    */
   startsAt?: string | null
+  /** True when the calendar chose the time (`start` and `end`) for a repeat that has no fixed time: it holds that time, and its Todo takes it. */
+  planned?: true
 }
 
 /** A repeat's Todo that starts its employee at `at`, or as its day begins (`dateOnly`): a line on its day, never a block (call C89). */
