@@ -3,6 +3,7 @@ import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
 import { getSession } from "../registry.js";
 import { ensureHeldFolder } from "./folder.js";
 import { heldMessage, isHeldMessage } from "./line.js";
+import { runWithinAllowance } from "./allowance-turn.js";
 import { getHold, isHeldSession } from "./held-sessions.js";
 import { runHeldTurn } from "./run.js";
 import { heldTurnGate } from "./turn-gate.js";
@@ -48,5 +49,8 @@ export async function runIfHeld(
     attachments: undefined,
     cwd: ensureHeldFolder(sessionId),
   };
-  return await runHeldTurn(sessionId, () => run(held), () => whyNotAgain(sessionId));
+  // The member's owners have allowed these turns up to a limit (allowance-turn.ts).
+  const hold = getHold(sessionId)!;
+  const turn = { sessionId, hold, engine: session.engine, model: opts.model ?? session.model ?? undefined };
+  return await runWithinAllowance(turn, () => runHeldTurn(sessionId, () => run(held), () => whyNotAgain(sessionId)));
 }

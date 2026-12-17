@@ -1,3 +1,5 @@
+import { checkMemberTurn, tellOwnersOnce, type TurnRefusal } from "../../sessions/held/allowance-check.js";
+import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { heldEngineMayRun } from "../../sessions/held/turn-gate.js";
 import { createHash } from "node:crypto";
@@ -426,6 +428,9 @@ export class CalendarRuns {
       return this.skip(owner, trigger, "unpriced_model", fingerprint);
     }
     const cap = overCap({ db, config, owner, runner, now: this.now(), timeZone });
+    // What the owners have allowed a member's employees stops their scheduler runs too, and is judged before a run waits for its turn.
+    const allowance = cap === null || cap === "concurrency" ? this.memberRefusal(owner, runner) : undefined;
+    if (allowance) return this.skipForAllowance(owner, trigger, allowance, fingerprint);
     if (cap === "concurrency") {
       // It waits its turn: a run that closes takes it up.
       this.triggers.set(owner, trigger);
@@ -439,11 +444,28 @@ export class CalendarRuns {
     return reason ? this.skip(owner, trigger, reason, fingerprint) : undefined;
   }
 
-  private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = ""): FireResult {
+  private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = "", summary?: string): FireResult {
     const at = this.at();
-    insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at });
+    insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at, ...(summary ? { summary } : {}) });
     this.tell(owner);
     return { skipped: reason };
+  }
+
+  /** Why the limit the owners set on a board member's employees holds this run, or undefined: not a member, never allowed, or within it. */
+  private memberRefusal(owner: string, runner: Runner): TurnRefusal | undefined {
+    const db = initDb();
+    if (standingOf(db, owner) !== "member") return undefined;
+    const verdict = checkMemberTurn(db, this.options.config(), { person: owner, toolset: "calendar-run", engine: runner.engine, model: runner.model }, this.now());
+    return verdict.ok ? undefined : verdict;
+  }
+
+  /** The run is not started: its row says so with the day it starts again, and the owners are told once in the month. */
+  private skipForAllowance(owner: string, trigger: RunTrigger, refusal: TurnRefusal, fingerprint: string): FireResult {
+    const db = initDb();
+    const { since } = monthOfPerson(db, this.options.config(), owner, this.now());
+    const notify = this.options.notify ?? notifyOperatorChannel;
+    tellOwnersOnce(db, owner, refusal, since, (message, onResult) => notify(`⚠️ Calendar: ${message}`, onResult, "calendar"));
+    return this.skip(owner, trigger, refusal.reason === "limit" ? "monthly_cost_cap" : "unpriced_model", fingerprint, refusal.message);
   }
 
   /** The operator hears once a day for each user of what holds their runs (FR-058). Told before the skip is recorded. */

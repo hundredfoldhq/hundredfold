@@ -100,15 +100,15 @@ export const lastAppliedRun = (db: DatabaseType, owner: string): CalendarRun | u
   select(db, "WHERE owner = ? AND status = 'applied' ORDER BY ended_at DESC, rowid DESC LIMIT 1", owner)[0];
 
 export type NewRun = Pick<CalendarRun, "owner" | "trigger" | "status" | "fingerprint" | "startedAt"> &
-  Partial<Pick<CalendarRun, "skipReason" | "deadlineAt" | "employee" | "engine" | "model" | "effort" | "endedAt">>;
+  Partial<Pick<CalendarRun, "skipReason" | "deadlineAt" | "employee" | "engine" | "model" | "effort" | "endedAt" | "summary">>;
 
 export function insertRun(db: DatabaseType, run: NewRun): string {
   const id = newId("run");
   db.prepare(
     `INSERT INTO calendar_runs (id, owner, "trigger", status, skip_reason, deadline_at, fingerprint, employee, engine,
-       model, effort, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       model, effort, started_at, ended_at, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, run.owner, run.trigger, run.status, run.skipReason ?? null, run.deadlineAt ?? null, run.fingerprint,
-    run.employee ?? null, run.engine ?? null, run.model ?? null, run.effort ?? null, run.startedAt, run.endedAt ?? null);
+    run.employee ?? null, run.engine ?? null, run.model ?? null, run.effort ?? null, run.startedAt, run.endedAt ?? null, run.summary ?? null);
   return id;
 }
 
