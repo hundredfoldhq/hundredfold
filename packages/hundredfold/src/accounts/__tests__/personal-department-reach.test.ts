@@ -136,6 +136,7 @@ describe("cron and connectors", () => {
     "gateway/terminal-api.ts": "a terminal, which runs as no employee",
     "gateway/todo-dispatch.ts": "the Todo Dispatcher, and Dispatch of a personal employee through dispatchRefusal",
     "gateway/todo-employee-session.ts": "wakeRefusal, with the starter of the wake",
+    "sessions/held/check/start.ts": "the gateway's own chats for checking an engine version, which run as no employee",
     "sessions/manager.ts": "route: refusePersonalEmployeeSession, for connectors, cron and the board walk",
   };
   const sourceFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -676,9 +677,11 @@ describe("the gateway's own sends into a chat", () => {
   it("gives the real reason when the compaction turn is refused, and calls a stop a stop", async () => {
     await pointDeliveriesAtTheWorld();
     const { enqueueViaMessageRoute, CompactionTurnRefused, CompactionTurnRefusedAsStopped } = await import("../../gateway/self-compaction-api.js");
+    // The chat is made while its person has an account: nothing is started for one who has none (sessions/held).
+    const compacting = await chat(s.sams, "other");
     h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
     try {
-      const refusal = await enqueueViaMessageRoute(await chat(s.sams, "other"), "compact now", "Compacting").catch((error) => error);
+      const refusal = await enqueueViaMessageRoute(compacting, "compact now", "Compacting").catch((error) => error);
       expect(refusal).toBeInstanceOf(CompactionTurnRefused);
       expect(refusal).not.toBeInstanceOf(CompactionTurnRefusedAsStopped);
       expect(refusal.message).toContain("not an active owner account");

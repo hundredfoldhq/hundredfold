@@ -11,6 +11,8 @@ import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixtu
 const spawnMock = vi.fn();
 vi.mock("../../gateway/spawn-session.js", () => ({ spawnSession: (...args: unknown[]) => spawnMock(...args) }));
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// A run on a member's calendar waits for the check of its engine's version (sessions/held); these tests are about what makes one.
+vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true }));
 
 let h: RunsHarness;
 let hookConfig: unknown[] = [];

@@ -27,6 +27,7 @@ const EXEMPT: Record<string, { calls: number; reason: string }> = {
   "sessions/registry.ts": { calls: 1, reason: "the definition of createSession itself" },
   "gateway/terminal-api.ts": { calls: 1, reason: "a terminal on a host: a shell, not an agent session" },
   "gateway/remote-mcp/principal.ts": { calls: 1, reason: "the anchor a connector's tool calls run as: it never runs an engine" },
+  "sessions/held/check/start.ts": { calls: 1, reason: "the chats of the check of an engine's version: held to one tool, on whichever account the engine starts on (the version is the same on every one), deleted once it has passed" },
 };
 
 /** `createSession(` calls on the registry function: not a method (`this.createSession(`), not a declaration of one (`async createSession(`, `function createSession(`). */

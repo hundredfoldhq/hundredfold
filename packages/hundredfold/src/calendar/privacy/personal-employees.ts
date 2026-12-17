@@ -165,6 +165,16 @@ export function personalEmployeeStanding(db: DatabaseType, employee: string | nu
   return standing.kind === "personal" ? { person: standing.person, activeOwner: standing.activeOwner } : undefined;
 }
 
+/**
+ * The person a personal employee's row names, from the row alone: whatever its file says now. The hold on a member's
+ * employee asks this and nothing else, so a file that was moved, renamed or removed does not make the employee look ordinary.
+ * Undefined only when there is no row. A database error is thrown, never taken for "no row".
+ */
+export function personalEmployeeRowPerson(db: DatabaseType, employee: string | null | undefined): string | undefined {
+  if (!employee) return undefined;
+  return db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(employee) as string | undefined;
+}
+
 /** The person slot whose personal employee this is, or undefined. */
 export function personalEmployeePerson(db: DatabaseType, employee: string | null | undefined): string | undefined {
   return personalEmployeeStanding(db, employee)?.person;

@@ -1,6 +1,7 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
@@ -90,12 +91,16 @@ const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => me
 /** Stopping a run is a power over the company, which every owner holds: not "holds the `@operator` slot". */
 const isOwner = ({ reader }: Visibility): boolean => readerIsOwner(reader);
 
+/** A copy would be no run's session and not held, and so open to everyone. */
+function isCopyOfAClosedChat(route: ParsedRoute, session: Session): boolean {
+  return isPost(route, "/api/sessions/:id/duplicate") && (isMemberRun(initDb(), session.id) || isHeldSession(session.id));
+}
+
 function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDelivery: OwnDelivery): boolean {
   // The gateway's own delivery into this chat, a scheduler run's included: whoever made it was judged when it was made.
   if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
-  // A copy would be no run's session, and so open to everyone.
-  if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
+  if (isCopyOfAClosedChat(route, session)) return false;
   if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
   // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
   // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
