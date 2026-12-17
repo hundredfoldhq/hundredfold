@@ -179,6 +179,8 @@ describe("a calendar that was on before", () => {
     const before = snapshot();
     // Not an agent, whoever it acts for; not another owner; not a browser with no account.
     const alice = (await import("../../sessions/registry.js")).createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice", people: ["@operator"] } as never).id;
+    // One that acts for the operator may change the calendar's settings, and still may not ask for the planner.
+    (await import("../../calendar/privacy/requesters.js")).recordRequester(h.db, alice, { person: "@operator", source: "started", scopeBoard: null });
     const byAgent = await tool(alice, "POST", "/api/calendar/planner", { owner: "@operator" });
     expect(byAgent.status, byAgent.text).toBeGreaterThanOrEqual(400);
     const byOther = await sam("POST", "/api/calendar/planner", { owner: "@operator" });
@@ -271,11 +273,24 @@ describe("a failure to make the planner", () => {
     await withoutPlanner();
     const bytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
     // A setting named by an alias cannot be changed without touching what else points at it.
-    const aliased = bytes.replace("employee: null", "employee: &none null\nengine: *none");
+    const aliased = bytes.replace("employee: null", "employee: &none null").replace("model: null", "model: *none");
     fs.writeFileSync(calendarFile("@operator"), aliased);
     const before = snapshot();
-    const reply = await op("PATCH", SETTINGS, { enabled: true });
-    expect(reply.body.plannerMade).toMatchObject({ made: false });
+    // Nothing is made for a file that cannot take the name, not even to be taken back.
+    const real = fs.writeFileSync;
+    const wrote: string[] = [];
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      wrote.push(String(file));
+      return (real as (...args: unknown[]) => void)(file, ...rest);
+    }) as never);
+    let reply;
+    try {
+      reply = await op("PATCH", SETTINGS, { enabled: true });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(reply.body.plannerMade).toEqual({ made: false, reason: "uneditable", employee: null });
+    expect(wrote.filter((file) => file.includes(`${path.sep}org${path.sep}`))).toEqual([]);
     expect(snapshot()).toEqual(before);
     fs.writeFileSync(calendarFile("@operator"), bytes);
     expect((await op("POST", "/api/calendar/planner", {})).status).toBe(201);
