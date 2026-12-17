@@ -324,6 +324,8 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
   starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.
 - It acts for nobody, as every start by a schedule does.
 
+For now the switch is set through the API (`template.autoStart` beside `template.assignee`) or by an agent with the calendar's `repeat` tool; the series editor has no switch yet, and saving a repeat there leaves the switch and the employee as they were.
+
 The **Cron** page lists these repeating Todos beside the cron jobs, each with its next time, and opens each in its own editor. A
 person is listed their own calendar's, a private board's repeats only to that board's members, and an agent's session sees only
 those of a shared board that its requester opens. A cron job can instead be set to keep no Todo at all for its runs

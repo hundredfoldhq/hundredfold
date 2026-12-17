@@ -106,6 +106,16 @@ describe("list_cron_jobs — the repeating Todos that start an employee (T111)",
     }
   });
 
+  it("says so too when the read throws, and still lists the jobs", async () => {
+    const { ctx } = stub((call) => {
+      if (new URL(call.url).pathname === "/api/cron") return { status: 200, body: [{ id: "daily", name: "Daily", schedule: "0 8 * * *", enabled: true }] };
+      throw new Error("connection reset");
+    });
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+    expect(listed.cronJobs).toHaveLength(1);
+    expect(listed.seriesUnread).toMatch(/could not be read/);
+  });
+
   it("says nothing of it when the read worked and there were none to list", async () => {
     const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status: 200, body: { series: [] } }));
     const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
