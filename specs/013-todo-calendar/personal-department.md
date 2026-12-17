@@ -548,6 +548,16 @@ calendar's rules, settings and Google account; confirming a move off a private b
 a person; sharing and inviting; files and anything that takes a path; notes, knowledge and memory; the roster, cron, hooks,
 connectors, costs, labels and sprints.
 
+**As built.** The list is `held_check` and 19 of the belt's tools, each narrowed to the fields the router accepts (`mcp/held-chat-tools.ts`,
+`HELD_CHAT_FIELDS`); the calendar tool offers nine ops (read, set_todo, busy, time_off, override, work_block, skip, run,
+replan_from_now). A later start (`at`) is not offered. Status takes `status` and `blockKind` only. The router's table is
+`gateway/held-router.ts` (`HELD_ROUTES`); a request names a tool it does not have by a path that is not in the table for that
+session's recorded list, and is answered "Not available to this assistant". Its writes are stored as the member's own
+(`created_by` and comment author `user:<id>`, kind `system`), with the session that wrote them kept beside, which is how every reader
+that decides whether to wake, start or set off a hook already treats them; a company employee reads them labelled with the
+employee and its member. The member's side is `POST /api/member/todos/:id/assign` and `/start`, and the member-only rule is
+read with the personal board in mind (see board-members.md).
+
 "The employee, for its person" is shown as "Sam's planner (for Sam, a board member)". Wherever the gateway decides whether a write
 wakes somebody, starts something or sets off a hook, it counts as the member's.
 

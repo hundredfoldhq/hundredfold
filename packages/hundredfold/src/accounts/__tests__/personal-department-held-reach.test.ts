@@ -390,6 +390,32 @@ describe("what it writes sets nothing off", () => {
     expect(actorOfChange(`employee:${COMPANY}`, { sessionId: plainChat(COMPANY), owner: `user:${cleo.userId}` }).kind).not.toBe("member");
   });
 
+  it("counts as the member to the board hooks even where the row names the session, not the member", async () => {
+    const { actorOf, creatorOf } = await import("../../board-hooks/actor.js");
+    const held = heldChat(cleo, PLANNER);
+    const plain = plainChat(COMPANY);
+    const event = (sessionId: string) => ({ id: "e", workItemId: "x", kind: "status_changed", actor: `session:${sessionId}`, detail: null, createdAt: new Date().toISOString() }) as never;
+    expect(actorOf(event(held))).toMatchObject({ kind: "member", member: cleo.userId });
+    expect(actorOf(event(plain)).kind).toBe("employee");
+    const item = (sessionId: string) => ({ createdBy: `session:${sessionId}`, source: "session", sourceRef: `session:${sessionId}:1` }) as never;
+    expect(creatorOf({ actor: "session" } as never, item(held))).toMatchObject({ kind: "member", member: cleo.userId });
+    expect(creatorOf({ actor: "session" } as never, item(plain)).kind).toBe("employee");
+  });
+
+  it("is refused by the reach rule itself to a held sender naming an employee that is not its member's, whatever the employee is", async () => {
+    const { reachRefusalFor, dispatchRefusal } = await import("../../calendar/privacy/dispatch-refusal.js");
+    const held = heldChat(cleo, PLANNER);
+    const by = { kind: "session", employee: PLANNER, sessionId: held } as const;
+    const item = store.getWorkItem(await sharedTodo("Named by a held sender"))!;
+    for (const employee of [COMPANY, s.planner, s.sams, s.members, null]) {
+      expect(reachRefusalFor(h.db, employee, by), String(employee)).toBeDefined();
+      expect(dispatchRefusal(h.db, item, employee, by), String(employee)).toBeDefined();
+    }
+    expect(reachRefusalFor(h.db, SCRIBE, by)).toBeUndefined();
+    // The same employee named by an ordinary session is as it always was.
+    expect(reachRefusalFor(h.db, COMPANY, { kind: "session", employee: COMPANY, sessionId: plainChat(COMPANY) })).toBeUndefined();
+  });
+
   it("is read by a company employee later given the Todo as whose words they are", async () => {
     const held = heldChat(cleo, PLANNER);
     const made = await tool(held, "POST", "/api/work-items", { title: "Words to read", department: "ops" });
