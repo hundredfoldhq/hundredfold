@@ -3,7 +3,7 @@ import { getUserByEmail } from "../../accounts/users.js";
 import { accountStandsForOperator, isActiveOwner, operatorMode } from "../operator-mode.js";
 import { asPerson, type PersonInput } from "./request-person.js";
 import { anotherAccountBehind, employeeStanding, personIsActiveOwner, sessionStanding } from "./personal-employees.js";
-import { UNKNOWN_BEHIND, type Behind } from "./session-people.js";
+import { BEHIND_EMAIL_PREFIX, type Behind } from "./session-people.js";
 import type { CallerIdentity } from "../../gateway/session-comm-guards.js";
 import { boardOfTodo } from "../../work-items/board-of.js";
 import { memberIdentity } from "../../work-items/member-identity.js";
@@ -102,12 +102,12 @@ function startedForOutsiderRefusal(db: DatabaseType, parentSessionId: string, fo
 }
 
 /**
- * Who is behind a remote connector call, for `session_people` (call C85): the account its email names, whatever its role, and
- * `unknown` for an email with no account, which stands for somebody else once a choice is confirmed.
+ * Who is behind a remote connector call, for `session_people` (call C85): the email it was verified by, which is resolved to the
+ * account it names whenever it is read. An email with no account is `unknown` until one is made, and then it is that account,
+ * and what the connector started carries the same token and moves with it.
  */
-export function behindConnectorAccount(db: DatabaseType, email: string): Behind {
-  const user = getUserByEmail(db, email);
-  return user ? [`user:${user.id}`] : UNKNOWN_BEHIND;
+export function behindConnectorAccount(_db: DatabaseType, email: string): Behind {
+  return [`${BEHIND_EMAIL_PREFIX}${email}`];
 }
 
 /**

@@ -29,7 +29,7 @@ import { handleLostBackgroundTasks } from "../sessions/lost-background-tasks.js"
 import { releaseEngineOnMove } from "../sessions/engine-move-release.js";
 import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunningSessionsForShutdown, recordSessionsRunningAtBoot, resumeRestartInterruptedSessions } from "../sessions/restart-resume.js";
 import { initDb } from "../shared/db.js";
-import { SessionManager, type RouteOptions } from "../sessions/manager.js";
+import { SessionManager } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
 import { operatorHears } from "../shared/operator-notification-target.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
@@ -94,8 +94,8 @@ import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
-import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
-import { behindRequest, OPERATOR_BEHIND } from "../calendar/privacy/session-people.js";
+import { routeConnectorMessage } from "./connector-route.js";
+import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
@@ -814,13 +814,8 @@ export async function startGateway(
   const initConnector = (instance: NormalizedConnector): Promise<void> => {
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
-      // Connectors are the operator's, so a session they open acts for the operator.
-      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER, behind: OPERATOR_BEHIND };
-      if (instance.employee) {
-        const emp = employeeRegistry.get(instance.employee);
-        if (emp) routeOpts.employee = emp;
-      }
-      sessionManager.route(msg, connector, routeOpts).catch((err) => {
+      const emp = instance.employee ? employeeRegistry.get(instance.employee) : undefined;
+      routeConnectorMessage(sessionManager, msg, connector, emp).catch((err) => {
         reportRegistryFault(err, `connector ${instance.id}`);
         logger.error(`${instance.id} route error: ${err instanceof Error ? err.message : err}`);
       });

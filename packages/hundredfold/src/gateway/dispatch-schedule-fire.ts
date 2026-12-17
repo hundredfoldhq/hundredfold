@@ -1,6 +1,6 @@
 import { behindRequest, behindSession } from "../calendar/privacy/session-people.js";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
-import { boardsOfSession } from "../calendar/privacy/marks.js";
+import { boardsHeldBack } from "../calendar/privacy/marks.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_MARK, personRecorded, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { initDb } from "../shared/db.js";
@@ -88,7 +88,7 @@ function privacyRefusal(session: Session, item: WorkItem, employees: () => Itera
   const db = initDb();
   const reader = { kind: "session" as const, sessionId: session.id, employee: session.employee ?? null };
   if (!new Visibility(db, reader).canReadTodo(item.id)) return OFF_BOARD;
-  const marks = boardsOfSession(db, session.id);
+  const marks = boardsHeldBack(db, session.id);
   if (marks.length === 0 || new MarkedSession(db, session.id, marks, employees).mayWrite(boardOfTodo(item))) return undefined;
   return `the session that armed it (${session.id}) may no longer write to this Todo's board`;
 }

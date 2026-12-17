@@ -161,7 +161,7 @@ function isNotDelivered(text: string): boolean {
   }
 }
 
-async function deliverResumeViaOutbox(session: Session, claimedAt: number, message: string): Promise<ResumeDelivery> {
+export async function deliverResumeViaOutbox(session: Session, claimedAt: number, message: string): Promise<ResumeDelivery> {
   const { delivery } = claimSessionDelivery({
     targetSessionId: session.id,
     // A session delivering to itself. "session" is the closest existing source

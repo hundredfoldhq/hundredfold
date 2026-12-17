@@ -82,10 +82,16 @@ message, a delegation, a new Todo, a comment or an edit on a board others read. 
 write that makes them, which decides who reads them, but that one mark holds back none of these and is not handed on, so a
 colleague it writes to goes on working freely and is marked with nothing, and so is the chat the person opened with a company
 employee. Anything it read on a private board shared with others holds it exactly as before, the personal board's mark beside it.
-What stays shut is every standing place and every file it would hand over: an attachment on a Todo is not its own words, so it holds
+What stays shut is every standing place and every file it would hand over, and a repeating Todo on a board others read (it goes on
+publishing with nobody looking): an attachment on a Todo is not its own words, so it holds
 the mark as any other session's does; and shared notes and files, skills, labels, sprints, connectors, hooks, cron and
 configuration. It never moves a Todo of the board, or its parent, off it, by any route, and handing out work hands out no access: a
 session it starts for an employee outside the department acts for nobody. A copy of one of its chats takes every mark.
+
+What it is told: when it starts, whose employee it is, that it passes on only what the other needs to do their part, and never
+anything it read from a private board shared with others. What it reads of its own board comes with a notice that says the same,
+not the one every other session gets ("do not write it into messages to anyone who is not a member"). A colleague it hands work
+to is told nothing of its person's board alone; any other private board's notice is as it always was.
 
 ### Who may reach it
 
@@ -96,12 +102,13 @@ Who is behind a session is kept in `session_people`, one row for each person: ev
 with a comment, answered its question or wrote in it (a message, one sent for later, typing in the terminal view, a spoken
 word, a file pushed into it, an edit of a queued message), with everybody behind its parent and behind each session that sent it
 something, and a copy has its source's. A row is the account whenever it is known, `@operator` for the gateway's own token and the
-messaging connectors, `unknown` for a browser with no account (or one that could not be read) and `nobody` where the gateway
+messaging connectors, `email:<address>` for a remote connector (the account that has the address now, and `unknown` while none
+has it), `unknown` for a browser with no account (or one that could not be read) and `nobody` where the gateway
 started it by itself (the board walk, a schedule). Who among them is the operator is worked out when it is asked, so confirming a
 choice, or handing it over, rewrites nothing; `unknown` counts as somebody else once a choice is confirmed. With somebody else
 behind it, a session reaches no personal employee, and is messaged by none; the refusal says so, and a new chat is free. A board
 member behind a session, one whose question they answered included, closes it the same way and leaves what it reaches of the
-company's alone. A chat from before this table has no row, and reaches no personal employee: nor does one write turn it into a chat with only that person behind it, since the first people added to a chat that has no row come with `unknown` beside them. Only the write that makes a session starts its list clean.
+company's alone. A chat from before this table has no row, and reaches no personal employee: nor does one write turn it into a chat with only that person behind it, since the first people added to a chat that has no row come with `unrecorded` beside them, which counts as `unknown` for reaching a personal employee, and is ignored when judging whether the chat still acts for its person, as a chat with no row always was. Only the write that makes a session starts its list clean.
 
 A child's reply to a request a personal employee made comes back to it either way: the chat of a child that somebody else has
 since written in is closed to the employee that started it, which still gets the reply.

@@ -160,7 +160,7 @@ import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp
 import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
-import { hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession } from "./private-session-gate.js";
+import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
 import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
@@ -1622,9 +1622,11 @@ export async function handleApiRequest(
     // D4: ahead of every handler, a connector anchor reaches only its tool profile's routes.
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
     // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
-    if (identifiedCaller) armPrivateNotice(res, { method, pathname, url });
+    if (identifiedCaller) armPrivateNotice(res, { method, pathname, url }, headerString(req.headers[CALLER_SESSION_HEADER]));
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
     if (await handlePrivateTodos(req, res, { method, pathname, url }, () => requestVisibility(req, context))) return;
+    const closedToSender = messageClosedToSender({ method, pathname: url.pathname, url }, () => requestVisibility(req, context));
+    if (closedToSender) return json(res, { error: closedToSender, code: "personal_employee" }, 409);
     hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context), (id) => hasGatewayBearerAuth(req.headers, context.gatewayAuthToken) && claimedDeliveryInto(req.headers, id));
     filterPrivateReplies(res, { method, pathname: url.pathname, url }, () => requestVisibility(req, context));
     pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
@@ -4110,7 +4112,7 @@ export async function handleApiRequest(
       const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
         ? resolveTodoDispatch(body.workItemId.trim(), employeeName ?? null, delegatorSession)
         // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
-        : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { sessions: delegatorSession ? [delegatorSession] : [] }), engine: null, model: null } };
+        : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { speaking: delegatorSession ? [delegatorSession.id] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
       const todoOverride = todoDispatch.preamble;
       const fallbackMode = childFallbackMode(config, delegatorSession, fallbackParam.mode);
@@ -4238,8 +4240,11 @@ export async function handleApiRequest(
       const reused = replaced ? undefined : live;
       // The brief would land in a session whose answer comes back here (FR-078).
       if (reused && delegationCaller.kind === "session" && !mayMessageSession(requestVisibility(req, context), reused)) {
-        const error = `${employeeName}'s session on Todo ${workItem.id} holds private-board content you may not read; delegate with freshSession: true to start another`;
-        return json(res, { error, code: "private_session", workItemId: workItem.id }, 409);
+        const closed = closedToItsSender(requestVisibility(req, context), reused);
+        const error = closed
+          ? `${employeeName}'s session on Todo ${workItem.id} cannot be written into: ${closed}; delegate with freshSession: true to start another`
+          : `${employeeName}'s session on Todo ${workItem.id} holds private-board content you may not read; delegate with freshSession: true to start another`;
+        return json(res, { error, code: closed ? "personal_employee" : "private_session", workItemId: workItem.id }, 409);
       }
       const loop = reused && delegationLoopError(workItem.id, reused, parentSessionId);
       if (loop) return json(res, { error: loop }, 409);

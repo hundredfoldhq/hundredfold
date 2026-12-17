@@ -475,10 +475,10 @@ describe("an answer its own person gave, when the gateway stops before the wake"
     dec.redeliverPendingOwnerAnswers(h.context);
     expect(told(theirs.item)).toBe(0);
 
-    // An answer recorded as anybody's but the operator's counts as nobody's start: it reaches no personal employee.
+    // An answer a board member gave counts as somebody else's: it reaches no personal employee.
     const another = await ask(s.planner);
     expect((await op("POST", `/api/decisions/${another.id}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
-    h.db.prepare("UPDATE decisions SET answered_by = 'somebody-else' WHERE id = ?").run(another.id);
+    h.db.prepare("UPDATE decisions SET answered_by = 'user:somebody-else', answered_behind = '[\"user:somebody-else\"]' WHERE id = ?").run(another.id);
     forget(another.id);
     dec.redeliverPendingOwnerAnswers(h.context);
     expect(told(another.item)).toBe(0);
@@ -687,6 +687,23 @@ describe("the gateway's own sends into a chat", () => {
     (await import("../../sessions/stopped-marker.js")).markSessionStopped(stopped);
     const stop = await enqueueViaMessageRoute(stopped, "compact now", "Compacting").catch((error) => error);
     expect(stop).toBeInstanceOf(CompactionTurnRefusedAsStopped);
+  });
+
+  it("says the real reason when the resume turn is refused, and a stop's own words when it was stopped", async () => {
+    await pointDeliveriesAtTheWorld();
+    const { deliverResumeViaOutbox } = await import("../../gateway/self-compaction-api.js");
+    const registry = await import("../../sessions/registry.js");
+    const own = await chat(s.sams, "other");
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
+    try {
+      const refused = await deliverResumeViaOutbox(registry.getSession(own)!, Date.now(), "carry on");
+      expect(refused).toEqual({ refused: expect.stringContaining("not an active owner account") });
+    } finally {
+      h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
+    }
+    const stopped = await chat(s.sams, "other");
+    (await import("../../sessions/stopped-marker.js")).markSessionStopped(stopped);
+    expect(await deliverResumeViaOutbox(registry.getSession(stopped)!, Date.now(), "carry on")).toBe("stopped");
   });
 
   it("carries what is about a Todo into no chat that may not be told of it, on any creator's delivery", async () => {
@@ -1034,7 +1051,8 @@ describe("every way of writing into a session records who wrote", () => {
     // A scheduled dispatch goes through the same start by the function it names, and says who armed it.
     expect(sourceOf("gateway/dispatch-schedule-fire.ts")).toMatch(/behind: caller\.kind === "session"/);
     // And the one door every connector message comes through, and the one place a session row is made.
-    expect(sourceOf("gateway/server.ts")).toContain("behind: OPERATOR_BEHIND");
+    expect(sourceOf("gateway/connector-route.ts")).toContain("behind: OPERATOR_BEHIND");
+    expect(sourceOf("gateway/server.ts")).toContain("routeConnectorMessage(sessionManager");
     expect(sourceOf("board-walk/route-turn.ts")).toContain("behind: NOBODY_BEHIND");
     for (const file of ["gateway/spawn-session.ts", "gateway/terminal-api.ts", "gateway/todo-employee-session.ts", "gateway/todo-dispatch.ts", "sessions/manager.ts"]) {
       expect(sourceOf(file), file).toMatch(/\bpeople\b/);

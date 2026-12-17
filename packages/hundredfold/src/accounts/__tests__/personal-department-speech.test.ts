@@ -137,6 +137,17 @@ describe("what it may say", () => {
     expect(marks.carriesOnlyItsOwnBoard(h.db, planner)).toBe(true);
   });
 
+  it("makes no repeating Todo on an open board: it goes on publishing with nobody looking", async () => {
+    const planner = await chat(s.planner);
+    expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
+    const body = (board: string) => ({ board, template: { title: "Weekly review", estimateMin: 60 }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: "2026-12-14" });
+    const open = await tool(planner, "POST", "/api/calendar/series", body("ops"));
+    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
+    // The same session's other writes in its own words are not held, and its own board's repeat is not held by the mark.
+    const own = await tool(planner, "POST", "/api/calendar/series", body(s.opBoard));
+    expect(own.body.code).not.toBe("private_mark");
+  });
+
   it("delegates to a colleague: a session that acts for nobody and carries no mark, and can't open the board by naming it", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);

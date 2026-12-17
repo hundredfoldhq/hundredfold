@@ -80,6 +80,16 @@ function makeMockSessionManager(delayMs = 0) {
   } as any;
 }
 
+describe("runCronJob — who is behind the run", () => {
+  it("names the people it is given, and a run that says nothing is unknown", async () => {
+    const sessionManager = makeMockSessionManager(0);
+    await runCronJob(makeJob(), sessionManager, makeConfig(), new Map(), { behind: ["nobody"] } as never);
+    expect(sessionManager.route.mock.calls[0][2].behind).toEqual(["nobody"]);
+    await runCronJob(makeJob(), sessionManager, makeConfig(), new Map());
+    expect(sessionManager.route.mock.calls[1][2].behind).toEqual(["unknown"]);
+  });
+});
+
 describe("runCronJob — latency alerting", () => {
   beforeEach(() => {
     vi.restoreAllMocks();

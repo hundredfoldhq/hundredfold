@@ -55,6 +55,28 @@ export function mayMessageSession(seen: Visibility, target: Session): boolean {
   return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
 }
 
+/**
+ * Why a person's own employee may not write into this chat, said to it when the chat is one it may read (its own child's, a
+ * colleague's it was told of): it has somebody else behind it. A chat it may not read is not there for it, and the answer stays
+ * "not found". The route and the delegation both ask.
+ */
+export function closedToItsSender(seen: Visibility, target: Session): string | undefined {
+  if (seen.reader.kind !== "session" || !sentByPersonalEmployee(seen.reader, target)) return undefined;
+  if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader)) || !canReadSession(seen, target)) return undefined;
+  const why = writtenIntoRefusal(initDb(), personalEmployeeStanding(initDb(), seen.reader.employee)!.person, target);
+  return why ? `${why}. Start a new chat for it, which is free` : undefined;
+}
+
+/** The message routes, asked before the gate that would answer "not found": the reason, where the sender may be told it. */
+export function messageClosedToSender(route: ParsedRoute, seen: () => Visibility): string | undefined {
+  if (!MESSAGE_WRITES.some((write) => isPost(route, write))) return undefined;
+  const id = matchRoute("/api/sessions/:id/message", route.pathname)?.id ?? matchRoute("/api/sessions/:id/scheduled-messages", route.pathname)?.id;
+  const target = id ? getSession(id) : undefined;
+  if (!target) return undefined;
+  const visibility = seen();
+  return !isClosedRun(visibility, target.id) ? closedToItsSender(visibility, target) : undefined;
+}
+
 /** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
 function sentByPersonalEmployee(reader: Extract<Reader, { kind: "session" }>, target: Session): boolean {
   const db = initDb();

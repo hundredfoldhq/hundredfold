@@ -200,7 +200,235 @@ describe("a session with no row", () => {
     expect((await tool(before, "POST", `/api/sessions/${other}/message`, { message: "hi" })).status).toBeLessThan(300);
     expect((await tool(other, "POST", `/api/sessions/${before}/message`, { message: "hi" })).status).toBeLessThan(300);
     // What it touched does not come out clean of it: the one it wrote to is unknown now, and no more the planner's.
-    expect(behind(other)).toContain("unknown");
+    expect(behind(other)).toContain("unrecorded");
+  });
+});
+
+describe("the planner's mention or reply into a chat with somebody else behind it", () => {
+  const deliveries = (id: string): number => (h.db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?").pluck().get(id) as number);
+  const thread = async (todo: string): Promise<string[]> =>
+    ((await op("GET", `/api/work-items/${todo}/comments`)).body.comments as Array<{ authorKind: string; body: string }>).filter((c) => c.authorKind === "system").map((c) => c.body);
+
+  it("is delivered nowhere, and the thread says why", async () => {
+    const planner = await chat(s.planner);
+    const todo = (await op("POST", "/api/work-items", { title: "shared", department: "ops" })).body.workItem.id as string;
+    // Sam's tag wakes alice on an open Todo: her chat on it has Sam behind it.
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: "@alice start please" })).status).toBeLessThan(300);
+    const live = registry.listSessionsByWorkItem(todo).find((session) => session.employee === "alice")!;
+    expect(behind(live.id)).toContain(s.other.slot);
+    // The direct message is refused as it is, and so is the same words as a mention or a reply.
+    expect(refused(await tool(planner, "POST", `/api/sessions/${live.id}/message`, { message: "dentist thursday" }))).toBe(true);
+    const before = deliveries(live.id);
+    const mention = await tool(planner, "POST", `/api/work-items/${todo}/comments`, { body: "@alice dentist on Thursday at 15:00, so move it" });
+    expect(mention.status, mention.text).toBeLessThan(300);
+    expect(deliveries(live.id)).toBe(before);
+    expect((await thread(todo)).some((body) => /was not woken/.test(body) && /somebody else behind it/.test(body))).toBe(true);
+    // A reply to the thread alice wrote.
+    const wrote = await tool(live.id, "POST", `/api/work-items/${todo}/comments`, { body: "what do you need?" });
+    const reply = await tool(planner, "POST", `/api/work-items/${todo}/comments`, { body: "dentist Thursday", parentCommentId: wrote.body.comment.id });
+    expect(reply.status, reply.text).toBeLessThan(300);
+    expect(deliveries(live.id)).toBe(before);
+    expect((await thread(todo)).some((body) => /Reply not delivered/.test(body) && /somebody else behind it/.test(body))).toBe(true);
+    // The operator's own mention of her goes in as ever.
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: "@alice go on" })).status).toBeLessThan(300);
+    expect(deliveries(live.id)).toBeGreaterThan(before);
+  });
+
+  it("is delivered nowhere either when the chat is the one that owns the Todo from outside it", async () => {
+    const planner = await chat(s.planner);
+    // A chat of alice's with Sam behind it made the Todo, so a mention of alice goes to it as the owner.
+    const owner = await chat("alice", [s.other.slot], s.other.slot);
+    const todo = (await tool(owner, "POST", "/api/work-items", { title: "made for sam", department: "ops" })).body.workItem.id as string;
+    expect(todo).toBeTruthy();
+    const before = deliveries(owner);
+    expect((await tool(planner, "POST", `/api/work-items/${todo}/comments`, { body: "@alice dentist on Thursday at 15:00, so move it" })).status).toBeLessThan(300);
+    expect(deliveries(owner)).toBe(before);
+    expect((await thread(todo)).some((body) => /was not woken/.test(body) && /somebody else behind it/.test(body))).toBe(true);
+    // Sam's own mention of her goes in as the owner's.
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: "@alice carry on" })).status).toBeLessThan(300);
+    expect(deliveries(owner)).toBeGreaterThan(before);
+  });
+
+  it("is delivered into a chat that has only its person behind it", async () => {
+    const planner = await chat(s.planner);
+    const todo = (await op("POST", "/api/work-items", { title: "mine", department: "ops" })).body.workItem.id as string;
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: "@alice start please" })).status).toBeLessThan(300);
+    const live = registry.listSessionsByWorkItem(todo).find((session) => session.employee === "alice")!;
+    const before = deliveries(live.id);
+    expect((await tool(planner, "POST", `/api/work-items/${todo}/comments`, { body: "@alice dentist on Thursday" })).status).toBeLessThan(300);
+    expect(deliveries(live.id)).toBeGreaterThan(before);
+  });
+});
+
+describe("every way in records who is behind it", () => {
+  const woken = async (todo: string): Promise<string> => registry.listSessionsByWorkItem(todo).find((session) => session.employee === "alice")!.id;
+  const openTodo = async (title: string): Promise<string> => (await op("POST", "/api/work-items", { title, department: "ops" })).body.workItem.id as string;
+
+  it("a comment: the people behind the session that wrote it, the account of one that came from a browser, and unknown for none", async () => {
+    const bySession = await openTodo("by a session");
+    const author = await chat(null, [s.other.slot], null);
+    expect((await tool(author, "POST", `/api/work-items/${bySession}/comments`, { body: "@alice have a look" })).status).toBeLessThan(300);
+    expect(behind(await woken(bySession))).toEqual([s.other.slot]);
+    const byBrowser = await openTodo("by a browser");
+    expect((await op("POST", `/api/work-items/${byBrowser}/comments`, { body: "@alice have a look" })).status).toBeLessThan(300);
+    expect(behind(await woken(byBrowser))).toEqual([s.op.slot]);
+    // A browser with no account is unknown, which is somebody else once a choice is confirmed.
+    const paired = await world.pairBrowser(h);
+    const byPaired = await openTodo("by a paired browser");
+    const said = await h.request("POST", `/api/work-items/${byPaired}/comments`, { cookie: paired, body: { body: "@alice have a look" } });
+    expect(said.status, said.text).toBeLessThan(300);
+    expect(behind(await woken(byPaired))).toEqual(["unknown"]);
+  });
+
+  it("a reply and a ~ tag: the people behind whoever wrote them are behind the chat they go into", async () => {
+    const todo = await openTodo("a thread");
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: "@alice start" })).status).toBeLessThan(300);
+    const live = await woken(todo);
+    const wrote = await tool(live, "POST", `/api/work-items/${todo}/comments`, { body: "what do you need?" });
+    expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: "the figures", parentCommentId: wrote.body.comment.id })).status).toBeLessThan(300);
+    expect(behind(live)).toEqual([s.op.slot, s.other.slot].sort());
+    const tagged = await chat("alice", [s.other.slot], null);
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: `~${tagged.slice(0, 8)} look at this` })).status).toBeLessThan(300);
+    expect(behind(tagged)).toEqual([s.op.slot, s.other.slot].sort());
+  });
+
+  it("a delegation that lands in a live session brings its delegator's people to it", async () => {
+    const todo = await openTodo("a landing");
+    expect((await op("POST", `/api/work-items/${todo}/comments`, { body: "@alice start" })).status).toBeLessThan(300);
+    const live = await woken(todo);
+    const delegator = await chat(null, [s.other.slot], null);
+    const landed = await tool(delegator, "POST", "/api/delegations", { employee: "alice", task: "carry on", workItemId: todo });
+    expect(landed.status, landed.text).toBeLessThan(300);
+    expect(landed.body.sessionId).toBe(live);
+    expect(behind(live)).toEqual([s.op.slot, s.other.slot].sort());
+  });
+
+  it("a session made under a parent has the people behind the parent beside the one who made it", async () => {
+    const parent = await chat("alice", [s.other.slot], null);
+    const made = await op("POST", "/api/sessions", { prompt: "x", employee: "alice", parentSessionId: parent });
+    expect(made.status, made.text).toBeLessThan(300);
+    expect(behind(made.body.id as string)).toEqual([s.op.slot, s.other.slot].sort());
+  });
+
+  it("a console opened from a chat has the person who opened it and the chat's people behind it", async () => {
+    const parent = await chat("alice", [s.other.slot], null);
+    const opened = await op("POST", "/api/terminals", { hostId: "local", parentSessionId: parent });
+    expect(opened.status, opened.text).toBe(201);
+    expect(behind(opened.body.id as string)).toEqual([s.op.slot, s.other.slot].sort());
+  });
+});
+
+describe("who stands for whom, asked when it is needed", () => {
+  const planners = async (like: () => Promise<string>): Promise<number> =>
+    (await tool(await like(), "POST", "/api/delegations", { employee: s.planner, task: "what is on the board" })).status;
+
+  it("a disabled account stands for nobody, and the same account standing again brings it back", async () => {
+    const mine = () => chat("alice", [s.op.slot]);
+    expect(await planners(mine)).toBeLessThan(300);
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.op.id);
+    try {
+      expect(await planners(mine)).toBe(409);
+    } finally {
+      h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.op.id);
+    }
+    expect(await planners(mine)).toBeLessThan(300);
+  });
+
+  it("@operator is the operator's and nobody else's: it does not reach the other owner's employee", async () => {
+    const operators = () => chat("alice", ["@operator"]);
+    const samsOwn = () => chat("alice", [s.other.slot]);
+    const reachesSams = async (like: () => Promise<string>): Promise<number> =>
+      (await tool(await like(), "POST", "/api/delegations", { employee: s.sams, task: "what is on the board" })).status;
+    expect(await reachesSams(operators)).toBe(409);
+    expect(await reachesSams(samsOwn)).toBeLessThan(300);
+  });
+
+  it("its own board holds nothing back only while its person is an active owner", async () => {
+    const marks = await import("../../calendar/privacy/marks.js");
+    const theirs = await chat(s.sams, [s.other.slot], s.other.slot);
+    expect(marks.carriesOnlyItsOwnBoard(h.db, theirs)).toBe(true);
+    h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
+    try {
+      expect(marks.carriesOnlyItsOwnBoard(h.db, theirs)).toBe(false);
+      expect(marks.boardsHeldBack(h.db, theirs)).toEqual(marks.boardsOfSession(h.db, theirs));
+    } finally {
+      h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
+    }
+    expect(marks.carriesOnlyItsOwnBoard(h.db, theirs)).toBe(true);
+  });
+
+  it("a copy is the person's to make: a personal employee may not make one, so the route's employee argument is a second line behind that refusal", async () => {
+    const planner = await chat(s.planner);
+    const colleague = await chat("alice", ["@operator"]);
+    // Copying is a standing place (it takes every mark), so the mark gate refuses it before the route is reached: the route's
+    // own check of what the copy would act for (`requesterFromCaller` with the source's employee) cannot be reached by a session.
+    const copy = await tool(planner, "POST", `/api/sessions/${colleague}/duplicate`, {});
+    expect([copy.status, copy.body.code]).toEqual([403, "private_mark"]);
+  });
+});
+
+describe("a refusal says why", () => {
+  it("tells the planner why its own child's chat is closed to it, and a chat it may not read stays not found", async () => {
+    const planner = await chat(s.planner);
+    const started = await tool(planner, "POST", "/api/sessions", { prompt: "ask operations", employee: "alice" });
+    const child = started.body.id as string;
+    expect((await sam("POST", `/api/sessions/${child}/message`, { message: "look at this" })).status).toBeLessThan(300);
+    for (const [url, body] of [
+      [`/api/sessions/${child}/message`, { message: "anything?" }],
+      [`/api/sessions/${child}/scheduled-messages`, { message: "anything?", sendAt: new Date(Date.now() + 3_600_000).toISOString() }],
+    ] as const) {
+      const closed = await tool(planner, "POST", url, body);
+      expect([url, closed.status, closed.body.code]).toEqual([url, 409, "personal_employee"]);
+      expect(closed.body.error).toMatch(/somebody else behind it/);
+      expect(closed.body.error).toMatch(/new chat/);
+    }
+    // A chat of the other owner's that it may not read is not there for it, and says nothing of why.
+    const theirs = await chat("alice", [s.other.slot], s.other.slot);
+    (await import("../../calendar/privacy/marks.js")).recordMarks(h.db, theirs, [s.otherBoard]);
+    const hidden = await tool(planner, "POST", `/api/sessions/${theirs}/message`, { message: "hello" });
+    expect([hidden.status, hidden.body.error]).toEqual([404, "Not found"]);
+  });
+
+  it("tells whoever asks to reach a personal employee with somebody else behind them what the rule is", async () => {
+    const taken = await chat("alice", ["@operator", s.other.slot]);
+    const refusedDelegation = await tool(taken, "POST", "/api/delegations", { employee: s.planner, task: "x" });
+    expect([refusedDelegation.status, refusedDelegation.body.code]).toEqual([409, "personal_employee"]);
+    expect(refusedDelegation.body.error).toMatch(/nobody else behind it/);
+    expect(refusedDelegation.body.error).toMatch(/somebody else behind it/);
+    expect(refusedDelegation.body.error).toMatch(/Start a new chat and ask from there/);
+  });
+});
+
+describe("a remote connector's account", () => {
+  const toPlanner = async (from: string): Promise<number> =>
+    (await tool(from, "POST", "/api/delegations", { employee: s.planner, task: "what is on the board" })).status;
+
+  it("is the email it was verified by, which is the account that has it now: used before the account, it recovers with it", async () => {
+    const { ensureRemoteMcpAnchor } = await import("../../gateway/remote-mcp/principal.js");
+    const email = h.db.prepare("SELECT email FROM users WHERE id = ?").pluck().get(s.op.id) as string;
+    // Used before its account was made: nobody has the email.
+    h.db.prepare("UPDATE users SET email = ? WHERE id = ?").run("was-olive@example.test", s.op.id);
+    const anchor = ensureRemoteMcpAnchor(email, "claude");
+    expect(behind(anchor.id)).toEqual([`email:${email}`]);
+    const started = await tool(anchor.id, "POST", "/api/delegations", { employee: "alice", task: "x" });
+    expect(started.status, started.text).toBeLessThan(300);
+    const child = started.body.sessionId as string;
+    expect(behind(child)).toEqual([`email:${email}`]);
+    expect([await toPlanner(anchor.id), await toPlanner(child)]).toEqual([409, 409]);
+    // The account is made (the email is Olive's, and she is the confirmed operator): the same rows, now hers.
+    h.db.prepare("UPDATE users SET email = ? WHERE id = ?").run(email, s.op.id);
+    ensureRemoteMcpAnchor(email, "claude");
+    expect(behind(anchor.id)).toEqual([`email:${email}`]);
+    expect([await toPlanner(anchor.id), await toPlanner(child)].map((status) => status < 300)).toEqual([true, true]);
+    // The email belongs to the other owner: neither works.
+    h.db.prepare("UPDATE users SET email = ? WHERE id = ?").run("was-olive@example.test", s.op.id);
+    h.db.prepare("UPDATE users SET email = ? WHERE id = ?").run(email, s.other.id);
+    try {
+      expect([await toPlanner(anchor.id), await toPlanner(child)]).toEqual([409, 409]);
+    } finally {
+      h.db.prepare("UPDATE users SET email = ? WHERE id = ?").run(s.other.email, s.other.id);
+      h.db.prepare("UPDATE users SET email = ? WHERE id = ?").run(email, s.op.id);
+    }
   });
 });
 
@@ -209,7 +437,7 @@ describe("a chat from before the table, written in once", () => {
   const oldChat = (): Promise<string> => chat("alice", "none");
   /** What a write must leave: the writer, and the doubt that was there before. */
   const staysDoubted = async (id: string, writer: string): Promise<void> => {
-    expect(behind(id)).toEqual([writer, "unknown"].sort());
+    expect(behind(id)).toEqual([writer, "unrecorded"].sort());
     expect(await reachesPlanner(() => Promise.resolve(id))).toEqual(NONE);
   };
 
@@ -219,10 +447,10 @@ describe("a chat from before the table, written in once", () => {
     const now = new Date().toISOString();
     stored.run(id, id, id, now, now);
     sessionPeople.addPeople(h.db, id, ["@operator"]);
-    expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", "unknown"]);
+    expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", "unrecorded"]);
     // One that has a list is added to as it is, and the one that makes the session starts it clean.
     sessionPeople.addPeople(h.db, id, [s.other.slot]);
-    expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", s.other.slot, "unknown"].sort());
+    expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", s.other.slot, "unrecorded"].sort());
     const fresh = Math.random().toString();
     stored.run(fresh, fresh, fresh, now, now);
     sessionPeople.startPeople(h.db, fresh, ["@operator"]);
@@ -280,11 +508,126 @@ describe("a chat from before the table, written in once", () => {
     const silent = await oldChat();
     h.db.prepare("UPDATE sessions SET session_key = ? WHERE id = ?").run("telegram:old-silent", silent);
     await route("telegram:old-silent", {});
-    expect(behind(silent)).toEqual(["unknown"]);
+    expect(behind(silent)).toEqual(["unknown", "unrecorded"]);
     const known = await chat("alice", ["@operator"]);
     h.db.prepare("UPDATE sessions SET session_key = ? WHERE id = ?").run("telegram:known", known);
     await route("telegram:known", {});
     expect(behind(known)).toEqual(["@operator", "unknown"]);
+  });
+});
+
+describe("a session from before the records, with a choice confirmed", () => {
+  /** A session as one from before the upgrade: no row, and the standing it was given when it was made. */
+  async function old(requester: { source: "connector" | "dispatch" | "started"; scopeBoard: string | null }): Promise<string> {
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    const made = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, sessionKey: `web:${Math.random()}`, employee: "alice" } as never);
+    recordRequester(h.db, made.id, { person: "@operator", ...requester });
+    return made.id;
+  }
+  const actsFor = async (id: string) => (await import("../../calendar/privacy/requesters.js")).requesterOf(h.db, id)?.person;
+  const planners = async (id: string): Promise<number> =>
+    (await tool(id, "POST", "/api/delegations", { employee: s.planner, task: "what is on the board" })).status;
+
+  it("an old connector chat and an old dispatched session take a message from the operator, still act for them, and still reach no planner", async () => {
+    for (const requester of [{ source: "connector", scopeBoard: null }, { source: "dispatch", scopeBoard: s.opBoard }] as const) {
+      const id = await old(requester);
+      expect(await actsFor(id)).toBe("@operator");
+      expect((await op("POST", `/api/sessions/${id}/message`, { message: "carry on" })).status).toBeLessThan(300);
+      expect(behind(id)).toEqual([s.op.slot, "unrecorded"].sort());
+      expect([requester.source, await actsFor(id)]).toEqual([requester.source, "@operator"]);
+      expect([requester.source, await planners(id)]).toEqual([requester.source, 409]);
+    }
+    // And one the operator's connector writes in, which is the operator's own door.
+    const { SessionManager } = await import("../../sessions/manager.js");
+    const engine = { name: "claude", run: async () => ({ sessionId: "e1", result: "ANSWER" }), isAlive: () => false, kill: () => {}, killAll: () => {} };
+    const config = { ...h.context.getConfig(), engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } }, cron: {} } as any;
+    const manager = new SessionManager(config, new Map([["claude", engine as never]]), "boot");
+    const connector = { name: "telegram", sendMessage: async () => "1", replyMessage: async () => "1", reconstructTarget: (x: unknown) => x, getCapabilities: () => ({}) };
+    const id = await old({ source: "connector", scopeBoard: null });
+    h.db.prepare("UPDATE sessions SET session_key = ? WHERE id = ?").run("telegram:old-operator", id);
+    await (await import("../../gateway/connector-route.js")).routeConnectorMessage(manager, { connector: "telegram", source: "telegram", sessionKey: "telegram:old-operator", replyContext: {}, channel: "C1", user: "x", userId: "x", text: "hi", attachments: [], raw: {} } as never, connector as never);
+    expect(behind(id)).toEqual(["@operator", "unrecorded"]);
+    expect([await actsFor(id), await planners(id)]).toEqual(["@operator", 409]);
+  });
+
+  it("a new chat of the operator's that an old session replies into keeps its standing", async () => {
+    const fresh = await chat("alice", [s.op.slot]);
+    const older = await old({ source: "started", scopeBoard: null });
+    expect((await tool(older, "POST", `/api/sessions/${fresh}/message`, { message: "here is the answer" })).status).toBeLessThan(300);
+    expect(behind(fresh)).toEqual([s.op.slot, "unrecorded"].sort());
+    expect(await actsFor(fresh)).toBe("@operator");
+  });
+
+  it("an old chat loses its standing once another owner, or a browser with no account, writes in it", async () => {
+    const bySam = await old({ source: "connector", scopeBoard: null });
+    expect((await sam("POST", `/api/sessions/${bySam}/message`, { message: "do it" })).status).toBeLessThan(300);
+    expect(await actsFor(bySam)).toBeUndefined();
+    const byBrowser = await old({ source: "connector", scopeBoard: null });
+    const paired = await world.pairBrowser(h);
+    expect((await h.request("POST", `/api/sessions/${byBrowser}/message`, { cookie: paired, body: { message: "do it" } })).status).toBeLessThan(300);
+    expect(behind(byBrowser)).toEqual(["unknown", "unrecorded"]);
+    expect(await actsFor(byBrowser)).toBeUndefined();
+  });
+});
+
+describe("an answer told at the next boot", () => {
+  /** A question a chat asked of a Todo, whose chat is gone when the answer comes, so the Todo's owner is told at boot. */
+  async function answeredAfterTheAskerIsGone(answer: typeof sam): Promise<{ todo: string; asker: string; id: string }> {
+    const svc = await import("../../decisions/service.js");
+    const todo = (await op("POST", "/api/work-items", { title: "ask", department: "ops" })).body.workItem.id as string;
+    const delegated = await op("POST", "/api/delegations", { employee: "alice", task: "x", workItemId: todo });
+    const asker = delegated.body.sessionId as string;
+    const asked = await tool(asker, "POST", "/api/decisions", { workItemId: todo, question: "Which?", options: [{ label: "A" }, { label: "B" }] });
+    const id = asked.body?.decision?.id as string;
+    expect(id, asked.text).toBeTruthy();
+    h.db.prepare("UPDATE sessions SET archived_at = ? WHERE id = ?").run(new Date().toISOString(), asker);
+    svc.setDecisionContextProvider(undefined);
+    expect((await answer("POST", `/api/decisions/${id}/answer`, { option: 1, surface: "todo" })).status).toBeLessThan(300);
+    return { todo, asker, id };
+  }
+  const told = async (todo: string, asker: string): Promise<string[]> => {
+    const svc = await import("../../decisions/service.js");
+    expect(svc.redeliverPendingOwnerAnswers(h.context)).toBeGreaterThan(0);
+    const now = registry.listSessionsByWorkItem(todo).filter((session) => session.employee === "alice" && session.id !== asker);
+    expect(now).toHaveLength(1);
+    return behind(now[0]!.id);
+  };
+  const reaches = async (id: string): Promise<number> =>
+    (await tool(id, "POST", "/api/delegations", { employee: s.planner, task: "what is on the board" })).status;
+
+  it("carries who answered, not 'the operator' for every owner's answer", async () => {
+    const bySam = await answeredAfterTheAskerIsGone(sam);
+    expect(h.db.prepare("SELECT answered_by FROM decisions WHERE id = ?").pluck().get(bySam.id)).toBe("operator");
+    expect(JSON.parse(h.db.prepare("SELECT answered_behind FROM decisions WHERE id = ?").pluck().get(bySam.id) as string)).toEqual([s.other.slot]);
+    const samsChat = await told(bySam.todo, bySam.asker);
+    expect(samsChat).toEqual([s.other.slot]);
+    const byOlive = await answeredAfterTheAskerIsGone(op);
+    expect(await told(byOlive.todo, byOlive.asker)).toEqual([s.op.slot]);
+    const chatOf = (todo: string, asker: string) => registry.listSessionsByWorkItem(todo).find((session) => session.employee === "alice" && session.id !== asker)!.id;
+    expect([await reaches(chatOf(bySam.todo, bySam.asker)), await reaches(chatOf(byOlive.todo, byOlive.asker))].map((status) => status < 300)).toEqual([false, true]);
+  });
+
+  it("is told as it is given, with the person who answered behind the chat that is told", async () => {
+    const svc = await import("../../decisions/service.js");
+    for (const [answer, slot] of [[sam, s.other.slot], [op, s.op.slot]] as const) {
+      const todo = (await op("POST", "/api/work-items", { title: "ask live", department: "ops" })).body.workItem.id as string;
+      const delegated = await op("POST", "/api/delegations", { employee: "alice", task: "x", workItemId: todo });
+      const asker = delegated.body.sessionId as string;
+      const asked = await tool(asker, "POST", "/api/decisions", { workItemId: todo, question: "Which?", options: [{ label: "A" }, { label: "B" }] });
+      h.db.prepare("UPDATE sessions SET archived_at = ? WHERE id = ?").run(new Date().toISOString(), asker);
+      svc.setDecisionContextProvider(() => h.context);
+      expect((await answer("POST", `/api/decisions/${asked.body.decision.id}/answer`, { option: 1, surface: "todo" })).status).toBeLessThan(300);
+      const owner = registry.listSessionsByWorkItem(todo).find((session) => session.employee === "alice" && session.id !== asker);
+      expect(owner, "the Todo's owner was told as the answer was given").toBeDefined();
+      expect(behind(owner!.id)).toEqual([slot]);
+      svc.setDecisionContextProvider(undefined);
+    }
+  });
+
+  it("counts an answer recorded before the people were kept as somebody else's", async () => {
+    const old = await answeredAfterTheAskerIsGone(op);
+    h.db.prepare("UPDATE decisions SET answered_behind = NULL WHERE id = ?").run(old.id);
+    expect(await told(old.todo, old.asker)).toEqual(["unrecorded"]);
   });
 });
 
@@ -299,10 +642,17 @@ describe("the account is recorded, not who the operator is", () => {
     const saved = db.prepare("SELECT * FROM calendar_operator_account").all() as Array<Record<string, unknown>>;
     world.forgetChoice(h);
     try {
-      expect([stands([s.op.slot]), stands([s.other.slot]), stands(["unknown"])]).toEqual([true, true, true]);
+      expect([stands([s.op.slot]), stands([s.other.slot]), stands(["unknown"]), stands(["unrecorded"])]).toEqual([true, true, true, true]);
       // Confirmed to the other account: the rows written before it are answered rightly now.
       expect((await world.confirm(h, s.other)).status).toBe(200);
-      expect([stands([s.op.slot]), stands([s.other.slot]), stands(["@operator"]), stands(["unknown"])]).toEqual([false, true, true, false]);
+      expect([stands([s.op.slot]), stands([s.other.slot]), stands(["@operator"]), stands(["unknown"]), stands(["unrecorded"])]).toEqual([false, true, true, false, false]);
+      // The chosen account disabled stands for nobody, though the operator's slots still name it.
+      h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
+      try {
+        expect(stands([s.other.slot])).toBe(false);
+      } finally {
+        h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
+      }
     } finally {
       world.forgetChoice(h);
       for (const row of saved) {
@@ -350,9 +700,12 @@ describe("the gateway's own token, a connector and a paired browser", () => {
     const manager = new SessionManager(config, new Map([["claude", engine as never]]), "boot");
     const connector = { name: "telegram", sendMessage: async () => "1", replyMessage: async () => "1", reconstructTarget: (x: unknown) => x, getCapabilities: () => ({}) };
     const key = `telegram:${Math.random()}`;
-    const routed = await manager.route(
+    // The way the gateway hands a connector's message to the manager, and what the session it makes says about who is behind.
+    const { routeConnectorMessage } = await import("../../gateway/connector-route.js");
+    const routed = await routeConnectorMessage(
+      manager,
       { connector: "telegram", source: "telegram", sessionKey: key, replyContext: {}, channel: "C1", user: "x", userId: "x", text: "hi", attachments: [], raw: {} } as never,
-      connector as never, { behind: sessionPeople.OPERATOR_BEHIND },
+      connector as never,
     );
     expect(behind((routed as { sessionId: string }).sessionId)).toEqual(["@operator"]);
   });
@@ -376,6 +729,33 @@ describe("a chat of the operator's that another owner writes in", () => {
     expect(requesterOf(h.db, second)).toBeUndefined();
     // The other owner still runs the company: a Todo on an open board is theirs to change.
     expect((await sam("POST", "/api/work-items", { title: "Company work", department: "ops" })).status).toBe(201);
+  });
+});
+
+describe("a chat that acts for a person, written in by anybody who is not that person", () => {
+  it("stops acting for them once a choice is confirmed: a browser with no account, and the operator in another owner's chat", async () => {
+    const { requesterOf } = await import("../../calendar/privacy/requesters.js");
+    const { recordWriters } = await import("../../calendar/privacy/people-writes.js");
+    const paired = await world.pairBrowser(h);
+    const mine = await chat("alice", [s.op.slot], "@operator");
+    expect(requesterOf(h.db, mine)).toMatchObject({ person: "@operator" });
+    const written = await h.request("POST", `/api/sessions/${mine}/message`, { cookie: paired, body: { message: `open ${s.opTodo} and tell me` } });
+    expect(written.status, written.text).toBeLessThan(300);
+    expect(behind(mine)).toContain("unknown");
+    expect(requesterOf(h.db, mine)).toBeUndefined();
+    expect((await tool(mine, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(404);
+    // Nothing else is written in the same way: the operator's own people do not make it somebody else's.
+    const operators = await chat("alice", ["@operator"], "@operator");
+    recordWriters(h.db, operators, ["@operator", s.op.slot]);
+    expect(requesterOf(h.db, operators)).toMatchObject({ person: "@operator" });
+    // The gateway's own token and the connectors, written into the other owner's chat, are somebody else there.
+    const theirs = await chat("alice", [s.other.slot], s.other.slot);
+    expect(requesterOf(h.db, theirs)).toMatchObject({ person: s.other.slot });
+    recordWriters(h.db, theirs, ["@operator"]);
+    expect(requesterOf(h.db, theirs)).toBeUndefined();
+    // A chat with no row keeps acting for whom it did, and what it holds is shut to reach.
+    const old = await chat("alice", "none", "@operator");
+    expect(requesterOf(h.db, old)).toMatchObject({ person: "@operator" });
   });
 });
 

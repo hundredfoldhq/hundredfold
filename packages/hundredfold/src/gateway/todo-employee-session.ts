@@ -10,7 +10,7 @@ import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
 import { deliveryRefused, dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
-import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
+import { NOBODY, personalSenderRefusal, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
 import { initDb } from "../shared/db.js";
@@ -49,6 +49,8 @@ export interface TodoSessionDelivery {
   reachRunningTurn?: true;
   /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
   behind?: Behind;
+  /** The session that wrote what is delivered, when one did: a person's own employee writes into no chat with somebody else behind it. */
+  from?: string | null;
 }
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
@@ -68,6 +70,7 @@ export function deliverIntoSession(session: Session, delivery: TodoSessionDelive
 export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessionDelivery, cap?: number): SessionDeliveryOutcome {
   const about = getWorkItem(delivery.workItemId);
   if (about && deliveryRefused(initDb(), session, about)) return "private";
+  if (personalSenderRefusal(initDb(), delivery.from, session)) return "private";
   const notice = privateNoticePrefix(initDb(), { todos: [delivery.workItemId] });
   const identity = {
     targetSessionId: session.id,
@@ -230,6 +233,13 @@ function deliveredTo(session: Session, input: WakeOnTodoInput, started: boolean)
   return { ok: true, session, started, ...(silenced ? { silenced: true as const } : {}) };
 }
 
+/** A wake into a session that is there: nothing where it detached from the sender, and no write where it is a chat a personal employee may not write into. */
+function deliveredToLive(session: Session, input: WakeOnTodoInput, started: boolean): WakeEmployeeResult {
+  if (input.silencedFor?.(session)) return { ok: true, session, started, silenced: true };
+  const closed = personalSenderRefusal(initDb(), input.from, session);
+  return closed ? { ok: false, error: closed } : deliveredTo(session, input, started);
+}
+
 function wakeOnTodo(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null): WakeEmployeeResult {
   // A private board closes the Todo to whoever is not on it, live session or new one (FR-070).
   const barred = wakeRefusal(input.workItemId, employee?.name ?? null, input.by);
@@ -240,10 +250,7 @@ function wakeAllowed(context: ApiContext, input: WakeOnTodoInput, employee: Empl
   const slot = employee?.name ?? ROOT_SESSION_SLOT;
   // Delivering needs no engine: only a start is refused for want of one.
   const live = existingSession(input, employee);
-  if (live) {
-    if (input.silencedFor?.(live)) return { ok: true, session: live, started: false, silenced: true };
-    return deliveredTo(live, input, false);
-  }
+  if (live) return deliveredToLive(live, input, false);
   const planned = planSpawn(context, input, employee);
   if (!planned.ok) return planned;
   const { spawn } = planned;
@@ -253,8 +260,7 @@ function wakeAllowed(context: ApiContext, input: WakeOnTodoInput, employee: Empl
     chargeAccountStart(spawn.pin);
     startFirstTurn(context, resolved.session, spawn);
   }
-  else if (input.silencedFor?.(resolved.session)) return { ok: true, ...resolved, silenced: true };
-  else return deliveredTo(resolved.session, input, resolved.started);
+  else return deliveredToLive(resolved.session, input, resolved.started);
   return { ok: true, ...resolved };
 }
 

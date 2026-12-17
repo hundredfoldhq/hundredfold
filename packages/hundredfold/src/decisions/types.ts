@@ -40,6 +40,8 @@ export interface DecisionRow {
   answeredBy: DecisionAnswerer | null;
   answerSurface: DecisionSurface | null;
   answeredAt: string | null;
+  /** The people behind the answer, as `session_people` keeps them (call C85); none for one recorded before they were kept. */
+  answeredBehind: string[] | null;
   deliveredTo: string | null;
   withdrawnReason: DecisionWithdrawReason | null;
   withdrawnAt: string | null;

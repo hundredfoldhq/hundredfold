@@ -22,7 +22,7 @@ export function ensureRemoteMcpAnchor(email: string, engine: string): Session {
     connector: null,
     title: `Remote MCP connector (${email})`,
   });
-  // The account behind the connector, however many calls it makes: rows are only added, and who stands for the operator is worked out when asked.
+  // The email behind the connector, however many calls it makes: rows are only added, and the account it names (made later, or not at all) is worked out when asked.
   startPeople(initDb(), anchor.id, behindConnectorAccount(initDb(), email));
   recordRemoteConnectorRequester(initDb(), anchor.id, email);
   return anchor;

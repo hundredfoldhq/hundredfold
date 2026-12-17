@@ -1,10 +1,9 @@
-import { OPERATOR_BEHIND, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { UNKNOWN_BEHIND, UNRECORDED_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import type { Database } from "better-sqlite3";
 import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/privacy/decision-access.js";
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
@@ -141,7 +140,7 @@ type NewDecision = Parameters<typeof insertDecision>[1];
 
 /** The decision's comment on the Todo: the plain-text rendering, written as the asker, so the thread reads it as any comment. */
 function commentTodoDecision(item: WorkItem, asker: Session, base: NewDecision) {
-  const stub: DecisionRow = { ...base, state: "open", answerOption: null, answerText: null, answeredBy: null, answerSurface: null, answeredAt: null, deliveredTo: null, withdrawnReason: null, withdrawnAt: null, version: 1 };
+  const stub: DecisionRow = { ...base, state: "open", answerOption: null, answerText: null, answeredBy: null, answerSurface: null, answeredAt: null, answeredBehind: null, deliveredTo: null, withdrawnReason: null, withdrawnAt: null, version: 1 };
   return addCommentSilently({
     workItemId: item.id,
     body: decisionFallbackText(textViewOf(stub)),
@@ -405,14 +404,16 @@ function answerGoesTo(caller: DecisionAnswerCaller, item: WorkItem | undefined, 
 /** What `delivered_to` holds for an answer kept from a person's own employee, which was never to be told it. */
 const KEPT_APART = "skipped:kept-apart";
 
+/** Who is behind an answer already recorded: the people kept with it, or `unrecorded` for one recorded before they were kept. */
+const behindRecordedAnswer = (row: DecisionRow): Behind => (row.answeredBehind && row.answeredBehind.length > 0 ? row.answeredBehind : UNRECORDED_BEHIND) as Behind;
+
 /**
- * Who an answer already recorded was given by, as a start, for the retry at boot: the operator, or nobody. A board member's
- * answer reaches no personal employee (one whose person is a member is started by no route, and an owner account answers by
- * the operator's route), so for it "nobody" is the same as who it was. An answer another owner gave was stamped as kept apart
- * when it was recorded, so what is left here and says "the operator" was the operator's.
+ * Who an answer already recorded was given by, as a start, for the retry at boot: the people kept with it. Every owner's answer
+ * is stored as "operator", which says nothing of which, so it is the people recorded that decide, and an answer with none
+ * recorded is from before the records (`unrecorded`: it reaches no personal employee, as an unknown does not).
  */
 function starterOfRecordedAnswer(row: DecisionRow): Starter {
-  return row.answeredBy === "operator" ? { kind: "person", slots: [OPERATOR_ASSIGNEE] } : NOBODY;
+  return { kind: "behind", tokens: behindRecordedAnswer(row) };
 }
 
 /** The whole of an answer, run in one transaction. */
@@ -426,7 +427,7 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   const gone = askerIsGone(row, asker);
   const { target, wakeOwner, deliveredTo } = answerGoesTo(caller, item, answerTarget(row, item, gone, asker));
   const by = answererOf(caller);
-  if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, surface: answer.surface, at: new Date().toISOString(), deliveredTo })) {
+  if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, behind: answererBehind(caller), surface: answer.surface, at: new Date().toISOString(), deliveredTo })) {
     throw resolvedRefusal(getDecision(db, id)!);
   }
   if (item) transition(item.id, "executing", by, { decision: id, detail: { decision: id, answeredBy: by, surface: answer.surface } });
@@ -537,7 +538,7 @@ export function redeliverPendingOwnerAnswers(context: ApiContext, now = Date.now
     if (lapse) {
       stampOwnerAnswerSkipped(db, row.id, lapse);
       logger.info(`decision ${row.id}: its answer is no longer delivered to the Todo's owner (${lapse})`);
-    } else if (deliverAnswerToOwner(context, row, starterOfRecordedAnswer(row), row.answeredBy === "operator" ? OPERATOR_BEHIND : UNKNOWN_BEHIND)) delivered += 1;
+    } else if (deliverAnswerToOwner(context, row, starterOfRecordedAnswer(row), behindRecordedAnswer(row))) delivered += 1;
   }
   return delivered;
 }

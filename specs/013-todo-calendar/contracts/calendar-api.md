@@ -295,9 +295,9 @@ The first two rows are what the setting's own route must give, whatever path it 
 | `POST /api/work-items/:id/dispatch`, `POST /api/delegations` | | on a personal board: start the employee named when it is of that department, else `409 personal_board` as now. `409 assignee_required` when the Todo names none |
 | `POST /api/delegations` | | `409 personal_employee` when somebody other than the employee's person is the caller or is behind the calling session |
 | `POST /api/sessions` | | `403` (no code, the reason in `error`) for the same caller |
-| `POST /api/sessions/:id/message`, `POST /api/sessions/:id/scheduled-messages` | | `404`, as for a chat the caller may not read: a personal employee's chat is not there for anybody but its person and their other personal employees, and a personal employee's message to a session with somebody else behind it is `404` too. A child's reply to the employee that started it still arrives |
+| `POST /api/sessions/:id/message`, `POST /api/sessions/:id/scheduled-messages` | | `409 personal_employee` to a personal employee writing into a chat it may read that has somebody else behind it (its own child's, say), saying why and that a new chat is free; `404`, as for a chat the caller may not read, to anybody else who may not reach a personal employee's chat. A child's reply to the employee that started it still arrives |
 | assigning or dispatching a personal employee on a shared Todo | | `409 personal_employee` for somebody other than its person, or a session with somebody else behind it |
-| a comment that tags a personal employee | | `201`: the comment is kept and wakes nobody |
+| a comment that tags a personal employee | | `201`: the comment is kept and wakes nobody. A personal employee's own `@mention` or reply into a chat with somebody else behind it is delivered nowhere, and the thread says why (`was not woken`, `Reply not delivered`) |
 | `POST`, `PATCH /api/calendar/series` | `template.autoStart` | needs `template.assignee`; on a personal board one of that department, else `409 personal_board` |
 | `POST`, `PUT /api/cron` | `todo` | `false` keeps no Todo for its runs. A personal employee as `employee` is `409 personal_employee` |
 | `GET /api/cron` | | gains `series[]`: `{id, title, owner, employee, rule, nextAt}` for the repeating Todos that start an employee and that the caller may read |

@@ -117,7 +117,8 @@ export function privacyRowsAreSound(db: DatabaseType): boolean {
   const people = db.prepare(
     "SELECT personal_owner FROM board_privacy WHERE personal_owner IS NOT NULL UNION ALL SELECT person FROM session_requesters UNION ALL SELECT person FROM personal_employees UNION ALL SELECT person FROM personal_employee_sessions",
   ).pluck().all() as string[];
-  // A session's people may also be `unknown` or `nobody`, which are no person slot.
+  // A session's people may also be `unknown`, `unrecorded`, `nobody` or a connector's `email:`, which are no person slot.
   const behind = db.prepare("SELECT person FROM session_people").pluck().all() as string[];
-  return people.every(isPersonSlot) && behind.every((person) => person === "unknown" || person === "nobody" || isPersonSlot(person));
+  const named = (person: string): boolean => ["unknown", "unrecorded", "nobody"].includes(person) || person.startsWith("email:");
+  return people.every(isPersonSlot) && behind.every((person) => named(person) || isPersonSlot(person));
 }
