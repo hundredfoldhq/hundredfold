@@ -92,7 +92,8 @@ The calendar's own events are in "Calendar events".
 renders as an empty string. There is no logic. `{{payload}}` renders the whole payload
 as JSON. A spawn prompt always ends with the full payload in a fenced `json` block,
 whatever the template says. A spawn with no `prompt` uses a default that names the
-hook and the event.
+hook and the event. The prompt reaches the employee as plain
+text, apart from a slash command the template itself starts with.
 
 ## Example: review, merge and close
 

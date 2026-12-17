@@ -6,6 +6,7 @@ import type { ApiContext } from "../../gateway/api.js";
 import { spawnSession } from "../../gateway/spawn-session.js";
 import type { BoardHookConfig, BoardHookSpawn } from "../../shared/board-hooks-config.js";
 import { initDb } from "../../shared/db.js";
+import { plainOpening } from "../../shared/plain-prompt.js";
 import { redactText } from "../../shared/redact.js";
 import { carrying } from "../privacy/notice.js";
 import { NOBODY_BEHIND } from "../privacy/session-people.js";
@@ -19,7 +20,7 @@ export const CALENDAR_ACTION_ORDER: readonly CalendarActionKind[] = ["spawn", "c
 /** The spawn prompt: the rendered template (or a default), then the whole payload in a fenced `json` block. */
 export function calendarSpawnPrompt(template: string | undefined, payload: CalendarHookPayload): string {
   const head = template && template.trim()
-    ? renderTemplate(template, payload)
+    ? plainOpening(template, renderTemplate(template, payload))
     : `Calendar hook "${payload.hook}" fired on ${payload.event} for ${payload.owner}: ${payload.summary}.`;
   const body = JSON.stringify(payload, null, 2);
   const fence = fenceFor(body);

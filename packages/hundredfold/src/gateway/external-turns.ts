@@ -4,6 +4,7 @@ import { EXTERNAL_TURN_META_KEY, getSession, getMessages, insertMessage, updateM
 import { notifyParentOfExternalTurn } from "../sessions/callbacks.js";
 import { recordMessageEvent, recordReply } from "../sessions/message-events.js";
 import { initDb } from "../shared/db.js";
+import { comparablePrompt, withoutPlainMarks } from "../shared/plain-prompt.js";
 import { findTranscriptOfSession } from "./session-claude-profile.js";
 import type { HookPayload } from "./hook-registry.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -125,7 +126,7 @@ export function transcriptEntryText(obj: any): { role: "user" | "assistant"; con
   if (isControlText(content)) return null;
   // The gateway appends the board reminder and a pause notice to the prompt it sends; the session's message is what the sender wrote.
   // The voice envelope sits behind the left-background note, so it comes off second.
-  if (obj.type === "user") content = withoutVoiceEnvelope(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(content))));
+  if (obj.type === "user") content = withoutVoiceEnvelope(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(content)))));
   if (!content.trim()) return null;
   return { role: obj.type, content: content.trim() };
 }
@@ -247,7 +248,9 @@ export function markTranscriptSyncedThrough(sessionId: string, engineSessionId?:
   setAnchor(sessionId, anchorIso ?? new Date().toISOString(), { typedTurn: false });
 }
 
-function contentCompatible(persisted: string, transcript: string): boolean {
+function contentCompatible(stored: string, read: string): boolean {
+  const persisted = comparablePrompt(stored);
+  const transcript = comparablePrompt(read);
   return persisted === transcript || persisted.startsWith(transcript) || transcript.startsWith(persisted);
 }
 

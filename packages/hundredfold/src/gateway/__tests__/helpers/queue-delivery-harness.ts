@@ -45,6 +45,7 @@ export const transcriptTexts = async (context: ApiContext, sessionId: string): P
 /** An interruptible engine whose turn ends only when released or killed. */
 function interruptibleBlockingEngine() {
   const prompts: string[] = [];
+  const typed: Array<string | undefined> = [];
   const kills: Array<string | undefined> = [];
   const releases: Array<() => void> = [];
   let alive = false;
@@ -52,6 +53,7 @@ function interruptibleBlockingEngine() {
     name: "stub",
     run: async (opts: EngineRunOpts) => {
       prompts.push(opts.prompt);
+      typed.push(opts.typedText);
       alive = true;
       await new Promise<void>((resolve) => { releases.push(resolve); });
       alive = false;
@@ -61,7 +63,7 @@ function interruptibleBlockingEngine() {
     isAlive: () => alive,
     killAll: () => {},
   } as unknown as Engine;
-  return { engine, prompts, kills, releaseNext: () => releases.shift()?.() };
+  return { engine, prompts, typed, kills, releaseNext: () => releases.shift()?.() };
 }
 
 export async function runningInterruptibleSession(suffix: string) {

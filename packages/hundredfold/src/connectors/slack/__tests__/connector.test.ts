@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { Target } from "../../../shared/types.js";
+import type { IncomingMessage, Target } from "../../../shared/types.js";
 
 // Mock @slack/bolt before importing connector. Only `chat.postMessage` is reached
 // by the constructor and the send/reply paths under test.
@@ -60,5 +60,46 @@ describe("SlackConnector delivery outcome", () => {
     await expect(connector.replyMessage(target, "")).resolves.toBeUndefined();
     expect(mockPostMessage).not.toHaveBeenCalled();
     expect(connector.getHealth().status).not.toBe("error");
+  });
+});
+
+describe("SlackConnector: which words the sender wrote", () => {
+  type Handlers = Record<string, (args: { event: Record<string, unknown> }) => Promise<void>>;
+
+  /** A started connector over a workspace whose every message reads "the original". */
+  async function started() {
+    const handlers: Handlers = {};
+    const replies = vi.fn().mockResolvedValue({ messages: [{ text: "the original" }] });
+    const app = {
+      client: {
+        chat: { postMessage: mockPostMessage },
+        auth: { test: vi.fn().mockResolvedValue({ user_id: "UBOT" }) },
+        conversations: { replies, history: replies, info: vi.fn().mockResolvedValue({ channel: { name: "ops" } }) },
+      },
+      message: (handler: Handlers[string]) => { handlers.message = handler; },
+      event: (name: string, handler: Handlers[string]) => { handlers[name] = handler; },
+      start: async () => {},
+    };
+    const { App } = await import("@slack/bolt");
+    vi.mocked(App).mockImplementationOnce(function () { return app as never; } as never);
+    const connector = new SlackConnector({ appToken: "xapp-test", botToken: "xoxb-test", ignoreOldMessagesOnBoot: false });
+    const seen: IncomingMessage[] = [];
+    connector.onMessage((msg) => { seen.push(msg); });
+    await connector.start();
+    return { handlers, seen };
+  }
+
+  it("leaves out the thread's first message, quoted ahead of a reply", async () => {
+    const { handlers, seen } = await started();
+    await handlers.message!({ event: { channel: "C1", channel_type: "channel", user: "U1", ts: "2.0", thread_ts: "1.0", text: "my reply" } });
+    expect(seen[0]!.text).toContain("the original");
+    expect(seen[0]!.typedText).toBe("my reply");
+  });
+
+  it("is none of them for a reaction", async () => {
+    const { handlers, seen } = await started();
+    await handlers.reaction_added!({ event: { user: "U1", reaction: "eyes", event_ts: "3.0", item: { type: "message", channel: "C1", ts: "1.0" } } });
+    expect(seen[0]!.text).toContain("the original");
+    expect(seen[0]!.typedText).toBeUndefined();
   });
 });

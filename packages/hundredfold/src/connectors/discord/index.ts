@@ -269,6 +269,7 @@ export class DiscordConnector implements Connector {
       user: message.author.username,
       userId: message.author.id,
       text: message.content,
+      typedText: message.content,
       attachments: attachments.map((a) => ({
         name: a.name,
         url: "",

@@ -344,6 +344,9 @@ export interface SessionRemoteTarget extends RemoteTarget {
 
 export interface EngineRunOpts extends SessionRemoteTarget {
   prompt: string;
+  /** The part of `prompt` the operator typed, word for word. The rest is plain text to the engine (shared/plain-prompt.ts);
+   *  absent means all of it is. */
+  typedText?: string;
   claudeProfile?: import("./claude-profile.js").ClaudeProfile; // local only; null/unset = the gateway's own
   resumeSessionId?: string;
   systemPrompt?: string;
@@ -511,6 +514,8 @@ export interface IncomingMessage {
   user: string;
   userId: string;
   text: string;
+  /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
+  typedText?: string;
   attachments: Attachment[];
   raw: unknown;
   transportMeta?: JsonObject;

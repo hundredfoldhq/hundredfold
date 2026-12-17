@@ -31,6 +31,7 @@ import {
 } from "./claude-soft-interrupt.js";
 import type { BackgroundTaskWait, BackgroundTasksReport, BackgroundTasksSource } from "../shared/session-waits.js";
 import { isCompactCommand, isNativeClaudeCommand, neutralizeForPaste } from "../shared/skill-commands.js";
+import { comparablePrompt, plainPrompt, withoutControls } from "../shared/plain-prompt.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { findSessionTranscript } from "./claude-transcript-path.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
@@ -342,10 +343,10 @@ function lastAssistantText(raw: string, afterMs?: number): string | undefined {
   return last;
 }
 
-/** Whitespace-collapsed, backtick-free: what survives both the paste's image-path
- *  quoting (neutralizeImagePathsForPaste) and the TUI's line handling. */
+/** Whitespace-collapsed, backtick-free, as it was written before it was made plain: what survives the paste's
+ *  image-path quoting (neutralizeImagePathsForPaste), plainPrompt and the TUI's line handling. */
 function promptFingerprint(text: string): string {
-  return text.replace(/`/g, "").replace(/\s+/g, " ").trim();
+  return comparablePrompt(text).replace(/`/g, "").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -520,9 +521,15 @@ export function buildInteractiveArgs(o: InteractiveArgsOpts): string[] {
  * on every session's first turn, and put up to the full context budget into
  * the same argument as the message, against the exec's per-argument limit
  * (argv-limit.ts). A resumed session still gets its platform-context refresh.
+ *
+ * Every turn's message is made here, so this is where everything but the operator's
+ * own words becomes plain text (shared/plain-prompt.ts).
  */
-export function spawnPrompt(opts: Pick<EngineRunOpts, "prompt" | "resumeSessionId" | "platformContextRefresh">): string {
-  return buildPromptWithPlatformContext({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, platformContextRefresh: opts.platformContextRefresh });
+export function spawnPrompt(opts: Pick<EngineRunOpts, "prompt" | "typedText" | "resumeSessionId" | "platformContextRefresh">): string {
+  return plainPrompt(
+    buildPromptWithPlatformContext({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, platformContextRefresh: opts.platformContextRefresh }),
+    opts.typedText,
+  );
 }
 
 /** What an argument of {@link buildInteractiveArgs}'s output is, for an error
@@ -1690,7 +1697,7 @@ export function pasteAndSubmit(
   text: string,
   confirm?: SubmitConfirmation,
 ): () => void {
-  const payload = neutralizeForPaste(text);
+  const payload = neutralizeForPaste(withoutControls(text));
   proc.write(`\x1b[200~${payload}\x1b[201~`);
   let retryTimer: NodeJS.Timeout | undefined;
   let cancelled = false;
@@ -4112,7 +4119,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // The turn can end, or the terminal can change hands, during that read.
     const proc = this.active.get(sessionId) === entry && this.canSteer(sessionId) ? this.steerTarget(sessionId, entry) : undefined;
     if (!proc || !entry.transcriptPath) return "withdrawn";
-    const text = neutralizeImagePathsForPaste(prompt);
+    // Never typed into this chat: a comment that mentions the employee, or a spoken message.
+    const text = neutralizeImagePathsForPaste(plainPrompt(prompt));
     const needle = steerFingerprint(text);
     // Nothing to deliver, and nothing that could be told apart in the transcript.
     if (!needle) return "withdrawn";

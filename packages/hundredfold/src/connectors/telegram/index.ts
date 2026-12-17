@@ -23,6 +23,11 @@ import { createTelegramAuth, type TelegramAuth } from "./auth.js";
 import { scrubUnauthorizedTelegramAuth } from "./auth-message.js";
 type SendMessageOptions = Omit<SendMessageParams, "chat_id" | "text">;
 
+/** `forward_origin` since Bot API 7.0, `forward_date` before it. */
+function isForwarded(message: { forward_origin?: unknown; forward_date?: number }): boolean {
+  return message.forward_origin !== undefined || message.forward_date !== undefined;
+}
+
 export class TelegramConnector implements Connector {
   name = "telegram";
   id: string;
@@ -315,6 +320,8 @@ export class TelegramConnector implements Connector {
         user: username,
         userId: String(userId ?? "unknown"),
         text: messageText,
+        // A forwarded message is somebody else's words.
+        typedText: isForwarded(telegramMsg) ? undefined : messageText,
         attachments,
         raw: telegramMsg,
         transportMeta: {

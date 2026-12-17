@@ -127,6 +127,41 @@ describe("POST /message delivery choice", () => {
   });
 });
 
+describe("whose words a turn's message is", () => {
+  it("is the operator's for a message they sent, parked or not, and nobody's for a notification", async () => {
+    const { context, session, typed, releaseNext } = await runningInterruptibleSession("typed-sent");
+    await send(context, session.id, "typed while it ran", { delivery: "queue" });
+    await send(context, session.id, "a report came in", { role: "notification" });
+    releaseNext();
+    await eventually(() => expect(typed).toEqual(["running turn", "typed while it ran"]));
+    releaseNext();
+    await eventually(() => expect(typed).toEqual(["running turn", "typed while it ran", undefined]));
+    releaseNext();
+  });
+
+  it("is the row's text as it stands when it runs, after an edit", async () => {
+    const { context, session, typed, releaseNext } = await runningInterruptibleSession("typed-edited");
+    await send(context, session.id, "first wording", { delivery: "queue" });
+    const row = (await parkedRows(context, session.id))[0]!;
+    await request(context, "PATCH", `/api/sessions/${session.id}/queue/${row.id}`, { prompt: "second wording" });
+    releaseNext();
+    await eventually(() => expect(typed[1]).toBe("second wording"));
+    releaseNext();
+  });
+
+  it("is the operator's for messages sent together, unless one of them was not theirs", async () => {
+    const { context, session, typed, releaseNext } = await runningInterruptibleSession("typed-merged");
+    await send(context, session.id, "one", { delivery: "queue" });
+    await send(context, session.id, "two", { delivery: "now" });
+    await eventually(() => expect(typed[1]).toBe("one\n\ntwo"));
+    registry.enqueueQueueItem(session.id, session.sessionKey, "not theirs", { dispatch: { attachments: [], speechDerived: false } });
+    await send(context, session.id, "three", { delivery: "now" });
+    await eventually(() => expect(typed).toHaveLength(3));
+    expect(typed[2]).toBeUndefined();
+    releaseNext();
+  });
+});
+
 describe("DELETE /api/sessions/:id/queue (clear all)", () => {
   it("withdraws every parked message's bubble, names them in the event, and delivers none", async () => {
     const { context, session, prompts, events, releaseNext } = await runningInterruptibleSession("clear-all");

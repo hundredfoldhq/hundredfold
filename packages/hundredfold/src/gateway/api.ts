@@ -5168,7 +5168,7 @@ export async function handleApiRequest(
       // only real user messages create a visible queue-panel item here. The row
       // carries the whole payload, and keeps it if "send this one now" moves it.
       if (!isNotification) {
-        queueItemId = enqueueQueueItem(session.id, sessionKey, prompt, { messageId: incomingMessageId, dispatch: { attachments: attachmentPaths, speechDerived } });
+        queueItemId = enqueueQueueItem(session.id, sessionKey, prompt, { messageId: incomingMessageId, dispatch: { attachments: attachmentPaths, speechDerived, typed: msgCaller.kind === "operator" } });
         // A message that cut the turn off takes everything parked with it: one turn, in send order.
         if (shouldInterruptRunningTurn) mergePendingQueueItems(sessionKey, queueItemId);
         context.emit("queue:updated", { sessionId: session.id, sessionKey });

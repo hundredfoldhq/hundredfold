@@ -164,6 +164,14 @@ declare global {
  */
 export const NATIVE_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 
+/**
+ * The largest file the desktop and mobile app can upload. The shell reads a request body into memory as base64 in one
+ * message and refuses one larger, so a bigger attachment would only fail to send with no reason shown. It is
+ * `MAX_UPLOAD_BYTES` in the shell's `commands.rs` (a test keeps the two equal). The gateway itself takes 50 MB, so a
+ * browser has no limit of its own here; only a native shell is held to this.
+ */
+export const NATIVE_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+
 export function nativeBridge(): HundredfoldNativeBridge | undefined {
   return typeof window === "undefined" ? undefined : window.__HUNDREDFOLD_NATIVE__
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
 import { X } from "@/components/ui/icon"
 import { FileTypeIcon } from "@/lib/file-type-icon"
+import { refuseOversizeAttachments } from "@/lib/native-attachment-limit"
 import { COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerAttachButton, ComposerCard, ComposerSendButton } from "@/components/chat/composer-parts"
 import { useCommentPicker } from "@/components/comment-picker"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
@@ -75,7 +76,10 @@ function useComposer({ workItemId, replyTo, announce, onSent, onRestored }: Comp
     setPending((current) => [...pending, ...current])
     onRestored(replyTo)
   }
-  const stage = (files: File[]) => {
+  const stage = (attached: File[]) => {
+    // The native app cannot send a file over its upload cap: say so now, not when the comment fails to post.
+    const { accepted: files, error } = refuseOversizeAttachments(attached)
+    if (error) announce(error)
     if (files.length === 0) return
     setPending((current) => [...current, ...files.map((file) => ({ key: `${file.name}-${file.size}-${crypto.randomUUID()}`, file }))])
   }
