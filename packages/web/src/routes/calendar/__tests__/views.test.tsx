@@ -7,6 +7,8 @@ import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { UnderStripContext } from "@/components/shell/tabs/under-strip"
 import type { BlockWire, CalendarWire, OperatorAccountWire } from "@/lib/calendar-api"
+import { useRegisterCommands } from "@/lib/commands"
+import { resetCommandRegistry } from "@/lib/commands/registry"
 import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
@@ -66,6 +68,7 @@ function show(view: React.ReactNode, data: Partial<CalendarWire> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetCommandRegistry()
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(`${TODAY}T20:00:00.000Z`))
   resetCalendarUi()
@@ -73,6 +76,11 @@ beforeEach(() => {
   calls.zone = "UTC"
   calls.operatorAccount.mockResolvedValue(UNSET)
 })
+
+function Registrar({ handlers }: { handlers: Parameters<typeof useRegisterCommands>[0] }) {
+  useRegisterCommands(handlers)
+  return null
+}
 
 /** Four deadlines today that can wait and one that will be missed. */
 const FULL_DAY: CalendarWire["deadlines"] = ["One", "Two", "Three", "Four", "Late"].map((title, index) => ({
@@ -408,6 +416,24 @@ describe("the phone's daily home", () => {
     await userEvent.click(screen.getByRole("button", { name: "View: Day" }))
     await userEvent.click(await screen.findByRole("menuitem", { name: "Go to today" }))
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today")
+  })
+
+  it("offers in its view menu only the commands the page has", async () => {
+    show(<><Registrar handlers={{ "quick-open": { run: vi.fn() } }} /><PhoneCalendar /></>)
+    await screen.findByTestId("hours-scroll")
+    await userEvent.click(screen.getByRole("button", { name: "View: Day" }))
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).getByRole("menuitem", { name: "Search…" })).toBeTruthy()
+    expect(within(menu).queryByRole("menuitem", { name: "New chat" })).toBeNull()
+  })
+
+  it("leaves out every menu command the page does not have", async () => {
+    show(<><Registrar handlers={{ "new-chat": { run: vi.fn() } }} /><PhoneCalendar /></>)
+    await screen.findByTestId("hours-scroll")
+    await userEvent.click(screen.getByRole("button", { name: "View: Day" }))
+    const menu = await screen.findByRole("menu")
+    expect(within(menu).getByRole("menuitem", { name: "New chat" })).toBeTruthy()
+    expect(within(menu).queryByRole("menuitem", { name: "Search…" })).toBeNull()
   })
 })
 
