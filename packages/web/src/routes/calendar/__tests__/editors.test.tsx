@@ -169,6 +169,28 @@ describe("each choice of the +", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Repeating Todo" }))
     expect(await screen.findByRole("dialog", { name: "New repeating Todo" })).toBeTruthy()
   })
+
+  it("keeps the Todo form held over another entry, while the other entries give way to the next", async () => {
+    show()
+    await userEvent.click(await screen.findByRole("button", { name: "Add to the calendar" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Todo" }))
+    expect(await screen.findByRole("dialog", { name: "New Todo" })).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: "Add to the calendar" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Block time" }))
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    expect(screen.getByRole("dialog", { name: "New Todo" })).toBeTruthy()
+    expect(screen.queryByRole("dialog", { name: "Block time" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Close the form" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+
+    await userEvent.click(screen.getByRole("button", { name: "Add to the calendar" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Block time" }))
+    expect(await screen.findByRole("dialog", { name: "Block time" })).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: "Add to the calendar" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Unavailable" }))
+    expect(await screen.findByRole("dialog", { name: "Unavailable" })).toBeTruthy()
+    expect(screen.queryByRole("dialog", { name: "Block time" })).toBeNull()
+  })
 })
 
 describe("an entry opened on a slot", () => {
