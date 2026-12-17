@@ -100,8 +100,8 @@ const countWords = (day: DayModel, any: number): string => {
 export function PhoneStrips({ day, data, owner, columns, onOpen }: { day: DayModel; data: CalendarWire; owner: string | undefined; columns: string; onOpen: () => void }) {
   const any = anyTimeOf(day, data, useSeries(owner).data ?? [])
   const due = dueOrder(day.deadlines)
-  if (due.length + any.length === 0) return null
   const rows = useContext(UnderStripContext) ? 1 : DUE_ROWS
+  if (due.length + any.length === 0) return null
   const more = (count: number) => (count > 0 ? <span className="cal-more">{count} more</span> : null)
   return (
     <button type="button" className="cal-strips" data-testid="strips" aria-haspopup="dialog" aria-label={`${countWords(day, any.length)} on ${dayLong(day.day)}. Show the list`} onClick={onOpen}>
