@@ -1,16 +1,18 @@
 import type { CalendarWire, SeriesWire } from "@/lib/calendar-api"
-import { busyName } from "../labels"
+import { boardLook, NO_BOARD, type BoardLook } from "../board"
+import { NO_TASKS, offName } from "../labels"
 import { cardText, type Tone } from "../grid/card-text"
-import { dayModel, isDayOff, type CalendarItem, type DayModel, type MonthGrid } from "../model"
+import { dayModel, dueMark, dueOrder, isDayOff, isLate, type CalendarItem, type DayModel, type DueMark, type MonthGrid } from "../model"
 import { clock } from "../time"
-import { Flag, Globe, Moon, Repeat, type IconComponent } from "@/components/ui/icon"
 
 /* The Month view's cells (plan call C73): what a day shows of itself in a few lines, and "N more" for the rest. */
 
-/** Lines a cell holds. When there are more, the last of them is "N more" and takes a line's place. */
+/** Lines a cell holds before it has been measured, and the fewest it ever does. What does not fit is counted beside the date. */
 export const MONTH_LINES = 4
+/** Deadlines a cell gives lines to before its work and events have theirs. */
+const DUE_LINES = 2
 
-export type MonthLineKind = "deadline" | "off" | "work" | "event"
+export type MonthLineKind = "deadline" | "work" | "event"
 
 export interface MonthLine {
   key: string
@@ -18,8 +20,8 @@ export interface MonthLine {
   title: string
   /** Only an event has a time, because work can move. */
   time?: string
-  icon: IconComponent
-  tone: Tone | "deadline" | "late" | "off"
+  tone: Tone | "due" | "late"
+  board: BoardLook
   /** What a reader who cannot see the line is told. */
   label: string
 }
@@ -32,8 +34,10 @@ export interface MonthCell {
   /** What is drawn, and how many more there are. */
   shown: MonthLine[]
   more: number
-  /** A deadline that will be missed is on this day. */
-  late: boolean
+  /** What its day off is called, when it is one. */
+  off?: string
+  /** Something is due on this day, and whether it will be missed. */
+  mark: DueMark
   /** Everything on the day, for the date's accessible name. */
   count: number
 }
@@ -47,34 +51,25 @@ export function everyDay(series: readonly SeriesWire[]): { seriesIds: ReadonlySe
   }
 }
 
-type Late = { state?: string | null }
-const isLate = (deadline: Late): boolean => deadline.state === "will_miss" || deadline.state === "missed"
-
 /** Deadlines first, the ones that will be missed before the others. */
-function deadlineLines(day: DayModel): MonthLine[] {
-  return [...day.deadlines]
-    .sort((a, b) => Number(isLate(b)) - Number(isLate(a)) || Number(b.dateOnly) - Number(a.dateOnly) || a.dueAt.localeCompare(b.dueAt))
-    .map((deadline) => {
-      const late = isLate(deadline)
-      return {
-        key: `deadline-${deadline.todoId}`, kind: "deadline", title: deadline.title, icon: Flag, tone: late ? "late" : "deadline",
-        label: [`Deadline: ${deadline.title}`, late && "will be missed"].filter(Boolean).join(", "),
-      } satisfies MonthLine
-    })
-}
+const deadlineLines = (day: DayModel, data: CalendarWire): MonthLine[] =>
+  dueOrder(day.deadlines).map((deadline) => {
+    const late = isLate(deadline)
+    const board = boardLook(data, deadline.board)
+    return {
+      key: `deadline-${deadline.todoId}`, kind: "deadline", title: deadline.title, tone: late ? "late" : "due", board,
+      label: [`Deadline: ${deadline.title}`, board.name, late && "will be missed"].filter(Boolean).join(", "),
+    }
+  })
 
-function offLine(day: DayModel): MonthLine[] {
-  if (!isDayOff(day)) return []
-  const title = day.timeOff[0] ? busyName(day.timeOff[0]) : "No tasks"
-  return [{ key: `off-${day.day}`, kind: "off", title, icon: Moon, tone: "off", label: title }]
-}
+const offOf = (day: DayModel): string | undefined => (isDayOff(day) ? offName(day.timeOff) ?? NO_TASKS : undefined)
 
 type Ordered = MonthLine & { at: number }
 type EveryDay = ReturnType<typeof everyDay>
 
 const lineOf = (item: CalendarItem, data: CalendarWire, kind: MonthLineKind, time?: string): Ordered => {
-  const text = cardText(item, data.blocks)
-  return { key: item.key, kind, title: text.title, icon: text.icon, tone: text.tone, ...(time ? { time } : {}), label: [text.title, time].filter(Boolean).join(", "), at: item.start }
+  const { title, tone, board } = cardText(item, data)
+  return { key: item.key, kind, title, tone, board, ...(time ? { time } : {}), label: [title, board.name, time].filter(Boolean).join(", "), at: item.start }
 }
 
 /** A Todo in several blocks is one line a day, and what happens every day is left out. */
@@ -89,10 +84,31 @@ function workItems(day: DayModel, data: CalendarWire, left: EveryDay): Ordered[]
   })
 }
 
+/** A working week: an event on this many days of one is an everyday thing. */
+const EVERYDAY_DAYS = 5
+
+const eventKey = (item: CalendarItem): string | undefined => {
+  if (item.kind === "external") return `${item.external.title ?? ""}@${item.start}`
+  return item.kind === "busy" && item.busy.kind === "event" ? `${item.busy.title ?? ""}@${item.start}` : undefined
+}
+
+/** The events that come every working day at one time, a stand-up say: what is sent of one does not say that it repeats. */
+function everydayEvents(days: readonly DayModel[]): ReadonlySet<string> {
+  const everyday = new Set<string>()
+  for (let week = 0; week < days.length; week += 7) {
+    const seen = new Map<string, number>()
+    for (const day of days.slice(week, week + 7)) {
+      for (const key of new Set(day.items.flatMap((item) => eventKey(item) ?? []))) seen.set(key, (seen.get(key) ?? 0) + 1)
+    }
+    for (const [key, count] of seen) if (count >= EVERYDAY_DAYS) everyday.add(key)
+  }
+  return everyday
+}
+
 /** Events, which have a time: a Google event, or a Fixed event. Blocked time is not work or an event, and is left out. */
-function eventItems(day: DayModel, data: CalendarWire): Ordered[] {
+function eventItems(day: DayModel, data: CalendarWire, everyday: ReadonlySet<string>): Ordered[] {
   return day.items
-    .filter((item) => item.kind === "external" || (item.kind === "busy" && item.busy.kind === "event"))
+    .filter((item) => { const key = eventKey(item); return key !== undefined && !everyday.has(key) })
     .map((item) => lineOf(item, data, "event", clock(item.start)))
 }
 
@@ -102,21 +118,21 @@ function previewItems(day: DayModel, data: CalendarWire, left: EveryDay): Ordere
 }
 
 /** What has no time to be put at, and comes before what has one: a repeat with no hour, and an event that lasts all day. */
-function untimedItems(day: DayModel, left: EveryDay): Ordered[] {
+function untimedItems(day: DayModel, data: CalendarWire, left: EveryDay): Ordered[] {
   const repeats = day.anyTime.filter((preview) => !left.seriesIds.has(preview.seriesId)).map((preview): Ordered => {
     const title = preview.title || "Repeating Todo"
-    return { key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, icon: Repeat, tone: "preview", label: `${title}, repeating, any time`, at: -1 }
+    return { key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, tone: "preview", board: boardLook(data, preview.board), label: `${title}, repeating, any time`, at: -1 }
   })
   const events = day.allDay.map((event): Ordered => {
     const title = event.title ?? "Busy"
-    return { key: event.id, kind: "event", title, icon: Globe, tone: "busy", label: `${title}, all day`, at: -1 }
+    return { key: event.id, kind: "event", title, tone: "event", board: NO_BOARD, label: `${title}, all day`, at: -1 }
   })
   return [...repeats, ...events]
 }
 
 /** Work and events in order. */
-function workLines(day: DayModel, data: CalendarWire, left: EveryDay): MonthLine[] {
-  return [...untimedItems(day, left), ...workItems(day, data, left), ...eventItems(day, data), ...previewItems(day, data, left)]
+function workLines(day: DayModel, data: CalendarWire, left: EveryDay, everyday: ReadonlySet<string>): MonthLine[] {
+  return [...untimedItems(day, data, left), ...workItems(day, data, left), ...eventItems(day, data, everyday), ...previewItems(day, data, left)]
     .sort((a, b) => a.at - b.at)
     .map(({ at: _at, ...line }) => line)
 }
@@ -128,17 +144,25 @@ export interface MonthReading {
   defaultScheduleId?: string | null
 }
 
-export function monthCells(data: CalendarWire, grid: MonthGrid, { zone, today, series, defaultScheduleId }: MonthReading): MonthCell[] {
+/** What a cell draws of its lines: a few deadlines, then work and events, then whatever deadlines there is still room for. */
+function fitted(due: MonthLine[], work: MonthLine[], room: number): MonthLine[] {
+  const first = due.slice(0, Math.max(DUE_LINES, room - work.length))
+  return [...first, ...work].slice(0, room)
+}
+
+export function monthCells(data: CalendarWire, grid: MonthGrid, { zone, today, series, defaultScheduleId }: MonthReading, room = MONTH_LINES): MonthCell[] {
   const left = everyDay(series)
-  return grid.days.map((day) => {
-    const model = dayModel(data, day, zone, today, defaultScheduleId)
-    const lines = [...deadlineLines(model), ...offLine(model), ...workLines(model, data, left)]
-    // What does not fit is "N more", which takes the last line's place.
-    const fits = lines.length <= MONTH_LINES
-    const shown = fits ? lines : lines.slice(0, MONTH_LINES - 1)
+  const models = grid.days.map((day) => dayModel(data, day, zone, today, defaultScheduleId))
+  const everyday = everydayEvents(models)
+  return models.map((model) => {
+    const { day } = model
+    const due = deadlineLines(model, data)
+    const work = workLines(model, data, left, everyday)
+    const lines = [...due, ...work]
+    const shown = fitted(due, work, room)
     return {
       day, inMonth: day.slice(0, 7) === grid.month.slice(0, 7), isToday: model.isToday, lines, shown, more: lines.length - shown.length,
-      late: model.deadlines.some(isLate), count: lines.length,
+      off: offOf(model), mark: dueMark(model), count: lines.length,
     }
   })
 }

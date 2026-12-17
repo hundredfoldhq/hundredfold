@@ -6,8 +6,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { Trash2 } from "@/components/ui/icon"
 import { ToggleSwitch } from "@/routes/settings/shared"
-import { CalendarDialog, EditorError, Field } from "../editors/calendar-dialog"
-import { useCalendarWrite } from "../use-calendar"
+import { CalendarDialog, EditorError, EditorFoot, Field } from "../editors/calendar-dialog"
+import { useCalendarWrite, useToday } from "../use-calendar"
+import { DateField } from "../../todos/pickers/date-field"
+import { TimeField } from "../../todos/pickers/time-field"
 import { laterTime, seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
 import { kindHint, KIND_LABEL, WEEKDAYS } from "./series-text"
 import { useSeriesBoards } from "./use-series-boards"
@@ -84,15 +86,17 @@ function Rule({ form, change }: { form: SeriesForm; change: Change }) {
 }
 
 function Timing({ form, change, another }: { form: SeriesForm; change: Change; another?: () => void }) {
-  const fixed = form.fixedTime !== ""
+  const { today } = useToday()
+  // Held apart from the time, which is empty for a moment while another is typed.
+  const [fixed, setFixed] = useState(form.fixedTime !== "")
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
         <span>At a fixed time</span>
-        <ToggleSwitch checked={fixed} onChange={(on) => change({ fixedTime: on ? "07:00" : "" })} ariaLabel="At a fixed time" />
+        <ToggleSwitch checked={fixed} onChange={(on) => { setFixed(on); change({ fixedTime: on ? "07:00" : "" }) }} ariaLabel="At a fixed time" />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        {fixed && <Field label="Time"><Input type="time" step={300} value={form.fixedTime} onChange={(event) => change({ fixedTime: event.target.value })} /></Field>}
+        {fixed && <Field label="Time"><TimeField value={form.fixedTime} onChange={(fixedTime) => change({ fixedTime })} /></Field>}
         {fixed && another && laterTime(form.fixedTime) !== undefined && (
           <div className="col-span-2 flex flex-col gap-1">
             <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
@@ -102,8 +106,8 @@ function Timing({ form, change, another }: { form: SeriesForm; change: Change; a
         <div className={fixed ? undefined : "col-span-2"}>
           <Field label="Estimate (minutes)"><Input inputMode="numeric" placeholder="Your default" value={form.estimateMin} onChange={(event) => change({ estimateMin: event.target.value })} /></Field>
         </div>
-        <Field label="Starts"><Input type="date" value={form.startsOn} onChange={(event) => change({ startsOn: event.target.value })} /></Field>
-        <Field label="Ends (optional)"><Input type="date" value={form.endsOn} min={form.startsOn} onChange={(event) => change({ endsOn: event.target.value })} /></Field>
+        <Field label="Starts"><DateField aria-label="Starts" today={today} value={form.startsOn} onChange={(startsOn) => change({ startsOn })} /></Field>
+        <Field label="Ends (optional)"><DateField aria-label="Ends (optional)" placeholder="Never" clearable today={today} value={form.endsOn} min={form.startsOn} onChange={(endsOn) => change({ endsOn })} /></Field>
       </div>
     </div>
   )
@@ -227,15 +231,22 @@ export function SeriesEditor(props: EditorProps) {
   )
 }
 
+/** The form, and whether it is as it was opened. One begun from another's settings has those to lose from the start. */
+function useSeriesForm(series: SeriesWire | undefined, day: string, seed: SeriesForm | undefined) {
+  const [opened] = useState(() => seed ?? seriesForm(series, day, ""))
+  const [form, setForm] = useState(opened)
+  const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
+  return { form, change, changed: seed !== undefined || form !== opened }
+}
+
 function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
   const boards = useSeriesBoards(owner)
-  const [form, setForm] = useState(() => seed ?? seriesForm(series, day, ""))
+  const { form, change, changed } = useSeriesForm(series, day, seed)
   const board = form.board || boards[0]?.value || ""
-  const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
   if (left > 0) return <LeftOpen left={left} sheet={sheet} onClose={onClose} />
   return (
-    <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose}>
+    <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose} changed={changed}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
         <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="Weekly review" /></Field>
         <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
@@ -245,13 +256,13 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
         {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
         {series && <Standing series={series} form={form} change={change} />}
         <EditorError>{error}</EditorError>
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <EditorFoot className="flex-wrap items-start">
           {series ? <DeleteSeries series={series} pending={pending} remove={remove} /> : <span />}
           <div className="ml-auto flex gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={pending}>Save</Button>
           </div>
-        </div>
+        </EditorFoot>
       </form>
     </CalendarDialog>
   )

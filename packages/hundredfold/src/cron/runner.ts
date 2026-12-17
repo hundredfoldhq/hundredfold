@@ -13,6 +13,7 @@ import { claimWorkItem } from "../work-items/claims.js";
 import { notifyTodoChanged } from "../work-items/live-events.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { runActionJob, type CronActionTrigger } from "./actions.js";
+import { cronKeepsTodo, cronTodoProblem } from "./job-todo.js";
 import { cronEngineError } from "./validation.js";
 
 export interface RunCronJobOptions {
@@ -75,6 +76,14 @@ export async function runCronJob(
     logger.error(message);
     return;
   }
+  // The same for a `todo` that is neither true nor false: this job is refused, and says why. No other job is touched by it.
+  const todoProblem = cronTodoProblem(job);
+  if (todoProblem) {
+    appendRunLog(job.id, { timestamp: new Date().toISOString(), status: "error", durationMs: 0, error: todoProblem });
+    opts?.emit?.("cron:run-finished", { jobId: job.id, status: "error" });
+    logger.error(`Cron job "${job.name}" (${job.id}) cannot run: ${todoProblem}`);
+    return;
+  }
   logger.info(`Cron job "${job.name}" (${job.id}) starting`);
 
   const delivery = job.delivery || config.cron?.defaultDelivery;
@@ -117,8 +126,9 @@ export async function runCronJob(
   // transaction. Because the spawn is irreversible and would run first, a crash before
   // the txn leaves an orphaned session with NO durable intent — strictly worse.
   let workItem: WorkItem | undefined;
-  // A job naming a department-scoped or a personal employee is refused below; it mints nothing first.
-  if (!cronJobTargetRefusal(job.employee)) try {
+  // A job naming a department-scoped or a personal employee is refused below; it mints nothing first. One set to keep no Todo
+  // (`todo: false`) mints none either: its run history and its chat are what the run leaves, and nothing else on the board.
+  if (cronKeepsTodo(job) && !cronJobTargetRefusal(job.employee)) try {
     workItem = createWorkItem({
       title: job.name,
       body: job.prompt,

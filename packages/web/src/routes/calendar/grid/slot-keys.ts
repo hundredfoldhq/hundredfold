@@ -15,7 +15,7 @@ function moved(slot: Slot, [minutes, by]: [number, number], shift: boolean, days
 /** What a key does to the slot: Enter opens its menu, Escape drops it, and the arrows move it. */
 export function slotKey(state: SlotState, days: readonly DayModel[], now: number, zone: string, event: React.KeyboardEvent<HTMLElement>): void {
   const { slot } = state
-  if (state.menuOpen || state.adding) return
+  if (state.menuOpen || state.editor.isOpen) return
   const arrow = ARROWS[event.key]
   const wanted = event.key === "Escape" ? slot : event.key === "Enter" ? slot : arrow
   if (!wanted) return

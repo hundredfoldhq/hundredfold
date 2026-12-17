@@ -33,7 +33,7 @@ const callerOf = (employee: string): { headers: Record<string, string>; id: stri
   };
 };
 
-interface Preview { seriesId: string; date: string; start: string | null; end: string | null; title: string; private: boolean }
+interface Preview { seriesId: string; date: string; start: string | null; end: string | null; startsAt?: string | null; title: string; private: boolean }
 
 beforeAll(async () => {
   ({ db, registry } = await startCalendar());
@@ -74,7 +74,7 @@ describe("which days have a preview", () => {
     expect(made.occurrences.map((row) => row.periodStart)).toEqual([MONDAY]);
     const previews = await previewsOf();
     expect(days(previews)).toEqual(["2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-09", "2027-01-10", "2027-01-11"]);
-    expect(previews[0]).toEqual({ seriesId: made.id, date: "2027-01-05", start: null, end: null, title: "Stretch", private: false });
+    expect(previews[0]).toEqual({ seriesId: made.id, date: "2027-01-05", start: null, end: null, title: "Stretch", private: false, board: "platform" });
   });
 
   it("is a fixed time's own start and end, kept as the local time on the days the clocks change", async () => {
@@ -350,6 +350,75 @@ describe("the time a fixed-time repeat will take", () => {
     expect((await blocksOf(work)).map(({ id, start, end }) => ({ id, start, end }))).toEqual(before.map(({ id, start, end }) => ({ id, start, end })));
     // Nothing of it was moved, so nobody was told of a move.
     expect(JSON.stringify(sent)).not.toContain("moved");
+  });
+});
+
+describe("a repeat that starts its employee", () => {
+  const starting = { assignee: "insider", autoStart: true, estimateMin: 60 };
+
+  it("keeps no hour free: work that wants the whole of tomorrow is planned over the hour it starts at", async () => {
+    await make({ startsOn: "2027-01-05", fixedTime: "10:00", template: { title: "Standup", ...starting }, stackLimit: 20 });
+    const work = await createTodo({ title: "Heads down", department: "platform", startAt: "2027-01-05T00:00:00.000Z", dueAt: "2027-01-05T00:00:00.000Z" });
+    await expectStatus(call("PATCH", `/api/work-items/${work}/schedule`, { autoSchedule: true, estimateMin: 420, estimateKind: "confirmed", minChunkMin: 30, expectedVersion: (await expectStatus(call("GET", `/api/work-items/${work}/schedule`), 200)).version }), 200);
+    await settle();
+    const over = (await blocksOf(work)).filter((block) => block.start < at("2027-01-05", "11:00") && block.end > at("2027-01-05", "10:00"));
+    expect(over.length).toBeGreaterThan(0);
+    // The same repeat that starts nobody holds the hour, as it did.
+    const { seriesPreviews } = await import("../series-preview.js");
+    const held = (fixedOnly: boolean) => seriesPreviews({ db, owner: "@operator", config: context.getConfig() as never, now: Date.now(), lastDate: "2027-01-10", fixedOnly });
+    expect(held(true)).toEqual([]);
+    expect(held(false).length).toBeGreaterThan(0);
+  });
+
+  it("takes the planner's blocks off the Todos already made when it is switched on, and gives them back when it is switched off", async () => {
+    const made = await make({ template: { title: "Standup", estimateMin: 60 }, stackLimit: 20 });
+    const todo = made.occurrences[0]!.todoId;
+    await settle();
+    expect((await blocksOf(todo)).length).toBeGreaterThan(0);
+    const patch = async (on: boolean) => expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { ...(on ? starting : {}), autoStart: on } }), 200);
+    await patch(true);
+    await settle();
+    expect(await blocksOf(todo)).toEqual([]);
+    const schedule = async () => (await expectStatus(call("GET", `/api/work-items/${todo}/schedule`), 200)) as { autoSchedule: boolean };
+    expect((await schedule()).autoSchedule).toBe(false);
+    await patch(false);
+    await settle();
+    expect((await schedule()).autoSchedule).toBe(true);
+    expect((await blocksOf(todo)).length).toBeGreaterThan(0);
+  });
+
+  it("is a line on its day: no start and end, and the instant it starts at, or none when it starts as its day begins", async () => {
+    const timed = await make({ fixedTime: "09:30", template: { title: "Standup", ...starting }, stackLimit: 20 });
+    const whole = await make({ template: { title: "Daily", ...starting }, stackLimit: 20 });
+    const plain = await make({ fixedTime: "09:30", template: { title: "Stretch", estimateMin: 60 }, stackLimit: 20 });
+    const previews = (await previewsOf("2027-01-05", "2027-01-05")).filter((preview) => preview.date === "2027-01-05");
+    const of = (id: string) => previews.find((preview) => preview.seriesId === id) as Preview & { startsAt?: string | null };
+    expect(of(timed.id)).toEqual({ seriesId: timed.id, date: "2027-01-05", start: null, end: null, startsAt: at("2027-01-05", "09:30"), title: "Standup", private: false, board: "platform" });
+    expect(of(whole.id)).toEqual({ seriesId: whole.id, date: "2027-01-05", start: null, end: null, startsAt: null, title: "Daily", private: false, board: "platform" });
+    expect(of(plain.id)).toEqual({ seriesId: plain.id, date: "2027-01-05", start: at("2027-01-05", "09:30"), end: at("2027-01-05", "10:30"), title: "Stretch", private: false, board: "platform" });
+  });
+
+  it("shows no preview for a start that has gone by today, as for a block that has ended", async () => {
+    const timed = await make({ fixedTime: "09:30", template: { title: "Standup", ...starting }, stackLimit: 20 });
+    const plain = await make({ fixedTime: "09:30", template: { title: "Stretch", estimateMin: 240 }, stackLimit: 20 });
+    // Today's Todos are not made yet, so each repeat shows its day by a preview; at 10:00 the start of one is over and the block of the other is not.
+    db.prepare("DELETE FROM calendar_occurrences").run();
+    vi.setSystemTime(new Date(at(MONDAY, "10:00")));
+    const today = (await previewsOf(MONDAY, MONDAY)).filter((preview) => preview.date === MONDAY);
+    expect(today.map((preview) => preview.seriesId)).not.toContain(timed.id);
+    expect(today.map((preview) => preview.seriesId)).toContain(plain.id);
+  });
+
+  it("tells a reader who may not read its board no title and no start", async () => {
+    grantEmployee(db, "home", "insider");
+    makePrivate(db, "home");
+    await make({ board: "home", fixedTime: "09:30", template: { title: "Secret standup", ...starting }, stackLimit: 20 });
+    const reader = callerOf("route-worker");
+    const reply = await expectStatus(call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-11`, undefined, reader.headers), 200);
+    const seen = (reply.previews as Array<Record<string, unknown>>).find((preview) => preview.date === "2027-01-05")!;
+    expect(seen).toMatchObject({ title: "", private: true });
+    expect(seen).not.toHaveProperty("startsAt");
+    expect(JSON.stringify(reply)).not.toContain("Secret");
   });
 });
 

@@ -15,7 +15,9 @@ import {
   listDueDispatchSchedules,
   type DueDispatchSchedule,
 } from "../work-items/dispatch-schedule.js";
+import { seriesOfArm } from "../calendar/series-start.js";
 import { orgRegistry } from "./org-registry.js";
+import { seriesStartOptions, seriesStartRefusal } from "./series-start.js";
 import { starterOfSession } from "./starter.js";
 import { openTodoDetachmentByAncestor } from "../work-items/todo-detachments.js";
 import type { WorkItemEventKind } from "../work-items/event-log.js";
@@ -134,6 +136,8 @@ function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Requir
     record(item, "dispatch_schedule_skipped", row, { status: item.status, reason: `the Todo is ${item.status}, not backlog, so nothing was started` }, now);
     return "skipped";
   }
+  const seriesId = seriesOfArm(row.armedBy);
+  if (seriesId !== undefined) return fireSeriesStart(row, item, seriesId, context, opts);
   const arming = armingCaller(row, item, () => orgRegistry(context.getConfig()).keys());
   if (!arming.ok) {
     record(item, "dispatch_schedule_skipped", row, { reason: arming.reason }, now);
@@ -145,6 +149,25 @@ function fireClaimed(row: DueDispatchSchedule, context: ApiContext, opts: Requir
     return "failed";
   }
   record(item, "dispatch_schedule_fired", row, { sessionId: started.body.sessionId }, now);
+  return "fired";
+}
+
+/**
+ * A dispatch a repeating Todo armed (call C89): judged as it is now (`gateway/series-start.ts`), and started for nobody. When
+ * something no longer holds the Todo is left as it was made, with the reason on it.
+ */
+function fireSeriesStart(row: DueDispatchSchedule, item: WorkItem, seriesId: string, context: ApiContext, opts: Required<Pick<FireOptions, "now" | "start">> & FireOptions): DispatchScheduleOutcome {
+  const refused = seriesStartRefusal(initDb(), context.getConfig(), item, seriesId);
+  if (refused) {
+    record(item, "dispatch_schedule_skipped", row, { reason: refused }, opts.now);
+    return "skipped";
+  }
+  const started = opts.start(item, context, seriesStartOptions(row.armedBy, row.named, opts.emitProjectionEvent));
+  if (!started.ok) {
+    record(item, "dispatch_schedule_failed", row, { error: started.body.error, httpStatus: started.status, ...(started.body.code ? { code: started.body.code } : {}) }, opts.now);
+    return "failed";
+  }
+  record(item, "dispatch_schedule_fired", row, { sessionId: started.body.sessionId }, opts.now);
   return "fired";
 }
 

@@ -429,6 +429,7 @@ import { handleBoardWalkApi } from "./board-walk-api.js";
 import { entryTimeZone, type CalendarCaller } from "../calendar/caller.js";
 import { liveWorkOn } from "../calendar/series-live-work.js";
 import { handleCalendarApi, type CalendarApiDeps } from "../calendar/routes.js";
+import { cronSeries } from "../calendar/cron-series.js";
 import { readerFor, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { recordRequester, requesterFromCaller } from "../calendar/privacy/requesters.js";
 import type { CalendarNotices } from "../calendar/notices.js";
@@ -775,6 +776,19 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
     visibility: () => requestVisibility(req, context),
     ...calendarServices(context),
   };
+}
+
+/**
+ * `GET /api/cron/series`: the repeating Todos that start an employee, for the Cron page and `list_cron_jobs` (call C90). Each
+ * reader is told only of the ones it may read (`calendar/cron-series.ts`); one that has no calendar to use, or with the calendar off,
+ * is told of none rather than refused, because the Cron list is the company's and is read by those who have no calendar.
+ */
+function cronSeriesList(req: HttpRequest, res: ServerResponse, context: ApiContext): void {
+  const caller = resolveWorkItemCaller(req, res, context);
+  if (!caller) return;
+  const config = context.getConfig();
+  const person = calendarOn(config) ? calendarCallerOf(req, caller, context) : undefined;
+  json(res, { series: person ? cronSeries(initDb(), config, person, requestVisibility(req, context), Date.now()) : [] });
 }
 
 function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requested: string, context: ApiContext): NeedsAttentionTarget | undefined {
@@ -5185,6 +5199,7 @@ export async function handleApiRequest(
     // POST /api/sessions/:id/attachments and GET /api/sessions/:id/files/{read,raw} (session-file-read.ts).
     if (await handleSessionFileRoutes(req, res, { method, pathname, url }, () => resolveScopedWriteCallerIdentity(req, context), context)) return;
 
+    if (method === "GET" && pathname === "/api/cron/series") return cronSeriesList(req, res, context);
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
     if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;

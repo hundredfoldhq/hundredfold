@@ -1,9 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readConnection } from "./google/connections.js";
+import { armedDispatchOf } from "../work-items/dispatch-schedule.js";
 import { placementView, type PlacementView } from "./read.js";
 import type { CalendarRun } from "./runs/store.js";
 import { periodEndDues } from "./series-due.js";
 import { previewDays, seriesPreviews, type PreviewQuery } from "./series-preview.js";
+import { seriesOfArm } from "./series-start.js";
 import { listSchedules, ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { addDays, DAY_MS, localDate, MINUTE_MS, readDateInput, startOfDay } from "./time.js";
 import { CALENDAR_OF_TODO_SQL, remainingMinutes, type DeadlineKind, type EstimateKind } from "./todo-schedule.js";
@@ -69,6 +71,26 @@ function deadlines(db: DatabaseType, owner: string, range: Range, zone: string) 
       todoId: row.todoId, title: row.title, dueAt: row.dueAt, dateOnly: row.dateOnly === 1,
       kind: row.kind ?? ("soft" as DeadlineKind),
     }));
+}
+
+/**
+ * The Todos a repeat will start an employee on in the range, each at the instant it starts, or as its day begins (call C89). They
+ * take no time: they are a line on their day, with no block, and no deadline either. Only a repeat's own arm is listed here.
+ */
+function starts(db: DatabaseType, owner: string, range: Range) {
+  const rows = db.prepare(
+    `SELECT work_items.id AS todoId, work_items.title AS title, work_items.assignee AS employee
+     ${ON_CALENDAR_SQL} AND EXISTS (SELECT 1 FROM work_item_dispatch_schedules ds WHERE ds.work_item_id = work_items.id AND ds.armed_by LIKE 'series:%')
+     ORDER BY work_items.id`,
+  ).all(owner) as Array<{ todoId: string; title: string; employee: string | null }>;
+  return rows.flatMap((row) => {
+    const armed = armedDispatchOf(db, row.todoId);
+    if (!armed || seriesOfArm(armed.armedBy) === undefined) return [];
+    const instant = Date.parse(armed.at);
+    return instant >= range.from && instant < range.to
+      ? [{ ...row, at: armed.at, dateOnly: armed.named !== armed.at }]
+      : [];
+  }).sort((one, other) => one.at.localeCompare(other.at) || one.todoId.localeCompare(other.todoId));
 }
 
 interface UnscheduledRow {
@@ -141,6 +163,7 @@ export function calendarView(db: DatabaseType, owner: string, range: Range, conf
     blocks: placed.blocks,
     deadlines: deadlines(db, owner, range, timeZone).map((row) => ({ ...row, state: placed.states.get(row.todoId) ?? null })),
     previews: previews({ db, owner, config, now }, range, timeZone),
+    starts: starts(db, owner, range),
     unscheduled: unscheduled(db, owner, placed),
     atRisk: placed.atRisk,
     days: placed.days,

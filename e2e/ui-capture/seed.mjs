@@ -385,6 +385,7 @@ async function seedApi(baseUrl, repo) {
 async function seedCalendarScreens(repo, call) {
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_PAGES) seedCalendarHookRuns(repo)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_REPEATS) await seedRepeats(call)
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_CRON_SERIES) await seedCronSeries(call)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_GRID) await seedGrid(call)
   return process.env.HUNDREDFOLD_CAPTURE_SEED_PLANNED ? seedPlanned(call) : {}
 }
@@ -402,6 +403,9 @@ async function seedGrid(call) {
     const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
     await call('PATCH', `/api/work-items/${workItem.id}/schedule`, { expectedVersion: version, autoSchedule: true, estimateMin, estimateKind: 'confirmed', minChunkMin: 30 })
   }
+  // One under way at the 10:30 the grid's screens are photographed at, so that the time now is seen beside a card.
+  const { workItem: going } = await call('POST', '/api/work-items', { title: 'Answer the open questions', priority: 2, body: 'Neutral fixture used for interface captures.' })
+  await call('POST', '/api/calendar/blocks', { todoId: going.id, ...span(0, '10:00', '11:15') })
   await call('POST', '/api/calendar/busy', { kind: 'block', ...span(1, '13:00', '14:30'), title: 'Writing', note: 'Deep work on the summary, no meetings please' })
   await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Team standup', ...span(1, '09:30', '09:45') })
   await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Planning meeting', ...span(2, '11:00', '12:00') })
@@ -436,6 +440,19 @@ async function seedPlanned(call) {
 // Repeats for the calendar-repeat screens: one habit three times a day (three repeats, as the editor makes them), one
 // with no set time, and two Todos the planner fits around them. Today and the next day's Todos are made at once, as the
 // gateway makes them; the days after are previews on the build that has them.
+// The Cron page's repeating Todos that start an employee: one at a set time, one as its day begins, and a paused one.
+async function seedCronSeries(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? 'general'
+  const base = { board, kind: 'skippable', startsOn: today, leadMin: 24 * 60 }
+  await call('POST', '/api/calendar/series', { ...base, rule: { freq: 'daily', interval: 1 }, fixedTime: '09:30', template: { title: 'Morning triage', assignee: 'eng-web', autoStart: true } })
+  await call('POST', '/api/calendar/series', { ...base, rule: { freq: 'weekly', interval: 1, days: ['mon', 'thu'] }, template: { title: 'Check the dependencies', assignee: 'eng-platform', autoStart: true } })
+  const { series } = await call('POST', '/api/calendar/series', { ...base, rule: { freq: 'monthly', interval: 1, monthDay: 1 }, template: { title: 'Quarterly review', assignee: 'eng-lead', autoStart: true } })
+  await call('PATCH', `/api/calendar/series/${series.id}`, { paused: true })
+}
+
 async function seedRepeats(call) {
   await call('PATCH', '/api/calendar/settings', { enabled: true })
   const { timeZone } = await call('GET', '/api/calendar/settings')

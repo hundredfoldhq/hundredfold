@@ -185,7 +185,7 @@ describe("date-only flags", () => {
 describe("/api/work-items/:id/schedule", () => {
   const KEYS = ["todoId", "owner", "estimateMin", "estimateKind", "progressMin", "remainingMin", "autoSchedule", "minChunkMin", "noChunks",
     "dailyCapMin", "scheduleId", "deadlineKind", "fixedStart", "fixedDurationMin", "seriesId", "dueDateOnly", "startDateOnly",
-    "deadlineState", "riskReason", "dueFromRepeat", "version", "planned", "repeat"];
+    "deadlineState", "riskReason", "dueFromRepeat", "version", "planned", "repeat", "board"];
 
   it("reads a Todo that has no scheduling fields", async () => {
     const item = await create({ title: "plain", dueAt: "2026-03-05" });
@@ -366,7 +366,7 @@ describe("GET /api/calendar", () => {
 
   it("has every key of the contract", async () => {
     expect(Object.keys(await read("2026-03-02", "2026-03-08"))).toEqual(["owner", "timeZone", "from", "to", "schedules", "overrides",
-      "busy", "external", "blocks", "deadlines", "previews", "unscheduled", "atRisk", "days", "lastRun", "sync", "changedSinceSeen", "enabled", "nextRunAt"]);
+      "busy", "external", "blocks", "deadlines", "previews", "starts", "unscheduled", "atRisk", "days", "lastRun", "sync", "changedSinceSeen", "boards", "enabled", "nextRunAt"]);
   });
 
   it("takes whole days in the owner's zone, across both clock changes", async () => {

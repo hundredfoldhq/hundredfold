@@ -1,3 +1,4 @@
+import type { SeriesRuleWire } from "@/lib/calendar-api"
 import { authFetch, isMemberSession } from "@/lib/auth"
 import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
@@ -26,6 +27,21 @@ import {
 import type { WorkItemCommentPageWire, WorkItemCommentWire } from "@/lib/work-item-comment-wire"
 import type { WorkItemRunWire } from "@/lib/work-item-runs-wire"
 import type { WorkItemSprintRefWire } from "./sprint-api"
+
+/** One repeating Todo as the Cron list tells it: not a job, the calendar's own, opened in its editor. */
+export interface CronSeriesWire {
+  id: string
+  title: string
+  /** The calendar it is on, `@operator` or `user:<id>`. */
+  owner: string
+  employee: string
+  board: string
+  rule: SeriesRuleWire
+  fixedTime: string | null
+  paused: boolean
+  /** When it next starts its employee, an instant; null while it is paused or over. */
+  nextAt: string | null
+}
 
 export interface TranscriptContentBlock {
   type: 'text' | 'tool_use' | 'tool_result' | 'thinking'
@@ -766,6 +782,8 @@ export const api = {
   resetSession: (id: string) =>
     post<{ status: string; sessionId: string }>(`/api/sessions/${id}/reset`, {}),
   getCronJobs: () => get<Record<string, unknown>[]>("/api/cron"),
+  /** The repeating Todos that start an employee and that this reader may read, for the Cron page. */
+  getCronSeries: () => get<{ series: CronSeriesWire[] }>("/api/cron/series"),
   getCronRuns: (id: string) => get<Record<string, unknown>[]>(`/api/cron/${id}/runs`),
   updateCronJob: (id: string, data: Record<string, unknown>) =>
     put<Record<string, unknown>>(`/api/cron/${id}`, data),
