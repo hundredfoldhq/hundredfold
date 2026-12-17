@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { heldAuthorLabel, heldCreatorLabel, heldEventLabel } from "../gateway/held/annotation.js";
 import { compactWorkItem, personalBoardOf, visibleEvents, visibleRelations, workItemTreePayload, type CanSee, type WorkItemTreeNodePayload } from "../gateway/work-item-payload.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { listAttachments, type WorkItemAttachment } from "../work-items/attachments.js";
@@ -197,8 +198,15 @@ export function memberWorkItem<T extends WorkItem>(item: T, viewer: Viewer): T {
   return {
     ...item, sourceRef: null, budgetUsd: null, createdBy: memberWho(item.createdBy, viewer), department: memberDepartment(item.department, viewer),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
+    ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
   };
+}
+
+/** A Todo a board member's employee made: what it is shown as made by, beside the member it is the Todo of. */
+function creatorLabelOf(item: Pick<WorkItem, "sourceRef">): { createdByLabel?: string } {
+  const label = heldCreatorLabel(initDb(), item);
+  return label ? { createdByLabel: label } : {};
 }
 
 /**
@@ -237,6 +245,7 @@ function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): R
     sourceRef: null,
     kept: false,
     attentionLane: null,
+    ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
   };
 }
@@ -284,7 +293,8 @@ export function memberTreePayload(payload: ReturnType<typeof workItemTreePayload
 /** A comment as a member reads it: the member kind derived from the stored author (before it is mapped), and no session behind it. */
 export function memberComment(comment: WorkItemComment, viewer: Viewer): ReturnType<typeof outwardComment<WorkItemComment>> {
   const { sessionId: _sessionId, ...rest } = comment;
-  return { ...outwardComment(rest as WorkItemComment), author: memberWho(comment.author, viewer) };
+  const label = heldAuthorLabel(initDb(), comment.sessionId);
+  return { ...outwardComment(rest as WorkItemComment), author: memberWho(comment.author, viewer), ...(label ? { authorLabel: label } : {}) };
 }
 
 export function memberCommentPage(page: { comments: WorkItemComment[]; total: number }, viewer: Viewer, item?: Pick<WorkItem, "id" | "rootId" | "department">): { comments: Array<ReturnType<typeof memberComment> & { decision?: DecisionWire }>; total: number } {
@@ -400,15 +410,17 @@ function memberEventDetail(event: WorkItemEvent, viewer: Viewer): WorkItemEvent[
 }
 
 /** An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here. */
-function memberEvent(event: WorkItemEvent, createdBy: string, viewer: Viewer): WorkItemEvent {
+function memberEvent(event: WorkItemEvent, createdBy: string, viewer: Viewer, creatorLabel?: string): WorkItemEvent {
+  const label = event.kind === "created" ? creatorLabel : heldEventLabel(initDb(), event);
   return {
     id: event.id, workItemId: event.workItemId, kind: event.kind, fromStatus: event.fromStatus, toStatus: event.toStatus,
     actor: memberEventActor(event, createdBy, viewer), detail: memberEventDetail(event, viewer), createdAt: event.createdAt,
-  };
+    ...(label ? { actorLabel: label } : {}),
+  } as WorkItemEvent;
 }
 
-export function memberEvents(events: WorkItemEvent[], createdBy: string, viewer: Viewer): WorkItemEvent[] {
-  return events.filter((event) => !INTERNAL_EVENT_KINDS.has(event.kind)).map((event) => memberEvent(event, createdBy, viewer));
+export function memberEvents(events: WorkItemEvent[], createdBy: string, viewer: Viewer, creatorLabel?: string): WorkItemEvent[] {
+  return events.filter((event) => !INTERNAL_EVENT_KINDS.has(event.kind)).map((event) => memberEvent(event, createdBy, viewer, creatorLabel));
 }
 
 /** An attachment as a member reads it: where it sits on the gateway's disk is not theirs to know. */
@@ -441,7 +453,7 @@ function memberBlockReason(item: WorkItem, viewer: Viewer): TodoBlockReason | nu
 
 /** `GET /api/member/todos/:id`: the operator's detail shape (comments and events included) minus the session fields. */
 export function memberDetailPayload(viewer: Viewer, item: WorkItem): Record<string, unknown> {
-  const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer), viewer.canSeePrivate);
+  const events = visibleEvents(memberEvents(listWorkItemEvents(item.id), item.createdBy, viewer, heldCreatorLabel(initDb(), item)), viewer.canSeePrivate);
   const comments = memberCommentPage(commentsTail(item.id), viewer, item);
   const workItem = { ...memberWorkItem(withDateOnly(initDb(), item), viewer), ...personalBoardOf(item) };
   const members = membersNamed([workItem.createdBy, workItem.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);

@@ -1,4 +1,5 @@
 import type { Behind } from "../calendar/privacy/session-people.js";
+import { heldCreatorLabel } from "./held/annotation.js";
 import { dispatchRefusal, dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { BOARD_ONLY, employeeStanding, NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateBoardOfTodo } from "../calendar/privacy/readable.js";
@@ -155,12 +156,19 @@ function alreadyExecuting(item: WorkItem, existing: { session: Session; idle: bo
   return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id } };
 }
 
-function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string | undefined): string {
+/** A Todo a board member's employee made says so: its words are that employee's, for its member, not the member's own. */
+function madeBy(item: WorkItem): string[] {
+  const label = heldCreatorLabel(initDb(), item);
+  return label ? [`Made by: ${label}`] : [];
+}
+
+export function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string | undefined): string {
   return prefix + [
     `Dispatch Todo ${item.id}.`,
     `Title: ${item.title}`,
     `Status: ${item.status}`,
     `Assignee: ${item.assignee ?? "(none)"}`,
+    ...madeBy(item),
     item.body ? `Body:\n${item.body}` : "Body: (none)",
     ...(suffix ? [suffix] : []),
   ].join("\n\n");
@@ -251,7 +259,7 @@ type DispatchRefusal = Extract<StartTodoDispatcherResult, { ok: false }>;
 /** The refusals a start makes before it plans or spawns anything: a private board's rule (FR-070), an execution already under way, a holding a hand
  *  edit left outside the department rules (FR-015), and a start date still ahead. Every start comes through here
  *  (the button, the board walk), and the tree's `dispatch` answer reads the same checks. Restarts are not held by a date. */
-function preSpawnRefusal(item: WorkItem, now: number, by: Starter): DispatchRefusal | undefined {
+export function preSpawnRefusal(item: WorkItem, now: number, by: Starter): DispatchRefusal | undefined {
   const barred = startRefusal(item, by);
   if (barred) return { ok: false, status: 409, body: { error: barred.message, code: barred.code, workItemId: item.id } };
   const existing = existingExecution(item);
@@ -293,6 +301,7 @@ function personalPrompt(item: WorkItem, suffix: string | undefined): string {
     `Todo ${item.id} is yours to work on.`,
     `Title: ${item.title}`,
     `Status: ${item.status}`,
+    ...madeBy(item),
     item.body ? `Body:\n${item.body}` : "Body: (none)",
     ...(suffix ? [suffix] : []),
   ].join("\n\n");

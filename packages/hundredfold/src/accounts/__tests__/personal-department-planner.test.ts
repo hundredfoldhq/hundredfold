@@ -593,10 +593,10 @@ describe("what starts a run as an employee", () => {
     expect(reachRefusalFor(h.db, "found-in-the-folder", slots("@operator"))?.message).toMatch(/started by nothing/);
     fs.rmSync(fileOf(s.opBoard, "found-in-the-folder"), { force: true });
     await personal.reloadOrg(h);
-    // A person who is no longer an active owner has none started.
+    // A person who is no longer an active owner has none started by a run: their employees are a board member's now, which a run does not reach.
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
     try {
-      expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))?.message).toMatch(/not an active owner account, and is started by nothing/);
+      expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))?.message).toMatch(/one of a board member's own employees/);
     } finally {
       h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
     }
@@ -606,6 +606,43 @@ describe("what starts a run as an employee", () => {
     expect(refused).toMatchObject({ ok: false, status: 403 });
     const unsaid = await spawnSession(h.context, { prompt: "plan", employee: "planner" });
     expect(unsaid).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("starts no employee of a person who is no longer an owner: their own calendar's run goes ahead as a run with none, held, on the instance's own engine and model", async () => {
+    const { checkConfigText, resolveRunner } = await import("../../calendar/runs/gates.js");
+    const { spawnInput } = await import("../../calendar/runs/session.js");
+    const { spawnSession } = await import("../../gateway/spawn-session.js");
+    const { getHold } = await import("../../sessions/held/held-sessions.js");
+    const { reachRefusalFor } = await import("../../calendar/privacy/dispatch-refusal.js");
+    const { runStarter } = await import("../../calendar/runs/session.js");
+    const config = h.context.getConfig();
+    const owner = s.other.slot;
+    h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
+    try {
+      // No run, on any calendar, reaches their employee: not their own calendar's, and not an owner's.
+      for (const calendar of [owner, "@operator"]) expect(reachRefusalFor(h.db, "planner-2", runStarter(calendar))?.code, calendar).toBe("personal_employee");
+      // A file that still names it is a config problem, so the run is held and nothing starts.
+      expect(checkConfigText(config, seeded("planner-2"), owner).problems).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
+      // A file that names none: the run starts as the scheduler, which is how a member's run starts today.
+      const check = checkConfigText(config, template(), owner);
+      expect(check.problems).toEqual([]);
+      const runner = resolveRunner(config, check.settings);
+      expect(runner.employee).toBeUndefined();
+      const input = spawnInput({ runId: "run-of-a-member", owner, trigger: "manual", rules: "" }, runner, () => undefined);
+      expect(input.employee).toBeNull();
+      const started = await spawnSession(h.context, input);
+      expect(started.ok, JSON.stringify(started)).toBe(true);
+      if (!started.ok) return;
+      const planner = (await import("../../gateway/org-registry.js")).orgRegistry(config).get("planner-2");
+      // Nothing of the employee is in it: not its name, engine, model or persona; it is held for its person's own two tools.
+      expect(started.session.employee ?? null).toBeNull();
+      expect(started.session.engine).toBe(runner.engine);
+      if (planner?.model) expect(started.session.model).not.toBe(planner.model);
+      expect(JSON.stringify((await import("../../sessions/registry.js")).getMessages(started.session.id))).not.toContain(planner?.persona ?? "an employee persona that is not there");
+      expect(getHold(started.session.id)).toMatchObject({ person: expect.any(String) });
+    } finally {
+      h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
+    }
   });
 
   it("is refused for a file that names another person's employee, saved by hand past the form: the run is held, and none starts as anybody", async () => {

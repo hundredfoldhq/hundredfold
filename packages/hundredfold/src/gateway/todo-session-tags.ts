@@ -1,3 +1,4 @@
+import { heldAuthorLabel } from "./held/annotation.js";
 import { parseSessionTags } from "../shared/gateway-events.js";
 import type { Session } from "../shared/types.js";
 import { runSessions } from "../calendar/privacy/run-sessions.js";
@@ -90,7 +91,7 @@ export function sessionTagRefusal(body: string, author: TagAuthor): SessionTagRe
 }
 
 function authorLabel(comment: WorkItemComment): string {
-  return isMemberIdentity(comment.author) ? memberLabel(comment.author) : comment.author;
+  return isMemberIdentity(comment.author) ? heldAuthorLabel(initDb(), comment.sessionId) ?? memberLabel(comment.author) : comment.author;
 }
 
 function tagPrompt(item: WorkItem, comment: WorkItemComment): string {

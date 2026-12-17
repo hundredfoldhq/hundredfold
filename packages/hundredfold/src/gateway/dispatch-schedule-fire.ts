@@ -17,6 +17,7 @@ import {
 } from "../work-items/dispatch-schedule.js";
 import { seriesOfArm } from "../calendar/series-start.js";
 import { orgRegistry } from "./org-registry.js";
+import { readSeries } from "../calendar/series.js";
 import { seriesStartOptions, seriesStartRefusal } from "./series-start.js";
 import { starterOfSession } from "./starter.js";
 import { openTodoDetachmentByAncestor } from "../work-items/todo-detachments.js";
@@ -162,7 +163,7 @@ function fireSeriesStart(row: DueDispatchSchedule, item: WorkItem, seriesId: str
     record(item, "dispatch_schedule_skipped", row, { reason: refused }, opts.now);
     return "skipped";
   }
-  const started = opts.start(item, context, seriesStartOptions(row.armedBy, row.named, opts.emitProjectionEvent));
+  const started = opts.start(item, context, seriesStartOptions(row.armedBy, row.named, readSeries(initDb(), seriesId)!.owner, opts.emitProjectionEvent));
   if (!started.ok) {
     record(item, "dispatch_schedule_failed", row, { error: started.body.error, httpStatus: started.status, ...(started.body.code ? { code: started.body.code } : {}) }, opts.now);
     return "failed";

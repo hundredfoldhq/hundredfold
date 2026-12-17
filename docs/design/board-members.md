@@ -188,14 +188,21 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
 
-*(Planned, not built; spec 013, C94 to C97.)* Once an owner has allowed it for a member, that member may assign, start and
-chat with their own employees on their own personal board, and read those chats. The table stands for every other board.
+*(Spec 013, C94 built; C95 to C97 planned.)* A member whose employee is held (spec 013, C91) may assign and start their own
+employees on their own personal board, with `POST /api/member/todos/:id/assign` and `POST /api/member/todos/:id/start`, and goes
+on editing the tree afterwards (see below). Chatting with them and reading those chats is C95. The table stands for every other board.
 
 A **member-only tree** is a root Todo whose every Todo (root included) has a `user:`
 `created_by`, no assignee, and no linked session. It is checked over the root's whole tree at
 each member write, inside the write's transaction. The moment the operator assigns or
 dispatches anything in the tree it stops being member-only and members can only comment on
 any of it.
+
+On the member's **own personal board** the tree stays theirs while every employee assigned in it is one of their own
+employees, and every session linked to it (but a hook's, which only consulted) was made held for them (`held_sessions`,
+for that member). An employee lent from the company ("Added before"), a session from when the member was an owner, or
+another member's employee or session in the tree leaves it comment-only, as anywhere. On any other board the rule above is
+unchanged: nothing there is relaxed, and no employee of theirs can be assigned or started there.
 
 **A tree the member created that left their board.** Where departments are open, an assignment can move a member-created
 root to another department, and the operator can move it to the company board (no department). Assigning `@operator`
@@ -571,7 +578,8 @@ boards), `GET /api/member/todos/:id`, `GET /api/member/todos/:id/tree`,
 `GET /api/member/todos/:id/comments`, `GET /api/member/todos/:id/attachments[/:aid]`,
 `POST /api/member/boards/:department/todos` (root, or `parentId` in a member-only tree), `PATCH /api/member/todos/:id` (title, body,
 priority, labels; member-only trees only), `POST /api/member/todos/:id/status`
-(`done` or `backlog`, member-only trees, edges as in Roles), `PUT /api/member/todos/:id/person` (`{ person: string | null }`: a `user:<id>` or null, collaborators and owners, any Todo on the board),
+(`done` or `backlog`, member-only trees, edges as in Roles), `POST /api/member/todos/:id/assign` (`{ assignee: <their own employee> | null }`)
+and `POST /api/member/todos/:id/start` (the assignee, on their own personal board only; refused for any employee that is not theirs), `PUT /api/member/todos/:id/person` (`{ person: string | null }`: a `user:<id>` or null, collaborators and owners, any Todo on the board),
 `POST /api/member/todos/:id/comments`, `PATCH/DELETE
 /api/member/todos/:id/comments/:cid`, `POST /api/member/todos/:id/attachments`, and the owner
 board-share routes under `/api/member/boards/:department/…` mirroring the operator's.

@@ -22,7 +22,7 @@ import {
   readSeries, rearmAfterChange, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
-  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { commitChangeSet } from "./changes.js";
 import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
@@ -392,6 +392,8 @@ async function skipOccurrence(r: CalendarRequest): Promise<void> {
   if (!write) return;
   const { item, series } = namedOccurrence(r, write.db);
   if (!ownerFor(r, write.caller, series.owner) || r.deps.refuseDetached(item.id)) return;
+  // Skipping closes the Todo: it takes what editing it takes.
+  requireTodoWrite(r, item, "close");
   const live = r.deps.liveWork(item.id);
   if (live) throw new CalendarError(409, LIVE_WORK_REFUSALS[live].code, LIVE_WORK_REFUSALS[live].message);
   const skipped = skipByHand(write.db, authorOf(write.caller, series.owner, readReason(write.body.reason)), item.id);

@@ -33,7 +33,7 @@ export function seriesStartRefusal(db: DatabaseType, config: HundredfoldConfig, 
   if (moved) return moved;
   // Whatever a person pressing Dispatch is held to: a personal board takes only its own department's employees, and a
   // personal employee is reached on its person's own board by a repeating Todo and nowhere else.
-  return startRefusal(item, { kind: "hook" })?.message;
+  return startRefusal(item, { kind: "hook", series: series.owner })?.message;
 }
 
 /** Why the series itself starts nobody now, or undefined when it still starts its employee. */
@@ -61,7 +61,7 @@ function todoRefusal(db: DatabaseType, series: Series, item: WorkItem, employee:
 /** Why this employee may not be started for this series' person, or undefined when it may. */
 function employeeRefusal(db: DatabaseType, config: HundredfoldConfig, series: Series, employee: string): string | undefined {
   if (!orgRegistry(config).get(employee)) return `"${employee}" is no longer in the roster`;
-  // A board member's calendar starts only that member's own employee, which nobody can have yet: the start below says so.
+  // A board member's calendar starts only that member's own employee (held, as every session of theirs is), whoever named another.
   if (!personIsActiveOwner(db, series.owner) && personalEmployeePerson(db, employee) !== series.owner) {
     return "its calendar is a board member's, whose repeating Todos start only that member's own employee";
   }
@@ -69,11 +69,11 @@ function employeeRefusal(db: DatabaseType, config: HundredfoldConfig, series: Se
 }
 
 /** How the Dispatcher is started for a repeating Todo: acting for nobody, as every start by a schedule does. */
-export function seriesStartOptions(armedBy: string, scheduled: string, emitProjectionEvent: StartTodoDispatcherOptions["emitProjectionEvent"]): StartTodoDispatcherOptions {
+export function seriesStartOptions(armedBy: string, scheduled: string, owner: string, emitProjectionEvent: StartTodoDispatcherOptions["emitProjectionEvent"]): StartTodoDispatcherOptions {
   return {
     actor: armedBy,
     behind: NOBODY_BEHIND,
-    by: { kind: "hook" },
+    by: { kind: "hook", series: owner },
     promptSuffix: `This start was scheduled for ${scheduled}, by the repeating Todo this one was made by.`,
     emitProjectionEvent,
   };

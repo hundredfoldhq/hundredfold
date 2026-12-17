@@ -6,6 +6,8 @@ import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { HOOK_CONSULTATION_SQL } from "../work-items/link-role.js";
 import { memberIdentity } from "../work-items/member-identity.js";
+import { personalBoardFor } from "../calendar/privacy/boards.js";
+import { memberEmployeePerson } from "../calendar/privacy/personal-employees.js";
 import { getGrant, type BoardGrant, type BoardRole } from "./board-members.js";
 import type { MemberRouteContext } from "./member-context.js";
 import { getUserById } from "./users.js";
@@ -159,21 +161,29 @@ export function requireCommenter(ctx: MemberRouteContext, granted: GrantedTodo):
 }
 
 /**
- * Whether a tree is member-only: every Todo in it (root included) was created by a member, has no
- * assignee and has no linked session (one a board hook started about it does not count: nobody took the Todo on). Read over the root's whole tree, so it must run inside the
- * transaction of the write it guards: the moment the operator assigns or dispatches anything, the tree
- * stops being member-only and members can only comment on it.
+ * Whether a tree is member-only for this member: every Todo in it (root included) was created by a member, and nothing
+ * in it is an agent the member does not hold. Nothing assigned except to one of their own employees (call C94); no linked
+ * session except one made held for them (a session a board hook started to consult does not count: nobody took the Todo on).
+ * An employee lent from the company ("Added before"), or a session from when the member was an owner, leaves the tree
+ * comment-only, as anywhere. Read over the root's whole tree, so it must run inside the transaction of the write it guards:
+ * the moment the operator assigns or dispatches anything, the tree stops being member-only and members can only comment.
  */
-export function isMemberOnlyTree(db: DatabaseType, rootId: string): boolean {
+export function isMemberOnlyTree(db: DatabaseType, rootId: string, userId: string, onOwnPersonalBoard: boolean): boolean {
+  const person = memberIdentity(userId);
   const foreign = db.prepare(
     `SELECT 1 FROM work_items w
      WHERE w.root_id = ?
        AND (substr(w.created_by, 1, 5) <> 'user:'
-         OR COALESCE(w.assignee, '') <> ''
-         OR EXISTS (SELECT 1 FROM sessions WHERE sessions.work_item_id = w.id AND NOT ${HOOK_CONSULTATION_SQL}))
+         OR EXISTS (
+           SELECT 1 FROM sessions
+           WHERE sessions.work_item_id = w.id AND NOT ${HOOK_CONSULTATION_SQL}
+             AND NOT (? AND EXISTS (SELECT 1 FROM held_sessions h WHERE h.session_id = sessions.id AND h.person = ?))))
      LIMIT 1`,
-  ).get(rootId);
-  return foreign === undefined;
+  ).get(rootId, onOwnPersonalBoard ? 1 : 0, person);
+  if (foreign !== undefined) return false;
+  // On a shared board nothing is relaxed: an employee in the tree there, held or not, is one the member does not hold.
+  const assignees = db.prepare("SELECT DISTINCT assignee FROM work_items WHERE root_id = ? AND COALESCE(assignee, '') <> ''").pluck().all(rootId) as string[];
+  return assignees.length === 0 || (onOwnPersonalBoard && assignees.every((assignee) => memberEmployeePerson(db, assignee) === person));
 }
 
 /** Thrown inside a write transaction when the tree is not (or is no longer) member-only; rolls the write back. */
@@ -184,8 +194,8 @@ export class NotMemberEditableError extends Error {
   }
 }
 
-export function assertMemberOnlyTree(db: DatabaseType, rootId: string): void {
-  if (!isMemberOnlyTree(db, rootId)) throw new NotMemberEditableError();
+export function assertMemberOnlyTree(db: DatabaseType, rootId: string, userId: string, onOwnPersonalBoard: boolean): void {
+  if (!isMemberOnlyTree(db, rootId, userId, onOwnPersonalBoard)) throw new NotMemberEditableError();
 }
 
 /** Answers a refusal thrown by `assertMemberOnlyTree`; false for any other error. */
@@ -249,8 +259,18 @@ export function assertWritableTodo(db: DatabaseType, userId: string, id: string)
   const access = currentAccess(db, userId, current);
   if (access.via === "creator") throw new NotMemberEditableError();
   assertCollaborator(db, userId, access.board);
-  assertMemberOnlyTree(db, current.rootId);
+  assertMemberOnlyTree(db, current.rootId, userId, access.board === personalBoardFor(db, memberIdentity(userId)));
   return current;
+}
+
+/**
+ * Whether the member's role on the Todo's board lets them change its scheduling fields: a collaborator or more, on the board it is
+ * on. Read where the write is, so a role withdrawn or a Todo moved since the request was routed is judged as it stands.
+ */
+export function mayScheduleTodo(db: DatabaseType, userId: string, item: WorkItem): boolean {
+  const board = boardOfTodo(item);
+  const grant = board ? getGrant(db, userId, board) : undefined;
+  return !!grant && roleAtLeast(grant.role, "collaborator");
 }
 
 /** The same asked rather than enforced, for what a reply offers: whether this member may write the Todo now. */

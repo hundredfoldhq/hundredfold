@@ -290,18 +290,20 @@ describe("one changed outside the app", () => {
 });
 
 describe("one whose person is not an active owner account", () => {
-  const refusalFor = async (employee: string) => {
+  /** Asked by its person (the default), or by the operator and somebody else's account alone: a member's employee is reached by its member and nobody else. */
+  const refusalFor = async (employee: string, byItsPerson = true) => {
     const { dispatchRefusal } = await import("../../calendar/privacy/dispatch-refusal.js");
     const item = { id: s.sharedTodo, rootId: s.sharedTodo, department: "ops" };
-    return dispatchRefusal(h.db, item, employee, { kind: "person", slots: standing.personalSlots(h.db, standing.personalEmployeePerson(h.db, employee)!).concat(["@operator", s.other.slot]) });
+    const slots = byItsPerson ? standing.personalSlots(h.db, standing.personalEmployeePerson(h.db, employee)!).concat(["@operator", s.other.slot]) : ["@operator"];
+    return dispatchRefusal(h.db, item, employee, { kind: "person", slots });
   };
 
   it("is a board member's, and is started by no route", async () => {
     expect(standing.personalEmployeeStanding(h.db, s.members)).toEqual({ person: `user:${s.member.userId}`, activeOwner: false });
-    expect((await refusalFor(s.members))?.code).toBe("personal_employee");
+    expect((await refusalFor(s.members, false))?.code).toBe("personal_employee");
     expect(standing.personalEmployeeStartRefusal(h.db, s.members)).toContain("not an active owner");
     const spawn = await h.operator("POST", "/api/sessions", { employee: s.members, prompt: "hello" });
-    expect([spawn.status, spawn.body.error]).toEqual([403, expect.stringContaining("not an active owner")]);
+    expect([spawn.status, spawn.body.error]).toEqual([403, expect.stringContaining("board member's own employees")]);
     const assign = await h.operator("POST", `/api/work-items/${s.sharedTodo}/assign`, { assignee: s.members });
     expect([assign.status, assign.body.code]).toEqual([409, "personal_employee"]);
     const delegate = await h.operator("POST", "/api/delegations", { employee: s.members, task: "do it" });
@@ -313,7 +315,7 @@ describe("one whose person is not an active owner account", () => {
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
     try {
       expect(standing.personalEmployeeStanding(h.db, s.sams)).toEqual({ person: s.other.slot, activeOwner: false });
-      expect((await refusalFor(s.sams))?.code).toBe("personal_employee");
+      expect((await refusalFor(s.sams, false))?.code).toBe("personal_employee");
     } finally {
       h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
     }
