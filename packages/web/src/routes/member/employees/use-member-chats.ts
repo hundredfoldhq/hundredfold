@@ -16,7 +16,7 @@ export function useMemberChatList(archived: boolean) {
     initialPageParam: null as MemberChatListWire["next"],
     getNextPageParam: (last) => last.next,
     retry: false,
-    refetchInterval: (q) => (q.state.data?.pages.some((page) => page.chats.some((chat) => chat.status === "running")) ? POLL_MS : false),
+    refetchInterval: (q) => (q.state.data?.pages.some((page) => page.chats.some((chat) => chat.status === "running" || chat.status === "waiting")) ? POLL_MS : false),
   })
 }
 

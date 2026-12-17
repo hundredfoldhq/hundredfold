@@ -10,6 +10,7 @@ import type { Session } from "../shared/types.js";
 import type { ApiContext } from "./api.js";
 import { memberChats } from "./member-chats.js";
 import { unmakeOwnEmployee } from "./personal-employee-make.js";
+import { ACCOUNT_REMOVAL_ACTOR } from "../work-items/event-log.js";
 import { standDown, takeOffTodos } from "./personal-employee-todos.js";
 import { stopSession } from "./session-stop.js";
 
@@ -87,8 +88,9 @@ function removeEmployeesOf(context: ApiContext, db: DatabaseType, person: string
   for (const { employee, department } of rows) {
     try {
       for (const session of sessionsOfEmployee(db, employee)) stopSession(context, session, session.status);
-      const stood = standDown(employee, person);
-      const released = stood ?? takeOffTodos(employee, person);
+      // Their Todos are taken off by the removal itself, not by the member whose account it is: the history reads as the system's move.
+      const stood = standDown(employee);
+      const released = stood ?? takeOffTodos(employee, ACCOUNT_REMOVAL_ACTOR);
       if ("failed" in released) {
         logger.warn(`[members] ${employee} of ${person} stays: it could not be taken off ${released.failed}`);
         continue;

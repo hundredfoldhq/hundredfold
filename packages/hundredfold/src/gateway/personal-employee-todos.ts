@@ -1,5 +1,6 @@
 import { initDb } from "../shared/db.js";
 import { assignWorkItem } from "../work-items/assignment.js";
+import { ACCOUNT_REMOVAL_ACTOR } from "../work-items/event-log.js";
 import { transition } from "../work-items/transitions.js";
 
 /**
@@ -48,13 +49,15 @@ export function takeOffTodos(employee: string, actor: string): { taken: string[]
 }
 
 /**
- * For an account that is removed (call C88), once the employee's sessions have stopped: each Todo it was working on goes back to
- * backlog, "not now", the one status an assignee can be taken off in from executing. Returns the id that could not be moved, if any.
+ * For an account that is removed (call C88), once the employee's sessions have stopped: each Todo it was working on goes back to backlog,
+ * "not now", the one status an assignee can be taken off in from executing. The move is the account removal's own (`ACCOUNT_REMOVAL_ACTOR`),
+ * which raises the reconciler's evidence floor: the run it stopped is interrupted, and without the floor the next reconcile would read that
+ * attempt and block the Todo. Returns the id that could not be moved, if any.
  */
-export function standDown(employee: string, actor: string): { failed: string } | undefined {
+export function standDown(employee: string): { failed: string } | undefined {
   for (const id of workingOn(employee)) {
     try {
-      transition(id, "backlog", actor, { agent: true, detail: { reason: "the employee was removed with its person's account" } });
+      transition(id, "backlog", ACCOUNT_REMOVAL_ACTOR, { agent: true, detail: { reason: "the employee was removed with its person's account" } });
     } catch {
       return { failed: id };
     }

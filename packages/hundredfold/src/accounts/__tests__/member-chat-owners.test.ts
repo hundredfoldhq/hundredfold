@@ -494,9 +494,6 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     };
     const work = session({ todo: executing, held: true });
     const unheld = session({ held: false });
-    // Their calendar names it as the scheduler's employee.
-    const calendar = await import("../../calendar/runs/config.js");
-    calendar.writeConfigText(person, `---\nemployee: ${name}\n---\nMornings are for writing.\n`);
     expect(count("SELECT COUNT(*) FROM held_sessions WHERE session_id = ?", unheld)).toBe(0);
     kills.length = 0;
     const removed = await owner("op", "DELETE", `/api/people/${leaver.userId}`);
@@ -510,12 +507,33 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     const statusOf = (id: string) => h.db.prepare("SELECT status FROM work_items WHERE id = ?").pluck().get(id);
     expect([backlog, blocked, executing, review].map(statusOf)).toEqual(["backlog", "blocked", "backlog", "in_review"]);
     expect(assignee(review)).toBe(name);
-    expect(count("SELECT COUNT(*) FROM work_item_events WHERE work_item_id = ? AND kind = 'note' AND actor = ?", backlog, person)).toBeGreaterThan(0);
-    // No calendar of theirs names it any more (the account's own calendar goes with it, so the file may be gone).
-    expect(calendar.readConfigText(person) ?? "").not.toContain(name);
+    // The history reads as the removal's own move, not as the member moving their own Todo.
+    expect(count("SELECT COUNT(*) FROM work_item_events WHERE work_item_id = ? AND kind = 'note' AND actor = 'policy:account-removal'", backlog)).toBeGreaterThan(0);
+    expect(count("SELECT COUNT(*) FROM work_item_events WHERE work_item_id IN (?, ?, ?) AND actor = ?", backlog, blocked, executing, person)).toBe(0);
+    // The run it stopped is interrupted, and the next reconcile must not block the Todo on that attempt.
+    const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+    reconcileWorkItem(executing);
+    expect(statusOf(executing)).toBe("backlog");
     // The employee is gone, its row and its file.
     expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = ?", name)).toBe(0);
     expect(fs.existsSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", board, `${name}.yaml`))).toBe(false);
+  });
+
+  it("removing a member's employees releases a calendar that names one, before the account's own calendar goes", async () => {
+    const caller = await h.join("caller-owners@example.test", "viewer", "ops", "Caller");
+    const person = `user:${caller.userId}`;
+    const board = (await h.as(caller, "GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, board, person, "callers-planner");
+    await w.reloadOrg(h);
+    const calendar = await import("../../calendar/runs/config.js");
+    calendar.writeConfigText(person, "---\nemployee: callers-planner\n---\nMornings are for writing.\n");
+    expect(calendar.readConfigText(person)).toContain("employee: callers-planner");
+    // The account is still there when the employees go (the route removes it after), so the file can be read in between.
+    const { endMemberChatsOf } = await import("../../gateway/member-chat-ends.js");
+    endMemberChatsOf(h.context, person, "removed");
+    expect(calendar.readConfigText(person)).toContain("employee: null");
+    expect(calendar.readConfigText(person)).not.toContain("callers-planner");
+    expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = 'callers-planner'")).toBe(0);
   });
 
   it("removing the account leaves an employee that cannot be taken off a Todo where it is, whole, and removes the others", async () => {
