@@ -707,7 +707,6 @@ export function ChatPane({
       sessionId={inspectorSessionId}
       layout={narrowPane ? 'overlay' : 'column'}
       topInset={inspectorTopInset}
-      onClose={closeInspector}
     />
   ) : inspectorSessionId ? (
     <ChatInspector
@@ -729,7 +728,6 @@ export function ChatPane({
       topInset={inspectorTopInset}
       modelControl={modelControl}
       fallbackControl={fallbackControl}
-      onClose={closeInspector}
     />
   ) : null : null
   const phoneInspector = inspectorSessionId && phone && !terminalPane ? inspectorSessionId : null
