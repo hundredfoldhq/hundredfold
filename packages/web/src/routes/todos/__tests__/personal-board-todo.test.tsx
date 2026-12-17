@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -9,26 +9,32 @@ import { workItemNode } from "./fixtures/task-wire"
 import { AutoDispatchOffMark, AutoDispatchStateMark, autoDispatchApplies } from "../auto-dispatch-mark"
 import { cardDispatchRow } from "../board/dispatch-row"
 import { NewTodoDialog } from "../new-todo-dialog"
+import { noneOfYourOwn, offeredEmployees } from "../own-employees"
 import { AssigneePickerContent } from "../pickers/picker-contents"
 import { ChipCluster } from "../task-page/chip-cluster"
 import TaskPage from "../task-page/task-page"
 import "@/test/preload-dialogs"
 
-/* A Todo on a personal board is never given to an employee, so no screen offers to. What decides is the gateway's
- * `personalBoard` on the Todo, or `personal` on a board's row: never the board's slug. */
+/* A Todo on a personal board is given only to the employees of that board's department, which are its person's own, so no
+ * screen offers another. What decides is the gateway's `personalBoard` on the Todo, or `personal` on a board's row: never the
+ * board's slug. */
 
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: { employeeOverrides: {} } }) }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 
 const { tree } = vi.hoisted(() => ({ tree: { dispatch: { allowed: true } as unknown } }))
+const who = vi.hoisted(() => ({ member: false }))
+vi.mock("@/hooks/use-principal", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/hooks/use-principal")>()), useMember: () => (who.member ? { user: "u", boards: [] } : null) }))
 vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/session-tree-api")>()),
   getWorkItemSessionTree: () => Promise.resolve({ roots: [], detached: [], dispatch: tree.dispatch, directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }),
 }))
 
 const MASON: Employee = { name: "mason", displayName: "Mason", department: "platform", rank: "senior", engine: "codex", model: "m", persona: "p" }
-const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn() }))
+/** One of the person's own: of the department the Todos under test sit in. */
+const ADA: Employee = { name: "ada", displayName: "Ada", department: "mine", rank: "employee", engine: "claude", model: "m", persona: "p" }
+const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn(), dispatchTodo: vi.fn() }))
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: {
@@ -38,11 +44,11 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
     listLabels: vi.fn().mockResolvedValue({ labels: [] }),
     getDepartments: vi.fn().mockResolvedValue({ departments: [] }),
-    getOrg: vi.fn().mockImplementation(async () => ({ departments: ["platform"], employees: [MASON], hierarchy: { root: null, sorted: [], warnings: [] } })),
+    getOrg: vi.fn().mockImplementation(async () => ({ departments: ["platform"], employees: [MASON, ADA], hierarchy: { root: null, sorted: [], warnings: [] } })),
   },
 }))
 
-const REFUSED = { allowed: false, code: "personal_board", reason: "Todo TSK-12 is on a personal board: it is never given to an employee" }
+const REFUSED = { allowed: false, code: "personal_board", reason: "Todo TSK-12 is on a personal board: only its owner's own employees take it" }
 
 const detailOf = (over: Partial<WorkItemFullWire>): WorkItemDetailWire => ({
   workItem: {
@@ -68,36 +74,73 @@ async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  who.member = false
   calls.createWorkItem.mockResolvedValue({ workItem: { id: "TSK-20", version: 1 } })
   calls.assignWorkItem.mockResolvedValue({ workItem: { id: "TSK-20", version: 2 } })
 })
 
 describe("the page of a Todo on a personal board", () => {
-  it("says why it is never dispatched, and offers no dispatch, auto-start or agent", async () => {
+  it("says why it is not dispatched without an employee, and offers its own employee row instead", async () => {
     const rail = await openPage({ personalBoard: true }, REFUSED)
-    expect((await rail.findByTestId("rail-dispatch-held")).textContent).toContain("never given to an employee")
-    for (const offer of ["rail-dispatch", "rail-dispatchLater", "rail-auto-start", "rail-assignee"]) expect(rail.queryByTestId(offer), offer).toBeNull()
+    expect((await rail.findByTestId("rail-dispatch-held")).textContent).toContain("only its owner's own employees")
+    for (const offer of ["rail-dispatch", "rail-dispatchLater", "rail-auto-start"]) expect(rail.queryByTestId(offer), offer).toBeNull()
+    expect(rail.getByTestId("rail-assignee")).toBeTruthy()
     expect(rail.getByTestId("rail-person")).toBeTruthy()
   })
 
-  it("still shows an agent it already has, to be taken off it", async () => {
-    const rail = await openPage({ personalBoard: true, assignee: "mason" }, REFUSED)
-    await userEvent.setup().click(rail.getByTestId("rail-assignee"))
-    expect(await rail.findByTestId("assignee-option-unassign")).toBeTruthy()
-    expect(rail.queryByTestId("assignee-option-mason")).toBeNull()
+  it("offers Dispatch once an employee of its own holds it, and starts it with the same call", async () => {
+    const user = userEvent.setup()
+    calls.dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", sessionId: "s1", status: "running", reused: false })
+    const rail = await openPage({ personalBoard: true, assignee: "ada" }, { allowed: true })
+    await user.click(await rail.findByTestId("rail-dispatch"))
+    expect(calls.dispatchTodo).toHaveBeenCalledWith("TSK-12")
   })
 
-  it("has no agent chip on a phone, unless an agent is there to take off", () => {
+  it("lists the board's own employees to give it to, and nobody else's", async () => {
+    const rail = await openPage({ personalBoard: true, assignee: "mason" }, REFUSED)
+    await userEvent.setup().click(rail.getByTestId("rail-assignee"))
+    expect(await rail.findByTestId("assignee-option-ada")).toBeTruthy()
+    expect(rail.queryByTestId("assignee-option-mason")).toBeNull()
+    expect(rail.getByTestId("assignee-option-unassign")).toBeTruthy()
+  })
+
+  it("says where to add one when the board has none of its own", async () => {
+    calls.getWorkItem.mockResolvedValue(detailOf({ personalBoard: true, department: "elsewhere" }))
+    tree.dispatch = REFUSED
+    wrap(<Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>)
+    const rail = within(await screen.findByTestId("task-props-rail"))
+    await userEvent.setup().click(rail.getByTestId("rail-assignee"))
+    expect(await rail.findByText(/You have no employees yet/)).toBeTruthy()
+    expect(rail.queryByTestId("assignee-search")).toBeNull()
+  })
+
+  it("has an agent chip on a phone, which clears one it holds", () => {
     const rowFor = vi.fn(() => ({ onOpen: vi.fn(), open: false, picker: null, onClear: vi.fn() }))
     const chips = (over: Partial<WorkItemFullWire>) =>
-      render(<MemoryRouter><ChipCluster detail={detailOf(over)} byName={new Map([["mason", MASON]])} rowFor={rowFor} mobile /></MemoryRouter>)
+      render(<MemoryRouter><ChipCluster detail={detailOf(over)} byName={new Map([["ada", ADA]])} rowFor={rowFor} mobile /></MemoryRouter>)
+    const { unmount } = chips({ personalBoard: true })
+    expect([screen.getByTestId("chip-assignee") !== null, screen.getByTestId("chip-person") !== null]).toEqual([true, true])
+    unmount()
+    chips({ personalBoard: true, assignee: "ada" })
+    expect(screen.getByTestId("chip-assignee-clear")).toBeTruthy()
+  })
+
+  it("gives a board member no Agent row until an employee holds the Todo, on the page and as a chip", async () => {
+    who.member = true
+    const none = await openPage({ personalBoard: true }, REFUSED)
+    expect(none.getByTestId("rail-person")).toBeTruthy()
+    expect(none.queryByTestId("rail-assignee")).toBeNull()
+    cleanup()
+    const held = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
+    expect(held.getByTestId("rail-assignee")).toBeTruthy()
+    cleanup()
+    const rowFor = vi.fn(() => ({ onOpen: vi.fn(), open: false, picker: null, onClear: vi.fn() }))
+    const chips = (over: Partial<WorkItemFullWire>) =>
+      render(<MemoryRouter><ChipCluster detail={detailOf(over)} byName={new Map([["ada", ADA]])} rowFor={rowFor} mobile /></MemoryRouter>)
     const { unmount } = chips({ personalBoard: true })
     expect([screen.queryByTestId("chip-assignee"), screen.getByTestId("chip-person") !== null]).toEqual([null, true])
     unmount()
-    const held = chips({ personalBoard: true, assignee: "mason" })
-    expect(screen.getByTestId("chip-assignee-clear")).toBeTruthy()
-    held.unmount()
-    chips({ department: "personal" })
+    chips({ personalBoard: true, assignee: "ada" })
     expect(screen.getByTestId("chip-assignee")).toBeTruthy()
   })
 
@@ -141,9 +184,11 @@ describe("the person on a personal board is its owner, shown and never chosen", 
 })
 
 describe("the other places that give a Todo to an employee", () => {
-  it("leaves Dispatch out of a card's menu", () => {
+  it("leaves Dispatch out of a card's menu until an employee of its own holds it", () => {
     const card = { ...detailOf({}).workItem } as WorkItemCompactWire
     expect(cardDispatchRow({ ...card, personalBoard: true }, false)).toBeNull()
+    expect(cardDispatchRow({ ...card, personalBoard: true, assignee: "@operator" }, false)).toBeNull()
+    expect(cardDispatchRow({ ...card, personalBoard: true, assignee: "ada" }, false)).toEqual({ disabled: false })
     expect(cardDispatchRow({ ...card, department: "personal" }, false)).toEqual({ disabled: false })
   })
 
@@ -165,8 +210,24 @@ describe("the other places that give a Todo to an employee", () => {
     const detail = { workItem: workItemNode("TSK-13", { personalBoard: true }), spendUsd: 0, events: [] }
     render(<AssigneePickerContent detail={detail} employees={[MASON]} commit={vi.fn()} onDone={vi.fn()} offerOperator />)
     expect([...document.querySelectorAll<HTMLElement>("[data-picker-row]")].map((row) => row.dataset.testid)).toEqual(["assignee-option-@operator"])
-    expect(screen.getByText(/never given to an agent/)).toBeTruthy()
+    expect(screen.getByText(/You have no employees yet/)).toBeTruthy()
     expect(screen.queryByTestId("assignee-search")).toBeNull()
+  })
+})
+
+describe("whom a Todo may be given to", () => {
+  const roster = [MASON, ADA, { ...ADA, name: "sys", system: true }]
+  it("is the employees of the board's own department on a personal board, and any but a system one elsewhere", () => {
+    expect(offeredEmployees(roster, { department: "mine", personalBoard: true }).map((one) => one.name)).toEqual(["ada"])
+    expect(offeredEmployees(roster, { department: "platform" }).map((one) => one.name)).toEqual(["mason", "ada"])
+    expect(offeredEmployees(roster, { department: null, personalBoard: true })).toEqual([])
+  })
+
+  it("is nobody on a member's personal board, whose own employees come later, and says so", () => {
+    expect(offeredEmployees(roster, { department: "mine", personalBoard: true }, "member")).toEqual([])
+    expect(offeredEmployees(roster, { department: "platform" }, "member")).toHaveLength(2)
+    expect(noneOfYourOwn("member")).toBe("A Todo on a personal board is not given to an employee.")
+    expect(noneOfYourOwn()).toMatch(/Add one under Employees/)
   })
 })
 

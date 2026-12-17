@@ -453,9 +453,9 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     expect(screen.queryByTestId("assign-person-flyout")).toBeNull()
     expect(updateWorkItem).not.toHaveBeenCalled()
     expect(assignWorkItem).not.toHaveBeenCalled()
-    // An agent is offered whatever the board allows today: on a personal board that is the note, and none to choose.
+    // An employee is offered whatever the board allows: on a personal board that is its own, and with none the note says where to add one.
     fireEvent.click(menu.getByTestId("assign-employee"))
-    expect((await screen.findByTestId("assign-employee-flyout")).textContent).toContain("never given to an employee")
+    expect((await screen.findByTestId("assign-employee-flyout")).textContent).toContain("You have no employees yet")
   })
 
   it("is the same from the assignee circle", async () => {

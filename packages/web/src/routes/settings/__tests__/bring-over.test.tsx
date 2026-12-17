@@ -1,16 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import type { ReactNode } from "react"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BringOverWire, OperatorAccountWire } from "@/lib/calendar-api"
+import { useCalendar } from "@/routes/calendar/use-calendar"
 import { OperatorAccountSection } from "../calendar/operator-account"
 
-const api = vi.hoisted(() => ({ get: vi.fn(), preview: vi.fn(), bring: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn(), preview: vi.fn(), bring: vi.fn(), calendar: vi.fn() }))
 const auth = vi.hoisted(() => ({ value: null as unknown }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => auth.value }))
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
   getOperatorAccount: api.get,
+  getCalendar: api.calendar,
   previewBringOver: api.preview,
   bringOver: api.bring,
 }))
@@ -32,8 +35,15 @@ const plan = (patch: Partial<BringOverWire> = {}): BringOverWire => ({
   closesOnly: false, replacedReasons: 0, takesZone: true, ...patch,
 })
 
-function show() {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OperatorAccountSection asked /></QueryClientProvider>)
+function show(extra?: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={client}><OperatorAccountSection asked />{extra}</QueryClientProvider>)
+  return client
+}
+
+function Behind() {
+  useCalendar(undefined, "2026-03-06")
+  return null
 }
 
 beforeEach(() => {
@@ -167,5 +177,76 @@ describe("the dialog", () => {
     await open()
     expect(await screen.findByRole("alert")).toBeTruthy()
     expect(screen.getByRole("alert").textContent).toContain("you have none yet")
+  })
+
+  it("refreshes the calendar behind it once things have moved", async () => {
+    api.get.mockResolvedValue(view())
+    api.preview.mockResolvedValue({ kind: "ready", preview: plan() })
+    api.bring.mockResolvedValue({ kind: "moved", preview: plan(), unfinished: [] })
+    api.calendar.mockResolvedValue({})
+    show(<Behind />)
+    await userEvent.click(await screen.findByRole("button", { name: "Bring over…" }))
+    await screen.findByTestId("bring-over-plan")
+    await waitFor(() => expect(api.calendar).toHaveBeenCalledTimes(1))
+    await userEvent.click(screen.getByRole("button", { name: "Bring over" }))
+    await waitFor(() => expect(screen.queryByTestId("bring-over-plan")).toBeNull())
+    await waitFor(() => expect(api.calendar).toHaveBeenCalledTimes(2))
+  })
+
+  it("keeps the button disabled while Bring over is in flight", async () => {
+    let finish!: (value: unknown) => void
+    api.get.mockResolvedValue(view())
+    api.preview.mockResolvedValue({ kind: "ready", preview: plan() })
+    api.bring.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    show()
+    await userEvent.click(await screen.findByRole("button", { name: "Bring over…" }))
+    await screen.findByTestId("bring-over-plan")
+    const button = () => screen.getByRole("button", { name: "Bring over" }) as HTMLButtonElement
+    expect(button().disabled).toBe(false)
+    await userEvent.click(button())
+    await waitFor(() => expect(api.bring).toHaveBeenCalled())
+    expect(button().disabled).toBe(true)
+    finish({ kind: "moved", preview: plan(), unfinished: [] })
+    await waitFor(() => expect(screen.queryByTestId("bring-over-plan")).toBeNull())
+  })
+
+  it("keeps the button disabled while the preview is being re-read", async () => {
+    let finish!: (value: unknown) => void
+    api.get.mockResolvedValue(view())
+    api.preview
+      .mockResolvedValueOnce({ kind: "ready", preview: plan() })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const client = show()
+    await userEvent.click(await screen.findByRole("button", { name: "Bring over…" }))
+    await screen.findByTestId("bring-over-plan")
+    const button = () => screen.getByRole("button", { name: "Bring over" }) as HTMLButtonElement
+    expect(button().disabled).toBe(false)
+    const refetch = client.refetchQueries({ queryKey: ["bring-over-preview"] })
+    await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(button().disabled).toBe(true))
+    finish({ kind: "ready", preview: plan({ fingerprint: "fp2" }) })
+    await refetch
+    await waitFor(() => expect(button().disabled).toBe(false))
+  })
+
+  it("waits for the re-read after a partly moved result before offering Bring over again", async () => {
+    let finish!: (value: unknown) => void
+    const rest = plan({ fingerprint: "fp2", moves: {}, privateWords: 0, named: { schedules: [], file: { text: "Be brief.", replaces: false } } })
+    api.get.mockResolvedValue(view())
+    api.preview
+      .mockResolvedValueOnce({ kind: "ready", preview: plan() })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    api.bring.mockResolvedValue({ kind: "moved", preview: plan(), unfinished: ["calendar file"] })
+    show()
+    await userEvent.click(await screen.findByRole("button", { name: "Bring over…" }))
+    await screen.findByTestId("bring-over-plan")
+    const button = () => screen.getByRole("button", { name: "Bring over" }) as HTMLButtonElement
+    await userEvent.click(button())
+    expect((await screen.findByRole("alert")).textContent).toContain("the calendar file could not be moved")
+    await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(2))
+    expect(button().disabled).toBe(true)
+    finish({ kind: "ready", preview: rest })
+    await waitFor(() => expect(button().disabled).toBe(false))
+    await waitFor(() => expect(screen.getByTestId("bring-over-plan").textContent).toContain("Only the calendar file"))
   })
 })

@@ -17,7 +17,7 @@ import { validateEmployeeUpdate } from "./org.js";
 /**
  * The one write that makes a person's own employee (spec 013, personal-department.md section 3; calls C81, C86 and C88): its file
  * in the department and its row, under a name no session has used. The route that makes one for the person's asking
- * (`POST /api/boards/personal/employees`) and the planner a calendar is turned on with (calendar/planner.ts) both come here, so
+ * (`POST /api/personal-employees`) and the planner a calendar is turned on with (calendar/planner.ts) both come here, so
  * they have the same row, the same fresh name and the same refusals, and nothing else makes one.
  */
 

@@ -21,6 +21,12 @@ export interface SeriesForm {
   paused: boolean
   /** Stop handing its Todos to the employee they go to. */
   unassign: boolean
+  /** Start the employee on each one (call C89). */
+  start: boolean
+  /** It did when the editor was opened, so that turning it off says so. */
+  startWas: boolean
+  /** Whom to start, a name; "" for nobody chosen. */
+  employee: string
 }
 
 export function seriesForm(series: SeriesWire | undefined, today: string, board: string): SeriesForm {
@@ -29,6 +35,7 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
       title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
       // Left blank, both are the owner's configured defaults.
       estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false, unassign: false,
+      start: false, startWas: false, employee: "",
     }
   }
   return {
@@ -47,6 +54,9 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     stackLimit: String(series.stackLimit),
     paused: series.paused,
     unassign: false,
+    start: series.template.autoStart === true,
+    startWas: series.template.autoStart === true,
+    employee: series.template.assignee ?? "",
   }
 }
 
@@ -87,7 +97,18 @@ function problemWith(form: SeriesForm): string | undefined {
   if (!form.title.trim()) return "Give it a title"
   if (!form.board) return "Choose a board"
   if (form.kind === "must_do" && form.stackLimit.trim() !== "" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
+  if (form.start && !form.employee) return "Choose the employee to start"
   return problemWithDates(form)
+}
+
+/**
+ * What the template says of whom its Todos go to and whether they start them. Switched on, it names the employee. Otherwise
+ * the assignee is only ever taken off here, so it is sent only as nobody, and a save that leaves it alone keeps whoever it goes
+ * to; a switch that was on and is now off says so.
+ */
+function templateStart(form: SeriesForm): Pick<SeriesInput["template"], "assignee" | "autoStart"> {
+  if (form.start) return { assignee: form.employee, autoStart: true }
+  return { ...(form.unassign ? { assignee: null } : {}), ...(form.startWas ? { autoStart: false } : {}) }
 }
 
 /** The body for the gateway, or what is wrong with the form. */
@@ -101,8 +122,7 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
   const stack = whole(form.stackLimit)
   return {
     board: form.board,
-    // Only ever taken off here, so it is sent only as nobody; a save that leaves it alone keeps whoever it goes to.
-    template: { title: form.title.trim(), estimateMin: estimate, ...(form.unassign ? { assignee: null } : {}) },
+    template: { title: form.title.trim(), estimateMin: estimate, ...templateStart(form) },
     rule,
     fixedTime: form.fixedTime || null,
     kind: form.kind,

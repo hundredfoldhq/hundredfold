@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Plus } from "@/components/ui/icon"
@@ -8,7 +8,8 @@ import { clickSlot, slotPrefill, type Slot } from "../grid/slot"
 import { clock, clockRange, dayLong, minuteOf, zoned } from "../time"
 import { useToday } from "../use-calendar"
 import type { Prefill } from "./busy-form"
-import { useEditor } from "./editor-host"
+import { HeldFormProvider, type HeldForm } from "./calendar-dialog"
+import { holdOutside, useEditor } from "./editor-host"
 import { EntryEditor, EntryItems, EntryList } from "./entry-editor"
 import type { MenuEntryId } from "./menu-entries"
 
@@ -83,13 +84,16 @@ export function PhoneAdd({ day, owner, zone, calendarZone, onTodo }: AddProps & 
 }) {
   const { today, now } = useToday()
   const [slot, setSlot] = useState<Slot | null>(null)
-  const [adding, setAdding] = useState<{ entry: MenuEntryId; prefill: Prefill; slot: Slot } | null>(null)
+  const [adding, setAdding] = useState<{ entry: MenuEntryId; prefill: Prefill; slot: Slot; form: HeldForm } | null>(null)
   const pick = (entry: MenuEntryId) => {
     if (!slot) return
     const days = entry === "days-off" || entry === "repeat"
-    setAdding({ entry, slot, prefill: days ? { day: slot.day } : slotPrefill(slot, zone, calendarZone) })
+    setAdding({ entry, slot, form: { changed: false }, prefill: days ? { day: slot.day } : slotPrefill(slot, zone, calendarZone) })
     setSlot(null)
   }
+  // What is typed into it is lost with the page, which the calendar asks about before it goes (leave-guard.tsx).
+  const form = adding?.form
+  useEffect(() => (form ? holdOutside(form) : undefined), [form])
   const placed = useRef(false)
   const open = () => { placed.current = false; setSlot(offered(day < today ? today : day, today, zoned(now, zone).minute)) }
   const made = (todoId: string) => {
@@ -101,7 +105,7 @@ export function PhoneAdd({ day, owner, zone, calendarZone, onTodo }: AddProps & 
     <>
       <button type="button" aria-label="Add to the calendar" aria-haspopup="dialog" onClick={open} className="cal-bt cal-bt--main cal-bt--44 cal-bt--icon"><Plus size={18} aria-hidden /></button>
       {slot && <AddSheet slot={slot} today={today} setSlot={setSlot} onPick={pick} onClose={() => setSlot(null)} />}
-      {adding && <EntryEditor entry={adding.entry} prefill={adding.prefill} owner={owner} zone={adding.entry === "days-off" ? zone : calendarZone} sheet onClose={() => setAdding(null)} onTodo={made} />}
+      {adding && <HeldFormProvider value={adding.form}><EntryEditor entry={adding.entry} prefill={adding.prefill} owner={owner} zone={adding.entry === "days-off" ? zone : calendarZone} sheet onClose={() => setAdding(null)} onTodo={made} /></HeldFormProvider>}
     </>
   )
 }

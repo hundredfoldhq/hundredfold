@@ -7,6 +7,7 @@ import { boardLook } from "../board"
 import { Anchored } from "../detail/anchored"
 import { EventDetail } from "../detail/event-detail"
 import { anyTimeOf, type AnyTimeEntry } from "../grid/day-extras"
+import { useEmployeeNamer } from "../use-employee-namer"
 import { useOpenRepeat } from "../grid/preview-card"
 import { dueTime } from "../grid/strip-chips"
 import { DEADLINE_STATE } from "../labels"
@@ -50,11 +51,11 @@ export function DueSheet({ day, data, owner, zone, onClose }: SheetProps) {
   const navigate = useNavigate()
   const series = useSeries(owner).data ?? []
   const due = dueOrder(day.deadlines)
-  const any = anyTimeOf(day, data, series)
+  const any = anyTimeOf(day, data, series, useEmployeeNamer())
   const open = (todoId: string) => { onClose(); void navigate(`/todos/${encodeURIComponent(todoId)}`) }
   const anyLine = (entry: AnyTimeEntry) => {
     const rule = entry.kind === "preview" ? series.find((one) => one.id === entry.preview.seriesId)?.rule : undefined
-    return [entry.board.name, entry.kind === "event" ? "All day" : rule ? ruleText(rule).toLowerCase() : "Repeating"].filter(Boolean).join(", ")
+    return [entry.board.name, entry.kind === "event" ? "All day" : entry.said ?? (rule ? ruleText(rule).toLowerCase() : "Repeating")].filter(Boolean).join(", ")
   }
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>

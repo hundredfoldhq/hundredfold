@@ -246,14 +246,14 @@ function OpenSearch({ search, setSearch, inputRef, onKeyDown, onClose }: {
           value={search}
           onChange={e => setSearch(e.target.value)}
           onKeyDown={onKeyDown}
-          className="w-full h-[34px] pl-8 pr-3 text-[length:var(--text-footnote)] rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] text-[var(--text-primary)] outline-none font-[inherit] placeholder:text-[var(--text-tertiary)]"
+          className="w-full h-[34px] max-md:h-11 pl-8 pr-3 text-[length:var(--text-footnote)] rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] text-[var(--text-primary)] outline-none font-[inherit] placeholder:text-[var(--text-tertiary)]"
         />
       </div>
       <button
         type="button"
         aria-label="Close search"
         onClick={onClose}
-        className="flex items-center justify-center h-[34px] w-[34px] shrink-0 rounded-[var(--radius-md)] text-[var(--text-tertiary)] bg-transparent hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)] transition-colors outline-none"
+        className="flex items-center justify-center h-[34px] w-[34px] max-md:h-11 max-md:w-11 shrink-0 rounded-[var(--radius-md)] text-[var(--text-tertiary)] bg-transparent hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)] transition-colors outline-none"
       >
         <X size={16} />
       </button>
@@ -271,7 +271,7 @@ function ClosedSearch({ onOpen }: { onOpen: () => void }) {
         type="button"
         aria-label="Search employees"
         onClick={onOpen}
-        className="flex items-center justify-center h-[34px] w-[34px] shrink-0 rounded-[var(--radius-md)] text-[var(--text-tertiary)] bg-transparent hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)] transition-colors outline-none"
+        className="flex items-center justify-center h-[34px] w-[34px] max-md:h-11 max-md:w-11 shrink-0 rounded-[var(--radius-md)] text-[var(--text-tertiary)] bg-transparent hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)] transition-colors outline-none"
       >
         <Search size={16} />
       </button>

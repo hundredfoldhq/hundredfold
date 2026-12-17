@@ -1,6 +1,7 @@
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { ItemCard, type ItemContext } from "../grid/item-card"
 import { anyTimeOf } from "../grid/day-extras"
+import { useEmployeeNamer } from "../use-employee-namer"
 import { AnyTimeChip, DueChip } from "../grid/strip-chips"
 import { dueOrder, type DayModel } from "../model"
 import { clock, zoned } from "../time"
@@ -27,7 +28,7 @@ function Row({ row, ...context }: ItemContext & { row: AgendaRow }) {
 export function AgendaList({ day, zone, now, free, ...context }: ItemContext & { day: DayModel; zone: string; now: number; /** The stretches of working time nothing covers are said too. */ free?: boolean }) {
   const series = useSeries(context.owner).data ?? []
   const rows = agenda(day, day.isToday ? zoned(now, zone).minute : null).filter((row) => free || row.kind !== "free")
-  const any = anyTimeOf(day, context.data, series)
+  const any = anyTimeOf(day, context.data, series, useEmployeeNamer())
   const empty = !rows.some((row) => row.kind === "item") && any.length === 0 && day.deadlines.length === 0
   return (
     <>

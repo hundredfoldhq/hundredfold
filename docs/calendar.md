@@ -183,6 +183,8 @@ its length, **Left** and **Right** change the day, and **Enter** opens the menu.
 focus comes back to it when the menu or the editor closes. On a phone, a tap opens the menu as a bottom sheet; there is no
 drag to create, so scrolling is never caught.
 
+An editor you have changed stays open until you close it with **Escape**, its **×** or **Cancel**, whatever you do behind it: other days, another week or view. Leaving the Calendar page with one (a link, the rail, back) asks **Leave the calendar?**: **Stay** keeps everything as you typed it, **Leave** drops it. An editor you have not changed asks nothing. Reloading or closing the browser tab brings up the browser's own question. What you typed is not kept across pages, so coming back finds the editor closed.
+
 A block you place or move is **pinned**: nothing moves it until you choose **Unpin**.
 
 Select a block for the rest:
@@ -365,7 +367,9 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
 - If the Todo has been moved to a board its person may not write on, or given to another person's own employee, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own employee cannot make a repeat that starts it either (`409 personal_employee`).
 - It acts for nobody, as every start by a schedule does.
 
-For now the switch is set through the API (`template.autoStart` beside `template.assignee`) or by an agent with the calendar's `repeat` tool; the series editor has no switch yet, and saving a repeat there leaves the switch and the employee as they were.
+**In the repeat's editor** the switch is **Start them on each one**, with the **Employee** to start beside it (on a personal board, only that board's own employees are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member sees the switch only to turn it off, since whom it starts is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
+
+**On the calendar** each start is a line on its day, never a block: in the week, the sidebar and a phone's day it is in the row above the hours, which is called **Starts** while everything in it is a start; in the month and the phone's list it is a line of its day. It says whom it starts and when (`starts Ada at 09:30`, or `as the day begins`) in its name, and a repeat to come, with no Todo yet, says when it will start. A repeat's day with a Todo that starts is that one line, not two.
 
 The **Cron** page lists these repeating Todos beside the cron jobs, each with its next time, and opens each in its own editor. A
 person is listed their own calendar's, a private board's repeats only to that board's members, and an agent's session sees only
@@ -626,7 +630,7 @@ will be planned. It cannot turn one on.
 | Calendar | Agents that can use it |
 |---|---|
 | The operator's | Every employee, except in a scoped department |
-| A board member's | The member's own [remote connector](remote-mcp.md), and employees they [added to their personal board](#add-an-employee-to-your-personal-board) |
+| A board member's | The member's own [remote connector](remote-mcp.md), and employees they [added to their personal board](#your-employees) |
 
 A remote connector uses the calendar of the person it acts for. An agent the gateway started for one Todo,
 whether dispatched or handed it by a person, can also set that Todo's own scheduling, whoever's calendar it is on. It
@@ -640,23 +644,24 @@ only when you said the estimate is right. A scheduler run no longer changes it t
 
 What an agent changes is in [Recent changes](#what-others-changed) under its name, and most of it can be undone there.
 
-### Add an employee to your personal board
+### Your employees
+
+Your personal board has [employees of its own](private-boards.md#a-persons-own-employees), and none is lent to it any more.
 
 1. Open your personal board in **Todos**.
-2. Press the people icon at the top, **Employees on this board**.
-3. Pick an employee from the list (or search by name or department) and press **Add**. **Remove** takes it off again.
+2. Press the people icon at the top, **Employees on this board**. Under **Your employees** it lists yours, with the planner among them.
+3. **Add an employee** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay and it comes off the Todos it holds in backlog or blocked (one in review, done or cancelled keeps it as its history). One it is working on now has to stop first: while it holds a Todo that is executing, the removal is refused, names the Todo, and nothing is taken off. One whose file was changed outside the app says so, with what the file now says.
 
-This applies to employees already added. A personal board now has [employees of its own](private-boards.md#a-persons-own-employees),
-and no new one is lent to it. An employee added before can read and change the Todos on that board, and sees the titles of
-your Google events; it is not started on a Todo from a personal board. A board member's calendar is opened to it as well; the
-operator's is open to every employee already.
+Where several owner accounts still share the operator, none can be made yet, and the page says so and links to [which account is the operator](#which-account-is-the-operator). A board member sees none of this.
 
-A board member can choose only employees that have worked on a board they are on.
+**Added before** lists the employees that were lent to the board before it had employees of its own. They keep what they could read (the titles of your Google events; a board member's calendar is opened to them as well, and the operator's is open to every employee already), are never started on a Todo from your personal board, and can be removed there.
+
+A Todo on your personal board is given to one of your own employees, and to nobody else: its **Agent** field and the card's **Employee** list offer them alone, and **Dispatch** starts the one it is given to (a Todo with none offers none). A board member can choose only employees that have worked on a board they are on, on boards that lend.
 
 ### Your own employees
 
 An owner account can make employees of its own, which read what you read, your calendar and its Google titles included, and
-nothing more (`/api/boards/personal/employees`; the screens for it come later). Reading your own board does not stop one from
+nothing more (`/api/personal-employees`; the [screen for it](#your-employees) is on your personal board). Reading your own board does not stop one from
 passing on what it read of yours, in its own words, to a colleague or on a Todo others read, and what it says marks nobody: the
 [limits above](#after-an-agent-has-read-something-private) still apply to anything it read on a private board shared with others,
 and a shared note, a skill, a label, a sprint, a connector, a hook, a cron job or a setting is never its to write.
@@ -725,8 +730,8 @@ and cover only their own calendar.
 | **Working time** | Your time zone, and the schedules work may use. A member's time zone is in their account menu |
 | **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
 | **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
-| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
-| **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own employees, a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
+| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The **planner**, your own employee that runs it, is named with a link to a chat with it; a calendar that was on before has **Add the planner**, which makes it, and each refusal is said in words (several owners still sharing the operator, a config file that has problems or would hold the runs back, no engine a run can be confined on allowed under `calendar.runs.allowed.engines`). A planner whose file names no model says it follows the default model. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
+| **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own employees (`3 runs, 2 chats, $2.40`), a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
 | **Config file** | The whole file, and the place for [your rules](#your-rules) |
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
@@ -1059,7 +1064,7 @@ Hundredfold syncs every 15 minutes, and when you press **Sync now**.
 **Reading.** For each of your calendars choose **Read** (events keep work out of their time), **Ignore** (shown, but
 the time stays free for work) or **Off**. From an event Hundredfold keeps its title, time, whether it is busy and
 whether you may edit it. Descriptions and guest lists are read only when an event is turned into a Todo. Only you,
-agents acting for you and employees you [added to your personal board](#add-an-employee-to-your-personal-board) see an event's title.
+agents acting for you and employees you [added to your personal board](#your-employees) see an event's title.
 
 **Writing.** Work blocks, fixed-time Todos and deadlines go to one calendar named **Hundredfold**, which it creates.
 Every event there is private and marked as Hundredfold's. Blocks and fixed times are busy; deadlines are free.

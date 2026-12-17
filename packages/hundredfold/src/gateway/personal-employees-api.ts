@@ -11,6 +11,7 @@ import { readJsonBody } from "./http-helpers.js";
 import { operatorActor, personalBoard, type BoardHost } from "./private-boards.js";
 import { updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
 import { checkedNewEmployee, makeOwnEmployee, OPERATOR_ACCOUNT_UNSET, operatorIsShared, unmakeOwnEmployee, type NewFields } from "./personal-employee-make.js";
+import { takeOffTodos, workingOn, workingWords } from "./personal-employee-todos.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
 import { validateEmployeeUpdate } from "./org.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
@@ -20,10 +21,11 @@ import type { ApiContext } from "./api.js";
  * A person's own employees (spec 013, personal-department.md section 3; calls C81 and C88). The route that makes one, changes
  * one and takes one away: the only writer of a personal employee's file and of its row, so that nothing else can make one.
  *
- *   GET    /api/boards/personal/employees          the person's employees
- *   POST   /api/boards/personal/employees          {displayName, persona, engine?, model?}: a new one, under a name no session has used
- *   PATCH  /api/boards/personal/employees/:name    the same fields; 404 for one that is not theirs
- *   DELETE /api/boards/personal/employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so
+ *   GET    /api/personal-employees          the person's employees
+ *   POST   /api/personal-employees          {displayName, persona, engine?, model?}: a new one, under a name no session has used
+ *   PATCH  /api/personal-employees/:name    the same fields; 404 for one that is not theirs
+ *   DELETE /api/personal-employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so. It
+ *                                           comes off the Todos it holds in backlog or blocked (`todos`); 409 while it is working on one
  *
  * Only the person, and only where `@operator` is one account: where several owners share it, whose employee it would be is not
  * settled (`409 operator_account_unset`). A board member is refused: theirs come later, with limits this does not build. It is
@@ -160,22 +162,28 @@ async function change(ask: Ask, name: string): Promise<true> {
 function remove(ask: Ask, name: string): true {
   const current = theirs(ask, name);
   if (!current) return notFound(ask.res), true;
+  // One it is working on stops the whole removal, and nothing is taken off any Todo.
+  const working = workingOn(name);
+  if (working.length > 0) return json(ask.res, { error: workingWords(current.displayName, working), code: "employee_working", todos: working }, 409), true;
+  const released = takeOffTodos(name, ask.person);
+  if ("failed" in released) return json(ask.res, { error: `${current.displayName} could not be taken off ${released.failed}, so nothing was changed; try again`, code: "todos_not_released", todos: [released.failed] }, 409), true;
+  const taken = released.taken;
   // A calendar that named it as the scheduler's employee names none from now on, in the same action: they asked for it to go.
   const calendars = releaseEmployee(initDb(), ask.person, name);
   unmakeOwnEmployee(ask.host, name, current.department);
-  json(ask.res, { deleted: name, calendars });
+  json(ask.res, { deleted: name, calendars, todos: taken });
   return true;
 }
 
 /** Whether the path is one of these routes. */
 export const isPersonalEmployeesRoute = ({ pathname }: ParsedRoute): boolean =>
-  pathname === "/api/boards/personal/employees" || matchRoute("/api/boards/personal/employees/:name", pathname) !== null;
+  pathname === "/api/personal-employees" || matchRoute("/api/personal-employees/:name", pathname) !== null;
 
 /** `false` when the request is none of these routes. */
 export async function handlePersonalEmployeesApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
   const { method, pathname } = route;
-  const one = matchRoute("/api/boards/personal/employees/:name", pathname);
-  const collection = pathname === "/api/boards/personal/employees";
+  const one = matchRoute("/api/personal-employees/:name", pathname);
+  const collection = pathname === "/api/personal-employees";
   const wanted = collection ? ["GET", "POST"] : one ? ["PATCH", "DELETE"] : [];
   if (!wanted.includes(method)) return false;
   const db = initDb();

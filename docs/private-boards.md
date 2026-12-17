@@ -9,7 +9,7 @@ alone. This page says what the gateway enforces about a private board, and what 
 - An employee of its department, or one its owner added. A personal board's department is its
   person's own [employees](#a-persons-own-employees); employees lent to it before that stay on it
   and keep exactly the rights they had, and no new one is lent. Such an employee [can read your
-  calendar](calendar.md#add-an-employee-to-your-personal-board), with the titles of your Google events.
+  calendar](calendar.md#your-employees), with the titles of your Google events.
 - A session, through its employee, or through the person it acts for. A session a person starts
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
@@ -21,20 +21,17 @@ alone. This page says what the gateway enforces about a private board, and what 
 
 Nothing on a personal board is given to an employee outside it, by any route; only [its person's own
 employees](#a-persons-own-employees) take them. Its Todos carry `personalBoard`, by the board of their
-root, and the app still offers no Dispatch, Dispatch later, auto-start, agent or mention on them (the screens for a
-person's own employees come with them). An agent a Todo had before it moved there can still be taken off it.
+root. The app offers an **Agent** field and **Dispatch** on them for the person's own employees only; Dispatch later, auto-start and
+mention are still not offered on them, and a board member's Todo offers none. An agent a Todo had before it moved there can still be taken off it.
 
 ## A person's own employees
 
-Only the person makes one: `POST /api/boards/personal/employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
-them, `PATCH` and `DELETE` on `/api/boards/personal/employees/:name`). It is refused to anything but the person's own signed-in
+Only the person makes one: `POST /api/personal-employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
+them, `PATCH` and `DELETE` on `/api/personal-employees/:name`). It is refused to anything but the person's own signed-in
 browser (or, as for everything the operator does, the gateway's own token), to an agent session, to a board member, and with
 `409 operator_account_unset` while several owner accounts still share the operator. The name is made new each time, so it brings
 no earlier chat with it, and a file already under that name (even one that cannot be read as an employee) is never written over:
-the next name is taken. `personal` is the name of everyone's own board, so no board a person makes is given that slug (`400
-reserved_board_name`); a department that already has it (one made before this) keeps it, and then its employee grants
-(`/api/boards/personal/employees/:employee`) are answered as the person's own employees' route, so rename that department to reach
-them. An instance with none behaves as it always has.
+the next name is taken. Removing one takes it off the Todos it holds in backlog or blocked (each with its event; one in review, done or cancelled keeps it as its history), and is refused while it is working on a Todo (`409 employee_working`, naming it), with nothing taken off. An instance with none behaves as it always has. These routes are `/api/personal-employees`, not under `/api/boards`: the board routes are the grants on a board, and a board's slug (the first personal board's is `personal`) is never taken for these.
 
 A personal board's department holds employees that are its person's own. An employee is one only when its file
 names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route

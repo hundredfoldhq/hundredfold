@@ -61,7 +61,7 @@ describe("turning a calendar on", () => {
     expect(rowOf("planner")).toEqual({ employee: "planner", department: s.opBoard, person: "@operator" });
     expect(fs.existsSync(fileOf(s.opBoard, "planner"))).toBe(true);
     // It is made as any employee of theirs is: it is listed on their board, and it is theirs.
-    const listed = (await op("GET", "/api/boards/personal/employees")).body.employees as Array<{ name: string; displayName: string; engine: string }>;
+    const listed = (await op("GET", "/api/personal-employees")).body.employees as Array<{ name: string; displayName: string; engine: string }>;
     expect(listed.map((employee) => employee.name)).toContain("planner");
     expect(listed.find((employee) => employee.name === "planner")).toMatchObject({ displayName: "Planner" });
     expect((await import("../../calendar/privacy/personal-employees.js")).employeeStanding(h.db, "planner")).toMatchObject({ kind: "personal", person: "@operator", activeOwner: true });
@@ -114,8 +114,8 @@ describe("where none may be made", () => {
 
   it("is an instance where several owner accounts still share the operator: the calendar is on, none is made, and one is offered once it is settled", async () => {
     // Taking the planner away puts the calendar file back as it was seeded, and nothing is made while the operator is not settled.
-    const removed = await op("DELETE", "/api/boards/personal/employees/planner");
-    expect([removed.status, removed.body]).toEqual([200, { deleted: "planner", calendars: { cleared: ["@operator"], left: [] } }]);
+    const removed = await op("DELETE", "/api/personal-employees/planner");
+    expect([removed.status, removed.body]).toEqual([200, { deleted: "planner", calendars: { cleared: ["@operator"], left: [] }, todos: [] }]);
     expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
     expect([rowOf("planner"), fs.existsSync(fileOf(s.opBoard, "planner"))]).toEqual([undefined, false]);
     world.forgetChoice(h);
@@ -210,7 +210,7 @@ describe("a calendar that was on before", () => {
 
 describe("a failure to make the planner", () => {
   const withoutPlanner = async (): Promise<void> => {
-    if (rowOf("planner")) expect((await op("DELETE", "/api/boards/personal/employees/planner")).status).toBe(200);
+    if (rowOf("planner")) expect((await op("DELETE", "/api/personal-employees/planner")).status).toBe(200);
     expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
   };
   /** Turn the calendar on while `fail` is in the way: it is on, nothing is made, and nothing is left of an attempt. */
@@ -299,7 +299,7 @@ describe("a failure to make the planner", () => {
 
 describe("a planner never holds the calendar it was made for", () => {
   const withoutPlanner = async (): Promise<void> => {
-    if (rowOf("planner")) expect((await op("DELETE", "/api/boards/personal/employees/planner")).status).toBe(200);
+    if (rowOf("planner")) expect((await op("DELETE", "/api/personal-employees/planner")).status).toBe(200);
     expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
   };
   const employeeYaml = (): Record<string, unknown> => yamlLoad(fs.readFileSync(fileOf(s.opBoard, "planner"), "utf-8")) as Record<string, unknown>;
@@ -458,7 +458,7 @@ describe("what a calendar file may name", () => {
   });
 
   it("still has its engine and model on the operator's list: the person's own employee is theirs, the machine is not", async () => {
-    const made = await op("POST", "/api/boards/personal/employees", { displayName: "Scribe", persona: "I write the notes.", engine: "opencode", model: "some-model" });
+    const made = await op("POST", "/api/personal-employees", { displayName: "Scribe", persona: "I write the notes.", engine: "opencode", model: "some-model" });
     expect(made.status, made.text).toBe(201);
     const refused = await save(op, seeded("scribe"));
     expect([refused.status, issuesOf(refused)]).toEqual([422, [
@@ -474,7 +474,7 @@ describe("what a calendar file may name", () => {
       config.calendar!.runs = original;
     }
     // Taking it away names none in the file, and the planner is named again by hand.
-    const removed = await op("DELETE", "/api/boards/personal/employees/scribe");
+    const removed = await op("DELETE", "/api/personal-employees/scribe");
     expect(removed.body.calendars).toEqual({ cleared: ["@operator"], left: [] });
     expect((await save(op, seeded("planner"))).status).toBe(200);
   });
@@ -533,7 +533,7 @@ describe("who reads the planner's run, and who answers for it", () => {
 
   it("is read by its person alone: not by the planner's own chat, another of their employees, an outside employee or the other owner", async () => {
     const { createSession } = await import("../../sessions/registry.js");
-    const made = await op("POST", "/api/boards/personal/employees", { displayName: "Scribe", persona: "I write the notes." });
+    const made = await op("POST", "/api/personal-employees", { displayName: "Scribe", persona: "I write the notes." });
     expect(made.status, made.text).toBe(201);
     const plannerChat = await chatOf("planner");
     const scribeChat = await chatOf(made.body.name);
@@ -554,7 +554,7 @@ describe("who reads the planner's run, and who answers for it", () => {
     }
     expect((await sam("GET", `/api/sessions/${runSession}`)).status).toBe(404);
     expect(JSON.stringify((await op("GET", "/api/sessions?limit=0")).body)).toContain(runSession);
-    expect((await op("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
+    expect((await op("DELETE", `/api/personal-employees/${made.body.name}`)).status).toBe(200);
   });
 
   it("is answered for from its record: the planner's chat reads the runs of its person's calendar, and their reasons", async () => {
@@ -678,7 +678,7 @@ describe("what starts a run as an employee", () => {
 
   it("is a planner made again under a fresh name once the first is removed, which brings none of its chats", async () => {
     finish();
-    const removed = await op("DELETE", "/api/boards/personal/employees/planner");
+    const removed = await op("DELETE", "/api/personal-employees/planner");
     expect(removed.body.calendars).toEqual({ cleared: ["@operator"], left: [] });
     expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
     // The old chats stay, with their own marks, and belong to no employee of theirs now.
@@ -965,7 +965,7 @@ describe("the model a run will really use is the one judged", () => {
     try {
       withDefault("opus");
       // Made on an instance whose default model is set, as a shipped one is: it records none.
-      expect((await op("DELETE", `/api/boards/personal/employees/${plannerOf()}`)).status).toBe(200);
+      expect((await op("DELETE", `/api/personal-employees/${plannerOf()}`)).status).toBe(200);
       expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
       const turnedOn = await op("PATCH", SETTINGS, { enabled: true });
       expect(turnedOn.body.plannerMade).toMatchObject({ made: true });
@@ -984,16 +984,16 @@ describe("the model a run will really use is the one judged", () => {
   it("is not said to be sonnet where its runs use another: the employee's own list shows the file's model and the model its runs use", async () => {
     try {
       withDefault("opus");
-      const listed = (await op("GET", "/api/boards/personal/employees")).body.employees as Array<Record<string, unknown>>;
+      const listed = (await op("GET", "/api/personal-employees")).body.employees as Array<Record<string, unknown>>;
       expect(listed.find((employee) => employee.name === plannerOf())).toMatchObject({ model: null, runModel: "opus" });
       // An employee no calendar names has no model of its scheduler to say.
-      const made = await op("POST", "/api/boards/personal/employees", { displayName: "Reader", persona: "I read." });
+      const made = await op("POST", "/api/personal-employees", { displayName: "Reader", persona: "I read." });
       expect(made.status, made.text).toBe(201);
       expect(made.body).toMatchObject({ model: null });
       expect(made.body).not.toHaveProperty("runModel");
-      expect((await op("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
+      expect((await op("DELETE", `/api/personal-employees/${made.body.name}`)).status).toBe(200);
       withDefault("sonnet");
-      const moved = (await op("GET", "/api/boards/personal/employees")).body.employees as Array<Record<string, unknown>>;
+      const moved = (await op("GET", "/api/personal-employees")).body.employees as Array<Record<string, unknown>>;
       expect(moved.find((employee) => employee.name === plannerOf())).toMatchObject({ model: null, runModel: "sonnet" });
     } finally {
       restore();
@@ -1008,13 +1008,13 @@ describe("the model a run will really use is the one judged", () => {
     h.context.getConfig = () => { const given = real(); return { ...given, engines: { ...given.engines, claude: { model: "opus" }, opencode: { model: "some/model" } } } as typeof given; };
     try {
       config.calendar!.runs = { allowed: { engines: ["claude", "opencode"] } };
-      const made = await op("POST", "/api/boards/personal/employees", { displayName: "Opencoder", persona: "I plan.", engine: "opencode" });
+      const made = await op("POST", "/api/personal-employees", { displayName: "Opencoder", persona: "I plan.", engine: "opencode" });
       expect(made.status, made.text).toBe(201);
       expect((await save(op, seeded(made.body.name))).status).toBe(200);
       expect(await problems()).toEqual([]);
       // The same calendar with no employee has no problem, and so a planner made on opencode only is not taken back for one.
-      expect((await op("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
-      expect((await op("DELETE", `/api/boards/personal/employees/${plannerOf()}`)).status).toBe(200);
+      expect((await op("DELETE", `/api/personal-employees/${made.body.name}`)).status).toBe(200);
+      expect((await op("DELETE", `/api/personal-employees/${plannerOf()}`)).status).toBe(200);
       expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
       config.calendar!.runs = { allowed: { engines: ["opencode"] } };
       const turnedOn = await op("PATCH", SETTINGS, { enabled: true });
@@ -1025,7 +1025,7 @@ describe("the model a run will really use is the one judged", () => {
       h.context.getConfig = real;
     }
     // Put back what the other tests find: a planner made under the instance's own list.
-    expect((await op("DELETE", `/api/boards/personal/employees/${plannerOf()}`)).status).toBe(200);
+    expect((await op("DELETE", `/api/personal-employees/${plannerOf()}`)).status).toBe(200);
     expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
     expect((await op("PATCH", SETTINGS, { enabled: true })).body.plannerMade).toMatchObject({ made: true });
   });
@@ -1186,16 +1186,16 @@ describe("what takes a planner back, and what leaves a calendar alone", () => {
   it("clears the planner from the file only when the employee removed is the one it names", async () => {
     const before = fs.readFileSync(calendarFile("@operator"), "utf-8");
     expect(before).toMatch(/^employee: planner/m);
-    const made = await op("POST", "/api/boards/personal/employees", { displayName: "Bystander", persona: "I stand by." });
+    const made = await op("POST", "/api/personal-employees", { displayName: "Bystander", persona: "I stand by." });
     expect(made.status, made.text).toBe(201);
-    const removed = await op("DELETE", `/api/boards/personal/employees/${made.body.name}`);
+    const removed = await op("DELETE", `/api/personal-employees/${made.body.name}`);
     expect([removed.status, removed.body.calendars]).toEqual([200, { cleared: [], left: [] }]);
     expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(before);
   });
 
   it("gives no planner to a calendar file that has a problem of its own, and makes no employee", async () => {
     const name = h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() as string;
-    expect((await op("DELETE", `/api/boards/personal/employees/${name}`)).status).toBe(200);
+    expect((await op("DELETE", `/api/personal-employees/${name}`)).status).toBe(200);
     expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
     const bytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
     const broken = bytes.replace(/^defaultEstimateMin: .*$/m, "defaultEstimateMin: -5");
@@ -1223,28 +1223,28 @@ describe("a person's own employees are those of every name that is them", () => 
     const names = (reply: { body: { employees: Array<{ name: string }> } }): string[] => reply.body.employees.map((employee) => employee.name);
     try {
       // Before the handover Sam is an owner like any other, and the employee is theirs.
-      expect(names(await sam("GET", "/api/boards/personal/employees"))).toContain(samPlanner);
+      expect(names(await sam("GET", "/api/personal-employees"))).toContain(samPlanner);
       expect((await world2.asOwner(h, s.op, "PATCH", "/api/calendar/operator-account", { accountId: s.other.id, confirm: true })).status).toBe(200);
       // The `@operator` calendar names it too, as any calendar of the person may.
       fs.writeFileSync(calendarFile("@operator"), seeded(samPlanner));
       // Sam, now the operator, still has it: listed, edited, and the same through the member's and the old operator's eyes.
-      expect(names(await sam("GET", "/api/boards/personal/employees"))).toContain(samPlanner);
-      const edited = await sam("PATCH", `/api/boards/personal/employees/${samPlanner}`, { displayName: "Sam's planner" });
+      expect(names(await sam("GET", "/api/personal-employees"))).toContain(samPlanner);
+      const edited = await sam("PATCH", `/api/personal-employees/${samPlanner}`, { displayName: "Sam's planner" });
       expect([edited.status, edited.body.displayName]).toEqual([200, "Sam's planner"]);
       // The old operator, without the role, reaches none of them; nor does a board member.
-      expect(names(await op("GET", "/api/boards/personal/employees"))).not.toContain(samPlanner);
-      expect((await op("PATCH", `/api/boards/personal/employees/${samPlanner}`, { displayName: "mine now" })).status).toBe(404);
-      expect((await op("DELETE", `/api/boards/personal/employees/${samPlanner}`)).status).toBe(404);
+      expect(names(await op("GET", "/api/personal-employees"))).not.toContain(samPlanner);
+      expect((await op("PATCH", `/api/personal-employees/${samPlanner}`, { displayName: "mine now" })).status).toBe(404);
+      expect((await op("DELETE", `/api/personal-employees/${samPlanner}`)).status).toBe(404);
       // A member has none of these routes, and so reaches neither.
-      expect((await mel("PATCH", `/api/boards/personal/employees/${samPlanner}`, { displayName: "mine now" })).status).toBeGreaterThanOrEqual(403);
-      expect((await mel("DELETE", `/api/boards/personal/employees/${samPlanner}`)).status).toBeGreaterThanOrEqual(403);
+      expect((await mel("PATCH", `/api/personal-employees/${samPlanner}`, { displayName: "mine now" })).status).toBeGreaterThanOrEqual(403);
+      expect((await mel("DELETE", `/api/personal-employees/${samPlanner}`)).status).toBeGreaterThanOrEqual(403);
       expect(rowOf(samPlanner)).toBeDefined();
       // A new employee still goes where it does today: to the board the person has now, as theirs.
-      const made = await sam("POST", "/api/boards/personal/employees", { displayName: "Newcomer", persona: "I am new." });
+      const made = await sam("POST", "/api/personal-employees", { displayName: "Newcomer", persona: "I am new." });
       expect([made.status, made.body.department]).toEqual([201, (await sam("GET", "/api/boards/personal")).body.department]);
-      expect((await sam("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
+      expect((await sam("DELETE", `/api/personal-employees/${made.body.name}`)).status).toBe(200);
       // Removing it clears every calendar of Sam's that named it, in the same action.
-      const removed = await sam("DELETE", `/api/boards/personal/employees/${samPlanner}`);
+      const removed = await sam("DELETE", `/api/personal-employees/${samPlanner}`);
       expect(removed.status, removed.text).toBe(200);
       expect(removed.body.calendars.cleared.sort()).toEqual(["@operator", s.other.slot].sort());
       expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toMatch(/^employee: null/m);

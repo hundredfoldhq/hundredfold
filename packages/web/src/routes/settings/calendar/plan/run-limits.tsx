@@ -54,7 +54,13 @@ function Unlimited({ label, used, perDay }: { label: string; used: number; perDa
   )
 }
 
-/** What each person's runs have cost this month, and the runs whose cost is not known. */
+/** What a person's month came to in words: their runs, and their own employees' chats where there were any. */
+export function spendWords(row: SpendWire): string {
+  const parts = [countOf(row.runs, "run"), ...(row.chats ? [countOf(row.chats, "chat")] : [])]
+  return `${parts.join(", ")}, ${usd(row.costUsd)}`
+}
+
+/** What each person has cost this month, their runs and their own employees' chats, and the runs whose cost is not known. */
 function Spend({ rows, everyone }: { rows: readonly SpendWire[]; everyone: boolean }) {
   if (rows.length === 0) return null
   return (
@@ -67,7 +73,7 @@ function Spend({ rows, everyone }: { rows: readonly SpendWire[]; everyone: boole
           <li key={row.owner} className="flex flex-wrap items-baseline justify-between gap-x-[var(--space-3)] text-[length:var(--text-footnote)]">
             <span className="min-w-0 break-words text-[var(--text-primary)]">{row.name}</span>
             <span className="tabular-nums text-[var(--text-secondary)]">
-              {countOf(row.runs, "run")}, {usd(row.costUsd)}
+              {spendWords(row)}
               {row.costUnknownRuns > 0 && <span className="text-[var(--warning-soft-foreground)]"> · {countOf(row.costUnknownRuns, "run")}, cost not known</span>}
             </span>
           </li>

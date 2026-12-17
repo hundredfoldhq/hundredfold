@@ -164,9 +164,11 @@ Settled while it was built, on real days.
 - **Two at once in a narrow column** (under about 124px, as with the lists open beside a week) are laid a step over one another
   like four or more, as half of it would break every word.
 - **Editors.** One that somebody has changed, by typing or by choosing, stays open whatever happens behind it: a press
-  elsewhere, a scroll, other days, another view. Only Escape, its × and Cancel close it. One nobody has changed goes with what it was
-  opened from. There is never a second, in the tab or in the sidebar: one that has been changed keeps the focus and nothing opens
-  over it, and one that has not gives way. Its buttons stay in view however short the window is.
+  elsewhere, a scroll, other days, another view. Only Escape, its ×, Cancel, or answering Leave close it. Leaving the Calendar
+  page (a link, the rail, back) with one that has been changed asks "Leave the calendar?", and Stay, the first answer, leaves
+  everything as it was; an unchanged one asks nothing, and closing or reloading the tab is the browser's own question. One nobody
+  has changed goes with what it was opened from. There is never a second, in the tab or in the sidebar: one that has been changed
+  keeps the focus and nothing opens over it, and one that has not gives way. Its buttons stay in view however short the window is.
 - **Four or more at once** are dealt at shorter steps, as far as they fit, and the one under the pointer or the focus comes to
   the front. The keyboard goes through a day in the order of its times, with blocked time among the rest.
 - **Forest on a dark surface** was looked at as well as measured: as a block it stands clear of the ground (2.4:1,

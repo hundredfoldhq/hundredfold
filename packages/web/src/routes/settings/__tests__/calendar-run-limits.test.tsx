@@ -29,7 +29,7 @@ beforeEach(() => {
     caps: { runsPerDay: { used: 3, limit: 30 }, monthlyUsd: { used: 42.5, limit: null } },
     spend: [
       { owner: '@operator', name: 'You', runs: 5, costUsd: 40, costUnknownRuns: 0 },
-      { owner: 'user:a', name: 'Rae', runs: 3, costUsd: 2.5, costUnknownRuns: 2 },
+      { owner: 'user:a', name: 'Rae', runs: 3, costUsd: 2.5, runsCostUsd: 1, chatsCostUsd: 1.5, chats: 2, costUnknownRuns: 2 },
     ],
     file: 'calendar/operator.md', may: { changeSettings: true, changeLimits: true },
     allowed: { engines: ['claude'], models: ['opus'], employees: [] },
@@ -107,7 +107,7 @@ describe('what each person has spent this month', () => {
     show({ limits: limits({ monthlyUsd: null }) })
     const list = await screen.findByRole('list', { name: 'Spend this month' })
     const rows = within(list).getAllByRole('listitem').map((row) => row.textContent)
-    expect(rows).toEqual(['You5 runs, $40.00', 'Rae3 runs, $2.50 · 2 runs, cost not known'])
+    expect(rows).toEqual(['You5 runs, $40.00', 'Rae3 runs, 2 chats, $2.50 · 2 runs, cost not known'])
   })
 
   it('shows a member their own and nobody else', async () => {

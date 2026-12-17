@@ -10,7 +10,7 @@ process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfol
 vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 
 /**
- * The route that makes a person's own employee (call C88, `/api/boards/personal/employees`), the last of the child: nothing can
+ * The route that makes a person's own employee (call C88, `/api/personal-employees`), the last of the child: nothing can
  * have one before it, so everything above it already holds. Only the person, only where `@operator` is one account, and never a
  * board member; it is the only writer of an employee's file and row.
  */
@@ -37,7 +37,7 @@ afterAll(async () => { await h?.close(); });
 
 const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
 const sam = (method: string, url: string, body?: unknown) => world.asOwner(h, s.other, method, url, body);
-const BASE = "/api/boards/personal/employees";
+const BASE = "/api/personal-employees";
 const fileOf = (department: string, name: string): string => path.join(process.env.HUNDREDFOLD_HOME!, "org", department, `${name}.yaml`);
 const rowOf = (name: string) => h.db.prepare("SELECT employee, department, person, fingerprint FROM personal_employees WHERE employee = ?").get(name) as
   { employee: string; department: string; person: string; fingerprint: string } | undefined;
@@ -184,6 +184,104 @@ describe("changing and removing one", () => {
     expect(fs.existsSync(fileOf(s.opBoard, name))).toBe(false);
     expect((await h.request("GET", `/api/work-items/${s.opTodo}`, { bearer: true, headers: asSession })).status).toBe(404);
     expect((await op("GET", BASE)).body.employees.map((employee: { name: string }) => employee.name)).not.toContain(name);
+  });
+});
+
+describe("what removing one does to the Todos it holds", () => {
+  type Who = typeof s.op;
+  /** A Todo on that person's own board, given to the employee and in the status asked. */
+  async function held(who: Who, board: string, name: string, title: string, status: string): Promise<string> {
+    const made = await world.asOwner(h, who, "POST", "/api/work-items", { title, department: board });
+    const id = made.body.workItem.id as string;
+    const given = await world.asOwner(h, who, "POST", `/api/work-items/${id}/assign`, { assignee: name });
+    expect(given.status, given.text).toBeLessThan(300);
+    if (status !== "backlog") h.db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run(status, id);
+    return id;
+  }
+  const row = (id: string) => h.db.prepare("SELECT assignee, status FROM work_items WHERE id = ?").get(id) as { assignee: string | null; status: string };
+  const events = (id: string) => (h.db.prepare("SELECT count(*) FROM work_item_events WHERE work_item_id = ?").pluck().get(id) as number);
+
+  it.each([
+    ["the operator's", () => ({ who: s.op, board: s.opBoard, ask: op })],
+    ["another owner's", () => ({ who: s.other, board: s.otherBoard, ask: sam })],
+  ])("takes %s employee off what is in backlog or blocked, with an event for each, and leaves the rest as history", async (_label, pick) => {
+    const { who, board, ask } = pick();
+    const made = await ask("POST", BASE, { displayName: "Errand Runner", persona: "I run errands." });
+    const name = made.body.name as string;
+    const [waiting, stuck, reviewed, finished, dropped] = [
+      await held(who, board, name, "Waiting", "backlog"), await held(who, board, name, "Stuck", "blocked"),
+      await held(who, board, name, "Reviewed", "in_review"), await held(who, board, name, "Finished", "done"), await held(who, board, name, "Dropped", "cancelled"),
+    ];
+    const before = events(waiting);
+    const removed = await ask("DELETE", `${BASE}/${name}`);
+    expect(removed.status, removed.text).toBe(200);
+    expect([...removed.body.todos].sort()).toEqual([waiting, stuck].sort());
+    expect([row(waiting).assignee, row(stuck).assignee]).toEqual([null, null]);
+    expect(events(waiting)).toBeGreaterThan(before);
+    expect([reviewed, finished, dropped].map((id) => row(id).assignee)).toEqual([name, name, name]);
+    expect(rowOf(name)).toBeUndefined();
+  });
+
+  it("refuses the whole removal while it is working on one, and says which, taking nothing off", async () => {
+    const made = await op("POST", BASE, { displayName: "Busy Bee", persona: "I am busy." });
+    const name = made.body.name as string;
+    const waiting = await held(s.op, s.opBoard, name, "Waiting", "backlog");
+    const working = await held(s.op, s.opBoard, name, "Working", "executing");
+    const refused = await op("DELETE", `${BASE}/${name}`);
+    expect([refused.status, refused.body.code, refused.body.todos]).toEqual([409, "employee_working", [working]]);
+    expect(refused.body.error).toContain(working);
+    expect(refused.body.error).toMatch(/stop that chat or wait for it to finish/i);
+    expect(row(waiting).assignee).toBe(name);
+    expect(rowOf(name)).toBeDefined();
+    // Once it has finished, the same request goes through.
+    h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(working);
+    expect((await op("DELETE", `${BASE}/${name}`)).status).toBe(200);
+    expect([row(waiting).assignee, row(working).assignee]).toEqual([null, name]);
+  });
+});
+
+describe("a removal that cannot take it off one of its Todos", () => {
+  it("changes nothing: the ones before it stay as they were and the employee stays", async () => {
+    const made = await op("POST", BASE, { displayName: "Half Done", persona: "x" });
+    const name = made.body.name as string;
+    const ids: string[] = [];
+    for (const title of ["First", "Second", "Third"]) {
+      const todo = await world.asOwner(h, s.op, "POST", "/api/work-items", { title, department: s.opBoard });
+      const id = todo.body.workItem.id as string;
+      await world.asOwner(h, s.op, "POST", `/api/work-items/${id}/assign`, { assignee: name });
+      ids.push(id);
+    }
+    const assigneeOf = (id: string) => h.db.prepare("SELECT assignee FROM work_items WHERE id = ?").pluck().get(id);
+    // The last one refuses to be taken off, as one changed under the request would.
+    h.db.exec(`CREATE TRIGGER refuse_release BEFORE UPDATE ON work_items WHEN NEW.id = '${ids[2]}' AND NEW.assignee IS NULL BEGIN SELECT RAISE(ABORT, 'held'); END`);
+    try {
+      const refused = await op("DELETE", `${BASE}/${name}`);
+      expect([refused.status, refused.body.code, refused.body.todos]).toEqual([409, "todos_not_released", [ids[2]]]);
+      expect(ids.map(assigneeOf)).toEqual([name, name, name]);
+      expect(rowOf(name)).toBeDefined();
+      expect(fs.existsSync(fileOf(s.opBoard, name))).toBe(true);
+    } finally {
+      h.db.exec("DROP TRIGGER refuse_release");
+    }
+    expect((await op("DELETE", `${BASE}/${name}`)).status).toBe(200);
+    expect(ids.map(assigneeOf)).toEqual([null, null, null]);
+  });
+});
+
+describe("the board whose slug is personal", () => {
+  const lend = (department: string, employee: string) =>
+    h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, 'seed', ?)").run(department, employee, new Date().toISOString());
+
+  it("has its grants read and revoked on the board routes, which a person's own employees do not shadow", async () => {
+    expect(s.opBoard).toBe("personal");
+    lend(s.opBoard, "alice");
+    const listed = await op("GET", "/api/boards/personal/employees");
+    expect([listed.status, listed.body.employees]).toEqual([200, ["alice"]]);
+    // Not the own-employee list: that is a route of its own.
+    expect((await op("GET", BASE)).body.employees.map((employee: { name: string }) => employee.name)).not.toContain("alice");
+    const revoked = await op("DELETE", "/api/boards/personal/employees/alice");
+    expect([revoked.status, revoked.body.employees]).toEqual([200, []]);
+    expect((await op("GET", "/api/boards/personal/employees")).body.employees).toEqual([]);
   });
 });
 

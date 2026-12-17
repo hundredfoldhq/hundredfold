@@ -20,6 +20,7 @@ import { ReadFailed } from "./read-state"
 import { StatusButton } from "./runs/status-button"
 import { addDays, addMonths, spanParts } from "./time"
 import { useCalendarBetween, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
+import { useEmployeeNamer } from "./use-employee-namer"
 import { useSeries } from "./use-series"
 import { ViewSwitch } from "./view-switch"
 
@@ -104,9 +105,10 @@ function Month({ data, owner, grid, bare }: { data: CalendarWire; owner: string 
   const { zone, today } = useToday()
   const series = useSeries(owner).data ?? []
   const defaultScheduleId = useCalendarSettings(owner).data?.defaultScheduleId
+  const nameOf = useEmployeeNamer()
   const room = useRef<HTMLDivElement>(null)
   const lines = useMonthLines(room, grid.days.length / 7)
-  const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId }, lines)
+  const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId, nameOf }, lines)
   return <MonthView gridRef={room} bare={bare} month={grid.month} cells={cells} onOpen={(day) => setCalendarUi({ anchor: day, mode: "day" })} />
 }
 
@@ -132,7 +134,7 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
   const [lists, setLists] = useState(false)
   const { mode, anchor, grid, read, data, days, title } = useShown(owner, usePaneWidth(main))
   return (
-    <EditorHost><div className="cal cal-page" data-testid="calendar-page">
+    <EditorHost page><div className="cal cal-page" data-testid="calendar-page">
       <div ref={main} className="cal-main">
         <Bar data={read.data} days={days} mode={mode} anchor={anchor} title={title} lists={lists} onLists={() => setLists(!lists)} alone={withLists} />
         {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
