@@ -397,6 +397,13 @@ describe("what it starts and delegates: judged as the start it ends in", () => {
     const again = await as(planner, "POST", "/api/delegations", { task: "Once only", employee: SCRIBE, idempotencyKey: "delegate-once" });
     expect([again.status, again.body.workItemId, again.body.sessionId], again.text).toEqual([200, first.body.workItemId, first.body.sessionId]);
     expect(h.db.prepare("SELECT COUNT(*) FROM work_items WHERE title = 'Once only'").pluck().get()).toBe(1);
+    // A later session on the Todo, more recently active, is not the one the delegation started.
+    const columns = (h.db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).map((c) => c.name);
+    const list = columns.join(", ");
+    const copied = columns.map((c) => (c === "id" ? "'later-session'" : c === "created_at" || c === "last_activity" ? "'2999-01-01T00:00:00.000Z'" : c)).join(", ");
+    h.db.prepare(`INSERT INTO sessions (${list}) SELECT ${copied} FROM sessions WHERE id = ?`).run(first.body.sessionId);
+    const third = await as(planner, "POST", "/api/delegations", { task: "Once only", employee: SCRIBE, idempotencyKey: "delegate-once" });
+    expect([third.status, third.body.sessionId], third.text).toEqual([200, first.body.sessionId]);
   });
 
   it("is told what became of a member's start and no session id", async () => {

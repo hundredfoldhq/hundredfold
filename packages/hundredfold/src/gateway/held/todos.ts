@@ -560,7 +560,8 @@ function replayedDelegation(held: HeldContext, request: DelegateRequest): boolea
   if (request.workItemId !== undefined || typeof request.key !== "string" || !request.key.trim()) return false;
   const prior = getWorkItemBySourceRef("connector", memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(request.key)}`));
   if (!prior) return false;
-  const session = listSessionsByWorkItem(prior.id)[0];
+  // The Todo was made by this delegation and started at once: the session it started is the oldest one on it.
+  const session = [...listSessionsByWorkItem(prior.id)].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   json(held.res, { workItemId: prior.id, sessionId: session?.id ?? null, employee: prior.assignee, status: session?.status ?? null, title: prior.title, replayed: true }, 200);
   return true;
 }

@@ -29,7 +29,7 @@ const NOT_HANDED_OUT: Readonly<Record<string, string>> = {
   "accounts/member-routes.ts": "a member's own sign-ins, which are not chat sessions",
   "gateway/board-walk-api.ts": "its replies are pruned (private-read-filter.ts)",
   "gateway/delegation-fresh-session.ts": "the caller's own children, to pick one to hand a Todo to",
-  "gateway/held/chats.ts": "a held session's own chats: those held for the same member with an employee of theirs, which `ownChat` decides one by one",
+  "gateway/held/todos.ts": "the sessions on a Todo its own held session made on its person's personal board, to answer a replayed delegation with the one it started",
   "gateway/server.ts": "ids, to sweep files left by sessions that are gone",
   "gateway/session-fallback-cascade.ts": "the sessions below one the caller may change; a scheduler run has no parent",
   "gateway/status-reconciler.ts": "to settle sessions left running",
