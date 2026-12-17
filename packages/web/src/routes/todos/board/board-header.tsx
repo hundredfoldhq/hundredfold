@@ -17,6 +17,8 @@ type BoardCounts = {
   attentionCount: number
   openCount: number
   blockedTotal: number
+  /** Todos the chips leave showing, of every Todo on the board; absent until the gateway has counted them. */
+  scopeCount?: { shown: number; total: number }
 }
 
 type BoardHeaderProps = BoardCounts & {
@@ -43,6 +45,7 @@ function BoardSubtitle({
   attentionCount,
   openCount,
   blockedTotal,
+  scopeCount,
 }: BoardCounts & { deptPrefix: string | undefined; archived: boolean; isPrivate: boolean }) {
   return (
     <>
@@ -66,6 +69,12 @@ function BoardSubtitle({
               <>
                 <Dot />
                 <span>{blockedTotal} blocked</span>
+              </>
+            )}
+            {scopeCount && (
+              <>
+                <Dot />
+                <span data-testid="board-scope-count" className="tabular-nums">{scopeCount.shown} of {scopeCount.total} shown</span>
               </>
             )}
           </>

@@ -126,7 +126,7 @@ describe("the sprint filter", () => {
     const all = [ACTIVE, NEXT, OLD]
     expect(sprintFilterLabel(undefined, all)).toBeUndefined()
     expect(sprintFilterLabel([], all)).toBeUndefined()
-    expect(sprintFilterLabel(["none"], all)).toBe("No sprint")
+    expect(sprintFilterLabel(["none"], all)).toBe("Backlog")
     expect(sprintFilterLabel(["active"], all)).toBe("Sprint 1 (active)")
     expect(sprintFilterLabel(["active"], [NEXT])).toBe("Active sprint")
     expect(sprintFilterLabel([NEXT.id], all)).toBe("Sprint 2")
@@ -136,8 +136,8 @@ describe("the sprint filter", () => {
 
   it("reads several sprints as a short list on the chip", () => {
     const all = [ACTIVE, NEXT, OLD]
-    expect(sprintFilterLabel(["none", ACTIVE.id], all)).toBe("No sprint, Sprint 1")
-    expect(sprintFilterLabel(["none", "active", NEXT.id], all)).toBe("No sprint +2")
+    expect(sprintFilterLabel(["none", ACTIVE.id], all)).toBe("Backlog, Sprint 1")
+    expect(sprintFilterLabel(["none", "active", NEXT.id], all)).toBe("Backlog +2")
   })
 
   it("ticks an entry in and out, and an emptied selection is no filter", () => {
