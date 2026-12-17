@@ -395,6 +395,14 @@ describe("what it may do, row by row", () => {
     expect((await as(id, "POST", `/api/work-items/${mine}/status`, { status: "executing" })).status).toBe(403);
     expect((await member(cleo, "POST", `/api/member/todos/${mine}/assign`, { assignee: PLANNER })).status).toBe(200);
     for (const status of ["executing", "backlog", "executing", "blocked", "executing", "in_review"]) {
+      // A move into blocked rests on a comment of the mover's own that tags who it waits on: the refusal says whom.
+      if (status === "blocked") {
+        const bare = await as(id, "POST", `/api/work-items/${mine}/status`, { status, blockKind: "needs_input" });
+        expect(bare.status).toBe(400);
+        expect((await as(id, "POST", `/api/work-items/${mine}/comments`, { body: "Waiting" })).status).toBe(201);
+        const tag = /@[A-Za-z0-9_]+/.exec((await as(id, "POST", `/api/work-items/${mine}/status`, { status, blockKind: "needs_input" })).body.error as string)![0];
+        expect((await as(id, "POST", `/api/work-items/${mine}/comments`, { body: `Waiting on ${tag}` })).status).toBe(201);
+      }
       const moved = await as(id, "POST", `/api/work-items/${mine}/status`, { status, ...(status === "blocked" ? { blockKind: "needs_input" } : {}) });
       expect([status, moved.status]).toEqual([status, 200]);
     }

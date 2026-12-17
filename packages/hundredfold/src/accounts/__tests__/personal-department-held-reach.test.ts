@@ -576,7 +576,9 @@ describe("on their own personal board a member assigns, starts and goes on editi
     expect((await edit(id, "Edited with an employee in it")).status).toBe(200);
     const started = await member(cleo, "POST", `/api/member/todos/${id}/start`, {});
     expect([200, 201], started.text).toContain(started.status);
-    const worker = registry.getSession(started.body.sessionId)!;
+    // A member is not told which session it is (no member route names one): it is read from the registry.
+    expect(JSON.stringify(started.body)).not.toContain("sessionId");
+    const worker = registry.listSessionsByWorkItem(id)[0]!;
     expect(worker.employee).toBe(SCRIBE);
     expect((await import("../../sessions/held/held-sessions.js")).getHold(worker.id)).toMatchObject({ person: `user:${cleo.userId}` });
     expect(h.db.prepare("SELECT person FROM session_people WHERE session_id = ?").pluck().all(worker.id)).toEqual([`user:${cleo.userId}`]);

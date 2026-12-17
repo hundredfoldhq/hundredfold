@@ -19,18 +19,23 @@ import { isTodoId } from "../../work-items/id.js";
 import { memberSourceRef } from "../../work-items/member-identity.js";
 import { writeTodoPerson } from "../../work-items/todo-people.js";
 import {
-  WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
+  WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemBySourceRef, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
   type CreateWorkItemInput, type WorkItem,
 } from "../../work-items/store.js";
 import { BLOCK_KINDS } from "../../work-items/blocks.js";
 import { TransitionError, transition } from "../../work-items/transitions.js";
 import { workItemTreePayload } from "../work-item-payload.js";
-import { readWorkItemQueryParams } from "../work-item-query.js";
+import { readStartAtField, readStoredDate, readWorkItemQueryParams } from "../work-item-query.js";
 import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
-import { startTodoDispatcher } from "../todo-dispatch.js";
+import { preSpawnRefusal, startTodoDispatcher } from "../todo-dispatch.js";
+import { BLOCKED_NEEDS_COMMENT, blockedNeedsTag, blockerCommentFor } from "../../work-items/blocker-comment.js";
+import { blockerAddressee } from "../../work-items/blocker-addressee.js";
+import { parseMentions } from "../../work-items/mentions.js";
+import { memberStartRefusal } from "../member-start.js";
 import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
+import { listSessionsByWorkItem } from "../../sessions/registry.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { actorOfHeld, behindOf, starterOf, type HeldContext } from "./context.js";
 
@@ -142,10 +147,14 @@ class NotMadeOrHeldError extends Error {
   constructor() { super("You may edit a Todo you made or hold"); }
 }
 
+/** A move into blocked without the comment that gives its reason. */
+class BlockerRefusedError extends Error {}
+
 type Answer = [new (...args: never[]) => Error, (held: HeldContext, err: never) => void];
 const ANSWERS: readonly Answer[] = [
   [NotMemberEditableError, (held, err: NotMemberEditableError) => void json(held.res, { error: err.message, code: "todo_not_member_editable" }, 403)],
   [NotMadeOrHeldError, (held, err: NotMadeOrHeldError) => void json(held.res, { error: err.message, code: "todo_not_held" }, 403)],
+  [BlockerRefusedError, (held, err: BlockerRefusedError) => badRequest(held.res, err.message)],
   [NotVisibleError, (held) => notFound(held.res)],
   [RoleRefusedError, (held) => void json(held.res, { error: ROLE_REFUSAL }, 403)],
   [WorkItemVersionConflictError, (held, err: WorkItemVersionConflictError) => void json(held.res, { error: "Todo changed since it was loaded.", code: "todo_version_conflict", currentVersion: err.currentVersion }, 409)],
@@ -234,17 +243,37 @@ export async function createTodo(held: HeldContext): Promise<void> {
 
 const EDIT_FIELDS = new Set(["title", "body", "priority", "dueAt", "startAt", "expectedVersion", "idempotencyKey"]);
 
-interface EditRequest { input: PatchInput; times: { dueAt?: string | null; startAt?: string | null }; expectedVersion: number }
+interface EditRequest {
+  input: PatchInput;
+  times: { dueAt?: string | null; startAt?: string | null; dueDateOnly?: boolean; startDateOnly?: boolean };
+  expectedVersion: number;
+}
 
-/** The two times an edit may carry, each an ISO 8601 time or null; undefined (answered) for any other. */
+const DUE_REFUSAL = "dueAt must be an ISO 8601 timestamp or null";
+
+/** The due time an edit carries: an instant (a date with no time of day being a whole day), or null to clear; undefined for any other. */
+function dueOf(raw: unknown, zone: () => string): { dueAt: string | null; dueDateOnly?: true } | undefined {
+  if (raw === null) return { dueAt: null };
+  const due = typeof raw === "string" ? readStoredDate(raw.trim(), zone) : undefined;
+  return due ? { dueAt: due.instant, ...(due.dateOnly ? { dueDateOnly: true as const } : {}) } : undefined;
+}
+
+/**
+ * The two times an edit may carry, each read as the ordinary edit reads one: a date or a date-time in its person's time zone,
+ * stored as an instant, a date with no time of day being a whole day; null clears. Answers the refusal itself for any other.
+ */
 function editTimes(held: HeldContext, body: Record<string, unknown>): EditRequest["times"] | undefined {
+  const zone = (): string => ownerTimeZone(held.db, held.person, held.context.getConfig());
   const times: EditRequest["times"] = {};
-  for (const name of ["dueAt", "startAt"] as const) {
-    const value = body[name];
-    if (value === undefined) continue;
-    if (value !== null && (typeof value !== "string" || Number.isNaN(Date.parse(value)))) return void badRequest(held.res, `${name} must be an ISO 8601 time or null`);
-    times[name] = value;
+  if (Object.hasOwn(body, "dueAt")) {
+    const due = dueOf(body.dueAt, zone);
+    if (!due) return void badRequest(held.res, DUE_REFUSAL);
+    Object.assign(times, due);
   }
+  const start = readStartAtField(body, { zone });
+  if (!start.ok) return void badRequest(held.res, start.error);
+  if (start.value !== undefined) times.startAt = start.value;
+  if (start.dateOnly) times.startDateOnly = true;
   return times;
 }
 
@@ -367,6 +396,21 @@ function statusWanted(held: HeldContext, body: Record<string, unknown>): string 
   return to;
 }
 
+/**
+ * A move into blocked rests on a comment the mover wrote first, which tags who the Todo waits on, as the ordinary route requires.
+ * The comment's id (to be recorded with the move), or the refusal; nothing is asked of a Todo that is blocked already.
+ */
+function blockerFor(held: HeldContext, item: WorkItem, to: string, blockKind: unknown): { blockerCommentId?: string } | { error: string } {
+  if (to !== "blocked" || item.status === "blocked") return {};
+  const blocker = blockerCommentFor(item.id, { sessionId: held.session.id, employee: held.employee });
+  if (!blocker) return { error: BLOCKED_NEEDS_COMMENT };
+  if (blockKind !== "dependency") {
+    const addressee = blockerAddressee(held.db, item);
+    if (!parseMentions(blocker.body).includes(addressee.tag.slice(1))) return { error: blockedNeedsTag(addressee) };
+  }
+  return { blockerCommentId: blocker.id };
+}
+
 /** Status: on its person's personal board only; the Todo it holds goes between executing, blocked, in_review and back to backlog; `done` is for a sub-Todo below its own. */
 export async function setStatus(held: HeldContext): Promise<void> {
   const found = readable(held);
@@ -381,8 +425,10 @@ export async function setStatus(held: HeldContext): Promise<void> {
   try {
     const moved = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       assertWritableTodo(db, held.userId, item.id);
+      const blocker = blockerFor(held, getWorkItem(item.id) ?? item, to, body.blockKind);
+      if ("error" in blocker) throw new BlockerRefusedError(blocker.error);
       return transition(item.id, to as never, actorOfHeld(held), {
-        agent: true, callerSessionId: held.session.id,
+        agent: true, callerSessionId: held.session.id, ...(blocker.blockerCommentId ? { detail: { blockerCommentId: blocker.blockerCommentId } } : {}),
         ...(typeof body.blockKind === "string" ? { blockKind: body.blockKind as never } : {}),
       });
     }).immediate());
@@ -438,6 +484,8 @@ export async function startTodo(held: HeldContext): Promise<void> {
   if (!onPersonalBoard(held, item)) return json(held.res, { error: "A Todo is started on its person's personal board only" }, 403);
   const refused = dispatchRefusal(held.db, item, item.assignee ?? null, starterOf(held));
   if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
+  const barred = memberStartRefusal(held.db, held.userId, item);
+  if (barred) return json(held.res, barred.body, barred.status);
   const started = startTodoDispatcher(item, held.context, {
     actor: actorOfHeld(held), by: starterOf(held), behind: behindOf(held),
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
@@ -485,13 +533,36 @@ function newDelegatedTodo(held: HeldContext, request: DelegateRequest, personal:
   return made;
 }
 
+/**
+ * A delegation onto a Todo that exists is judged as the start it ends in, before the Todo is given to anybody: a closed Todo, a tree
+ * that is not its member's, one that is already being worked or held back is refused and its assignee is left as it was. Answers
+ * the refusal itself and gives false.
+ */
+function startJudged(held: HeldContext, item: WorkItem, employee: string): boolean {
+  const barred = memberStartRefusal(held.db, held.userId, item);
+  const refused = barred ?? preSpawnRefusal({ ...item, assignee: employee }, Date.now(), starterOf(held));
+  if (!refused) return true;
+  json(held.res, refused.body, refused.status);
+  return false;
+}
+
 /** The Todo a delegation works on (none for a new one), once the employee is judged reachable; undefined (answered) when it is not. */
 function delegatedAt(held: HeldContext, request: DelegateRequest, personal: string): { item: WorkItem | undefined } | undefined {
   const item = request.workItemId === undefined ? undefined : namedTodo(held, request.workItemId);
   if (request.workItemId !== undefined && !item) return undefined;
   const unreached = dispatchRefusal(held.db, item ?? { id: "", rootId: "", department: personal }, request.employee, starterOf(held));
   if (unreached) return void json(held.res, { error: unreached.message, code: unreached.code }, 409);
-  return { item };
+  return item && !startJudged(held, item, request.employee) ? undefined : { item };
+}
+
+/** A delegation sent again with the key of one that was made is answered as the first was: the Todo it made and the session it started, and nothing more. */
+function replayedDelegation(held: HeldContext, request: DelegateRequest): boolean {
+  if (request.workItemId !== undefined || typeof request.key !== "string" || !request.key.trim()) return false;
+  const prior = getWorkItemBySourceRef("connector", memberSourceRef(held.userId, `held-${held.session.id}-${keyDigest(request.key)}`));
+  if (!prior) return false;
+  const session = listSessionsByWorkItem(prior.id)[0];
+  json(held.res, { workItemId: prior.id, sessionId: session?.id ?? null, employee: prior.assignee, status: session?.status ?? null, title: prior.title, replayed: true }, 200);
+  return true;
 }
 
 /**
@@ -505,6 +576,7 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
   if (!request) return;
   const personal = personalBoardFor(held.db, held.person);
   if (personal === undefined) return json(held.res, { error: "its person has no personal board" }, 403);
+  if (replayedDelegation(held, request)) return;
   const judged = delegatedAt(held, request, personal);
   if (!judged) return;
   const { item } = judged;
@@ -518,7 +590,7 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
       return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, announcesMove: false }) ?? base;
     }).immediate());
     const started = startTodoDispatcher(target, held.context, {
-      actor, by: starterOf(held), behind: behindOf(held), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      actor, by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);

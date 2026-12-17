@@ -329,3 +329,187 @@ describe("whose a held session's writes are, afterwards", () => {
     void NOT_THERE;
   });
 });
+
+describe("what it starts and delegates: judged as the start it ends in", () => {
+  const closed = (todo: string) => h.db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(todo);
+  /** A Todo on Cleo's personal board, given to this employee (by Cleo's own hand). */
+  async function givenTo(employee: string, title: string, parentId?: string): Promise<string> {
+    const made = await h.as(cleo, "POST", `/api/member/boards/${cleoBoard}/todos`, { title, ...(parentId ? { parentId } : {}) });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.workItem.id as string;
+    expect((await h.as(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: employee })).status).toBe(200);
+    return id;
+  }
+  const sessionsOn = (todo: string): number => h.db.prepare("SELECT COUNT(*) FROM sessions WHERE work_item_id = ?").pluck().get(todo) as number;
+
+  it("starts nothing on a closed Todo: the member's start, the employee's dispatch and its delegation all answer as the ordinary route does", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const todo = await givenTo(SCRIBE, "Already done");
+    closed(todo);
+    const own = await h.as(cleo, "POST", `/api/member/todos/${todo}/start`, {});
+    const dispatched = await as(planner, "POST", `/api/work-items/${todo}/dispatch`, {});
+    const delegated = await as(planner, "POST", "/api/delegations", { task: "Do it again", employee: SCRIBE, workItemId: todo });
+    for (const reply of [own, dispatched, delegated]) {
+      expect([reply.status, reply.body.code], reply.text).toEqual([409, "TODO_NOT_DISPATCHABLE"]);
+    }
+    expect(sessionsOn(todo)).toBe(0);
+    expect(store.getWorkItem(todo)!.status).toBe("done");
+  });
+
+  it("starts nothing in a tree that is not its member's own: a company employee anywhere in it leaves the member commenting only", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const root = await givenTo(SCRIBE, "Root of the tree");
+    const child = await givenTo(SCRIBE, "Child of the tree", root);
+    // The operator hands the root to a company employee: from then on it is no longer the member's tree.
+    h.db.prepare("UPDATE work_items SET assignee = 'alice' WHERE id = ?").run(root);
+    const own = await h.as(cleo, "POST", `/api/member/todos/${child}/start`, {});
+    const dispatched = await as(planner, "POST", `/api/work-items/${child}/dispatch`, {});
+    const delegated = await as(planner, "POST", "/api/delegations", { task: "Work on it", employee: SCRIBE, workItemId: child });
+    for (const reply of [own, dispatched, delegated]) expect([reply.status, reply.body.code], reply.text).toEqual([403, "todo_not_member_editable"]);
+    expect(sessionsOn(child)).toBe(0);
+  });
+
+  it("delivers the task it is given with an existing Todo, and refuses it where the Todo is already being worked", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const todo = await givenTo(SCRIBE, "Two halves");
+    const first = await as(planner, "POST", "/api/delegations", { task: "ONLY DO THE SECOND HALF", employee: SCRIBE, workItemId: todo });
+    expect(first.status, first.text).toBe(201);
+    const words = h.db.prepare("SELECT content FROM messages WHERE session_id = ?").pluck().all(first.body.sessionId) as string[];
+    expect(words.join("\n")).toContain("ONLY DO THE SECOND HALF");
+    // Live on it already: nothing is delivered silently, it says so.
+    const again = await as(planner, "POST", "/api/delegations", { task: "AND ALSO THIS", employee: SCRIBE, workItemId: todo });
+    expect([again.status, again.body.code], again.text).toEqual([409, "TODO_ALREADY_EXECUTING"]);
+  });
+
+  it("leaves the Todo with its employee when the delegation is refused", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const todo = await givenTo(SCRIBE, "Scribe is on it");
+    expect((await as(planner, "POST", `/api/work-items/${todo}/dispatch`, {})).status).toBeLessThan(300);
+    const taken = await as(planner, "POST", "/api/delegations", { task: "Mine now", employee: PLANNER, workItemId: todo });
+    expect([taken.status, taken.body.code], taken.text).toEqual([409, "TODO_ALREADY_EXECUTING"]);
+    expect(store.getWorkItem(todo)!.assignee).toBe(SCRIBE);
+  });
+
+  it("answers a delegation sent again with its key as the first was, and makes nothing twice", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const first = await as(planner, "POST", "/api/delegations", { task: "Once only", employee: SCRIBE, idempotencyKey: "delegate-once" });
+    expect(first.status, first.text).toBe(201);
+    const again = await as(planner, "POST", "/api/delegations", { task: "Once only", employee: SCRIBE, idempotencyKey: "delegate-once" });
+    expect([again.status, again.body.workItemId, again.body.sessionId], again.text).toEqual([200, first.body.workItemId, first.body.sessionId]);
+    expect(h.db.prepare("SELECT COUNT(*) FROM work_items WHERE title = 'Once only'").pluck().get()).toBe(1);
+  });
+
+  it("is told what became of a member's start and no session id", async () => {
+    const todo = await givenTo(SCRIBE, "Start me");
+    const started = await h.as(cleo, "POST", `/api/member/todos/${todo}/start`, {});
+    expect(started.status, started.text).toBeLessThan(300);
+    expect(started.text).not.toMatch(/sessionId|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+    const again = await h.as(cleo, "POST", `/api/member/todos/${todo}/start`, {});
+    expect(again.status).toBe(409);
+    expect(again.text).not.toMatch(/sessionId|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+  });
+
+  it("moves to blocked only on a comment of its own that tags who the Todo waits on, as the ordinary route asks", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const todo = await givenTo(PLANNER, "Stuck");
+    const bare = await as(planner, "POST", `/api/work-items/${todo}/status`, { status: "blocked", blockKind: "needs_input" });
+    expect([bare.status, bare.body.error], bare.text).toEqual([400, expect.stringContaining("comment")]);
+    expect((await as(planner, "POST", `/api/work-items/${todo}/comments`, { body: "Waiting on somebody" })).status).toBe(201);
+    const untagged = await as(planner, "POST", `/api/work-items/${todo}/status`, { status: "blocked", blockKind: "needs_input" });
+    expect(untagged.status, untagged.text).toBe(400);
+    const tag = /@[A-Za-z0-9_]+/.exec(untagged.body.error as string)?.[0];
+    expect(tag, untagged.text).toBeTruthy();
+    expect((await as(planner, "POST", `/api/work-items/${todo}/comments`, { body: `Waiting on ${tag}` })).status).toBe(201);
+    const blocked = await as(planner, "POST", `/api/work-items/${todo}/status`, { status: "blocked", blockKind: "needs_input" });
+    expect(blocked.status, blocked.text).toBe(200);
+  });
+});
+
+describe("dates an edit carries", () => {
+  const VALUES: Array<[string, string | undefined, boolean]> = [
+    ["2026-12-20T10:00:00+05:00", "2026-12-20T05:00:00.000Z", false],
+    ["2026-12-20T10:00:00Z", "2026-12-20T10:00:00.000Z", false],
+    ["2026-12-20", "2026-12-20T00:00:00.000Z", true],
+    ["20 Dec 2026", undefined, false],
+    ["2026", undefined, false],
+  ];
+
+  it("are stored as the ordinary edit stores them: an instant in its person's zone, a whole day flagged, anything else refused", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const made = (await as(planner, "POST", "/api/work-items", { title: "Dated" })).body.workItem.id as string;
+    for (const [typed, stored, dateOnly] of VALUES) {
+      const edited = await as(planner, "PATCH", `/api/work-items/${made}`, { dueAt: typed, expectedVersion: store.getWorkItem(made)!.version });
+      if (stored === undefined) {
+        expect([typed, edited.status], edited.text).toEqual([typed, 400]);
+        continue;
+      }
+      expect([typed, edited.status], edited.text).toEqual([typed, 200]);
+      expect([typed, store.getWorkItem(made)!.dueAt]).toEqual([typed, stored]);
+      expect([typed, edited.body.workItem.dueDateOnly === true]).toEqual([typed, dateOnly]);
+    }
+    const start = await as(planner, "PATCH", `/api/work-items/${made}`, { startAt: "2026-12-19T08:30:00-02:00", expectedVersion: store.getWorkItem(made)!.version });
+    expect(start.status, start.text).toBe(200);
+    expect(store.getWorkItem(made)!.startAt).toBe("2026-12-19T10:30:00.000Z");
+    for (const typed of ["20 Dec 2026", "2026"]) {
+      const refused = await as(planner, "PATCH", `/api/work-items/${made}`, { startAt: typed, expectedVersion: store.getWorkItem(made)!.version });
+      expect([typed, refused.status], refused.text).toEqual([typed, 400]);
+    }
+    const cleared = await as(planner, "PATCH", `/api/work-items/${made}`, { dueAt: null, expectedVersion: store.getWorkItem(made)!.version });
+    expect(cleared.status, cleared.text).toBe(200);
+    expect(store.getWorkItem(made)!.dueAt).toBeNull();
+  });
+});
+
+describe("who a reader is told wrote it", () => {
+  it("is the employee, for its member, to a second member, the operator and a company employee it is woken for, and the member alone for the member's own words", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const made = (await as(planner, "POST", "/api/work-items", { title: "Made by the planner", body: "A plan in words", department: "ops" })).body.workItem.id as string;
+    expect((await as(planner, "POST", `/api/work-items/${made}/comments`, { body: "A word from the planner" })).status).toBe(201);
+    expect((await as(planner, "PATCH", `/api/work-items/${made}`, { title: "Renamed by the planner", expectedVersion: store.getWorkItem(made)!.version })).status).toBe(200);
+    await h.as(cleo, "POST", `/api/member/todos/${made}/comments`, { body: "Cleo's own word" });
+    const label = /^Cleos Planner|planner/i;
+    // A second member on the shared board.
+    const seen = await h.as(dana, "GET", `/api/member/todos/${made}`);
+    expect(seen.status, seen.text).toBe(200);
+    expect(seen.body.workItem.createdByLabel, "creator").toMatch(label);
+    expect(seen.body.workItem.createdByLabel).toMatch(/for Cleo, a board member/);
+    const comments = seen.body.comments.comments as Array<{ body: string; authorLabel?: string }>;
+    expect(comments.find((c) => c.body === "A word from the planner")?.authorLabel).toMatch(/for Cleo, a board member/);
+    expect(comments.find((c) => c.body === "Cleo's own word")?.authorLabel).toBeUndefined();
+    const events = seen.body.events as Array<{ kind: string; actorLabel?: string }>;
+    expect(events.find((e) => e.kind === "created")?.actorLabel).toMatch(/for Cleo/);
+    expect(events.filter((e) => e.kind !== "created" && e.actorLabel).length).toBeGreaterThan(0);
+    // The list of a board names the creator too.
+    const row = (await h.as(dana, "GET", "/api/member/boards/ops/todos?limit=200")).body.workItems.find((one: { id: string }) => one.id === made);
+    expect(row.createdByLabel).toMatch(/for Cleo/);
+    // The operator's.
+    const operator = await h.operator("GET", `/api/work-items/${made}`);
+    expect(operator.body.workItem.createdByLabel).toMatch(/for Cleo/);
+    expect((operator.body.events as Array<{ kind: string; actorLabel?: string }>).find((e) => e.kind === "created")?.actorLabel).toMatch(/for Cleo/);
+    // A company employee the Todo is then given to is woken with who wrote the body; the employee's own start of it is too.
+    const { dispatcherPrompt } = await import("../../gateway/todo-dispatch.js");
+    expect(dispatcherPrompt(store.getWorkItem(made)!, "", undefined)).toMatch(/Made by: .*for Cleo, a board member/);
+    const ordinary = (await h.operator("POST", "/api/work-items", { title: "The operator's own", department: "ops" })).body.workItem;
+    expect(dispatcherPrompt(store.getWorkItem(ordinary.id)!, "", undefined)).not.toContain("Made by");
+    const delegated = await as(planner, "POST", "/api/delegations", { task: "Look at it", employee: SCRIBE });
+    const words = h.db.prepare("SELECT content FROM messages WHERE session_id = ?").pluck().all(delegated.body.sessionId) as string[];
+    expect(words.join("\n")).toMatch(/Made by: .*for Cleo, a board member/);
+  });
+});
+
+describe("a scheduler run's chat", () => {
+  it("is nobody's to read, list, write into or stop, whoever's employee ran it", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const run = heldSession(cleo, SCRIBE);
+    registry.updateSession(run, { parentSessionId: planner } as never);
+    h.db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES (?, ?, 'manual', 'running', 'f', ?, ?)")
+      .run(`run_${Math.random().toString(36).slice(2, 8)}`, `user:${cleo.userId}`, new Date().toISOString(), run);
+    expect((await as(planner, "GET", `/api/sessions/${run}`)).status).toBe(404);
+    expect((await as(planner, "POST", `/api/sessions/${run}/message`, { message: "Into the run" })).status).toBe(404);
+    expect((await as(planner, "POST", `/api/sessions/${run}/stop`, {})).status).toBe(404);
+    const children = await as(planner, "GET", `/api/sessions/${planner}/children`);
+    expect((children.body as Array<{ id: string }>).map((one) => one.id)).not.toContain(run);
+    const group = await as(planner, "GET", `/api/sessions?group=${SCRIBE}`);
+    expect((group.body as Array<{ id: string }>).map((one) => one.id)).not.toContain(run);
+  });
+});

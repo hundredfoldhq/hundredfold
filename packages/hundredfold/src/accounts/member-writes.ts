@@ -332,5 +332,11 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
     actor: actorOf(ctx), userId: ctx.principal.userId, by,
     emitProjectionEvent: (id, action) => announce(ctx, id, action),
   });
-  json(ctx.res, started.body, started.status);
+  json(ctx.res, toldOfStart(started.body), started.status);
+}
+
+/** What became of a start, as a member is told: never which session it is, as no member route names one. */
+function toldOfStart(body: object): Record<string, unknown> {
+  const { sessionId: _sessionId, error, ...told } = body as Record<string, unknown>;
+  return typeof error === "string" ? { ...told, error: error.replace(/ in session [0-9a-f-]{36}/gi, "") } : told;
 }

@@ -562,6 +562,7 @@ Todo's own fields (the schedule, time done on a block, skipping a repeat) take t
 inside the write, and the two fields only the operator sets are not its to send. Words into one of its person's other chats are
 the ordinary send once the chat and the words are judged (the same loop limit, retry key, framing and stop). Whose a held write is
 is read from the hold row, never from the person's standing today: it stays the member's after they are disabled or made an owner.
+A start (the member's own, the employee's dispatch, its delegation) is judged where it is made: a closed Todo is not started, nor one in a tree that is not the member's own, and a delegation onto a Todo is judged before the Todo is given to anyone. The delegated task goes with the start. Dates an edit carries are read as the ordinary edit reads them. A move into blocked rests on the mover's own comment tagging who the Todo waits on. Readers are told who wrote what: the label "<employee> (for <member>, a board member)" is on a Todo's creator, its events, its comments and the words a company employee is woken with. A scheduler run's chat is nobody's to read, list, write into or stop.
 
 "The employee, for its person" is shown as "Sam's planner (for Sam, a board member)". Wherever the gateway decides whether a write
 wakes somebody, starts something or sets off a hook, it counts as the member's.
