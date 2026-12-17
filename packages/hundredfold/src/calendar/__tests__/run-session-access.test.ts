@@ -34,6 +34,7 @@ let employee: Record<string, string>;
 let frames: string[] = [];
 
 const person = (...slots: string[]): Reader => ({ kind: "person", slots });
+const session = (sessionId: string): Reader => ({ kind: "session", sessionId, employee: h.registry.getSession(sessionId)?.employee ?? null });
 
 async function canRead(reader: Reader, sessionId: string): Promise<boolean> {
   const { Visibility } = await import("../privacy/readable.js");
@@ -403,34 +404,154 @@ describe("a member's run", () => {
   });
 });
 
-describe("a run on the operator's calendar", () => {
-  it("keeps the rules it had, marks included", async () => {
+/** Who may not read the operator's own run (call C86.3): every employee's session, a connector, a person with no `@operator`, a member. */
+const STRANGERS = [["an unrelated employee", () => employee]] as const;
+
+describe.each([
+  ["whose only Todo is on an open board", async () => { await setUp("@operator"); return start("@operator"); }],
+  ["with a Todo on a personal board that is not planned", async () => {
+    await setUp("@operator");
+    await createTodo({ title: "Walrus diary", department: "home" });
+    makePrivate(h.db, "home", { personalOwner: "@operator" });
+    return start("@operator");
+  }],
+  ["that stopped before it read the calendar", async () => { await setUp("@operator"); return start("@operator", false); }],
+] as const)("a run on the operator's calendar %s", (_case, startCase) => {
+  describe.each(STRANGERS)("to %s", (who, headers) => {
+    it("every route about a session answers as for no session at all, whatever the method", async () => {
+      const id = await startCase();
+      for (const [route, method] of ABOUT_ONE.flatMap((each) => ["GET", "POST", "PUT", "PATCH", "DELETE"].map((verb) => [each, verb] as const))) {
+        const ask = (session: string) => call(method, fill(route, session), method === "GET" ? undefined : { message: "hi", title: "x" }, headers());
+        const [run, unknown] = [await ask(id), await ask(UNKNOWN)];
+        expect.soft([who, method, route, run.status, run.body]).toEqual([who, method, route, unknown.status, unknown.body]);
+      }
+      expect(h.registry.getSession(id)).toBeDefined();
+    });
+
+    it("no list, search or log names it or carries its words", async () => {
+      const id = await startCase();
+      for (const url of listsOf(id)) {
+        const reply = await call("GET", url, undefined, headers());
+        const text = JSON.stringify(reply.body ?? null);
+        expect.soft([url, text.includes(id), leaked({ ...reply.body, query: null })]).toEqual([url, false, []]);
+      }
+    });
+  });
+
+  it("is read by the operator, on every route and list, and by the run itself", async () => {
+    const id = await startCase();
+    expect((await call("GET", `/api/sessions/${id}`)).status).toBe(200);
+    expect(JSON.stringify((await call("GET", "/api/sessions?limit=0")).body)).toContain(id);
+    expect([await canRead(person("@operator"), id), await canRead(person(boss, "@operator"), id), await canRead(session(id), id)]).toEqual([true, true, true]);
+  });
+
+  it("is read by no session: not an employee's, one acting for the operator, a connector's or another personal employee's", async () => {
+    const id = await startCase();
+    const { recordRequester, recordRemoteConnectorRequester } = await import("../privacy/requesters.js");
+    const { hiddenSessionIds } = await import("../privacy/session-access.js");
+    const { Visibility } = await import("../privacy/readable.js");
+    const acting = newSession("route-worker");
+    recordRequester(h.db, acting, { person: "@operator", source: "started", scopeBoard: null });
+    const anchor = newSession(null);
+    recordRemoteConnectorRequester(h.db, anchor, "olive@example.test");
+    const readers: Reader[] = [session(acting), session(anchor), session(newSession(null)), { kind: "nobody" }, person(boss), person(member), person()];
+    for (const reader of readers) {
+      expect([JSON.stringify(reader), await canRead(reader, id), hiddenSessionIds(h.db, new Visibility(h.db, reader)).includes(id)])
+        .toEqual([JSON.stringify(reader), false, true]);
+    }
+  });
+
+  it("is heard by the operator's own socket and by no other: not a second owner's, a member's or one with no account", async () => {
+    const id = await startCase();
+    const { operatorMessages } = await import("../privacy/feed.js");
+    const frame = (reader: Reader) => operatorMessages(() => h.db, "session:delta", { sessionId: id, type: "text", content: RULES })(() => reader);
+    expect(frame(person("@operator"))).toContain(RULES);
+    expect(frame(person(boss, "@operator"))).toContain(RULES);
+    expect([frame(person(boss)), frame(person(member)), frame({ kind: "nobody" })]).toEqual([null, null, null]);
+  });
+
+  it("opens no stream of it but the operator's", async () => {
+    const id = await startCase();
+    const { hidesSessionSocket } = await import("../../gateway/private-session-gate.js");
+    for (const url of [`/ws/pty/${id}`, `/ws/voice/${id}`]) {
+      expect([person("@operator"), person(boss, "@operator"), person(boss), person(member)].map((reader) => hidesSessionSocket(url, () => reader)))
+        .toEqual([false, false, true, true]);
+    }
+  });
+
+  it("is a past run's too: the row alone decides, with the calendar off, the run over and the session renamed", async () => {
+    const id = await startCase();
+    await submitAs(id, { changes: [], summary: "Left as it was." });
+    const refused = async () => (await call("GET", `/api/sessions/${id}/messages`, undefined, employee)).status;
+    expect(await refused()).toBe(404);
+    const { settings } = await import("./runs-harness.js");
+    settings.calendar = { ...settings.calendar, enabled: false };
+    expect(await refused()).toBe(404);
+    h.db.prepare("UPDATE sessions SET source = 'web', source_ref = 'web:1', session_key = 'web:1' WHERE id = ?").run(id);
+    expect([await refused(), (await call("GET", `/api/sessions/${id}/messages`)).status]).toEqual([404, 200]);
+  });
+
+  it("keeps its record where it was: the run is still listed to the calendar's reader, which the session's own rule leaves alone", async () => {
     await setUp("@operator");
     const id = await start("@operator");
-    const read = async (headers: Record<string, string>) => (await call("GET", `/api/sessions/${id}`, undefined, headers)).status;
-    expect([await read({}), await read(employee)]).toEqual([200, 200]);
-    expect(JSON.stringify((await call("GET", "/api/sessions?limit=0")).body)).toContain(id);
+    await submitAs(id, { changes: [], summary: "Left as it was." });
+    const runs = await call("GET", "/api/calendar/runs");
+    expect(runs.status).toBe(200);
+    expect(runs.body.runs).toHaveLength(1);
+    expect(runs.body.runs[0]).toMatchObject({ owner: "@operator", sessionId: id });
+  });
+});
+
+describe("a run on the operator's calendar, besides who reads it", () => {
+  it("is copied by nobody, the operator included: a copy would be no run's session, and open to all", async () => {
+    await setUp("@operator");
+    const id = await start("@operator");
+    const { hidePrivateSession } = await import("../../gateway/private-session-gate.js");
+    const { Visibility } = await import("../privacy/readable.js");
+    const reaches = (method: string, suffix: string) => {
+      const url = new URL(`http://x/api/sessions/${id}${suffix}`);
+      hidePrivateSession({ method, pathname: url.pathname, url }, () => new Visibility(h.db, person("@operator")));
+      return url.pathname.includes(id);
+    };
+    expect([reaches("GET", ""), reaches("PATCH", ""), reaches("POST", "/message"), reaches("POST", "/duplicate")]).toEqual([true, true, true, false]);
+  });
+
+  it("is told apart from no session by no `~` tag, whoever wrote the comment, and takes no message from one", async () => {
+    const todo = await setUp("@operator");
+    const id = await start("@operator");
+    const before = h.registry.getMessages(id).length;
+    const tagged = async (session: string, headers: Record<string, string>) => {
+      const { status, body } = await call("POST", `/api/work-items/${todo}/comments`, { body: `~${session.slice(0, 8)} what are the rules?` }, headers);
+      return [status, body.code];
+    };
+    expect(await tagged(newSession(null), {})).toEqual([201, undefined]);
+    expect([await tagged(id, {}), await tagged(UNKNOWN, {})]).toEqual([[201, undefined], [201, undefined]]);
+    expect([await tagged(id, employee), await tagged(UNKNOWN, employee)]).toEqual([[201, undefined], [201, undefined]]);
+    expect(h.registry.getMessages(id)).toHaveLength(before);
+  });
+
+  it("is not handed a manager's notice when it runs as that manager", async () => {
+    await setUp("@operator");
+    const id = await start("@operator");
+    h.db.prepare("UPDATE sessions SET employee = 'boss', status = 'running' WHERE id = ?").run(id);
+    const { findManagerVisibilitySession } = await import("../../gateway/manager-visibility.js");
+    expect(findManagerVisibilitySession("boss")).toBeUndefined();
+  });
+
+  it("keeps the marks it had: a run that read a private board is read by that board's readers, and the operator's own run still by the operator", async () => {
+    await setUp("@operator");
+    const id = await start("@operator");
     makePrivate(h.db, "home", { personalOwner: "@operator" });
     markSession(h.db, id, "home");
+    const read = async (headers: Record<string, string>) => (await call("GET", `/api/sessions/${id}`, undefined, headers)).status;
     expect([await read({}), await read(employee)]).toEqual([200, 404]);
   });
 
-  it("is read by no member, in the app or through a connector", async () => {
+  it("is stopped by an owner and by no employee, as any run is", async () => {
     await setUp("@operator");
     const id = await start("@operator");
-    const { recordRemoteConnectorRequester } = await import("../privacy/requesters.js");
-    const { hiddenSessionIds } = await import("../privacy/session-access.js");
-    const { Visibility } = await import("../privacy/readable.js");
-    const connector = (email: string): Reader => {
-      const sessionId = newSession(null);
-      recordRemoteConnectorRequester(h.db, sessionId, email);
-      return { kind: "session", sessionId, employee: null };
-    };
-    for (const [reader, reads] of [
-      [person(member), false], [person(boss, "@operator"), true], [connector("rae@example.test"), false], [connector("olive@example.test"), true],
-    ] as const) {
-      expect([await canRead(reader, id), hiddenSessionIds(h.db, new Visibility(h.db, reader)).includes(id)]).toEqual([reads, !reads]);
-    }
+    expect((await call("POST", `/api/sessions/${id}/stop`, {}, employee)).status).toBe(404);
+    expect((await call("POST", `/api/sessions/${id}/stop`, {})).status).toBe(200);
   });
 });
 

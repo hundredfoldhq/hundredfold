@@ -152,7 +152,7 @@ describe("what each person has spent this month", () => {
     spent(0, { status: "running", model: "claude-mystery", cost: null });
     spent(0, { status: "skipped" });
     const { spend } = await readConfig();
-    expect(spend).toEqual([{ owner: "@operator", name: "You", runs: 4, costUsd: 0.25, costUnknownRuns: 2 }]);
+    expect(spend).toEqual([{ owner: "@operator", name: "You", runs: 4, costUsd: 0.25, runsCostUsd: 0.25, chatsCostUsd: 0, chats: 0, costUnknownRuns: 2 }]);
   });
 
   it("takes a run's cost from the turn ledger when the run did not record it, so a run is not told as cost not known", async () => {

@@ -3,6 +3,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { calendarOn } from "../shared/calendar-config.js";
+import type { GatewayEmit } from "../shared/gateway-events.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { isTodoId } from "../work-items/id.js";
@@ -26,6 +27,7 @@ import { OPERATOR_ACCOUNT_ROUTES } from "./operator-account-routes.js";
 import type { CalendarNotices } from "./notices.js";
 import { NOTICE_ROUTES } from "./notice-routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
+import { PLANNER_ROUTES } from "./planner-routes.js";
 import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
@@ -44,6 +46,7 @@ import {
   type OwnerSettingsPatch,
 } from "./store.js";
 import { canonicalTimeZone } from "./time.js";
+import { plannerState, type PlannerOutcome } from "./planner.js";
 import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
 import { nextBlocksOf } from "./planned.js";
@@ -88,6 +91,8 @@ export interface CalendarApiDeps {
   provenSession(): string | undefined;
   /** A calendar was just turned on: the hourly job is switched on the first time. */
   turnedOn(): void;
+  /** The gateway's broadcast, for the department a planner is made in. Absent where nobody may have one (a member's calendar). */
+  emit?: GatewayEmit;
   /** Read `config.yaml` again after a route wrote it, without waiting for the watcher. */
   reloadConfig?(): void;
 }
@@ -128,6 +133,8 @@ function settingsBody(owner: string, deps: CalendarApiDeps) {
     schedules: listSchedules(db, owner),
     configPath: configPathOf(owner),
     configProblems: checkConfig(config, owner).problems,
+    // The scheduler's employee, and whether the app offers to make one (call C86).
+    planner: plannerState(db, owner),
     // Why runs are held though the file is not at fault (call C37).
     runsHeld: deps.runs().heldProblem(owner),
   };
@@ -183,16 +190,26 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
   refuseSettingsWrite(caller, owner);
   const config = r.deps.getConfig();
   refuseOperatorsOwnCalendar(r, owner, patch.enabled === true, config);
+  const changed = changeSettings(r, owner, patch, config);
+  if ("refused" in changed) return badRequest(r.res, changed.refused);
+  // Turned on, or moved to another zone: what is placed depends on both.
+  r.deps.repair().request(owner, causeOf(caller, owner));
+  json(r.res, { ...settingsBody(owner, r.deps), ...(changed.planner ? { plannerMade: changed.planner } : {}) });
+}
+
+/**
+ * Write the settings, turning the calendar on when asked. Only a calendar that was off is given a planner, and the reply says what
+ * came of it; one that was on is offered one (call C86).
+ */
+function changeSettings(r: CalendarRequest, owner: string, patch: OwnerSettingsPatch, config: CalendarConfigSource): { planner?: PlannerOutcome } | { refused: string } {
+  const wasOn = readCalendarOwner(initDb(), owner)?.enabled === true;
   try {
     updateOwnerSettings(initDb(), owner, patch, config);
   } catch (err) {
-    if (err instanceof UnknownScheduleError) return badRequest(r.res, err.message);
+    if (err instanceof UnknownScheduleError) return { refused: err.message };
     throw err;
   }
-  if (patch.enabled === true) turnOnCalendar(r, owner);
-  // Turned on, or moved to another zone: what is placed depends on both.
-  r.deps.repair().request(owner, causeOf(caller, owner));
-  json(r.res, settingsBody(owner, r.deps));
+  return patch.enabled === true ? { planner: turnOnCalendar(r, owner, { planner: !wasOn }) } : {};
 }
 
 /** The Todo a schedule route names, else undefined once the 404 is written. */
@@ -295,6 +312,7 @@ const ROUTES: readonly CalendarRoute[] = [
   ...CHANGE_ROUTES,
   ...NOTICE_ROUTES,
   ...RUN_ROUTES,
+  ...PLANNER_ROUTES,
   ...SERIES_ROUTES,
   ...OPERATOR_ACCOUNT_ROUTES,
   ...BRING_OVER_ROUTES,

@@ -60,6 +60,8 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/api/calendar/settings"], ["PATCH", "/api/calendar/settings"], ["PUT", "/api/calendar/schedules/:id"], ["DELETE", "/api/calendar/schedules/:id"],
   // `repeat`: a user's repeating Todos.
   ["GET", "/api/calendar/series"], ["POST", "/api/calendar/series"], ["PATCH", "/api/calendar/series/:id"], ["DELETE", "/api/calendar/series/:id"],
+  // `changes`: what changed on a calendar lately, and one run's record.
+  ["GET", "/api/calendar/changes"], ["GET", "/api/calendar/runs/:id"],
 ];
 
 export function remoteMcpRouteAllowed(method: string, pathname: string): boolean {

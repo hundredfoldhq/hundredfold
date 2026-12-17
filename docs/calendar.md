@@ -504,6 +504,26 @@ Two things plan your calendar:
 - **A scheduler run** is a short AI session. It guesses missing estimates, puts urgent work first and applies
   [your rules](#your-rules).
 
+**The planner.** Turning a calendar on makes one employee for you, the planner, in your personal department, and names it in your
+config file as the employee that runs the scheduler. You can open a chat with it and ask why a block moved: it answers from the
+calendar, each block's reason and what the runs recorded, and it cannot open a run's own session (which is yours alone; see
+[who can open a run](#privacy)). Through the calendar tool's `changes` it reads what changed lately and one run's record (what it
+changed and why, what it was refused, what it decided against), and where the record holds a reason it may not give, because it
+names a private board the chat is not on, it says a reason is withheld. It is made as any employee of your own is, so it is listed under your own employees and
+can be changed or removed there; removing it sets the file's `employee` to `null` in the same action, and the reply says so. The run
+itself stays what it was: the calendar's two tools, the shipped skill and your rules. A calendar that was on before the planner existed
+is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
+several owner accounts still share the operator (say which account is the operator first), or for a board member, and turning the
+calendar on works as it did, with `employee: null`. Turning it off and on again makes no second one while the first is named in the
+file. It is made on an engine the operator allows (`calendar.runs.allowed`), the instance's default first. Its file records no model, so
+it follows the instance's default model and changing that holds no calendar; only where the operator's list of models leaves the
+default out does it record one the list names. A run is judged by the model it will really use (the employee's own, else the
+engine's configured one), and a model that is not on a list the operator wrote holds the run, with a reason that names the model and
+where to change it; it is never swapped for another. Before its name is written to your file the file is checked as a run will check
+it: if the planner would give it a problem it did not have, the planner is taken back and you are told why, with the calendar left as it was. The employee itself needs no place in
+`calendar.runs.allowed.employees`. A file that names another person's employee, or a file in a personal department that none of
+their rows backs, is refused when it is saved and when a run starts.
+
 A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times,
 blocks with work marked done, blocks that have started, or blocks starting within the next hour (unless something now
 overlaps them). It never changes an estimate you confirmed. The gateway checks each change, refuses those that break a
@@ -706,7 +726,7 @@ and cover only their own calendar.
 | **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
 | **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
 | **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
-| **Run limits** | What you have used this month and today, and what each person's runs have cost this month (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
+| **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own employees, a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
 | **Config file** | The whole file, and the place for [your rules](#your-rules) |
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
@@ -910,10 +930,12 @@ that engine's default model, and no employee.
   Placement carries on.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
+- **A monthly limit stops runs only**, on what runs cost. The chats of a person's own employees are shown in their month's figure and never count towards the limit.
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
 - **With no monthly limit, spend is shown and not capped.** **Run limits** says what this month has cost so far, and what each
-  person's runs have cost (the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
+  person has cost: their runs plus their own employees' chats (a run's own session counts once, and a chat counts what its turns
+  this month cost, whenever it began; the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
   there are runs whose cost cannot be told. **The limit on runs a day (30 for each person unless the operator changes it) is
   then the only brake** on a fault that keeps starting runs, unless the scheduler works as an employee with a budget of its
   own (below), so **Run limits** shows today's count beside the spend.
@@ -1100,9 +1122,12 @@ A failed sync shows on the member's own settings page. The operator's message ch
 An account with the Owner role counts as the operator, so every such account sees the operator's calendar in full.
 
 **Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
-shown" below. A run on a member's calendar can be read only by that member. The operator can stop one, and sees only its
-employee, engine, cost and times. A run on the operator's calendar can be read by the operator and by employees' sessions.
-If it read a Todo on a private board, sessions that are not on that board cannot read it.
+shown" below. A run can be read only by the person whose calendar it planned, in the app: on the operator's calendar as on a
+member's. No employee's session opens one, not even one of the person's own employees, and a connector does not either; that
+holds for runs made before this rule, since it is decided from the run's own record. A copy of a run is refused, a `~` tag does
+not reach it, and nobody else messages it. An owner can stop one, and sees only its employee, engine, cost and times. The run's
+record (which blocks it moved, and its reasons) is read as before, by whoever may open the calendar and is on every board the
+run carried. If it read a Todo on a private board, sessions that are not on that board cannot read it.
 
 **Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from words an agent gave after reading something private (see [private words](#private-words)). Keep private
 appointments in Google, or give the block a neutral title such as "Appointment".

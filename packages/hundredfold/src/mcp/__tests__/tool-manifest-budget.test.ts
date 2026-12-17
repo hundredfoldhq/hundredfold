@@ -388,7 +388,9 @@ const ATTESTED = {
 // where its file is) come from the gateway and the shipped skill, so none of them is in the schema.
 // Up 2 on every wrapper for `repeat`, the op that lists, makes, changes, pauses and ends a user's repeating Todos: one enum value. The time zone,
 // the default schedule and the work-hour schedules are `args` of `settings`, which the schema does not list, so they cost nothing.
-const WITH_CALENDAR = { rpc: 4655, pi: 5063, openai: 4803 } as const;
+// Up 2 on every wrapper for `changes`, the op that reads what changed on a calendar lately and one run's record (why a block moved):
+// one enum value. Which run is `args.runId`, which the schema does not list, so it costs nothing.
+const WITH_CALENDAR = { rpc: 4657, pi: 5065, openai: 4805 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([

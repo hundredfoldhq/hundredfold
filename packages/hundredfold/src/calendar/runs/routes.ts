@@ -26,8 +26,9 @@ import { titlesOf } from "../titles.js";
 import { configVersion, ownerSettings, readConfigText, readsExactly, writeConfigText, type ConfigIssue } from "./config.js";
 import { editConfigText, locateIssues, readConfigSet } from "./config-edit.js";
 import { configPathOf } from "../config-path.js";
+import { calendarPersonOf } from "../own-employee.js";
 import { allowList, checkConfigText, DEFAULT_CONCURRENCY, dailyLimit, monthlyLimit, periodStarts, unpricedAllowed } from "./gates.js";
-import { spendOf, spendOfEveryone } from "./spend.js";
+import { spendOfEveryone, spendOfPerson } from "./spend.js";
 import type { SubmitBody } from "./service.js";
 import { costSince, listRuns, readRun, startedCount, type CalendarRun, type ProposedChange } from "./store.js";
 import type { Undone } from "./undo.js";
@@ -59,7 +60,7 @@ function spendFor(config: HundredfoldConfig, caller: CalendarCaller, owner: stri
   const db = initDb();
   const { month } = periodStarts(Date.now(), ownerTimeZone(db, owner, config));
   if (isOperatorCaller(caller)) return spendOfEveryone(db, month);
-  if (!mayChangeLimits(caller)) return [spendOf(db, owner, month)];
+  if (!mayChangeLimits(caller)) return [spendOfPerson(db, calendarPersonOf(db, owner), month)];
   return spendOfEveryone(db, month).filter((row) => row.owner !== OPERATOR_ASSIGNEE);
 }
 
@@ -70,7 +71,7 @@ function readConfig(r: CalendarRequest): void {
   if (!owner) return;
   const config = r.deps.getConfig();
   const text = readConfigText(owner) ?? "";
-  const { problems, issues, warnings } = checkConfigText(config, text);
+  const { problems, issues, warnings } = checkConfigText(config, text, owner);
   json(r.res, {
     owner, text, version: configVersion(text), problems, issues: locateIssues(text, issues), warnings,
     // What the calendar works with now: with problems in the file, the last good values.
@@ -127,7 +128,7 @@ function answerProblems(r: CalendarRequest, text: string, issues: ConfigIssue[],
 
 /** Write the whole file, unless it has problems that would hold runs. */
 function saveConfig({ r, caller, owner, version: before }: ConfigWrite, text: string): void {
-  const { issues, warnings } = checkConfigText(r.deps.getConfig(), text);
+  const { issues, warnings } = checkConfigText(r.deps.getConfig(), text, owner);
   if (issues.length > 0) return answerProblems(r, text, issues);
   const version = configVersion(text);
   if (version !== before) {
@@ -152,7 +153,7 @@ async function patchConfig(r: CalendarRequest): Promise<void> {
   if (!write) return;
   const set = readConfigSet(write.body.set);
   refuseStale(write);
-  const { issues } = checkConfigText(r.deps.getConfig(), write.text);
+  const { issues } = checkConfigText(r.deps.getConfig(), write.text, write.owner);
   if (issues.length > 0) return answerProblems(r, write.text, issues, "file");
   const edited = readsExactly(write.owner) ? editConfigText(write.text, set) : undefined;
   if (edited === undefined || edited.length > MAX_CONFIG_CHARS) {

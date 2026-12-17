@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asSession, contextOf, emptyRuns, fireRun, readRuns, resetSettings, settings, sized, startRuns, stopRuns, submitAs, type RunsHarness } from "./runs-harness.js";
-import { at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, settle, spans } from "./placement-harness.js";
+import { at, blocksOf, call, dropPlanner, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, settle, spans } from "./placement-harness.js";
 import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
@@ -113,6 +113,8 @@ describe("when the next run is", () => {
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
     expect(await next()).toBeNull();
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+    // Turning it on made its planner, which these tests do not run as.
+    dropPlanner(h.db);
   });
 });
 

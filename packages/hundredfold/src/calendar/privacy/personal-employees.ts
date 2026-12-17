@@ -270,6 +270,8 @@ export function changedOutside(db: DatabaseType, employee: Pick<Employee, "name"
  *  - `behind`: what was written by those the gateway recorded (a comment, an answered decision): reaches while every one of
  *    them is the person, or nobody.
  *  - `hook`: a board hook or a repeating Todo, which starts an employee on its own person's personal board and nowhere else.
+ *  - `run`: a scheduler run, which the gateway starts for the calendar's person (call C86). It reaches that person's own employees
+ *    and nobody else's, judged as it starts; `nobody` still starts none, so no sweep or board walk can borrow it.
  *  - `nobody`: the board walk, auto-start and every sweep. Reaches none.
  *  - `board`: no start at all, only a question of what the board allows (what a hook's payload may carry, what a marked
  *    session may write). It judges the board and not who is asking.
@@ -279,6 +281,7 @@ export type Starter =
   | { kind: "session"; employee: string | null; sessionId?: string }
   | { kind: "behind"; tokens: readonly string[] }
   | { kind: "hook" }
+  | { kind: "run"; slots: readonly string[] }
   | { kind: "nobody" }
   | { kind: "board" };
 
@@ -311,11 +314,18 @@ function reaches(db: DatabaseType, person: string, starter: Starter, onOwnBoard:
     case "board": return true;
     case "person": return starter.slots.includes(person);
     case "hook": return onOwnBoard;
-    case "session": return sessionIsOfPerson(db, person, starter.employee)
-      || (starter.sessionId !== undefined && starter.sessionId !== "" && sessionHasOnlyPersonBehind(db, starter.sessionId, person));
+    // The employee's person is every slot they hold now, as the calendar file is checked: the same rule at the check and at the start.
+    case "run": return personalSlots(db, person).some((slot) => starter.slots.includes(slot));
+    case "session": return sessionReaches(db, person, starter);
     case "behind": return onlyPersonBehind(db, starter.tokens, person);
     case "nobody": return false;
   }
+}
+
+/** Whether a session reaches the person's employee: one of their other personal employees, or any chat with nobody else behind it. */
+function sessionReaches(db: DatabaseType, person: string, starter: Extract<Starter, { kind: "session" }>): boolean {
+  return sessionIsOfPerson(db, person, starter.employee)
+    || (starter.sessionId !== undefined && starter.sessionId !== "" && sessionHasOnlyPersonBehind(db, starter.sessionId, person));
 }
 
 /** Whether `employee` is a personal employee of the same person, and that person is an active owner. */

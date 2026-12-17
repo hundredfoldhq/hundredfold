@@ -1,8 +1,8 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
+import { isRun } from "../calendar/privacy/run-sessions.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
-import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import { getSession } from "../sessions/registry.js";
@@ -93,7 +93,7 @@ const isOwner = ({ reader }: Visibility): boolean => readerIsOwner(reader);
 
 /** A copy would be no run's session and not held, and so open to everyone. */
 function isCopyOfAClosedChat(route: ParsedRoute, session: Session): boolean {
-  return isPost(route, "/api/sessions/:id/duplicate") && (isMemberRun(initDb(), session.id) || isHeldSession(session.id));
+  return isPost(route, "/api/sessions/:id/duplicate") && (isRun(initDb(), session.id) || isHeldSession(session.id));
 }
 
 function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDelivery: OwnDelivery): boolean {

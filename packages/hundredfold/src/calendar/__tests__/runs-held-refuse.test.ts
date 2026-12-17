@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyRuns, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
-import { at, call, emptyCalendar, expectStatus, MONDAY, planned, settle } from "./placement-harness.js";
+import { at, call, dropPlanner, emptyCalendar, expectStatus, MONDAY, planned, settle } from "./placement-harness.js";
 import { clearPrivacy } from "./private-boards-fixture.js";
 import { home } from "../../gateway/__tests__/todo-route-harness.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
@@ -57,6 +57,28 @@ describe("a scheduler run on a member's calendar", () => {
     expect(JSON.stringify(result) + JSON.stringify(rows())).toContain("runId");
     expect(h.spawned).toHaveLength(1);
     expect(h.spawned[0]!.input.held).toMatchObject({ person: member, toolset: "calendar-run" });
+  });
+
+  it("is held for a member and not for an owner with the planner: the planner's run is an ordinary confined run, and the member's has no employee", async () => {
+    // The operator's calendar names its planner, as turning it on makes one.
+    await planned("The operator's work", { estimateMin: 60 });
+    await settle();
+    fs.copyFileSync(new URL("../../../template/calendar.md", import.meta.url), path.join(home, "calendar", "operator.md"));
+    try {
+      expect((await expectStatus(call("POST", "/api/calendar/planner", {}), 201)).employee).toBe("planner");
+      await h.runs.fire(OPERATOR_ASSIGNEE, "manual");
+      await h.runs.fire(member, "manual");
+      const [owners, members] = [h.spawned.filter(({ input }) => input.requester?.person === OPERATOR_ASSIGNEE), h.spawned.filter(({ input }) => input.requester?.person === member)];
+      expect([owners.length, members.length]).toEqual([1, 1]);
+      const planner = owners[0]!.input;
+      expect(planner).toMatchObject({ employee: "planner", starter: { kind: "run" }, provenance: { source: "calendar" } });
+      expect(planner.held).toBeUndefined();
+      const theirs = members[0]!.input;
+      expect(theirs.employee).toBeNull();
+      expect(theirs.held).toMatchObject({ person: member, toolset: "calendar-run" });
+    } finally {
+      dropPlanner(h.db);
+    }
   });
 
   it("makes no session when the person's account is disabled between the check of the engine and the making of the session", async () => {
