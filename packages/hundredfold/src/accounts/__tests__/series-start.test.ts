@@ -84,33 +84,35 @@ describe("when each one starts", () => {
     const created = await make(op);
     const todo = todoOf(created.id, MONDAY);
     expect(armOf(todo)).toMatchObject({ armedBy: `series:${created.id}`, at: at(MONDAY, "00:00") });
+    // It takes none of the person's time: no block, no auto-schedule, no fixed time, nothing unscheduled; it is a line on its day.
+    expect((await op("GET", `/api/work-items/${todo}/schedule`)).body).toMatchObject({ autoSchedule: false, fixedStart: null, seriesId: created.id });
+    const calendar = (await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-11")).body;
+    expect(calendar.blocks.filter((block: { todoId?: string }) => block.todoId === todo)).toEqual([]);
+    expect(calendar.unscheduled.filter((item: { todoId: string }) => item.todoId === todo)).toEqual([]);
+    expect(calendar.deadlines.filter((item: { todoId: string }) => item.todoId === todo)).toEqual([]);
+    expect(calendar.starts).toEqual([{ todoId: todo, title: "Standup", employee: "alice", at: at(MONDAY, "00:00"), dateOnly: true }]);
     expect(pass(at(MONDAY, "08:00")).fired).toBe(1);
     expect(startedIds()).toEqual([todo]);
     expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook" }, behind: ["nobody"], actor: `series:${created.id}` });
     expect(starts[0]!.opts.userId).toBeUndefined();
     expect(events(todo, "dispatch_schedule_fired")[0]!.detail).toMatchObject({ by: `series:${created.id}` });
-    // A second pass, and a restart (a new sweep and a new pass), start nobody again.
+    // Started, it is no longer a line to come. A second pass, and a restart (a new sweep and a new pass), start nobody again.
+    expect((await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-11")).body.starts).toEqual([]);
     expect(pass(at(MONDAY, "08:01")).fired).toBe(0);
     sweep(at(MONDAY, "08:02"));
     expect(pass(at(MONDAY, "08:03")).fired).toBe(0);
     expect(startedIds()).toEqual([todo]);
-    // It takes none of the person's time: no block, no auto-schedule, no fixed time, and it is not listed as unscheduled work.
-    const schedules = (await op("GET", `/api/work-items/${todo}/schedule`)).body;
-    expect(schedules).toMatchObject({ autoSchedule: false, fixedStart: null, seriesId: created.id });
-    const calendar = (await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-11")).body;
-    expect(calendar.blocks.filter((block: { todoId?: string }) => block.todoId === todo)).toEqual([]);
-    expect(calendar.unscheduled.filter((item: { todoId: string }) => item.todoId === todo)).toEqual([]);
   });
 
   it("starts at its set time, and not a minute before", async () => {
     const created = await make(op, { fixedTime: "09:30", startsOn: MONDAY });
     const todo = todoOf(created.id, MONDAY);
     expect(armOf(todo)?.at).toBe(at(MONDAY, "09:30"));
+    expect((await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-05")).body.starts).toEqual([{ todoId: todo, title: "Standup", employee: "alice", at: at(MONDAY, "09:30"), dateOnly: false }]);
     expect(pass(at(MONDAY, "09:29")).fired).toBe(0);
     expect(pass(at(MONDAY, "09:30")).fired).toBe(1);
     expect(startedIds()).toEqual([todo]);
-    const schedules = (await op("GET", `/api/work-items/${todo}/schedule`)).body;
-    expect(schedules).toMatchObject({ autoSchedule: false, fixedStart: null });
+    expect((await op("GET", `/api/work-items/${todo}/schedule`)).body).toMatchObject({ autoSchedule: false, fixedStart: null });
   });
 
   it("starts once more when the gateway was off at the time, as late as it comes back, and says how late", async () => {

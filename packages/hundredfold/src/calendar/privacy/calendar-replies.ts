@@ -206,6 +206,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     ...runNotice(db, heard),
     blocks,
     deadlines: view.deadlines.filter(readable),
+    starts: view.starts.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
     atRisk: atRiskReply(db, visibility, view.atRisk),
     lastRun: lastRunReply(db, visibility, view.lastRun),
