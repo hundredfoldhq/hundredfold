@@ -288,7 +288,8 @@ read: it says there are some, and trying the login again restarts them with the 
 
 **The remote MCP connector is one session for each person, used by all their conversations**, so a mark for life
 would hand a board to everything it ever messages. It hands its marks on to what it messages or delegates to only for 60
-minutes after it last read a private board's content, each new read restarting that hour. Who may read what it received
+minutes after it last read a private board's content, each new read restarting that hour. A message it sets to go out later marks
+its target as it is written, since it may be sent after that hour. Who may read what it received
 does not change, and none of its writes is held back at any time.
 
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name

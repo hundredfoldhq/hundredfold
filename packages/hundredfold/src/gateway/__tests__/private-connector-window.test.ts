@@ -121,6 +121,29 @@ describe("a connector anchor that has read a private board", () => {
     expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
     expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").all(outsider)).toEqual([]);
   });
+
+  it("marks the session a message is scheduled for as it is written, since it may go out after the window", async () => {
+    const target = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:later", employee: "route-worker" } as never).id;
+    await readPrivate();
+    at(10);
+    const marks = () => db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(target);
+    const made = await call("POST", `/api/sessions/${target}/scheduled-messages`,
+      { message: "the roof quote is in", sendAt: new Date(START + 120 * MINUTE).toISOString() }, asSession(anchor));
+    expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+    expect(marks()).toEqual(["home"]);
+    // Edited once the window has passed: the words are written now, with nothing read since.
+    const later = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:later-edit", employee: "route-worker" } as never).id;
+    at(5);
+    await readPrivate();
+    const second = await call("POST", `/api/sessions/${later}/scheduled-messages`,
+      { message: "ok", sendAt: new Date(START + 300 * MINUTE).toISOString() }, asSession(anchor));
+    expect(second.status, JSON.stringify(second.body)).toBeLessThan(300);
+    at(100);
+    const edit = await call("PATCH", `/api/scheduled-messages/${second.body.scheduledMessage?.id ?? second.body.id}`,
+      { message: "ok, and the quote is 4200" }, asSession(anchor));
+    expect(edit.status, JSON.stringify(edit.body)).toBeLessThan(300);
+    expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(later)).toEqual(["home"]);
+  });
 });
 
 describe("any other session", () => {
