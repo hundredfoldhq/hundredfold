@@ -5,7 +5,6 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ApiContext } from "../../gateway/api.js";
 import { spawnSession, type SpawnSessionInput, type SpawnSessionOutcome } from "../../gateway/spawn-session.js";
-import { initDb } from "../../shared/db.js";
 import { ownerSlots } from "../google/boards.js";
 import { NOBODY_BEHIND } from "../privacy/session-people.js";
 import { SKILLS_DIR, TEMPLATE_DIR } from "../../shared/paths.js";
