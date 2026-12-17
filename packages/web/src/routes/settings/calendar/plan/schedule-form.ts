@@ -25,12 +25,10 @@ export function hoursLike(weekly: Weekly, day: Weekday): WallRange[] {
   return near ? rangesOf(weekly, near.key).map(([from, to]): WallRange => [from, to]) : [[...USUAL]]
 }
 
-/** A time field has no 24:00: the end of a day reads there as 00:00. */
-export const endFromField = (value: string): string => (value === "00:00" ? "24:00" : value)
-export const endToField = (value: string): string => (value === "24:00" ? "00:00" : value)
+const TIME = /^\d{2}:\d{2}$/
 
 function dayProblem(ranges: readonly WallRange[]): string | null {
-  if (ranges.some(([from, to]) => !from || !to)) return "give every time"
+  if (ranges.some((range) => !range.every((time) => TIME.test(time)))) return "give every time"
   if (ranges.some(([from, to]) => to <= from)) return "an end must be after its start"
   const sorted = [...ranges].sort((a, b) => a[0].localeCompare(b[0]))
   return sorted.some(([from], index) => index > 0 && from < sorted[index - 1]![1]) ? "two times overlap" : null

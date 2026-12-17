@@ -5,16 +5,27 @@ import { useOrg } from "@/routes/todos/use-todos"
 import { SeriesEditor } from "../series/series-editor"
 import type { Prefill } from "./busy-form"
 import { BusyEditor } from "./busy-editor"
-import { entriesOf, type MenuEntryId, type MenuPlace } from "./menu-entries"
+import { entriesOf, hintOf, type MenuEntryId, type MenuPlace } from "./menu-entries"
+
+interface EntriesProps {
+  place: MenuPlace
+  /** The day they would be made on. */
+  day: string
+  /** They would be made at a time, as on a slot. */
+  timed?: boolean
+  onPick: (entry: MenuEntryId) => void
+}
+
+const Words = ({ label, hint }: { label: string; hint: string }) => <span className="min-w-0 flex-1"><b>{label}</b><small>{hint}</small></span>
 
 /** The same entries as rows to press, for the bottom sheet that stands in for the menu on a phone. */
-export function EntryList({ place, onPick }: { place: MenuPlace; onPick: (entry: MenuEntryId) => void }) {
+export function EntryList({ place, day, timed = place === "slot", onPick }: EntriesProps) {
   return (
-    <ul className="divide-y divide-[var(--separator)] overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">
+    <ul className="cal cal-sheet">
       {entriesOf(place).map((entry) => (
         <li key={entry.id}>
-          <button type="button" onClick={() => onPick(entry.id)} className="focus-outline flex min-h-14 w-full items-center gap-3 px-3 py-1.5 text-left text-[15px] font-semibold text-[var(--text-primary)] outline-none">
-            <entry.icon size={17} aria-hidden />{entry.label}…
+          <button type="button" aria-label={entry.label} aria-description={hintOf(entry, day, timed)} onClick={() => onPick(entry.id)} className="cal-mi">
+            <entry.icon size={20} aria-hidden /><Words label={entry.label} hint={hintOf(entry, day, timed)} />
           </button>
         </li>
       ))}
@@ -23,14 +34,12 @@ export function EntryList({ place, onPick }: { place: MenuPlace; onPick: (entry:
 }
 
 /** The items of one menu, drawn from the shared list (`menu-entries.ts`), each of which opens `EntryEditor`. */
-export function EntryItems({ place, onPick }: { place: MenuPlace; onPick: (entry: MenuEntryId) => void }) {
+export function EntryItems({ place, day, timed = place === "slot", onPick }: EntriesProps) {
   return (
     <>
       {entriesOf(place).map((entry) => (
-        <DropdownMenuItem
-          key={entry.id} className="max-[700px]:min-h-11" onClick={() => onPick(entry.id)} {...(entry.id === "todo" ? NEW_TODO_PRELOAD : {})}
-        >
-          <entry.icon aria-hidden />{entry.label}…
+        <DropdownMenuItem key={entry.id} textValue={entry.label} aria-label={entry.label} onClick={() => onPick(entry.id)} {...(entry.id === "todo" ? NEW_TODO_PRELOAD : {})}>
+          <span className="cal flex w-full"><span className="cal-mi !min-h-0 !p-0 hover:!bg-transparent"><entry.icon size={18} aria-hidden /><Words label={entry.label} hint={hintOf(entry, day, timed)} /></span></span>
         </DropdownMenuItem>
       ))}
     </>

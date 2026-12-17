@@ -402,6 +402,9 @@ async function seedGrid(call) {
     const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
     await call('PATCH', `/api/work-items/${workItem.id}/schedule`, { expectedVersion: version, autoSchedule: true, estimateMin, estimateKind: 'confirmed', minChunkMin: 30 })
   }
+  // One under way at the 10:30 the grid's screens are photographed at, so that the time now is seen beside a card.
+  const { workItem: going } = await call('POST', '/api/work-items', { title: 'Answer the open questions', priority: 2, body: 'Neutral fixture used for interface captures.' })
+  await call('POST', '/api/calendar/blocks', { todoId: going.id, ...span(0, '10:00', '11:15') })
   await call('POST', '/api/calendar/busy', { kind: 'block', ...span(1, '13:00', '14:30'), title: 'Writing', note: 'Deep work on the summary, no meetings please' })
   await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Team standup', ...span(1, '09:30', '09:45') })
   await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Planning meeting', ...span(2, '11:00', '12:00') })

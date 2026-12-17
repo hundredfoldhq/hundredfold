@@ -58,22 +58,21 @@ beforeEach(() => {
 })
 
 describe("Block time", () => {
-  it("is hatched, with its note inside in 11px text, wrapped and then cut, and the whole note in its name", async () => {
+  it("is hatched, with its note inside, wrapped and then cut, and the whole note in its name", async () => {
     show({ busy: [busy()] })
     const card = await cardOf(/^Writing/)
     expect(card.dataset.tone).toBe("block")
-    expect(card.className).toContain("repeating-linear-gradient")
-    const note = within(card).getByText(NOTE)
-    expect(note.className).toContain("text-[11px]")
-    expect(note.className).toContain("line-clamp-3")
-    expect(note.className).not.toContain("truncate")
-    expect(card.getAttribute("aria-label")).toBe(`Writing, Block time, ${NOTE}`)
+    const note = within(card).getByText(`Writing: ${NOTE}`)
+    // Set on plain ground in the hatching, as many lines as an hour at 56px has room for (calendar.css draws both).
+    expect(note.className).toBe("cal-ev__note")
+    expect(note.style.webkitLineClamp).toBe("3")
+    expect(card.getAttribute("aria-label")).toBe(`Writing, Block time · ${NOTE}, 13:00–14:00`)
   })
 
   it("is named for what it is when it has no title, and says nothing of a note its reader is not shown", async () => {
     show({ busy: [busy({ title: null, note: null })] })
     const card = await cardOf(/^Block time/)
-    expect(card.getAttribute("aria-label")).toBe("Block time")
+    expect(card.getAttribute("aria-label")).toBe("Block time, 13:00–14:00")
   })
 
   it("is one button: a click or Enter opens its editor, which has Delete", async () => {
@@ -116,10 +115,7 @@ describe("the other kinds of blocked time", () => {
     ] })
     const meeting = await cardOf(/^Team meeting/)
     const away = await cardOf(/^School run/)
-    expect([meeting.dataset.tone, away.dataset.tone]).toEqual(["event", "busy"])
-    expect(meeting.className).toContain("border-[var(--text-primary)]")
-    expect(meeting.className).not.toContain("repeating-linear-gradient")
-    expect(away.className).not.toContain("repeating-linear-gradient")
+    expect([meeting.dataset.tone, away.dataset.tone]).toEqual(["event", "off"])
     fireEvent.keyDown(meeting, { key: "Delete" })
     fireEvent.keyDown(away, { key: "Backspace" })
     expect(calls.deleteBusy).not.toHaveBeenCalled()
@@ -130,7 +126,7 @@ describe("hours an older day change closed", () => {
   it("are hatched and can be selected, and offer to reset that day", async () => {
     show({ overrides: [{ date: TODAY, kind: "start_later", ranges: [["11:00", "24:00"]], reason: null }] })
     const hatched = await within(await screen.findByTestId("hours-scroll")).findByRole("button", { name: /Hours closed on Friday 6 Mar/ })
-    expect(hatched.className).toContain("repeating-linear-gradient")
+    expect(hatched.className).toBe("cal-closed")
     await userEvent.click(hatched)
     await userEvent.click(await screen.findByRole("button", { name: "Reset to normal hours" }))
     await waitFor(() => expect(calls.resetOverride).toHaveBeenCalledWith(undefined, TODAY))
@@ -142,7 +138,7 @@ describe("hours an older day change closed", () => {
     expect(within(hours).queryByRole("button", { name: /Hours closed/ })).toBeNull()
     const shaded = within(hours).getAllByTestId("rest-hours")
     expect(shaded.some((band) => band.style.height === "100%")).toBe(true)
-    expect(shaded.every((band) => !band.className.includes("repeating-linear-gradient"))).toBe(true)
-    expect(within(screen.getByTestId(`day-header-${TODAY}`)).getByText("Day off")).toBeTruthy()
+    expect(shaded.every((band) => band.className === "cal-shut")).toBe(true)
+    expect(within(screen.getByTestId(`day-header-${TODAY}`)).getByText("Off", { exact: false, selector: "span > span" })).toBeTruthy()
   })
 })

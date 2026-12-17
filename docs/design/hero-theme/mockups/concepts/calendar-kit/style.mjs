@@ -2,9 +2,9 @@
 // board hues, which are the one addition. No blur, no gradient text, no shadow on anything that does not float.
 export default String.raw`
 [data-theme=light]{--lift-page:0%;--lift-picked:30%;--accent:oklch(53% .195 253.83);--muted:oklch(48% .014 286);--danger-ink:color-mix(in oklab,var(--danger) 55%,var(--foreground));--warn-ink:color-mix(in oklab,var(--warning) 40%,var(--foreground));
-  --b-studio:oklch(38% .17 270);--b-support:oklch(52% .095 178);--b-research:oklch(41% .17 340);--b-personal:oklch(55% .2 302)}
+  --b-studio:oklch(38% .17 270);--b-support:oklch(52% .095 178);--b-research:oklch(41% .17 340);--b-personal:oklch(55% .2 302);--b-moss:oklch(55% .14 128);--b-forest:oklch(41% .11 148)}
 [data-theme=dark]{--lift-page:30%;--lift-picked:0%;--accent:oklch(64% .195 253.83);--accent-foreground:var(--eclipse);--danger-ink:color-mix(in oklab,var(--danger) 70%,var(--foreground));--warn-ink:color-mix(in oklab,var(--warning) 80%,var(--foreground));
-  --b-studio:oklch(43% .17 270);--b-support:oklch(52% .095 178);--b-research:oklch(42% .17 338);--b-personal:oklch(56% .2 302)}
+  --b-studio:oklch(43% .17 270);--b-support:oklch(52% .095 178);--b-research:oklch(42% .17 338);--b-personal:oklch(56% .2 302);--b-moss:oklch(55% .14 128);--b-forest:oklch(44% .12 150)}
 :root{--ink:var(--foreground);--ink2:color-mix(in oklab,var(--foreground) 30%,var(--muted));--rule:color-mix(in oklab,var(--foreground) 8%,transparent);--rule2:color-mix(in oklab,var(--foreground) 14%,transparent);--wash:color-mix(in oklab,var(--foreground) 5%,transparent)}
 .b-studio{--b:var(--b-studio)}.b-support{--b:var(--b-support)}.b-research{--b:var(--b-research)}.b-personal{--b:var(--b-personal)}
 body{font:400 14px/1.45 Inter,system-ui,sans-serif;background:var(--background);color:var(--ink);overflow:hidden}

@@ -75,13 +75,19 @@ function estimateOf(text: string): number | null | string {
   return inRange(minutes, 1, 1440) ? minutes : "The estimate is minutes, from 1 to 1440"
 }
 
+/** Its first day, its last and its time of day. */
+function problemWithDates({ startsOn, endsOn, fixedTime }: SeriesForm): string | undefined {
+  if (!startsOn) return "Choose the first day"
+  if (fixedTime && !/^\d{2}:\d{2}$/.test(fixedTime)) return "Give the time like 07:30"
+  return endsOn && endsOn < startsOn ? "It cannot end before it starts" : undefined
+}
+
 /** What is wrong with the form outside its rule and estimate, if anything. */
 function problemWith(form: SeriesForm): string | undefined {
   if (!form.title.trim()) return "Give it a title"
   if (!form.board) return "Choose a board"
   if (form.kind === "must_do" && form.stackLimit.trim() !== "" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
-  if (!form.startsOn) return "Choose the first day"
-  return form.endsOn && form.endsOn < form.startsOn ? "It cannot end before it starts" : undefined
+  return problemWithDates(form)
 }
 
 /** The body for the gateway, or what is wrong with the form. */
