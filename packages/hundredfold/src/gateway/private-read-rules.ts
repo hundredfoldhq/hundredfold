@@ -49,7 +49,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/calendar*", "/api/calendar/settings", "/api/calendar/series", "/api/calendar/notices/upcoming", "/api/calendar/planned"),
   ...rules("pruned",
     "/api/auto-dispatch", "/api/auto-dispatch*", "/api/auto-dispatch/sessions", "/api/board-walk", "/api/board-walk*",
-    "/api/board-walk/ticks", "/api/callback-deliveries*", "/api/callback-deliveries/dead-letter", "/api/cron/:id/runs",
+    "/api/board-walk/ticks", "/api/callback-deliveries*", "/api/callback-deliveries/dead-letter", "/api/cron/:id/runs", "/api/cron/series",
     "/api/hooks*", "/api/hooks/runs", "/api/hooks/runs/", "/api/hooks/runs/:id"),
   ...rules("no-content",
     "/api/", "/api/*", "/api/auth*", "/api/auth/bootstrap", "/api/auth/devices", "/api/auth/devices/", "/api/auth/devices/*",

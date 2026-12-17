@@ -115,6 +115,9 @@ function activeSeries(db: DatabaseType): Series[] {
   return (db.prepare(`${SELECT} WHERE ended_at IS NULL ORDER BY created_at, id`).all() as SeriesRow[]).map(seriesOf);
 }
 
+/** Every series that is not deleted, of every calendar: for a list that decides for itself who may read each. */
+export const listStartingSeries = activeSeries;
+
 /** What a change row keeps of a series: all its editable fields. */
 const image = (series: Series) => ({
   board: series.board, template: series.template, rule: series.rule, fixedTime: series.fixedTime, kind: series.kind,

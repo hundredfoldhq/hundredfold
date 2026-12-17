@@ -31,6 +31,12 @@ function gatewayFailure(what: string, status: number, body: unknown): Hundredfol
   return new HundredfoldMcpToolError(`${what} failed (HTTP ${status}): ${detail}`);
 }
 
+/** A repeating Todo that starts an employee, as the gateway lists it to this reader: already narrowed to what it may read. */
+function shapeSeries(row: Record<string, unknown>): Record<string, unknown> {
+  const { id, title, owner, employee, board, rule, fixedTime, paused, nextAt } = row;
+  return { id, title, owner, employee, board, rule, fixedTime: fixedTime ?? null, paused: paused === true, nextAt: nextAt ?? null };
+}
+
 function shapeCronJob(job: Record<string, unknown>): Record<string, unknown> {
   return {
     id: job.id,
@@ -42,6 +48,8 @@ function shapeCronJob(job: Record<string, unknown>): Record<string, unknown> {
     timezone: job.timezone ?? null,
     // A built-in gateway action (e.g. "board-walk") runs instead of a prompt.
     action: job.action ?? null,
+    ...(typeof job.todo === "boolean" ? { todo: job.todo } : {}),
+    ...(typeof job.problem === "string" ? { problem: job.problem } : {}),
     // Already scrubbed server-side by the gateway read tier (cron-api.ts).
     lastRun: job.lastRun ?? null,
   };
@@ -57,8 +65,14 @@ export function buildCronTools(): HundredfoldMcpTool[] {
       const { status, body } = await gatewayGet(ctx, "/api/cron");
       if (status >= 400) throw gatewayFailure("listing cron jobs", status, body);
       const cronJobs = Array.isArray(body) ? body.map((j) => shapeCronJob(j as Record<string, unknown>)) : [];
+      // The repeating Todos that start an employee, which are not cron jobs but run the same errands. The gateway narrows them to what
+      // this caller may read; a caller it will not tell (a scoped session, a remote tool with no such route) is told of none.
+      const listed = await gatewayGet(ctx, "/api/cron/series");
+      const rows = listed.status < 400 && listed.body && typeof listed.body === "object" ? (listed.body as { series?: unknown }).series : undefined;
+      const series = Array.isArray(rows) ? rows.map((row) => shapeSeries(row as Record<string, unknown>)) : [];
       return {
         cronJobs,
+        ...(series.length > 0 ? { series } : {}),
         hint: cronJobs.length ? "Next: get_cron_run_history { id }." : "No cron jobs configured.",
       };
     },

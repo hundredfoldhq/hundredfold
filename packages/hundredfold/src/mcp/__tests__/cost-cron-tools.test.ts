@@ -80,6 +80,32 @@ describe("cost + cron tools — schemas and belt registration", () => {
   });
 });
 
+describe("list_cron_jobs — the repeating Todos that start an employee (T111)", () => {
+  const row = { id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: { freq: "daily", interval: 1 }, fixedTime: "09:30", paused: false, nextAt: "2027-01-05T09:30:00.000Z", secret: "left out" };
+
+  it("carries what the gateway lists for this caller beside the jobs, and shapes it", async () => {
+    const { ctx, calls } = stub((call) => {
+      const url = new URL(call.url);
+      if (url.pathname === "/api/cron") return { status: 200, body: [{ id: "daily", name: "Daily", schedule: "0 8 * * *", enabled: true, todo: false }] };
+      if (url.pathname === "/api/cron/series") return { status: 200, body: { series: [row] } };
+      return { status: 404, body: { error: "unexpected" } };
+    });
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as { cronJobs: Array<Record<string, unknown>>; series: Array<Record<string, unknown>> };
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual(["/api/cron", "/api/cron/series"]);
+    expect(listed.cronJobs[0]).toMatchObject({ id: "daily", todo: false });
+    expect(listed.series).toEqual([{ id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: row.rule, fixedTime: "09:30", paused: false, nextAt: row.nextAt }]);
+  });
+
+  it("is told of none, and still lists the jobs, by a gateway that will not tell this caller", async () => {
+    for (const status of [403, 404]) {
+      const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status, body: { error: "no" } }));
+      const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+      expect(listed.cronJobs).toEqual([]);
+      expect(listed).not.toHaveProperty("series");
+    }
+  });
+});
+
 describe("cost + cron tools — unit", () => {
   it("cost_report validates groupBy and sends a capped read query", async () => {
     const { calls, ctx } = stub(() => ({ status: 200, body: { rows: [], total: { cost: 0, turns: 0, sessions: 0 } } }));
