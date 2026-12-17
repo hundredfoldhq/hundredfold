@@ -106,8 +106,8 @@ describe("what the owners see of a member's employees", () => {
     expect(read.status, read.text).toBe(200);
     const planner = read.body.employees.find((e: { name: string }) => e.name === PLANNER);
     const scribe = read.body.employees.find((e: { name: string }) => e.name === SCRIBE);
-    expect(planner).toMatchObject({ name: PLANNER, displayName: PLANNER, engine: "claude", model: "sonnet", chats: 2, running: true, costUsd: 1.75, holdFailures: 0, removed: false });
-    expect(scribe).toMatchObject({ chats: 1, running: false, costUsd: 2, holdFailures: 1 });
+    expect(planner).toMatchObject({ name: PLANNER, displayName: PLANNER, engine: "claude", model: "sonnet", chats: 1, todoWork: 1, running: true, costUsd: 1.75, holdFailures: 0, removed: false });
+    expect(scribe).toMatchObject({ chats: 1, todoWork: 0, running: false, costUsd: 2, holdFailures: 1 });
     const chatC = read.body.chats.find((chat: { id: string }) => chat.id === c);
     expect(chatC).toMatchObject({ employee: SCRIBE, running: false, costUsd: 2, hold: { failed: true } });
     expect(read.body.chats.find((chat: { id: string }) => chat.id === b)).toMatchObject({ running: true, costUsd: 0.5, hold: null, stopped: null });
@@ -115,7 +115,10 @@ describe("what the owners see of a member's employees", () => {
     const other = await owner("other", "GET", CHATS());
     expect(other.body).toEqual(read.body);
     for (const secret of SECRETS) expect(read.text, secret).not.toContain(secret);
-    expect(read.text).not.toContain(todo);
+    // Each entry says whether it is a chat or the work on a Todo, and for the work which Todo: its id, and never its title.
+    expect(read.body.chats.find((chat: { id: string }) => chat.id === a)).toMatchObject({ kind: "todo-work", todoId: todo });
+    expect(read.body.chats.find((chat: { id: string }) => chat.id === b)).toMatchObject({ kind: "chat" });
+    expect(read.body.chats.find((chat: { id: string }) => chat.id === b).todoId).toBeUndefined();
     setStatus(b, "idle");
   });
 
@@ -285,14 +288,39 @@ describe("an owner stops a chat, or all of them", () => {
     expect((await mine("GET", `/api/member/chats/${chat}`)).body.chat.stopped).toBeNull();
   });
 
+  it("records nothing and tells the member nothing when nothing runs or waits, and says so", async () => {
+    const idleChat = heldChat(PLANNER);
+    kills.length = 0;
+    const stopped = await owner("op", "POST", `${CHATS()}/${idleChat}/stop`, {});
+    expect(stopped.status, stopped.text).toBe(200);
+    expect(stopped.body).toMatchObject({ status: "nothing-running", id: idleChat, wasStopped: false });
+    expect(kills).not.toContain(idleChat);
+    expect(count("SELECT COUNT(*) FROM member_chat_stops WHERE session_id = ?", idleChat)).toBe(0);
+    expect((await mine("GET", `/api/member/chats/${idleChat}`)).body.chat.stopped).toBeNull();
+    // The general route, which an owner has for any chat: the same.
+    const general = await owner("op", "POST", `/api/sessions/${idleChat}/stop`, {});
+    expect(general.status, general.text).toBe(200);
+    expect(count("SELECT COUNT(*) FROM member_chat_stops WHERE session_id = ?", idleChat)).toBe(0);
+    expect((await mine("GET", `/api/member/chats/${idleChat}`)).body.chat.stopped).toBeNull();
+    // A word that waits is something to stop.
+    registry.enqueueQueueItem(idleChat, `owners-idle-waiting:${idleChat}`, "a word waiting");
+    const waiting = await owner("op", "POST", `${CHATS()}/${idleChat}/stop`, {});
+    expect(waiting.body).toMatchObject({ status: "stopped", wasStopped: true });
+    expect(count("SELECT COUNT(*) FROM member_chat_stops WHERE session_id = ? AND by = 'owner'", idleChat)).toBe(1);
+  });
+
   it("stops every chat of theirs that runs or has a word waiting, and leaves the rest", async () => {
     const [a, b, c, rest] = [heldChat(PLANNER), heldChat(SCRIBE), heldChat(PLANNER), heldChat(SCRIBE)];
     setStatus(a, "running"); setStatus(b, "running");
     registry.enqueueQueueItem(c, `owners-waiting:${c}`, "a word waiting");
     kills.length = 0;
+    // What it reports is the chats it stopped: those that run or have a word waiting, counted before.
+    const busyBefore = count(`SELECT COUNT(*) FROM held_sessions h JOIN sessions s ON s.id = h.session_id WHERE h.person = ? AND h.toolset = 'held-chat' AND s.employee IS NOT NULL
+      AND (s.status IN ('running', 'waiting') OR EXISTS (SELECT 1 FROM queue_items q WHERE q.session_id = s.id AND q.status = 'pending'))`, `user:${cleo.userId}`);
     const all = await owner("op", "POST", `${CHATS()}/stop`, {});
     expect(all.status, all.text).toBe(200);
-    expect(all.body.stopped).toBeGreaterThanOrEqual(3);
+    expect(all.body.stopped).toBe(busyBefore);
+    expect(busyBefore).toBeGreaterThanOrEqual(3);
     for (const id of [a, b]) expect(kills).toContain(id);
     expect(count("SELECT COUNT(*) FROM member_chat_stops WHERE session_id = ? AND by = 'owner'", rest)).toBe(0);
     for (const id of [a, b, c]) expect(count("SELECT COUNT(*) FROM member_chat_stops WHERE session_id = ? AND by = 'owner'", id)).toBe(1);

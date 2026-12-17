@@ -18,7 +18,8 @@ import type { AccountRouteContext } from "./routes-common.js";
  *   POST /api/people/:id/employee-chats/stop            stop every chat of theirs that runs or has a message waiting
  *   POST /api/people/:id/employee-chats/:chat/stop      stop that one
  *
- * Every owner sees the same, since this is the company's money and machine. Never what is said in a chat, its title, the employee's
+ * Each entry is a chat, or the work on a Todo, which the same employees do under the same hold: it says which, and for the work the Todo's
+ * id and never its title. The counts are split the same way. Every owner sees the same, since this is the company's money and machine. Never what is said in a chat, its title, the employee's
  * persona or which personal Todo it is about: none of them is read here. Behind the operator's gate with the rest of `/api/people`.
  */
 
@@ -26,14 +27,15 @@ const configOf = (ctx: AccountRouteContext): HundredfoldConfig => (ctx.deps.getC
 
 interface ChatRow {
   id: string; employee: string; engine: string; model: string | null; status: string; lastActivity: string; createdAt: string;
-  archived: number; closedAt: string | null; closedReason: string | null;
+  archived: number; closedAt: string | null; closedReason: string | null; todoId: string | null;
 }
 
 /** The chats of this person, newest use first. Only what an owner may be told: no title, no word. */
 function rowsOf(db: DatabaseType, person: string): ChatRow[] {
   return db.prepare(`
     SELECT s.id, s.employee, s.engine, s.model, s.status, s.last_activity AS lastActivity, s.created_at AS createdAt,
-           s.archived_at IS NOT NULL AS archived, h.closed_at AS closedAt, h.closed_reason AS closedReason
+           s.archived_at IS NOT NULL AS archived, h.closed_at AS closedAt, h.closed_reason AS closedReason,
+           s.work_item_id AS todoId
     FROM sessions s JOIN held_sessions h ON h.session_id = s.id
     WHERE h.person = ? AND h.toolset = 'held-chat' AND s.employee IS NOT NULL
     ORDER BY s.last_activity DESC, s.id DESC
@@ -56,7 +58,7 @@ const holdFailed = (row: ChatRow): boolean => row.closedAt !== null && row.close
 function chatView(row: ChatRow, db: DatabaseType, costUsd: number): Record<string, unknown> {
   const stop = chatStopOf(db, row.id);
   return {
-    id: row.id, employee: row.employee, lastUsed: row.lastActivity, createdAt: row.createdAt, running: running(row), archived: row.archived === 1, costUsd,
+    id: row.id, kind: row.todoId ? "todo-work" : "chat", ...(row.todoId ? { todoId: row.todoId } : {}), employee: row.employee, lastUsed: row.lastActivity, createdAt: row.createdAt, running: running(row), archived: row.archived === 1, costUsd,
     hold: holdFailed(row) ? { failed: true, reason: row.closedReason, at: row.closedAt } : null,
     stopped: stop ? { by: stop.by, reason: stop.reason, at: stop.at } : null,
   };
@@ -73,7 +75,7 @@ function employeeView(name: string, rows: readonly ChatRow[], costs: ReadonlyMap
   const mine = rows.filter((row) => row.employee === name);
   return {
     name, ...whoOf(name, mine, config),
-    chats: mine.length, lastUsed: mine[0]?.lastActivity ?? null, running: mine.some(running),
+    chats: mine.filter((row) => !row.todoId).length, todoWork: mine.filter((row) => row.todoId).length, lastUsed: mine[0]?.lastActivity ?? null, running: mine.some(running),
     costUsd: mine.reduce((sum, row) => sum + (costs.get(row.id) ?? 0), 0), holdFailures: mine.filter(holdFailed).length,
   };
 }
@@ -93,25 +95,31 @@ export function showChats(ctx: AccountRouteContext, params: Record<string, strin
   });
 }
 
-/** Stops chats of this person, and says how many. Each is told to the member as stopped by an owner. */
+/** Whether a turn runs or waits for this session, or a word waits to be run: the only thing an owner's stop is for. */
+const busy = (db: DatabaseType, session: Session): boolean =>
+  running(session) || db.prepare("SELECT 1 FROM queue_items WHERE session_id = ? AND status = 'pending'").pluck().get(session.id) === 1;
+
+/** Stops those of these chats that are busy, and says how many. Each is told to the member as stopped by an owner; the rest are left as they are. */
 function stopSessions(ctx: AccountRouteContext, sessions: readonly Session[]): number {
   const hands = ctx.deps.memberChats?.();
   if (!hands) return 0;
-  for (const session of sessions) hands.stop(session, "owner", "stopped");
-  return sessions.length;
+  const db = ctx.rt.getDb();
+  const toStop = sessions.filter((session) => busy(db, session));
+  for (const session of toStop) hands.stop(session, "owner", "stopped");
+  return toStop.length;
 }
 
 export function stopChat(ctx: AccountRouteContext, params: Record<string, string>): void {
   const db = ctx.rt.getDb();
   const chat = chatPersonOf(db, params.chat ?? "") === memberIdentity(params.id!) ? getSession(params.chat!) : undefined;
   if (!chat) return notFound(ctx.res);
-  stopSessions(ctx, [chat]);
-  json(ctx.res, { status: "stopped", id: chat.id });
+  // A chat with nothing running and nothing waiting is left as it is: nothing is recorded and the member is told nothing.
+  const stopped = stopSessions(ctx, [chat]) === 1;
+  json(ctx.res, { status: stopped ? "stopped" : "nothing-running", id: chat.id, wasStopped: stopped });
 }
 
 export function stopAllChats(ctx: AccountRouteContext, params: Record<string, string>): void {
   const db = ctx.rt.getDb();
-  const busy = chatSessionsOf(db, [memberIdentity(params.id!)]).flatMap((id) => getSession(id) ?? []).filter((session) =>
-    running(session) || db.prepare("SELECT 1 FROM queue_items WHERE session_id = ? AND status = 'pending'").pluck().get(session.id) === 1);
-  json(ctx.res, { status: "stopped", stopped: stopSessions(ctx, busy) });
+  const sessions = chatSessionsOf(db, [memberIdentity(params.id!)]).flatMap((id) => getSession(id) ?? []);
+  json(ctx.res, { status: "stopped", stopped: stopSessions(ctx, sessions) });
 }

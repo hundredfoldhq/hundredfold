@@ -1,5 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getHold } from "../sessions/held/held-sessions.js";
+import { getWorkItem } from "../work-items/store.js";
+import { todoAccess } from "./member-access.js";
 import { chatStopOf } from "../sessions/held/member-chat-stops.js";
 import type { Session } from "../shared/types.js";
 
@@ -28,4 +30,15 @@ export function chatState(db: DatabaseType, session: Session): Record<string, un
     closed: getHold(session.id)?.closedAt != null,
     ...errorOf(session),
   };
+}
+
+/**
+ * What a session of the member's employee is: a chat, or the work on a Todo, which the employee does under the same hold. A chat says
+ * `chat`; the work says `todo-work` and the Todo's id, and its title only where the member may read the Todo.
+ */
+export function chatKind(db: DatabaseType, userId: string, session: Session): Record<string, unknown> {
+  if (!session.workItemId) return { kind: "chat" };
+  const item = getWorkItem(session.workItemId);
+  const mayRead = item !== undefined && todoAccess(db, userId, item) !== undefined;
+  return { kind: "todo-work", todo: { id: session.workItemId, title: mayRead ? item.title : null } };
 }

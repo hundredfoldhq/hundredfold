@@ -13,7 +13,7 @@ import { messageBodyError } from "../shared/message-body.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
-import { chatState } from "./member-chat-view.js";
+import { chatKind, chatState } from "./member-chat-view.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
 
 /**
@@ -40,6 +40,7 @@ function chatView(ctx: MemberRouteContext, session: Session): Record<string, unk
     engine: session.engine,
     model: session.model ?? null,
     createdAt: session.createdAt,
+    ...chatKind(ctx.deps.accounts.getDb(), ctx.principal.userId, session),
     ...chatState(ctx.deps.accounts.getDb(), session),
   };
 }
@@ -58,16 +59,19 @@ function pageSize(raw: string | null): number {
   return Math.min(Math.max(asked, 1), PAGE_MAX);
 }
 
-/** `GET /api/member/chats?employee=&archived=1&limit=&before=`: the member's chats and the employees they can start one with. */
+/** `GET /api/member/chats?employee=&archived=1&limit=&before=&beforeId=`: the member's chats and the employees they can start one with. */
 function listChats(ctx: MemberRouteContext): void {
   const db = ctx.deps.accounts.getDb();
   const person = memberIdentity(ctx.principal.userId);
   const query = ctx.route.url.searchParams;
   const limit = pageSize(query.get("limit"));
   const employee = query.get("employee") ?? undefined;
-  const ids = listChatsOf(db, person, { employee, archived: query.get("archived") === "1", limit: limit + 1, before: query.get("before") ?? undefined });
+  const ids = listChatsOf(db, person, { employee, archived: query.get("archived") === "1", limit: limit + 1, before: query.get("before") ?? undefined, beforeId: query.get("beforeId") ?? undefined });
   const chats = ids.slice(0, limit).flatMap((id) => getSession(id) ?? []);
-  json(ctx.res, { chats: chats.map((chat) => chatView(ctx, chat)), hasMore: ids.length > limit, employees: employeesOf(ctx, db, person) });
+  const last = chats[chats.length - 1];
+  // The next page starts after the last chat shown: its time and its id, so that chats used in the same instant are none of them skipped.
+  const next = ids.length > limit && last ? { before: last.lastActivity, beforeId: last.id } : null;
+  json(ctx.res, { chats: chats.map((chat) => chatView(ctx, chat)), hasMore: ids.length > limit, next, employees: employeesOf(ctx, db, person) });
 }
 
 /** A JSON object with only these fields, or undefined once the refusal is written. */

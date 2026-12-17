@@ -81,8 +81,11 @@ export const memberChats = (context: ApiContext): MemberChatHands => ({
   },
 });
 
-/** A stop by the general route is an owner's, since a member has no such route: when the session is a member's chat, the member is told so. */
-export function noteOwnerStopOfChat(sessionId: string): void {
+/**
+ * A stop by the general route is an owner's, since a member has no such route: when the session is a member's chat that something ran or
+ * waited in, the member is told so. A stop of a chat with nothing running and nothing waiting records nothing.
+ */
+export function noteOwnerStopOfChat(sessionId: string, stopped: { wasRunning: boolean; cancelled: number }): void {
   const db = initDb();
-  if (chatPersonOf(db, sessionId) !== undefined) recordChatStop(db, sessionId, "owner", "stopped");
+  if ((stopped.wasRunning || stopped.cancelled > 0) && chatPersonOf(db, sessionId) !== undefined) recordChatStop(db, sessionId, "owner", "stopped");
 }

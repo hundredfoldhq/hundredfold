@@ -161,7 +161,52 @@ describe("a member's own chats", () => {
     for (const other of others()) expect(ids.has(other.id), other.label).toBe(false);
     // What a member is told of a chat is about the chat, and not about how it runs.
     const shown = Object.keys(read.body.chats[0]).sort();
-    expect(shown).toEqual(["archived", "closed", "createdAt", "employee", "employeeName", "engine", "id", "lastActivity", "model", "status", "stopped", "title"]);
+    expect(shown).toEqual(["archived", "closed", "createdAt", "employee", "employeeName", "engine", "id", "kind", "lastActivity", "model", "status", "stopped", "title"]);
+    expect(read.body.chats[0].kind).toBe("chat");
+  });
+
+  it("say which is a chat and which is the work on a Todo, and give the Todo's title only where the member may read the Todo", async () => {
+    const { createWorkItem } = await import("../../work-items/store.js");
+    const board = (await mine("GET", "/api/member/boards/personal")).body.department as string;
+    const readable = (await mine("POST", `/api/member/boards/${board}/todos`, { title: "Their own Todo title" })).body.workItem.id as string;
+    const unreadable = createWorkItem({ title: "A company Todo title" }).id;
+    const [chat, ownWork, otherWork] = [heldChat(cleo, PLANNER), heldChat(cleo, PLANNER), heldChat(cleo, PLANNER)];
+    h.db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(readable, ownWork);
+    h.db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(unreadable, otherWork);
+    const read = await mine("GET", "/api/member/chats?limit=200");
+    const byId = (id: string) => read.body.chats.find((entry: { id: string }) => entry.id === id);
+    expect(byId(chat).kind).toBe("chat");
+    expect(byId(chat).todo).toBeUndefined();
+    expect(byId(ownWork)).toMatchObject({ kind: "todo-work", todo: { id: readable, title: "Their own Todo title" } });
+    expect(byId(otherWork)).toMatchObject({ kind: "todo-work", todo: { id: unreadable, title: null } });
+    expect(read.text).not.toContain("A company Todo title");
+    // Opened, it says the same.
+    expect((await mine("GET", `/api/member/chats/${ownWork}`)).body.chat).toMatchObject({ kind: "todo-work", todo: { id: readable } });
+  });
+
+  it("are paged by when they were last used and by their id, so that chats used in the same instant are none of them skipped", async () => {
+    const employee = "cleos-pager";
+    const board = (await mine("GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, board, `user:${cleo.userId}`, employee);
+    await w.reloadOrg(h);
+    const ids = [1, 2, 3, 4, 5].map(() => heldChat(cleo, employee));
+    const sameInstant = "2030-01-01T00:00:00.000Z";
+    const sooner = ids.slice(3);
+    for (const id of ids.slice(0, 3)) h.db.prepare("UPDATE sessions SET last_activity = ? WHERE id = ?").run(sameInstant, id);
+    for (const id of sooner) h.db.prepare("UPDATE sessions SET last_activity = '2029-01-01T00:00:00.000Z' WHERE id = ?").run(id);
+    const seen: string[] = [];
+    let cursor = "";
+    for (let page = 0; page < 6; page += 1) {
+      const read = await mine("GET", `/api/member/chats?employee=${employee}&limit=2${cursor}`);
+      expect(read.status, read.text).toBe(200);
+      seen.push(...read.body.chats.map((chat: { id: string }) => chat.id));
+      if (!read.body.hasMore) { expect(read.body.next).toBeNull(); break; }
+      cursor = `&before=${encodeURIComponent(read.body.next.before)}&beforeId=${read.body.next.beforeId}`;
+    }
+    expect([...seen].sort()).toEqual([...ids].sort());
+    expect(new Set(seen).size).toBe(ids.length);
+    // The same three in the same instant are listed biggest id first, and the later ones after them.
+    expect(seen.slice(0, 3)).toEqual([...ids.slice(0, 3)].sort().reverse());
   });
 
   it("are opened with their words, newest last, and nothing of how a turn ran", async () => {
