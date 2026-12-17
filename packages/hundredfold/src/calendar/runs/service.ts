@@ -1,4 +1,4 @@
-import { checkMemberTurn, tellOwnersOnce, type TurnRefusal } from "../../sessions/held/allowance-check.js";
+import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from "../../sessions/held/allowance-check.js";
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { heldEngineMayRun } from "../../sessions/held/turn-gate.js";
@@ -64,7 +64,8 @@ const GONE = "The calendar's owner no longer has an account";
 const CLOSED = "That run is closed: nothing more is taken from it";
 
 /** `runs_off` is no run's skip reason: with AI runs off nothing is recorded (call C75). */
-export type FireResult = { runId: string } | { skipped: SkipReason | "runs_off" } | { followUp: true };
+/** `why`: the run was skipped for a reason its skip reason does not say (a member's allowance), in words for people. */
+export type FireResult = { runId: string } | { skipped: SkipReason | "runs_off"; why?: string } | { followUp: true };
 
 export interface CalendarRunsOptions {
   config: () => HundredfoldConfig;
@@ -447,7 +448,7 @@ export class CalendarRuns {
     const at = this.at();
     insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at, ...(summary ? { summary } : {}) });
     this.tell(owner);
-    return { skipped: reason };
+    return summary ? { skipped: reason, why: summary } : { skipped: reason };
   }
 
   /**
@@ -466,7 +467,8 @@ export class CalendarRuns {
     const { since } = monthOfPerson(db, this.options.config(), owner, this.now());
     const notify = this.options.notify ?? notifyOperatorChannel;
     tellOwnersOnce(db, owner, refusal, since, (message, onResult) => notify(`⚠️ Calendar: ${message}`, onResult, "calendar"));
-    return this.skip(owner, trigger, refusal.reason === "limit" ? "monthly_cost_cap" : "unpriced_model", fingerprint, refusal.message);
+    // The run table has no skip reason for these two, so they are filed under the nearest; the row's words say the real one.
+    return this.skip(owner, trigger, refusal.reason === "limit" ? "monthly_cost_cap" : "unpriced_model", fingerprint, whyRunSkipped(db, owner, refusal));
   }
 
   /** The operator hears once a day for each user of what holds their runs (FR-058). Told before the skip is recorded. */

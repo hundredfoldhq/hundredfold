@@ -29,7 +29,7 @@ const GOOD = { limitUsd: 10, engines: ["claude" as const], models: [MODEL], acco
 let n = 0;
 
 const member = (): string => memberIdentity(createUser(initDb(), { email: `turn-${Math.random()}@example.test`, displayName: "Mel", passwordHash: null, createdBy: "test" }).id);
-const allowed = (extra: Partial<typeof GOOD> = {}): string => { const person = member(); allowMember(initDb(), person, { ...GOOD, ...extra }, "@operator"); return person; };
+const allowed = (extra: Partial<typeof GOOD> = {}): string => { const person = member(); allowMember(initDb(), person, { ...GOOD, ...extra }, "@operator", new Date(Date.now() - 60_000).toISOString()); return person; };
 const chat = (person: string, toolset: "held-chat" | "calendar-run" = "held-chat"): string => {
   const created = createSession({ engine: "claude", source: "web", sourceRef: `turn-${Math.random()}`, held: { person, toolset, tools: ["held_check"] } } as never);
   made.push(created.id);
@@ -94,7 +94,7 @@ describe("the check before every turn of a member's employee", () => {
 
   it("starts nothing at a limit of 0, with nothing spent", async () => {
     const engine = answers();
-    expect(await timedEngine(engine).run(opts(chat(allowed({ limitUsd: 0 }))))).toMatchObject({ error: expect.stringMatching(/allowance/) });
+    expect(await timedEngine(engine).run(opts(chat(allowed({ limitUsd: 0 }))))).toMatchObject({ error: expect.stringMatching(/not given your assistants anything to spend/) });
     expect(engine.run).not.toHaveBeenCalled();
   });
 
@@ -107,6 +107,17 @@ describe("the check before every turn of a member's employee", () => {
     expect(engine.run).not.toHaveBeenCalled();
     expect(told.messages).toHaveLength(1);
     expect(told.messages[0]).toMatch(/no known cost this month/);
+  });
+
+  it("starts again once an owner saves the allowance after a turn whose cost is not known, which the member cannot do", async () => {
+    const person = allowed({ limitUsd: 1000 });
+    spend(person, null);
+    const engine = answers();
+    const session = chat(person);
+    expect(await timedEngine(engine).run(opts(session))).toMatchObject({ error: expect.stringMatching(/not known/) });
+    allowMember(initDb(), person, { ...GOOD, limitUsd: 1000 }, "@operator", new Date(Date.now() + 1).toISOString());
+    expect(await timedEngine(engine).run(opts(session))).toMatchObject({ result: "ok" });
+    expect(engine.run).toHaveBeenCalledOnce();
   });
 
   it("starts nothing on an engine or a model that was not ticked", async () => {

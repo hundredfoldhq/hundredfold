@@ -129,4 +129,21 @@ describe("what an owner has allowed a member's employees", () => {
     expect(read.body.month.startsAgain).toMatch(/^\d{4}-\d{2}-01$/);
     expect(Date.parse(read.body.month.since)).toBeLessThanOrEqual(Date.now());
   });
+  it("says what holds their next turn, and an owner saving the allowance clears a turn of unknown cost, which a member cannot", async () => {
+    const person = `user:${member.userId}`;
+    await op("PUT", MEL(), { ...good, limitUsd: 500 });
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:allowance-hold", sessionKey: "web:allowance-hold", employee: "their-employee" } as never).id;
+    h.db.prepare("INSERT OR IGNORE INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'their-employee', 'their-board', ?, ?)").run(session, person, new Date().toISOString());
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES ('allowance-hold', ?, 'claude', 'sonnet', 'web', ?, 1, NULL)").run(session, Date.now() + 5);
+    const held = await op("GET", MEL());
+    expect(held.body.month).toMatchObject({ costUnknownTurns: 1, hold: { reason: "cost-unknown", message: expect.stringMatching(/not known.*saves your allowance/) } });
+    // The member cannot clear it, and nothing read changes it.
+    expect((await h.as(member, "PUT", MEL(), { ...good, limitUsd: 500 })).status).toBeGreaterThanOrEqual(400);
+    expect((await op("GET", MEL())).body.month.hold).toMatchObject({ reason: "cost-unknown" });
+    // An owner saving it unchanged does.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const cleared = await op("PUT", MEL(), { ...good, limitUsd: 500 });
+    expect(cleared.body.month).toMatchObject({ costUnknownTurns: 0, hold: null });
+    expect(cleared.body.allowance.costClearedAt).toEqual(expect.any(String));
+  });
 });

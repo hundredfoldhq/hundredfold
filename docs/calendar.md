@@ -975,7 +975,14 @@ in the app makes a member's employee yet; this is what the owners set first, in 
   finishes. **A member has at most two turns at once**, chats, Todo work and runs together: the next waits, is asked again
   when it gets its turn, and then runs.
 - **A turn whose cost is not known** (an engine reported none, or the model has no price) is not free. Nothing of the member's
-  starts for the rest of that month, and the owners are told once.
+  starts until the month ends, and the owners are told once. **An owner saving the member's allowance clears it**, raising the
+  limit or saving it as it is: what ran before the save counts at zero, a later unknown turn holds again, and the owners are told
+  again. Nothing else clears it, and the member can't. The allowance's page says that a turn of unknown cost holds them and that
+  saving clears it.
+- **A scheduler run that does not start says the real reason**: "this member's limit is $0", "this member's limit of $N a month
+  has been reached", or "a turn of this member's employees has no known cost", with "their employees are not on" when they are
+  turned off. It is filed under the nearest skip reason, since the run table has no other, and never reads as the
+  scheduler's own spending limit or as an unpriced model.
 - **Turning it off** keeps the limit. Their employees' chats and Todo work do not start; the scheduler goes on without an
   employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
 - On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.

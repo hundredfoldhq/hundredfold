@@ -1,6 +1,7 @@
 import { accountOfPerson } from "../calendar/privacy/request-person.js";
-import { chatTurnsWithoutCost, spendOfPerson } from "../calendar/runs/spend.js";
+import { chatTurnsWithoutCost, runsWithoutCost, spendOfPerson } from "../calendar/runs/spend.js";
 import { json } from "../gateway/route-helpers.js";
+import { checkMemberTurn, unknownSince } from "../sessions/held/allowance-check.js";
 import { monthOfPerson } from "../sessions/held/allowance-month.js";
 import { allowanceChoices, allowMember, checkedAllowance, readAllowance, turnOffMember } from "../sessions/held/member-allowance.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -32,15 +33,21 @@ function whoWrites(ctx: AccountRouteContext): string {
   return userId === undefined ? OPERATOR_ASSIGNEE : memberIdentity(userId);
 }
 
-/** What the month has cost them so far, as the one count says it, and the day it starts again. */
+/**
+ * What the month has cost them so far, as the one count says it, and the day it starts again. `hold` is what stops their next turn
+ * for money, if anything: the limit, or a turn whose cost is not known, which an owner clears by saving the allowance.
+ */
 function monthView(ctx: AccountRouteContext, person: string): Record<string, unknown> {
   const db = ctx.rt.getDb();
   const month = monthOfPerson(db, configOf(ctx), person, ctx.rt.now());
   const spend = spendOfPerson(db, person, month.since);
+  const from = unknownSince(readAllowance(db, person), month.since);
+  const verdict = checkMemberTurn(db, configOf(ctx), { person, toolset: "calendar-run", engine: "" }, ctx.rt.now());
   return {
+    hold: verdict.ok ? null : { reason: verdict.reason, message: verdict.message },
     since: month.since, startsAgain: month.startsAgain, timeZone: month.zone,
     costUsd: spend.costUsd, runsCostUsd: spend.runsCostUsd, chatsCostUsd: spend.chatsCostUsd, chats: spend.chats, runs: spend.runs,
-    costUnknownTurns: spend.costUnknownRuns + chatTurnsWithoutCost(db, person, month.since),
+    costUnknownTurns: runsWithoutCost(db, person, from) + chatTurnsWithoutCost(db, person, from),
   };
 }
 

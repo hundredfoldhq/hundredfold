@@ -53,7 +53,7 @@ const rows = () => h.db.prepare("SELECT status, skip_reason AS reason, summary F
 
 async function allow(limitUsd: number, off = false): Promise<void> {
   const { allowMember, turnOffMember } = await import("../../sessions/held/member-allowance.js");
-  allowMember(h.db, member, { limitUsd, engines: ["claude"], models: ["claude-sonnet-4-5"], account: null }, OPERATOR_ASSIGNEE);
+  allowMember(h.db, member, { limitUsd, engines: ["claude"], models: ["claude-sonnet-4-5"], account: null }, OPERATOR_ASSIGNEE, new Date(Date.now() - 60_000).toISOString());
   if (off) turnOffMember(h.db, member, OPERATOR_ASSIGNEE);
 }
 
@@ -85,16 +85,21 @@ describe("a scheduler run on a board member's calendar", () => {
     await allow(10);
     chatCost(10);
     const result = await h.runs.fire(member, "manual");
-    expect(result).toEqual({ skipped: "monthly_cost_cap" });
+    expect(result).toMatchObject({ skipped: "monthly_cost_cap" });
     expect(h.spawned).toHaveLength(0);
-    expect(rows()).toEqual([{ status: "skipped", reason: "monthly_cost_cap", summary: expect.stringMatching(/allowance.*until \w{3} 1 \w{3}\./) }]);
+    // Filed under the nearest skip reason, but it says what it is: this member's limit, not the scheduler's.
+    const words = /^This member's limit of \$10 a month has been reached, so no scheduler run starts until \w{3} 1 \w{3}\. An owner can raise it\.$/;
+    expect(rows()).toEqual([{ status: "skipped", reason: "monthly_cost_cap", summary: expect.stringMatching(words) }]);
+    expect(result).toEqual({ skipped: "monthly_cost_cap", why: expect.stringMatching(words) });
   });
 
   it("does not start at a limit of 0, and does not start once their employees are turned off at 0", async () => {
     await allow(0);
-    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap" });
+    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap", why: "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it." });
     await allow(0, true);
-    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap" });
+    expect(await h.runs.fire(member, "manual")).toEqual({
+      skipped: "monthly_cost_cap", why: "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it. Their employees are not on.",
+    });
     expect(h.spawned).toHaveLength(0);
   });
 
@@ -105,15 +110,43 @@ describe("a scheduler run on a board member's calendar", () => {
     expect(h.spawned[0]!.input.employee).toBeNull();
     emptyRuns(h);
     chatCost(5);
-    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap" });
+    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "monthly_cost_cap", why: expect.stringMatching(/limit of \$5 a month has been reached.* Their employees are not on\.$/) });
   });
 
   it("does not start after a turn of theirs whose cost is not known, and says why", async () => {
     await allow(100);
     chatCost(null);
     const result = await h.runs.fire(member, "manual");
-    expect(result).toEqual({ skipped: "unpriced_model" });
-    expect(rows()[0]).toMatchObject({ reason: "unpriced_model", summary: expect.stringMatching(/not known.*until \w{3} 1 \w{3}\./) });
+    const words = /^A turn of this member's employees has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until \w{3} 1 \w{3}\.$/;
+    expect(result).toEqual({ skipped: "unpriced_model", why: expect.stringMatching(words) });
+    expect(rows()[0]).toMatchObject({ reason: "unpriced_model", summary: expect.stringMatching(words) });
+    // It is not an unpriced model, and says nothing of one.
+    expect(rows()[0]!.summary).not.toMatch(/price|model/i);
+  });
+
+  it("starts again once an owner saves the allowance, as it is or with a higher limit, and holds again after the next unknown cost", async () => {
+    const { allowMember } = await import("../../sessions/held/member-allowance.js");
+    const save = (limitUsd: number) => allowMember(h.db, member, { limitUsd, engines: ["claude"], models: ["claude-sonnet-4-5"], account: null }, OPERATOR_ASSIGNEE);
+    await allow(100);
+    chatCost(null);
+    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "unpriced_model" });
+    save(100);
+    await h.runs.fire(member, "manual");
+    expect(h.spawned).toHaveLength(1);
+    emptyRuns(h);
+    vi.setSystemTime(new Date(Date.now() + 60_000));
+    chatCost(null);
+    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "unpriced_model" });
+    save(200);
+    await h.runs.fire(member, "manual");
+    expect(h.spawned).toHaveLength(1);
+  });
+
+  it("is not counted as one of the scheduler's own caps: the daily notice is still owed for a real one", async () => {
+    const { skippedSince } = await import("../runs/store.js");
+    await allow(0);
+    await h.runs.fire(member, "manual");
+    expect(skippedSince(h.db, member, "monthly_cost_cap", "2000-01-01T00:00:00.000Z")).toBe(false);
   });
 
   it("tells the owners once in the month, however many runs it stops", async () => {
@@ -171,7 +204,7 @@ describe("a scheduler run for an owner who was made a member, whose file still n
     expect(h.spawned[0]!.input.employee).toBeNull();
     emptyRuns(h);
     await allow(0, true);
-    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap" });
+    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "monthly_cost_cap", why: expect.stringMatching(/limit is \$0.*Their employees are not on\./) });
     expect(h.spawned).toHaveLength(0);
     expect(fs.readFileSync(file, "utf-8")).toBe(text);
   });

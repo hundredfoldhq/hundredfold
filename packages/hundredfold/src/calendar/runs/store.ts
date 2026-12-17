@@ -147,8 +147,9 @@ export const costSince = (db: DatabaseType, owner: string, since: string): numbe
      SELECT COALESCE(SUM(MAX(COALESCE(run.cost_usd, 0), COALESCE(spent.cost, 0))), 0) FROM run LEFT JOIN spent USING (session_id)`,
   ).pluck().get(owner, since) as number;
 
+/** Whether a run was skipped for this reason since `since`. A skipped run that carries its own words (a member's allowance) is not one of them. */
 export const skippedSince = (db: DatabaseType, owner: string, reason: SkipReason, since: string): boolean =>
-  db.prepare("SELECT 1 FROM calendar_runs WHERE owner = ? AND skip_reason = ? AND started_at >= ?").get(owner, reason, since) !== undefined;
+  db.prepare("SELECT 1 FROM calendar_runs WHERE owner = ? AND skip_reason = ? AND started_at >= ? AND summary IS NULL").get(owner, reason, since) !== undefined;
 
 /* ── The owed run (FR-055) ──────────────────────────────────────────────────── */
 

@@ -30,20 +30,22 @@ export interface MemberAllowance {
   on: boolean;
   allowedBy: string;
   allowedAt: string;
+  /** When an owner last saved the allowance. A turn of unknown cost from before it is counted at zero and holds nothing. */
+  costClearedAt: string | null;
   turnedOffBy: string | null;
   turnedOffAt: string | null;
 }
 
 interface Row {
   person: string; limit_usd: number; engines: string; models: string; account: string | null;
-  allowed_by: string; allowed_at: string; turned_off_by: string | null; turned_off_at: string | null;
+  allowed_by: string; allowed_at: string; cost_cleared_at: string | null; turned_off_by: string | null; turned_off_at: string | null;
 }
 
 function toAllowance(row: Row): MemberAllowance {
   return {
     person: row.person, limitUsd: row.limit_usd, engines: JSON.parse(row.engines) as HeldEngine[], models: JSON.parse(row.models) as string[],
     account: row.account, on: row.turned_off_at === null, allowedBy: row.allowed_by, allowedAt: row.allowed_at,
-    turnedOffBy: row.turned_off_by, turnedOffAt: row.turned_off_at,
+    costClearedAt: row.cost_cleared_at, turnedOffBy: row.turned_off_by, turnedOffAt: row.turned_off_at,
   };
 }
 
@@ -114,14 +116,22 @@ export function checkedAllowance(body: Record<string, unknown>, config: Hundredf
   return { limitUsd, engines, models, account };
 }
 
-/** Allows the member's employees, or changes what is allowed, and turns them on if they were off. Whoever does it and when are written down. */
+/**
+ * Allows the member's employees, or changes what is allowed, and turns them on if they were off. Whoever does it and when are written down.
+ *
+ * Saving is also how an owner clears a hold: a turn of unknown cost that ran before it counts at zero from now on, and the owners
+ * are told again if another follows. Raising the limit lets what was said about the old one be said again.
+ */
 export function allowMember(db: DatabaseType, person: string, input: AllowanceInput, by: string, now: string = new Date().toISOString()): MemberAllowance {
+  const before = readAllowance(db, person);
   db.prepare(
-    `INSERT INTO member_employee_allowance (person, limit_usd, engines, models, account, allowed_by, allowed_at)
-     VALUES (@person, @limit, @engines, @models, @account, @by, @now)
+    `INSERT INTO member_employee_allowance (person, limit_usd, engines, models, account, allowed_by, allowed_at, cost_cleared_at)
+     VALUES (@person, @limit, @engines, @models, @account, @by, @now, @now)
      ON CONFLICT (person) DO UPDATE SET limit_usd = @limit, engines = @engines, models = @models, account = @account,
-       allowed_by = @by, allowed_at = @now, turned_off_by = NULL, turned_off_at = NULL`,
+       allowed_by = @by, allowed_at = @now, cost_cleared_at = @now, turned_off_by = NULL, turned_off_at = NULL`,
   ).run({ person, limit: input.limitUsd, engines: JSON.stringify(input.engines), models: JSON.stringify(input.models), account: input.account, by, now });
+  const kinds = before && before.limitUsd === input.limitUsd ? ["cost-unknown"] : ["cost-unknown", "limit"];
+  db.prepare(`DELETE FROM member_allowance_notices WHERE person = ? AND kind IN (${kinds.map(() => "?").join(", ")})`).run(person, ...kinds);
   return readAllowance(db, person)!;
 }
 

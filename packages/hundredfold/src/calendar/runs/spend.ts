@@ -97,6 +97,11 @@ export function chatTurnsWithoutCost(db: DatabaseType, person: string, since: st
   ).pluck().get(Date.parse(since), JSON.stringify(chatPeopleOf(db, person))) as number;
 }
 
+/** Runs of the person's that started since `since` and whose cost cannot be told. */
+export function runsWithoutCost(db: DatabaseType, person: string, since: string): number {
+  return (db.prepare(RUNS_OF_SQL).all(JSON.stringify(calendarsOf(db, person)), since) as RunRow[]).filter(costUnknown).length;
+}
+
 /** One person's row: the one function that says what a person has cost this month. */
 export function spendOfPerson(db: DatabaseType, person: string, since: string): SpendRow {
   const calendars = calendarsOf(db, person);

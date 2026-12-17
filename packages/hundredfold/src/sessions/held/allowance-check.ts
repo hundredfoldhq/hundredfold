@@ -1,6 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../../accounts/users.js";
-import { chatTurnsWithoutCost, spendOfPerson } from "../../calendar/runs/spend.js";
+import { chatTurnsWithoutCost, runsWithoutCost, spendOfPerson } from "../../calendar/runs/spend.js";
 import { formatDay } from "../../calendar/time.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
@@ -41,6 +41,7 @@ const refuse = (reason: TurnRefusal["reason"], message: string, startsAgain: str
  *  - A chat or Todo work needs the member's employees to be on, and the engine and model to be ones the owners ticked.
  *  - Anything of theirs, a scheduler run too, is stopped by the limit once the month's cost has reached it: 0 stops at once.
  *  - A turn whose cost is not known is not free. While there is one in the month, nothing starts, since the figure cannot be trusted.
+ *    An owner saving the allowance clears it (`costClearedAt`): what ran before the save counts at zero and holds nothing.
  *
  * A member whose employees were never allowed has the scheduler as it is without any of this: no limit of theirs, no say here. The
  * check's own chats belong to nobody and are not asked.
@@ -64,17 +65,46 @@ function chatRefusal(allowance: MemberAllowance | undefined, turn: MemberTurn, s
   return undefined;
 }
 
+/** Where unknown costs are counted from: the month's start, or the owners' last save of the allowance when that is later. */
+export function unknownSince(allowance: MemberAllowance | undefined, since: string): string {
+  const cleared = allowance?.costClearedAt ? Date.parse(allowance.costClearedAt) : undefined;
+  // A turn at the very moment of the save was before it: only what is after counts.
+  return cleared !== undefined && cleared + 1 > Date.parse(since) ? new Date(cleared + 1).toISOString() : since;
+}
+
 /** The month's figure against the limit, then against a cost nobody knows. */
 function spendRefusal(db: DatabaseType, allowance: MemberAllowance, person: string, since: string, startsAgain: string): TurnRefusal | undefined {
   const day = formatDay(startsAgain);
-  const spend = spendOfPerson(db, person, since);
-  if (spend.costUsd >= allowance.limitUsd) {
-    return refuse("limit", `Your assistants have used this month's allowance, so nothing of theirs starts until ${day}. Only an owner can raise it.`, startsAgain);
+  if (spendOfPerson(db, person, since).costUsd >= allowance.limitUsd) {
+    const message = allowance.limitUsd === 0
+      ? "Your owners have not given your assistants anything to spend, so nothing of theirs starts. Only an owner can raise the limit."
+      : `Your assistants have used this month's allowance, so nothing of theirs starts until ${day}. Only an owner can raise it.`;
+    return refuse("limit", message, startsAgain);
   }
-  if (spend.costUnknownRuns + chatTurnsWithoutCost(db, person, since) > 0) {
-    return refuse("cost-unknown", `What a turn of your assistants cost this month is not known, so nothing of theirs starts until ${day}. The owners have been told.`, startsAgain);
+  const from = unknownSince(allowance, since);
+  if (runsWithoutCost(db, person, from) + chatTurnsWithoutCost(db, person, from) > 0) {
+    return refuse("cost-unknown", `What a turn of your assistants cost this month is not known, so nothing of theirs starts until an owner saves your allowance, or until ${day}. The owners have been told.`, startsAgain);
   }
   return undefined;
+}
+
+/**
+ * Why a scheduler run on a member's calendar did not start, in words for whoever reads the run: the real reason, whatever skip
+ * reason the run is filed under (the run table has none for these). Anything but the two a run can be stopped for is the refusal's own.
+ */
+export function whyRunSkipped(db: DatabaseType, person: string, refusal: TurnRefusal): string {
+  const allowance = readAllowance(db, person);
+  const day = formatDay(refusal.startsAgain);
+  const off = allowance && !allowance.on ? " Their employees are not on." : "";
+  if (refusal.reason === "limit" && allowance) {
+    return allowance.limitUsd === 0
+      ? `This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it.${off}`
+      : `This member's limit of $${allowance.limitUsd} a month has been reached, so no scheduler run starts until ${day}. An owner can raise it.${off}`;
+  }
+  if (refusal.reason === "cost-unknown") {
+    return `A turn of this member's employees has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until ${day}.${off}`;
+  }
+  return refusal.message;
 }
 
 /** What the owners are told about a refusal, with the member's name: what they decide on, and never what was said. */
@@ -87,7 +117,7 @@ export function ownersAreToldOf(db: DatabaseType, person: string, refusal: TurnR
     return `${name}'s assistants and calendar runs have reached the limit of $${limit} for this month. Nothing of theirs starts until ${day}, unless an owner raises it.`;
   }
   if (refusal.reason === "cost-unknown") {
-    return `A turn of ${name}'s assistants has no known cost this month (an engine reported none, or the model has no known price), so their limit cannot be counted. Nothing of theirs starts until ${day}.`;
+    return `A turn of ${name}'s assistants has no known cost this month (an engine reported none, or the model has no known price), so their limit cannot be counted. Nothing of theirs starts until ${day}, unless an owner clears it by saving their allowance.`;
   }
   return `${name}'s assistants cannot start: ${refusal.message}`;
 }

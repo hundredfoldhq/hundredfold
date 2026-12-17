@@ -212,7 +212,7 @@ export interface UndoWire {
 }
 
 /** `runs_off`: the person has switched AI runs off, so none started and nothing was recorded. */
-export type StartRunWire = { runId: string } | { skipped: RunSkipWire | "runs_off" } | { followUp: true }
+export type StartRunWire = { runId: string } | { skipped: RunSkipWire | "runs_off"; why?: string } | { followUp: true }
 
 export interface SyncWire {
   connected: boolean

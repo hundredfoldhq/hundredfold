@@ -3,7 +3,8 @@
  *
  * `member_employee_allowance`: one row for each member an owner has ever allowed. A member with no row is not allowed. A row
  * is turned off with `turned_off_at` and keeps its limit, so that turning somebody off never takes a limit away.
- * `limit_usd` has no default: an owner writes the figure, and 0 is one.
+ * `limit_usd` has no default: an owner writes the figure, and 0 is one. `cost_cleared_at` is when an owner last saved the row: a
+ * turn of unknown cost that ran before it no longer holds the member's next turns, and counts at zero.
  *
  * `member_allowance_notices`: what the owners were told about a member in a month, so that each is said once.
  */
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS member_employee_allowance (
   account        TEXT,
   allowed_by     TEXT NOT NULL,
   allowed_at     TEXT NOT NULL,
+  cost_cleared_at TEXT,
   turned_off_by  TEXT,
   turned_off_at  TEXT
 );

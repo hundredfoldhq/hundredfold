@@ -21,7 +21,7 @@ const GOOD = { limitUsd: 10, engines: ["claude" as const], models: ["claude-sonn
 
 let n = 0;
 const member = (): string => memberIdentity(createUser(initDb(), { email: `check-${Math.random()}@example.test`, displayName: "Mel", passwordHash: null, createdBy: "test" }).id);
-const allowed = (extra: Partial<typeof GOOD> = {}): string => { const person = member(); allowMember(initDb(), person, { ...GOOD, ...extra }, "@operator"); return person; };
+const allowed = (extra: Partial<typeof GOOD> = {}): string => { const person = member(); allowMember(initDb(), person, { ...GOOD, ...extra }, "@operator", new Date(NOW - 86_400_000).toISOString()); return person; };
 
 function spendOn(person: string, cost: number | null, at = NOW, extra: Array<number | null> = []): void {
   const db = initDb();
@@ -123,6 +123,33 @@ describe("a member's employees", () => {
     expect(verdict(chat(person), Date.UTC(2027, 0, 1, 1))).toEqual({ ok: true });
   });
 
+  it("are cleared of an unknown cost when an owner saves the allowance, as it is or with a higher limit, and only by that", () => {
+    const person = allowed({ limitUsd: 100 });
+    spendOn(person, null);
+    expect(refusal(chat(person)).message).toMatch(/not known.*until an owner saves your allowance, or until Fri 1 Jan/);
+    expect(refusal(scheduler(person)).reason).toBe("cost-unknown");
+    // Saved unchanged: what ran before it counts at zero.
+    allowMember(initDb(), person, { ...GOOD, limitUsd: 100 }, "@operator", new Date(NOW + 1000).toISOString());
+    expect(verdict(chat(person), NOW + 2000)).toEqual({ ok: true });
+    expect(verdict(scheduler(person), NOW + 2000)).toEqual({ ok: true });
+    // A turn after the save is unknown again, and holds again.
+    spendOn(person, null, NOW + 5000);
+    expect(refusal(chat(person), NOW + 6000).reason).toBe("cost-unknown");
+    // Saved with a higher limit.
+    allowMember(initDb(), person, { ...GOOD, limitUsd: 200 }, "@operator", new Date(NOW + 7000).toISOString());
+    expect(verdict(chat(person), NOW + 8000)).toEqual({ ok: true });
+    // Turning off and allowing again is a save too, and the limit still stops what it counted: the known cost stays counted.
+    spendOn(person, 200, NOW + 9000);
+    expect(refusal(chat(person), NOW + 10_000).reason).toBe("limit");
+  });
+
+  it("are cleared by a save made in the same millisecond as the turn: nothing at or before a save holds", () => {
+    const person = allowed();
+    spendOn(person, null, NOW);
+    allowMember(initDb(), person, GOOD, "@operator", new Date(NOW).toISOString());
+    expect(verdict(chat(person))).toEqual({ ok: true });
+  });
+
   it("stop for a finished scheduler run whose cost is not known", () => {
     const person = allowed({ limitUsd: 100 });
     initDb().prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, cost_usd, engine, model) VALUES (?, ?, 'manual', 'applied', 'f', ?, 0, 'claude', 'a-model-without-a-price')")
@@ -190,6 +217,25 @@ describe("the owners are told", () => {
     tellOwnersOnce(initDb(), person, unknown, since, notify);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0]![0]).toMatch(/no known cost this month.*Nothing of theirs starts until Fri 1 Jan/);
+  });
+
+  it("again for an unknown cost after an owner cleared the last, and for the limit only when they raised it", () => {
+    const person = allowed({ limitUsd: 1 });
+    const since = monthOfPerson(initDb(), config, person, NOW).since;
+    const notify = vi.fn((_message: string, onResult: (sent: boolean) => void) => onResult(true));
+    const said = (reason: "limit" | "cost-unknown"): TurnRefusal => ({ ok: false, reason, message: "", startsAgain: "2027-01-01" });
+    const tell = () => { for (const reason of ["limit", "cost-unknown"] as const) tellOwnersOnce(initDb(), person, said(reason), since, notify); };
+    tell();
+    tell();
+    expect(notify).toHaveBeenCalledTimes(2);
+    // Saved with the same limit: the unknown cost is cleared, so a new one is told again, and the limit is not.
+    allowMember(initDb(), person, { ...GOOD, limitUsd: 1 }, "@operator", new Date(NOW + 1000).toISOString());
+    tell();
+    expect(notify.mock.calls.map(([message]) => /no known cost/.test(message))).toEqual([false, true, true]);
+    // Raised: both are told again.
+    allowMember(initDb(), person, { ...GOOD, limitUsd: 2 }, "@operator", new Date(NOW + 2000).toISOString());
+    tell();
+    expect(notify).toHaveBeenCalledTimes(5);
   });
 
   it("again if the message did not reach anybody", () => {
