@@ -20,7 +20,7 @@ Each opens a panel with an **is / is not** switch, a search box, a tick list tha
 ## Date fields
 
 **Start** and **Due** each take one choice, or a custom **From** and **To** day (either end may be left open):
-**Today**, **Next 7 days**, **Next 30 days**, **No date**. **Start** also has **Can start now** and **Starts later** (see [Idle capacity](idle-capacity.md)); **Due** also has **Overdue**. A chip reads `Start: Next 7 days` or `Due: 20 Dec to 31 Dec`.
+**Start** offers **Can start now**, **Starts later** (see [Idle capacity](idle-capacity.md)), **Today**, **Next 7 days**, **Next 30 days** and **No date**. **Due** offers **Overdue**, **Today**, **Next 7 days**, **Next 30 days** and **No date**. A chip reads `Start: Next 7 days` or `Due: 20 Dec to 31 Dec`.
 
 A whole-day date is its own day; a timed one is the day it falls on in your time zone.
 

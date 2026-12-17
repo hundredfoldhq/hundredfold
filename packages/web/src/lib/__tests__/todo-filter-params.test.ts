@@ -40,6 +40,12 @@ describe("field values", () => {
     expect(cleanFieldValues("sprint", ["all", "ALL", "Sprint 2"])).toEqual(["Sprint 2"])
     expect(readFieldFilters(new URLSearchParams("sprint=all&label="))).toEqual({})
   })
+
+  it("drops a label with no letter or digit, except the none word, and a value that is blank once control characters go", () => {
+    expect(cleanFieldValues("label", ["---", "!!", "@none", "a-b", "\u00e9\u00e9", "lbl_0123456789ab"])).toEqual(["@none", "a-b", "lbl_0123456789ab"])
+    expect(cleanFieldValues("agent", ["\u0000", " \t\n", "\u0001scout\u007f"])).toEqual(["scout"])
+    expect(readFieldFilters(new URLSearchParams("label=%00&not.agent=%01%02"))).toEqual({})
+  })
 })
 
 describe("field filters in a URL", () => {

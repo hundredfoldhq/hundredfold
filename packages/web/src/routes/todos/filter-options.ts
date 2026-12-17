@@ -25,21 +25,21 @@ export interface DateChoice {
 
 /** The words the Start filter takes: the clock's windows, none, and the two readings of "when it may begin". */
 export const START_CHOICES: DateChoice[] = [
-  { value: "today", label: "Today" },
-  { value: "week", label: "Next 7 days" },
-  { value: "month", label: "Next 30 days" },
-  { value: "none", label: "No date" },
   { value: "ready", label: "Can start now" },
   { value: "later", label: "Starts later" },
-]
-
-/** The words the Due filter takes. */
-export const DUE_CHOICES: DateChoice[] = [
   { value: "today", label: "Today" },
   { value: "week", label: "Next 7 days" },
   { value: "month", label: "Next 30 days" },
   { value: "none", label: "No date" },
+]
+
+/** The words the Due filter takes, in the order they are used. */
+export const DUE_CHOICES: DateChoice[] = [
   { value: "overdue", label: "Overdue" },
+  { value: "today", label: "Today" },
+  { value: "week", label: "Next 7 days" },
+  { value: "month", label: "Next 30 days" },
+  { value: "none", label: "No date" },
 ]
 
 /** Priority, high first, as the card reads it (0 to 3). */

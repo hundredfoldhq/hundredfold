@@ -27,7 +27,7 @@ describe("Start", () => {
   it("lists its choices, and a choice sets the filter, closes the panel and names itself on the chip", async () => {
     const bar = mountFilterBar()
     const dialog = await open("filter-chip-start")
-    expect(choices(dialog)).toEqual(["Today", "Next 7 days", "Next 30 days", "No date", "Can start now", "Starts later"])
+    expect(choices(dialog)).toEqual(["Can start now", "Starts later", "Today", "Next 7 days", "Next 30 days", "No date"])
     pick("Next 7 days")
     expect(bar.latest().start).toBe("week")
     expect(screen.getByTestId("filter-chip-start").textContent).toBe("Start: Next 7 days")
@@ -57,7 +57,7 @@ describe("Due", () => {
   it("lists Overdue and no Start-only choices", async () => {
     const bar = mountFilterBar()
     const dialog = await open("filter-chip-due")
-    expect(choices(dialog)).toEqual(["Today", "Next 7 days", "Next 30 days", "No date", "Overdue"])
+    expect(choices(dialog)).toEqual(["Overdue", "Today", "Next 7 days", "Next 30 days", "No date"])
     pick("Overdue")
     expect(bar.latest().due).toBe("overdue")
     expect(screen.getByTestId("filter-chip-due").getAttribute("aria-label")).toBe("Due: Overdue")

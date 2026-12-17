@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Employee } from "@/lib/api"
 import { activeFilterCount, filtersFromSearchParams, filtersToSearchParams, type TodoFilters } from "@/lib/todo-filters"
 import { mountFilterBar, mountFilterSheet } from "@/test/filter-harness"
-import { personFilterLabel, usePersonValues } from "../person-filter"
+import { personFilterLabel, usePersonValues, withAccount } from "../person-filter"
 import { agentFilterLabel, OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../util"
 
 /* The board filters by the person and by the agent as two independent filters, ANDed. Each has its own chip, its own rows
@@ -271,5 +271,19 @@ describe("what the board asks the list for", () => {
     expect(values([OPERATOR_ASSIGNEE]).result.current).toEqual([OPERATOR_ASSIGNEE])
     expect(values(undefined).result.current).toBeUndefined()
     expect(listPeople).not.toHaveBeenCalled()
+  })
+})
+
+describe("the operator's account beside Me", () => {
+  it("is added once, and never beyond the most values the list takes", () => {
+    expect(withAccount(["@operator"], "user:u1")).toEqual(["@operator", "user:u1"])
+    expect(withAccount(["@operator", "user:u1"], "user:u1")).toEqual(["@operator", "user:u1"])
+    expect(withAccount(["@operator"], null)).toEqual(["@operator"])
+    const fifty = ["@operator", ...Array.from({ length: 49 }, (_, i) => `user:p${i}`)]
+    const sent = withAccount(fifty, "user:u1")
+    expect(sent).toHaveLength(50)
+    expect(sent[0]).toBe("@operator")
+    expect(sent.at(-1)).toBe("user:u1")
+    expect(sent).not.toContain("user:p48")
   })
 })

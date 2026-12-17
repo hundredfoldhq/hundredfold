@@ -3,6 +3,7 @@ import { memberIdentity } from "@/lib/accounts-api"
 import { usePersonChoices, type PersonChoice } from "@/hooks/use-person-choices"
 import { SHARED_OPERATOR_LABEL, useOperatorSelf } from "@/hooks/use-operator-self"
 import { useAuthOptional } from "@/routes/auth-provider"
+import { MAX_FIELD_VALUES } from "@/lib/todo-filter-params"
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "./util"
 
 /** What the Person filter can offer: the viewer ("Me", or the operator's shared desk), then everyone else who can hold a Todo here. */
@@ -64,6 +65,19 @@ export function usePersonValues(values: readonly string[] | undefined): string[]
   const you = operator && named && self.mode === "single" && self.you ? memberIdentity(self.you.id) : null
   return useMemo(() => {
     if (!values) return undefined
-    return you && !values.includes(you) ? [...values, you] : [...values]
+    return withAccount(values, you)
   }, [values, you])
+}
+
+/** `values` with the operator's account beside "Me", kept within the most values the list takes: when the list is full the
+ *  last other choice gives way, never "Me" or the account, which are the one person. */
+export function withAccount(values: readonly string[], account: string | null): string[] {
+  if (!account || values.includes(account)) return [...values]
+  const out = [...values]
+  while (out.length >= MAX_FIELD_VALUES) {
+    const at = out.findLastIndex((value) => value !== OPERATOR_ASSIGNEE)
+    if (at < 0) break
+    out.splice(at, 1)
+  }
+  return [...out, account]
 }

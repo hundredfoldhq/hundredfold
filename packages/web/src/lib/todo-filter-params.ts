@@ -33,12 +33,24 @@ export type WireField = (typeof WIRE_FIELD)[FilterField]
 
 const SOURCE_VALUES: ReadonlySet<string> = new Set(["human", "delegation", "cron", "workflow", "session", "connector", "goal"])
 
-/** Whether the gateway would take `value` for `field`. */
+/** Control characters read as spaces, as the gateway reads them, so a value of nothing else is blank. */
+function withoutControlChars(value: string): string {
+  let out = ""
+  for (const char of value) {
+    const code = char.charCodeAt(0)
+    out += code <= 0x1f || code === 0x7f ? " " : char
+  }
+  return out
+}
+
+/** Whether the gateway would take `value` for `field`: the ones it answers with a 400 are left out, so one stale link or
+ *  stored value cannot fail every board request. */
 function usable(field: FilterField, value: string): boolean {
   if (value.length === 0 || value.length > MAX_FIELD_VALUE_LENGTH) return false
   if (field === "priority") return /^[0-3]$/.test(value)
   if (field === "source") return SOURCE_VALUES.has(value)
   if (field === "sprint") return !/^all$/i.test(value)
+  if (field === "label") return value === "@none" || /[a-z0-9]/i.test(value)
   return true
 }
 
@@ -47,7 +59,7 @@ export function cleanFieldValues(field: FilterField, raw: readonly string[]): st
   const seen = new Set<string>()
   const out: string[] = []
   for (const entry of raw) {
-    let value = entry.trim()
+    let value = withoutControlChars(entry).trim()
     if (field === "sprint" && /^(active|none)$/i.test(value)) value = value.toLowerCase()
     if (!usable(field, value) || seen.has(value)) continue
     seen.add(value)
