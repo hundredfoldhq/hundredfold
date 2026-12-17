@@ -1,5 +1,6 @@
 import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
 import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
+import { runOwner } from "../../calendar/privacy/run-sessions.js";
 import { agentReadableContent } from "../../shared/full-message.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { getMessages, getSession, listChildSessions } from "../../sessions/registry.js";
@@ -33,11 +34,14 @@ async function readBody(held: HeldContext, allowed: ReadonlySet<string>): Promis
 const validText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= MESSAGE_MAX;
 const ownEmployee = (held: HeldContext, name: unknown): name is string => typeof name === "string" && isOwnEmployeeOf(held.db, name, held.person);
 
-/** A chat of one of its person's own employees, which is held and was not stopped; any other is a chat that does not exist. */
+/**
+ * A chat of one of its person's own employees, which is held, was not stopped and is not a scheduler run's; any other is a chat
+ * that does not exist. A run on a member's calendar takes no one's message and is read by nobody's chat, whoever's employee ran it.
+ */
 function ownChat(held: HeldContext, id: string | undefined): Session | undefined {
   const session = id ? getSession(id) : undefined;
   const hold = session ? getHold(session.id) : undefined;
-  if (!session || !hold || hold.person !== held.person || memberWrittenIntoRefusal(held.db, held.person, session) !== undefined) return void notFound(held.res);
+  if (!session || !hold || hold.person !== held.person || runOwner(held.db, session.id) !== undefined || memberWrittenIntoRefusal(held.db, held.person, session) !== undefined) return void notFound(held.res);
   return session;
 }
 
@@ -117,7 +121,7 @@ export function listChats(held: HeldContext): void {
   const raw = Number(held.route.url.searchParams.get("limit") ?? 50);
   const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 200) : 50;
   const rows = held.db.prepare("SELECT id FROM sessions WHERE employee = ? AND archived_at IS NULL ORDER BY last_activity DESC LIMIT ?").pluck().all(group, limit) as string[];
-  json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person).map(summary));
+  json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person && runOwner(held.db, session.id) === undefined).map(summary));
 }
 
 /** `ownChat` answers a missing chat on `res`; a list only wants to know. */
