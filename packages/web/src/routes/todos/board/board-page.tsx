@@ -5,15 +5,8 @@ import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
 import { ApiError, type Employee, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
-import {
-  activeFilterCount,
-  compareRank,
-  deriveNeedsYou,
-  operatorSafeTodoError,
-  rankBetween,
-  isPositiveTodoVersion,
-  STATUS_LABEL,
-} from "@/lib/todos"
+import { compareRank, deriveNeedsYou, operatorSafeTodoError, rankBetween, isPositiveTodoVersion, STATUS_LABEL } from "@/lib/todos"
+import { activeFilterCount } from "@/lib/todo-filters"
 import { useDepartments } from "@/hooks/use-departments"
 import {
   useEmployeesByName,

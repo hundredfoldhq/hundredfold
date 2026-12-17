@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react"
 import { MemoryRouter, useSearchParams } from "react-router-dom"
 import { beforeEach, describe, expect, it } from "vitest"
-import { BOARD_FILTERS_STORAGE_KEY, filtersToSearchParams } from "@/lib/todos"
+import { BOARD_FILTERS_STORAGE_KEY, filtersToSearchParams } from "@/lib/todo-filters"
 import { useBoardFilters } from "../board/use-board-filters"
 
 /* The board's filter set must survive a return, a board switch and a new tab.

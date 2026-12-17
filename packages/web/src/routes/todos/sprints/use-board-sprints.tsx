@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useMemo } from "react"
 import { LoadBoundary } from "@/components/ui/lazy-overlay"
-import { fieldOf, withField, type TodoFilters } from "@/lib/todos"
+import { fieldOf, withField, type TodoFilters } from "@/lib/todo-filters"
 import { SprintStrip } from "./sprint-strip"
 import type { CardSprints } from "./sprint-card-menu"
 import { usePlannerState } from "./use-planner-state"

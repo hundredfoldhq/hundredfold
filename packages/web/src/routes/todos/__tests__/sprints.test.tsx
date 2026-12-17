@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SprintWire } from "@/lib/sprint-api"
-import { filtersFromSearchParams, filtersToSearchParams, activeFilterCount } from "@/lib/todos"
+import { filtersFromSearchParams, filtersToSearchParams, activeFilterCount } from "@/lib/todo-filters"
 import { MAX_FIELD_VALUES, MAX_FIELD_VALUE_LENGTH } from "@/lib/todo-filter-params"
 
 /* Sprints on the web: the `sprint` filter's URL round trip and chip label, and

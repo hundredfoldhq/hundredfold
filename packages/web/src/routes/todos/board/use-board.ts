@@ -10,7 +10,8 @@ import {
   type WorkItemStatusWire,
   type WorkItemTreeWire,
 } from "@/lib/api"
-import { dateBounds, fieldOf, operatorSafeTodoError, type TodoFilters } from "@/lib/todos"
+import { operatorSafeTodoError } from "@/lib/todos"
+import { dateBounds, fieldOf, type TodoFilters } from "@/lib/todo-filters"
 import { dateValueFollowsClock, FILTER_FIELDS, WIRE_FIELD } from "@/lib/todo-filter-params"
 import { TODO_QUERY_FRESHNESS, TODO_WRITE_KEY } from "@/lib/query-keys"
 import { todoStatusMutationOptions } from "../todo-status-mutation"

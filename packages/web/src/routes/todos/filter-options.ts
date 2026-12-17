@@ -1,5 +1,5 @@
 import type { WorkItemSourceWire } from "@/lib/api"
-import type { DateFilter } from "@/lib/todos"
+import type { DateFilter } from "@/lib/todo-filters"
 
 export const SOURCE_OPTIONS: { value: WorkItemSourceWire; label: string }[] = [
   { value: "human", label: "You" },

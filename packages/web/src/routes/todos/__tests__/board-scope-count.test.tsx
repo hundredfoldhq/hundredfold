@@ -3,7 +3,7 @@ import { render, renderHook, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { TodoFilters } from "@/lib/todos"
+import type { TodoFilters } from "@/lib/todo-filters"
 
 /* "37 of 212": what the board's chips leave showing, of everything on the board, whichever sprints are ticked. The
  * count is the gateway's own (a limit-1 read carries the whole matched set's total), so these check what is asked. */

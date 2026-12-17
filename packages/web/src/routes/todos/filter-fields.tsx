@@ -2,14 +2,15 @@ import { useMemo, type ReactNode } from "react"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { HumanAvatar } from "@/components/ui/human-avatar"
 import { memberIdentity } from "@/lib/accounts-api"
-import type { Employee } from "@/lib/api"
+import type { Employee, WorkItemLabelWire } from "@/lib/api"
+import type { SprintWire } from "@/lib/sprint-api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { departmentNameIn } from "@/lib/department-name"
-import type { DateName } from "@/lib/todos"
+import type { DateName } from "@/lib/todo-filters"
 import { parseDateRange, type FieldFilter, type FilterField } from "@/lib/todo-filter-params"
 import { DUE_CHOICES, PRIORITY_OPTIONS, SOURCE_OPTIONS, START_CHOICES, UPDATED_CHOICES } from "./filter-options"
 import { agentFilterLabel, OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "./util"
-import { personFilterLabel, usePersonFilterChoices } from "./person-filter"
+import { personFilterLabel, usePersonFilterChoices, type PersonFilterChoices } from "./person-filter"
 import { sprintEntryLabel, sprintSelected, splitSprintChoices, toggleSprintFilter, useSprints } from "./sprints/use-sprints"
 import { useLabelRegistry } from "./use-todos"
 
@@ -52,6 +53,84 @@ const flip = (values: readonly string[], value: string) => (values.includes(valu
 
 export type FilterFieldSpecs = Record<FilterField, FieldSpec>
 
+function personSpec(choices: PersonFilterChoices): FieldSpec {
+  return {
+    field: "person", label: "Person", plural: "people",
+    choices: [
+      { value: choices.me, label: choices.meLabel ?? "Me" },
+      { value: UNASSIGNED_FILTER, label: "No person" },
+      ...(choices.offerOperator ? [{ value: OPERATOR_ASSIGNEE, label: "Operator" }] : []),
+      ...choices.people.map((p) => ({
+        value: memberIdentity(p.id),
+        label: p.displayName,
+        lead: <HumanAvatar name={p.displayName} initials={p.initials} size={20} />,
+      })),
+    ],
+    labelOf: (value) => personFilterLabel(value, choices) ?? value,
+    isOn: same, toggle: flip,
+  }
+}
+
+function agentSpec(employees: Employee[], byName: Map<string, Employee>): FieldSpec {
+  return {
+    field: "agent", label: "Agent", plural: "agents",
+    choices: [
+      { value: UNASSIGNED_FILTER, label: "No agent" },
+      ...employees.map((e) => ({
+        value: e.name,
+        label: e.displayName,
+        lead: <EmployeeAvatar name={e.name} size={20} fontSize={10} className="bg-[var(--fill-secondary)]" />,
+      })),
+    ],
+    labelOf: (value) => agentFilterLabel(value, byName) ?? value,
+    isOn: same, toggle: flip,
+  }
+}
+
+function labelSpec(registry: WorkItemLabelWire[]): FieldSpec {
+  // A label is chosen by name; a link may carry its id, which reads the same.
+  const matches = (entry: string, value: string) => entry === value || registry.some((l) => l.name === value && l.id === entry)
+  return {
+    field: "label", label: "Label", plural: "labels",
+    choices: [
+      { value: "@none", label: "No label" },
+      ...registry.map((l) => ({ value: l.name, label: l.name, lead: DOT(l.color) })),
+    ],
+    labelOf: (value) => (value === "@none" ? "No label" : registry.find((l) => l.id === value)?.name ?? value),
+    isOn: (values, value) => values.some((entry) => matches(entry, value)),
+    toggle: (values, value) => (values.some((entry) => matches(entry, value)) ? values.filter((entry) => !matches(entry, value)) : [...values, value]),
+  }
+}
+
+function sprintSpec(sprints: SprintWire[] | undefined): FieldSpec {
+  const { open, closed } = splitSprintChoices(sprints)
+  return {
+    field: "sprint", label: "Sprint", plural: "sprints",
+    choices: [
+      { value: "active", label: "Active sprint" },
+      { value: "none", label: "Backlog (no sprint)" },
+      ...open.map((s) => ({ value: s.id, label: s.name, hint: s.status })),
+      ...closed.map((s) => ({ value: s.id, label: s.name, group: "Closed" })),
+    ],
+    labelOf: (value) => sprintEntryLabel(value, sprints),
+    isOn: (values, value) => sprintSelected(values, value, sprints),
+    toggle: (values, value) => toggleSprintFilter(values, value, sprints) ?? [],
+  }
+}
+
+function optionSpec(field: "priority" | "source", label: string, plural: string, options: { value: string; label: string }[]): FieldSpec {
+  return { field, label, plural, choices: options, labelOf: (value) => options.find((o) => o.value === value)?.label ?? value, isOn: same, toggle: flip }
+}
+
+function departmentSpec(departments: string[], rows: DepartmentRowWire[] | undefined): FieldSpec {
+  return {
+    field: "department", label: "Department", plural: "departments",
+    choices: departments.map((slug) => ({ value: slug, label: departmentNameIn(rows, slug) })),
+    labelOf: (value) => departmentNameIn(rows, value),
+    isOn: same, toggle: flip,
+  }
+}
+
 export function useFilterFields({ employees, byName, departments, departmentRows, personBoard }: {
   employees: Employee[]
   byName: Map<string, Employee>
@@ -64,81 +143,15 @@ export function useFilterFields({ employees, byName, departments, departmentRows
   const sprints = useSprints(true)
   const labelData = labels.data
   const sprintData = sprints.data
-  const specs = useMemo((): FilterFieldSpecs => {
-    const person: FieldSpec = {
-      field: "person", label: "Person", plural: "people",
-      choices: [
-        { value: personChoices.me, label: personChoices.meLabel ?? "Me" },
-        { value: UNASSIGNED_FILTER, label: "No person" },
-        ...(personChoices.offerOperator ? [{ value: OPERATOR_ASSIGNEE, label: "Operator" }] : []),
-        ...personChoices.people.map((p) => ({
-          value: memberIdentity(p.id),
-          label: p.displayName,
-          lead: <HumanAvatar name={p.displayName} initials={p.initials} size={20} />,
-        })),
-      ],
-      labelOf: (value) => personFilterLabel(value, personChoices) ?? value,
-      isOn: same, toggle: flip,
-    }
-    const agent: FieldSpec = {
-      field: "agent", label: "Agent", plural: "agents",
-      choices: [
-        { value: UNASSIGNED_FILTER, label: "No agent" },
-        ...employees.map((e) => ({
-          value: e.name,
-          label: e.displayName,
-          lead: <EmployeeAvatar name={e.name} size={20} fontSize={10} className="bg-[var(--fill-secondary)]" />,
-        })),
-      ],
-      labelOf: (value) => agentFilterLabel(value, byName) ?? value,
-      isOn: same, toggle: flip,
-    }
-    const registry = labelData ?? []
-    // A label is chosen by name; a link may carry its id, which reads the same.
-    const labelMatch = (entry: string, value: string) => entry === value || registry.some((l) => l.name === value && l.id === entry)
-    const label: FieldSpec = {
-      field: "label", label: "Label", plural: "labels",
-      choices: [
-        { value: "@none", label: "No label" },
-        ...registry.map((l) => ({ value: l.name, label: l.name, lead: DOT(l.color) })),
-      ],
-      labelOf: (value) => (value === "@none" ? "No label" : registry.find((l) => l.id === value)?.name ?? value),
-      isOn: (values, value) => values.some((entry) => labelMatch(entry, value)),
-      toggle: (values, value) => (values.some((entry) => labelMatch(entry, value)) ? values.filter((entry) => !labelMatch(entry, value)) : [...values, value]),
-    }
-    const { open, closed } = splitSprintChoices(sprintData)
-    const sprint: FieldSpec = {
-      field: "sprint", label: "Sprint", plural: "sprints",
-      choices: [
-        { value: "active", label: "Active sprint" },
-        { value: "none", label: "Backlog (no sprint)" },
-        ...open.map((s) => ({ value: s.id, label: s.name, hint: s.status })),
-        ...closed.map((s) => ({ value: s.id, label: s.name, group: "Closed" })),
-      ],
-      labelOf: (value) => sprintEntryLabel(value, sprintData),
-      isOn: (values, value) => sprintSelected(values, value, sprintData),
-      toggle: (values, value) => toggleSprintFilter(values, value, sprintData) ?? [],
-    }
-    const priority: FieldSpec = {
-      field: "priority", label: "Priority", plural: "priorities",
-      choices: PRIORITY_OPTIONS,
-      labelOf: (value) => PRIORITY_OPTIONS.find((o) => o.value === value)?.label ?? value,
-      isOn: same, toggle: flip,
-    }
-    const source: FieldSpec = {
-      field: "source", label: "Source", plural: "sources",
-      choices: SOURCE_OPTIONS,
-      labelOf: (value) => SOURCE_OPTIONS.find((o) => o.value === value)?.label ?? value,
-      isOn: same, toggle: flip,
-    }
-    const department: FieldSpec = {
-      field: "department", label: "Department", plural: "departments",
-      choices: departments.map((slug) => ({ value: slug, label: departmentNameIn(departmentRows, slug) })),
-      labelOf: (value) => departmentNameIn(departmentRows, value),
-      isOn: same, toggle: flip,
-    }
-    return { person, agent, label, sprint, priority, source, department }
-  }, [personChoices, employees, byName, labelData, sprintData, departments, departmentRows])
+  const specs = useMemo((): FilterFieldSpecs => ({
+    person: personSpec(personChoices),
+    agent: agentSpec(employees, byName),
+    label: labelSpec(labelData ?? []),
+    sprint: sprintSpec(sprintData),
+    priority: optionSpec("priority", "Priority", "priorities", PRIORITY_OPTIONS),
+    source: optionSpec("source", "Source", "sources", SOURCE_OPTIONS),
+    department: departmentSpec(departments, departmentRows),
+  }), [personChoices, employees, byName, labelData, sprintData, departments, departmentRows])
   return { specs, sprints }
 }
 

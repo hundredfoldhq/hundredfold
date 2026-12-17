@@ -83,8 +83,12 @@ export function writeFieldFilters(fields: FieldFilters | undefined, p: URLSearch
   }
 }
 
-/** Every param name a filtered URL can carry, for "does this URL name a filter". */
-export const FILTER_FIELD_PARAMS: readonly string[] = [...FILTER_FIELDS, ...FILTER_FIELDS.map((field) => `not.${field}`)]
+/** Every param name a filtered URL can carry, for "does this URL name a filter". Written out, so the bundler can drop it
+ *  with the code that reads it (a test holds it to FILTER_FIELDS). */
+export const FILTER_FIELD_PARAMS = [
+  "person", "agent", "label", "sprint", "priority", "source", "department",
+  "not.person", "not.agent", "not.label", "not.sprint", "not.priority", "not.source", "not.department",
+] as const
 
 // ── Dates ───────────────────────────────────────────────────────────────────
 
@@ -109,11 +113,11 @@ export function dateRangeValue(from: string | undefined, to: string | undefined)
 export function parseDateRange(value: string): { from?: string; to?: string } | null {
   const match = /^([^.]*)\.\.([^.]*)$/.exec(value)
   if (!match) return null
-  const [, from, to] = match
-  if (!from && !to) return null
-  if ((from && !realDay(from)) || (to && !realDay(to))) return null
-  if (from && to && from > to) return null
-  return { from: from || undefined, to: to || undefined }
+  const from = match[1] || undefined
+  const to = match[2] || undefined
+  const ends = [from, to].filter((day): day is string => day !== undefined)
+  if (ends.length === 0 || !ends.every(realDay)) return null
+  return ends.length === 2 && ends[0]! > ends[1]! ? null : { from, to }
 }
 
 /** Whether `value` is a word or range the list takes for this date. */

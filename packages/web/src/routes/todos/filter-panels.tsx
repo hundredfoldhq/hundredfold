@@ -38,6 +38,52 @@ function ChoiceText({ choice }: { choice: FieldChoice }) {
   )
 }
 
+function ListHeading({ children }: { children: string }) {
+  return <li role="presentation" className="px-2 pb-0.5 pt-2 text-[length:var(--text-caption1)] font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]">{children}</li>
+}
+
+/** The rows: each choice, ticked in place, then the chosen values with no row of their own. */
+function ValueList({ spec, values, search, touch, commit }: { spec: FieldSpec; values: readonly string[]; search: string; touch?: boolean; commit: (next: string[]) => void }) {
+  const needle = search.trim().toLowerCase()
+  const shown = spec.choices.filter((choice) => !needle || choice.label.toLowerCase().includes(needle) || choice.value.toLowerCase().includes(needle))
+  const unlisted = unlistedValues(spec, values).filter((entry) => !needle || spec.labelOf(entry).toLowerCase().includes(needle))
+  let heading: string | undefined
+  return (
+    <ul className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1" aria-label={`${spec.label} values`} data-scrollable>
+      {shown.map((choice) => {
+        const head = choice.group && choice.group !== heading ? choice.group : undefined
+        heading = choice.group
+        return (
+          <Fragment key={choice.value}>
+            {head && <ListHeading>{head}</ListHeading>}
+            <Row checked={spec.isOn(values, choice.value)} touch={touch} title={choice.label} onToggle={() => commit(spec.toggle(values, choice.value))}>
+              <ChoiceText choice={choice} />
+            </Row>
+          </Fragment>
+        )
+      })}
+      {unlisted.map((entry) => (
+        <Row key={`unlisted:${entry}`} checked touch={touch} title={spec.labelOf(entry)} onToggle={() => commit(spec.toggle(values, entry))}>
+          <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">{spec.labelOf(entry)}</span>
+        </Row>
+      ))}
+      {shown.length === 0 && unlisted.length === 0 && (
+        <li role="presentation" className="px-2 py-3 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+          {spec.choices.length === 0 ? `No ${spec.plural} yet.` : "No match."}
+        </li>
+      )}
+    </ul>
+  )
+}
+
+function PanelButton({ testId, touch, onClick, children }: { testId: string; touch?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" data-testid={testId} className={`${CLEAR_CLASS} ${touch ? "min-h-11" : "min-h-9"}`} onClick={onClick}>
+      {children}
+    </button>
+  )
+}
+
 /** One field: is / is not, a search box, the values ticked in place, Clear. A chosen value with no row (a deleted label, a
  *  closed sprint past the newest five, someone who left) is listed last, ticked, so it can be removed. */
 export function FieldPanel({ spec, value, onChange, touch, onManage, autoFocus }: {
@@ -54,11 +100,7 @@ export function FieldPanel({ spec, value, onChange, touch, onManage, autoFocus }
   const [not, setNot] = useState(value?.not === true)
   const searchId = useId()
   const values = value?.values ?? []
-  const needle = search.trim().toLowerCase()
-  const shown = spec.choices.filter((choice) => !needle || choice.label.toLowerCase().includes(needle) || choice.value.toLowerCase().includes(needle))
-  const unlisted = unlistedValues(spec, values).filter((entry) => !needle || spec.labelOf(entry).toLowerCase().includes(needle))
   const commit = (next: string[], nextNot = not) => onChange(next.length > 0 ? { values: next, ...(nextNot ? { not: true } : {}) } : undefined)
-  let heading: string | undefined
   return (
     <div className="flex min-h-0 flex-col gap-1.5 p-2" data-testid={`filter-panel-${spec.field}`}>
       <OptionPills
@@ -70,55 +112,54 @@ export function FieldPanel({ spec, value, onChange, touch, onManage, autoFocus }
       />
       <div>
         <label htmlFor={searchId} className="sr-only">Search {spec.plural}</label>
-        <Input
-          id={searchId}
-          type="search"
-          autoFocus={autoFocus}
-          className={touch ? "h-11" : undefined}
-          value={search}
-          placeholder={`Search ${spec.plural}`}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        <Input id={searchId} type="search" autoFocus={autoFocus} className={touch ? "h-11" : undefined} value={search} placeholder={`Search ${spec.plural}`} onChange={(event) => setSearch(event.target.value)} />
       </div>
-      <ul className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1" aria-label={`${spec.label} values`} data-scrollable>
-        {shown.map((choice) => {
-          const head = choice.group && choice.group !== heading ? choice.group : undefined
-          heading = choice.group
-          return (
-            <Fragment key={choice.value}>
-              {head && <li role="presentation" className="px-2 pb-0.5 pt-2 text-[length:var(--text-caption1)] font-semibold uppercase tracking-[0.06em] text-[var(--text-tertiary)]">{head}</li>}
-              <Row checked={spec.isOn(values, choice.value)} touch={touch} title={choice.label} onToggle={() => commit(spec.toggle(values, choice.value))}>
-                <ChoiceText choice={choice} />
-              </Row>
-            </Fragment>
-          )
-        })}
-        {unlisted.map((entry) => (
-          <Row key={`unlisted:${entry}`} checked touch={touch} title={spec.labelOf(entry)} onToggle={() => commit(spec.toggle(values, entry))}>
-            <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">{spec.labelOf(entry)}</span>
-          </Row>
-        ))}
-        {shown.length === 0 && unlisted.length === 0 && (
-          <li role="presentation" className="px-2 py-3 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-            {spec.choices.length === 0 ? `No ${spec.plural} yet.` : "No match."}
-          </li>
-        )}
-      </ul>
-      {(values.length > 0 || onManage) && (
-        <div className="flex flex-col gap-0.5">
-          {values.length > 0 && (
-            <button type="button" data-testid="filter-panel-clear" className={`${CLEAR_CLASS} ${touch ? "min-h-11" : "min-h-9"}`} onClick={() => { setNot(false); onChange(undefined) }}>
-              Clear {spec.label.toLowerCase()}
-            </button>
-          )}
-          {onManage && (
-            <button type="button" data-testid="filter-panel-manage" className={`${CLEAR_CLASS} ${touch ? "min-h-11" : "min-h-9"}`} onClick={onManage}>
-              Manage sprints…
-            </button>
-          )}
-        </div>
-      )}
+      <ValueList spec={spec} values={values} search={search} touch={touch} commit={commit} />
+      <div className="flex flex-col gap-0.5">
+        {values.length > 0 && <PanelButton testId="filter-panel-clear" touch={touch} onClick={() => { setNot(false); onChange(undefined) }}>Clear {spec.label.toLowerCase()}</PanelButton>}
+        {onManage && <PanelButton testId="filter-panel-manage" touch={touch} onClick={onManage}>Manage sprints…</PanelButton>}
+      </div>
     </div>
+  )
+}
+
+function DateChoices({ label, choices, value, touch, onPick }: { label: string; choices: readonly DateChoice[]; value: string | undefined; touch?: boolean; onPick: (value: string) => void }) {
+  const rowClass = `focus-outline flex ${touch ? "min-h-11" : "min-h-9"} w-full items-center gap-2 rounded-[var(--radius-md)] px-2 text-left text-[length:var(--text-footnote)] text-[var(--text-primary)] outline-none hover:bg-[var(--fill-tertiary)]`
+  return (
+    <div role="radiogroup" aria-label={`${label} choices`} className="flex flex-col">
+      {choices.map((choice) => (
+        <button key={choice.value} type="button" role="radio" aria-checked={value === choice.value} className={rowClass} onClick={() => onPick(choice.value)}>
+          <span className="min-w-0 flex-1 truncate">{choice.label}</span>
+          <Check size={14} className={`flex-none text-[var(--accent)] ${value === choice.value ? "" : "opacity-0"}`} aria-hidden />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+interface RangeDraft { from: string; to: string }
+
+/** From and To, each a native date input, so a phone gets its own picker and a keyboard types the day. */
+function RangeFields({ label, draft, onEdit }: { label: string; draft: RangeDraft; onEdit: (next: RangeDraft) => void }) {
+  const fromId = useId()
+  const toId = useId()
+  const reversed = draft.from !== "" && draft.to !== "" && draft.from > draft.to
+  return (
+    <fieldset className="mt-1 flex flex-col gap-1.5 border-t border-[var(--separator)] px-1 pt-2">
+      <legend className="sr-only">{label} custom range</legend>
+      <p className="text-[length:var(--text-caption1)] font-semibold text-[var(--text-secondary)]" aria-hidden>Custom range</p>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="min-w-0">
+          <label htmlFor={fromId} className="mb-1 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">From</label>
+          <Input id={fromId} type="date" data-testid="filter-date-from" className="h-11 min-w-0" max={draft.to || undefined} value={draft.from} aria-invalid={reversed} onChange={(event) => onEdit({ ...draft, from: event.target.value })} />
+        </div>
+        <div className="min-w-0">
+          <label htmlFor={toId} className="mb-1 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">To</label>
+          <Input id={toId} type="date" data-testid="filter-date-to" className="h-11 min-w-0" min={draft.from || undefined} value={draft.to} aria-invalid={reversed} onChange={(event) => onEdit({ ...draft, to: event.target.value })} />
+        </div>
+      </div>
+      {reversed && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">Pick a start on or before the end.</p>}
+    </fieldset>
   )
 }
 
@@ -136,55 +177,18 @@ export function DatePanel({ label, choices, value, onChange, range = true, touch
   onDone?: () => void
 }) {
   const current = value ? parseDateRange(value) : null
-  const [draft, setDraft] = useState({ from: current?.from ?? "", to: current?.to ?? "" })
-  const fromId = useId()
-  const toId = useId()
-  const reversed = draft.from !== "" && draft.to !== "" && draft.from > draft.to
-  const edit = (next: { from: string; to: string }) => {
+  const [draft, setDraft] = useState<RangeDraft>({ from: current?.from ?? "", to: current?.to ?? "" })
+  const edit = (next: RangeDraft) => {
     setDraft(next)
     if (next.from && next.to && next.from > next.to) return
     onChange(dateRangeValue(next.from || undefined, next.to || undefined))
   }
-  const rowClass = `focus-outline flex ${touch ? "min-h-11" : "min-h-9"} w-full items-center gap-2 rounded-[var(--radius-md)] px-2 text-left text-[length:var(--text-footnote)] text-[var(--text-primary)] outline-none hover:bg-[var(--fill-tertiary)]`
+  const settle = (next: string | undefined) => { setDraft({ from: "", to: "" }); onChange(next); onDone?.() }
   return (
     <div className="flex min-h-0 flex-col gap-1 p-2" data-testid={`filter-panel-${label.toLowerCase()}`}>
-      <div role="radiogroup" aria-label={`${label} choices`} className="flex flex-col">
-        {choices.map((choice) => (
-          <button
-            key={choice.value}
-            type="button"
-            role="radio"
-            aria-checked={value === choice.value}
-            className={rowClass}
-            onClick={() => { setDraft({ from: "", to: "" }); onChange(choice.value); onDone?.() }}
-          >
-            <span className="min-w-0 flex-1 truncate">{choice.label}</span>
-            <Check size={14} className={`flex-none text-[var(--accent)] ${value === choice.value ? "" : "opacity-0"}`} aria-hidden />
-          </button>
-        ))}
-      </div>
-      {range && (
-        <fieldset className="mt-1 flex flex-col gap-1.5 border-t border-[var(--separator)] px-1 pt-2">
-          <legend className="sr-only">{label} custom range</legend>
-          <p className="text-[length:var(--text-caption1)] font-semibold text-[var(--text-secondary)]" aria-hidden>Custom range</p>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="min-w-0">
-              <label htmlFor={fromId} className="mb-1 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">From</label>
-              <Input id={fromId} type="date" data-testid="filter-date-from" className="h-11 min-w-0" max={draft.to || undefined} value={draft.from} aria-invalid={reversed} onChange={(event) => edit({ ...draft, from: event.target.value })} />
-            </div>
-            <div className="min-w-0">
-              <label htmlFor={toId} className="mb-1 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">To</label>
-              <Input id={toId} type="date" data-testid="filter-date-to" className="h-11 min-w-0" min={draft.from || undefined} value={draft.to} aria-invalid={reversed} onChange={(event) => edit({ ...draft, to: event.target.value })} />
-            </div>
-          </div>
-          {reversed && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">Pick a start on or before the end.</p>}
-        </fieldset>
-      )}
-      {value !== undefined && (
-        <button type="button" data-testid="filter-panel-clear" className={`${CLEAR_CLASS} ${touch ? "min-h-11" : "min-h-9"}`} onClick={() => { setDraft({ from: "", to: "" }); onChange(undefined); onDone?.() }}>
-          Clear {label.toLowerCase()}
-        </button>
-      )}
+      <DateChoices label={label} choices={choices} value={value} touch={touch} onPick={settle} />
+      {range && <RangeFields label={label} draft={draft} onEdit={edit} />}
+      {value !== undefined && <PanelButton testId="filter-panel-clear" touch={touch} onClick={() => settle(undefined)}>Clear {label.toLowerCase()}</PanelButton>}
     </div>
   )
 }

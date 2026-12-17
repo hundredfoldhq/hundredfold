@@ -1,12 +1,5 @@
 import { useCallback, useEffect, useMemo } from "react"
-import {
-  filtersFromSearchParams,
-  filtersToSearchParams,
-  hasFilterParams,
-  readPersistedFilters,
-  writePersistedFilters,
-  type TodoFilters,
-} from "@/lib/todos"
+import { filtersFromSearchParams, filtersToSearchParams, hasFilterParams, readPersistedFilters, writePersistedFilters, type TodoFilters } from "@/lib/todo-filters"
 
 const DEFAULT_FILTERS: TodoFilters = { status: "open" }
 

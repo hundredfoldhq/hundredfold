@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
   cleanFieldValues,
+  FILTER_FIELD_PARAMS,
+  FILTER_FIELDS,
   dateRangeValue,
   dateValueFollowsClock,
   isDateValue,
@@ -88,5 +90,11 @@ describe("date filters", () => {
     expect(dateValueFollowsClock("none")).toBe(false)
     expect(dateValueFollowsClock("2026-12-20..2026-12-31")).toBe(false)
     expect(dateValueFollowsClock(undefined)).toBe(false)
+  })
+})
+
+describe("the params a filtered URL can carry", () => {
+  it("are every field, plain and not.<name>", () => {
+    expect([...FILTER_FIELD_PARAMS].sort()).toEqual([...FILTER_FIELDS, ...FILTER_FIELDS.map((field) => `not.${field}`)].sort())
   })
 })

@@ -2,7 +2,7 @@ import { vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, type RenderResult } from "@testing-library/react"
 import { useState, type ComponentProps } from "react"
-import type { TodoFilters } from "@/lib/todos"
+import type { TodoFilters } from "@/lib/todo-filters"
 import { FilterBar } from "@/routes/todos/filter-bar"
 import { TodoFilterSheet } from "@/routes/todos/todo-filter-sheet"
 
