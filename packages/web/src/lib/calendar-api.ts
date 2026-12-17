@@ -411,7 +411,7 @@ export interface SeriesWire {
   overdueCount: number
   /** A must-do series with periods owed and no room for them (FR-044). */
   atRisk: { kind: "stack_full"; open: number; limit: number; waiting: number } | null
-  problem: { code: "parent_closed" | "parent_unreadable" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused"; message: string } | null
+  problem: { code: "parent_closed" | "parent_unreadable" | "parent_too_deep" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused"; message: string } | null
   /** Its owner lost its board: the title is empty and no occurrence is named. */
   private: boolean
   nextPeriod: string | null

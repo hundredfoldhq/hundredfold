@@ -288,13 +288,13 @@ function useSeriesForm(series: SeriesWire | undefined, day: string, seed: Series
 }
 
 /** Where its Todos are made: under a Todo, which gives them its board, or on a board. */
-function Placement({ form, change, board, boards, parent, own }: { form: SeriesForm; change: Change; board: string; boards: BoardOption[]; parent: ParentTodo | undefined; own: ReadonlySet<string> }) {
+function Placement({ form, change, board, boards, parent, own, sheet }: { form: SeriesForm; change: Change; board: string; boards: BoardOption[]; parent: ParentTodo | undefined; own: ReadonlySet<string>; sheet: boolean }) {
   // What the field says of the Todo it was opened with or was just given; one the repeat already had is read by the field.
   const [title, setTitle] = useState(parent?.title)
   return (
     <>
       <ParentField
-        parentId={form.parentId} title={title} own={own}
+        parentId={form.parentId} title={title} own={own} sheet={sheet}
         onChoose={(todo) => { setTitle(todo?.title); change({ parentId: todo?.id ?? "", ...(todo ? { board: todo.board } : {}) }) }}
       />
       <Choice
@@ -323,7 +323,7 @@ function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }:
     <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose} changed={changed}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
         <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="Weekly review" /></Field>
-        <Placement form={form} change={change} board={board} boards={boards} parent={parent} own={ownTodos(series)} />
+        <Placement form={form} change={change} board={board} boards={boards} parent={parent} own={ownTodos(series)} sheet={sheet} />
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
         <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />

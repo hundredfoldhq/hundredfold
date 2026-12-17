@@ -60,6 +60,7 @@ export const seriesTitle = (series: SeriesWire): string => (series.private ? "Pr
 const PROBLEM: Record<NonNullable<SeriesWire["problem"]>["code"], string> = {
   parent_closed: "Paused: its parent Todo is closed, so it makes nothing",
   parent_unreadable: "Paused: its parent Todo can no longer be read, so it makes nothing",
+  parent_too_deep: "Paused: its parent Todo is now too deep to take sub-Todos, so it makes nothing",
   board_unreadable: "Its board is no longer readable, so it makes nothing",
   board_read_only: "You can no longer add to its board, so it makes nothing",
   board_archived: "Its board is archived, so it makes nothing",

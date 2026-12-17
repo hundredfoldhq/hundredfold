@@ -37,12 +37,14 @@ function ParentButton({ parentId, shown, ...trigger }: React.ComponentProps<"but
  * "Sub-Todo of": the Todo each occurrence is made under, chosen with the same search the Todo page's Parent row uses. With one
  * chosen the repeat is on that Todo's board. `onChoose` is told the Todo, or null when it is taken off.
  */
-export function ParentField({ parentId, title, own, onChoose }: {
+export function ParentField({ parentId, title, own, sheet, onChoose }: {
   parentId: string
   /** The Todos the repeat has made: it cannot make its Todos under them, and the list says they are its own. */
   own: ReadonlySet<string>
   /** Its title when the editor already has it (a Todo's page opened the editor, or one was just picked). */
   title?: string
+  /** Whether the editor is the phone's sheet, whose rows are taller. */
+  sheet: boolean
   onChoose: (parent: { id: string; title: string; board: string } | null) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -59,7 +61,7 @@ export function ParentField({ parentId, title, own, onChoose }: {
         <PopoverContent aria-label="Choose the Todo it is a sub-Todo of" className="w-[320px] max-w-[calc(100vw-32px)] p-2">
           <div role="menu" aria-label="Todos">
             <ParentPicker
-              itemId="" parentId={parentId || null} below={own} pending={false} error={null} sheet={false}
+              itemId="" parentId={parentId || null} below={own} pending={false} error={null} sheet={sheet}
               detachLabel="None: make them on a board" depthCap={DEPTH_CAP} onChoose={pick}
             />
           </div>

@@ -282,10 +282,14 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
 
 /**
  * A repeat under a Todo is on that Todo's board, which is not for the body to say otherwise: a board it names must be that one. A
- * repeat that was under one and is given none stays where it is.
+ * repeat that was under one and is given none stays where it is. One whose owner can no longer read its Todo is given a board of
+ * its own by naming one: that is taking it off the Todo, which a caller who cannot see the Todo has no other way to say.
  */
 function onParentBoard(write: Write, series: Series): Series {
   if (series.parentId === null) return series;
+  if (write.body.board !== undefined && write.body.parentId === undefined && !ownerReadsTodo(write.db, series.owner, series.parentId)) {
+    return { ...series, parentId: null };
+  }
   const board = boardOfParent(series.parentId);
   if (board === null || board === undefined) return series;
   if (write.body.board !== undefined && write.body.board !== board) {

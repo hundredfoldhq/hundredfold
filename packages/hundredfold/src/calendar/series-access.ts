@@ -4,7 +4,7 @@ import { ownerVisibility } from "../accounts/member-visibility.js";
 import { isDepartmentArchived } from "../work-items/department-archive.js";
 import { mayHoldTodo } from "../work-items/department-scope.js";
 import { memberIdOf } from "../work-items/member-identity.js";
-import { getWorkItem } from "../work-items/store.js";
+import { getWorkItem, MAX_SUBTASK_DEPTH } from "../work-items/store.js";
 import { holdsOwnerRole, personSlots, privateBoards, Visibility } from "./privacy/readable.js";
 
 /**
@@ -26,13 +26,14 @@ export function ownerStanding(db: DatabaseType, owner: string, board: string): S
 }
 
 export interface SeriesProblem {
-  code: "parent_closed" | "parent_unreadable" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused";
+  code: "parent_closed" | "parent_unreadable" | "parent_too_deep" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused";
   message: string;
 }
 
 const PROBLEMS: Readonly<Record<SeriesProblem["code"], string>> = {
   parent_closed: "Paused: its parent Todo is closed, so it makes none. Give it another parent, or none, or delete it.",
   parent_unreadable: "Paused: its owner can no longer read its parent Todo, so it makes none. Give it another parent, or none, or delete it.",
+  parent_too_deep: "Paused: its parent Todo is now too deep in the sub-Todo tree to take sub-Todos, so it makes none. Give it another parent, or none, or delete it.",
   board_unreadable: "Its owner can no longer read the board it makes Todos on, so it makes none. Move it to a board of theirs with a new title, or delete it.",
   board_read_only: "Its owner may no longer add Todos to its board, so it makes none. Move it to a board they can add to, or delete it.",
   board_archived: "Its board is archived and takes no new Todos, so it makes none. Move it to another board, or delete it.",
@@ -44,11 +45,12 @@ export function ownerReadsTodo(db: DatabaseType, owner: string, todoId: string):
   return getWorkItem(todoId) !== undefined && ownerVisibility(db, owner).canReadTodo(todoId);
 }
 
-/** Why a repeat under a Todo makes none: the Todo is closed, or its owner cannot read it any more. */
-function parentProblem(db: DatabaseType, owner: string, parentId: string): "parent_closed" | "parent_unreadable" | undefined {
+/** Why a repeat under a Todo makes none: the Todo is closed, its owner cannot read it any more, or it has been moved so deep that it takes no sub-Todos. */
+function parentProblem(db: DatabaseType, owner: string, parentId: string): "parent_closed" | "parent_unreadable" | "parent_too_deep" | undefined {
   const parent = ownerReadsTodo(db, owner, parentId) ? getWorkItem(parentId) : undefined;
   if (!parent) return "parent_unreadable";
-  return parent.status === "done" || parent.status === "cancelled" ? "parent_closed" : undefined;
+  if (parent.status === "done" || parent.status === "cancelled") return "parent_closed";
+  return parent.depth >= MAX_SUBTASK_DEPTH ? "parent_too_deep" : undefined;
 }
 
 function problemCode(db: DatabaseType, { owner, board, template, parentId }: ProblemOf): SeriesProblem["code"] | undefined {

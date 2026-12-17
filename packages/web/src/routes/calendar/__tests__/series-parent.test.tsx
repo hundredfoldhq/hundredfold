@@ -48,9 +48,10 @@ function mount(view: React.ReactNode, series: SeriesWire[]) {
   calls.getCalendar.mockResolvedValue(calendarFixture({}))
   calls.getSeries.mockResolvedValue({ owner: "@operator", series })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(<QueryClientProvider client={client}><MemoryRouter>{view}</MemoryRouter></QueryClientProvider>)
+  const rendered = render(<QueryClientProvider client={client}><MemoryRouter>{view}</MemoryRouter></QueryClientProvider>)
   // The sidebar's lists are rows that open in place.
   if (isValidElement(view) && view.type === SidebarDay) void openLists()
+  return rendered
 }
 
 async function openLists() {
@@ -119,6 +120,18 @@ describe("the editor's Sub-Todo of field", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
+  it("is opened once from a Todo, and not again when the calendar is entered again", async () => {
+    setCalendarUi({ newSeriesUnder: { id: "TSK-5", title: "Q1 reporting", board: "home" } })
+    const first = mount(<DesktopCalendar withLists={false} />, [])
+    const dialog = await editor()
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    first.unmount()
+    mount(<DesktopCalendar withLists={false} />, [])
+    await screen.findByRole("button", { name: "Today" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it("chooses a parent with the Todo search, and a Todo too deep or closed cannot be chosen", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     mount(<SidebarDay />, [])
@@ -136,6 +149,17 @@ describe("the editor's Sub-Todo of field", () => {
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(calls.createSeries.mock.calls[0]![1]).toMatchObject({ parentId: "TSK-9" })
     expect(calls.createSeries.mock.calls[0]![1]).not.toHaveProperty("board")
+  })
+
+  it("says in the picker which Todos are the repeat's own, which it cannot be under", async () => {
+    todos.listWorkItems.mockResolvedValue({ workItems: [row({ id: "TSK-11", title: "Made by it" }), row({ id: "TSK-9", title: "Launch" })] })
+    mount(<SidebarDay />, [seriesFixture()])
+    fireEvent.click(await screen.findByRole("button", { name: /Weekly review, repeating/ }))
+    const dialog = await editor()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.click(await dialog.findByRole("button", { name: "Sub-Todo of: none" }))
+    expect(within(await screen.findByTestId("parent-result-TSK-11")).getByText("sub-task")).toBeTruthy()
+    expect(within(await screen.findByTestId("parent-result-TSK-9")).queryByText("sub-task")).toBeNull()
   })
 
   it("shows the parent of one that has it, and takes it off, which keeps the board", async () => {
@@ -156,34 +180,37 @@ describe("the editor's Sub-Todo of field", () => {
 
 describe("a repeat that has stopped for its parent", () => {
   it("says why, in words", () => {
-    const stopped = (code: "parent_closed" | "parent_unreadable") => seriesWarning(seriesFixture({ problem: { code, message: "x" } }))
+    const stopped = (code: "parent_closed" | "parent_unreadable" | "parent_too_deep") => seriesWarning(seriesFixture({ problem: { code, message: "x" } }))
     expect(stopped("parent_closed")).toBe("Paused: its parent Todo is closed, so it makes nothing")
     expect(stopped("parent_unreadable")).toMatch(/^Paused: its parent Todo can no longer be read/)
+    expect(stopped("parent_too_deep")).toMatch(/^Paused: its parent Todo is now too deep/)
   })
 })
 
 describe("a Todo's sub-Todos", () => {
   let where = ""
   let ui: ReturnType<typeof useCalendarUi>
-  function Page({ depth = 0 }: { depth?: number }) {
+  function Page({ depth = 0, children = [], capabilities = OPERATOR_CAPABILITIES }: { depth?: number; children?: unknown[]; capabilities?: typeof OPERATOR_CAPABILITIES }) {
     const repeating = useRepeatingSubTodos({ id: "TSK-5", title: "Q1 reporting", department: "home" })
     const location = useLocation()
     where = location.pathname
     ui = useCalendarUi()
     return (
-      <TodoCapabilitiesProvider value={OPERATOR_CAPABILITIES}>
+      <TodoCapabilitiesProvider value={capabilities}>
         <SubTasksSection
-          node={{ id: "TSK-5", title: "Q1 reporting", status: "executing", children: [] } as never} parentDepth={depth} employees={[]} byName={new Map()} mobile={false}
+          node={{ id: "TSK-5", title: "Q1 reporting", status: "executing", children } as never} parentDepth={depth} employees={[]} byName={new Map()} mobile={false}
           onOpenChild={vi.fn()} onChildStatus={vi.fn()} onChildAssign={vi.fn()} onAddSubTask={vi.fn()} onViewBoard={vi.fn()} repeating={repeating}
         />
       </TodoCapabilitiesProvider>
     )
   }
-  const page = (series: SeriesWire[], depth = 0) => {
+  const page = (series: SeriesWire[], depth = 0, rest: { children?: unknown[]; capabilities?: typeof OPERATOR_CAPABILITIES } = {}) => {
     calls.getSeries.mockResolvedValue({ owner: "@operator", series })
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><MemoryRouter><Page depth={depth} /></MemoryRouter></QueryClientProvider>)
+    render(<QueryClientProvider client={client}><MemoryRouter><Page depth={depth} {...rest} /></MemoryRouter></QueryClientProvider>)
   }
+  const child = { id: "TSK-6", title: "A sub-task", status: "backlog", children: [] }
+  const VIEWER = { ...OPERATOR_CAPABILITIES, create: false, edit: false }
 
   it("lists each repeat once with its rule, linking to it", async () => {
     page([seriesFixture({ id: "ser_7", parentId: "TSK-5", template: { title: "Weekly report" }, rule: { freq: "weekly", interval: 1, days: ["fri"] } })])
@@ -211,9 +238,22 @@ describe("a Todo's sub-Todos", () => {
     expect(calls.getSeries).not.toHaveBeenCalled()
   })
 
-  it("offers none at the deepest level", async () => {
-    page([], 3)
+  it("offers none at the deepest level, even over sub-tasks it has", async () => {
+    page([], 3, { children: [child] })
+    await screen.findByTestId("task-subtasks")
     await waitFor(() => expect(calls.getSeries).toHaveBeenCalled())
     expect(screen.queryByRole("button", { name: "Add a repeating sub-Todo" })).toBeNull()
+  })
+
+  it("offers none to someone who may not add Todos, and still lists the repeats it has", async () => {
+    page([seriesFixture({ id: "ser_7", parentId: "TSK-5", template: { title: "Weekly report" } })], 0, { capabilities: VIEWER })
+    expect(await screen.findByTestId("subtask-repeat-ser_7")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Add a repeating sub-Todo" })).toBeNull()
+  })
+
+  it("is there for a Todo whose repeat has made none yet, and so has no sub-tasks to list", async () => {
+    page([seriesFixture({ id: "ser_8", parentId: "TSK-5", template: { title: "Not yet" }, occurrences: [] })], 0, { capabilities: VIEWER })
+    expect(await screen.findByTestId("subtask-repeat-ser_8")).toBeTruthy()
+    expect(screen.getByTestId("task-subtasks")).toBeTruthy()
   })
 })

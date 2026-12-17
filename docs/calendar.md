@@ -289,9 +289,10 @@ this, its Todos are made on the board itself, as they always were.
   listed there like any other sub-Todos, and each one's page still says that it repeats.
 - The parent must be open (not done or cancelled), one you can read and add Todos to, and no deeper than sub-Todos may go (the
   same three levels as any sub-Todo). Saving is refused otherwise, saying why, not when a Todo is made later.
-- **If the parent is closed, or its owner can no longer read it,** the repeat is **Paused: its parent Todo is closed**, and
-  makes nothing more. Its open Todos close with the parent, as any sub-Todo does. A closed Todo cannot be reopened, so give the
-  repeat another parent, or choose **None**, to start it again; it then owes none of the days it was stopped.
+- **If the parent is closed, its owner can no longer read it, or it is moved so deep that it takes no sub-Todos,** the repeat is
+  **Paused** ("its parent Todo is closed", and so on, in words), and makes nothing more. Its open Todos close with the parent, as any sub-Todo does. A closed Todo cannot be reopened, so give the
+  repeat another parent, or choose **None**, to start it again; it then owes none of the days it was stopped. If you can no
+  longer see the parent at all, choosing a board for the repeat takes it off the parent and puts it there.
 - **If the parent is moved to another board,** the repeat goes with it: the Todos made from then on are on the new board. The
   ones already made follow the usual rules for moving a Todo's sub-Todos.
 - A parent on a private board can only be chosen by someone who can read that board, and the Todos made under it are on it.

@@ -263,6 +263,18 @@ describe("the mark gate on series writes (FR-078)", () => {
     const pause = await call("PATCH", `/api/calendar/series/${created.id}`, { owner: "@operator", paused: true }, marked.headers);
     expect(pause.status, JSON.stringify(pause.body)).toBe(200);
   });
+
+  it("reads a parent Todo as a move to its board: a repeat's words go where the parent's readers are", async () => {
+    const { series: kept } = await expectStatus(call("POST", "/api/calendar/series", secret({ rule: { freq: "daily", interval: 1 } })), 201);
+    const elsewhere = await createTodo({ title: "Q1 reporting", department: "platform" });
+    const inside = await createTodo({ title: "Home chores", department: "home" });
+    const marked = callerOf("insider");
+    markSession(db, marked.id, "home");
+    const out = await call("PATCH", `/api/calendar/series/${kept.id}`, { owner: "@operator", parentId: elsewhere }, marked.headers);
+    expect([out.status, out.body.code]).toEqual([403, "private_mark"]);
+    const within = await call("PATCH", `/api/calendar/series/${kept.id}`, { owner: "@operator", parentId: inside }, marked.headers);
+    expect(within.status, JSON.stringify(within.body)).toBe(200);
+  });
 });
 
 describe("changing a series keeps what the change leaves out", () => {

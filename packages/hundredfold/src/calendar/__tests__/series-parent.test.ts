@@ -17,6 +17,7 @@ let identity: typeof import("../../mcp/identity.js");
 let store: typeof import("../../work-items/store.js");
 let series: typeof import("../series.js");
 let transitions: typeof import("../../work-items/transitions.js");
+let reparent: typeof import("../../work-items/reparent.js");
 
 const outsider = (): Record<string, string> => {
   const session = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: "route-worker" } as never);
@@ -33,6 +34,7 @@ beforeAll(async () => {
   store = await import("../../work-items/store.js");
   series = await import("../series.js");
   transitions = await import("../../work-items/transitions.js");
+  reparent = await import("../../work-items/reparent.js");
   for (const department of ["platform", "home", "ops"]) await createTodo({ title: "seed", department });
 });
 afterAll(stopCalendar);
@@ -239,6 +241,43 @@ describe("when its parent closes or cannot be read", () => {
     const listed = ((await expectStatus(call("GET", "/api/calendar/series"), 200)).series as Array<Record<string, any>>)[0];
     expect(listed).toMatchObject({ private: true, parentId: null });
     expect(series.seriesView(db, series.readSeries(db, made.id)!, context.getConfig(), Date.now()).problem).toMatchObject({ code: "parent_unreadable" });
+  });
+});
+
+describe("a repeat that has lost its parent for good", () => {
+  it("is put on a board of its own by naming one, whoever cannot see the parent any more", async () => {
+    const parent = await parentOn("platform");
+    const { series: made } = await expectStatus(make({ parentId: parent }), 201);
+    db.prepare("UPDATE work_items SET department = 'home' WHERE id = ?").run(parent);
+    makePrivate(db, "home", { personalOwner: "user:somebody-else" });
+    // What the list gives back of it names no parent, so the editor can only send the board.
+    expect(await view(made.id)).toMatchObject({ private: true, parentId: null, problem: { code: "parent_unreadable" } });
+    const saved = await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { board: "platform", template: { title: "Weekly report" } }), 200);
+    expect(saved.series).toMatchObject({ board: "platform", parentId: null, problem: null });
+    expect(db.prepare("SELECT COUNT(*) FROM calendar_series_parents WHERE series_id = ?").pluck().get(made.id)).toBe(0);
+  });
+
+  it("pauses and says so when its parent is moved so deep that it takes no sub-Todos, before it has made any", async () => {
+    const level = async (parentId?: string) =>
+      (await expectStatus(call("POST", "/api/work-items", parentId ? { title: "Level", parentId } : { title: "Level", department: "platform" }), 201)).workItem.id as string;
+    const parent = await level(await level(await level()));
+    const lower = await level(await level(await level()));
+    expect(store.getWorkItem(parent)?.depth).toBe(2);
+    const { series: made } = await expectStatus(make({ parentId: parent, startsOn: "2027-02-01" }), 201);
+    expect(made.occurrences).toHaveLength(0);
+    // Nothing under the repeat's parent counts the repeat, so the move is allowed; the parent is then at the deepest level.
+    reparent.reparentWorkItem(parent, lower);
+    expect(store.getWorkItem(parent)?.depth).toBe(store.MAX_SUBTASK_DEPTH);
+    vi.setSystemTime(new Date(at("2027-02-01", "08:00")));
+    sweep();
+    const after = await view(made.id);
+    expect(after.occurrences).toHaveLength(0);
+    expect(after.problem).toMatchObject({ code: "parent_too_deep" });
+    // Another parent, or none, starts it again.
+    const fresh = await parentOn("platform");
+    await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { parentId: fresh }), 200);
+    sweep();
+    expect((await view(made.id)).occurrences).toHaveLength(1);
   });
 });
 
