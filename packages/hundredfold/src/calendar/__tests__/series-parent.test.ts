@@ -269,10 +269,8 @@ describe("an upgraded home", () => {
     const before = db.prepare("SELECT * FROM calendar_series WHERE id = ?").get(made.id);
     db.exec("DROP TABLE calendar_series_parents");
     const migrate = await import("../../work-items/migrate.js");
-    const file = db.name;
     expect(migrate.migrateWorkItemsSchema(db, "current").rebuilt).toBe(false);
     expect(() => migrate.verifyCurrentWorkItemSchema(db)).not.toThrow();
-    expect(file).toBeTruthy();
     expect(db.prepare("SELECT * FROM calendar_series WHERE id = ?").get(made.id)).toEqual(before);
     expect(series.readSeries(db, made.id)).toMatchObject({ parentId: null, board: "platform", stackLimit: 3 });
     // It makes what it owes, as before.
