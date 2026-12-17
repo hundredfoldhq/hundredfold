@@ -60,6 +60,20 @@ describe("cardsOf — opencode's own card beside its accounts", () => {
     expect(keys(data(reading("opencode-go"), [GO_A]))).toEqual(["go-a"])
   })
 
+  it("keeps it while the engine's own read is failing or stale, as the accounts' cards do not say so", () => {
+    expect(keys(data(engine("opencode", { status: "error", error: "boom" }), [GO_A]))).toEqual(["opencode", "go-a"])
+    expect(keys(data(engine("opencode", { error: "refresh failed" }), [GO_A]))).toEqual(["opencode", "go-a"])
+    expect(keys(data(engine("opencode", { stale: true }), [GO_A]))).toEqual(["opencode", "go-a"])
+    expect(keys(data(engine("opencode", { outOfDate: "The latest read failed." }), [GO_A]))).toEqual(["opencode", "go-a"])
+    expect(keys(data(engine("opencode", { outOfDate: "Still reading: the engine is slow to answer." }), [GO_A]))).toEqual(["go-a"])
+    expect(keys(data(engine("opencode", { status: "error", buckets: [{ id: "opencode-go/*", windows: [win("30d", 1)] }] }), [GO_A]))).toEqual(["opencode", "go-a"])
+  })
+
+  it("drops it when an uncovered bucket has no window to draw and nothing else is said", () => {
+    expect(keys(data(engine("opencode", { buckets: [{ id: "openrouter/*", windows: [] }] }), [GO_A]))).toEqual(["go-a"])
+    expect(keys(data(engine("opencode", { buckets: [{ id: "openrouter/*", windows: [] }], error: "boom" }), [GO_A]))).toEqual(["opencode", "go-a"])
+  })
+
   it("keeps it while its first reading is still being taken", () => {
     expect(keys(data(engine("opencode", { pending: true }), [GO_A]))).toEqual(["opencode", "go-a"])
   })

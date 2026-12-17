@@ -1,4 +1,4 @@
-import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitsResponse } from "@/lib/api"
+import type { EngineLimitAccountSnapshot, EngineLimitBucket, EngineLimitEngineSnapshot, EngineLimitsResponse } from "@/lib/api"
 import { EngineCard } from "./engine-card"
 
 interface CardItem {
@@ -14,11 +14,31 @@ function hasUncoveredReading(engine: EngineLimitEngineSnapshot, covered: Set<str
   return engine.providerUsage !== undefined && (provider === undefined || !covered.has(provider))
 }
 
+/** The gateway's copy for a read that is only slow ("Still reading: the engine is slow to answer."): it resolves by itself. */
+const SLOW_READ_PREFIX = "Still reading"
+
+/** The engine's own read failing: an error, a snapshot gone stale, or a read that failed or found nothing (any out-of-date
+ *  note but a merely slow read's). The accounts' cards are built from the ledger and the providers' readings, so they can
+ *  look healthy while this is not, and the engine's card is where it is said. */
+function hasOwnFault(engine: EngineLimitEngineSnapshot): boolean {
+  const lapsed = Boolean(engine.outOfDate) && !engine.outOfDate!.startsWith(SLOW_READ_PREFIX)
+  return engine.status === "error" || Boolean(engine.error) || engine.stale === true || lapsed
+}
+
 /** Whether the engine itself says anything of its own once the accounts' providers are taken out: a first reading
- *  still being taken, a window of its own, credits, or the provider's reading of a provider no account covers. */
+ *  still being taken, a fault of its own, a window of its own, credits, or the provider's reading of a provider no account covers.
+ *  A read that is only slow ("Still reading: the engine is slow to answer.") says nothing the accounts' cards do not. */
 function hasOwnReading(engine: EngineLimitEngineSnapshot, covered: Set<string>): boolean {
-  if (engine.pending || (engine.windows?.length ?? 0) > 0) return true
+  if (engine.pending || hasOwnFault(engine) || (engine.windows?.length ?? 0) > 0) return true
   return engine.credits?.unlimited === true || Boolean(engine.credits?.balance) || hasUncoveredReading(engine, covered)
+}
+
+const hasWindows = (bucket: EngineLimitBucket): boolean => (bucket.windows?.length ?? 0) + (bucket.primary ? 1 : 0) > 0
+
+/** Whether the engine's default-model plan names a provider an account covers. */
+function planIsCovered({ accountPlan }: EngineLimitEngineSnapshot, covered: Set<string>): boolean {
+  const planModel = accountPlan?.split(" · ")[0]
+  return planModel !== undefined && covered.has(planModel.split("/")[0] ?? "")
 }
 
 /** The engine's own card when accounts exist: buckets of providers an account covers belong to that account's card,
@@ -27,17 +47,13 @@ function hasOwnReading(engine: EngineLimitEngineSnapshot, covered: Set<string>):
 function uncoveredEngine(engine: EngineLimitEngineSnapshot, accounts: EngineLimitAccountSnapshot[]): EngineLimitEngineSnapshot | null {
   const covered = new Set(accounts.flatMap((a) => (a.provider === undefined ? [] : [a.provider])))
   if (!engine.buckets?.length) return hasOwnReading(engine, covered) ? engine : null
-  const buckets = engine.buckets.filter((b) => !covered.has(b.id.split("/")[0] ?? ""))
+  // An uncovered bucket with no window has nothing to draw: it keeps the card only as far as the engine has something else to say.
+  const buckets = engine.buckets.filter((b) => !covered.has(b.id.split("/")[0] ?? "")).filter(hasWindows)
   // The engine's top-level windows and plan are the DEFAULT model's bucket (not the most spent one). When that
   // model's provider has an account, they repeat that account's spend under the engine's name, whatever else is left.
-  const { accountPlan, ...rest } = engine
-  const planModel = accountPlan?.split(" · ")[0]
-  const planIsCovered = planModel !== undefined && covered.has(planModel.split("/")[0] ?? "")
-  if (buckets.length > 0) {
-    return planIsCovered ? { ...rest, buckets, windows: [] } : { ...engine, buckets }
-  }
-  const left = { ...rest, buckets: [], windows: [] }
-  return hasOwnReading(left, covered) ? left : null
+  const { accountPlan: _plan, ...rest } = engine
+  const left = buckets.length === 0 || planIsCovered(engine, covered) ? { ...rest, buckets, windows: [] } : { ...engine, buckets }
+  return buckets.length > 0 || hasOwnReading(left, covered) ? left : null
 }
 
 /** One engine's cards when the gateway reports accounts for it: claude's first account is the engine's own reading;
