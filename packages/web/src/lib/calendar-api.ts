@@ -352,8 +352,10 @@ export interface SeriesTemplateWire {
   body?: string | null
   priority?: number
   estimateMin?: number | null
-  /** The employee each Todo is handed to; set by an agent or the API, and taken off here. */
+  /** The employee each Todo is handed to. */
   assignee?: string | null
+  /** Each Todo starts that employee at its time, or as its day begins (call C89). On for a series only with an assignee. */
+  autoStart?: boolean
 }
 
 export type OccurrenceOutcomeWire = "done" | "skipped" | "skipped_by_person"

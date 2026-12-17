@@ -31,6 +31,7 @@ vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
 vi.mock("@/lib/private-board-move-confirm", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/private-board-move-confirm")>()), confirmingPrivateMove: moves.confirming }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => null }))
+vi.mock("@/hooks/use-employees", () => ({ useOrg: () => ({ data: { employees: [{ name: "ada", displayName: "Ada", department: "ops", rank: "employee" }, { name: "bo", displayName: "Bo", department: "home", rank: "employee" }] } }) }))
 vi.mock("../series/use-series-boards", () => ({ useSeriesBoards: () => [{ value: "ops", label: "ops" }, { value: "home", label: "home" }] }))
 
 const TODAY = "2026-03-06"
@@ -406,6 +407,44 @@ describe("the series editor", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(2))
     expect(calls.patchSeries.mock.calls[1]![1].template).toMatchObject({ assignee: null })
+  })
+
+  it("starts an employee on each one: the switch names whom, says what a change does, and sends both", async () => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada" } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    const start = within(dialog).getByRole("switch", { name: "Start them on each one" })
+    expect((start as HTMLInputElement).checked).toBe(false)
+    expect(within(dialog).getByText(/A change starts nobody at that moment\. A Must-do starts every one it missed while the gateway was off, up to its stack limit; a Skippable one starts only the current one\./)).toBeTruthy()
+    fireEvent.click(start)
+    expect(within(dialog).getByRole("combobox", { name: "Employee to start" }).textContent).toContain("Ada")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: "ada", autoStart: true })
+  })
+
+  it("will not start nobody, and says what to choose", async () => {
+    show(<SidebarDay />, [seriesFixture()])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    expect(await within(dialog).findByText("Choose the employee to start")).toBeTruthy()
+    expect(calls.patchSeries).not.toHaveBeenCalled()
+  })
+
+  it("turns the switch off with its own word, and a save that leaves it alone says nothing of it", async () => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada", autoStart: true } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: "ada", autoStart: true })
+    const again = await openEditor(/Weekly review, repeating\./)
+    fireEvent.click(within(again).getByRole("switch", { name: "Start them on each one" }))
+    fireEvent.click(within(again).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(2))
+    expect(calls.patchSeries.mock.calls[1]![1].template).toMatchObject({ autoStart: false })
+    expect(calls.patchSeries.mock.calls[1]![1].template).not.toHaveProperty("assignee")
   })
 
   it("says what a change gives up while periods are waiting, and not otherwise", async () => {

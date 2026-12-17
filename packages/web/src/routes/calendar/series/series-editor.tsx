@@ -7,6 +7,9 @@ import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { Trash2 } from "@/components/ui/icon"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { CalendarDialog, EditorError, EditorFoot, Field } from "../editors/calendar-dialog"
+import { useOrg } from "@/hooks/use-employees"
+import { useMember } from "@/hooks/use-principal"
+import { offeredEmployees } from "../../todos/own-employees"
 import { useCalendarWrite, useToday } from "../use-calendar"
 import { DateField } from "../../todos/pickers/date-field"
 import { TimeField } from "../../todos/pickers/time-field"
@@ -113,6 +116,41 @@ function Timing({ form, change, another }: { form: SeriesForm; change: Change; a
   )
 }
 
+/** What the switch says, once, in the words the gateway keeps to. */
+export const START_HELP = "A change starts nobody at that moment. A Must-do starts every one it missed while the gateway was off, up to its stack limit; a Skippable one starts only the current one."
+
+/**
+ * Start an employee on each Todo (call C89): at its time, or as its day begins. It takes none of the person's time, so it is a
+ * line on its day and not a block. Whom it starts is the operator's to say, so a board member is offered the switch only to turn it off.
+ */
+function StartThem({ form, change, board, personal }: { form: SeriesForm; change: Change; board: string; personal: boolean }) {
+  const member = useMember() !== null
+  const org = useOrg()
+  const employees = offeredEmployees(org.data?.employees ?? [], { department: board, ...(personal ? { personalBoard: true as const } : {}) })
+  // One it already names stays choosable, whoever it is.
+  const named = form.employee && !employees.some((employee) => employee.name === form.employee) ? [{ name: form.employee, displayName: form.employee }] : []
+  if (member && !form.start) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
+        <span>Start them on each one</span>
+        <ToggleSwitch checked={form.start} onChange={(start) => change({ start })} ariaLabel="Start them on each one" />
+      </div>
+      {form.start && !member && (
+        <Field label="Employee">
+          <Select value={form.employee || undefined} onValueChange={(employee) => change({ employee })}>
+            <SelectTrigger aria-label="Employee to start" className="w-full"><SelectValue placeholder={employees.length === 0 ? "No employee to start" : "Choose an employee"} /></SelectTrigger>
+            <SelectContent>
+              {[...named, ...employees].map((employee) => <SelectItem key={employee.name} value={employee.name}>{employee.displayName}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
+      <p className="text-[11.5px] text-[var(--text-secondary)]">{START_HELP}</p>
+    </div>
+  )
+}
+
 function useSeriesSave(series: SeriesWire | undefined, owner: string | undefined, onClose: () => void) {
   const write = useCalendarWrite()
   const [invalid, setInvalid] = useState<string | null>(null)
@@ -196,7 +234,7 @@ function ChangeNote({ lost, waiting }: { lost: boolean; waiting: number }) {
 function Standing({ series, form, change }: { series: SeriesWire; form: SeriesForm; change: Change }) {
   return (
     <>
-      {series.template.assignee && <Assignee name={series.template.assignee} form={form} change={change} />}
+      {series.template.assignee && !form.start && <Assignee name={series.template.assignee} form={form} change={change} />}
       <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
         <span>Paused</span>
         <ToggleSwitch checked={form.paused} onChange={(paused) => change({ paused })} ariaLabel="Paused" />
@@ -243,6 +281,7 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
   const boards = useSeriesBoards(owner)
   const { form, change, changed } = useSeriesForm(series, day, seed)
   const board = form.board || boards[0]?.value || ""
+  const personal = boards.some((option) => option.value === board && option.personal)
   const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
   if (left > 0) return <LeftOpen left={left} sheet={sheet} onClose={onClose} />
   return (
@@ -253,6 +292,7 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
         <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />
+        <StartThem form={form} change={change} board={board} personal={personal} />
         {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
         {series && <Standing series={series} form={form} change={change} />}
         <EditorError>{error}</EditorError>
