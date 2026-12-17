@@ -195,6 +195,34 @@ describe("what a list leaves out", () => {
   });
 });
 
+describe("a match filter on a private board", () => {
+  const onHome = (not: boolean) => ({ match: [{ field: "department" as const, values: ["home"], not }] });
+
+  it("does not name the board, so an agent session's list still leaves it out", () => {
+    makePrivate(db, "home");
+    requesters.recordRequester(db, "mine", requesters.startedRequester(undefined));
+    expect(readable.namedBoards(onHome(false)).size).toBe(0);
+    expect(readable.namedBoards(onHome(true)).size).toBe(0);
+    for (const reader of [session("mine"), session("outsider", "ops-hand")]) {
+      for (const not of [false, true]) {
+        const filter = readable.visibleFilter(see(reader), onHome(not));
+        expect(filter.excludeBoards, `not=${not}`).toEqual(["home"]);
+        const page = store.queryWorkItems(filter);
+        expect(page.workItems.map((item) => item.id)).not.toEqual(expect.arrayContaining([homeTodo]));
+        expect(page.workItems.map((item) => item.id)).not.toContain(homeSubTodo);
+      }
+    }
+    // Only the board's own filter names it: the match narrows, it never opens a board.
+    expect(readable.visibleFilter(see(session("mine")), { department: "home", ...onHome(false) }).excludeBoards ?? []).toEqual([]);
+  });
+
+  it("shows a person who is not on the board nothing of it either", () => {
+    makePrivate(db, "home");
+    const page = store.queryWorkItems(readable.visibleFilter(see(person(stranger)), onHome(false)));
+    expect([page.total, page.workItems]).toEqual([0, []]);
+  });
+});
+
 describe("the private-content detector", () => {
   const carried = (content: Parameters<typeof detect.privateBoardsCarried>[1]) => detect.privateBoardsCarried(db, content);
 
