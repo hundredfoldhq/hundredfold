@@ -1,4 +1,4 @@
-/** Limits page — the provider's own usage on an opencode card, and why it says "unavailable" instead of 0%. */
+/** Engines page — the provider's own usage on an opencode card, and why it says "unavailable" instead of 0%. */
 import { describe, it, expect, vi } from "vitest"
 import { render, screen, within } from "@testing-library/react"
 import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitsResponse, ProviderUsage } from "@/lib/api"

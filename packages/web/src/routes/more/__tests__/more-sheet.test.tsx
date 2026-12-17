@@ -92,7 +92,7 @@ describe("the More sheet (g)", () => {
   it("lists the overflow destinations, Settings among them once", async () => {
     renderMore()
     const sheet = await screen.findByRole("dialog", { name: "More" })
-    for (const name of ["Organization", "Cron", "Limits", "Auto-Dispatch", "Hooks", "Activity", "Skills"]) {
+    for (const name of ["Organization", "Cron", "Engines", "Auto-Dispatch", "Hooks", "Activity", "Skills"]) {
       expect(within(sheet).getByRole("link", { name })).toBeTruthy()
     }
     expect(within(sheet).getAllByRole("link", { name: "Settings" })).toHaveLength(1)

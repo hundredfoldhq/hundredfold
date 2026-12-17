@@ -16,6 +16,9 @@ import { accountOfRow, type RunAccount } from './run-account.js';
  * engine reported none, which is not zero. The session's attributes are copied, not joined: deleting a session does
  * not take back what it used, and hence no foreign key.
  *
+ * `unpriced_turns` is how many of the turns recorded had a cost nobody could work out, which `cost` leaves out: it is on
+ * the first row of a record, as `turns` is, and NULL where nothing said. The budget cap reads it to warn that its sum is short.
+ *
  * `account` is the login the turn ran on (`run-account.ts`), in the key Limits lists it under. NULL is not known: the
  * rows copied from `engine_spend`, and any record whose run did not say.
  */
@@ -36,7 +39,8 @@ CREATE TABLE IF NOT EXISTS turn_usage (
   cache_read_tokens INTEGER,
   cache_write_tokens INTEGER,
   cost REAL,
-  account TEXT
+  account TEXT,
+  unpriced_turns INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_turn_usage_at ON turn_usage (at_ms)
 `;
@@ -62,13 +66,14 @@ export function agentSessionSql(alias: string): string {
 }
 
 /** Creates the ledger. The first time, it starts with the costs `engine_spend` still holds, whose tokens nobody kept.
- *  A ledger made before it kept the account gets the column, NULL on every row it already has. */
+ *  A ledger made before it kept the account, or the unpriced turns, gets the column, NULL on every row it already has. */
 export function migrateUsageLedger(database: Database.Database): void {
   const exists = database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'turn_usage'").get();
   database.exec(CREATE_TURN_USAGE_TABLE);
   if (exists) {
     const columns = database.prepare("PRAGMA table_info(turn_usage)").all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === 'account')) database.exec('ALTER TABLE turn_usage ADD COLUMN account TEXT');
+    if (!columns.some((column) => column.name === 'unpriced_turns')) database.exec('ALTER TABLE turn_usage ADD COLUMN unpriced_turns INTEGER');
     return;
   }
   database.exec(`
@@ -88,6 +93,8 @@ export interface TurnUsageRecord {
   durationMs?: number;
   /** The turn's cost; absent is unknown. Goes on the first row when no entry carries its own. */
   cost?: number;
+  /** Of the turns this records, those whose cost is unknown and so missing from `cost`. Goes on the first row. */
+  unpricedTurns?: number;
   usage?: TurnTokenUsage[];
 }
 
@@ -113,8 +120,8 @@ export function recordTurnUsage(
   const turnId = randomUUID();
   const insert = database.prepare(
     `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms,
-                             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, account)
-     SELECT ?, s.id, COALESCE(?, s.engine), NULLIF(COALESCE(?, s.model), ''), NULLIF(s.employee, ''), ${usageSourceSql('s')}, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                             input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, account, unpriced_turns)
+     SELECT ?, s.id, COALESCE(?, s.engine), NULLIF(COALESCE(?, s.model), ''), NULLIF(s.employee, ''), ${usageSourceSql('s')}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
      FROM sessions s WHERE s.id = ?`,
   );
   const withOwnCost = entries.some((entry) => entry?.cost !== undefined);
@@ -123,11 +130,16 @@ export function recordTurnUsage(
     const model = entry?.model ?? ran.model;
     insert.run(
       turnId, ran.engine ?? null, model ?? null, atMs,
-      first ? turn.turns : 0, first ? (turn.durationMs ?? null) : null,
+      ...firstRowColumns(first, turn),
       ...tokenColumns(entry), costOf(entry, first, withOwnCost, turn.cost) ?? null,
-      accountOfRow(ran.login, engine, model ?? session.model), sessionId,
+      accountOfRow(ran.login, engine, model ?? session.model), turn.unpricedTurns === undefined || !first ? null : turn.unpricedTurns, sessionId,
     );
   });
+}
+
+/** The columns a record's first row carries and the others leave empty: its turns and its engine time. */
+function firstRowColumns(first: boolean, turn: TurnUsageRecord): [number, number | null] {
+  return first ? [turn.turns, turn.durationMs ?? null] : [0, null];
 }
 
 /** An entry's four token columns; all NULL for a turn that reported none, which is not zero. */

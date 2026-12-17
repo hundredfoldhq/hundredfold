@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
+import { COMMENTS, MESSAGES, PROBLEMS } from "../activity-charts"
+import type { Series } from "../chart-parts"
 
 const GLOBALS = readFileSync(path.resolve(__dirname, "../../globals.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")
 
@@ -63,6 +65,9 @@ const seriesOf = (tokens: Record<string, string>) => Array.from({ length: 7 }, (
 /** The token kinds, in the order they stack. */
 const kindsOf = (tokens: Record<string, string>) => ["--viz-input", "--viz-output", "--viz-cache-read", "--viz-cache-write"].map((name) => tokens[name]!)
 
+/** The colours a stack on the page is drawn in, bottom first, as the chart itself names them. */
+const stackOf = (series: Series[], tokens: Record<string, string>) => series.map(({ color }) => tokens[color.slice("var(".length, -1)]!)
+
 /**
  * The chart colours are the data-viz palette's first slots, in their validated order, each theme in its own steps (the
  * validator passed each set against white and #18181b, the two --surface values). What is held here is that no theme is
@@ -113,6 +118,18 @@ describe("the chart palette", () => {
       for (const [a, b] of pairsOf(colors)) {
         expect(cvdDeltaE(a, b), `${a} / ${b} colour-blind`).toBeGreaterThanOrEqual(CVD_TARGET)
         expect(deltaE(a, b), `${a} / ${b} normal vision`).toBeGreaterThanOrEqual(NORMAL_FLOOR)
+      }
+    })
+
+    // A part that is zero leaves the parts around it touching, so every pair is checked and not only the neighbours. No four
+    // hues of the palette pass as every pair; these two touch only in a period whose messages had no reply of any kind.
+    const APART = "operatorToAgent / systemToAgent"
+    it.each(Object.entries({ messages: MESSAGES, problems: PROBLEMS, comments: COMMENTS }))("keeps the parts of a stack apart under protan and deutan, and for normal vision: %s", (_name, series) => {
+      const colors = stackOf(series, tokens)
+      const pairs = series.flatMap((a, at) => series.slice(at + 1).map((b, next) => ({ name: `${a.key} / ${b.key}`, a: colors[at]!, b: colors[at + 1 + next]! })))
+      for (const { name, a, b } of pairs.filter((pair) => pair.name !== APART)) {
+        expect(cvdDeltaE(a, b), `${name} colour-blind`).toBeGreaterThanOrEqual(CVD_TARGET)
+        expect(deltaE(a, b), `${name} normal vision`).toBeGreaterThanOrEqual(NORMAL_FLOOR)
       }
     })
 

@@ -64,6 +64,7 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
       `INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, account)
        VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
     );
+    db.pragma("foreign_keys = OFF"); // the benchmark comments name no Todo
     db.transaction(() => {
       for (let i = 0; i < SESSIONS; i++) {
         const created = new Date(now - Math.floor(((i * 7919) % 1000) / 1000 * 120 * DAY)).toISOString();
@@ -74,6 +75,14 @@ describe.skipIf(!enabled)("usage analytics on a large database", () => {
         // 35% user, 30% reply, 25% tool call, 10% progress text.
         const kind = i % 20;
         insertMessage.run(`m${i}`, `s${i % SESSIONS}`, kind < 7 ? "user" : "assistant", text, at, kind >= 13 ? i : null, kind >= 13 && kind < 18 ? "Bash" : null);
+      }
+      // One event for each counted message (about two in five rows here are), and a comment for every hundred messages.
+      const insertEvent = db.prepare("INSERT INTO message_events (at_ms, session_id, kind) VALUES (?, ?, ?)");
+      const eventKinds = ["operatorToAgent", "agentToOperator", "agentToAgent", "systemToAgent", "agentToAgent", "agentToOperator", "notDelivered", "turnError"];
+      for (let i = 0; i < MESSAGES * 0.4; i++) insertEvent.run(now - Math.floor(((i * 130363) % 1_000_003) / 1_000_003 * 89 * DAY), `s${i % SESSIONS}`, eventKinds[i % eventKinds.length]);
+      const insertComment = db.prepare("INSERT INTO work_item_comments (id, work_item_id, author_kind, author, body, created_at) VALUES (?, 'wi_bench', ?, ?, 'x', ?)");
+      for (let i = 0; i < MESSAGES / 100; i++) {
+        insertComment.run(`wic_${i.toString(16).padStart(12, "0")}`, i % 3 ? "employee" : "operator", i % 3 ? employees[i % 20] : "operator", new Date(now - ((i * 7907) % 89) * DAY).toISOString());
       }
       for (let i = 0; i < TURNS; i++) {
         const at = now - Math.floor(((i * 7907) % 100_003) / 100_003 * 89 * DAY);

@@ -36,7 +36,7 @@ import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail
 import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
-import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
+import { boardDetailIds, useBoardData, useBoardScopeCount, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "./use-board"
 import { useAutoDispatchWorkItem } from "./use-auto-dispatch"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
@@ -149,6 +149,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // sub-Todos are cards of their own) and no position in the column is a sibling rank.
   const flat = subtree?.depth === "all" || showSubTodos
   const data = useBoardData(board, filters, now, !isAttention, showSubTodos)
+  const scopeCount = useBoardScopeCount(board, filters, now, !isAttention && !subtree, showSubTodos)
   const departments = useDepartments()
   const org = useOrg()
   const byName = useEmployeesByName(org.data?.employees)
@@ -537,6 +538,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   }, [data.columns, itemsByStatus, filters.due])
   const keep = useKeepWorkItem(announce)
   const dispatchTodo = useDispatchWorkItem(announce)
+  const scheduleDispatch = useScheduleDispatchWorkItem(announce)
   // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
@@ -561,6 +563,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     onMove: moveCard,
     onKeep: keep.mutate,
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
+    dispatchLater: { schedule: scheduleDispatch, sheet: mobile },
     autoDispatch: autoDispatch.mutate,
     sprints: sprintTools.cardSprints,
     assign: assignOptions,
@@ -677,6 +680,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
                 : data.openTotal
             }
             blockedTotal={blockedTotal}
+            scopeCount={scopeCount.data && {
+              // The due window is applied here, after the read, so the server's count is wider than what shows.
+              shown: filters.due ? visibleItemCount(filters.status, itemsByStatus) : scopeCount.data.shown,
+              total: scopeCount.data.total,
+            }}
           />
         )}
         primaryAction={gate.canCreate && !subtree &&

@@ -2,7 +2,7 @@
 
 Every engine that signs in has a login that can end: a refresh token that expires, a key that is revoked, a
 profile that was never signed in. The gateway tracks each one, tells the operator before or when it stops
-working, and shows them all on the **Limits** page under **Logins**.
+working, and shows them all on the **Engines** page under **Logins**.
 
 It reads status the way the engines keep it: files and the credential table, over SSH for remote hosts. It
 never runs a model turn to find out, and it never refreshes a token (a second refresher racing the engine's own
@@ -11,7 +11,7 @@ sent in an alert.
 
 ## Which engines are listed
 
-The Limits page (usage cards and Logins) and the alerts cover an engine only when both hold:
+The Engines page (usage cards and Logins) and the alerts cover an engine only when both hold:
 
 - **It is installed**, on the gateway or on a remote host employees run on. A block under `engines` in
   `config.yaml` is not enough.

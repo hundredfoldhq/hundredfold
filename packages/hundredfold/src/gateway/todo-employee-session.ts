@@ -3,6 +3,7 @@ import { logger } from "../shared/logger.js";
 import type { Employee, Session, WorkItemLinkRole } from "../shared/types.js";
 import { deliverClaimedSessionDelivery } from "../sessions/callbacks.js";
 import { claimSessionDelivery, claimSessionDeliveryWithinSourceLimit, createSession, isTodoDetachedRefusal, enqueueQueueItem, insertMessage, updateSession } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { validateNewSessionSelection, type NewSessionSelectionResult } from "../sessions/session-patch.js";
 import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin.js";
 import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-override-window.js";
@@ -193,6 +194,7 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
 
 function startFirstTurn(context: ApiContext, session: Session, spawn: Spawn): void {
   insertMessage(session.id, "user", spawn.prompt);
+  recordMessageEvent(session.id, incomingKindOf("user", undefined, "system"));
   const engine = context.sessionManager.getEngine(spawn.engineName);
   if (!engine) {
     updateSession(session.id, { status: "error", lastError: `Engine "${spawn.engineName}" not available` });

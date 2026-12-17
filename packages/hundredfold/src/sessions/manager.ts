@@ -41,6 +41,7 @@ import { runTurn } from "./turn/runner.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
 import { createConnectorTurnSurface } from "./turn/connector-surface.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
+import { incomingKindOf, recordMessageEvent } from "./message-events.js";
 
 export interface RouteOptions {
   employee?: Employee;
@@ -246,6 +247,7 @@ export class SessionManager {
     session = liveSession;
 
     insertMessage(session.id, "user", msg.text);
+    recordMessageEvent(session.id, incomingKindOf("user", undefined, "system"));
 
     // Mark running before anything else can fail, so a preflight error settles
     // the attempt instead of leaving the session looking idle with a live token.

@@ -1,5 +1,5 @@
 /**
- * Limits page — the Logins section: every login with its state, its host and, only where
+ * Engines page — the Logins section: every login with its state, its host and, only where
  * the engine states one, its expiry.
  */
 import { describe, it, expect, vi } from "vitest"

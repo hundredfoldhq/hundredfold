@@ -59,7 +59,7 @@ export function useAttachmentPreview(): AttachmentPreview {
   return {
     canPreview: (attachment) => isVideoMime(attachment.mime) || (isImageMime(attachment.mime) && !broken.has(attachment.id)),
     open: (attachment, gallery, target) => {
-      const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename)
+      const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename, attachment.mime)
       if (file && openFile(file)) return
       opener.current = target
       setActive({ attachment, gallery })

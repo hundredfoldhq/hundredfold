@@ -136,6 +136,21 @@ export const SHELL_SCREENS = [
     },
   },
   {
+    // Global search showing the page-result label for /limits ("Limits" before, "Engines" after).
+    name: 'global-search-engines',
+    title: 'Global search: Engines',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    prepare: async (page) => {
+      await page.keyboard.press('ControlOrMeta+k')
+      const field = page.getByRole('combobox').or(page.getByRole('textbox', { name: /^Search/ })).locator('visible=true').first()
+      await field.waitFor({ timeout: 10_000 })
+      await field.fill('limits')
+      await page.getByText(/^(Limits|Engines)$/).first().waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(800)
+    },
+  },
+  {
     // The keyboard shortcut overlay.
     name: 'shortcut-overlay',
     viewports: ['desktop'],

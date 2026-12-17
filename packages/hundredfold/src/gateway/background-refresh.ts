@@ -66,7 +66,7 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   // Reading a limit already writes a fully-spent quota window through to the
   // health store, so this needs no persistence of its own — it only makes the
   // reading exist before a session burns a turn discovering it, and before the
-  // Limits page is first opened.
+  // Engines page is first opened.
   const refreshEngineHealth = (): void => {
     // Every engine's login, on every profile, account and host: a stated expiry is
     // announced once, well ahead, and a refused or unusable login once per outage.

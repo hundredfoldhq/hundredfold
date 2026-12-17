@@ -134,7 +134,7 @@ function followUpMs(data: EngineLimitsResponse): number | undefined {
 export type EngineLimitsState = PolledReadState<EngineLimitsResponse>
 
 /**
- * Owns the Limits page's refresh policy — the shared polled read (initial load,
+ * Owns the Engines page's refresh policy — the shared polled read (initial load,
  * expiry-while-visible, visibility-return, reconnect, one in-flight guard, an
  * abort-bounded request, last-known data kept on failure, a display clock) —
  * plus the one rule that is this page's own: a degraded refresh merges over the

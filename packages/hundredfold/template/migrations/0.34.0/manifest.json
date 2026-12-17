@@ -35,7 +35,7 @@
       "path": "docs/architecture.md",
       "operation": "modify",
       "baseSha256": "28643e780ed43adba88d85f6c21521be223b22de28d49d1e5488f32c451ba313",
-      "targetSha256": "7daf592ed1304ad4f4bb308d10b537cb50003fabe542d52b8e9100be0a7e59e7",
+      "targetSha256": "11f19eb331d5be58bf7b2b68a58d96a2a753da940111057d369d9ae6360c4232",
       "basePayload": "files/base/docs/architecture.md",
       "targetPayload": "files/target/docs/architecture.md"
     },
@@ -75,7 +75,7 @@
       "path": "docs/org.md",
       "operation": "modify",
       "baseSha256": "3ed3540abb2997cde6ef0d8cecf61281f4e96c0909807d51040fba1709f3a968",
-      "targetSha256": "1cea413bf7bdbf521e827745dfbcd338e17364aac7d7859729948cc71a678ce2",
+      "targetSha256": "d960ba7572f34c3f826f098112f251e04a735d3ab2607a45c2586e8681c28198",
       "basePayload": "files/base/docs/org.md",
       "targetPayload": "files/target/docs/org.md"
     },

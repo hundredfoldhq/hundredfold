@@ -38,7 +38,7 @@ export interface ImageLightboxProps {
 export function ImageLightbox(props: ImageLightboxProps) {
   const { image, onClose } = props
   const openFile = useOpenGatewayFile()
-  const file = gatewayFileRef(image.url, image.name)
+  const file = gatewayFileRef(image.url, image.name, 'image/*')
   // Once the lightbox is showing it stays the lightbox: stepping through a gallery inside it does not leave it.
   const [modal, setModal] = useState(file === null)
   // Which picture has been handed to the viewer. A ref survives StrictMode's doubled effects, so one tap is one tab.
@@ -174,7 +174,7 @@ function LightboxDialog({
           <OpenInTab image={image} href={newTabHref(image.url, media)} label={openInNewTabLabel} onOpened={onClose} />
           <SaveLink
             href={media.src ?? image.url}
-            file={gatewayFileRef(image.url, image.name)}
+            file={gatewayFileRef(image.url, image.name, 'image/*')}
             label={downloadLabel ?? `Download ${image.name}`}
             downloadName={image.name}
             className={TOOL_BUTTON}
@@ -205,7 +205,7 @@ const TOOL_BUTTON = "focus-outline grid size-10 flex-none max-[359px]:size-9 pla
  */
 function OpenInTab({ image, href, label, onOpened }: { image: ImageLightboxItem; href: string | undefined; label?: string; onOpened: () => void }) {
   const openFile = useOpenGatewayFile()
-  const file = gatewayFileRef(image.url, image.name)
+  const file = gatewayFileRef(image.url, image.name, 'image/*')
   if (!file) return null
   const title = label ?? "Open in a tab"
   const open = (event: Parameters<typeof openFile>[1]) => {

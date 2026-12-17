@@ -458,7 +458,6 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/file-attachment.tsx": [
-      "complexity",
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/file-view.tsx": [

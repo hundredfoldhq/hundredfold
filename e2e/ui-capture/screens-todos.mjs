@@ -39,6 +39,20 @@ export const TODOS_SCREENS = [
     },
   },
   {
+    // Two sprint choices at once, the Backlog (Todos in no sprint) and the running sprint: the header says how many
+    // of the board's Todos show.
+    name: 'board-sprint-multi',
+    title: 'Todos board, several sprints',
+    url: () => '/todos?sprint=none&sprint=active',
+    ready: 'Draft the release checklist',
+  },
+  {
+    name: 'board-sprint-backlog',
+    title: 'Todos board, Backlog',
+    url: () => '/todos?sprint=none',
+    ready: 'Tidy the settings layout',
+  },
+  {
     name: 'needs-you',
     title: 'Needs you',
     url: () => '/todos/b/attention',
@@ -81,6 +95,43 @@ export const TODOS_SCREENS = [
       await page.locator('[data-testid^="attachment-tile-"]').locator('visible=true').first().click()
       await page.getByTestId('gateway-file-image').locator('visible=true').first().waitFor({ timeout: 10_000 })
       await page.waitForTimeout(800)
+    },
+  },
+  {
+    // Dispatch later on a backlog Todo: the rail's picker, with its quick times (In 1 hour ... Midnight, 1am).
+    name: 'todo-dispatch-later',
+    title: 'Dispatch later picker',
+    url: (f) => `/todos/${f.todos[2]}`,
+    ready: 'Tidy the settings layout',
+    prepare: async (page) => {
+      // A narrow page folds the properties behind a toggle.
+      const toggle = page.getByTestId('task-properties-toggle').locator('visible=true').first()
+      if (await toggle.count() && (await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+      await page.getByTestId('rail-dispatchLater').locator('visible=true').first().click()
+      // The picker is the same in the "before" build, minus the overnight rows.
+      await page.getByTestId('dispatch-picker').waitFor({ timeout: 10_000 })
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    // The board card's right-click menu on a backlog Todo: Dispatch later opens a flyout of the same quick times.
+    name: 'board-card-dispatch-later',
+    viewports: ['desktop'],
+    title: 'Board card menu, Dispatch later flyout',
+    url: () => '/todos',
+    ready: 'Tidy the settings layout',
+    prepare: async (page) => {
+      await page.locator('[data-board-card]').filter({ hasText: 'Tidy the settings layout' }).first().click({ button: 'right' })
+      await page.getByRole('menu').waitFor({ timeout: 5_000 })
+      // The "before" build has no Dispatch later row: its plain card menu is the picture.
+      const entry = page.getByTestId('board-card-dispatch-later')
+      if (await entry.count()) {
+        await entry.focus()
+        await page.keyboard.press('ArrowRight')
+        await page.getByTestId('board-card-dispatch-later-1am').waitFor({ timeout: 10_000 })
+      }
+      await page.waitForTimeout(500)
     },
   },
 ]

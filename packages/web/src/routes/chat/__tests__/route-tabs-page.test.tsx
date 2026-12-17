@@ -104,7 +104,7 @@ describe('addresses and tabs in the workspace', () => {
     go('/limits')
     await waitFor(() => expect(focusedGroup(stored())!.activeTab).toBe('app:limits'))
 
-    fireEvent.click(tabButton(/Close tab Limits/))
+    fireEvent.click(tabButton(/Close tab Engines/))
     await waitFor(() => expect(groupOfSession(stored(), 'app:limits')).toBeNull())
     await waitFor(() => expect(address()).not.toBe('/limits'))
     const left = focusedGroup(stored())!.activeTab

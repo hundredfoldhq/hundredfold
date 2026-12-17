@@ -189,7 +189,7 @@ function refresh(account: ClaudeAccountInfo, read: (account: ClaudeAccountInfo) 
 }
 
 /**
- * The reader the Limits page, the background refresh and the board walk use:
+ * The reader the Engines page, the background refresh and the board walk use:
  * stale-while-revalidate, one SSH read per account at a time. A cached result
  * under a minute old is served as it is; an older one is served at once while
  * a fresh read runs behind it; with none yet, the caller waits up to

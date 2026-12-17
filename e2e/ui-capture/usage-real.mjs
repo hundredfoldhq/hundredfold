@@ -2,7 +2,7 @@
 //
 //   node usage-real.mjs <sandbox-home> <base-url> <out-dir>
 //
-// It writes sessions, messages and ledger rows of every engine, login, model, employee, department and source into the
+// It writes sessions, messages, message events, Todo comments and ledger rows of every engine, login, model, employee, department and source into the
 // sandbox's database, then sets each filter to each of its values, and each range and bucket, through the screen's own
 // controls. After each, every tile and every chart's table must say what the endpoint answers for the request the
 // screen sent. It also checks that a newer filter drops the request before it, that Clear all resets the screen, and
@@ -22,6 +22,11 @@ if (!sandboxHome || !baseUrl || !outDir) throw new Error('usage: usage-real.mjs 
 fs.mkdirSync(outDir, { recursive: true })
 const DAY = 86_400_000
 const KINDS = ['input', 'output', 'cacheRead', 'cacheWrite']
+const MESSAGE_KINDS = ['operatorToAgent', 'agentToOperator', 'agentToAgent', 'systemToAgent', 'unrecorded']
+const PROBLEMS = ['notDelivered', 'turnError', 'limitStop']
+const COMMENTS = ['byOperator', 'byAgents']
+/** Message kinds are recorded from this many days ago; the messages before it are of no known kind. */
+const KINDS_FOR_DAYS = 45
 
 const failures = []
 const check = (name, ok, detail = '') => {
@@ -39,6 +44,24 @@ const RAN = [
   { engine: 'codex', model: 'gpt-codex-latest', employee: 'eng-qa', source: 'web', ledger: 'web', account: 'codex@ann@build-host' },
 ]
 
+/** The prompt that opens a session, by what started it. */
+const ASKED = { cron: 'systemToAgent', connector: 'systemToAgent', todo: 'systemToAgent', agent: 'agentToAgent', web: 'operatorToAgent' }
+
+/** The kind of each of a session's messages and one problem, for the days kinds are recorded, and a comment by its employee or the operator. */
+function activityOf(db) {
+  const event = db.prepare('INSERT INTO message_events (at_ms, session_id, kind) VALUES (?, ?, ?)')
+  const comment = db.prepare("INSERT INTO work_item_comments (id, work_item_id, author_kind, author, body, created_at) VALUES (?, 'fixture-item', ?, ?, 'A line of text', ?)")
+  db.pragma('foreign_keys = OFF') // the comments name no Todo
+  return (i, ran, id, at) => {
+    const [kind, author] = ran.employee && i % 4 ? ['employee', ran.employee] : ['operator', 'operator']
+    comment.run(`wic_${i.toString(16).padStart(12, '0')}`, kind, author, new Date(at).toISOString())
+    if (i / 2 >= KINDS_FOR_DAYS) return
+    const answered = ran.ledger === 'agent' ? 'agentToAgent' : 'agentToOperator'
+    for (let m = 0; m <= i % 4; m += 1) event.run(at + m, id, m % 2 ? answered : ASKED[ran.ledger])
+    event.run(at + 5, id, PROBLEMS[i % 3])
+  }
+}
+
 function record() {
   const require = createRequire(new URL('../../packages/hundredfold/package.json', import.meta.url))
   const file = fs.readdirSync(sandboxHome, { recursive: true, encoding: 'utf8' }).find((name) => path.basename(name) === 'registry.db')
@@ -47,6 +70,7 @@ function record() {
   const message = db.prepare('INSERT INTO messages (id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)')
   const turn = db.prepare(`INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost, account)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  const activity = activityOf(db)
   const now = Date.now() - 60_000
   for (let i = 0; i < 160; i += 1) {
     const ran = RAN[i % RAN.length]
@@ -55,6 +79,7 @@ function record() {
     const when = new Date(at).toISOString()
     session.run(id, ran.engine, ran.model, ran.source, `usage:${i}`, ran.employee, ran.todo ? 'fixture-item' : null, 'idle', when, when)
     for (let m = 0; m <= i % 4; m += 1) message.run(crypto.randomUUID(), id, m % 2 ? 'assistant' : 'user', 'A line of text', at + m)
+    activity(i, ran, id, at)
     // Some turns report no tokens, some do not say which login they ran on, and some rows are tokens that belong to a turn already counted.
     const silent = i % 13 === 5
     // One login has nearly everything, all on one model, so that its bar, its model's and its engine's are all near full.
@@ -72,6 +97,8 @@ function expectedOf({ totals, buckets, byEngine, byModel, byAccount }) {
   const group = ({ tokens, cost, turns }) => [...KINDS.map((kind) => formatExact(tokens[kind])), formatExact(tokens.total), formatCost(cost), formatExact(turns)]
   const has = (pick) => buckets.some((entry) => pick(entry) > 0)
   const table = (filled, rows) => (filled ? rows : 'empty')
+  const counted = (group, keys) => [keys.reduce((sum, key) => sum + totals[group][key], 0), ...keys.map((key) => totals[group][key])].map(formatCount)
+  const countTable = (group, keys) => table(has((entry) => keys.reduce((sum, key) => sum + entry[group][key], 0)), buckets.map((entry) => keys.map((key) => formatExact(entry[group][key]))))
   // Each engine's logins, under a row for all of them when there are several.
   const accounts = byEngine.flatMap((engine) => {
     const logins = byAccount.filter((login) => login.engine === engine.key)
@@ -79,24 +106,28 @@ function expectedOf({ totals, buckets, byEngine, byModel, byAccount }) {
   })
   return {
     tiles: [totals.tokens.total, ...KINDS.map((kind) => totals.tokens[kind])].map(formatCount)
-      .concat(formatCost(totals.cost), formatCount(totals.sessions), formatDuration(totals.activeMs), formatCount(totals.messages.toAgents), formatCount(totals.messages.fromAgents)),
+      .concat(formatCost(totals.cost), formatCount(totals.sessions), formatDuration(totals.activeMs), counted('messageKinds', MESSAGE_KINDS), counted('problems', PROBLEMS)),
+    'tile-comments': counted('comments', COMMENTS),
     'chart-tokens': table(has((entry) => entry.tokens.total), buckets.map(({ tokens }) => [...KINDS.map((kind) => formatExact(tokens[kind])), formatExact(tokens.total)])),
     'chart-engines': table(byEngine.some(({ tokens }) => tokens.total > 0), byEngine.map(group)),
     'chart-models': table(byModel.some(({ tokens }) => tokens.total > 0), byModel.map(group)),
     'chart-accounts': table(byAccount.some(({ tokens }) => tokens.total > 0), accounts),
     'chart-sessions': table(has((entry) => entry.sessions), buckets.map((entry) => [formatExact(entry.sessions)])),
     'chart-active': table(has((entry) => entry.activeMs), buckets.map((entry) => [formatDuration(entry.activeMs)])),
-    'chart-messages': table(has((entry) => entry.messages.toAgents + entry.messages.fromAgents), buckets.map(({ messages }) => [formatExact(messages.toAgents), formatExact(messages.fromAgents)])),
+    'chart-messages': countTable('messageKinds', ['unrecorded', ...MESSAGE_KINDS.slice(0, -1)]), // stacked, so listed, from the bottom
+    'chart-problems': countTable('problems', PROBLEMS),
+    'chart-comments': countTable('comments', COMMENTS),
   }
 }
 
 /** The same figures as the page shows them, each chart read from its table. */
 const shownOn = (page) => page.evaluate(() => {
   const text = (id) => document.querySelector(`[data-testid="${id}"]`)
-  const total = text('tile-tokens')
-  const value = (tile) => tile.querySelector('dd')?.firstChild?.textContent ?? ''
-  const out = { tiles: [value(total), ...[...total.querySelectorAll('span[title]')].map((row) => row.lastElementChild.textContent), ...['tile-cost', 'tile-sessions', 'tile-active', 'tile-to-agents', 'tile-from-agents'].map((id) => value(text(id)))] }
-  for (const id of ['chart-tokens', 'chart-engines', 'chart-models', 'chart-accounts', 'chart-sessions', 'chart-active', 'chart-messages']) {
+  const value = (id) => text(id).querySelector('dd')?.firstChild?.textContent ?? ''
+  /** A tile's headline, then the figures under it. */
+  const whole = (id) => [value(id), ...[...text(id).querySelectorAll('span[title]')].map((row) => row.lastElementChild.textContent)]
+  const out = { tiles: [...whole('tile-tokens'), ...['tile-cost', 'tile-sessions', 'tile-active'].map(value), ...whole('tile-messages'), ...whole('tile-problems')], 'tile-comments': whole('tile-comments') }
+  for (const id of ['chart-tokens', 'chart-engines', 'chart-models', 'chart-accounts', 'chart-sessions', 'chart-active', 'chart-messages', 'chart-problems', 'chart-comments']) {
     const card = /** @type {HTMLElement} */ (text(id))
     out[id] = card.dataset.status === 'ready' ? [...card.querySelectorAll('tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent)) : card.dataset.status
   }
@@ -143,7 +174,10 @@ async function compare(page, sent, name) {
 }
 
 const FILTERS = { engine: 'Engine', account: 'Account', model: 'Model', employee: 'Employee', department: 'Department', source: 'Source' }
-const PARTS = ['tiles', 'chart-tokens', 'chart-engines', 'chart-models', 'chart-accounts', 'chart-sessions', 'chart-active', 'chart-messages']
+const PARTS = ['tiles', 'chart-tokens', 'chart-engines', 'chart-models', 'chart-accounts', 'chart-sessions', 'chart-active', 'chart-messages', 'chart-problems']
+/** A comment has an author and no engine, login, model or source, so only these filters move the comment figures. */
+const COMMENT_FILTERS = ['employee', 'department']
+const COMMENT_PARTS = ['tile-comments', 'chart-comments']
 
 /** Sets one filter to each of its values in turn, alone. */
 async function eachValue(page, sent, filter, values, base) {
@@ -160,12 +194,13 @@ async function eachValue(page, sent, filter, values, base) {
     await page.waitForFunction((want) => new URLSearchParams(location.search).getAll(want[0]).join() === want[1], [filter, value])
     const shown = await compare(page, sent, `${filter}=${value}`)
     check(`${filter}=${value}: one request, for that value`, sent.length === before + 1 && new URL(sent.at(-1)).searchParams.getAll(filter).join() === value, `${sent.length - before} requests`)
-    for (const part of PARTS) if (JSON.stringify(shown[part]) !== JSON.stringify(base[part])) moved.add(part)
+    for (const part of [...PARTS, ...COMMENT_PARTS]) if (JSON.stringify(shown[part]) !== JSON.stringify(base[part])) moved.add(part)
     await page.getByTestId('clear-filters').click()
     await page.waitForFunction(() => location.search === '')
     await settled(page)
   }
-  check(`${filter}: changes every tile row and chart`, moved.size === PARTS.length, `unmoved: ${PARTS.filter((part) => !moved.has(part)).join(', ')}`)
+  const expected = COMMENT_FILTERS.includes(filter) ? [...PARTS, ...COMMENT_PARTS] : PARTS
+  check(`${filter}: changes every figure it applies to, and no other`, expected.length === moved.size && expected.every((part) => moved.has(part)), `moved: ${[...moved].join(', ')}; not ${expected.join(', ')}`)
 }
 
 async function rangesAndBuckets(page, sent) {
@@ -261,7 +296,7 @@ async function filtering() {
 }
 
 async function pictures() {
-  for (const scheme of ['light', 'dark']) for (const [name, viewport] of [['desktop', { width: 1440, height: 2600 }], ['narrow', { width: 390, height: 4600 }]]) {
+  for (const scheme of ['light', 'dark']) for (const [name, viewport] of [['desktop', { width: 1440, height: 3500 }], ['narrow', { width: 390, height: 6000 }]]) {
     const { context, page } = await openScreen(scheme, viewport)
     await page.goto(`${baseUrl}/statistics?hide=cacheRead&split=account`, { waitUntil: 'networkidle' })
     await settled(page)

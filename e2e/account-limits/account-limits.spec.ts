@@ -4,7 +4,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test'
 import { FRIEND, engineLimits, startedSessions, usage, type LimitsState } from './fixtures'
 
 /**
- * Visual evidence for per-account Claude limits: the Limits page with one, two
+ * Visual evidence for per-account Claude limits: the Engines page with one, two
  * and three Claude accounts (one at its limit, a remote account live, one whose
  * host is asleep, one with no reading) and the Auto-Dispatch usage card's
  * account switcher. Every element in light and dark, at desktop and phone
@@ -92,11 +92,11 @@ async function mockUsage(page: Page, withAccounts: boolean) {
 for (const theme of THEMES) {
   for (const viewport of Object.keys(VIEWPORTS) as Viewport[]) {
     for (const { state, name, text } of LIMIT_STATES) {
-      test(`limits page, ${name}, ${theme}, ${viewport}`, async ({ browser }) => {
+      test(`engines page, ${name}, ${theme}, ${viewport}`, async ({ browser }) => {
         const page = await open(browser, theme, viewport)
         await mockLimits(page, state)
         await page.goto('/limits', { waitUntil: 'networkidle' })
-        await expect(page.getByRole('heading', { name: 'Limits', level: 1 })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Engines', level: 1 })).toBeVisible()
         // One flat grid: the engine card plus one card per extra Claude account,
         // and codex beside it. No group headings and no "other engines" section.
         await expect(page.getByTestId('engine-card')).toHaveCount(CARD_COUNTS[state])
@@ -162,7 +162,7 @@ test('the real gateway lists both local accounts, the named one at its limit', a
 
 for (const theme of THEMES) {
   for (const viewport of Object.keys(VIEWPORTS) as Viewport[]) {
-    test(`Limits page on the real gateway, ${theme}, ${viewport}`, async ({ browser }) => {
+    test(`Engines page on the real gateway, ${theme}, ${viewport}`, async ({ browser }) => {
       const page = await open(browser, theme, viewport)
       await page.goto('/limits', { waitUntil: 'networkidle' })
       await expect(page.getByText('.claude-friend')).toBeVisible({ timeout: 30_000 })

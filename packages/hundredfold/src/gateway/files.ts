@@ -26,6 +26,7 @@ import { streamFile } from "./byte-range.js";
 import { ensureLowVariant, ensurePoster } from "./video-variants.js";
 import { readImageDimensions } from "./image-dimensions.js";
 import { buildMessageMedia } from "./message-media.js";
+import { recordReply } from "../sessions/message-events.js";
 import { TOOL_IMAGE_MIMES } from "../shared/tool-images.js";
 
 export { expandPath, type FileReadAssessment, type LocalFileIngestion };
@@ -1013,6 +1014,7 @@ async function finalizeAttachment(
   // canonical message id so the web client can append optimistically AND dedupe/merge
   // it against the next history fetch (no disappear, no double-render).
   const messageId = insertMessage(sessionId, "assistant", caption, [media]);
+  recordReply(sessionId);
   const timestamp = Date.now();
   context.emit("session:attachment", { sessionId, id: messageId, content: caption, media: [media], timestamp });
   logger.info(`Attachment pushed to session ${sessionId}: ${meta.filename} (${meta.id})`);

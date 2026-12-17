@@ -177,7 +177,7 @@ export async function readRemoteLogins(request: RemoteLoginRequest, deps: Remote
 
 /** A reading this fresh is served without asking the host again. */
 export const REMOTE_LOGIN_TTL_MS = 60_000;
-/** How long a request waits for a host's very first reading, so a slow host is never what stalls the Limits page.
+/** How long a request waits for a host's very first reading, so a slow host is never what stalls the Engines page.
  *  Past it the host reads "pending", not unreachable: it has not been asked yet in full, and the next refresh has the answer. */
 export const REMOTE_LOGIN_FIRST_READ_BUDGET_MS = 3_000;
 

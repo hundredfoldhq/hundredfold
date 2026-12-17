@@ -126,7 +126,7 @@ export function sessionAccountKey(hundredfoldSessionId: string): string | undefi
 /**
  * Whether a status-line snapshot written by this session counts as the
  * default account's reading. Every local session writes into one directory, so
- * the Limits card, the backoff reset time and the board walk must skip a named
+ * the Engines card, the backoff reset time and the board walk must skip a named
  * profile's snapshots, or a friend's windows would read as the operator's. A
  * session the registry no longer knows counts as the default account, as every
  * snapshot did before accounts.

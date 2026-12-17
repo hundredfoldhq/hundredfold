@@ -80,7 +80,7 @@ export const PAGE_SCREENS = [
   },
   {
     name: 'limits',
-    title: 'Limits',
+    title: 'Engines',
     url: () => '/limits',
     ready: 'Engine usage windows and quotas',
   },

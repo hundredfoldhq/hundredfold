@@ -474,7 +474,7 @@ function ViewerTile({ image, openInApp, children }: { image: ToolImageView; open
 /** Where a plain click on a picture goes first: inside the app, as a tab beside the chat that showed it or as the full-screen viewer. */
 function useOpenInApp(image: ToolImageView): ((event: MouseEvent) => void) | undefined {
   const openFile = useOpenGatewayFile()
-  const file = gatewayFileRef(image.url, image.name)
+  const file = gatewayFileRef(image.url, image.name, image.mimeType ?? 'image/*')
   if (!file) return undefined
   // A modified or middle click is the reader asking for a browser tab: the opener leaves it, and the link does that.
   return (event) => { openFile(file, event) }

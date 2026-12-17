@@ -1,5 +1,5 @@
 /**
- * Limits page — client render is sanitary.
+ * Engines page — client render is sanitary.
  *
  * Even if a snapshot arrives carrying a raw parser diagnostic or sensitive
  * payload fragment in its `error` field, the page must render only fixed,
