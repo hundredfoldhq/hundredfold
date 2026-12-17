@@ -28,15 +28,15 @@ export const HELD_CHAT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   list_work_item_attachments: ["id"],
   create_work_item: ["title", "body", "department", "parentId", "priority", "idempotencyKey"],
   edit_work_item: ["id", "title", "body", "priority", "dueAt", "startAt"],
-  update_work_item: ["id", "status", "note", "blockKind", "unblockHint", "parkedUntil"],
+  update_work_item: ["id", "status", "blockKind"],
   comment_work_item: ["id", "body", "parentCommentId"],
   assign_work_item: ["id", "assignee"],
-  dispatch_work_item: ["id", "at"],
+  dispatch_work_item: ["id"],
   delegate_task: ["task", "employee", "title", "workItemId", "idempotencyKey"],
   spawn_session: ["prompt", "employee"],
   send_to_session: ["sessionId", "message", "idempotencyKey"],
   read_session: ["sessionId", "last"],
-  list_sessions: ["limit"],
+  list_sessions: ["scope", "employee", "limit"],
   stop_session: ["sessionId"],
   calendar: ["op", "owner", "from", "to", "todoId", "args", "reason"],
 };
@@ -49,6 +49,8 @@ function narrowed(tool: HundredfoldMcpTool, fields: readonly string[]): Hundredf
   const required = (tool.inputSchema.required ?? []).filter((name) => fields.includes(name));
   const onCalendar = tool.name === "calendar";
   if (onCalendar) properties.op = { type: "string", enum: [...HELD_CALENDAR_OPS] };
+  // Its chats are its own and its children: the lists of what anybody has done recently or pinned are not for it.
+  if (tool.name === "list_sessions") properties.scope = { type: "string", enum: ["children", "employee"], description: "Default children." };
   if (REQUIRES_EMPLOYEE.has(tool.name) && !required.includes("employee")) required.push("employee");
   const { runtimeSchema: _runtime, ...rest } = tool;
   return {
@@ -57,6 +59,9 @@ function narrowed(tool: HundredfoldMcpTool, fields: readonly string[]): Hundredf
     handler: async (args, ctx) => {
       if (onCalendar && !(HELD_CALENDAR_OPS as readonly string[]).includes(String(args.op))) {
         throw new HundredfoldMcpToolError(`op must be one of ${HELD_CALENDAR_OPS.join(", ")}`);
+      }
+      if (tool.name === "list_sessions" && args.scope !== undefined && args.scope !== "children" && args.scope !== "employee") {
+        throw new HundredfoldMcpToolError("scope must be children or employee");
       }
       return tool.handler(args, ctx);
     },

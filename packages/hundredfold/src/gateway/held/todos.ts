@@ -22,6 +22,7 @@ import {
   WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
   type WorkItem,
 } from "../../work-items/store.js";
+import { BLOCK_KINDS } from "../../work-items/blocks.js";
 import { TransitionError, transition } from "../../work-items/transitions.js";
 import { workItemTreePayload } from "../work-item-payload.js";
 import { readWorkItemQueryParams } from "../work-item-query.js";
@@ -291,9 +292,10 @@ function belowOwn(held: HeldContext, item: WorkItem): boolean {
 export async function setStatus(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
-  if (!found || !body || refuseFields(held, body, new Set(["status", "note", "blockKind", "unblockHint", "parkedUntil"]))) return;
+  if (!found || !body || refuseFields(held, body, new Set(["status", "blockKind"]))) return;
   const to = body.status;
   if (typeof to !== "string" || !STATUSES.has(to)) return badRequest(held.res, "status must be backlog, executing, blocked, in_review or done");
+  if (body.blockKind !== undefined && !(BLOCK_KINDS as readonly unknown[]).includes(body.blockKind)) return badRequest(held.res, `blockKind must be one of ${BLOCK_KINDS.join(", ")}`);
   const personal = personalBoardFor(held.db, held.person);
   const item = found.item;
   if (personal === undefined || boardOfTodo(item) !== personal) return json(held.res, { error: "A status is changed on its person's personal board only" }, 403);
