@@ -265,7 +265,7 @@ function whole(root) {
 }
 
 async function overlaps() {
-  for (const [what, data] of [['work over a meeting and time away', OVER], ['eight at once', FULL]]) await withPage({ data }, async (page) => {
+  for (const { what, data } of [{ what: 'work over a meeting and time away', data: OVER }, { what: 'eight at once', data: FULL }]) await withPage({ data }, async (page) => {
     await openChat(page)
     const tab = await openTab(page)
     await tab.getByRole('button', { name: /^At risk, unscheduled and repeating/ }).click()
