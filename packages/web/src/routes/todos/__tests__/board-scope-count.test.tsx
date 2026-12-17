@@ -66,6 +66,36 @@ describe("useBoardScopeCount", () => {
     expect(shownCall.status).toBeUndefined()
   })
 
+  it("counts only the chosen status when the Status chip narrows the board to one column", async () => {
+    await count({ sprints: ["active"], status: "executing" })
+    const calls = listWorkItems.mock.calls.map(([params]) => params)
+    expect(calls.find((params) => params.sprint)?.status).toBe("executing")
+    // The total is the board's whole scope, whatever the chip says.
+    expect(calls.find((params) => !params.sprint)?.status).toBeUndefined()
+  })
+
+  it("asks for every status under Open and All", async () => {
+    for (const status of ["open", "all"] as const) {
+      listWorkItems.mockClear()
+      await count({ sprints: ["active"], status })
+      expect(listWorkItems.mock.calls.every(([params]) => params.status === undefined)).toBe(true)
+    }
+  })
+
+  it("keeps the total when only a chip changes, and does not ask for it again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const keyed = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}><MemoryRouter>{children}</MemoryRouter></QueryClientProvider>
+    const board = { kind: "everything" } as const
+    const { result, rerender } = renderHook(({ filters }) => useBoardScopeCount(board, filters, 0, true, false), { wrapper: keyed, initialProps: { filters: { status: "open" } as TodoFilters } })
+    await waitFor(() => expect(result.current.data).toBeDefined())
+    // One read for what shows, one for the board's scope.
+    expect(listWorkItems).toHaveBeenCalledTimes(2)
+    rerender({ filters: { status: "open", sprints: ["active"] } })
+    await waitFor(() => expect(result.current.data?.shown).toBe(37))
+    // The chip change asked only for what shows.
+    expect(listWorkItems).toHaveBeenCalledTimes(3)
+  })
+
   it("keeps the board's own scope in the total, and drops only the chips", async () => {
     await count({ sprints: ["active"], agent: "senior-developer" }, { kind: "department", slug: "marid" })
     const calls = listWorkItems.mock.calls.map(([params]) => params)

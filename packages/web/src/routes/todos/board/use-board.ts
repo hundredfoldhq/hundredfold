@@ -117,23 +117,33 @@ export interface BoardScopeCount {
   total: number
 }
 
-export function useBoardScopeCount(board: BoardId, filters: TodoFilters, now: number, enabled: boolean, withSubTodos: boolean) {
+export function useBoardScopeCount(board: BoardId, filters: TodoFilters, now: number, enabled: boolean, withSubTodos: boolean): { data: BoardScopeCount | undefined } {
   const personMatch = usePersonMatch(filters.person)
   const { since, until } = dateBounds(filters.date, now)
-  const shownKey = [...filterKeyParts(filters), ...widerPersonMatch(filters.person, personMatch)]
-  return useQuery({
-    queryKey: ["work-items", "board-count", boardKey(board), ...shownKey, filters.date ?? "", withSubTodos],
+  // The Status chip narrows the board to one column; "open" and "all" leave every column on screen.
+  const status = filters.status === "open" || filters.status === "all" ? undefined : filters.status
+  const shown = useQuery({
+    queryKey: ["work-items", "board-count", "shown", boardKey(board), ...filterKeyParts(filters), ...widerPersonMatch(filters.person, personMatch), filters.status, withSubTodos],
     enabled,
     placeholderData: keepPreviousData,
     ...TODO_QUERY_FRESHNESS,
-    queryFn: async ({ signal }): Promise<BoardScopeCount> => {
-      const [shown, total] = await Promise.all([
-        api.listWorkItems({ ...boardListParams(board, filters, since, until, personMatch, withSubTodos), limit: 1 }, signal),
-        api.listWorkItems({ ...boardListParams(board, { status: "all" }, undefined, undefined, undefined, withSubTodos), limit: 1 }, signal),
-      ])
-      return { shown: shown.total ?? shown.workItems.length, total: total.total ?? total.workItems.length }
+    queryFn: async ({ signal }): Promise<number> => {
+      const r = await api.listWorkItems({ ...boardListParams(board, filters, since, until, personMatch, withSubTodos), status, limit: 1 }, signal)
+      return r.total ?? r.workItems.length
     },
   })
+  // The board's scope alone: no chip is in it, so a chip change does not ask for it again.
+  const total = useQuery({
+    queryKey: ["work-items", "board-count", "total", boardKey(board), withSubTodos],
+    enabled,
+    placeholderData: keepPreviousData,
+    ...TODO_QUERY_FRESHNESS,
+    queryFn: async ({ signal }): Promise<number> => {
+      const r = await api.listWorkItems({ ...boardListParams(board, { status: "all" }, undefined, undefined, undefined, withSubTodos), limit: 1 }, signal)
+      return r.total ?? r.workItems.length
+    },
+  })
+  return { data: shown.data === undefined || total.data === undefined ? undefined : { shown: shown.data, total: total.data } }
 }
 
 /** A column's key. The Person filter's wider match, when it has one, is a last element of its own, so the key the URL's filters

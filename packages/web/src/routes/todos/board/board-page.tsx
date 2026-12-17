@@ -679,7 +679,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             blockedTotal={blockedTotal}
             scopeCount={scopeCount.data && {
               // The due window is applied here, after the read, so the server's count is wider than what shows.
-              shown: filters.due ? visibleItemCount("all", itemsByStatus) : scopeCount.data.shown,
+              shown: filters.due ? visibleItemCount(filters.status, itemsByStatus) : scopeCount.data.shown,
               total: scopeCount.data.total,
             }}
           />
