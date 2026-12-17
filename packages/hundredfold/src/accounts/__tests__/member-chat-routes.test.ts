@@ -281,6 +281,24 @@ describe("a chat that was closed", () => {
   });
 });
 
+describe("a chat of an employee that is no longer theirs", () => {
+  it("is still theirs to read and takes no more words", async () => {
+    const id = heldChat(cleo, SCRIBE);
+    registry.insertMessage(id, "assistant", "Said before it went");
+    h.db.prepare("DELETE FROM personal_employees WHERE employee = ?").run(SCRIBE);
+    try {
+      expect((await mine("GET", `/api/member/chats/${id}`)).status).toBe(200);
+      const written = await mine("POST", `/api/member/chats/${id}/message`, { message: "Still there?" });
+      expect(written.status, written.text).toBe(409);
+      expect(registry.getMessages(id).map((m) => m.content)).toEqual(["Said before it went"]);
+    } finally {
+      const board = (await mine("GET", "/api/member/boards/personal")).body.department as string;
+      await w.makePersonalEmployee(h, board, `user:${cleo.userId}`, SCRIBE);
+      await w.reloadOrg(h);
+    }
+  });
+});
+
 describe("the question 'may this member message this session'", () => {
   const principalOf = (m: Member) => ({ kind: "member", userId: m.userId, sessionId: m.sessionId } as never);
   it("is yes for the member's own chats held from the start, and no for every other session", () => {
