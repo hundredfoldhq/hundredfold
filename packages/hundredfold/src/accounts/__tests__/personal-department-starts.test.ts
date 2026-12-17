@@ -185,8 +185,9 @@ describe("a personal employee is reached by no other route, and by nobody else",
     for (const id of [mine, shared]) {
       const outside = await tool(chat("alice"), "POST", "/api/delegations", { workItemId: id, employee: PERSONAL, task: "do it" });
       const sams = await tool(chat(s.sams), "POST", "/api/delegations", { workItemId: id, employee: PERSONAL, task: "do it" });
-      // The other person's employee is marked with their own board, which holds its writes back whatever it asks for.
-      expect([outside.status, sams.status]).toEqual(id === mine ? [404, 404] : [409, 403]);
+      // The other person's employee carries their own board's mark, which holds nothing back now (call C84), so what refuses it is the
+      // reach rule: the same as for any outside employee.
+      expect([outside.status, sams.status]).toEqual(id === mine ? [404, 404] : [409, 409]);
       if (id === shared) expect(outside.body.code).toBe("personal_employee");
       expect(employeesOn(id)).toEqual([]);
     }

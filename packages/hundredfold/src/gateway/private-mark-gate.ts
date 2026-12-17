@@ -1,13 +1,13 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
-import { boardsOfSession, CONNECTOR_WRITE_GATE_MS, writesReopenAt } from "../calendar/privacy/marks.js";
+import { boardsOfSession, carriesOnlyItsOwnBoard, CONNECTOR_WRITE_GATE_MS, writesReopenAt } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { insertMessage } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { peekJsonObject } from "./department-scope/body.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
-import { matchScopedRoute, REFUSED_ROUTES, routePattern } from "./department-scope/rules.js";
+import { matchScopedRoute, REFUSED_ROUTES, routePattern, type ScopedRouteKind } from "./department-scope/rules.js";
 import { WRITES_BY_KIND, WRITES_BY_REFUSED_ROUTE, type MarkedWrite, type WriteRule } from "./private-mark-rules.js";
 import { json, matchRoute, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -34,6 +34,17 @@ function ruleFor(method: string, pathname: string): WriteRule {
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * The writes a person's own employee makes in its own words, which the mark of its person's own board does not hold back
+ * (call C84): what it says in a message, a delegation, a new Todo, a comment or an edit. Nothing a standing place is: a
+ * shared note, a skill, a label, a sprint, a connector, a hook, a cron job or configuration is read by everyone from then
+ * on and nobody sees it happen, so those, and every route the department-scope table refuses, stay held to all its marks.
+ */
+const IN_ITS_OWN_WORDS: ReadonlySet<ScopedRouteKind> = new Set<ScopedRouteKind>([
+  "todo", "todo-relation", "todo-reparent", "todo-assign", "todo-dispatch", "dispatch-config", "todo-create",
+  "delegation", "decision-ask", "spawn", "session-message", "own-session", "own-scheduled-message",
+]);
 
 const pathId = (pathname: string): string | undefined => {
   const head = pathname.split("/").slice(0, 4).join("/");
@@ -62,6 +73,10 @@ export async function handleMarkedWrite(
   const db = initDb();
   const marks = boardsOfSession(db, caller.callerId);
   if (marks.length === 0) return false;
+  // Its own personal board's mark, alone, holds back none of what it says in its own words; moving a Todo off the board is
+  // refused where a move is judged (`todo-board-move.ts`), and every other write is held as before.
+  const own = matchScopedRoute(route.method, route.pathname);
+  if (own && IN_ITS_OWN_WORDS.has(own.kind) && carriesOnlyItsOwnBoard(db, caller.callerId)) return false;
   const marked = new MarkedSession(db, caller.callerId, marks, () => deps.employees());
   let tooLarge = false;
   const what = await ruleFor(route.method, route.pathname)({

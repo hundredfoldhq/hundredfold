@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
+import { sessionStanding } from "./personal-employees.js";
 import { boardsOfTodos } from "./todo-boards.js";
 
 /**
@@ -70,8 +71,43 @@ export function writesReopenAt(db: DatabaseType, sessionId: string): string | un
   return last ? new Date(Date.parse(last) + CONNECTOR_WRITE_GATE_MS).toISOString() : undefined;
 }
 
-/** `to` has been handed something of `from`'s. */
+/**
+ * The personal board a person's own employee's session carries as its own (call C84): the department its employee is in, while
+ * that employee is still the person's and the person an active owner. Undefined for any other session, one of a stray, and one
+ * whose employee has since gone: those carry their marks as today.
+ */
+export function ownPersonalBoardOf(db: DatabaseType, sessionId: string): string | undefined {
+  const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined;
+  const standing = sessionStanding(db, sessionId, employee);
+  return standing.kind === "personal" && standing.activeOwner ? standing.department : undefined;
+}
+
+/**
+ * What a session holds its writes back for, and hands on to whoever it writes to (call C84). A person's own employee reads its
+ * person's board and calendar as its person does, and what it says of them in its own words is its person's to say, so that one
+ * mark alone holds nothing back and travels nowhere. Any other private board it has read as well, and every session that is
+ * not one of these, is held to all its marks: they are then what {@link boardsOfSession} says.
+ */
+export function boardsHeldBack(db: DatabaseType, sessionId: string): string[] {
+  const marks = boardsOfSession(db, sessionId);
+  if (marks.length === 0) return marks;
+  const own = ownPersonalBoardOf(db, sessionId);
+  return own !== undefined && marks.every((board) => board === own) ? [] : marks;
+}
+
+/** Whether this session's only marks are its own personal board's: what a person's own employee carries from its first moment. */
+export function carriesOnlyItsOwnBoard(db: DatabaseType, sessionId: string): boolean {
+  const marks = boardsOfSession(db, sessionId);
+  return marks.length > 0 && boardsHeldBack(db, sessionId).length === 0;
+}
+
+/** `to` has been handed something of `from`'s: what `from` holds its writes back for, which its own personal board's mark does not. */
 export function inheritMarks(db: DatabaseType, from: string, to: string): void {
+  recordMarks(db, to, boardsHeldBack(db, from));
+}
+
+/** `to` is a copy of `from`: it holds what `from` holds, all of it, its own personal board's mark included. */
+export function copyMarks(db: DatabaseType, from: string, to: string): void {
   recordMarks(db, to, boardsOfSession(db, from));
 }
 

@@ -101,6 +101,15 @@ describe("scheduler — manual vs scheduled fire identity (GRS-003b-1)", () => {
     expect(opts.fireIso).toMatch(/^\d{4}-\d{2}-\d{2}T[0-9:.]+Z$/);
   });
 
+  it("says who is behind a fire: nobody for the tick, the operator for a manual run", async () => {
+    startScheduler([job], deps);
+    scheduledCallback!(new Date());
+    await flushScheduledFire();
+    expect((runCronJob as any).mock.calls[0][4].behind).toEqual(["nobody"]);
+    await triggerCronJob("test-job");
+    expect((runCronJob as any).mock.calls[1][4].behind).toEqual(["@operator"]);
+  });
+
   it("refuses a job naming an engine this build removed, and schedules nothing", async () => {
     const legacy = { ...job, id: "legacy", engine: "freebuff" };
 

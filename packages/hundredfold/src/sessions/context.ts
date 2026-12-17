@@ -12,6 +12,8 @@ import {
 } from "./context/roster.js";
 import { departmentScopeSections, withDepartmentScope } from "./context/department-scope.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
+import { initDb } from "../shared/db.js";
+import { personalEmployeeBrief } from "../calendar/privacy/notice.js";
 
 /**
  * Token budget strategy:
@@ -452,7 +454,13 @@ ${languageInstruction}
 - **Engine**: ${employee.engine}
 - **Model**: ${employee.model || "the engine's default"}
 ${chainOfCommand}
-${systemContext}`;
+${systemContext}${personalBrief(employee.name)}`;
+}
+
+/** What a person's own employee is told of whose it is and what it may pass on (spec 013, personal department, rule 8). */
+function personalBrief(employee: string): string {
+  const brief = personalEmployeeBrief(initDb(), employee);
+  return brief ? `\n\n${brief}` : "";
 }
 
 function buildEmployeeIdentitySummary(

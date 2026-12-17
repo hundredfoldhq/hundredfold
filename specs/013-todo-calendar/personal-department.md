@@ -309,7 +309,8 @@ lock every colleague it spoke to. So for a personal employee the line moves, and
    Nothing is lost: somebody off the board gets the same words unmarked. A colleague's chat that itself reads something of
    the person's is marked as today. Every other mark it carries works as today. A copy of a session takes all marks.
 3. **Standing places stay shut.** A message goes to one reader for one purpose. A shared note, a skill or a channel is read
-   by everyone from then on, and nobody sees it happen.
+   by everyone from then on, and nobody sees it happen. So is a repeating Todo on a board others read: it goes on publishing
+   with nobody looking, so it stays `403 private_mark` for a personal employee.
 4. **Words, not the thing itself.** It may tell a colleague about a private Todo. It may not move that Todo, or its parent,
    off the personal board by any route, nor give anyone access to it.
 5. **Handing out work hands out no access.** A session it starts for an employee outside the department acts for nobody. It

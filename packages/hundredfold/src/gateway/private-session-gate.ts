@@ -1,4 +1,5 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
@@ -43,12 +44,45 @@ export function mayMessageSession(seen: Visibility, target: Session): boolean {
   // A person's own employee is messaged only by that person and their other personal employees, whatever else the sender is
   // to the chat: not its parent, not a child that names it as its parent (call C83).
   if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader))) return false;
+  // And a person's own employee writes into no chat with somebody else behind it, its own children included: the chat is closed to
+  // the employee that started it, which still gets the reply (call C85).
+  if (seen.reader.kind === "session" && sentByPersonalEmployee(seen.reader, target)) return false;
   // A person may write into a chat they may read, and into no other: they would write blind into one that has read
   // something private, and have it change what they cannot see (call C78). The gateway's own delivery is the gateway's.
   if (seen.reader.kind === "person") return canReadSession(seen, target);
   if (seen.reader.kind !== "session" || canReadSession(seen, target)) return true;
   const asker = seen.reader.sessionId;
   return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
+}
+
+/**
+ * Why a person's own employee may not write into this chat, said to it when the chat is one it may read (its own child's, a
+ * colleague's it was told of): it has somebody else behind it. A chat it may not read is not there for it, and the answer stays
+ * "not found". The route and the delegation both ask.
+ */
+export function closedToItsSender(seen: Visibility, target: Session): string | undefined {
+  if (seen.reader.kind !== "session" || !sentByPersonalEmployee(seen.reader, target)) return undefined;
+  if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader)) || !canReadSession(seen, target)) return undefined;
+  const why = writtenIntoRefusal(initDb(), personalEmployeeStanding(initDb(), seen.reader.employee)!.person, target);
+  return why ? `${why}. Start a new chat for it, which is free` : undefined;
+}
+
+/** The message routes, asked before the gate that would answer "not found": the reason, where the sender may be told it. */
+export function messageClosedToSender(route: ParsedRoute, seen: () => Visibility): string | undefined {
+  if (!MESSAGE_WRITES.some((write) => isPost(route, write))) return undefined;
+  const id = matchRoute("/api/sessions/:id/message", route.pathname)?.id ?? matchRoute("/api/sessions/:id/scheduled-messages", route.pathname)?.id;
+  const target = id ? getSession(id) : undefined;
+  if (!target) return undefined;
+  const visibility = seen();
+  return !isClosedRun(visibility, target.id) ? closedToItsSender(visibility, target) : undefined;
+}
+
+/** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
+function sentByPersonalEmployee(reader: Extract<Reader, { kind: "session" }>, target: Session): boolean {
+  const db = initDb();
+  const sender = personalEmployeeStanding(db, reader.employee);
+  if (!sender?.activeOwner) return false;
+  return writtenIntoRefusal(db, sender.person, target) !== undefined;
 }
 
 const isPost = ({ method, pathname }: ParsedRoute, route: string): boolean => method === "POST" && matchRoute(route, pathname) !== null;
