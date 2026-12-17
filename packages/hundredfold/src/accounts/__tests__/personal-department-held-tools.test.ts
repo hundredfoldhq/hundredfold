@@ -189,7 +189,36 @@ describe("every route of the gateway, asked by a held session", () => {
   });
 });
 
+/** The list, written out: a tool or a route added to the table is a change to this file, which is where somebody decides it. */
+const EXPECTED_TOOLS = [
+  "held_check", "list_work_items", "search_work_items", "get_work_item", "get_work_item_tree", "list_work_item_comments", "list_work_item_attachments",
+  "create_work_item", "edit_work_item", "update_work_item", "comment_work_item", "assign_work_item", "dispatch_work_item", "delegate_task",
+  "spawn_session", "send_to_session", "read_session", "list_sessions", "stop_session", "calendar",
+];
+const EXPECTED_CALENDAR_OPS = ["read", "set_todo", "busy", "time_off", "override", "work_block", "skip", "run", "replan_from_now"];
+const EXPECTED_ROUTES = [
+  "list_work_items GET /api/work-items", "search_work_items GET /api/search/work-items", "get_work_item GET /api/work-items/:id", "edit_work_item GET /api/work-items/:id",
+  "get_work_item_tree GET /api/work-items/:id/tree", "list_work_item_comments GET /api/work-items/:id/comments", "list_work_item_attachments GET /api/work-items/:id/attachments",
+  "create_work_item POST /api/work-items", "edit_work_item PATCH /api/work-items/:id", "update_work_item POST /api/work-items/:id/status",
+  "comment_work_item POST /api/work-items/:id/comments", "assign_work_item POST /api/work-items/:id/assign", "dispatch_work_item POST /api/work-items/:id/dispatch",
+  "delegate_task POST /api/delegations", "spawn_session POST /api/sessions", "send_to_session POST /api/sessions/:id/message", "read_session GET /api/sessions/:id",
+  "list_sessions GET /api/sessions/:id/children", "list_sessions GET /api/sessions", "stop_session POST /api/sessions/:id/stop",
+  "calendar GET /api/calendar", "calendar GET /api/work-items/:id/schedule", "calendar PATCH /api/work-items/:id/schedule",
+  "calendar POST /api/calendar/busy", "calendar PATCH /api/calendar/busy/:id", "calendar DELETE /api/calendar/busy/:id", "calendar POST /api/calendar/time-off",
+  "calendar PUT /api/calendar/overrides/:date", "calendar DELETE /api/calendar/overrides/:date", "calendar POST /api/calendar/day-load/:date/defer",
+  "calendar POST /api/calendar/blocks", "calendar PATCH /api/calendar/blocks/:id", "calendar DELETE /api/calendar/blocks/:id",
+  "calendar POST /api/calendar/occurrences/:todoId/skip", "calendar POST /api/calendar/runs", "calendar POST /api/calendar/replan-from-now",
+  "calendar_run_context POST /api/calendar/run-turn/context", "calendar_run_submit POST /api/calendar/run-turn/submit",
+  "* POST /api/internal/held/tools-served",
+];
+
 describe("every tool of the full belt", () => {
+  it("is on the written list or closed: nothing is offered, recorded or served that this file does not name", () => {
+    expect([...Object.keys(tools.HELD_CHAT_FIELDS), "held_check"].sort()).toEqual([...EXPECTED_TOOLS].sort());
+    expect([...tools.HELD_CALENDAR_OPS]).toEqual(EXPECTED_CALENDAR_OPS);
+    expect(router.HELD_ROUTES.map((row) => `${row.tool} ${row.method} ${row.pattern}`)).toEqual(EXPECTED_ROUTES);
+  });
+
   it("is offered to a held session only when it is on the list, and the list is what the gateway has recorded", async () => {
     const { buildTools } = await import("../../mcp/server.js");
     const belt = buildTools({ notesEnabled: true, calendarEnabled: true });
