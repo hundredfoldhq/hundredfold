@@ -1,0 +1,134 @@
+import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
+import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
+import { addPeople } from "../../calendar/privacy/session-people.js";
+import { agentReadableContent } from "../../shared/full-message.js";
+import { getHold } from "../../sessions/held/held-sessions.js";
+import { enqueueQueueItem, getMessages, getSession, insertMessage, listChildSessions, updateSession } from "../../sessions/registry.js";
+import type { Session } from "../../shared/types.js";
+import { readJsonBody } from "../http-helpers.js";
+import { badRequest, json, notFound } from "../route-helpers.js";
+import { stopSession } from "../session-stop.js";
+import { spawnSession } from "../spawn-session.js";
+import { dispatchWebSessionRun } from "../web-session-dispatch.js";
+import { behindOf, starterOf, type HeldContext } from "./context.js";
+
+/**
+ * A held session's chats (call C93): inside its department, which is its person's own employees and nobody else's. It starts one,
+ * writes in one, reads one, lists them and stops one of those. A chat with a company employee, an owner's or another member's
+ * does not exist for it, whatever it is told of it.
+ */
+
+const MESSAGE_MAX = 64 * 1024;
+const READ_LAST_MAX = 200;
+
+async function readBody(held: HeldContext, allowed: ReadonlySet<string>): Promise<Record<string, unknown> | undefined> {
+  const parsed = await readJsonBody(held.req, held.res, { maxBytes: MESSAGE_MAX + 4096, rejectDuplicateTopLevelKeys: true, allowEmpty: true });
+  if (!parsed.ok) return undefined;
+  const body = parsed.body === null ? {} : parsed.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) return void badRequest(held.res, "request body must be a JSON object");
+  const stray = Object.keys(body).filter((name) => !allowed.has(name));
+  if (stray.length > 0) return void badRequest(held.res, `${stray.join(", ")} ${stray.length > 1 ? "are" : "is"} not available to this assistant`);
+  return body as Record<string, unknown>;
+}
+
+/** A chat of one of its person's own employees, which is held and was not stopped; any other is a chat that does not exist. */
+function ownChat(held: HeldContext, id: string | undefined): Session | undefined {
+  const session = id ? getSession(id) : undefined;
+  const hold = session ? getHold(session.id) : undefined;
+  if (!session || !hold || hold.person !== held.person || memberWrittenIntoRefusal(held.db, held.person, session) !== undefined) return void notFound(held.res);
+  return session;
+}
+
+/** A chat with one of its person's own employees, for a prompt: a new session, linked to this one as its child. */
+export async function startChat(held: HeldContext): Promise<void> {
+  const body = await readBody(held, new Set(["prompt", "employee"]));
+  if (!body) return;
+  const { prompt, employee } = body;
+  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > MESSAGE_MAX) return badRequest(held.res, "prompt is required and must be a non-empty string");
+  if (typeof employee !== "string" || !isOwnEmployeeOf(held.db, employee, held.person)) {
+    return json(held.res, { error: "A chat is started with the member's own employees only: name one", code: "personal_employee" }, 403);
+  }
+  const refused = reachRefusalFor(held.db, employee, starterOf(held));
+  if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
+  const spawned = await spawnSession(held.context, {
+    prompt, employee, parentSessionId: held.session.id, starter: starterOf(held), behind: behindOf(held),
+    requester: { person: held.person, source: "started", scopeBoard: null },
+  });
+  if (!spawned.ok) return spawned.status === 403 ? void json(held.res, { error: spawned.error }, 403) : badRequest(held.res, spawned.error);
+  const { id, title, engine, model, status } = spawned.session;
+  json(held.res, { id, employee, title: title ?? null, engine, model: model ?? null, status }, 201);
+}
+
+/** Words into a chat of one of its person's own employees: queued behind the turn that is running, and delivered as a message from a colleague. */
+export async function writeInChat(held: HeldContext): Promise<void> {
+  const body = await readBody(held, new Set(["message", "idempotencyKey"]));
+  if (!body) return;
+  const target = ownChat(held, held.params.id);
+  if (!target) return;
+  const message = body.message;
+  if (typeof message !== "string" || !message.trim() || message.length > MESSAGE_MAX) return badRequest(held.res, "message is required and must be a non-empty string");
+  if (target.id === held.session.id) return badRequest(held.res, "cannot message your own session — write your conclusion in your reply instead.");
+  if (getHold(target.id)?.closedAt) return json(held.res, { error: "That chat was stopped", status: "not_delivered" }, 409);
+  const engine = held.context.sessionManager.getEngine(target.engine);
+  if (!engine) return json(held.res, { error: `Engine "${target.engine}" is not available` }, 500);
+  // Everybody behind this chat's words is behind the one that is written to.
+  addPeople(held.db, target.id, behindOf(held));
+  const text = `Message from your colleague ${held.employee} (session ${held.session.id}):\n\n${message}`;
+  insertMessage(target.id, "user", text);
+  const key = target.sessionKey || target.sourceRef || target.id;
+  const queueItemId = enqueueQueueItem(target.id, key, text);
+  held.context.emit("queue:updated", { sessionId: target.id, sessionKey: key });
+  updateSession(target.id, { status: "running", lastActivity: new Date().toISOString() });
+  dispatchWebSessionRun({ ...target, status: "running" }, text, engine, held.context, { queueItemId });
+  json(held.res, { status: "queued", sessionId: target.id, queueItemId });
+}
+
+/** What a chat holds, as words: who said what, and nothing of how the turn ran. */
+export function readChat(held: HeldContext): void {
+  const session = ownChat(held, held.params.id);
+  if (!session) return;
+  const raw = held.route.url.searchParams.get("last");
+  const last = raw !== null && /^\d+$/.test(raw) ? Math.min(Number(raw), READ_LAST_MAX) : 20;
+  const spoken = getMessages(session.id).filter((message) => message.role === "user" || message.role === "assistant" || message.role === "notification");
+  const messages = (last === 0 ? spoken : spoken.slice(-last)).map((message) => ({ role: message.role, content: agentReadableContent(message), timestamp: message.timestamp }));
+  json(held.res, {
+    id: session.id, title: session.title ?? null, employee: session.employee ?? null, engine: session.engine, model: session.model ?? null,
+    status: session.status, lastActivity: session.lastActivity, parentSessionId: session.parentSessionId ?? null, messages,
+  });
+}
+
+const summary = (session: Session) => ({
+  id: session.id, title: session.title ?? null, employee: session.employee ?? null, engine: session.engine, status: session.status,
+  lastActivity: session.lastActivity, parentSessionId: session.parentSessionId ?? null,
+});
+
+/** The chats it started, or a colleague's: inside its department only. */
+export function listChats(held: HeldContext): void {
+  const kind = held.route.pathname.endsWith("/children") ? "children" : "group";
+  if (kind === "children") {
+    if (held.params.id !== held.session.id) return notFound(held.res);
+    return json(held.res, listChildSessions(held.session.id).filter((child) => ownChat({ ...held, res: silent() }, child.id)).map(summary));
+  }
+  const group = held.route.url.searchParams.get("group");
+  if (group === null || !isOwnEmployeeOf(held.db, group, held.person)) return json(held.res, []);
+  const raw = Number(held.route.url.searchParams.get("limit") ?? 50);
+  const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 200) : 50;
+  const rows = held.db.prepare("SELECT id FROM sessions WHERE employee = ? AND archived_at IS NULL ORDER BY last_activity DESC LIMIT ?").pluck().all(group, limit) as string[];
+  json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person).map(summary));
+}
+
+/** `ownChat` answers a missing chat on `res`; a list only wants to know. */
+function silent(): HeldContext["res"] {
+  return { writeHead() { return this; }, end() { return this; }, setHeader() { return this; } } as unknown as HeldContext["res"];
+}
+
+/** A chat of its person's own employees, ended: what is running stops, what is written stays. */
+export async function stopChat(held: HeldContext): Promise<void> {
+  const body = await readBody(held, new Set());
+  if (!body) return;
+  const session = ownChat(held, held.params.id);
+  if (!session) return;
+  const stopped = stopSession(held.context, session, session.status);
+  if (stopped.changed) held.context.emit("session:updated", { sessionId: session.id });
+  json(held.res, { action: "stopped", sessionId: session.id, wasRunning: stopped.wasRunning, cancelledMessages: stopped.cancelled });
+}

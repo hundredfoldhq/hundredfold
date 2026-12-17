@@ -7,6 +7,7 @@ import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http
 import { adoptLegacyHeaders, wireHeaderDisplayAliases } from "../shared/wire-names.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { handleMemberRequest, isApiTarget } from "../accounts/member-router.js";
+import { answerHeld } from "./held-router.js";
 import { requestUserToken } from "../accounts/cookie.js";
 import type { AccountsRuntime } from "../accounts/runtime.js";
 
@@ -153,6 +154,12 @@ export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependenc
     if (member !== false) return member;
 
     if (rejectedUnauthenticated(req, res, deps)) return;
+
+    // A held session's tools are answered by the router for held sessions and nothing else, from the gateway's own record of the session.
+    if (url.startsWith("/api/")) {
+      const held = answerHeld(req, res, deps.apiContext);
+      if (held !== false) return held;
+    }
 
     if (remoteMcp.serveStatus(req, res)) return;
 
