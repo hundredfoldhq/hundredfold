@@ -585,4 +585,30 @@ describe("an editor somebody has begun to fill in", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Dentist/ })).toBeNull())
     expect((screen.getByLabelText("Note (optional)") as HTMLInputElement).value).toBe("Bring the form")
   })
+
+  it("moves nothing by keyboard and opens no menu while an editor is open", async () => {
+    show()
+    const dialog = await open("Block time")
+    const stop = screen.getByTestId("slot-stop")
+    expect(within(stop).getByRole("status").textContent).toBe("Friday 6 Mar, 09:30–10:00")
+    fireEvent.keyDown(stop, { key: "ArrowDown" })
+    expect(within(stop).getByRole("status").textContent).toBe("Friday 6 Mar, 09:30–10:00")
+    fireEvent.keyDown(stop, { key: "Enter" })
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(screen.getByRole("dialog", { name: "Block time" })).toBe(dialog)
+  })
+
+  it("makes no slot and moves none by pointer while an editor is open", async () => {
+    show()
+    const dialog = await open("Block time")
+    // Changed, so the press does not close it: what is tested is that the grid ignores the press.
+    await userEvent.type(within(dialog).getByLabelText("Note (optional)"), "Hold")
+    const day = await column()
+    press(day, 11 * 60)
+    release(11 * 60)
+    await act(async () => { await Promise.resolve() })
+    expect(slotAt()).toEqual([570, 600])
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(screen.getByRole("dialog", { name: "Block time" })).toBe(dialog)
+  })
 })
