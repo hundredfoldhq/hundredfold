@@ -8,7 +8,7 @@ import {
   boardTodos, listBoards, listMemberPeople, movedTodos, listTodoAttachments, listTodoComments, readAttachment, showTodo, showTree,
 } from "./member-reads.js";
 import { addTodoComment, deleteTodoComment, editTodoComment, uploadAttachment } from "./member-comments.js";
-import { createTodo, patchTodo, setStatus } from "./member-writes.js";
+import { assignTodo, createTodo, patchTodo, setStatus, startTodo } from "./member-writes.js";
 import { setPerson } from "./member-person.js";
 import { patchSchedule, patchTimeZone, showSchedule, showTimeZone } from "./member-calendar.js";
 import { deadlineFixes } from "./member-calendar-routes.js";
@@ -96,6 +96,8 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/todos/:id/deadline-fixes", run: deadlineFixes },
   { method: "POST", pattern: "/api/member/todos/:id/deadline-fixes", run: deadlineFixes },
   { method: "POST", pattern: "/api/member/todos/:id/status", run: setStatus },
+  { method: "POST", pattern: "/api/member/todos/:id/assign", run: assignTodo },
+  { method: "POST", pattern: "/api/member/todos/:id/start", run: startTodo },
   { method: "POST", pattern: "/api/member/decisions/:id/answer", run: answerMemberDecision },
   { method: "GET", pattern: "/api/member/todos/:id/comments", run: listTodoComments },
   { method: "POST", pattern: "/api/member/todos/:id/comments", run: addTodoComment },

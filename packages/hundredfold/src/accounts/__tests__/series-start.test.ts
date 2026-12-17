@@ -256,9 +256,10 @@ describe("judged each time it fires", () => {
     await fireWithout(() => sql("UPDATE work_items SET assignee = ? WHERE source_ref LIKE 'calendar-series:%'", s.planner), /not its repeating Todo's person's own employee/, {}, sam);
   });
 
-  it("when its person has stopped being an active owner, for an employee of theirs", async () => {
-    await fireWithout(() => sql("UPDATE users SET instance_role = 'member' WHERE id = ?", s.other.id), /not an active owner account/,
-      { board: s.otherBoard, template: { title: "Plan", assignee: s.sams, autoStart: true } }, sam);
+  it("when its person has stopped being an active owner, for an employee that is not theirs", async () => {
+    // Made while they were an owner, on a board others read, naming the company's employee: a member's calendar starts only their own.
+    await fireWithout(() => sql("UPDATE users SET instance_role = 'member' WHERE id = ?", s.other.id), /board member's/,
+      { board: "ops", template: { title: "Plan", assignee: "alice", autoStart: true } }, sam);
     sql("UPDATE users SET instance_role = 'owner' WHERE id = ?", s.other.id);
   });
 
@@ -437,8 +438,8 @@ describe("a board member's calendar", () => {
     expect(startedIds()).toEqual([]);
   });
 
-  it("makes its Todo and starts nobody for an owner made a member, whatever it named before", async () => {
-    const created = await make(sam, { board: s.otherBoard, template: { title: "Plan", assignee: s.sams, autoStart: true }, fixedTime: "09:30" });
+  it("makes its Todo and starts nobody for an owner made a member, whatever company employee it named before", async () => {
+    const created = await make(sam, { board: "ops", template: { title: "Plan", assignee: "alice", autoStart: true }, fixedTime: "09:30" });
     const todo = todoOf(created.id, MONDAY);
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
     try {
@@ -446,6 +447,19 @@ describe("a board member's calendar", () => {
       expect(startedIds()).toEqual([]);
       expect(events(todo, "dispatch_schedule_skipped")).toHaveLength(1);
       expect(store.getWorkItem(todo)!.status).toBe("backlog");
+    } finally {
+      h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
+    }
+  });
+
+  it("starts the employee of an owner made a member, now a member's own, for them alone (held, as every one of theirs is)", async () => {
+    const created = await make(sam, { board: s.otherBoard, template: { title: "Plan", assignee: s.sams, autoStart: true }, fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
+    try {
+      pass(at(MONDAY, "09:30"));
+      expect(startedIds()).toEqual([todo]);
+      expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook", series: s.other.slot }, behind: ["nobody"] });
     } finally {
       h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
     }

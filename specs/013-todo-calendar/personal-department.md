@@ -559,6 +559,22 @@ calendar's rules, settings and Google account; confirming a move off a private b
 a person; sharing and inviting; files and anything that takes a path; notes, knowledge and memory; the roster, cron, hooks,
 connectors, costs, labels and sprints.
 
+**As built.** The list is `held_check` and 19 of the belt's tools, each narrowed to the fields the router accepts (`mcp/held-chat-tools.ts`,
+`HELD_CHAT_FIELDS`); the calendar tool offers nine ops (read, set_todo, busy, time_off, override, work_block, skip, run,
+replan_from_now). A later start (`at`) is not offered. Status takes `status` and `blockKind` only. The router's table is
+`gateway/held-router.ts` (`HELD_ROUTES`); a request names a tool it does not have by a path that is not in the table for that
+session's recorded list, and is answered "Not available to this assistant". Its writes are stored as the member's own
+(`created_by` and comment author `user:<id>`, kind `system`), with the session that wrote them kept beside, which is how every reader
+that decides whether to wake, start or set off a hook already treats them; a company employee reads them labelled with the
+employee and its member. The member's side is `POST /api/member/todos/:id/assign` and `/start`, and the member-only rule is
+read with the personal board in mind (see board-members.md). An edit is of a Todo the employee made (its own write, or any of its
+person's employees') or holds (given to it, or linked to its session), and of nothing else in the tree; the calendar's writes of a
+Todo's own fields (the schedule, time done on a block, skipping a repeat) take the role the member's own route takes, read again
+inside the write, and the two fields only the operator sets are not its to send. Words into one of its person's other chats are
+the ordinary send once the chat and the words are judged (the same loop limit, retry key, framing and stop). Whose a held write is
+is read from the hold row, never from the person's standing today: it stays the member's after they are disabled or made an owner.
+A start (the member's own, the employee's dispatch, its delegation) is judged where it is made: a closed Todo is not started, nor one in a tree that is not the member's own, and a delegation onto a Todo is judged before the Todo is given to anyone. The delegated task goes with the start. Dates an edit carries are read as the ordinary edit reads them. A move into blocked rests on the mover's own comment tagging who the Todo waits on. Readers are told who wrote what: the label "<employee> (for <member>, a board member)" is on a Todo's creator, its events, its comments and the words a company employee is woken with. A scheduler run's chat is nobody's to read, list, write into or stop.
+
 "The employee, for its person" is shown as "Sam's planner (for Sam, a board member)". Wherever the gateway decides whether a write
 wakes somebody, starts something or sets off a hook, it counts as the member's.
 

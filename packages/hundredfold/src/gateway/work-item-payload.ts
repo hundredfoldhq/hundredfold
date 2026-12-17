@@ -1,6 +1,7 @@
 import { getWorkItemSpend, listWorkItemEvents, type queryWorkItems, type WorkItem, type WorkItemEvent, type WorkItemTree, type WorkItemTreeNode } from "../work-items/store.js";
 import { isTodoId } from "../work-items/id.js";
 import { commentsTail, type CommentPage } from "../work-items/comments.js";
+import { heldAuthorLabel, heldCreatorLabel, heldEventLabel } from "./held/annotation.js";
 import { isMemberIdentity, memberDisplayName, outwardComment } from "../work-items/member-identity.js";
 import { blockedSet, isBlocked, listRelations, type WorkItemRelationView } from "../work-items/relations.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
@@ -224,6 +225,7 @@ export function compactWorkItem(
     department: item.department,
     ...personalBoardField(personal),
     createdBy: item.createdBy,
+    ...heldCreatorField(item),
     parentId: item.parentId,
     rootId: item.rootId,
     depth: item.depth,
@@ -302,8 +304,14 @@ function sessionRef(item: WorkItem): Record<string, string> | null {
 }
 
 /** A comment page as every outward serialiser shows it: a board member's comment is of the `member` kind, not the `system` it is stored as. */
-export function outwardCommentPage<T extends CommentPage>(page: T, reader: DecisionReader = OPERATOR_READER): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment> & { decision?: DecisionWire }> } {
-  return { ...page, comments: withComments(initDb(), page.comments.map((comment) => outwardComment(comment)), reader) };
+export function outwardCommentPage<T extends CommentPage>(page: T, reader: DecisionReader = OPERATOR_READER): Omit<T, "comments"> & { comments: Array<ReturnType<typeof outwardComment> & { decision?: DecisionWire; authorLabel?: string }> } {
+  const db = initDb();
+  // A board member's employee wrote as its member: a reader is told whose words they are (call C93).
+  const labelled = page.comments.map((comment) => {
+    const label = heldAuthorLabel(db, comment.sessionId);
+    return label ? { ...outwardComment(comment), authorLabel: label } : outwardComment(comment);
+  });
+  return { ...page, comments: withComments(db, labelled, reader) };
 }
 
 type NamedMember = { kind: "member"; displayName: string; owner?: true };
@@ -328,6 +336,18 @@ function isInstanceOwner(identity: string): boolean {
   }
 }
 
+/** A Todo a board member's employee made: who it is shown as made by, beside the member it is the Todo of. */
+function heldCreatorField(item: Pick<WorkItem, "sourceRef">): { createdByLabel?: string } {
+  const label = heldCreatorLabel(initDb(), item);
+  return label ? { createdByLabel: label } : {};
+}
+
+/** An event as every reader but a member reads it: who did it, when a board member's employee did. */
+function labelledEvent(event: WorkItemEvent, creatorLabel: string | undefined): WorkItemEvent {
+  const label = event.kind === "created" ? creatorLabel : heldEventLabel(initDb(), event);
+  return label ? { ...event, actorLabel: label } as WorkItemEvent : event;
+}
+
 export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPERATOR_READER, canSee?: CanSee): Record<string, unknown> {
   const waitingOn = dependencyWaitOn(item.id);
   const personal = personalOf(item);
@@ -335,9 +355,9 @@ export function fullWorkItemPayload(item: WorkItem, reader: DecisionReader = OPE
   const comments = commentsTail(item.id);
   const members = membersNamed([item.createdBy, item.humanAssignee, ...events.map((event) => event.actor), ...comments.comments.map((comment) => comment.author)]);
   return {
-    workItem: { ...withDateOnly(initDb(), item), ...personalBoardField(personal) },
+    workItem: { ...withDateOnly(initDb(), item), ...personalBoardField(personal), ...heldCreatorField(item) },
     spendUsd: getWorkItemSpend(item.id),
-    events: visibleEvents(events, canSee),
+    events: visibleEvents(events.map((event) => labelledEvent(event, heldCreatorLabel(initDb(), item))), canSee),
     comments: outwardCommentPage(comments, reader),
     ...(Object.keys(members).length > 0 ? { members } : {}),
     relations: visibleRelations(item.id, canSee),
