@@ -148,7 +148,7 @@ function RangeFields({ label, draft, onEdit }: { label: string; draft: RangeDraf
     <fieldset className="mt-1 flex flex-col gap-1.5 border-t border-[var(--separator)] px-1 pt-2">
       <legend className="sr-only">{label} custom range</legend>
       <p className="text-[length:var(--text-caption1)] font-semibold text-[var(--text-secondary)]" aria-hidden>Custom range</p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 max-[360px]:grid-cols-1">
         <div className="min-w-0">
           <label htmlFor={fromId} className="mb-1 block text-[length:var(--text-caption1)] text-[var(--text-secondary)]">From</label>
           <Input id={fromId} type="date" data-testid="filter-date-from" className="h-11 min-w-0" max={draft.to || undefined} value={draft.from} aria-invalid={reversed} onChange={(event) => onEdit({ ...draft, from: event.target.value })} />
@@ -181,6 +181,8 @@ export function DatePanel({ label, choices, value, onChange, range = true, touch
   const edit = (next: RangeDraft) => {
     setDraft(next)
     if (next.from && next.to && next.from > next.to) return
+    // A year being typed passes through 0002, 0020 and 0202 on its way to 2026.
+    if (next.from.startsWith("0") || next.to.startsWith("0")) return
     onChange(dateRangeValue(next.from || undefined, next.to || undefined))
   }
   const settle = (next: string | undefined) => { setDraft({ from: "", to: "" }); onChange(next); onDone?.() }

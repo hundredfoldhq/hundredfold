@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { assertCollaborator, assertVisibleTodo, assertWritableTodo, boardOfTodo, NotMemberEditableError, NotVisibleError, RoleRefusedError, ROLE_REFUSAL, todoAccess } from "../../accounts/member-access.js";
 import { getGrant } from "../../accounts/board-members.js";
 import { keyDigest, parseCreate, parsePatch, scopedKey, type CreateInput, type Parsed, type PatchInput } from "../../accounts/member-input.js";
-import { memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, memberWorkItem, readPeopleAsViewer } from "../../accounts/member-serialise.js";
+import { memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, memberWorkItem, readFilterAsViewer } from "../../accounts/member-serialise.js";
 import { personalBoardFor } from "../../calendar/privacy/boards.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, WorkItemCommentError, addComment, listComments } from "../../work-items/comments.js";
 import { isOwnEmployeeOf } from "../../calendar/privacy/personal-employees.js";
@@ -96,8 +96,8 @@ export function listTodos(held: HeldContext): void {
   const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, sprint: _sprint, match: _match, ...withoutMatch } = filter as typeof filter & { sprint?: unknown };
   // A sprint inside `match` is dropped like the `sprint` param: sprints are not something a personal list filters on.
   const kept = _match?.filter((entry) => entry.field !== "sprint");
-  // Who holds a Todo is read as the member reads it (a filter naming someone the member does not know is the generic `member`).
-  const scoped = readPeopleAsViewer(kept && kept.length > 0 ? { ...withoutMatch, match: kept } : withoutMatch, held.viewer);
+  // What the member's rows hide, a filter cannot tell either.
+  const scoped = readFilterAsViewer(kept && kept.length > 0 ? { ...withoutMatch, match: kept } : withoutMatch, held.viewer);
   const boards = boardsOfMember(held);
   const named = scoped.department ?? scoped.rootDepartment;
   if (named !== undefined && !boards.includes(named)) return json(held.res, memberPagePayload(queryWorkItems({ limit: 0, offset: 0, rootDepartment: "\0" } as never), held.viewer));

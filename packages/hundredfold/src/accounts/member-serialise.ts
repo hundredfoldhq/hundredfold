@@ -40,21 +40,33 @@ function isEmployee(name: string): boolean {
   return orgRegistry().has(name);
 }
 
+/** A value no Todo stores: what a filter asks for when it names something the viewer may not be told about. */
+const NO_SUCH_VALUE = "\0";
+
 /**
- * A list filter with every person it names read the way the viewer reads people: the operator, none, or a user they share a
- * board with by name, anyone else as the generic `member`, which no Todo stores. Without this a person filter could tell the
- * viewer who holds which Todo. It covers the single `humanAssignee` param (a comma-separated list, each name judged on its own,
- * so a known name cannot carry an unknown one past the check) and every `humanAssignee` entry of `match`, "is" and "is not" alike.
+ * A list filter read the way the viewer reads the rows, so that asking for a value their rows hide answers the same as asking
+ * for one that does not exist. Without this a filter could tell the viewer who holds or made a Todo, or that another board is
+ * there. Every list a member or their held employee reads goes through it.
+ * - People: the operator, none, or a user they share a board with by name; anyone else is the generic `member`, which no Todo
+ *   stores. The single `humanAssignee` param is a comma-separated list, each name judged on its own, so a known name cannot
+ *   carry an unknown one past the check. Every `humanAssignee` entry of `match` is read the same, "is" and "is not" alike.
+ * - Creator: only a name their rows would show as it is stored.
+ * - Department: the single param only for a board they hold. A sub-Todo in a department they do not hold reads as having none,
+ *   which neither "is", "is not" nor the none choice can say of the stored row, so `department` is dropped from `match`.
  */
-export function readPeopleAsViewer<T extends { humanAssignee?: string; match?: readonly MatchFilter[] }>(filter: T, viewer: Viewer): T {
+export function readFilterAsViewer<T extends { humanAssignee?: string; createdBy?: string; department?: string; match?: readonly MatchFilter[] }>(filter: T, viewer: Viewer): T {
   const readAs = (person: string) => {
     const personId = memberIdOf(person.trim());
     return personId !== undefined && !viewer.knows(personId) ? "member" : person;
   };
   const out = { ...filter };
   if (out.humanAssignee !== undefined) out.humanAssignee = out.humanAssignee.split(",").map(readAs).join(",");
+  if (out.createdBy !== undefined && memberWho(out.createdBy, viewer) !== out.createdBy) out.createdBy = NO_SUCH_VALUE;
+  if (out.department !== undefined && !viewer.holdsBoard(out.department)) out.department = NO_SUCH_VALUE;
   if (out.match !== undefined) {
-    out.match = out.match.map((entry) => entry.field === "humanAssignee" ? { ...entry, values: [...new Set(entry.values.map(readAs))] } : entry);
+    out.match = out.match
+      .filter((entry) => entry.field !== "department")
+      .map((entry) => entry.field === "humanAssignee" ? { ...entry, values: [...new Set(entry.values.map(readAs))] } : entry);
   }
   return out;
 }

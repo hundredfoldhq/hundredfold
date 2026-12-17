@@ -15,7 +15,7 @@ import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
-  memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readPeopleAsViewer, viewerOf,
+  memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readFilterAsViewer, viewerOf,
 } from "./member-serialise.js";
 import { getUserById } from "./users.js";
 import { initialsOf } from "./initials.js";
@@ -55,7 +55,7 @@ export function boardTodos(ctx: MemberRouteContext): void {
   // The operator's desk (Home, the attention queue) is not a board: only the board's own Todos, whatever else was asked for.
   const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, ...scoped } = filter;
   const viewer = viewerOf(ctx);
-  const scopedFilter = readPeopleAsViewer(scoped, viewer);
+  const scopedFilter = readFilterAsViewer(scoped, viewer);
   const db = ctx.deps.accounts.getDb();
   const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
   json(ctx.res, memberPagePayload(queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset })), viewer));

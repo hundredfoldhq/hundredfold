@@ -41,6 +41,15 @@ function titles(qs: string, extra: Record<string, unknown> = {}): string[] {
   return page.workItems.map((item) => item.title).sort();
 }
 
+describe("a range to the last day there is", () => {
+  it("keeps a timed date, which has no later day to stop before", () => {
+    const id = store.createWorkItem({ title: "timed due", sprint: "none", dueAt: "2026-06-01T10:00:00.000Z" } as never).id;
+    expect(titles("due=2026-01-01..9999-12-31&zone=UTC")).toContain("timed due");
+    expect(titles("due=..9999-12-31&zone=America/Los_Angeles")).toContain("timed due");
+    db.prepare("DELETE FROM work_items WHERE id = ?").run(id);
+  });
+});
+
 describe("match: every field", () => {
   const ids: Record<string, string> = {};
   beforeAll(() => {
@@ -122,6 +131,8 @@ describe("match: every field", () => {
     expect(mine("is.assignee=@unassigned&is.assignee=dev-two")).toEqual(["b", "d"]);
     expect(mine("is.label=@none&is.label=docs")).toEqual(["c", "d", "e"]);
     expect(mine("is.sprint=none&is.sprint=active")).toEqual(["a", "c", "d", "e"]);
+    expect(mine("is.sprint=beta&is.sprint=ALPHA&is.sprint=nope")).toEqual(["a", "b", "e"]);
+    expect(mine("not.sprint=beta&not.sprint=none")).toEqual(["a", "e"]);
   });
 
   it("ANDs across fields and with the existing params", () => {

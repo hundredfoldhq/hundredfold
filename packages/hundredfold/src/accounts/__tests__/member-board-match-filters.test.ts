@@ -78,10 +78,42 @@ describe("a member's board list: the person check applies to every value of a ma
   it("other fields filter the board as they do anywhere, and cannot reach another board", async () => {
     expect(await list(ann, "is.priority=2&is.priority=3")).toEqual(["held by kim", "held by nobody", "held by sue"]);
     expect(await list(ann, "not.priority=2&not.label=@none")).toEqual([]);
-    expect(await list(ann, "is.department=design")).toEqual([]);
-    expect(await list(ann, "not.department=design")).toEqual(await list(ann, ""));
     const bad = await h.as(ann, "GET", "/api/member/boards/ops/todos?is.nope=1");
     expect(bad.status).toBe(400);
+  });
+});
+
+/** A sub-Todo of the ops board in a department Ann does not hold reads as having none; `work` runs while it is there. */
+async function withHiddenDepartment(work: () => Promise<void> | void): Promise<void> {
+  const id = store.createWorkItem({ title: "sub in design", department: "design", parentId: todos["held by ann"] } as never).id;
+  h.db.prepare("UPDATE work_items SET department = 'design', created_by = ? WHERE id = ?").run(`user:${stranger.userId}`, id);
+  expect(h.db.prepare("SELECT department FROM work_items WHERE id = ?").pluck().get(id)).toBe("design");
+  try { await work(); } finally { h.db.prepare("DELETE FROM work_items WHERE id = ?").run(id); }
+}
+const HIDDEN_PAIRS = [
+  ["is.department=design", "is.department=made-up"],
+  ["not.department=design", "not.department=made-up"],
+  ["is.department=@none", "is.department=made-up"],
+  ["not.department=@none", "not.department=made-up"],
+  ["is.department=design&is.department=ops", "is.department=made-up&is.department=ops"],
+  ["department=design", "department=made-up"],
+] as const;
+
+describe("what a member's rows hide, a filter does not tell", () => {
+  it("a department they do not hold answers as one that does not exist, rows and totals", async () => {
+    await withHiddenDepartment(async () => {
+      const ask = async (qs: string) => (await h.as(ann, "GET", `/api/member/boards/ops/todos?${qs}&limit=100`)).body;
+      const row = ((await ask("")).workItems as Array<{ title: string; department: string | null }>).find((item) => item.title === "sub in design");
+      expect(row?.department).toBeNull();
+      for (const [hidden, madeUp] of HIDDEN_PAIRS) expect(await ask(hidden), hidden).toEqual(await ask(madeUp));
+      expect(await list(ann, "department=design")).toEqual([]);
+    });
+  });
+
+  it("a creator they do not know answers as one that does not exist", async () => {
+    await withHiddenDepartment(async () => {
+      expect(await list(ann, `createdBy=${user(stranger)}`)).toEqual(await list(ann, `createdBy=${NOBODY}`));
+    });
   });
 });
 
@@ -108,6 +140,14 @@ describe("a member's held employee list drops sprint entries of a match", () => 
     expect(ask("is.sprint=none&is.priority=2")).toEqual(ask("is.priority=2"));
     expect(ask("is.priority=2")).toEqual(["held by kim", "held by nobody"]);
     expect(ask("not.priority=2&is.sprint=active")).toEqual(ask("not.priority=2"));
+  });
+
+  it("a department or a creator the viewer is not shown answers as one that does not exist", async () => {
+    await withHiddenDepartment(() => {
+      expect(ask("")).toContain("sub in design");
+      for (const [hidden, madeUp] of HIDDEN_PAIRS) expect(ask(hidden), hidden).toEqual(ask(madeUp));
+      expect(ask(`createdBy=${user(stranger)}`)).toEqual(ask(`createdBy=${NOBODY}`));
+    });
   });
 
   it("reads people as the member does: a person the viewer does not know cannot be told apart from nobody", () => {

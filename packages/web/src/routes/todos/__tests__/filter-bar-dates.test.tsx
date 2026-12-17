@@ -104,6 +104,18 @@ describe("a custom range", () => {
     expect(screen.getByTestId("filter-chip-start").textContent).toBe("Start: from 2 Jan")
   })
 
+  it("waits for a whole year while one is typed", async () => {
+    const bar = mountFilterBar()
+    await open("filter-chip-due")
+    const before = bar.latest().due
+    for (const typed of ["0002", "0020", "0202"]) {
+      fireEvent.change(from(), { target: { value: `${typed}-12-20` } })
+      expect(bar.latest().due).toBe(before)
+    }
+    fireEvent.change(from(), { target: { value: `${YEAR}-12-20` } })
+    expect(bar.latest().due).toBe(`${YEAR}-12-20..`)
+  })
+
   it("names a day in another year with its year", () => {
     mountFilterBar({ status: "open", due: `${YEAR + 1}-01-06..${YEAR + 1}-01-09` })
     expect(screen.getByTestId("filter-chip-due").textContent).toBe(`Due: 6 Jan ${YEAR + 1} to 9 Jan ${YEAR + 1}`)

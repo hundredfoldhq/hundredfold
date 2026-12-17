@@ -308,7 +308,11 @@ const MONTH_DAYS = 30;
 function dayWindow(from: string | undefined, to: string | undefined, zone: string): DateWindow {
   const window: DateWindow = {};
   if (from !== undefined) { window.minDay = from; window.minInstant = new Date(startOfDay(from, zone)).toISOString(); }
-  if (to !== undefined) { window.maxDay = to; window.maxInstant = new Date(startOfDay(addDays(to, 1), zone)).toISOString(); }
+  if (to !== undefined) {
+    window.maxDay = to;
+    // The last day a four-digit year has no day after it to stop at: nothing is later, so a time needs no upper bound.
+    if (to < '9999-12-31') window.maxInstant = new Date(startOfDay(addDays(to, 1), zone)).toISOString();
+  }
   return window;
 }
 
