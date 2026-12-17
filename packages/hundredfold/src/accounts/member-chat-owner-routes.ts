@@ -18,8 +18,8 @@ import type { AccountRouteContext } from "./routes-common.js";
  *   POST /api/people/:id/employee-chats/stop            stop every chat of theirs that runs or has a message waiting
  *   POST /api/people/:id/employee-chats/:chat/stop      stop that one
  *
- * Each entry is a chat, or the work on a Todo, which the same employees do under the same hold: it says which, and for the work the Todo's
- * id and never its title. The counts are split the same way. Every owner sees the same, since this is the company's money and machine. Never what is said in a chat, its title, the employee's
+ * Each entry is a chat, or the work on a Todo, which the same employees do under the same hold: it says which, and never which Todo.
+ * The counts are split the same way. Every owner sees the same, since this is the company's money and machine. Never what is said in a chat, its title, the employee's
  * persona or which personal Todo it is about: none of them is read here. Behind the operator's gate with the rest of `/api/people`.
  */
 
@@ -27,7 +27,7 @@ const configOf = (ctx: AccountRouteContext): HundredfoldConfig => (ctx.deps.getC
 
 interface ChatRow {
   id: string; employee: string; engine: string; model: string | null; status: string; lastActivity: string; createdAt: string;
-  archived: number; closedAt: string | null; closedReason: string | null; todoId: string | null;
+  archived: number; closedAt: string | null; closedReason: string | null; isTodoWork: number;
 }
 
 /** The chats of this person, newest use first. Only what an owner may be told: no title, no word. */
@@ -35,7 +35,7 @@ function rowsOf(db: DatabaseType, person: string): ChatRow[] {
   return db.prepare(`
     SELECT s.id, s.employee, s.engine, s.model, s.status, s.last_activity AS lastActivity, s.created_at AS createdAt,
            s.archived_at IS NOT NULL AS archived, h.closed_at AS closedAt, h.closed_reason AS closedReason,
-           s.work_item_id AS todoId
+           s.work_item_id IS NOT NULL AS isTodoWork
     FROM sessions s JOIN held_sessions h ON h.session_id = s.id
     WHERE h.person = ? AND h.toolset = 'held-chat' AND s.employee IS NOT NULL
     ORDER BY s.last_activity DESC, s.id DESC
@@ -58,7 +58,7 @@ const holdFailed = (row: ChatRow): boolean => row.closedAt !== null && row.close
 function chatView(row: ChatRow, db: DatabaseType, costUsd: number): Record<string, unknown> {
   const stop = chatStopOf(db, row.id);
   return {
-    id: row.id, kind: row.todoId ? "todo-work" : "chat", ...(row.todoId ? { todoId: row.todoId } : {}), employee: row.employee, lastUsed: row.lastActivity, createdAt: row.createdAt, running: running(row), archived: row.archived === 1, costUsd,
+    id: row.id, kind: row.isTodoWork ? "todo-work" : "chat", employee: row.employee, lastUsed: row.lastActivity, createdAt: row.createdAt, running: running(row), archived: row.archived === 1, costUsd,
     hold: holdFailed(row) ? { failed: true, reason: row.closedReason, at: row.closedAt } : null,
     stopped: stop ? { by: stop.by, reason: stop.reason, at: stop.at } : null,
   };
@@ -75,7 +75,7 @@ function employeeView(name: string, rows: readonly ChatRow[], costs: ReadonlyMap
   const mine = rows.filter((row) => row.employee === name);
   return {
     name, ...whoOf(name, mine, config),
-    chats: mine.filter((row) => !row.todoId).length, todoWork: mine.filter((row) => row.todoId).length, lastUsed: mine[0]?.lastActivity ?? null, running: mine.some(running),
+    chats: mine.filter((row) => !row.isTodoWork).length, todoWork: mine.filter((row) => row.isTodoWork).length, lastUsed: mine[0]?.lastActivity ?? null, running: mine.some(running),
     costUsd: mine.reduce((sum, row) => sum + (costs.get(row.id) ?? 0), 0), holdFailures: mine.filter(holdFailed).length,
   };
 }

@@ -659,7 +659,7 @@ Every owner sees the same, since this is about the company's money and machine.
 
 | An owner sees | An owner doesn't see, in the app |
 |---|---|
-| The employee's name, engine and model; how many chats, when last used, whether one is running, what each cost; when the hold failed | What is said in a chat, its title, the persona, and a personal Todo's title (for the work on a Todo, its id is shown, never its title) |
+| The employee's name, engine and model; how many chats, when last used, whether one is running, what each cost; when the hold failed | What is said in a chat, its title, the persona, and which personal Todo it is about (the work on a Todo is only told from a chat) |
 
 | An owner does | What happens |
 |---|---|
@@ -677,7 +677,7 @@ runs, and tell the member it was an owner; deleting takes the employees away and
 owner has their held chats stopped and reads them in the ordinary list, alone and without writing in them; an owner made a member has what
 runs of theirs stopped.
 
-A member's employee does Todo work under the same hold, so the lists say which is which: an entry is a `chat` or `todo-work` with the Todo's id (and, for the member, its title where they may read the Todo; owners are never given a title), and the owners' counts are split. An owner's stop of a chat with nothing running or waiting records nothing and tells the member nothing. The member's list pages on when a chat was last used and its id.
+A member's employee does Todo work under the same hold, so the lists say which is which: an entry is a `chat` or `todo-work`. The member is given the Todo's id, and its title where they may read the Todo; an owner is told only that it is Todo work, never which Todo, and the owners' counts are split. An owner's stop of a chat with nothing running or waiting records nothing and tells the member nothing. The member's list pages on when a chat was last used and its id.
 
 **The member is told, where they add an employee:** "The people who run this machine pay for this and can see how much you
 use it. The app doesn't show them what you say. It is stored on their machine, and they could read it there."

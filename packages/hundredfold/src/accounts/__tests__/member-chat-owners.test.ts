@@ -115,10 +115,10 @@ describe("what the owners see of a member's employees", () => {
     const other = await owner("other", "GET", CHATS());
     expect(other.body).toEqual(read.body);
     for (const secret of SECRETS) expect(read.text, secret).not.toContain(secret);
-    // Each entry says whether it is a chat or the work on a Todo, and for the work which Todo: its id, and never its title.
-    expect(read.body.chats.find((chat: { id: string }) => chat.id === a)).toMatchObject({ kind: "todo-work", todoId: todo });
+    // Each entry says whether it is a chat or the work on a Todo, and never which Todo: not its id, not its title.
+    expect(read.body.chats.find((chat: { id: string }) => chat.id === a)).toMatchObject({ kind: "todo-work" });
     expect(read.body.chats.find((chat: { id: string }) => chat.id === b)).toMatchObject({ kind: "chat" });
-    expect(read.body.chats.find((chat: { id: string }) => chat.id === b).todoId).toBeUndefined();
+    expect(read.text).not.toContain(todo);
     setStatus(b, "idle");
   });
 
@@ -267,6 +267,51 @@ describe("an ordinary chat is not closed because of who it names", () => {
     expect(await open(make({ person, toolset: "some-other-toolset" }))).toBe(200);
     expect(await open(make({ person: "held-check", toolset: "held-chat" }))).toBe(200);
     expect(await open(make({ person: "not-a-user-id", toolset: "held-chat" }))).toBe(200);
+  });
+});
+
+describe("the Todo that work is about is never sent to an owner", () => {
+  it("is in nothing an owner reads or is sent about the work: not its id, not its title, by any route or frame", async () => {
+    const board = (await mine("GET", "/api/member/boards/personal")).body.department as string;
+    const todoTitle = `Cormorant-todo-title${MARK}`;
+    const todo = (await mine("POST", `/api/member/boards/${board}/todos`, { title: todoTitle })).body.workItem.id as string;
+    const work = heldChat(PLANNER, { todo });
+    const bare = unmarked(heldChat(PLANNER, { todo }));
+    setStatus(work, "running");
+    // What each reads, whether it may name the chat (the owners' list does, as it names every chat), and the words it echoes back from the request.
+    const urls: Array<{ url: string; name: string; namesChat: boolean; echoes?: string }> = [
+      { url: CHATS(), name: "the owners' list", namesChat: true },
+      { url: "/api/sessions?limit=500", name: "the session list", namesChat: false },
+      { url: `/api/sessions?workItemId=${todo}`, name: "the session list for the Todo", namesChat: false, echoes: todo },
+      { url: `/api/search/sessions?text=${todo}`, name: "a search for the Todo", namesChat: false, echoes: todo },
+      { url: `/api/search/global?q=${todoTitle}`, name: "a global search for the title", namesChat: false, echoes: todoTitle },
+      { url: "/api/cost/report", name: "the cost report", namesChat: false },
+      { url: "/api/org", name: "the organisation", namesChat: false },
+    ];
+    for (const { who, ask } of askers()) {
+      for (const { url, name, namesChat, echoes } of urls) {
+        const reply = await ask("GET", url);
+        const text = echoes ? reply.text.split(echoes).join("") : reply.text;
+        expect(text, `${who}: ${name}: the Todo's id`).not.toContain(todo);
+        expect(text, `${who}: ${name}: the Todo's title`).not.toContain(todoTitle);
+        if (!namesChat) expect(text, `${who}: ${name}: the chat`).not.toContain(work);
+      }
+      const stopped = await ask("POST", `${CHATS()}/${work}/stop`, {});
+      expect(stopped.text, `${who}: the stop`).not.toContain(todo);
+      expect((await ask("POST", `/api/sessions/${bare}/stop`, {})).text, `${who}: the general stop`).not.toContain(todo);
+      setStatus(work, "running");
+    }
+    expect((await owner("op", "POST", `${CHATS()}/stop`, {})).text).not.toContain(todo);
+    // What is sent over the socket about it, whichever event and whoever the reader is among the owners.
+    for (const event of ["session:updated", "session:started", "session:completed", "session:delta", "queue:updated", "session:notification", "session:stopped"]) {
+      for (const id of [work, bare]) {
+        const messages = feed.operatorMessages(() => h.db, event, { sessionId: id, workItemId: todo, title: todoTitle, content: todoTitle });
+        for (const reader of [{ kind: "person" as const, slots: ["@operator"], owner: true }, { kind: "person" as const, slots: [s.other.slot], owner: true }]) {
+          expect(messages(() => reader), event).toBeNull();
+        }
+      }
+    }
+    setStatus(work, "idle");
   });
 });
 

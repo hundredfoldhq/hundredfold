@@ -1002,7 +1002,7 @@ socket they already have is sent only the words and changes of their own chats.
   nothing waits. A message sent to a chat that was stopped starts it again.
 - **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
   and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
-  last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, with the Todo's id and no title). They never see a title, what is said, the employee's persona or the title of a Todo (for the work on one, its id is shown),
+  last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the employee's persona or which Todo a chat is about,
   in a list, a search, the cost report, a feed or a socket.
 - **An owner can stop** one chat, or every chat of the member's that runs or waits. The member is told it was an owner; a stop where nothing runs or waits records nothing.
 - **Turning their employees off, disabling the account and deleting it** each end what is running and start nothing. Turning them off keeps
