@@ -207,11 +207,11 @@ describe("what nothing else notices missing", () => {
 describe("hours nobody changed, when the Operator's of that name are gone", () => {
   it("point what named them at the Operator's default", async () => {
     const mineId = rig.db.prepare("SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Any time'").pluck().get(ana) as string;
-    rig.db.prepare("INSERT OR REPLACE INTO todo_schedule (todo_id, schedule_id, updated_at) VALUES ('GEN-1', ?, ?)").run(mineId, when("08:00"));
+    rig.db.prepare("INSERT OR REPLACE INTO todo_schedule (todo_id, schedule_id, updated_at) VALUES ('TST-1', ?, ?)").run(mineId, when("08:00"));
     rig.db.prepare("DELETE FROM calendar_schedules WHERE owner = ? AND name = 'Any time'").run(OPERATOR);
     busy(rig, ana);
     await bring();
-    const now = rig.db.prepare("SELECT schedule_id FROM todo_schedule WHERE todo_id = 'GEN-1'").pluck().get();
+    const now = rig.db.prepare("SELECT schedule_id FROM todo_schedule WHERE todo_id = 'TST-1'").pluck().get();
     const theirs = rig.db.prepare("SELECT default_schedule_id FROM calendar_owners WHERE owner = ?").pluck().get(OPERATOR);
     expect(now).toBe(theirs);
   });

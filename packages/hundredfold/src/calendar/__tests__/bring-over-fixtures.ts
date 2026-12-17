@@ -49,7 +49,7 @@ export function block(rig: Rig, owner: string, fields: { id?: string; source?: s
   rig.db.prepare(
     `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason, google_event_id, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'gev', ?, ?)`,
-  ).run(id, fields.todoId ?? "GEN-1", owner, at(MONDAY, "15:00"), at(MONDAY, "16:00"), fields.source ?? "person", fields.pinned === false ? 0 : 1,
+  ).run(id, fields.todoId ?? "TST-1", owner, at(MONDAY, "15:00"), at(MONDAY, "16:00"), fields.source ?? "person", fields.pinned === false ? 0 : 1,
     fields.doneMin ?? 0, fields.runId ?? null, fields.reason ?? `${WORDS.reason} old reason`, stamp, stamp);
   return id;
 }
@@ -59,7 +59,7 @@ export function series(rig: Rig, owner: string, id = `ser_t${++seq}`): string {
     `INSERT INTO calendar_series (id, owner, board, template, rule, kind, starts_on, owed_from, created_by, created_at, updated_at)
      VALUES (?, ?, 'general', '{"title":"Water the plants"}', '{"freq":"daily","interval":1}', 'must_do', ?, ?, 'x', ?, ?)`,
   ).run(id, owner, MONDAY, MONDAY, stamp, stamp);
-  rig.db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at, kind) VALUES (?, ?, 'GEN-9', ?, 'must_do')")
+  rig.db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at, kind) VALUES (?, ?, 'TST-9', ?, 'must_do')")
     .run(id, MONDAY, at(MONDAY, "17:00"));
   rig.db.prepare("INSERT INTO calendar_causes (scope, owner, cause, noted_at) VALUES (?, ?, '{\"kind\":\"person\"}', ?)").run(`series:${id}`, owner, stamp);
   return id;
