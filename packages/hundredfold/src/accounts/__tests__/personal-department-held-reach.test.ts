@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
@@ -274,7 +274,6 @@ describe("others try to reach a held session, by every way there is", () => {
     expect(reachRefusalFor(h.db, PLANNER, { kind: "behind", tokens: [`user:${cleo.userId}`, "@operator"] })).toBeDefined();
   });
 
-  it.todo("a repeating Todo that names a member's employee starts it for its person alone, judged each time it fires (with repeating work)");
 });
 
 describe("a chat made while its person was an owner", () => {
@@ -326,6 +325,70 @@ describe("what it is told", () => {
     const made = await op("POST", "/api/work-items", { title: "An owner's word", department: s.opBoard });
     const ownerRead = await tool(planner, "GET", `/api/work-items/${made.body.workItem.id}`);
     expect(String(ownerRead.body.privateNotice ?? "")).toContain("You may pass on what you read of it");
+  });
+});
+
+describe("a repeating Todo on a member's calendar", () => {
+  const MONDAY = "2027-01-04";
+  const at = (day: string, time: string): string => `${day}T${time}:00.000Z`;
+  const events = (todoId: string, kind: string) => store.listWorkItemEvents(todoId).filter((event) => event.kind === kind);
+
+  /** A series of Cleo's, made by her hand, whose template is then written the way an older build or a file edited by hand could have. */
+  async function series(board: string, assignee: string): Promise<{ id: string; todo: string }> {
+    vi.setSystemTime(new Date(at(MONDAY, "08:00")));
+    for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) h.db.prepare(`DELETE FROM ${table}`).run();
+    const made = await member(cleo, "POST", "/api/calendar/series", { board, template: { title: "Read" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0 });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.series.id as string;
+    h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', ?, '$.autoStart', json('true')) WHERE id = ?").run(assignee, id);
+    const { sweepSeries } = await import("../../calendar/series.js");
+    sweepSeries(h.db, h.context.getConfig(), Date.parse(at(MONDAY, "08:00")));
+    const todo = h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? AND period_start = ?").pluck().get(id, MONDAY) as string;
+    // The Todo was made before the template said to start anybody, as one from an older build was: arm it as the series does.
+    (await import("../../calendar/series-start.js")).armOccurrence(h.db, id, todo, at(MONDAY, "00:00"), Date.parse(at(MONDAY, "08:00")));
+    return { id, todo };
+  }
+  const fireAt = async (when: string) => (await import("../../gateway/dispatch-schedule-fire.js")).fireDueDispatchSchedules(h.context, { now: new Date(when) });
+
+  it("starts the member's own employee, held, with nobody behind it, and says nothing is refused", async () => {
+    const made = await series(cleoBoard, SCRIBE);
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(SCRIBE, made.todo);
+    const fired = await fireAt(at(MONDAY, "08:01"));
+    expect([fired.fired, events(made.todo, "dispatch_schedule_skipped")[0]?.detail, events(made.todo, "dispatch_schedule_failed")[0]?.detail]).toEqual([1, undefined, undefined]);
+    const sessions = registry.listSessionsByWorkItem(made.todo);
+    expect(sessions.map((one) => one.employee)).toEqual([SCRIBE]);
+    expect((await import("../../sessions/held/held-sessions.js")).getHold(sessions[0]!.id)).toMatchObject({ person: `user:${cleo.userId}`, closedAt: null });
+    expect(h.db.prepare("SELECT person FROM session_people WHERE session_id = ?").pluck().all(sessions[0]!.id)).toEqual(["nobody"]);
+    expect(events(made.todo, "dispatch_schedule_skipped")).toEqual([]);
+    // Once: a second pass starts nobody.
+    expect((await fireAt(at(MONDAY, "08:02"))).fired).toBe(0);
+    expect(registry.listSessionsByWorkItem(made.todo)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a company employee", COMPANY, "personal"],
+    ["an owner's own employee", "sams-planner", "personal"],
+    ["another member's employee", "mels-planner", "personal"],
+    ["the member's own employee, on a board others read", SCRIBE, "ops"],
+  ])("makes its Todo and starts nobody for %s, and says so once", async (_label, employee, where) => {
+    const made = await series(where === "personal" ? cleoBoard : where, employee);
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(employee, made.todo);
+    const before = count("SELECT COUNT(*) FROM sessions WHERE employee = ?", employee);
+    expect((await fireAt(at(MONDAY, "08:01"))).fired).toBe(0);
+    expect(store.getWorkItem(made.todo)).toMatchObject({ assignee: employee, status: "backlog" });
+    expect(events(made.todo, "dispatch_schedule_skipped")).toHaveLength(1);
+    expect(registry.listSessionsByWorkItem(made.todo)).toEqual([]);
+    await fireAt(at(MONDAY, "08:05"));
+    expect(events(made.todo, "dispatch_schedule_skipped")).toHaveLength(1);
+    expect(count("SELECT COUNT(*) FROM sessions WHERE employee = ?", employee)).toBe(before);
+  });
+
+  it("is not how a hook starts it: a hook that names the member's employee reaches nobody", async () => {
+    const { dispatchRefusal } = await import("../../calendar/privacy/dispatch-refusal.js");
+    const todo = store.getWorkItem(await personalTodo("Hooked"))!;
+    expect(dispatchRefusal(h.db, todo, SCRIBE, { kind: "hook" })).toBeDefined();
+    expect(dispatchRefusal(h.db, todo, SCRIBE, { kind: "hook", series: `user:${cleo.userId}` })).toBeUndefined();
+    expect(dispatchRefusal(h.db, todo, SCRIBE, { kind: "hook", series: s.other.slot })).toBeDefined();
   });
 });
 

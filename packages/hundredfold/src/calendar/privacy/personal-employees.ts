@@ -308,7 +308,8 @@ export type Starter =
   | { kind: "person"; slots: readonly string[] }
   | { kind: "session"; employee: string | null; sessionId?: string }
   | { kind: "behind"; tokens: readonly string[] }
-  | { kind: "hook" }
+  /** A hook, or (with `series`) a repeating Todo of that person's calendar, whose start is judged where its Todo is. */
+  | { kind: "hook"; series?: string }
   | { kind: "nobody" }
   | { kind: "board" };
 
@@ -335,20 +336,21 @@ export function reachRefusal(
       + "It is not started, written to, given a Todo, tagged or answered by a company employee, the gateway on its own, or anybody else's employee. Write on a Todo that both can read"
     : `"${employee}" is one of a person's own employees: only that person, their other personal employees and a session that has nobody else behind it reach it. `
       + "Whoever asked has somebody else behind it, dates from before the gateway recorded who writes in a chat, or was started by the gateway on its own. Start a new chat and ask from there";
-  return (member ? reachesMember(db, person, starter) : reaches(db, person, starter, onOwnBoard)) ? undefined : refuse;
+  return (member ? reachesMember(db, person, starter, onOwnBoard) : reaches(db, person, starter, onOwnBoard)) ? undefined : refuse;
 }
 
 /**
- * Whether this start is one of a board member's own (call C94): the member, or a session of another of their own employees. Not a
- * hook, a repeating Todo, the board walk, a session of the company's with nobody else behind it, or the gateway's own words.
+ * Whether this start is one of a board member's own (call C94): the member, or a session of another of their own employees, or their
+ * own repeating Todo on their own personal board. Not a hook, the board walk, a session of the company's with nobody else behind it, or the gateway's own words.
  */
-function reachesMember(db: DatabaseType, person: string, starter: Starter): boolean {
+function reachesMember(db: DatabaseType, person: string, starter: Starter, onOwnBoard: boolean): boolean {
   switch (starter.kind) {
     case "board": return true;
     case "person": return starter.slots.includes(person);
     case "session": return sessionIsOfMember(db, person, starter.employee) || (starter.sessionId !== undefined && heldSessionOf(starter.sessionId) === person);
     case "behind": return onlyTheMemberBehind(db, starter.tokens, person);
-    case "hook":
+    // A repeating Todo on the member's own calendar starts the member's own employee, on the member's own personal board (call C89); a hook never does.
+    case "hook": return starter.series === person && onOwnBoard;
     case "nobody": return false;
   }
 }
