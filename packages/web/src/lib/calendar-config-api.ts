@@ -44,12 +44,18 @@ export interface ConfigIssueWire {
  */
 export interface CapWire { used: number; limit: number | null }
 
-/** What one person's runs have cost this month. The operator is sent everyone's, anyone else their own. */
+/** What one person has cost this month: their scheduler runs and their own employees' chats. The operator is sent everyone's, anyone else their own. */
 export interface SpendWire {
   owner: string
   name: string
   runs: number
+  /** Runs and chats together. */
   costUsd: number
+  /** The runs' part of it, and the chats'. Absent from a gateway that did not count chats. */
+  runsCostUsd?: number
+  chatsCostUsd?: number
+  /** Chats begun as one of their own employees', that took a turn this month. */
+  chats?: number
   /** Started runs whose cost cannot be told, which the cost above leaves out. */
   costUnknownRuns: number
 }

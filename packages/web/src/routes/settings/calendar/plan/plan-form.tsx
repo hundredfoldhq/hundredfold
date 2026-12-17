@@ -1,8 +1,10 @@
+import type { PlannerWire } from "@/lib/calendar-api"
 import type { CalendarConfigWire, PlanChange, PlanSettings } from "@/lib/calendar-config-api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { useModelRegistry } from "@/hooks/use-model-registry"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { FieldBlock, Section } from "../../shared"
+import { PlannerRow } from "./planner-row"
 import { NameRow, NumberRow, SwitchRow } from "./rows"
 
 /* The form over the config file's settings. `locked` while the file has problems or is being edited as text. */
@@ -120,9 +122,10 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
 }
 
 /** What runs, and when. A member is not shown what the operator allows: their file may name it, and says if it may not. */
-export function Scheduler({ settings, locked, onChange, allowed }: Props & { allowed: CalendarConfigWire["allowed"] }) {
+export function Scheduler({ settings, locked, onChange, allowed, planner }: Props & { allowed: CalendarConfigWire["allowed"]; planner?: PlannerWire }) {
   return (
     <Section title="Scheduler">
+      <PlannerRow planner={planner} />
       <fieldset disabled={locked} className="contents">
         <SwitchRow
           label="AI runs"

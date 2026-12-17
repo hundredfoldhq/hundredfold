@@ -287,11 +287,23 @@ export interface CalendarWire {
   nextRunAt: string | null
 }
 
+/** The scheduler's employee, and whether the app offers to make one (`planner` in the calendar's settings). */
+export interface PlannerWire {
+  /** What the calendar file names as the scheduler's employee, or null. */
+  employee: string | null
+  /** The calendar is on, names none, and its person may have one: one button makes it. */
+  offer: boolean
+  /** Why none may be made now, or null where one may. */
+  unavailable: "operator_account_unset" | "board_member" | null
+}
+
 export interface CalendarSettingsWire {
   owner: string
   enabled: boolean
   timeZone: string
   defaultScheduleId: string | null
+  /** Absent from a gateway that does not make planners. */
+  planner?: PlannerWire
   /** The config file, relative to the instance home. */
   configPath?: string
   /** What is wrong with the owner's config file; runs are held until it is put right. */
@@ -505,6 +517,24 @@ async function bringOverCall(body: Record<string, unknown>): Promise<BringOverAn
   if (answer.preview && answer.code === "nothing_to_bring") return { kind: "nothing", preview: answer.preview }
   if (answer.preview && answer.code === "bring_over_changed") return { kind: "changed", preview: answer.preview }
   throw new ApiError(res.status, answer.error ?? `API error: ${res.status}`, answer.code)
+}
+
+/** What asking for the planner came to: made, or refused with the gateway's own name for why (and the problems it lists, if any). */
+export type PlannerAnswer =
+  | { made: true; employee: string }
+  | { made: false; code: string; error: string; problems: string[] }
+
+const PLANNER_REFUSALS = new Set(["operator_account_unset", "planner_not_for_members", "planner_not_needed", "calendar_config_uneditable", "planner_no_engine", "planner_would_hold_runs", "planner_failed", "calendar_off"])
+
+/** `POST /api/calendar/planner`: the one button for a calendar that is on and has none. */
+export async function makePlanner(owner?: string): Promise<PlannerAnswer> {
+  const res = await authFetch("/api/calendar/planner", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(owner ? { owner } : {}),
+  })
+  const reply = (await res.json().catch(() => ({}))) as { made?: boolean; employee?: string; error?: string; code?: string; problems?: string[] }
+  if (res.ok && reply.made && reply.employee) return { made: true, employee: reply.employee }
+  if (reply.code && PLANNER_REFUSALS.has(reply.code)) return { made: false, code: reply.code, error: reply.error ?? "", problems: reply.problems ?? [] }
+  throw new ApiError(res.status, reply.error ?? `API error: ${res.status}`, reply.code)
 }
 
 export const previewBringOver = () => bringOverCall({ preview: true })
