@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "version": "0.34.2",
+  "baseVersion": "0.34.1",
+  "generatedFrom": {
+    "baseRef": "v0.34.1",
+    "headRef": "WORKTREE"
+  },
+  "files": [
+    {
+      "path": "skills/calendar/SKILL.md",
+      "operation": "modify",
+      "baseSha256": "780ec42c33616ccb3f08248e0842b7e570d4ceb9ea552c15512576629bec2e6c",
+      "targetSha256": "26e5ffd57e3663c5492bfea3ad13e52374255b0d7d2d41552324d2f86294be03",
+      "basePayload": "files/base/skills/calendar/SKILL.md",
+      "targetPayload": "files/target/skills/calendar/SKILL.md"
+    }
+  ]
+}

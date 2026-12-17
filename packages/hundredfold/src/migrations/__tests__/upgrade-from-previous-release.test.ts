@@ -92,8 +92,8 @@ describe(`a home stamped ${manifest.baseVersion} upgraded to ${version}`, () => 
     expect(result.backupDir).not.toBeNull()
   })
 
-  it("leaves the operator's own files as they were", () => {
-    expect(operatorRecords.length).toBeGreaterThan(0)
+  // A bundle that changes only skills has no operator file to keep.
+  it.skipIf(operatorRecords.length === 0)("leaves the operator's own files as they were", () => {
     const home = homeAtBaseVersion()
 
     upgrade(home)
@@ -116,28 +116,32 @@ describe(`a home stamped ${manifest.baseVersion} upgraded to ${version}`, () => 
   })
 })
 
-// The 0.34.1 bundle is based on the template main held when installs recorded 0.34.0.
-const BASE_COMMIT = "a91e1ded7"
+// The commit main held when installs recorded each bundle's base version: a bundle's base payloads are that commit's template.
+const BASE_COMMITS: Record<string, string> = { "0.34.1": "a91e1ded7", "0.34.2": "cd14a9902" }
 
-function baseCommitAvailable(): boolean {
+function commitAvailable(commit: string): boolean {
   try {
-    execFileSync("git", ["cat-file", "-e", `${BASE_COMMIT}^{commit}`], { stdio: "ignore" })
+    execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], { stdio: "ignore" })
     return true
   } catch {
     return false
   }
 }
 
-describe.skipIf(version !== "0.34.1")("0.34.1 bundle: its base is what a 0.34.0 install has", () => {
+const baseCommit = BASE_COMMITS[version]
+
+describe.skipIf(baseCommit === undefined)(`${version} bundle: its base is what a ${manifest.baseVersion} install has`, () => {
   // A shallow checkout may not hold the commit; the hashes in the manifest are still checked by shipped-migration-bundles.
-  it.skipIf(!baseCommitAvailable())("carries base payloads equal to the template files at the 0.34.0 commit", () => {
+  it.skipIf(baseCommit === undefined || !commitAvailable(baseCommit))(`carries base payloads equal to the template files at the ${manifest.baseVersion} commit`, () => {
     expect(manifest.files.length).toBeGreaterThan(0)
     for (const entry of manifest.files) {
-      const shipped = execFileSync("git", ["show", `${BASE_COMMIT}:./template/${entry.path}`], { encoding: null })
+      const shipped = execFileSync("git", ["show", `${baseCommit}:./template/${entry.path}`], { encoding: null })
       expect(fs.readFileSync(path.join(bundle, entry.basePayload!)), entry.path).toEqual(shipped)
     }
   })
+})
 
+describe.skipIf(version !== "0.34.1")("0.34.1 bundle: a 0.34.0 calendar.md", () => {
   it("treats a calendar.md without runs.enabled as AI runs on", () => {
     const base = fs.readFileSync(path.join(bundle, "files/base/calendar.md"), "utf8")
     const parsed = parseRunConfig(base)
