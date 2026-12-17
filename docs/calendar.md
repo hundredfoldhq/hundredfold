@@ -155,6 +155,7 @@ carried to the next sprint when one closed keeps the blocks it already has, and 
 | Schedule | Which hours it may use |
 | Deadline | Soft or hard; see [Deadlines](#deadlines) |
 | Fixed time | An exact date, start and length |
+| Preferred time | A time of day to aim at, and how far it may move: see [Give a Todo a preferred time](#give-a-todo-a-preferred-time) |
 
 When there is not room for everything, time goes first to hard deadlines at risk, then to the soonest deadline, then to
 the highest priority, then to the oldest Todo. Work is planned up to 14 days ahead.
@@ -163,6 +164,26 @@ the highest priority, then to the oldest Todo. Work is planned up to 14 days ahe
 
 Choose **Fixed time**, then a date, a start and a length, in steps of 5 minutes. The block stays exactly there, and other
 work is planned around it. To move it, change the fixed time on the Todo.
+
+### Give a Todo a preferred time
+
+For a time that is a wish and not a booking, such as walking the dog around lunchtime, choose **Preferred time** under
+Schedule, then a time of day and how far it may move: **30 minutes**, **1 hour** (the default), **2 hours** or **Any time that
+day**. The Todo says it: "Preferred time: around 12:30, give or take 1 hour".
+
+- The calendar puts the block on its day as close to that time as it can, earlier or later, whichever is nearer, and the earlier
+  on a tie. With no room within how far it may move, it takes the nearest free time that day, and the Todo says so and why:
+  "No room around 12:30 on Wed; placed at 15:00". With no free time that day at all, the work goes on to the next day that has
+  some, aimed at the same time, under the usual rules (deadline, planning horizon).
+- A pinned block, a fixed time, Unavailable time and Days off always win: the block goes around them.
+- The block is not pinned. A re-plan, or any repair that finds room nearer the time, may move it, and a block you place or pin
+  yourself stays where you put it. A block that fits the time is drawn with "around 12:30" where its card has room.
+- A Todo has a preferred time **or** a fixed time, not both. Setting one clears the other, and the editor says so. Undo puts
+  back what was there.
+- It matters for a Todo the calendar places, so with Auto-schedule off it waits until it is on. A Todo with no preferred time is
+  planned exactly as before.
+- On a [repeating Todo](#make-one), turn on **Around a time** next to **At a fixed time**: every Todo it makes gets that time.
+  A change to a repeat applies to the Todos made from then on, as for any other change.
 
 ### Change the plan by hand
 
@@ -263,7 +284,9 @@ see the repeating Todo is told nothing of it.
 2. Give it a title and a board.
 3. Choose what happens [if one is missed](#when-one-is-missed): **Must-do** or **Skippable**.
 4. Set how often: every so many days, weeks or months, on the weekdays or the day of the month you choose.
-5. If it has to be at a set time, turn on **At a fixed time**. Otherwise the calendar finds the time.
+5. If it has to be at a set time, turn on **At a fixed time**. If it only needs to be near one, turn on **Around a time** and
+   choose how far it may move (see [Give a Todo a preferred time](#give-a-todo-a-preferred-time)). Otherwise the calendar
+   finds the time. A repeat has one of the two: turning on one turns off the other.
 6. Press **Save**.
 
 Each Todo appears up to 12 hours before its day starts. It is not planned before that day, and **it is due at the end of
@@ -683,7 +706,7 @@ what it may write, so that nothing private reaches people who may not see it:
 |---|---|
 | The operator's calendar | Move and place blocks, add blocked time and days off, change a day's hours and skip a repeating Todo, with a title, a note or a reason if it has one. Those words are kept as [private words](#private-words): only people and agents who can read every private board the agent had read are shown them, and everyone else sees **Busy** and no reason. It can also ignore or unlink an event (without a reason), re-plan, and start a run |
 | A member's calendar | The same. Words go on the calendar as they are if that member's calendar and personal board are the only private things it has read, and are kept as private words if it has read others |
-| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Change its due or start date, as long as the edit is only the date. Nothing else about it: not its title, notes, person or priority, and no date with any of those beside it |
+| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time, its preferred time or a hard deadline, but without a reason. Change its due or start date, as long as the edit is only the date. Nothing else about it: not its title, notes, person or priority, and no date with any of those beside it |
 
 So ask for new Todos and comments before the agent reads the calendar, or start a new chat for them. A
 remote connector is free again [an hour after its last private read](private-boards.md#what-the-gateway-enforces).

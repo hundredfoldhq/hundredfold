@@ -222,6 +222,17 @@ describe("the calendar tool, repeating Todos", () => {
     expect(await agent.calendar({ op: "repeat" })).toBe("@operator has no repeating Todos.");
   });
 
+  it("makes one around a time, and says so when it is listed, changed to a fixed time and refused with both", async () => {
+    const agent = await client(started("@operator"));
+    const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, template: { title: "Walk", estimateMin: 30, preferredTime: "12:30", preferredFlexMin: 120 } } });
+    const id = idOf(made);
+    expect(made).toContain(`${id} "Walk" on platform, every day around 12:30, give or take 2 hours from 2027-01-04`);
+    expect(await agent.calendar({ op: "repeat" })).toContain("around 12:30, give or take 2 hours");
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("around 12:30, any time that day");
+    expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00" } })).toMatch(/every day at 10:00 from/);
+    expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00", template: { preferredTime: "12:30" } } })).toMatch(/fixed time or a preferred time, not both/);
+  });
+
   it("says what ending one does to the open Todos it made, and asks which when there are some", async () => {
     const agent = await client(started("@operator"));
     const id = idOf(await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, startsOn: "2027-01-03" } }));
