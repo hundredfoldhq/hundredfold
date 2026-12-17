@@ -42,6 +42,12 @@ function templateText(template: Row): string {
   return `${template.estimateMin ? `, ${String(template.estimateMin)} minutes each` : ""}${template.assignee ? `, handed to ${String(template.assignee)}` : ""}`;
 }
 
+/** When a repeat's Todos are made, after its rule: at a fixed time, or around a preferred one, or neither, and where its end is. */
+function whenText(series: Row, template: Row): string {
+  if (series.fixedTime) return ` at ${String(series.fixedTime)}`;
+  return template.preferredTime ? ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}` : "";
+}
+
 /** One repeat as an agent reads it: its id first, then what it makes and when, then what is wrong with it. */
 export function seriesText(series: Row): string {
   const problem = series.problem as Row | null | undefined;
@@ -52,8 +58,7 @@ export function seriesText(series: Row): string {
   }
   const template = (series.template ?? {}) as Row;
   const to = series.endsOn ? ` until ${String(series.endsOn)}` : "";
-  const around = template.preferredTime ? ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}` : "";
-  const at = series.fixedTime ? ` at ${String(series.fixedTime)}` : around;
+  const at = whenText(series, template);
   const kind = series.kind === "skippable" ? "skippable" : "must-do";
   const under = typeof series.parentId === "string" ? ` as sub-Todos of ${series.parentId}` : "";
   return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${String(series.board)}${under}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}`;
