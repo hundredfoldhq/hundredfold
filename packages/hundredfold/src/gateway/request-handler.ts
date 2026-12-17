@@ -1,5 +1,6 @@
 import type http from "node:http";
 import { calendarServices, emitTodoProjectionEvent, handleApiRequest, type ApiContext } from "./api.js";
+import { memberChats } from "./member-chats.js";
 import { memberStart } from "./member-start.js";
 import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
@@ -95,6 +96,7 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
     calendarGoogleSync: calendarServices(deps.apiContext).googleSync,
     calendarNotices: calendarServices(deps.apiContext).notices,
     startTodo: memberStart(deps.apiContext),
+    chats: memberChats(deps.apiContext),
   });
 }
 

@@ -23,6 +23,7 @@ import { protectedAccountRefusal, secondOwnerRefusal, type AccountChange, type G
 import { requestPerson } from "./request-account.js";
 import { runOperatorRoutes, type OperatorRoute } from "./routes-table.js";
 import { deleteAllowance, putAllowance, showAllowance } from "./member-allowance-routes.js";
+import { showChats, stopAllChats, stopChat } from "./member-chat-owner-routes.js";
 
 /** The latest time this person was seen on any session: a member session or an operator device their password minted. */
 function lastSeenAt(ctx: AccountRouteContext, userId: string): string | null {
@@ -77,10 +78,14 @@ function parsePatch(body: Record<string, unknown>): UserPatch | string {
  */
 function settleAccess(ctx: AccountRouteContext, before: UserRecord, after: UserRecord): void {
   const { id } = after;
-  if (after.status !== before.status && after.status === "disabled") revokeEverything(ctx, id);
-  else if (after.instanceRole !== before.instanceRole) {
+  if (after.status !== before.status && after.status === "disabled") {
+    revokeEverything(ctx, id);
+    ctx.deps.endMemberChats?.(memberIdentity(id), "disabled");
+  } else if (after.instanceRole !== before.instanceRole) {
     if (after.instanceRole === "member") revokeAuthSessionsForUser(ctx.rt.home, id);
     else revokeUserSessionsForUser(ctx.rt.getDb(), id, { now: ctx.rt.now() });
+    // What they had running as the one they were stops: an owner made a member, a member made an owner (call C97).
+    ctx.deps.endMemberChats?.(memberIdentity(id), "role-changed");
   }
   if (after.status !== before.status && after.status === "active") ctx.deps.resumeCalendar?.(memberIdentity(id));
 }
@@ -137,6 +142,8 @@ function removePerson(ctx: AccountRouteContext, id: string): void {
   if (!getUserById(ctx.rt.getDb(), id)) return notFound(ctx.res);
   if (refusedForOperatorAccount(ctx, id, "delete")) return;
   revokeAuthSessionsForUser(ctx.rt.home, id);
+  // What runs of theirs stops, and their employees go; their chats stay stored, and nobody can open them (call C97).
+  ctx.deps.endMemberChats?.(memberIdentity(id), "removed");
   // Each Todo that named them as the person changed: its card refreshes live, as for any person change.
   deleteUser(ctx.rt.getDb(), id, (todoIds) => {
     for (const todoId of todoIds) {
@@ -257,6 +264,9 @@ const ROUTES: readonly OperatorRoute[] = [
   { method: "GET", pattern: "/api/people/:id/employee-allowance", run: forPerson(showAllowance) },
   { method: "PUT", pattern: "/api/people/:id/employee-allowance", run: forPerson(putAllowance) },
   { method: "DELETE", pattern: "/api/people/:id/employee-allowance", run: forPerson(deleteAllowance) },
+  { method: "GET", pattern: "/api/people/:id/employee-chats", run: forPerson(showChats) },
+  { method: "POST", pattern: "/api/people/:id/employee-chats/stop", run: forPerson(stopAllChats) },
+  { method: "POST", pattern: "/api/people/:id/employee-chats/:chat/stop", run: forPerson(stopChat) },
   { method: "DELETE", pattern: "/api/people/:id/sessions/:sid", run: forPerson((ctx, params) => revokeOneSession(ctx, idOf(params), params.sid!)) },
 ];
 

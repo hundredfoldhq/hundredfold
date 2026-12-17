@@ -5,7 +5,7 @@ import { rejectCrossOriginUpgrade } from "../gateway/upgrade-guards.js";
 import { trackHeartbeat } from "../gateway/ws-heartbeat.js";
 import { requestUserToken } from "./cookie.js";
 import { memberMayUpgrade, NOT_AVAILABLE_TO_MEMBERS } from "./member-router.js";
-import { memberMaySendMessages, type MemberMessagePredicate } from "./member-chat-access.js";
+import { memberMayUseVoice, type MemberMessagePredicate } from "./member-chat-access.js";
 import { voiceSessionId } from "../voice/paths.js";
 import type { AccountsRuntime, MemberPrincipal } from "./runtime.js";
 
@@ -25,8 +25,8 @@ export interface MemberUpgradeDeps {
   accounts: AccountsRuntime;
   memberWss: WebSocketServer;
   voice?: MemberVoiceUpgrader;
-  /** Whether a member may message a session; absent is the built-in answer, which is no. */
-  maySendMessages?: MemberMessagePredicate;
+  /** Whether a member may use voice on a session; absent is the built-in answer, which is no. */
+  mayUseVoice?: MemberMessagePredicate;
 }
 
 function refuse(socket: Duplex, status: string, error: string): void {
@@ -35,8 +35,8 @@ function refuse(socket: Duplex, status: string, error: string): void {
 }
 
 /**
- * A member's WebSocket upgrade. Only `/ws` is open to them, and `/ws/voice/:id` on a session they may send
- * messages to (not `/ws/pty/*`, not a plugin's event stream), from the gateway's own origin; everything else is
+ * A member's WebSocket upgrade. Only `/ws` is open to them, and `/ws/voice/:id` on a session they may use voice on
+ * (none; not `/ws/pty/*`, the terminal, not a plugin's event stream), from the gateway's own origin; everything else is
  * refused 403 before any other handler sees the socket.
  * The accepted socket is tied to the member's session and closed 4401 when that session stops being valid.
  * It is not in the general broadcast's client set: it is sent only the re-serialised Todo frames for its member's boards.
@@ -48,11 +48,11 @@ function handleMemberUpgrade(
   principal: MemberPrincipal,
   deps: MemberUpgradeDeps,
 ): void {
-  const maySendMessages = deps.maySendMessages ?? memberMaySendMessages;
-  if (!memberMayUpgrade(req.url || "", { principal, maySendMessages })) return refuse(socket, "403 Forbidden", NOT_AVAILABLE_TO_MEMBERS);
+  const mayUseVoice = deps.mayUseVoice ?? memberMayUseVoice;
+  if (!memberMayUpgrade(req.url || "", { principal, mayUseVoice })) return refuse(socket, "403 Forbidden", NOT_AVAILABLE_TO_MEMBERS);
   if (rejectCrossOriginUpgrade(req, socket)) return;
   const voiceId = voiceSessionId(req.url || "");
-  if (voiceId !== null) return memberVoiceUpgrade(req, socket, head, { principal, sessionId: voiceId, maySendMessages }, deps);
+  if (voiceId !== null) return memberVoiceUpgrade(req, socket, head, { principal, sessionId: voiceId, mayUseVoice }, deps);
   deps.memberWss.handleUpgrade(req, socket, head, (ws: WebSocket) => {
     trackHeartbeat(ws);
     deps.accounts.memberSockets.add(ws, principal.sessionId);
@@ -67,12 +67,12 @@ function handleMemberUpgrade(
   });
 }
 
-/** A member's voice socket: tied to their session and to their permission to message this one. */
+/** A member's voice socket: tied to their session and to their permission to use voice on this one. */
 function memberVoiceUpgrade(
   req: IncomingMessage,
   socket: Duplex,
   head: Buffer,
-  member: { principal: MemberPrincipal; sessionId: string; maySendMessages: MemberMessagePredicate },
+  member: { principal: MemberPrincipal; sessionId: string; mayUseVoice: MemberMessagePredicate },
   deps: MemberUpgradeDeps,
 ): void {
   const accepted = deps.voice?.upgradeMember(req, socket, head, {
@@ -82,7 +82,7 @@ function memberVoiceUpgrade(
       deps.accounts.memberSockets.addGuarded(
         ws,
         member.principal.sessionId,
-        () => member.maySendMessages(member.principal, member.sessionId),
+        () => member.mayUseVoice(member.principal, member.sessionId),
         () => deps.voice?.revoke(member.sessionId, member.principal),
       );
       ws.on("close", () => deps.accounts.memberSockets.remove(ws));

@@ -7,9 +7,22 @@ import type { CalendarRuns } from "../calendar/runs/service.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import type { MemberStart } from "../gateway/member-start.js";
+import type { StopReason, StoppedBy } from "../sessions/held/member-chat-stops.js";
+import type { Session } from "../shared/types.js";
 import type { ParsedRoute } from "../gateway/route-helpers.js";
 import type { AccountsRuntime, MemberPrincipal } from "./runtime.js";
 import type { AccountRouteContext } from "./routes-common.js";
+
+/**
+ * What a member's own chats are made of on the gateway's side: a start, the words into a chat, and its stop. The member's routes
+ * judge which chats are theirs and who may be reached; these run what has been judged (gateway/member-chats.ts).
+ */
+export interface MemberChatHands {
+  start(input: { userId: string; employee: string; prompt: string }): Promise<{ ok: true; session: Session } | { ok: false; status: number; error: string; code?: string }>;
+  /** Queues the member's message behind any turn that runs now, and runs it. */
+  send(session: Session, message: string): { status: "queued"; messageId: string | undefined; queueItemId: string } | { status: "unavailable" };
+  stop(session: Session, by: StoppedBy, reason: StopReason): { wasRunning: boolean; cancelled: number };
+}
 
 export interface MemberRouterDeps {
   accounts: AccountsRuntime;
@@ -30,6 +43,8 @@ export interface MemberRouterDeps {
   calendarNotices?: () => CalendarNotices | undefined;
   /** Starts the employee a Todo on a member's personal board is given to (the gateway's own start; the member route judges who may). */
   startTodo?: MemberStart;
+  /** The gateway's own start, write and stop of a member's chat (call C95). Absent in a bare context, where no member has a chat route. */
+  chats?: MemberChatHands;
 }
 
 /** What a member route is given: the request, who is asking, and the path's parameters. */
