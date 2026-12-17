@@ -165,8 +165,9 @@ function remove(ask: Ask, name: string): true {
   // One it is working on stops the whole removal, and nothing is taken off any Todo.
   const working = workingOn(name);
   if (working.length > 0) return json(ask.res, { error: workingWords(current.displayName, working), code: "employee_working", todos: working }, 409), true;
-  const { taken, failed } = takeOffTodos(name, ask.person);
-  if (failed.length > 0) return json(ask.res, { error: `${current.displayName} could not be taken off ${failed.join(", ")}; try again`, code: "todos_not_released", todos: failed }, 409), true;
+  const released = takeOffTodos(name, ask.person);
+  if ("failed" in released) return json(ask.res, { error: `${current.displayName} could not be taken off ${released.failed}, so nothing was changed; try again`, code: "todos_not_released", todos: [released.failed] }, 409), true;
+  const taken = released.taken;
   // A calendar that named it as the scheduler's employee names none from now on, in the same action: they asked for it to go.
   const calendars = releaseEmployee(initDb(), ask.person, name);
   unmakeOwnEmployee(ask.host, name, current.department);

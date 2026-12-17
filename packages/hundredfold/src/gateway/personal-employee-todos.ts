@@ -23,17 +23,25 @@ export const workingOn = (employee: string): string[] => held(employee).filter((
 export const workingWords = (displayName: string, todos: readonly string[]): string =>
   `${displayName} is working on ${todos.join(", ")} now. Stop that chat or wait for it to finish, then remove it.`;
 
-/** Takes it off every Todo in backlog or blocked; the ids, and any that could not be taken off. */
-export function takeOffTodos(employee: string, actor: string): { taken: string[]; failed: string[] } {
-  const taken: string[] = [];
-  const failed: string[] = [];
-  for (const todo of held(employee).filter((one) => one.status === "backlog" || one.status === "blocked")) {
-    try {
+/**
+ * Takes it off every Todo in backlog or blocked: the ids, or the id that stopped it. All or none: one that cannot be taken off
+ * (it changed under the request, say) puts back the ones before it, so that nothing is left unassigned while the employee stays.
+ */
+export function takeOffTodos(employee: string, actor: string): { taken: string[] } | { failed: string } {
+  const todos = held(employee).filter((one) => one.status === "backlog" || one.status === "blocked");
+  let stopped = "";
+  const all = initDb().transaction((): string[] => {
+    const taken: string[] = [];
+    for (const todo of todos) {
+      stopped = todo.id;
       assignWorkItem(todo.id, null, null, actor);
       taken.push(todo.id);
-    } catch {
-      failed.push(todo.id);
     }
+    return taken;
+  });
+  try {
+    return { taken: all() };
+  } catch {
+    return { failed: stopped };
   }
-  return { taken, failed };
 }

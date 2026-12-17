@@ -240,6 +240,34 @@ describe("what removing one does to the Todos it holds", () => {
   });
 });
 
+describe("a removal that cannot take it off one of its Todos", () => {
+  it("changes nothing: the ones before it stay as they were and the employee stays", async () => {
+    const made = await op("POST", BASE, { displayName: "Half Done", persona: "x" });
+    const name = made.body.name as string;
+    const ids: string[] = [];
+    for (const title of ["First", "Second", "Third"]) {
+      const todo = await world.asOwner(h, s.op, "POST", "/api/work-items", { title, department: s.opBoard });
+      const id = todo.body.workItem.id as string;
+      await world.asOwner(h, s.op, "POST", `/api/work-items/${id}/assign`, { assignee: name });
+      ids.push(id);
+    }
+    const assigneeOf = (id: string) => h.db.prepare("SELECT assignee FROM work_items WHERE id = ?").pluck().get(id);
+    // The last one refuses to be taken off, as one changed under the request would.
+    h.db.exec(`CREATE TRIGGER refuse_release BEFORE UPDATE ON work_items WHEN NEW.id = '${ids[2]}' AND NEW.assignee IS NULL BEGIN SELECT RAISE(ABORT, 'held'); END`);
+    try {
+      const refused = await op("DELETE", `${BASE}/${name}`);
+      expect([refused.status, refused.body.code, refused.body.todos]).toEqual([409, "todos_not_released", [ids[2]]]);
+      expect(ids.map(assigneeOf)).toEqual([name, name, name]);
+      expect(rowOf(name)).toBeDefined();
+      expect(fs.existsSync(fileOf(s.opBoard, name))).toBe(true);
+    } finally {
+      h.db.exec("DROP TRIGGER refuse_release");
+    }
+    expect((await op("DELETE", `${BASE}/${name}`)).status).toBe(200);
+    expect(ids.map(assigneeOf)).toEqual([null, null, null]);
+  });
+});
+
 describe("the board whose slug is personal", () => {
   const lend = (department: string, employee: string) =>
     h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, 'seed', ?)").run(department, employee, new Date().toISOString());
