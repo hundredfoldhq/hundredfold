@@ -334,7 +334,7 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   const version = commitChangeSet(write.db, series.owner, author(write, series.owner), (set) => writeSeries(write.db, set, next));
   const ctx = { db: write.db, config: r.deps.getConfig(), now };
   rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
-  sweepOneSeries(ctx, series.id);
+  sweepOneSeries({ ...ctx, afterSave: true }, series.id);
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version });
 }
 

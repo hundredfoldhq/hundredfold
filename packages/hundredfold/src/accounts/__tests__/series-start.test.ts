@@ -387,7 +387,7 @@ describe("changing the series", () => {
     expect(armOf(todo)).toBeUndefined();
   });
 
-  /** A repeat with three open Todos (a must-do keeps its past days open), each armed for 09:30, as the clock stands on the third day. */
+  /** A repeat with three open Todos (a must-do keeps its past days open), each armed for 09:30, with the clock back on the first morning. */
   async function threeOpen() {
     w.writeEmployee("ops", "bob");
     w.writeEmployee("ops", "carol");
@@ -397,6 +397,8 @@ describe("changing the series", () => {
     sweep(at("2027-01-06", "08:00"));
     const [first, second, third] = [MONDAY, "2027-01-05", "2027-01-06"].map((day) => todoOf(created.id, day)!);
     for (const id of [first, second, third]) expect(armOf(id)?.armedBy).toBe(`series:${created.id}`);
+    // Back at the first morning, so that a time they are changed to is still to come (a change starts nothing that has come).
+    vi.setSystemTime(new Date(at(MONDAY, "08:00")));
     return { created, first: first!, second: second!, third: third! };
   }
   const startOf = (id: string) => store.getWorkItem(id)?.startAt;
@@ -448,6 +450,122 @@ describe("changing the series", () => {
     expect((await patch(created.id, { fixedTime: "11:00" })).status).toBe(200);
     expect(armOf(second)).toBeUndefined();
     expect(startOf(second)).toBe(at("2027-01-05", "09:30"));
+  });
+});
+
+describe("switching it on and off for Todos already made", () => {
+  const patch = (id: string, body: Record<string, unknown>) => op("PATCH", `/api/calendar/series/${id}`, body);
+  const scheduleOf = async (todo: string) => (await op("GET", `/api/work-items/${todo}/schedule`)).body as { autoSchedule: boolean; fixedStart: string | null };
+  const blocksOf = async (todo: string) =>
+    ((await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-11")).body.blocks as Array<{ todoId: string; source: string }>).filter((block) => block.todoId === todo);
+  const switchTo = (id: string, on: boolean) => patch(id, { template: { autoStart: on } });
+  const timeOf = (todo: string) => ({ ...(store.getWorkItem(todo) ? { start: store.getWorkItem(todo)!.startAt } : {}) });
+
+  it("takes the time of one with a set time, and gives it back: no fixed time, no block, no auto-schedule while it starts", async () => {
+    const created = await make(op, { fixedTime: "09:30", template: { title: "Standup", assignee: "alice", estimateMin: 60 } });
+    const todo = todoOf(created.id, MONDAY);
+    expect(await scheduleOf(todo)).toMatchObject({ autoSchedule: false, fixedStart: at(MONDAY, "09:30") });
+    expect((await blocksOf(todo)).map((block) => block.source)).toEqual(["fixed"]);
+    for (let round = 0; round < 2; round++) {
+      expect((await switchTo(created.id, true)).status).toBe(200);
+      expect(await scheduleOf(todo)).toMatchObject({ autoSchedule: false, fixedStart: null });
+      expect(await blocksOf(todo)).toEqual([]);
+      expect(armOf(todo)).toMatchObject({ armedBy: `series:${created.id}`, at: at(MONDAY, "09:30") });
+      expect((await switchTo(created.id, false)).status).toBe(200);
+      expect(await scheduleOf(todo)).toMatchObject({ autoSchedule: false, fixedStart: at(MONDAY, "09:30") });
+      expect((await blocksOf(todo)).map((block) => block.source)).toEqual(["fixed"]);
+      expect(armOf(todo)).toBeUndefined();
+    }
+  });
+
+  it("takes the time of one planned over its day, and gives it back to the planner", async () => {
+    const created = await make(op, { leadMin: 1440, template: { title: "Standup", assignee: "alice", estimateMin: 60, autoStart: true } });
+    const tomorrow = todoOf(created.id, "2027-01-05");
+    expect((await scheduleOf(tomorrow)).autoSchedule).toBe(false);
+    expect((await switchTo(created.id, false)).status).toBe(200);
+    expect(await scheduleOf(tomorrow)).toMatchObject({ autoSchedule: true, fixedStart: null });
+    for (let round = 0; round < 2; round++) {
+      expect((await switchTo(created.id, true)).status).toBe(200);
+      expect(await scheduleOf(tomorrow)).toMatchObject({ autoSchedule: false, fixedStart: null });
+      expect(armOf(tomorrow)).toMatchObject({ armedBy: `series:${created.id}`, at: at("2027-01-05", "00:00") });
+      expect((await switchTo(created.id, false)).status).toBe(200);
+      expect(await scheduleOf(tomorrow)).toMatchObject({ autoSchedule: true, fixedStart: null });
+      expect(armOf(tomorrow)).toBeUndefined();
+    }
+  });
+
+  it("leaves a block somebody pinned, and a time somebody set by hand, as theirs", async () => {
+    const created = await make(op, { leadMin: 1440, template: { title: "Standup", assignee: "alice", estimateMin: 60 } });
+    const [pinnedTodo, handTodo] = [todoOf(created.id, MONDAY), todoOf(created.id, "2027-01-05")];
+    const pinned = await op("POST", "/api/calendar/blocks", { todoId: pinnedTodo, start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
+    expect(pinned.status, pinned.text).toBe(201);
+    const version = (await scheduleOf(handTodo) as unknown as { version: number }).version;
+    const hand = await op("PATCH", `/api/work-items/${handTodo}/schedule`, { fixedStart: at("2027-01-05", "15:00"), fixedDurationMin: 60, expectedVersion: version });
+    expect(hand.status, hand.text).toBe(200);
+    expect((await switchTo(created.id, true)).status).toBe(200);
+    expect((await scheduleOf(pinnedTodo)).autoSchedule).toBe(true);
+    expect((await blocksOf(pinnedTodo)).length).toBeGreaterThan(0);
+    expect(await scheduleOf(handTodo)).toMatchObject({ fixedStart: at("2027-01-05", "15:00") });
+  });
+
+  it("starts nobody at the moment of the change, for a start that has come: a time gone by, or a day begun", async () => {
+    const created = await make(op, { kind: "must_do", stackLimit: 5, fixedTime: "07:00", template: { title: "Standup", assignee: "alice" } });
+    sweep(at("2027-01-06", "12:00"));
+    const [mon, tue, wed] = [MONDAY, "2027-01-05", "2027-01-06"].map((day) => todoOf(created.id, day));
+    expect((await switchTo(created.id, true)).status).toBe(200);
+    for (const todo of [mon, tue, wed]) {
+      expect(armOf(todo)).toBeUndefined();
+      expect(store.getWorkItem(todo)).toMatchObject({ status: "backlog" });
+      expect(events(todo, "dispatch_schedule_skipped").map((event) => event.detail?.reason)).toEqual([expect.stringMatching(/press Dispatch/)]);
+    }
+    expect(pass(at("2027-01-06", "12:01")).fired).toBe(0);
+    expect(startedIds()).toEqual([]);
+    // Saying it twice is not done: the same save again adds nothing.
+    expect((await patch(created.id, { template: { title: "Standup again" } })).status).toBe(200);
+    expect(events(wed, "dispatch_schedule_skipped")).toHaveLength(1);
+    // A start still to come is armed by a later change, and starts then and not before; the ones that have come stay open.
+    expect((await patch(created.id, { fixedTime: "18:00" })).status).toBe(200);
+    expect(armOf(wed)).toMatchObject({ armedBy: `series:${created.id}`, at: at("2027-01-06", "18:00") });
+    expect(armOf(mon)).toBeUndefined();
+    expect(pass(at("2027-01-06", "18:01")).fired).toBe(1);
+    expect(startedIds()).toEqual([wed]);
+  });
+
+  it("starts nobody on unpausing after its time went by, and starts the next one at its time", async () => {
+    const created = await make(op, { fixedTime: "09:30" });
+    const todo = todoOf(created.id, MONDAY);
+    expect((await patch(created.id, { paused: true })).status).toBe(200);
+    vi.setSystemTime(new Date(at(MONDAY, "15:00")));
+    expect((await patch(created.id, { paused: false })).status).toBe(200);
+    expect(armOf(todo)).toBeUndefined();
+    expect(pass(at(MONDAY, "15:01")).fired).toBe(0);
+    expect(events(todo, "dispatch_schedule_skipped")).toHaveLength(1);
+    sweep(at("2027-01-05", "08:00"));
+    expect(armOf(todoOf(created.id, "2027-01-05"))?.at).toBe(at("2027-01-05", "09:30"));
+    expect(pass(at("2027-01-05", "09:31")).fired).toBe(1);
+  });
+
+  it("starts nobody for a Todo a save makes whose start has come, and says why on it", async () => {
+    const created = await make(op, { paused: true });
+    expect(created.occurrences).toEqual([]);
+    vi.setSystemTime(new Date(at(MONDAY, "15:00")));
+    expect((await patch(created.id, { paused: false })).status).toBe(200);
+    const todo = todoOf(created.id, MONDAY);
+    expect(armOf(todo)).toBeUndefined();
+    expect(pass(at(MONDAY, "15:01")).fired).toBe(0);
+    expect(events(todo, "dispatch_schedule_skipped")[0]?.detail).toMatchObject({ afterChange: true });
+  });
+
+  it("moves to a time still to come and arms it, after having been left open", async () => {
+    const created = await make(op, { fixedTime: "07:00" });
+    const todo = todoOf(created.id, MONDAY);
+    // Armed at 07:00 and the clock is 08:00: a change that moves it to 06:00 is no start now, and takes the old arm back.
+    expect((await patch(created.id, { fixedTime: "06:00" })).status).toBe(200);
+    expect(armOf(todo)).toBeUndefined();
+    expect(events(todo, "dispatch_schedule_skipped")).toHaveLength(1);
+    expect((await patch(created.id, { fixedTime: "10:00" })).status).toBe(200);
+    expect(armOf(todo)?.at).toBe(at(MONDAY, "10:00"));
+    expect(timeOf(todo).start).toBe(at(MONDAY, "10:00"));
   });
 });
 

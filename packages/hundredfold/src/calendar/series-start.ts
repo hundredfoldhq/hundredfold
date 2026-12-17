@@ -62,8 +62,27 @@ export function armOccurrence(db: DatabaseType, seriesId: string, todoId: string
 /** Whether something other than the series has said what happens to this Todo's start: a hand-set dispatch, a hand-cancelled one, or a start that was tried. */
 function startIsDecided(todoId: string, armer: string): boolean {
   return listWorkItemEvents(todoId).some((event) =>
-    event.kind === "dispatch_schedule_fired" || event.kind === "dispatch_schedule_failed" || event.kind === "dispatch_schedule_skipped"
+    event.kind === "dispatch_schedule_fired" || event.kind === "dispatch_schedule_failed"
+    // What the series itself said when a change left a start out (`leaveOpen`) decides nothing: a later change may still arm it.
+    || (event.kind === "dispatch_schedule_skipped" && event.detail?.afterChange !== true)
     || (event.kind === "dispatch_schedule_cancelled" && event.actor !== armer));
+}
+
+/**
+ * A change to a repeat starts nothing at that moment: a Todo whose start has gone by, or whose day has begun, stays open with no
+ * start, and says so once on its activity. A person can press Dispatch.
+ */
+export function leaveOpen(todoId: string, armer: string, at: string): void {
+  const said = listWorkItemEvents(todoId).some((event) =>
+    event.kind === "dispatch_schedule_skipped" && event.detail?.afterChange === true && event.detail?.at === at);
+  if (said) return;
+  appendWorkItemEvent({
+    workItemId: todoId, kind: "dispatch_schedule_skipped", actor: armer, versionEffect: "companion",
+    detail: {
+      at, by: armer, afterChange: true,
+      reason: "its start had already come when the repeating Todo was changed, so nobody is started now; press Dispatch to start it",
+    },
+  });
 }
 
 function disarm(db: DatabaseType, todoId: string, armer: string, reason: string): void {
@@ -84,6 +103,11 @@ export interface SeriesChange {
   after: Series;
   zone: () => string;
   now: number;
+  /**
+   * Gives a Todo's time back to its own, or takes it, as the switch turns on or off: its scheduling fields and unpinned blocks follow
+   * what the series gives (series.ts). True when it changed any. Only while they are still what the series gave.
+   */
+  schedule: (item: WorkItem, periodStart: string) => boolean;
 }
 
 type Outcome = "armed" | "disarmed" | "left";
@@ -111,7 +135,29 @@ function followSeries(db: DatabaseType, { before, after, zone }: SeriesChange, i
 /** Whether the series is to leave this Todo alone: it is not open, or somebody else has said what happens to its start. */
 function notTheSeriesToChange(item: WorkItem | undefined, armed: ReturnType<typeof armedDispatchOf>, armer: string): boolean {
   if (!item || item.status !== "backlog") return true;
-  return (armed !== undefined && armed.armedBy !== armer) || startIsDecided(item.id, armer);
+  return armed !== undefined && armed.armedBy !== armer;
+}
+
+/** Take back the arm the series set on a Todo, if it set one. */
+function takeBack(db: DatabaseType, todoId: string, armer: string, armed: ReturnType<typeof armedDispatchOf>, why: string): Outcome {
+  if (!armed) return "left";
+  disarm(db, todoId, armer, why);
+  return "disarmed";
+}
+
+/** A Todo the series is to start: its start date and employee follow the change, and it is armed if its start is still to come. */
+function armFollowing(db: DatabaseType, change: SeriesChange, item: WorkItem, armed: ReturnType<typeof armedDispatchOf>, periodStart: string): Outcome {
+  const armer = seriesArmer(change.after.id);
+  const moved = followSeries(db, change, item, periodStart);
+  const at = getWorkItem(item.id)?.startAt;
+  if ((!moved && armed !== undefined) || !at) return "left";
+  if (Date.parse(at) > change.now) {
+    armOccurrence(db, change.after.id, item.id, at, change.now);
+    return "armed";
+  }
+  // Its start has come: nobody is started by a change.
+  leaveOpen(item.id, armer, at);
+  return takeBack(db, item.id, armer, armed, "its start had already come when the repeating Todo was changed");
 }
 
 /** One Todo of the series, followed to the change: armed, taken back, or left as somebody else decided it. */
@@ -120,16 +166,11 @@ function rearmOne(db: DatabaseType, change: SeriesChange, wanted: boolean, { tod
   const item = getWorkItem(todoId);
   const armed = armedDispatchOf(db, todoId);
   if (!item || notTheSeriesToChange(item, armed, armer)) return "left";
-  if (!wanted) {
-    if (!armed) return "left";
-    disarm(db, todoId, armer, "the repeating Todo no longer starts it");
-    return "disarmed";
-  }
-  const moved = followSeries(db, change, item, periodStart);
-  const at = getWorkItem(todoId)?.startAt;
-  if ((!moved && armed !== undefined) || !at) return "left";
-  armOccurrence(db, change.after.id, todoId, at, change.now);
-  return "armed";
+  const decided = startIsDecided(todoId, armer);
+  // The switch turning off gives a Todo its time back whatever became of its start; turning on takes it only from one not decided.
+  if (startsEmployee(change.before.template) !== startsEmployee(change.after.template) && (!wanted || !decided)) change.schedule(item, periodStart);
+  if (decided) return "left";
+  return wanted ? armFollowing(db, change, item, armed, periodStart) : takeBack(db, todoId, armer, armed, "the repeating Todo no longer starts it");
 }
 
 /**

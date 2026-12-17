@@ -4,7 +4,7 @@ import { logger } from "../shared/logger.js";
 import { writeAutoStartRow } from "../work-items/auto-start.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { memberIdOf } from "../work-items/member-identity.js";
-import { createWorkItem, getWorkItem } from "../work-items/store.js";
+import { createWorkItem, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { writeTodoPerson } from "../work-items/todo-people.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
 import { actorSession } from "../work-items/origin.js";
@@ -13,15 +13,15 @@ import { noteSeriesCause } from "./causes.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { actorOfChange, SERIES_ACTOR } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
-import { newId } from "./placement-store.js";
-import { armOccurrence, occurrenceStart, rearmOccurrences, startsEmployee, type Rearmed } from "./series-start.js";
+import { deleteBlock, listBlocks, newId, type WorkBlock } from "./placement-store.js";
+import { armOccurrence, leaveOpen, occurrenceStart, rearmOccurrences, seriesArmer, startsEmployee, type OccurrenceStart, type Rearmed, type SeriesChange } from "./series-start.js";
 import { ownerSettings } from "./runs/config.js";
 import { hasOpenBelow, liveWorkOn } from "./series-live-work.js";
 import { seriesProblem } from "./series-access.js";
 import { nextPeriodStart, periodStarts, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { GRID_MIN, MINUTE_MS, addDays, localDate, startOfDay, zonedInstant } from "./time.js";
-import { writeScheduleFields, type DeadlineKind, type ScheduleFields } from "./todo-schedule.js";
+import { readScheduleFields, scheduleOwnerOf, writeScheduleFields, type DeadlineKind, type ScheduleFields } from "./todo-schedule.js";
 
 /**
  * Repeating Todos (specs/013-todo-calendar, FR-040 to FR-048): a series is a template, a rule and a kind, and the
@@ -234,6 +234,8 @@ export interface SweepContext {
   db: DatabaseType;
   config: CalendarConfigSource;
   now: number;
+  /** This sweep follows a save of the series, which starts nobody at that moment: a start that has come is left open (`leaveOpen`). */
+  afterSave?: boolean;
 }
 
 /** A whole day as a Todo's dates keep it (precision.ts). */
@@ -263,6 +265,13 @@ function fieldsOf(series: Series, zone: string, date: string, estimate: { min: n
   };
   if (!fixed) return base;
   return { ...base, fixedStart: new Date(zonedInstant(date, series.fixedTime!, zone)).toISOString(), fixedDurationMin: grid(estimate.min) };
+}
+
+/** Arm a Todo just made for its employee's start: a save starts nobody at that moment, so a start that has come is left open. */
+function armStart(ctx: SweepContext, series: Series, todoId: string, start: OccurrenceStart): void {
+  if (!startsEmployee(series.template) || !start.startAt) return;
+  if (ctx.afterSave && Date.parse(start.startAt) <= ctx.now) leaveOpen(todoId, seriesArmer(series.id), start.startAt);
+  else armOccurrence(ctx.db, series.id, todoId, start.startAt, ctx.now);
 }
 
 /** One occurrence: its Todo, its scheduling fields and its row, in one change set. Returns the Todo's id. */
@@ -297,7 +306,7 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
     if (member) writeTodoPerson(db, item.id, series.owner, SERIES_ACTOR, item.createdAt);
     const fields = fieldsOf(series, zone, owed.date, estimate);
     writeScheduleFields(db, item.id, fields, set.at);
-    if (startsEmployee(template) && start.startAt) armOccurrence(db, series.id, item.id, start.startAt, ctx.now);
+    armStart(ctx, series, item.id, start);
     db.prepare("INSERT INTO calendar_occurrences (series_id, period_start, todo_id, due_at, kind) VALUES (?, ?, ?, ?, ?)")
       .run(series.id, owed.date, item.id, new Date(owed.end).toISOString(), series.kind);
     set.record("todo_schedule", item.id, null, { seriesId: series.id, autoSchedule: fields.autoSchedule, fixedStart: fields.fixedStart });
@@ -437,20 +446,60 @@ export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series
     const ended = { ...series, endedAt: set.at };
     const version = writeSeries(db, set, ended);
     // A series that is over starts nobody: what it armed on the Todos that stay open is taken back.
-    rearmOccurrences(db, { before: series, after: ended, zone: () => "UTC", now: Date.now() }, openOccurrences(db, series.id));
+    rearmOccurrences(db, { before: series, after: ended, zone: () => "UTC", now: Date.now(), schedule: () => false }, openOccurrences(db, series.id));
     return { closed, left: open.length - closed, version };
   });
 }
 
+type GivenSchedule = Pick<ScheduleFields, "autoSchedule" | "fixedStart" | "fixedDurationMin">;
+const SCHEDULE_GIVEN = ["autoSchedule", "fixedStart", "fixedDurationMin"] as const;
+
+/** What a series gives the Todo of the period that begins on `date`: its own time, or none (an employee started takes none). */
+function givenSchedule(series: Series, zone: string, date: string, estimateMin: number): GivenSchedule {
+  const { autoSchedule, fixedStart, fixedDurationMin } = fieldsOf(series, zone, date, { min: estimateMin, kind: "default" });
+  return { autoSchedule, fixedStart, fixedDurationMin };
+}
+
+/** A block a person placed or pinned, which only a person moves. */
+const handPlaced = (block: WorkBlock): boolean => block.source === "person" || (block.pinned && block.source !== "fixed");
+
+/**
+ * The switch that starts an employee turned on or off: the Todos already made take the series' time as it now gives it (call C89, no
+ * block and no auto-schedule while it starts), or give it back, through the write that turns Auto-schedule off and on, so its unpinned
+ * blocks go with it and come back with the placer. Only while the fields are still what the series gave, and while nobody has placed or
+ * pinned a block of it: those are theirs. True when it changed any.
+ */
+function followSchedule(ctx: SweepContext, { before, after, zone: zoneOf }: SeriesChange, item: WorkItem, date: string): boolean {
+  const { db } = ctx;
+  const zone = zoneOf();
+  const current = readScheduleFields(db, item.id);
+  const estimate = current.estimateMin ?? ownerSettings(after.owner).defaultEstimateMin;
+  const was = givenSchedule(before, zone, date, estimate);
+  const next = givenSchedule(after, zone, date, estimate);
+  const given = (fields: GivenSchedule) => SCHEDULE_GIVEN.every((key) => fields[key] === current[key]);
+  if (!given(was) || SCHEDULE_GIVEN.every((key) => was[key] === next[key])) return false;
+  const upcoming = listBlocks(db, scheduleOwnerOf(current, item)).filter((block) => block.todoId === item.id && Date.parse(block.start) > ctx.now);
+  if (upcoming.some(handPlaced)) return false;
+  const taken = current.autoSchedule && !next.autoSchedule ? upcoming.filter((block) => block.source === "placer") : [];
+  commitChangeSet(db, after.owner, SERIES_AUTHOR, (set) => {
+    writeScheduleFields(db, item.id, { ...current, ...next }, set.at);
+    set.record("todo_schedule", item.id, Object.fromEntries(SCHEDULE_GIVEN.map((key) => [key, current[key]])), next, "The repeating Todo's start of its employee changed");
+    for (const block of taken) deleteBlock(db, set, block, "Auto-schedule turned off by its repeating Todo");
+  });
+  return true;
+}
+
 /**
  * A series was saved: the Todos it made that have not been started follow it (`rearmOccurrences`). Done after the change is
- * committed and before the sweep makes what is newly owed, which are armed as they are made.
+ * committed and before the sweep makes what is newly owed, which are armed as they are made (a save starts nothing at that moment:
+ * the sweep after it is given `afterSave`).
  */
 export function rearmAfterChange(ctx: SweepContext, before: Series, after: Series): Rearmed {
   const { db } = ctx;
   reconcileOccurrences(db, ctx.now, after.id);
   const zone = () => ownerTimeZone(db, after.owner, ctx.config);
-  return db.transaction(() => rearmOccurrences(db, { before, after, zone, now: ctx.now }, openOccurrences(db, after.id))).immediate();
+  const change: SeriesChange = { before, after, zone, now: ctx.now, schedule: (item, date) => followSchedule(ctx, change, item, date) };
+  return db.transaction(() => rearmOccurrences(db, change, openOccurrences(db, after.id))).immediate();
 }
 
 /* ── The sweep ──────────────────────────────────────────────────────────────── */

@@ -182,8 +182,12 @@ function previewsReply(db: DatabaseType, visibility: Visibility, previews: Calen
   if (visibility.reader.kind === "session" && shown.length > 0) {
     recordMarks(db, visibility.reader.sessionId, privateBoardsCarried(db, { boards: shown.map(({ board }) => board) }));
   }
-  return previews.map(({ board, ...preview }) =>
-    visibility.canReadBoard(board) ? { ...preview, private: false } : { ...preview, title: "", private: true });
+  return previews.map(({ board, ...preview }) => {
+    if (visibility.canReadBoard(board)) return { ...preview, private: false };
+    // The instant a private repeat starts its employee is not told: it takes no time, so there is no busy hour to show.
+    const { startsAt: _withheld, ...rest } = preview;
+    return { ...rest, title: "", private: true };
+  });
 }
 
 export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
