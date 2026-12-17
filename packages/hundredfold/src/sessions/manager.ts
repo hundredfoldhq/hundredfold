@@ -55,8 +55,6 @@ export interface RouteOptions {
   onSessionReady?: (session: Session) => void;
   /** Who the session acts for, recorded once; a session that already has a requester keeps it. */
   requester?: Requester;
-  /** The message is a person's own, or a job's own configured prompt. Absent, the engine reads it as plain text. */
-  typed?: boolean;
 }
 
 export function mergeTransportMeta(
@@ -215,7 +213,7 @@ export class SessionManager {
     }
 
     await this.queue.enqueue(msg.sessionKey, () =>
-      this.runSession(session!, msg, attachmentPaths, connector, target, opts),
+      this.runSession(session!, msg, attachmentPaths, connector, target, opts.employee),
     );
 
     return { sessionId };
@@ -227,7 +225,7 @@ export class SessionManager {
     attachments: string[],
     connector: Connector,
     target: Target,
-    { employee, typed }: Pick<RouteOptions, "employee" | "typed">,
+    employee?: Employee,
   ): Promise<void> {
     const liveSession = getSession(session.id);
     if (!liveSession) {
@@ -267,7 +265,7 @@ export class SessionManager {
         session: startedAttempt,
         attemptToken: startedAttempt.attemptToken,
         prompt: msg.text,
-        typedText: typed ? msg.text : undefined,
+        typedText: msg.typedText,
         attachments,
         employee,
         config: this.config,

@@ -510,6 +510,8 @@ export interface IncomingMessage {
   user: string;
   userId: string;
   text: string;
+  /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
+  typedText?: string;
   attachments: Attachment[];
   raw: unknown;
   transportMeta?: JsonObject;

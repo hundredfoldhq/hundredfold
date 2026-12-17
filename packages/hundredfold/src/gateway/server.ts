@@ -812,7 +812,7 @@ export async function startGateway(
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
       // Connectors are the operator's, so a session they open acts for the operator.
-      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER, typed: true };
+      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER };
       if (instance.employee) {
         const emp = employeeRegistry.get(instance.employee);
         if (emp) routeOpts.employee = emp;

@@ -31,7 +31,7 @@ import {
 } from "./claude-soft-interrupt.js";
 import type { BackgroundTaskWait, BackgroundTasksReport, BackgroundTasksSource } from "../shared/session-waits.js";
 import { isCompactCommand, isNativeClaudeCommand, neutralizeForPaste } from "../shared/skill-commands.js";
-import { plainPrompt, withoutPlainMarks, withoutControls } from "../shared/plain-prompt.js";
+import { comparablePrompt, plainPrompt, withoutControls } from "../shared/plain-prompt.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { findSessionTranscript } from "./claude-transcript-path.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
@@ -340,7 +340,7 @@ function lastAssistantText(raw: string, afterMs?: number): string | undefined {
 /** Whitespace-collapsed, backtick-free, as it was written before it was made plain: what survives the paste's
  *  image-path quoting (neutralizeImagePathsForPaste), plainPrompt and the TUI's line handling. */
 function promptFingerprint(text: string): string {
-  return withoutPlainMarks(withoutControls(text)).replace(/`/g, "").replace(/\s+/g, " ").trim();
+  return comparablePrompt(text).replace(/`/g, "").replace(/\s+/g, " ").trim();
 }
 
 /**

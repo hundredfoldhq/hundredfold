@@ -317,6 +317,7 @@ export class WhatsAppConnector implements Connector {
       user: jid.replace("@s.whatsapp.net", ""),
       userId: jid,
       text,
+      typedText: text,
       attachments,
       replyContext,
       messageId: message.key.id ?? undefined,

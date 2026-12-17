@@ -161,6 +161,19 @@ describe("syncExternalTurn", () => {
     expect(reg.getMessages(id).map((m) => m.content)).toEqual([notice, "asked \\@bob"]);
   });
 
+  it("knows a typed message again, however many backslashes it has", () => {
+    const id = makeSession();
+    const typed = "why does \\\\@host fail";
+    reg.insertMessage(id, "user", typed);
+    reg.insertMessage(id, "assistant", "because");
+    const file = writeTranscript([{ type: "user", text: typed, ts: iso(10_000) }, { type: "assistant", text: "because", ts: iso(5_000) }]);
+    reg.updateSession(id, { transportMeta: { [ext.TRANSCRIPT_SYNC_META_KEY]: iso(20_000) } as never });
+
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", session_id: "eng-typed", transcript_path: file, last_assistant_message: "because" });
+
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual([typed, "because"]);
+  });
+
   it("collapses a usage-limit retry storm — N identical adjacent user turns become one row, anchor still advances to the newest entry", () => {
     const id = makeSession();
     const now = Date.now();

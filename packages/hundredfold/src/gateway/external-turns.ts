@@ -3,7 +3,7 @@ import { logger } from "../shared/logger.js";
 import { EXTERNAL_TURN_META_KEY, getSession, getMessages, insertMessage, updateMessageContent, updateSession, type SessionMessage } from "../sessions/registry.js";
 import { notifyParentOfExternalTurn } from "../sessions/callbacks.js";
 import { initDb } from "../shared/db.js";
-import { withoutPlainMarks, withoutControls } from "../shared/plain-prompt.js";
+import { comparablePrompt, withoutPlainMarks } from "../shared/plain-prompt.js";
 import { findTranscriptOfSession } from "./session-claude-profile.js";
 import type { HookPayload } from "./hook-registry.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -247,12 +247,9 @@ export function markTranscriptSyncedThrough(sessionId: string, engineSessionId?:
   setAnchor(sessionId, anchorIso ?? new Date().toISOString(), { typedTurn: false });
 }
 
-/** A message as both sides of a comparison have it: the transcript's copy was made plain on its way to the engine. */
-const asWritten = (text: string): string => withoutPlainMarks(withoutControls(text));
-
 function contentCompatible(stored: string, read: string): boolean {
-  const persisted = asWritten(stored);
-  const transcript = asWritten(read);
+  const persisted = comparablePrompt(stored);
+  const transcript = comparablePrompt(read);
   return persisted === transcript || persisted.startsWith(transcript) || transcript.startsWith(persisted);
 }
 

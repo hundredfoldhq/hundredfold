@@ -174,6 +174,7 @@ export async function runCronJob(
         user: "system",
         userId: "system",
         text: job.prompt ?? "",
+        typedText: job.prompt,
         attachments: [],
         raw: { jobId: job.id, trigger: "cron" },
         transportMeta: {
@@ -186,7 +187,6 @@ export async function runCronJob(
       connector,
       {
         employee,
-        typed: true,
         // Only the JOB's own overrides are a caller-named pick. Materializing the
         // employee and config defaults here would read as "the caller named codex"
         // and pin an engine that is out of allowance; route() resolves the same

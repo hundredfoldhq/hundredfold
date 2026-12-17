@@ -315,6 +315,7 @@ export class TelegramConnector implements Connector {
         user: username,
         userId: String(userId ?? "unknown"),
         text: messageText,
+        typedText: messageText,
         attachments,
         raw: telegramMsg,
         transportMeta: {
