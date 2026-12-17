@@ -8,6 +8,7 @@ import TaskPage from "../task-page/task-page"
 import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
 import { COMPOSER_TEXTAREA_CLASS } from "@/components/chat/composer-parts"
 import { event, openTaskTab } from "./fixtures/task-wire"
+import { useCalendarUi } from "@/routes/calendar/calendar-store"
 import "@/test/preload-menus"
 /* Todos v2 slice 6 stage B — the task page (design-doc §7, task-detail.html).
  * Anatomy: breadcrumb trail from the root tree, the blocked Todo's reason read
@@ -33,6 +34,14 @@ const dispatchTodo = vi.fn()
 const getOrg = vi.fn()
 const getSessionTree = vi.fn()
 const writeClipboardText = vi.fn()
+const getFeatures = vi.fn()
+const getTodoSchedule = vi.fn()
+
+vi.mock("@/lib/todo-schedule-api", () => ({
+  getTodoSchedule: (...args: unknown[]) => getTodoSchedule(...args),
+  patchTodoSchedule: vi.fn(),
+  getCalendarSchedules: async () => [],
+}))
 
 vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/session-tree-api")>()),
@@ -62,6 +71,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
         departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }],
       }),
       getOrg: (...args: unknown[]) => getOrg(...args),
+      getFeatures: () => getFeatures(),
       listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
     },
   }
@@ -103,6 +113,12 @@ function treeNode(item: WorkItemFullWire, children: WorkItemTreeNodeWire[] = [])
   return { ...item, children }
 }
 
+/** Where a link to a repeat lands: the calendar, with what it was told to open. */
+function CalendarProbe() {
+  const ui = useCalendarUi()
+  return <div data-testid="calendar-probe" data-owner={ui.owner ?? ""} data-series={ui.focusSeries ?? ""} />
+}
+
 function renderTask(path = "/todos/TSK-12", state?: Record<string, unknown>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
@@ -111,6 +127,7 @@ function renderTask(path = "/todos/TSK-12", state?: Record<string, unknown>) {
         <Routes>
           <Route path="/todos/:todoId" element={<TaskPage />} />
           <Route path="/todos/b/:board" element={<div data-testid="board-probe" />} />
+          <Route path="/calendar" element={<CalendarProbe />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -140,6 +157,8 @@ beforeEach(() => {
     value: { writeText: writeClipboardText },
   })
   writeClipboardText.mockResolvedValue(undefined)
+  getFeatures.mockResolvedValue({ calendarEnabled: false })
+  getTodoSchedule.mockResolvedValue({ todoId: "TSK-12", repeat: null, version: 3 })
   getWorkItemTree.mockImplementation((id: string) =>
     Promise.resolve({ tree: { root: treeNode(full(id)), totals: {}, spendUsd: 0 } }),
   )
@@ -282,6 +301,51 @@ describe("the task page", () => {
     await waitFor(() => expect(screen.getByTestId("task-crumb-TSK-12")).toBeTruthy())
     expect(screen.getByTestId("task-crumb-TSK-14")).toBeTruthy()
     expect(getWorkItemTree).toHaveBeenCalledWith("TSK-12")
+  })
+
+  describe("the repeating Todo that made it, in the title bar", () => {
+    const REPEAT = { seriesId: "ser_1", title: "Weekly report", owner: "@operator", rule: { freq: "weekly", interval: 1, days: ["fri"] }, fixedTime: null, paused: false, endsOn: null }
+    const crumbs = () => [...screen.getByTestId("task-crumb-bar").querySelectorAll("button")].map((button) => button.getAttribute("data-testid"))
+
+    it("names it between the board and the Todo, and with a parent after that Todo's id", async () => {
+      getFeatures.mockResolvedValue({ calendarEnabled: true })
+      getTodoSchedule.mockResolvedValue({ todoId: "TSK-22", repeat: REPEAT, version: 3 })
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-22", { parentId: "TSK-12", rootId: "TSK-12", depth: 1 })))
+      getWorkItemTree.mockResolvedValue({ tree: { root: treeNode(full("TSK-12"), [treeNode(full("TSK-22", { parentId: "TSK-12", depth: 1 }))]), totals: {}, spendUsd: 0 } })
+      renderTask("/todos/TSK-22", { fromBoard: "platform" })
+      const repeat = await screen.findByTestId("task-crumb-repeat")
+      expect(repeat.textContent).toBe("Weekly report")
+      expect(crumbs().slice(0, 4)).toEqual(["task-crumb-board", "task-crumb-TSK-12", "task-crumb-repeat", "task-copy-id"])
+    })
+
+    it("opens the repeat from the crumb, as the Repeats line does", async () => {
+      getFeatures.mockResolvedValue({ calendarEnabled: true })
+      getTodoSchedule.mockResolvedValue({ todoId: "TSK-12", repeat: REPEAT, version: 3 })
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask("/todos/TSK-12")
+      fireEvent.click(await screen.findByTestId("task-crumb-repeat"))
+      const probe = await screen.findByTestId("calendar-probe")
+      expect([probe.dataset.owner, probe.dataset.series]).toEqual(["", "ser_1"])
+    })
+
+    it("is today's bar for a Todo no repeat made, for a reader who may not see the repeat, and with the calendar off", async () => {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      getFeatures.mockResolvedValue({ calendarEnabled: true })
+      // The gateway tells such a reader of no repeat at all.
+      getTodoSchedule.mockResolvedValue({ todoId: "TSK-12", repeat: null, version: 3 })
+      renderTask("/todos/TSK-12")
+      await waitFor(() => expect(getTodoSchedule).toHaveBeenCalled())
+      await screen.findByTestId("task-title")
+      expect(screen.queryByTestId("task-crumb-repeat")).toBeNull()
+      cleanup()
+      getFeatures.mockResolvedValue({ calendarEnabled: false })
+      getTodoSchedule.mockClear()
+      getTodoSchedule.mockResolvedValue({ todoId: "TSK-12", repeat: REPEAT, version: 3 })
+      renderTask("/todos/TSK-12")
+      await screen.findByTestId("task-title")
+      expect(screen.queryByTestId("task-crumb-repeat")).toBeNull()
+      expect(getTodoSchedule).not.toHaveBeenCalled()
+    })
   })
 
   it("names the crumb's board by its display name, falling back to the slug", async () => {

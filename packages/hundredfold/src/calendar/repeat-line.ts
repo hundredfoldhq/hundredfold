@@ -13,6 +13,8 @@ import { readSeries, type Series } from "./series.js";
 
 export interface RepeatOf {
   seriesId: string;
+  /** What the repeat is called: its Todos' title, which the Todo's title bar names it by. */
+  title: string;
   /** The calendar the repeat is on, which opens it. */
   owner: string;
   rule: Series["rule"];
@@ -29,5 +31,5 @@ export function repeatOf(db: DatabaseType, caller: CalendarCaller, visibility: V
   const readsBoard = visibility.canReadBoard(series.board)
     && (visibility.reader.kind !== "person" || ownerStanding(db, series.owner, series.board) !== "none");
   if (!readsBoard) return null;
-  return { seriesId: series.id, owner: series.owner, rule: series.rule, fixedTime: series.fixedTime, paused: series.paused, endsOn: series.endsOn };
+  return { seriesId: series.id, title: series.template.title, owner: series.owner, rule: series.rule, fixedTime: series.fixedTime, paused: series.paused, endsOn: series.endsOn };
 }

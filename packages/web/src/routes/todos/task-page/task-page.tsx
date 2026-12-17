@@ -38,6 +38,8 @@ import { useTaskPickers } from "./use-task-pickers"
 import { FoldedProperties, TaskDescription, useFoldedProperties } from "./task-document"
 import { SubTasksSection } from "./subtasks"
 import { useRepeatingSubTodos } from "./repeating-subtodos"
+import { useTodoRepeat } from "./schedule/use-todo-repeat"
+import { useOpenRepeat } from "./schedule/repeat-line"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
@@ -166,6 +168,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
 
   // ── Pickers (one open at a time; §7.3) ────────────────────────────────────
   const itemNode = useMemo(() => (id ? nodeOf(rootNode, id) : undefined), [rootNode, id])
+  const repeatOfTodo = useTodoRepeat(detail)
+  const openRepeat = useOpenRepeat()
   const repeating = useRepeatingSubTodos(item ? { id: item.id, title: item.title, department: item.department } : undefined)
   // Both halves of the close gate: the server weighs this item's DIRECT open
   // children, while a cascade Done closes every open descendant under them.
@@ -357,6 +361,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             kept={caps.operatorControls ? detail?.kept : undefined}
             onKeep={caps.operatorControls ? keep.mutate : undefined}
             ancestors={ancestors}
+            repeat={repeatOfTodo && { title: repeatOfTodo.title, onOpen: (event) => openRepeat(repeatOfTodo, event) }}
             id={id}
             title={item?.title ?? ""}
             onOpenAncestor={openTodo}

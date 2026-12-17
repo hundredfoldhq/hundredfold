@@ -664,7 +664,7 @@ describe("the repeat a Todo was made by, on its page (plan call C64)", () => {
   it("says that it repeats, how and when, and which repeat", async () => {
     const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
     expect(await repeatOf(made.occurrences[0].todoId)).toEqual({
-      seriesId: made.id, owner: "@operator", rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", paused: false, endsOn: null,
+      seriesId: made.id, title: "Weekly review", owner: "@operator", rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", paused: false, endsOn: null,
     });
   });
 

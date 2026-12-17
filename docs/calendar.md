@@ -254,7 +254,9 @@ The **At risk** list also holds work that found no time, Todos that need an esti
 ## Repeating Todos
 
 A repeating Todo makes an ordinary Todo each time it is due, and the calendar plans it like any other. The page of one it made
-says once, under Schedule, that it repeats ("Repeats every day at 09:00"), and opens the repeating Todo. A reader who may not
+says once, under Schedule, that it repeats ("Repeats every day at 09:00"), and opens the repeating Todo. Its title bar names the
+repeat too, between the board (and the parent, if it is a [sub-Todo of one](#make-each-one-a-sub-todo-of-a-todo)) and the
+Todo's own number: "Personal › Walk the dog" then the number. Select the repeat's name to open it. A reader who may not
 see the repeating Todo is told nothing of it.
 
 ### Make one
