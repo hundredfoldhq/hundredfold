@@ -1,4 +1,5 @@
 import type { SeriesInput, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
+import { DEFAULT_FLEX } from "@/lib/preferred-time"
 
 /* A repeating Todo as its editor holds it, and as the gateway is sent it. */
 
@@ -14,6 +15,12 @@ export interface SeriesForm {
   monthDay: string
   /** "" for an auto-scheduled series. */
   fixedTime: string
+  /** "" for a series with none: each Todo is aimed at it and may move by `preferredFlex`. A series has this or a fixed time. */
+  preferredTime: string
+  /** How far it may move, in minutes (30, 60, 120, or 1440 for any time that day), as text. */
+  preferredFlex: string
+  /** It had a preferred time when the editor was opened, so that turning it off says so. */
+  preferredWas: boolean
   estimateMin: string
   startsOn: string
   endsOn: string
@@ -33,6 +40,7 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
   if (!series) {
     return {
       title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
+      preferredTime: "", preferredFlex: String(DEFAULT_FLEX), preferredWas: false,
       // Left blank, both are the owner's configured defaults.
       estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false, unassign: false,
       start: false, startWas: false, employee: "",
@@ -48,6 +56,9 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     days: series.rule.days ?? [],
     monthDay: series.rule.monthDay ? String(series.rule.monthDay) : "",
     fixedTime: series.fixedTime ?? "",
+    preferredTime: series.template.preferredTime ?? "",
+    preferredFlex: String(series.template.preferredFlexMin ?? DEFAULT_FLEX),
+    preferredWas: Boolean(series.template.preferredTime),
     estimateMin: series.template.estimateMin ? String(series.template.estimateMin) : "",
     startsOn: series.startsOn,
     endsOn: series.endsOn ?? "",
@@ -86,9 +97,10 @@ function estimateOf(text: string): number | null | string {
 }
 
 /** Its first day, its last and its time of day. */
-function problemWithDates({ startsOn, endsOn, fixedTime }: SeriesForm): string | undefined {
+function problemWithDates({ startsOn, endsOn, fixedTime, preferredTime }: SeriesForm): string | undefined {
   if (!startsOn) return "Choose the first day"
   if (fixedTime && !/^\d{2}:\d{2}$/.test(fixedTime)) return "Give the time like 07:30"
+  if (preferredTime && !/^\d{2}:\d{2}$/.test(preferredTime)) return "Give the time like 12:30"
   return endsOn && endsOn < startsOn ? "It cannot end before it starts" : undefined
 }
 
@@ -111,6 +123,15 @@ function templateStart(form: SeriesForm): Pick<SeriesInput["template"], "assigne
   return { ...(form.unassign ? { assignee: null } : {}), ...(form.startWas ? { autoStart: false } : {}) }
 }
 
+/**
+ * The template's preferred time: sent when there is one, and as none when there was one and is no longer, so that a save that
+ * leaves a repeat without one says nothing of it. With a fixed time there is none to send: a repeat has one or the other.
+ */
+function templatePreferred(form: SeriesForm): Pick<SeriesInput["template"], "preferredTime" | "preferredFlexMin"> {
+  if (form.preferredTime && !form.fixedTime) return { preferredTime: form.preferredTime, preferredFlexMin: Number(form.preferredFlex) || DEFAULT_FLEX }
+  return form.preferredWas ? { preferredTime: null } : {}
+}
+
 /** The body for the gateway, or what is wrong with the form. */
 export function seriesInput(form: SeriesForm): SeriesInput | string {
   const problem = problemWith(form)
@@ -122,7 +143,7 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
   const stack = whole(form.stackLimit)
   return {
     board: form.board,
-    template: { title: form.title.trim(), estimateMin: estimate, ...templateStart(form) },
+    template: { title: form.title.trim(), estimateMin: estimate, ...templatePreferred(form), ...templateStart(form) },
     rule,
     fixedTime: form.fixedTime || null,
     kind: form.kind,

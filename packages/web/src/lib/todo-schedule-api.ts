@@ -37,6 +37,8 @@ export type PlannedWire =
     /** How many have not started, which Remove from calendar would take. */
     removable: number
     rest?: { min: number; why: string; text: string }
+    /** A block put outside its preferred time's window, and why ("No room around 12:30 on Wed; placed at 15:00"). */
+    preferredNote?: string
   }
   | { state: "not_scheduled"; why: NotScheduledWhy; text: string }
 
@@ -48,6 +50,9 @@ export interface RepeatWire {
   rule: SeriesRuleWire
   /** `HH:MM` in the owner's zone; null for a repeat the calendar places. */
   fixedTime: string | null
+  /** `HH:MM` each Todo is aimed at, and how far it may move; never with a fixed time. */
+  preferredTime?: string | null
+  preferredFlexMin?: number | null
   paused: boolean
   endsOn: string | null
 }
@@ -68,6 +73,9 @@ export interface TodoScheduleWire {
   deadlineKind: "soft" | "hard"
   fixedStart: string | null
   fixedDurationMin: number | null
+  /** A time of day (`HH:MM`, in the calendar's zone) the placer aims at, and how far from it a block may start: 30, 60, 120 or 1440 (any time that day). Never with a fixed time. */
+  preferredTime?: string | null
+  preferredFlexMin?: number | null
   /** What the placer last made of the deadline (FR-032), and why; null with no deadline or no plan. */
   deadlineState?: "on_track" | "at_risk" | "will_miss" | "missed" | null
   riskReason?: string | null
@@ -84,7 +92,7 @@ export interface TodoScheduleWire {
 
 export type SchedulePatchWire = Partial<Pick<TodoScheduleWire,
   "estimateMin" | "estimateKind" | "progressMin" | "autoSchedule" | "minChunkMin" | "noChunks" |
-  "dailyCapMin" | "scheduleId" | "deadlineKind" | "fixedStart" | "fixedDurationMin">> & {
+  "dailyCapMin" | "scheduleId" | "deadlineKind" | "fixedStart" | "fixedDurationMin" | "preferredTime" | "preferredFlexMin">> & {
   /** Take the Todo off the calendar: every block that has not started goes, pinned ones too, and Auto-schedule goes off. */
   removeFromCalendar?: true
 }

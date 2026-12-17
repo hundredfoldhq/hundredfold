@@ -10,9 +10,10 @@ import { ruleText } from "@/routes/calendar/series/series-text"
  * a reader of this only what they may see of the repeat, so for anyone else it is not here at all. */
 
 /** "Repeats every day at 09:00": the rule in lower case after the verb, then when, then if it has stopped. */
-export function repeatText({ rule, fixedTime, paused }: Pick<RepeatWire, "rule" | "fixedTime" | "paused">): string {
+export function repeatText({ rule, fixedTime, preferredTime, paused }: Pick<RepeatWire, "rule" | "fixedTime" | "paused"> & Partial<Pick<RepeatWire, "preferredTime">>): string {
   const every = ruleText(rule)
-  return `Repeats ${every.charAt(0).toLowerCase()}${every.slice(1)}${fixedTime ? ` at ${fixedTime}` : ""}${paused ? " (paused)" : ""}`
+  const when = fixedTime ? ` at ${fixedTime}` : preferredTime ? ` around ${preferredTime}` : ""
+  return `Repeats ${every.charAt(0).toLowerCase()}${every.slice(1)}${when}${paused ? " (paused)" : ""}`
 }
 
 export function RepeatLine({ repeat }: { repeat: RepeatWire }) {

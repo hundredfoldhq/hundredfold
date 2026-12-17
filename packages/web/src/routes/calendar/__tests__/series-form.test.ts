@@ -18,7 +18,31 @@ describe("the series form", () => {
     expect(skippable).not.toHaveProperty("stackLimit")
   })
 
+  it("sends a preferred time in the template with how far it may move, and none with a fixed time", () => {
+    const around = seriesInput({ ...filled, preferredTime: "12:30", preferredFlex: "120" })
+    expect(around).toMatchObject({ fixedTime: null, template: { title: "Weekly review", preferredTime: "12:30", preferredFlexMin: 120 } })
+    // A fixed time is what a repeat has when it has both: the editor never sends both, and nor does the form.
+    expect(seriesInput({ ...filled, preferredTime: "12:30", fixedTime: "07:00" })).toMatchObject({ fixedTime: "07:00", template: { title: "Weekly review", estimateMin: null } })
+    expect((seriesInput({ ...filled, preferredTime: "12:30", fixedTime: "07:00" }) as { template: object }).template).not.toHaveProperty("preferredTime")
+    expect((seriesInput(filled) as { template: object }).template).not.toHaveProperty("preferredTime")
+  })
+
+  it("takes a preferred time off a repeat that had one by sending none, and reads one from the repeat", () => {
+    const had = seriesFixture({ template: { title: "Walk", estimateMin: 30, preferredTime: "12:30", preferredFlexMin: 30 } })
+    const form = seriesForm(had, "2026-03-06", "ops")
+    expect(form).toMatchObject({ preferredTime: "12:30", preferredFlex: "30", preferredWas: true })
+    expect(seriesInput({ ...form, preferredTime: "" })).toMatchObject({ template: { preferredTime: null } })
+    expect(seriesInput(form)).toMatchObject({ template: { preferredTime: "12:30", preferredFlexMin: 30 } })
+    expect(seriesForm(seriesFixture(), "2026-03-06", "ops")).toMatchObject({ preferredTime: "", preferredFlex: "60", preferredWas: false })
+  })
+
+  it("says a repeat's preferred time under its title", () => {
+    expect(seriesDetail(seriesFixture({ template: { title: "Walk", estimateMin: 60, preferredTime: "12:30", preferredFlexMin: 60 } }))).toBe("Every Fri · around 12:30 · 1h")
+    expect(seriesDetail(seriesFixture({ fixedTime: "07:00", template: { title: "Walk", estimateMin: 60 } }))).toBe("Every Fri · at 07:00 · 1h")
+  })
+
   it.each([
+    ["a preferred time that is not a time", { preferredTime: "noon" }, "Give the time like 12:30"],
     ["no title", { title: " " }, "Give it a title"],
     ["no board", { board: "" }, "Choose a board"],
     ["a rule interval of 0", { interval: "0" }, "Repeat every a number from 1 to 99"],

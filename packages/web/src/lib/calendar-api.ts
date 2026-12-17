@@ -104,6 +104,8 @@ export interface BlockWire {
   /** The Todo's own estimate; absent, like its title, for a viewer who may not read it. */
   estimateMin?: number | null
   estimateKind?: EstimateKindWire | null
+  /** Its Todo's preferred time, `HH:MM`; absent for a Todo with none, or for a viewer who may not read the Todo. */
+  preferredTime?: string
   private: boolean
   reason: string
   reasonWithheld?: true
@@ -374,6 +376,9 @@ export interface SeriesTemplateWire {
   assignee?: string | null
   /** Each Todo starts that employee at its time, or as its day begins (call C89). On for a series only with an assignee. */
   autoStart?: boolean
+  /** `HH:MM` each Todo is aimed at, and how far from it a block may start (30, 60, 120 or 1440, any time that day). Never with the series' fixed time. */
+  preferredTime?: string | null
+  preferredFlexMin?: number
 }
 
 export type OccurrenceOutcomeWire = "done" | "skipped" | "skipped_by_person"

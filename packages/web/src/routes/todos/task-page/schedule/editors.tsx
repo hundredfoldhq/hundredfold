@@ -5,6 +5,7 @@ import type { SchedulePatchWire, TodoScheduleWire } from "@/lib/todo-schedule-ap
 import { DateField } from "../../pickers/date-field"
 import { PickerNote, PickerRow } from "../../pickers/picker-shell"
 import { TimeField } from "../../pickers/time-field"
+import { DEFAULT_FLEX, FLEX_CHOICES } from "@/lib/preferred-time"
 import { formatMinutes, parseMinutes } from "./duration"
 import type { ScheduleField } from "./fields"
 
@@ -74,6 +75,10 @@ function FixedRow({ label, children }: { label: string; children: React.ReactNod
   )
 }
 
+/** Saving one time of the two clears the other: the pickers say so, where it will be read before it is saved. */
+export const FIXED_CLEARS_PREFERRED = "Saving a fixed time clears the preferred time."
+export const PREFERRED_CLEARS_FIXED = "Saving a preferred time clears the fixed time."
+
 export function FixedTimeEditor({ view, zone, sheet, onPick }: EditorProps & { view: TodoScheduleWire; zone: string }) {
   const stored = view.fixedStart ? todoDateValue(view.fixedStart, false, zone) : undefined
   const [day, setDay] = useState(stored?.day ?? "")
@@ -87,6 +92,7 @@ export function FixedTimeEditor({ view, zone, sheet, onPick }: EditorProps & { v
       <FixedRow label="Start"><TimeField value={time} onChange={setTime} data-testid="schedule-fixed-time" className={inputClass(sheet)} /></FixedRow>
       <FixedRow label="Length"><Input value={length} data-testid="schedule-fixed-length" onChange={(e) => setLength(e.target.value)} className={inputClass(sheet)} /></FixedRow>
       <PickerNote>{problem ?? `Time zone: ${zone}`}</PickerNote>
+      {view.preferredTime && <PickerNote>{FIXED_CLEARS_PREFERRED}</PickerNote>}
       <PickerRow
         sheet={sheet}
         label="Save fixed time"
@@ -96,6 +102,43 @@ export function FixedTimeEditor({ view, zone, sheet, onPick }: EditorProps & { v
       />
       {view.fixedStart && (
         <PickerRow sheet={sheet} label="Clear fixed time" onSelect={() => onPick({ fixedStart: null })} testId="schedule-fixed-clear" />
+      )}
+    </>
+  )
+}
+
+/** A time of day, and how far the block may start from it: the calendar aims at it and may move from it. */
+export function PreferredTimeEditor({ view, zone, sheet, onPick }: EditorProps & { view: TodoScheduleWire; zone: string }) {
+  const [time, setTime] = useState(view.preferredTime ?? "")
+  const [flex, setFlex] = useState(view.preferredFlexMin ?? DEFAULT_FLEX)
+  const problem = /^\d{2}:\d{2}$/.test(time) && Number(time.slice(3)) % 5 === 0 ? undefined : "Choose a time, in steps of 5 minutes."
+  return (
+    <>
+      <FixedRow label="Around"><TimeField value={time} onChange={setTime} data-testid="schedule-preferred-time" className={inputClass(sheet)} /></FixedRow>
+      <fieldset className="px-1.5 py-1">
+        <legend className="mb-1 text-[12.5px] font-medium text-[var(--text-secondary)]">It may move by</legend>
+        {FLEX_CHOICES.map((choice) => (
+          <PickerRow
+            key={choice.minutes}
+            sheet={sheet}
+            label={choice.label}
+            checked={flex === choice.minutes}
+            onSelect={() => setFlex(choice.minutes)}
+            testId={`schedule-preferred-flex-${choice.minutes}`}
+          />
+        ))}
+      </fieldset>
+      <PickerNote>{problem ?? `Time zone: ${zone}`}</PickerNote>
+      {view.fixedStart && <PickerNote>{PREFERRED_CLEARS_FIXED}</PickerNote>}
+      <PickerRow
+        sheet={sheet}
+        label="Save preferred time"
+        disabled={problem !== undefined}
+        onSelect={() => onPick({ preferredTime: time, preferredFlexMin: flex })}
+        testId="schedule-preferred-save"
+      />
+      {view.preferredTime && (
+        <PickerRow sheet={sheet} label="Clear preferred time" onSelect={() => onPick({ preferredTime: null })} testId="schedule-preferred-clear" />
       )}
     </>
   )

@@ -4,6 +4,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import type { WorkItemDetailWire } from "@/lib/api"
 import type { FixWire } from "@/lib/calendar-api"
+import { preferredValue } from "@/lib/preferred-time"
 import { formatTodoDate } from "@/lib/todo-dates"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { ToggleSwitch } from "@/routes/settings/shared"
@@ -11,7 +12,7 @@ import { RailKicker } from "../rail-rows"
 import { CalendarAction, DeadlineState } from "./deadline-rail"
 import { useIsTaskMobile } from "../use-task-mobile"
 import { formatMinutes } from "./duration"
-import { ChoiceEditor, FixedTimeEditor } from "./editors"
+import { ChoiceEditor, FixedTimeEditor, PreferredTimeEditor } from "./editors"
 import { FieldRow } from "./field-row"
 import { PlannedLine } from "./planned-line"
 import { RepeatLine } from "./repeat-line"
@@ -103,6 +104,9 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
       ))}
       <FieldRow {...row("fixed")} label="Fixed time" value={fixedValue(view, zone)} readOnly={!editable} autoFocusFirst={false}>
         <FixedTimeEditor view={view} zone={zone} sheet={mobile} onPick={pick} />
+      </FieldRow>
+      <FieldRow {...row("preferred")} label="Preferred time" value={preferredValue(view.preferredTime, view.preferredFlexMin)} readOnly={!editable} autoFocusFirst={false}>
+        <PreferredTimeEditor view={view} zone={zone} sheet={mobile} onPick={pick} />
       </FieldRow>
       {editable
         ? <AutoSchedule view={view} schedule={schedule} />

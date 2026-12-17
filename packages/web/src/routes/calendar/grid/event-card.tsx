@@ -76,7 +76,7 @@ function Note({ room, children }: { room: CardRoom; children: string }) {
 function Lines({ text, time, lines, room }: { text: CardText; time: string; lines: number; room: CardRoom }) {
   const { line } = metrics(room.phone)
   if (text.note) return <Note room={room}>{text.note}</Note>
-  const meta = [time, room.roomy && text.todoId, text.detail].filter(Boolean)
+  const meta = [time, room.roomy && text.todoId, text.detail, text.around].filter(Boolean)
   return (
     <span className="cal-ev__in" style={{ maxHeight: lines * line }}>
       <span className="cal-ev__t" style={{ WebkitLineClamp: lines }}><Mark text={text} />{text.title}</span>

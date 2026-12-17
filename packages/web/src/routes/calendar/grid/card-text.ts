@@ -17,6 +17,8 @@ export interface CardText {
   sub: string
   /** The second line, after the time: how much of the Todo this is, and whose guess its length is. */
   detail: string
+  /** A Todo with a preferred time, on a block that is not its fixed time: "around 12:30", drawn where there is room for it. */
+  around?: string
   tone: Tone
   /** Done, will miss its deadline, pinned or repeats. Nothing has an icon for what it is. */
   mark?: IconComponent
@@ -74,6 +76,9 @@ const chunkText = (blocks: BlockWire[], block: BlockWire): string => {
 
 const held = (block: BlockWire): string => (block.source === "fixed" ? "Fixed time" : block.pinned ? "Pinned" : "")
 
+/** The time its Todo prefers, for a block the calendar placed: a block somebody put there is where they chose. */
+const aroundText = (block: BlockWire): string => (block.preferredTime && block.source !== "fixed" && !isDone(block) ? `around ${block.preferredTime}` : "")
+
 function toneOf(block: BlockWire, repeat: RepeatLook | undefined): Tone {
   if (repeat?.skipped) return "skipped"
   return isDone(block) ? "done" : "work"
@@ -84,7 +89,7 @@ function blockName(block: BlockWire, context: BlockContext): string {
   const { repeat, parentId, conflict, blocks } = context
   return [
     repeat?.skipped ? "Skipped" : repeat?.stack, late(block) && DEADLINE_STATE[block.deadlineState!], conflict && "Overlaps time that is taken", block.todoId,
-    parentId && `under ${parentId}`, chunkText(blocks, block), held(block), guessName(block), progressText(block),
+    parentId && `under ${parentId}`, chunkText(blocks, block), held(block), aroundText(block), guessName(block), progressText(block),
   ].filter(Boolean).join(" · ")
 }
 
@@ -95,6 +100,7 @@ function blockText(block: BlockWire, board: BoardLook, context: BlockContext): C
   return {
     title: block.title ?? "Busy", sub: blockName(block, context), tone: toneOf(block, repeat), mark: markOf(block, context), board, todoId: block.todoId,
     detail: [state, chunkText(blocks, block), isGuess(block) && `~${formatMinutes(block.estimateMin!)}`].filter(Boolean).join(" · "),
+    around: aroundText(block) || undefined,
   }
 }
 

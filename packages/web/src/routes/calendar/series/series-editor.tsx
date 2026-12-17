@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { Trash2 } from "@/components/ui/icon"
+import { FLEX_CHOICES } from "@/lib/preferred-time"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { CalendarDialog, EditorError, EditorFoot, Field } from "../editors/calendar-dialog"
 import { useOrg } from "@/hooks/use-employees"
@@ -88,25 +89,54 @@ function Rule({ form, change }: { form: SeriesForm; change: Change }) {
   )
 }
 
+/** What a repeat's one time of the two says, once: the editor's words for it, which the calendar's docs repeat. */
+export const ONE_TIME_HELP = "A repeat has a fixed time or a time to aim at, not both: turning on one turns the other off."
+
 function Timing({ form, change, another }: { form: SeriesForm; change: Change; another?: () => void }) {
   const { today } = useToday()
   // Held apart from the time, which is empty for a moment while another is typed.
   const [fixed, setFixed] = useState(form.fixedTime !== "")
+  const [around, setAround] = useState(form.preferredTime !== "")
+  const onFixed = (on: boolean) => {
+    setFixed(on)
+    if (on) setAround(false)
+    change(on ? { fixedTime: "07:00", preferredTime: "" } : { fixedTime: "" })
+  }
+  const onAround = (on: boolean) => {
+    setAround(on)
+    if (on) setFixed(false)
+    change(on ? { preferredTime: "12:00", fixedTime: "" } : { preferredTime: "" })
+  }
+  const timed = fixed || around
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
         <span>At a fixed time</span>
-        <ToggleSwitch checked={fixed} onChange={(on) => { setFixed(on); change({ fixedTime: on ? "07:00" : "" }) }} ariaLabel="At a fixed time" />
+        <ToggleSwitch checked={fixed} onChange={onFixed} ariaLabel="At a fixed time" />
       </div>
+      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
+        <span>Around a time</span>
+        <ToggleSwitch checked={around} onChange={onAround} ariaLabel="Around a time" />
+      </div>
+      <p className="text-[11.5px] text-[var(--text-secondary)]" data-testid="series-one-time">{ONE_TIME_HELP}</p>
       <div className="grid grid-cols-2 gap-2">
         {fixed && <Field label="Time"><TimeField value={form.fixedTime} onChange={(fixedTime) => change({ fixedTime })} /></Field>}
+        {around && <Field label="Around"><TimeField value={form.preferredTime} onChange={(preferredTime) => change({ preferredTime })} data-testid="series-preferred-time" /></Field>}
+        {around && (
+          <Choice
+            label="It may move by"
+            value={form.preferredFlex}
+            options={FLEX_CHOICES.map((choice) => [String(choice.minutes), choice.label])}
+            onChange={(preferredFlex) => change({ preferredFlex })}
+          />
+        )}
         {fixed && another && laterTime(form.fixedTime) !== undefined && (
           <div className="col-span-2 flex flex-col gap-1">
             <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
             <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
           </div>
         )}
-        <div className={fixed ? undefined : "col-span-2"}>
+        <div className={timed ? undefined : "col-span-2"}>
           <Field label="Estimate (minutes)"><Input inputMode="numeric" placeholder="Your default" value={form.estimateMin} onChange={(event) => change({ estimateMin: event.target.value })} /></Field>
         </div>
         <Field label="Starts"><DateField aria-label="Starts" today={today} value={form.startsOn} onChange={(startsOn) => change({ startsOn })} /></Field>

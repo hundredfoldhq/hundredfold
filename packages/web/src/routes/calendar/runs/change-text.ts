@@ -1,5 +1,6 @@
 import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWire, ScheduleWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { flexWords } from "@/lib/preferred-time"
 import type { Viewer } from "@/routes/todos/util"
 import { overrideText } from "../editors/override"
 import { busyName } from "../labels"
@@ -116,6 +117,8 @@ const FIELDS: Record<string, { label: string; show?: Show }> = {
   deadlineKind: { label: "Deadline", show: (value) => String(value) },
   fixedStart: { label: "Fixed time", show: (value, _image, zone) => (typeof value === "string" ? instantText(value, zone) : "none") },
   fixedDurationMin: { label: "Fixed length", show: minutes },
+  preferredTime: { label: "Preferred time", show: (value) => (typeof value === "string" ? `around ${value}` : "none") },
+  preferredFlexMin: { label: "Preferred time may move by", show: (value) => (typeof value === "number" ? flexWords(value).replace(/^give or take /, "") : "none") },
   dailyCapMin: { label: "Most in a day", show: minutes },
 }
 
