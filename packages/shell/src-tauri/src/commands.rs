@@ -15,7 +15,15 @@ use crate::{
     stream::{close_origin_streams, StreamRegistry},
 };
 
-const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+/// The largest file the native bridge uploads. The web app refuses a bigger attachment when it is attached, naming this
+/// number (`NATIVE_MAX_UPLOAD_BYTES` in `native-bridge.ts`; a test keeps the two equal). It is below the gateway's own
+/// 50 MB because the body crosses to this side as one base64 string in one IPC message, so the whole file is held in
+/// memory more than once, which a phone cannot afford.
+const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+/// Room for the multipart framing around an upload (boundaries, field names, the file name), so a file of exactly
+/// `MAX_UPLOAD_BYTES` still fits in the request.
+const MAX_REQUEST_FRAMING_BYTES: usize = 64 * 1024;
+const MAX_REQUEST_BYTES: usize = MAX_UPLOAD_BYTES + MAX_REQUEST_FRAMING_BYTES;
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 fn append_bounded(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), NativeError> {
@@ -98,6 +106,12 @@ impl NativeError {
     }
     pub(crate) fn invalid_request() -> Self {
         Self::new("invalid-request", "The gateway request is not allowed")
+    }
+    fn request_too_large() -> Self {
+        Self::new(
+            "request-too-large",
+            "The request body is larger than the native bridge sends",
+        )
     }
     fn response_too_large() -> Self {
         Self::new(
@@ -360,7 +374,7 @@ fn decode_request(input: &RequestInput) -> Result<(Method, Vec<u8>), NativeError
         .transpose()?
         .unwrap_or_default();
     if body.len() > MAX_REQUEST_BYTES {
-        return Err(NativeError::invalid_request());
+        return Err(NativeError::request_too_large());
     }
     Ok((method, body))
 }
@@ -508,9 +522,11 @@ pub async fn forget(
 mod tests {
     use super::{
         append_bounded, decode_request, forbidden_header, pair_status_error, parse_pair_parts,
-        trusted_document, CredentialStoreStatus, HeaderPair, RequestInput,
+        trusted_document, CredentialStoreStatus, HeaderPair, RequestInput, BASE64,
+        MAX_REQUEST_FRAMING_BYTES, MAX_UPLOAD_BYTES,
     };
     use crate::origin::GatewayTarget;
+    use base64::Engine as _;
     use reqwest::header::{HeaderMap, HeaderValue, SET_COOKIE};
     use url::Url;
 
@@ -594,6 +610,24 @@ mod tests {
         assert!(decode_request(&request("GET", None)).is_ok());
         assert!(decode_request(&request("CONNECT", None)).is_err());
         assert!(decode_request(&request("POST", Some("not-base64".into()))).is_err());
+    }
+
+    #[test]
+    fn a_request_body_over_the_upload_limit_is_refused_with_its_own_code() {
+        let request = |bytes: usize| RequestInput {
+            target: GatewayTarget {
+                origin: "http://127.0.0.1:7779".into(),
+            },
+            method: "POST".into(),
+            path: "/api/files".into(),
+            headers: vec![],
+            body_base64: Some(BASE64.encode(vec![0u8; bytes])),
+        };
+        // A file of exactly the limit fits with its multipart framing; one byte past the framing room does not.
+        let at_limit = MAX_UPLOAD_BYTES + MAX_REQUEST_FRAMING_BYTES;
+        assert!(decode_request(&request(at_limit)).is_ok());
+        let error = decode_request(&request(at_limit + 1)).unwrap_err();
+        assert_eq!(error.code, "request-too-large");
     }
 
     #[test]
