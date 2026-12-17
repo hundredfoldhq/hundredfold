@@ -615,6 +615,11 @@ in People.
 - The limit is asked before every turn, and counts what each turn cost in the month it ran. A turn that is running when it is
   reached finishes, and a member has at most two at once, so it can be passed by two turns and no more.
 - At the limit the chat says so, with the date it starts again. The owners see it too. Only an owner can raise it.
+- **The month** is the scheduler's own: the 1st to the 1st in the time zone of the member's calendar (their own, else the
+  instance's). A turn counts in the month it ran, so a chat begun last month has this month's turns only, and what was spent stays
+  spent when a chat is deleted or archived or its employee is removed.
+- **A turn whose cost isn't known** (an engine reported none, or the model has no price) is not free. Nothing of the member's
+  starts for the rest of the month, the refusal says why, and the owners are told once.
 - **What the limit doesn't cover:** on a subscription the cost is an estimate, and the member's work uses up the same
   allowance as everybody else's on that account. If that matters, give it another account.
 - **The scheduler goes on without an employee,** as members have it today, for one who was never allowed and for one who was turned
