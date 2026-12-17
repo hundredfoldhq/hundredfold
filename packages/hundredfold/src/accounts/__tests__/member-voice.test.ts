@@ -6,16 +6,16 @@ import { startHarness, type Harness } from "./accounts-harness.js";
 import { inviteAndAccept, type Joined } from "./flows-helpers.js";
 import { routeMemberUpgrade } from "../member-upgrade.js";
 import { memberMayUpgrade } from "../member-router.js";
-import { memberMaySendMessages } from "../member-chat-access.js";
+import { memberMayUseVoice } from "../member-chat-access.js";
 import { MEMBER_SOCKET_CLOSE_UNAUTHORIZED } from "../member-sockets.js";
 import { FakeStt, FakeTts, FakeVad } from "../../voice/__tests__/fakes.js";
 import type { MemberPrincipal } from "../runtime.js";
 
 /**
- * A member's voice socket (T055). Voice authorises through one predicate, "may this member send messages to this
- * session", false for every member today because members have no chat. These tests drive the real upgrade router
- * and the real voice runtime: refused now, and with the predicate stubbed true accepted, tied to the member sweep,
- * and closed 4401 within one sweep once the permission is gone.
+ * A member's voice socket (T055). Voice authorises through one predicate of its own, "may this member use voice on this
+ * session" (not the one for messages, which a member's own chat answers yes to), false for every member. These tests drive
+ * the real upgrade router and the real voice runtime: refused now, and with the predicate stubbed true accepted, tied to
+ * the member sweep, and closed 4401 within one sweep once the permission is gone.
  */
 let h: Harness;
 let pat: Joined;
@@ -50,7 +50,7 @@ beforeEach(async () => {
   server.on("upgrade", (req, socket, head) => {
     const handled = routeMemberUpgrade(req, socket, head, {
       accounts: h.rt, memberWss, voice: runtime,
-      maySendMessages: (principal: MemberPrincipal, id: string) => { predicateCalls.push({ userId: principal.userId, sessionId: id }); return allowed; },
+      mayUseVoice: (principal: MemberPrincipal, id: string) => { predicateCalls.push({ userId: principal.userId, sessionId: id }); return allowed; },
     });
     if (handled) return;
     operatorSawUpgrade.push(req.url ?? "");
@@ -89,21 +89,21 @@ describe("memberMayUpgrade", () => {
   it("admits /ws, and a voice path only when the predicate says the member may message that session", () => {
     expect(memberMayUpgrade("/ws")).toBe(true);
     expect(memberMayUpgrade("/ws/voice/abc")).toBe(false);
-    expect(memberMayUpgrade("/ws/voice/abc", { principal, maySendMessages: () => false })).toBe(false);
+    expect(memberMayUpgrade("/ws/voice/abc", { principal, mayUseVoice: () => false })).toBe(false);
     const seen: string[] = [];
-    expect(memberMayUpgrade("/ws/voice/abc%20d?x=1", { principal, maySendMessages: (_p, id) => { seen.push(id); return true; } })).toBe(true);
+    expect(memberMayUpgrade("/ws/voice/abc%20d?x=1", { principal, mayUseVoice: (_p, id) => { seen.push(id); return true; } })).toBe(true);
     expect(seen).toEqual(["abc d"]);
   });
 
   it("never admits anything else, whatever the predicate says", () => {
-    const yes = { principal, maySendMessages: () => true };
+    const yes = { principal, mayUseVoice: () => true };
     for (const path of ["/ws/pty/x", "/ws/voice", "/ws/voice/", "/ws/voice/a/b", "/ws/", "/api/plugins/demo/events", "/ws/voice%"]) {
       expect(memberMayUpgrade(path, yes), path).toBe(false);
     }
   });
 
-  it("the built-in predicate is no for every member: members have no chat", () => {
-    expect(memberMaySendMessages(principal, "any")).toBe(false);
+  it("the built-in question is no for every member and every session, a member's own chat included", () => {
+    expect(memberMayUseVoice(principal, "any")).toBe(false);
   });
 });
 
@@ -216,7 +216,7 @@ describe("a member's voice upgrade", () => {
     expect(await connect("/ws/voice/no-such-session", pat.cookie)).toMatchObject({ status: 404 });
     const quiet = http.createServer();
     quiet.on("upgrade", (req, socket, head) => {
-      if (routeMemberUpgrade(req, socket, head, { accounts: h.rt, memberWss, maySendMessages: () => true })) return;
+      if (routeMemberUpgrade(req, socket, head, { accounts: h.rt, memberWss, mayUseVoice: () => true })) return;
       socket.destroy();
     });
     await new Promise<void>((resolve) => quiet.listen(0, "127.0.0.1", resolve));
