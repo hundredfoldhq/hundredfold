@@ -548,14 +548,36 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     expect((await screen.findByTestId("assign-employee-flyout")).textContent).toContain("You have no employees yet")
   })
 
-  it("is the same from the assignee circle", async () => {
+  it("has a person circle that is no trigger, where the employee circle opens the board's own employees", async () => {
+    getOrg.mockResolvedValue({ departments: [], employees: [...EMPLOYEES, employee("own-bot", "Own Bot", "employee", { department: "personal" })] })
     renderBoard()
-    fireEvent.click(await triggerOf("TSK-1"))
-    const menu = within(await screen.findByTestId("assign-menu"))
-    expect(menu.getByTestId("assign-person").getAttribute("aria-haspopup")).toBeNull()
-    fireEvent.click(menu.getByTestId("assign-person"))
-    expect(screen.queryByTestId("assign-person-flyout")).toBeNull()
+    const card = within(await screen.findByTestId("board-card-TSK-1"))
+    await card.findByTestId("assign-trigger-TSK-1-employee")
+    expect(card.queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
+    const person = card.getByTestId("person-circle")
+    expect(person.closest("button")).toBeNull()
+    expect(card.getByRole("img", { name: "Olive Owner, board owner" })).toBeTruthy()
+
+    fireEvent.click(card.getByTestId("assign-trigger-TSK-1-employee"))
+    const picker = within(await screen.findByTestId("assign-picker-employee"))
+    expect(picker.getByTestId("assignee-option-own-bot")).toBeTruthy()
+    expect(picker.queryByTestId("assignee-option-ada-dev")).toBeNull()
+    expect(screen.queryByTestId("assign-picker-person")).toBeNull()
     expect(updateWorkItem).not.toHaveBeenCalled()
+    expect(assignWorkItem).not.toHaveBeenCalled()
+
+    // The plain circle opens no picker and writes nothing (a press on it is the card's own, as on any card without triggers).
+    fireEvent.pointerDown(person)
+    fireEvent.click(person)
+    expect(screen.queryByTestId("assign-picker-person")).toBeNull()
+    expect(updateWorkItem).not.toHaveBeenCalled()
+    expect(assignWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("says there are no employees yet when the employee circle opens a board with none", async () => {
+    renderBoard()
+    fireEvent.click(await triggerOf("TSK-1", "employee"))
+    expect((await screen.findByTestId("assign-picker-employee")).textContent).toContain("You have no employees yet")
   })
 
   it("keeps the Person flyout on any other board", async () => {
@@ -565,10 +587,20 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     expect(await flyout.findByTestId("assign-person-operator")).toBeTruthy()
   })
 
-  it("is a row of the phone's sheet with no list behind it", async () => {
+  it("has the same circles on a phone, and the card menu's sheet shows the person disabled with no list behind it", async () => {
     setViewport(true)
     renderBoard()
-    fireEvent.click(await triggerOf("TSK-1"))
+    const card = within(await screen.findByTestId("board-card-TSK-1"))
+    await card.findByTestId("assign-trigger-TSK-1-employee")
+    expect(card.queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
+    fireEvent.click(card.getByTestId("assign-trigger-TSK-1-employee"))
+    expect(await screen.findByTestId("assign-picker-employee")).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("assign-picker-employee")).toBeNull())
+
+    rightClick(cardOf("TSK-1"))
+    await screen.findByTestId("board-card-menu")
+    fireEvent.click(screen.getByTestId("assign-menu-sheet"))
     const sheet = within(await screen.findByTestId("assign-sheet"))
     const person = sheet.getByTestId("assign-sheet-person")
     expect(person.getAttribute("aria-disabled")).toBe("true")
@@ -576,6 +608,23 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     expect(screen.queryByTestId("person-option-pat1")).toBeNull()
     expect(sheet.getByTestId("assign-sheet-employee")).toBeTruthy()
     expect(updateWorkItem).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("assign-sheet")).toBeNull())
+
+    // The plain circle opens no picker (a press on it is the card's own, as on any card without triggers).
+    fireEvent.click(cardOf("TSK-1").querySelector('[data-testid="person-circle"]')!)
+    expect(screen.queryByTestId("assign-picker-person")).toBeNull()
+    expect(updateWorkItem).not.toHaveBeenCalled()
+    expect(assignWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("keeps both circles as triggers on an ordinary board, the person circle opening the person picker", async () => {
+    rows = { backlog: [compact("TSK-1", "backlog", { department: "personal", humanAssignee: "@operator" })] }
+    renderBoard()
+    expect(await triggerOf("TSK-1", "employee")).toBeTruthy()
+    fireEvent.click(await triggerOf("TSK-1", "person"))
+    expect(await screen.findByTestId("assign-picker-person")).toBeTruthy()
+    expect(screen.queryByTestId("assign-picker-employee")).toBeNull()
   })
 
   it("sends nothing for a person, whoever calls the board's assign lane", async () => {

@@ -1,4 +1,4 @@
-import { memo } from "react"
+import { memo, useId } from "react"
 import type { Employee } from "@/lib/api"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { HumanAvatar } from "@/components/ui/human-avatar"
@@ -108,18 +108,29 @@ function SlotButton({ slot, assignId, children }: { slot: AssignSlot; assignId: 
 
 /** Memoised on the strings it draws, never the roster map: a card re-renders for a title or a label, and a pair that was
  *  handed the same people has nothing new to draw. */
-const CirclePair = memo(function CirclePair({ assignee, humanAssignee, agentName, size, assignId }: {
+const CirclePair = memo(function CirclePair({ assignee, humanAssignee, agentName, size, assignId, personOwned }: {
   assignee: string | null
   humanAssignee: string | null | undefined
   agentName: string | undefined
   size: number
   assignId: string | undefined
+  personOwned: boolean
 }) {
-  const person = <PersonCircle person={humanAssignee} size={size} />
+  // On a personal board the person is the board's owner: shown, never offered, so the circle is the plain one with a name and no trigger.
+  const viewer = useViewer()
+  const nameId = useId()
+  const person = personOwned && humanAssignee
+    ? (
+      <span role="img" aria-labelledby={nameId} className="flex flex-none">
+        <PersonCircle person={humanAssignee} size={size} />
+        <span id={nameId} className="sr-only"><PersonName person={humanAssignee} viewer={viewer} />, board owner</span>
+      </span>
+    )
+    : <PersonCircle person={humanAssignee} size={size} />
   const agent = <AgentCircle assignee={assignee} name={agentName} size={size} waitsOnYou={waitsOnOperator({ assignee, humanAssignee })} />
   return (
     <span data-testid="assignee-circles" className="flex flex-none items-center gap-1">
-      {assignId ? <SlotButton slot="person" assignId={assignId}>{person}</SlotButton> : person}
+      {assignId && !personOwned ? <SlotButton slot="person" assignId={assignId}>{person}</SlotButton> : person}
       {assignId ? <SlotButton slot="employee" assignId={assignId}>{agent}</SlotButton> : agent}
     </span>
   )
@@ -131,6 +142,7 @@ export function AssigneeCircles({
   byName,
   size = 20,
   assignId,
+  personOwned = false,
 }: {
   assignee: string | null
   humanAssignee?: string | null
@@ -139,9 +151,11 @@ export function AssigneeCircles({
   /** Set (to the Todo's id) where each circle opens its own assignment picker: the person circle the person picker, the agent circle
    *  the employee picker, each a button the board's menu hook finds through its `data-assign-trigger`. Absent = plain circles. */
   assignId?: string
+  /** The Todo is on a personal board: its person is the board's owner, so with `assignId` set only the employee circle is a trigger. */
+  personOwned?: boolean
 }) {
   const agent = agentOf(assignee)
-  return <CirclePair assignee={assignee} humanAssignee={humanAssignee} agentName={agent ? byName.get(agent)?.displayName : undefined} size={size} assignId={assignId} />
+  return <CirclePair assignee={assignee} humanAssignee={humanAssignee} agentName={agent ? byName.get(agent)?.displayName : undefined} size={size} assignId={assignId} personOwned={personOwned} />
 }
 
 /**

@@ -100,7 +100,7 @@ export const TodoListRow = memo(function TodoListRow({
           belonged to the row before. Home mixes provenance on the phone too. */}
       <KeptCaption item={item} className="pl-[calc(0.75rem+12px)] max-[700px]:pl-[26px]" />
     </button>
-      {assignable && <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={item.id} />}
+      {assignable && <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={item.id} personOwned={item.personalBoard === true} />}
       {/* A sibling, never a child: the row is itself a button. This is a touch
           surface, so the pin shows at rest rather than waiting for a hover. */}
       {onKeep && <KeepToggle id={item.id} kept={item.kept} onToggle={onKeep} className="size-[34px] rounded-[10px]" />}

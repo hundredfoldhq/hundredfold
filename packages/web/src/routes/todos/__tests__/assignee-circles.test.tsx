@@ -5,6 +5,7 @@ import type { WorkItemCompactWire } from "@/lib/api"
 import { fireEvent } from "@testing-library/react"
 import { AssigneeCircles } from "../assignee-circles"
 import { BoardCard } from "../board/card"
+import { AssignTriggersContext } from "../board/assign-triggers"
 import { TodoListRow } from "../list/list-row"
 
 /* The two circles on a card and a list row: the person left, the agent right, a dashed
@@ -189,5 +190,40 @@ describe("a press on an assignee circle that opens a picker", () => {
     // Beside it, the card's own press is heard.
     fireEvent.pointerDown(screen.getByTestId("card"))
     expect(lift).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("on a list row that gives its circles triggers", () => {
+  const row = (item: WorkItemCompactWire) =>
+    render(<AssignTriggersContext.Provider value><TodoListRow item={item} priority={2} byName={byName} now={Date.now()} onOpen={() => {}} /></AssignTriggersContext.Provider>)
+
+  it("shows a personal board's person as its owner, no trigger, where the employee circle is still one", () => {
+    row(compact({ personalBoard: true, humanAssignee: "@operator" }))
+    expect(screen.queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
+    expect(screen.getByTestId("assign-trigger-TSK-1-employee")).toBeTruthy()
+    const owner = screen.getByRole("img", { name: /, board owner$/ })
+    expect(owner.closest("button")).toBeNull()
+    expect(within(owner).getByTestId("person-circle")).toBeTruthy()
+  })
+
+  it("names the owner as the viewer reads them: \"Operator\" to a board member", () => {
+    auth.value = { principal: { kind: "member", user: { id: "me", email: "m@example.test", displayName: "Mia" }, boards: [] }, authState: { accountsEnabled: true, hasAccounts: true } }
+    row(compact({ personalBoard: true, humanAssignee: "@operator" }))
+    expect(screen.getByRole("img", { name: "Operator, board owner" })).toBeTruthy()
+  })
+
+  it("draws the empty person circle, with no owner name, where a personal-board Todo has no person", () => {
+    row(compact({ personalBoard: true, humanAssignee: null }))
+    expect(screen.queryByRole("img", { name: /board owner/ })).toBeNull()
+    expect(screen.getByTestId("person-circle-empty")).toBeTruthy()
+    expect(screen.queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
+    expect(screen.getByTestId("assign-trigger-TSK-1-employee")).toBeTruthy()
+  })
+
+  it("keeps both circles as triggers on an ordinary board", () => {
+    row(compact({ humanAssignee: "@operator" }))
+    expect(screen.getByTestId("assign-trigger-TSK-1-person")).toBeTruthy()
+    expect(screen.getByTestId("assign-trigger-TSK-1-employee")).toBeTruthy()
+    expect(screen.queryByRole("img", { name: /, board owner$/ })).toBeNull()
   })
 })
