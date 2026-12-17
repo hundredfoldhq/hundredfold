@@ -75,7 +75,7 @@ describe("what an employee of the personal department reads", () => {
   it("answers 'not found' on a private board its person is not on, even when somebody who is on it started the session", async () => {
     const id = await chat(s.planner, "other");
     const reply = await h.request("GET", `/api/work-items/${s.hiringTodo}`, { bearer: true, headers: asSession(id) });
-    const missing = await h.request("GET", "/api/work-items/LON-999999", { bearer: true, headers: asSession(id) });
+    const missing = await h.request("GET", "/api/work-items/TST-999999", { bearer: true, headers: asSession(id) });
     expect([reply.status, reply.body]).toEqual([missing.status, missing.body]);
     expect(reply.status).toBe(404);
     const own = await h.request("GET", `/api/work-items/${s.opTodo}`, { bearer: true, headers: asSession(id) });

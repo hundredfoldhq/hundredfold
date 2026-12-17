@@ -16,7 +16,7 @@ process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfol
 let h: BoardHarness;
 let w: typeof import("./operator-world.js");
 let s: Seeded;
-const UNKNOWN_TODO = "LON-99999";
+const UNKNOWN_TODO = "TST-99999";
 
 beforeAll(async () => {
   w = await import("./operator-world.js");
