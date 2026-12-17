@@ -50,10 +50,20 @@ function nameOf(db: DatabaseType, person: string): string {
 }
 
 /**
- * The calendars whose runs are this person's: their own, and for the operator both slots the chosen account holds, so a run made
- * on the account's own-name calendar before it was chosen is counted once, under the person.
+ * The calendars whose runs are this person's: every calendar that maps to them by the rule that made their row (`calendarPersonOf`),
+ * their own among them. For the operator that is the `@operator` calendar and the chosen account's own-name one, and until the
+ * operator is confirmed every owner's own-name calendar too, which is why a figure cannot be asked of two slots by guess.
  */
-const calendarsOf = (db: DatabaseType, person: string): string[] => (person === OPERATOR_ASSIGNEE ? personalSlots(db, person) : [person]);
+function calendarsOf(db: DatabaseType, person: string): string[] {
+  const known = db.prepare("SELECT owner FROM calendar_owners UNION SELECT owner FROM calendar_runs").pluck().all() as string[];
+  return [...new Set([person, ...known])].filter((owner) => calendarPersonOf(db, owner) === person);
+}
+
+/** Every slot the person's chats were begun under: the slots they hold, and every name that maps to them as their row does. */
+function chatPeopleOf(db: DatabaseType, person: string): string[] {
+  const begun = db.prepare("SELECT DISTINCT person FROM personal_employee_sessions").pluck().all() as string[];
+  return [...new Set([...personalSlots(db, person), ...begun.filter((name) => calendarPersonOf(db, name) === person)])];
+}
 
 const RUNS_OF_SQL = `SELECT engine, model, status = 'running' AS running,
         MAX(COALESCE(cost_usd, 0), COALESCE((SELECT SUM(cost) FROM engine_spend WHERE engine_spend.session_id = calendar_runs.session_id), 0)) AS cost
@@ -70,7 +80,7 @@ function chatsOf(db: DatabaseType, person: string, since: string): { costUsd: nu
     `SELECT COALESCE(SUM(cost), 0) AS costUsd, COUNT(DISTINCT session_id) AS chats FROM turn_usage
       WHERE at_ms >= ? AND session_id IN (SELECT session_id FROM personal_employee_sessions WHERE person IN (SELECT value FROM json_each(?)))
         AND session_id NOT IN (SELECT session_id FROM calendar_runs WHERE session_id IS NOT NULL)`,
-  ).get(Date.parse(since), JSON.stringify(personalSlots(db, person))) as { costUsd: number; chats: number };
+  ).get(Date.parse(since), JSON.stringify(chatPeopleOf(db, person))) as { costUsd: number; chats: number };
 }
 
 /** One person's row: the one function that says what a person has cost this month. */

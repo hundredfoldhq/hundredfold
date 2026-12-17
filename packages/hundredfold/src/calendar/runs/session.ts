@@ -66,7 +66,7 @@ export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessio
     // The gateway starts it by itself, for the owner's own settings.
     behind: NOBODY_BEHIND,
     // Which reaches the owner's own employees, and no other person's, as it starts (call C86).
-    starter: { kind: "run", slots: ownerSlots(initDb(), owner) },
+    starter: runStarter(owner),
     // It acts for the calendar's owner and nobody else (FR-073).
     requester: { person: owner, source: "calendar_run", scopeBoard: null },
     // A limited engine is waited for, never swapped for one the run cannot be confined on.
@@ -82,6 +82,9 @@ export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessio
  * The hold of a run on this calendar: its owner's standing as the run is made decides it. An owner who is no longer an
  * active account, or a standing that cannot be read, makes no run: the error stops the session being made.
  */
+/** Which reaches the owner's own employees, and no other person's, as the run starts (call C86): the calendar's own slots, read when it starts. */
+export const runStarter = (owner: string): { kind: "run"; slots: string[] } => ({ kind: "run", slots: ownerSlots(initDb(), owner) });
+
 function heldRun(owner: string): { held?: HeldGrant } {
   const decision = holdDecision(initDb(), owner, "calendar-run");
   if (decision.kind === "refuse") throw new Error(`The run is not started: ${decision.reason}`);

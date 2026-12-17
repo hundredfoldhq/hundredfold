@@ -959,6 +959,36 @@ describe("the model a run will really use is the one judged", () => {
     }
   });
 
+  it("judges a model nobody chose only against a list the operator wrote: another engine's configured model is not held by the default's", async () => {
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    const real = h.context.getConfig;
+    // Default claude on opus, opencode on some/model, and the operator wrote engines but no models.
+    h.context.getConfig = () => { const given = real(); return { ...given, engines: { ...given.engines, claude: { model: "opus" }, opencode: { model: "some/model" } } } as typeof given; };
+    try {
+      config.calendar!.runs = { allowed: { engines: ["claude", "opencode"] } };
+      const made = await op("POST", "/api/boards/personal/employees", { displayName: "Opencoder", persona: "I plan.", engine: "opencode" });
+      expect(made.status, made.text).toBe(201);
+      expect((await save(op, seeded(made.body.name))).status).toBe(200);
+      expect(await problems()).toEqual([]);
+      // The same calendar with no employee has no problem, and so a planner made on opencode only is not taken back for one.
+      expect((await op("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
+      expect((await op("DELETE", `/api/boards/personal/employees/${plannerOf()}`)).status).toBe(200);
+      expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+      config.calendar!.runs = { allowed: { engines: ["opencode"] } };
+      const turnedOn = await op("PATCH", SETTINGS, { enabled: true });
+      expect(turnedOn.body.plannerMade).toMatchObject({ made: true });
+      expect(await problems()).toEqual([]);
+    } finally {
+      config.calendar!.runs = original;
+      h.context.getConfig = real;
+    }
+    // Put back what the other tests find: a planner made under the instance's own list.
+    expect((await op("DELETE", `/api/boards/personal/employees/${plannerOf()}`)).status).toBe(200);
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+    expect((await op("PATCH", SETTINGS, { enabled: true })).body.plannerMade).toMatchObject({ made: true });
+  });
+
   it("refuses a file that names sonnet under a list of opus, whoever's employee runs it", async () => {
     const config = h.context.getConfig();
     const original = config.calendar!.runs;
@@ -1049,5 +1079,97 @@ describe("a reason that is held back is said to be", () => {
     // The tool says so, and the writer's own chat is given the words.
     expect(await (await toolOf(reader))({ op: "changes", owner: "@operator" })).toMatch(/override @operator\/2027-03-02.*Why: a reason is withheld/);
     expect(await (await toolOf(writer))({ op: "changes" })).toMatch(/override @operator\/2027-03-02.*Why: Heron merger day/);
+  });
+});
+
+describe("a run's own employee, after a handover and before a confirmation", () => {
+  it("is let start by the rule that let the file name it: Sam's planner on both of Sam's calendars, and no other person's", async () => {
+    const world2 = await import("./operator-world.js");
+    const { checkConfigText } = await import("../../calendar/runs/gates.js");
+    const { runStarter } = await import("../../calendar/runs/session.js");
+    const { reachRefusal } = await import("../../calendar/privacy/personal-employees.js");
+    const samPlanner = h.db.prepare("SELECT employee FROM personal_employees WHERE person = ?").pluck().get(s.other.slot) as string;
+    const problemsFor = (owner: string, employee: string): string[] => checkConfigText(h.context.getConfig(), seeded(employee), owner).problems;
+    try {
+      expect((await world2.asOwner(h, s.op, "PATCH", "/api/calendar/operator-account", { accountId: s.other.id, confirm: true })).status).toBe(200);
+      // Both of Sam's calendars may name it, and the run that starts for each is let reach it.
+      for (const calendar of ["@operator", s.other.slot]) {
+        expect([calendar, problemsFor(calendar, samPlanner)]).toEqual([calendar, []]);
+        expect([calendar, reachRefusal(h.db, samPlanner, s.other.slot, runStarter(calendar), false)]).toEqual([calendar, undefined]);
+      }
+      // Another person's is refused at the check and at the start: Sam's planner on the account that was the operator's own-name calendar.
+      expect(problemsFor(s.op.slot, samPlanner)).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
+      expect(reachRefusal(h.db, samPlanner, s.other.slot, runStarter(s.op.slot), false)).toMatch(/one of a person's own employees/);
+    } finally {
+      world2.forgetChoice(h);
+      expect((await world2.confirm(h, s.op)).status).toBe(200);
+    }
+  });
+});
+
+describe("what a month costs, whatever state the operator's account is in", () => {
+  const month = (): string => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
+  const total = async (): Promise<number> => (await import("../../calendar/runs/spend.js")).spendOfEveryone(h.db, month()).reduce((sum, row) => sum + row.costUsd, 0);
+
+  it("adds up every calendar that maps to a person: runs on two owners' own-name calendars are in the figures when confirmed, chosen and not, or nothing chosen", async () => {
+    const world2 = await import("./operator-world.js");
+    const { setOperatorAccount } = await import("../../calendar/operator-account.js");
+    const { spendOfEveryone } = await import("../../calendar/runs/spend.js");
+    const at = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 2, 12)).toISOString();
+    const run = (id: string, owner: string, cost: number) => h.db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, cost_usd) VALUES (?, ?, 'manual', 'applied', 'f', ?, ?)").run(id, owner, at, cost);
+    const states: Array<[string, () => void | Promise<void>]> = [
+      ["confirmed", () => undefined],
+      ["chosen but not confirmed", () => setOperatorAccount(h.db, s.op.id, s.op.slot)],
+      ["nothing chosen", () => world2.forgetChoice(h)],
+    ];
+    try {
+      for (const [name, enter] of states) {
+        await enter();
+        const before = await total();
+        run(`run_cost_a_${name}`, s.op.slot, 11);
+        run(`run_cost_b_${name}`, s.other.slot, 13);
+        expect([name, Number(((await total()) - before).toFixed(6))]).toEqual([name, 24]);
+        // One person's row holds what maps to them: before a confirmation the operator's holds both.
+        const rows = spendOfEveryone(h.db, month());
+        expect([name, rows.reduce((sum, row) => sum + row.runsCostUsd, 0) >= 24]).toEqual([name, true]);
+      }
+    } finally {
+      h.db.prepare("DELETE FROM calendar_runs WHERE id LIKE 'run_cost_%'").run();
+      world2.forgetChoice(h);
+      expect((await world2.confirm(h, s.op)).status).toBe(200);
+    }
+  });
+});
+
+describe("what takes a planner back, and what leaves a calendar alone", () => {
+  it("clears the planner from the file only when the employee removed is the one it names", async () => {
+    const before = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    expect(before).toMatch(/^employee: planner/m);
+    const made = await op("POST", "/api/boards/personal/employees", { displayName: "Bystander", persona: "I stand by." });
+    expect(made.status, made.text).toBe(201);
+    const removed = await op("DELETE", `/api/boards/personal/employees/${made.body.name}`);
+    expect([removed.status, removed.body.calendars]).toEqual([200, { cleared: [], left: [] }]);
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(before);
+  });
+
+  it("gives no planner to a calendar file that has a problem of its own, and makes no employee", async () => {
+    const name = h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() as string;
+    expect((await op("DELETE", `/api/boards/personal/employees/${name}`)).status).toBe(200);
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+    const bytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    const broken = bytes.replace(/^defaultEstimateMin: .*$/m, "defaultEstimateMin: -5");
+    expect(broken).not.toBe(bytes);
+    fs.writeFileSync(calendarFile("@operator"), broken);
+    const rowsBefore = rows();
+    const filesBefore = employeeFiles();
+    try {
+      const reply = await op("PATCH", SETTINGS, { enabled: true });
+      expect(reply.body.plannerMade).toEqual({ made: false, reason: "uneditable", employee: null });
+      expect([rows(), employeeFiles()]).toEqual([rowsBefore, filesBefore]);
+      expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(broken);
+    } finally {
+      fs.writeFileSync(calendarFile("@operator"), bytes);
+    }
+    expect((await op("POST", "/api/calendar/planner", {})).status).toBe(201);
   });
 });

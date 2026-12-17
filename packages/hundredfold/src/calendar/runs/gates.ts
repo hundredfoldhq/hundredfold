@@ -75,8 +75,8 @@ function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, 
  * The engine and model of a person's own employee are the person's to choose, and the operator's list still says which a run may
  * use. What is judged is the model the run will really use (`resolveRunner`, which the run passes to its session in so many
  * words): the employee's own, else the engine's configured one, which is the instance default for the default engine. Where the
- * operator has written no list the instance default is the list, so changing the default holds nothing; where there is neither a
- * list nor a default there is nothing to judge a model nobody chose by. A model that is not on a list the operator wrote holds the run, and is never swapped.
+ * operator has written no list, a model nobody chose is judged by nothing: it is the instance's own, and changing the default holds
+ * nothing. A model that is not on a list the operator wrote holds the run, and is never swapped.
  */
 function ownEmployeeProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee): string[] {
   const { engine, model } = resolveRunner(config, settings);
@@ -89,7 +89,7 @@ function ownEmployeeProblems(config: HundredfoldConfig, settings: RunSettings, e
 function ownModelProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee, model: string | undefined): string[] {
   const allowed = allowList(config).models;
   const chosen = settings.model !== null || declaredModelOf(employee.name) !== undefined;
-  const judged = chosen || config.calendar?.runs?.allowed?.models !== undefined || allowed.length > 0;
+  const judged = chosen || config.calendar?.runs?.allowed?.models !== undefined;
   if (model === undefined || !judged || allowed.includes(model)) return [];
   return [`employee ${employee.name} runs on the model ${model}, which the operator does not allow: add it to calendar.runs.allowed.models, or give the employee another model`];
 }

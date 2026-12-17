@@ -314,7 +314,8 @@ function reaches(db: DatabaseType, person: string, starter: Starter, onOwnBoard:
     case "board": return true;
     case "person": return starter.slots.includes(person);
     case "hook": return onOwnBoard;
-    case "run": return starter.slots.includes(person);
+    // The employee's person is every slot they hold now, as the calendar file is checked: the same rule at the check and at the start.
+    case "run": return personalSlots(db, person).some((slot) => starter.slots.includes(slot));
     case "session": return sessionReaches(db, person, starter);
     case "behind": return onlyPersonBehind(db, starter.tokens, person);
     case "nobody": return false;
