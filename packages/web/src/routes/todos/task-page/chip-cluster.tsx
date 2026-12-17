@@ -5,7 +5,7 @@ import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee
 import { StatusCircle } from "../state-glyph"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
-import { agentOf, agentRowFor, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { ReviewForChip } from "../review-for-chip"
 import { type RailPickers } from "./props-rail"
 import { SESSION_WAITING_COLOR, SESSION_WAITING_LABEL } from "@/lib/session-waiting"
@@ -74,18 +74,18 @@ function OwnerChips({ item, byName, rowFor, mobile }: OwnerChipProps) {
   const personPick = personRowFor(rowFor, item, viewer)
   const onClearPerson = personPick?.onClear
   const removeLabel = removePersonLabel(item, viewer)
-  const { shown: showAgent, pick: agentPick } = agentRowFor(rowFor, item)
+  const agentPick = rowFor("assignee")
   const onClearAssignee = agentPick?.onClear
   const clearClass = `absolute right-0 top-0 ${mobile ? "size-[34px]" : "size-7"}`
   return (
     <>
-      {showAgent && <div className="relative flex-none">
+      <div className="relative flex-none">
         <Chip mobile={mobile} label="Agent" testId="chip-assignee" clearSlot={!!onClearAssignee} onOpen={agentPick?.onOpen}>
           <AgentChipBody item={item} byName={byName} viewer={viewer} />
         </Chip>
         {/* Sibling of the pill, laid over the room `clearSlot` reserved: the chip itself is a button, so the × cannot live inside it. */}
         {onClearAssignee && <RemoveButton label="Remove agent" testId="chip-assignee-clear" onClick={onClearAssignee} className={clearClass} />}
-      </div>}
+      </div>
       <div className="relative flex-none">
         <Chip mobile={mobile} label="Person" testId="chip-person" clearSlot={!!onClearPerson} onOpen={personPick?.onOpen}>
           <PersonCircle person={item.humanAssignee} size={20} />

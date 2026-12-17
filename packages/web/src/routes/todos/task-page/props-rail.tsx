@@ -20,7 +20,7 @@ import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
-import { agentOf, agentRowFor, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { formatDispatch } from "@/lib/schedule-time"
@@ -110,7 +110,7 @@ export function PropsRail({
 
   const statusPick = pick("status")
   const prioPick = pick("priority")
-  const { shown: showAgent, pick: assigneePick } = agentRowFor(pick, item)
+  const assigneePick = pick("assignee")
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
@@ -134,7 +134,7 @@ export function PropsRail({
         </RailRow>
         {prioPick?.picker}
       </div>
-      {showAgent && <div className="relative">
+      <div className="relative">
         <RailRow testId="rail-assignee" label="Agent" onOpen={assigneePick?.onOpen} open={assigneePick?.open}>
           {agent ? (
             <>
@@ -165,7 +165,7 @@ export function PropsRail({
           />
         )}
         {assigneePick?.picker}
-      </div>}
+      </div>
       <div className="relative">
         <RailRow testId="rail-person" label="Person" onOpen={personPick?.onOpen} open={personPick?.open}>
           <PersonCircle person={item.humanAssignee} size={20} />

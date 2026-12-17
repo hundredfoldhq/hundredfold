@@ -1,11 +1,12 @@
 import type { WorkItemCompactWire } from "@/lib/api"
 import { browserTimeZone, formatTodoDate, startsLater } from "@/lib/todo-dates"
 import { formatDispatch } from "@/lib/schedule-time"
+import { agentOf } from "../assignee-circles"
 
 /* Whether the board's card menu offers Dispatch on a card, and in what state.
  * The row is the Todo page's Dispatch button (the same `api.dispatchTodo` call), so the gateway's own rules stay
  * the ones that decide; this only keeps the menu from offering what the gateway would refuse at once:
- *  - a Todo on a personal board is never given to an employee, so it offers none;
+ *  - a Todo on a personal board starts the employee it is given to, one of its person's own, so without one it offers none;
  *  - a Todo being worked (executing) or closed (done, cancelled) offers none;
  *  - a Todo whose start date is still ahead is shown disabled, saying when it starts, unless it is armed to dispatch then:
  *    its press starts it now, and the row says when it would have;
@@ -21,7 +22,8 @@ export interface CardDispatchRow {
 const NO_DISPATCH = new Set(["executing", "done", "cancelled"])
 
 /** Whether the card offers Dispatch at all, in any state. */
-const isDispatchable = (item: WorkItemCompactWire): boolean => !item.personalBoard && !NO_DISPATCH.has(item.status)
+const isDispatchable = (item: WorkItemCompactWire): boolean =>
+  !NO_DISPATCH.has(item.status) && (!item.personalBoard || agentOf(item.assignee) !== null)
 
 export function cardDispatchRow(item: WorkItemCompactWire, pending: boolean, now = Date.now(), zone = browserTimeZone()): CardDispatchRow | null {
   if (!isDispatchable(item)) return null
