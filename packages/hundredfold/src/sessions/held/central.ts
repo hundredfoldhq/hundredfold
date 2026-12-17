@@ -3,9 +3,11 @@ import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
 import { getSession } from "../registry.js";
 import { ensureHeldFolder } from "./folder.js";
 import { heldMessage, isHeldMessage } from "./line.js";
+import { initDb } from "../../shared/db.js";
 import { getHold, isHeldSession } from "./held-sessions.js";
 import { runHeldTurn } from "./run.js";
 import { heldTurnGate } from "./turn-gate.js";
+import { unheldTurnRefusal } from "./unheld-refusal.js";
 
 /**
  * Every call of an engine for a held session passes here, whoever makes it: the turn runner, the wait for a usage limit
@@ -33,7 +35,12 @@ export async function runIfHeld(
   run: (opts: EngineRunOpts) => Promise<EngineResult>,
 ): Promise<EngineResult | undefined> {
   const sessionId = opts.sessionId;
-  if (!sessionId || !isHeldSession(sessionId)) return undefined;
+  if (!sessionId) return undefined;
+  if (!isHeldSession(sessionId)) {
+    // A person's own employee of somebody who is not an owner runs held or not at all, whatever path reached this turn.
+    const unheld = unheldTurnRefusal(initDb(), { id: sessionId, employee: getSession(sessionId)?.employee });
+    return unheld === undefined ? undefined : refused(opts, `held: ${unheld}`);
+  }
   const session = getSession(sessionId);
   if (!session) return refused(opts, "held: the session cannot be found");
   // One engine: if it is out of allowance the chat waits, and never moves to another.
