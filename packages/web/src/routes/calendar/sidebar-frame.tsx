@@ -44,7 +44,9 @@ function ViewAll() {
       draggable
       data-dragged={dragged ? "" : undefined}
       onDragStart={(event) => {
-        // It comes from no strip: the group it names is nobody's, so every strip takes it as a tab moved in.
+        // It comes from no strip: the group it names is nobody's, so every strip takes it as a tab moved in. Its link's
+        // own address is cleared, or a composer it is let go over would take it as text.
+        event.dataTransfer.clearData?.()
         writePaneTabDrag(event.dataTransfer, { groupId: "", tabId: CALENDAR_TAB_ID })
         dragFace(event)
         setDragged(true)

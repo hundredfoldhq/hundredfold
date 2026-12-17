@@ -81,7 +81,11 @@ export function paneTabDragProps(payload: PaneTabDragPayload) {
 export function openTabDragProps(tabId: string) {
   return {
     draggable: true as const,
-    onDragStart: (event: DragEvent) => writePaneTabDrag(event.dataTransfer, { groupId: '', tabId }),
+    onDragStart: (event: DragEvent) => {
+      // A link brings its own address as text: left on the drag it is typed into a composer the pointer lets go over.
+      event.dataTransfer.clearData?.()
+      writePaneTabDrag(event.dataTransfer, { groupId: '', tabId })
+    },
     onDragEnd: clearPaneTabDrag,
   }
 }

@@ -37,6 +37,7 @@ function fakeDataTransfer() {
     get types() { return Object.keys(store) },
     setData: (type: string, value: string) => { store[type] = value },
     getData: (type: string) => store[type] ?? '',
+    clearData: () => { for (const type of Object.keys(store)) delete store[type] },
     effectAllowed: 'uninitialized',
   }
 }
@@ -48,6 +49,9 @@ describe('the drag of a control that opens a tab', () => {
     const props = openTabDragProps(tabId)
     expect(props.draggable).toBe(true)
     const dataTransfer = fakeDataTransfer()
+    // What a link puts on its own drag: its address, which a composer it is let go over would take as text.
+    dataTransfer.setData('text/uri-list', 'http://localhost/limits')
+    dataTransfer.setData('text/plain', 'http://localhost/limits')
     props.onDragStart({ dataTransfer } as never)
     expect(dataTransfer.types).toEqual([PANE_TAB_DND_MIME])
     expect(dataTransfer.types).not.toContain(CHAT_SESSION_DND_MIME)
