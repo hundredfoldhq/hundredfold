@@ -13,6 +13,30 @@ export function formatExact(value: number): string {
   return whole.format(value)
 }
 
+/** The text for a cache-write figure that was never reported, which is not the same as none written. */
+export const NOT_REPORTED = "n/a"
+
+/** Whether these cache counts are a provider's that reports what its cache served and never what it wrote. */
+export const cacheWriteNotReported = (cacheRead: number, cacheWrite: number): boolean => cacheWrite === 0 && cacheRead > 0
+
+/**
+ * A series' figure in a tooltip or a spoken label: `format`ed, but "n/a" for a cache write that was never reported.
+ * `valueOf` reads any kind's value of the row or bucket the figure belongs to. A series that is not a token kind (an
+ * engine, an account) is never "cacheWrite", so it is `format`ed as it is.
+ */
+export function formatFigure(format: (value: number) => string, key: string, valueOf: (key: string) => number): string {
+  return key === "cacheWrite" && cacheWriteNotReported(valueOf("cacheRead"), valueOf("cacheWrite")) ? NOT_REPORTED : format(valueOf(key))
+}
+
+/**
+ * One kind's figure for a table cell. A provider with an automatic cache, such as DeepSeek's, reports what it served from
+ * the cache and never what it wrote, so a count with cache reads and no cache writes is "n/a" rather than a 0 that says
+ * nothing was written.
+ */
+export function formatKind(tokens: { cacheRead: number; cacheWrite: number }, kind: "input" | "output" | "cacheRead" | "cacheWrite" | "total"): string {
+  return formatFigure(formatExact, kind, (key) => (tokens as unknown as Record<string, number>)[key] ?? 0)
+}
+
 /** The tick on an axis: whole numbers under ten thousand, compact above. */
 export function formatTick(value: number): string {
   return formatCount(value)
