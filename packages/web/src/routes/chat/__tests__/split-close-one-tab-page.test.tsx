@@ -136,4 +136,31 @@ describe('closing one tab of a split layout (MAR-734)', () => {
     expect(document.querySelector('[data-chat-grid-pane="a"]')).toBe(survivor)
     expect(survivor.hasAttribute('data-pane-still')).toBe(true)
   })
+  const fileDoc = fileTabId({ path: '/tmp/x.md', sessionId: null })
+  describe.each([
+    ['Ctrl+W', 'a Todo (an address of its own)', 'todo:ACM-1'],
+    ['the X', 'a Todo (an address of its own)', 'todo:ACM-1'],
+    ['Ctrl+W', 'a file (no address of its own)', fileDoc],
+    ['the X', 'a file (no address of its own)', fileDoc],
+  ])('closing a pane\'s only chat with %s, beside %s', (how, _kind, doc) => {
+    it('keeps the focus on that pane: a second Ctrl+W closes the document, and the other pane is untouched', async () => {
+      seedLayout([{ tabs: ['a', 'b', 'c'] }, { tabs: ['d', doc] }], 1)
+      renderRoute('/?session=d')
+      await panesShown(2)
+      await settle()
+
+      if (how === 'Ctrl+W') fireEvent.keyDown(window, { key: 'w', ctrlKey: true })
+      else fireEvent.click(tabEl('d').closest('[data-pane-tab-cell]')!.querySelector('[aria-label^="Close tab"]')!)
+      await waitFor(() => expect(tabsStored().flat()).not.toContain('d'))
+      await settle(); await settle()
+      expect(tabsStored()).toEqual([['a', 'b', 'c'], [doc]])
+      const stored = JSON.parse(localStorage.getItem(SPLIT_LAYOUT_STORAGE_KEY) ?? 'null') as { focusedGroupId: string }
+      expect(stored.focusedGroupId).toBe('g2')
+
+      fireEvent.keyDown(window, { key: 'w', ctrlKey: true })
+      await waitFor(() => expect(tabsStored().flat()).not.toContain(doc))
+      await settle()
+      expect(tabsStored()).toEqual([['a', 'b', 'c']])
+    })
+  })
 })

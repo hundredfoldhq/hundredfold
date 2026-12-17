@@ -138,6 +138,21 @@ export function routeSessionOf(target: LayoutGroup, focusHistory: readonly strin
   return shownOrRecent(target, focusHistory, isChatTabId)
 }
 
+/** Whether `sessionId` (a tab of `owner`) is the chat the route is on: its pane's, when that pane has
+ * focus, or the working set's when a pane with no chat has it instead. Closing it moves the route. */
+export function isRouteChat(layout: SplitLayout, owner: LayoutGroup, sessionId: string): boolean {
+  const shownInFocused = layout.focusedGroupId === owner.id
+    && (owner.activeTab === sessionId || paneSessionOf(owner, layout.focusHistory) === sessionId)
+  return shownInFocused || workingSetFromLayout(layout).focusedId === sessionId
+}
+
+/** Whether the pane of `groupId` is still in `layout` with no chat in it: a close took its only chat and left the
+ * documents beside it. The pane keeps the focus, so the route must move without refocusing another pane. */
+export function keepsChatlessPane(layout: SplitLayout, groupId: string): boolean {
+  const pane = findGroup(layout, groupId)
+  return pane !== null && !routeSessionOf(pane, layout.focusHistory)
+}
+
 /** The group's shown tab when `kind` accepts it, else its most recently focused tab that it accepts. */
 function shownOrRecent(target: LayoutGroup, focusHistory: readonly string[], kind: (tabId: string) => boolean): string {
   if (kind(target.activeTab)) return target.activeTab

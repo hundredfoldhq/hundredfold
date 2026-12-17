@@ -9,6 +9,7 @@ import { useTabSwitchedIn } from './pane-tab-switch'
 import './pane-tab-switch.css'
 import { SplitHandleBar } from './split-handle'
 import type { SplitLayoutControls } from './use-split-working-set'
+import type { SplitLayout } from './split-layout'
 
 type ChatGridProps = ComponentProps<typeof ChatGrid>
 
@@ -19,6 +20,8 @@ export interface SplitGridBinding {
   onLeaveRoute?: () => void
   /** The last tab of the last pane closed: the page shows the empty workspace (use-empty-workspace.ts). */
   onEmptied?: () => void
+  /** A close left its pane with only documents: the page moves to this chat without focusing its pane. */
+  onAdoptRoute?: (sessionId: string, after: SplitLayout) => void
 }
 
 /** How the page hands the layout to the grid MultiChatGrid mounts, which only passes
@@ -148,7 +151,7 @@ export function SplitChatGrid(props: ChatGridProps) {
   const binding = useContext(SplitGridContext)
   if (!binding) throw new Error('SplitChatGrid needs a SplitGridContext provider (routes/chat/page.tsx)')
   return (
-    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onLeaveRoute={binding.onLeaveRoute} onEmptied={binding.onEmptied}>
+    <PaneTabsProvider split={binding.split} onSelect={props.onFocus} onAdoptRoute={binding.onAdoptRoute} onLeaveRoute={binding.onLeaveRoute} onEmptied={binding.onEmptied}>
       <SplitLayoutGrid {...props} {...binding} />
     </PaneTabsProvider>
   )
