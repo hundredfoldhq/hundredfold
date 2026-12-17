@@ -3,7 +3,7 @@ import { ArrowLeft, Download } from "@/components/ui/icon"
 import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle } from "@/components/ui/image-viewer"
 import { MarkdownView, SyntaxHighlighter, oneDark, oneLight } from "@/components/markdown-view"
 import { VideoPlayer } from "@/components/ui/video-player"
-import { fileIcon } from "@/components/chat/file-attachment"
+import { FileTypeIcon } from "@/lib/file-type-icon"
 import { formatSize } from "@/components/chat/file-view-notices"
 import type { GatewayFileRef } from "@/lib/gateway-file"
 import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-kind"
@@ -207,7 +207,7 @@ function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef;
   return (
     <div data-testid="gateway-file-card" className="m-auto flex w-full max-w-[360px] flex-col items-center gap-4 p-6 text-center">
       <span className="grid size-16 place-items-center rounded-[var(--radius-lg)] bg-[var(--fill-tertiary)] text-[var(--text-secondary)] [&_svg]:size-8">
-        {fileIcon(mime, file.name)}
+        <FileTypeIcon mime={mime} name={file.name} />
       </span>
       <div className="min-w-0 max-w-full">
         {/* In a tab the file's name is the tab's own title, so the card does not say it again. */}

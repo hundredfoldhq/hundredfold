@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type ClipboardEvent, type KeyboardEvent, type RefObject } from "react"
-import { FileText, Image as ImageIcon, X } from "@/components/ui/icon"
+import { X } from "@/components/ui/icon"
+import { FileTypeIcon } from "@/lib/file-type-icon"
 import { COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerAttachButton, ComposerCard, ComposerSendButton } from "@/components/chat/composer-parts"
 import { useCommentPicker } from "@/components/comment-picker"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
@@ -184,7 +185,7 @@ function PendingFiles({ testId, pending, onRemove }: { testId: string; pending: 
           className="relative flex h-10 items-center gap-2 rounded-[10px] bg-[var(--fill-secondary)] pl-2 pr-3 text-[12.5px] font-medium text-[var(--text-primary)] shadow-[var(--shadow-ambient)]"
         >
           <span className="grid size-6 place-items-center rounded-[7px] bg-[var(--fill-tertiary)] text-[var(--text-tertiary)]">
-            {entry.file.type.startsWith("image/") ? <ImageIcon size={12} aria-hidden /> : <FileText size={12} aria-hidden />}
+            <FileTypeIcon mime={entry.file.type} name={entry.file.name} size={12} aria-hidden />
           </span>
           <span className="max-w-40 truncate">{entry.file.name}</span>
           <button

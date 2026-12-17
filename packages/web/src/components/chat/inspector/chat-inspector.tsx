@@ -1,7 +1,8 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Clock, Bot, FileText, Image as ImageIcon } from '@/components/ui/icon'
+import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Clock, Bot } from '@/components/ui/icon'
+import { FileTypeIcon } from '@/lib/file-type-icon'
 import { ChildSessionsList, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { useOpenGatewayFile, useOpenTodo } from '@/components/chat/file-open-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
@@ -222,7 +223,7 @@ function AttachmentsSection({ attachments, sessionId, reveal }: { attachments: I
               onClick={(event) => { open(ref, event) }}
               className="flex min-h-11 items-center gap-2 rounded-[var(--radius-md)] px-2 text-[var(--text-primary)] no-underline transition-colors hover:bg-[var(--fill-secondary)] md:min-h-8 [&_svg]:size-4 [&_svg]:shrink-0"
             >
-              <span className="text-[var(--text-tertiary)]">{attachment.kind === 'image' ? <ImageIcon aria-hidden /> : <FileText aria-hidden />}</span>
+              <span className="text-[var(--text-tertiary)]"><FileTypeIcon mime={attachment.kind === 'image' ? 'image/*' : undefined} name={ref.name} aria-hidden /></span>
               <span className="min-w-0 flex-1 truncate">{ref.name}</span>
               {attachment.size !== null && <span className={cn(LABEL, 'shrink-0 tabular-nums text-[length:var(--text-caption2)]')}>{formatBytes(attachment.size)}</span>}
             </a>
