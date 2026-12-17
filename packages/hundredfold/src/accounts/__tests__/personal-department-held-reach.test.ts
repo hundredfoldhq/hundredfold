@@ -158,6 +158,23 @@ describe("a held session tries to reach others, by every way there is", () => {
   });
 });
 
+describe("a chat of an employee its member has since removed", () => {
+  it("is one a held session cannot write into, though it is held for the same member", async () => {
+    const held = heldChat(cleo, PLANNER);
+    await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, "cleos-leaver");
+    await w.reloadOrg(h);
+    const chat = (await tool(held, "POST", "/api/sessions", { prompt: "Hello", employee: "cleos-leaver" })).body.id as string;
+    expect((await tool(held, "POST", `/api/sessions/${chat}/message`, { message: "Still there?" })).status).toBe(200);
+    // Removing an employee keeps its chats; they are no longer an own employee's.
+    h.db.prepare("DELETE FROM personal_employees WHERE employee = ?").run("cleos-leaver");
+    await w.reloadOrg(h);
+    const before = leftBehind({ chat });
+    expect((await tool(held, "POST", `/api/sessions/${chat}/message`, { message: "Still there?" })).status).toBe(404);
+    expect((await tool(held, "GET", `/api/sessions/${chat}`)).status).toBe(404);
+    expect(leftBehind({ chat })).toEqual(before);
+  });
+});
+
 describe("others try to reach a held session, by every way there is", () => {
   /** Who tries: the company's employee as a session, the operator's own planner as one, and the operator and an owner by hand. */
   const askers = (): Array<{ label: string; send: (method: string, url: string, body?: unknown) => Promise<{ status: number; body: any; text: string }> }> => {
