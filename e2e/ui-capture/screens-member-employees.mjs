@@ -89,7 +89,6 @@ const openEmployees = async (page) => {
 
 const PEOPLE = { serviceWorkers: 'block', url: () => '/settings/people', readyLocator: (page) => page.locator('[data-testid="people-section"]') }
 const BLOCK_SW = { serviceWorkers: 'block' }
-const PEOPLE_SW = BLOCK_SW
 
 export const MEMBER_EMPLOYEE_SCREENS = [
   {
