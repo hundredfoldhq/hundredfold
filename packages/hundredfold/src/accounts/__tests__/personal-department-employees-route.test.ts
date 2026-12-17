@@ -187,6 +187,59 @@ describe("changing and removing one", () => {
   });
 });
 
+describe("what removing one does to the Todos it holds", () => {
+  type Who = typeof s.op;
+  /** A Todo on that person's own board, given to the employee and in the status asked. */
+  async function held(who: Who, board: string, name: string, title: string, status: string): Promise<string> {
+    const made = await world.asOwner(h, who, "POST", "/api/work-items", { title, department: board });
+    const id = made.body.workItem.id as string;
+    const given = await world.asOwner(h, who, "POST", `/api/work-items/${id}/assign`, { assignee: name });
+    expect(given.status, given.text).toBeLessThan(300);
+    if (status !== "backlog") h.db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run(status, id);
+    return id;
+  }
+  const row = (id: string) => h.db.prepare("SELECT assignee, status FROM work_items WHERE id = ?").get(id) as { assignee: string | null; status: string };
+  const events = (id: string) => (h.db.prepare("SELECT count(*) FROM work_item_events WHERE work_item_id = ?").pluck().get(id) as number);
+
+  it.each([
+    ["the operator's", () => ({ who: s.op, board: s.opBoard, ask: op })],
+    ["another owner's", () => ({ who: s.other, board: s.otherBoard, ask: sam })],
+  ])("takes %s employee off what is in backlog or blocked, with an event for each, and leaves the rest as history", async (_label, pick) => {
+    const { who, board, ask } = pick();
+    const made = await ask("POST", BASE, { displayName: "Errand Runner", persona: "I run errands." });
+    const name = made.body.name as string;
+    const [waiting, stuck, reviewed, finished, dropped] = [
+      await held(who, board, name, "Waiting", "backlog"), await held(who, board, name, "Stuck", "blocked"),
+      await held(who, board, name, "Reviewed", "in_review"), await held(who, board, name, "Finished", "done"), await held(who, board, name, "Dropped", "cancelled"),
+    ];
+    const before = events(waiting);
+    const removed = await ask("DELETE", `${BASE}/${name}`);
+    expect(removed.status, removed.text).toBe(200);
+    expect([...removed.body.todos].sort()).toEqual([waiting, stuck].sort());
+    expect([row(waiting).assignee, row(stuck).assignee]).toEqual([null, null]);
+    expect(events(waiting)).toBeGreaterThan(before);
+    expect([reviewed, finished, dropped].map((id) => row(id).assignee)).toEqual([name, name, name]);
+    expect(rowOf(name)).toBeUndefined();
+  });
+
+  it("refuses the whole removal while it is working on one, and says which, taking nothing off", async () => {
+    const made = await op("POST", BASE, { displayName: "Busy Bee", persona: "I am busy." });
+    const name = made.body.name as string;
+    const waiting = await held(s.op, s.opBoard, name, "Waiting", "backlog");
+    const working = await held(s.op, s.opBoard, name, "Working", "executing");
+    const refused = await op("DELETE", `${BASE}/${name}`);
+    expect([refused.status, refused.body.code, refused.body.todos]).toEqual([409, "employee_working", [working]]);
+    expect(refused.body.error).toContain(working);
+    expect(refused.body.error).toMatch(/stop that chat or wait for it to finish/i);
+    expect(row(waiting).assignee).toBe(name);
+    expect(rowOf(name)).toBeDefined();
+    // Once it has finished, the same request goes through.
+    h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(working);
+    expect((await op("DELETE", `${BASE}/${name}`)).status).toBe(200);
+    expect([row(waiting).assignee, row(working).assignee]).toEqual([null, name]);
+  });
+});
+
 describe("the board whose slug is personal", () => {
   const lend = (department: string, employee: string) =>
     h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, 'seed', ?)").run(department, employee, new Date().toISOString());

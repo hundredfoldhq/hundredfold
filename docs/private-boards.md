@@ -31,7 +31,7 @@ them, `PATCH` and `DELETE` on `/api/personal-employees/:name`). It is refused to
 browser (or, as for everything the operator does, the gateway's own token), to an agent session, to a board member, and with
 `409 operator_account_unset` while several owner accounts still share the operator. The name is made new each time, so it brings
 no earlier chat with it, and a file already under that name (even one that cannot be read as an employee) is never written over:
-the next name is taken. An instance with none behaves as it always has. These routes are `/api/personal-employees`, not under `/api/boards`: the board routes are the grants on a board, and a board's slug (the first personal board's is `personal`) is never taken for these.
+the next name is taken. Removing one takes it off the Todos it holds in backlog or blocked (each with its event; one in review, done or cancelled keeps it as its history), and is refused while it is working on a Todo (`409 employee_working`, naming it), with nothing taken off. An instance with none behaves as it always has. These routes are `/api/personal-employees`, not under `/api/boards`: the board routes are the grants on a board, and a board's slug (the first personal board's is `personal`) is never taken for these.
 
 A personal board's department holds employees that are its person's own. An employee is one only when its file
 names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route

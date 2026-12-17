@@ -109,7 +109,7 @@ function Row({ employee, busy, onChange, onRemove }: {
           </div>
         </div>
         <Button size="sm" variant="ghost" disabled={busy} aria-label={`Change ${employee.displayName}`} onClick={onChange}>Change</Button>
-        <RemoveControl name={employee.displayName} isSelf={false} busy={busy} onRemove={onRemove} question={`Remove ${employee.displayName}? Its chats stay, and a Todo it holds stays as it is.`} />
+        <RemoveControl name={employee.displayName} isSelf={false} busy={busy} onRemove={onRemove} question={`Remove ${employee.displayName}? Its chats stay and it comes off its Todos. One it is working on now has to stop first.`} />
       </div>
       {employee.changedOutside && (
         <details className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
@@ -126,7 +126,7 @@ function Row({ employee, busy, onChange, onRemove }: {
   )
 }
 
-const INTRO = "They work for you and read only what you can. Removing one keeps its chats; a Todo it holds stays as it is."
+const INTRO = "They work for you and read only what you can. Removing one keeps its chats and takes it off its Todos; one it is working on now has to stop first."
 
 const saveWords = (error: unknown): string =>
   (isUnsettled(error) ? "Choose which owner account is the operator first." : accountsErrorText(error))

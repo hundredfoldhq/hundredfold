@@ -35,7 +35,7 @@ describe("your employees", () => {
   it("says there are none, and says what removing one does", async () => {
     show()
     expect(await screen.findByText("You have none yet.")).toBeTruthy()
-    expect(screen.getByText(/Removing one keeps its chats; a Todo it holds stays as it is/)).toBeTruthy()
+    expect(screen.getByText(/Removing one keeps its chats and takes it off its Todos; one it is working on now has to stop first/)).toBeTruthy()
   })
 
   it("adds one from a name, what it does and an engine and model", async () => {
@@ -74,7 +74,7 @@ describe("your employees", () => {
     show()
     fireEvent.click(await screen.findByRole("button", { name: "Remove Ada" }))
     expect(api.removeOwnEmployee).not.toHaveBeenCalled()
-    expect(screen.getByText("Remove Ada? Its chats stay, and a Todo it holds stays as it is.")).toBeTruthy()
+    expect(screen.getByText("Remove Ada? Its chats stay and it comes off its Todos. One it is working on now has to stop first.")).toBeTruthy()
     api.listOwnEmployees.mockResolvedValue([])
     fireEvent.click(within(screen.getByRole("group", { name: /Remove Ada\?/ })).getByRole("button", { name: "Remove" }))
     await waitFor(() => expect(api.removeOwnEmployee).toHaveBeenCalledWith("ada"))
@@ -98,6 +98,16 @@ describe("your employees", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
     expect((await screen.findByTestId("own-employee-error")).textContent).toBe("engine is not available")
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Ada")
+  })
+
+  it("says why one it is working on cannot be removed, in the gateway's words, and leaves it listed", async () => {
+    api.listOwnEmployees.mockResolvedValue([own("ada")])
+    api.removeOwnEmployee.mockRejectedValue(new AccountsError(409, "Ada is working on STU-3 now. Stop that chat or wait for it to finish, then remove it.", undefined, "employee_working"))
+    show()
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Ada" }))
+    fireEvent.click(within(screen.getByRole("group", { name: /Remove Ada\?/ })).getByRole("button", { name: "Remove" }))
+    expect((await screen.findByRole("alert")).textContent).toContain("Ada is working on STU-3 now. Stop that chat or wait for it to finish")
+    expect(screen.getByTestId("own-employee-ada")).toBeTruthy()
   })
 
   it("labels one whose file was changed outside the app, with what the file says", async () => {
