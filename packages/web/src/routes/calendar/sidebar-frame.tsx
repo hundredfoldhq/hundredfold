@@ -59,13 +59,16 @@ function ViewAll() {
   )
 }
 
-/** The section's top row, as the other lists have one: on the desktop shell it steps over the window buttons and moves the window. */
+/** The section's top row, as the other lists have one: on the desktop shell it steps over the window buttons and moves the window.
+ *  The actions are one group so they wrap beneath the title together when the sidebar is narrow, as the chat list's do. */
 export function SideTop({ add }: { add?: ReactNode }) {
   return (
     <header {...dragRegionProps()} data-window-top-row="" className="cal-side__top">
       <h2 {...dragRegionProps()}>Calendar</h2>
-      <ViewAll />
-      {add ?? <button type="button" disabled aria-label="Add to the calendar" className="cal-bt cal-bt--soft cal-bt--icon"><Plus size={16} aria-hidden /></button>}
+      <div className="cal-side__actions">
+        <ViewAll />
+        {add ?? <button type="button" disabled aria-label="Add to the calendar" className="cal-bt cal-bt--soft cal-bt--icon"><Plus size={16} aria-hidden /></button>}
+      </div>
     </header>
   )
 }
