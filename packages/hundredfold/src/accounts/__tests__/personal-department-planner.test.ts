@@ -940,6 +940,41 @@ describe("the model a run will really use is the one judged", () => {
     }
   });
 
+  it("is not said to be sonnet where its runs use another: the employee's own list shows the file's model and the model its runs use", async () => {
+    try {
+      withDefault("opus");
+      const listed = (await op("GET", "/api/boards/personal/employees")).body.employees as Array<Record<string, unknown>>;
+      expect(listed.find((employee) => employee.name === plannerOf())).toMatchObject({ model: null, runModel: "opus" });
+      // An employee no calendar names has no model of its scheduler to say.
+      const made = await op("POST", "/api/boards/personal/employees", { displayName: "Reader", persona: "I read." });
+      expect(made.status, made.text).toBe(201);
+      expect(made.body).toMatchObject({ model: null });
+      expect(made.body).not.toHaveProperty("runModel");
+      expect((await op("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
+      withDefault("sonnet");
+      const moved = (await op("GET", "/api/boards/personal/employees")).body.employees as Array<Record<string, unknown>>;
+      expect(moved.find((employee) => employee.name === plannerOf())).toMatchObject({ model: null, runModel: "sonnet" });
+    } finally {
+      restore();
+    }
+  });
+
+  it("refuses a file that names sonnet under a list of opus, whoever's employee runs it", async () => {
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    const bytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    try {
+      config.calendar!.runs = { allowed: { models: ["opus"] } };
+      withDefault("opus");
+      const saved = await save(op, bytes.replace("model: null", "model: sonnet"));
+      expect([saved.status, issuesOf(saved)]).toEqual([422, [expect.stringMatching(/model sonnet is not one the operator allows|runs on the model sonnet, which the operator does not allow/)]]);
+      expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(bytes);
+    } finally {
+      config.calendar!.runs = original;
+      restore();
+    }
+  });
+
   it("is judged against a list the operator wrote, for an own employee that names none: held with a reason naming the model, never swapped", async () => {
     const config = h.context.getConfig();
     const original = config.calendar!.runs;

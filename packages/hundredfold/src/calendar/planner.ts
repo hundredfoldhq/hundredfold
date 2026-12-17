@@ -9,7 +9,7 @@ import { personIsActiveOwner } from "./privacy/personal-employees.js";
 import { calendarPersonOf } from "./own-employee.js";
 import { editConfigText } from "./runs/config-edit.js";
 import { inspectConfig, ownerSettings, readConfigText, readsExactly, writeConfigText } from "./runs/config.js";
-import { allowList, checkConfigText } from "./runs/gates.js";
+import { allowList, checkConfig, checkConfigText, resolveRunner } from "./runs/gates.js";
 import { readCalendarOwner } from "./store.js";
 
 /**
@@ -162,6 +162,19 @@ export function makePlanner(host: BoardHost, owner: string): PlannerOutcome {
 function calendarsOf(db: DatabaseType, person: string): string[] {
   const owners = db.prepare("SELECT owner FROM calendar_owners").pluck().all() as string[];
   return [...new Set([person, ...owners])].filter((owner) => calendarPersonOf(db, owner) === person);
+}
+
+/**
+ * The model the scheduler's runs use for this employee, where one of the person's calendars names it: the employee's own, else the
+ * engine's configured one. It is not the model the employee's chats use (the roster gives a Claude employee that names none an alias),
+ * and what is shown of the employee must not say the one when the other is meant. Undefined where no calendar names it.
+ */
+export function runModelOf(db: DatabaseType, config: HundredfoldConfig, person: string, name: string): string | null | undefined {
+  for (const owner of calendarsOf(db, person)) {
+    if (ownerSettings(owner).employee !== name) continue;
+    return resolveRunner(config, checkConfig(config, owner).settings).model ?? null;
+  }
+  return undefined;
 }
 
 /** What taking an employee away did to the calendar files that named it. */

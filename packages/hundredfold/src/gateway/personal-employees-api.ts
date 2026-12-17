@@ -1,11 +1,12 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { requestPerson } from "../accounts/request-account.js";
-import { releaseEmployee } from "../calendar/planner.js";
+import { declaredModelOf } from "../calendar/own-employee.js";
+import { releaseEmployee, runModelOf } from "../calendar/planner.js";
 import { personOf, type BoardActor } from "../calendar/privacy/boards.js";
 import { acceptPersonalEmployeeChange, changedOutside, employeeStanding, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
 import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
-import type { Employee } from "../shared/types.js";
+import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { readJsonBody } from "./http-helpers.js";
 import { operatorActor, personalBoard, type BoardHost } from "./private-boards.js";
 import { updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
@@ -34,15 +35,19 @@ const PERSONA_MAX = 20_000;
 const FIELDS = ["displayName", "persona", "engine", "model"] as const;
 
 /** The employee as the person's board shows it: with `changedOutside` where its file is not what they last saved. */
-function view(db: ReturnType<typeof initDb>, employee: Employee, createdAt: string | undefined): Record<string, unknown> {
+function view(db: ReturnType<typeof initDb>, config: HundredfoldConfig, employee: Employee, createdAt: string | undefined): Record<string, unknown> {
   const outside = changedOutside(db, employee);
+  const person = db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(employee.name) as string | undefined;
+  const runsOn = person === undefined ? undefined : runModelOf(db, config, person, employee.name);
   return {
     name: employee.name,
     displayName: employee.displayName,
     department: employee.department,
     persona: employee.persona ?? "",
     engine: employee.engine,
-    model: employee.model ?? null,
+    // What its file names: a Claude employee that names none is loaded with an alias, which is not a choice and not what its scheduler runs use.
+    model: declaredModelOf(employee.name) ?? null,
+    ...(runsOn === undefined ? {} : { runModel: runsOn }),
     ...(createdAt ? { createdAt } : {}),
     ...(outside ? { changedOutside: true, file: outside } : {}),
   };
@@ -95,7 +100,7 @@ function list(ask: Ask): true {
   const db = initDb();
   const roster = orgRegistry(ask.context.getConfig());
   const employees = personalEmployeesOf(db, ask.person).flatMap((name) => roster.get(name) ?? []);
-  json(ask.res, { employees: employees.map((employee) => view(db, employee, rowCreatedAt(db, employee.name))) });
+  json(ask.res, { employees: employees.map((employee) => view(db, ask.context.getConfig(), employee, rowCreatedAt(db, employee.name))) });
   return true;
 }
 
@@ -115,7 +120,7 @@ async function make(ask: Ask): Promise<true> {
   if (!fields) return true;
   const made = makeOwnEmployee(ask.host, ask.person, department, fields);
   if (!made.ok) return json(ask.res, { error: made.error }, 500), true;
-  json(ask.res, view(initDb(), made.employee, rowCreatedAt(initDb(), made.name)), 201);
+  json(ask.res, view(initDb(), ask.context.getConfig(), made.employee, rowCreatedAt(initDb(), made.name)), 201);
   return true;
 }
 
@@ -144,7 +149,7 @@ async function change(ask: Ask, name: string): Promise<true> {
   const db = initDb();
   acceptPersonalEmployeeChange(db, next);
   ask.context.emit("company:changed", { entity: "department", action: "updated", id: current.department });
-  json(ask.res, view(db, next, rowCreatedAt(db, name)));
+  json(ask.res, view(db, ask.context.getConfig(), next, rowCreatedAt(db, name)));
   return true;
 }
 

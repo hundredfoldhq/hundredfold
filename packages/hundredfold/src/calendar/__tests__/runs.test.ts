@@ -101,9 +101,18 @@ describe("a run", () => {
       const made = await expectStatus(call("POST", "/api/calendar/planner", {}), 201);
       expect(made.employee).toBe("planner");
       expect(fs.readFileSync(path.join(home, "calendar", "operator.md"), "utf-8")).toContain("employee: planner\n");
-      const run = await fireRun(h);
+      // The instance's default model is opus: the planner's file names none, and its run passes the session that model in so many words.
+      const handOut = h.context.getConfig;
+      h.context.getConfig = () => { const given = handOut(); return { ...given, engines: { ...given.engines, [given.engines.default]: { model: "opus" } } } as typeof given; };
+      let run: Awaited<ReturnType<typeof fireRun>>;
+      try {
+        expect(fs.readFileSync(path.join(home, "calendar", "operator.md"), "utf-8")).not.toMatch(/^model: (?!null)\S/m);
+        run = await fireRun(h);
+      } finally {
+        h.context.getConfig = handOut;
+      }
       const { input, session } = h.spawned[0]!;
-      expect(input).toMatchObject({ employee: "planner", engine: "claude", starter: { kind: "run" } });
+      expect(input).toMatchObject({ employee: "planner", engine: "claude", model: "opus", starter: { kind: "run" } });
       expect(input.requester).toEqual({ person: "@operator", source: "calendar_run", scopeBoard: null });
       expect(session.employee).toBe("planner");
       // Its session is told the same calendar and applies its changes by the same one submit.
