@@ -30,12 +30,13 @@ function plain(text: string): string {
   return UNMARKED.reduce((marked, spot) => marked.replace(spot, "$1$2\\"), text);
 }
 
-/** Where `words` last stand in `text` up to the end of a line, or -1. */
+/** Where `words` last stand in `text`, not inside a longer word and up to the end of a line, or -1. */
 function lastStanding(text: string, words: string): number {
   if (!words) return -1;
   for (let at = text.lastIndexOf(words); at >= 0; at = at === 0 ? -1 : text.lastIndexOf(words, at - 1)) {
     const next = text[at + words.length];
-    if (next === undefined || next === "\n" || next === "\r") return at;
+    const startsWord = at === 0 || /\s/.test(text[at - 1]!);
+    if (startsWord && (next === undefined || next === "\n" || next === "\r")) return at;
   }
   return -1;
 }

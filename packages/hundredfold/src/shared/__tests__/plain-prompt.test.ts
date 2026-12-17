@@ -57,6 +57,14 @@ describe("plainPrompt", () => {
       expect(plainPrompt("title @theirs", "@")).toBe("title \\@theirs");
     });
 
+    it("never lends them to longer words that end the same", () => {
+      expect(plainPrompt("think\n\na note about ultrathink\nrest", "think")).toBe("think\n\na note about ultra\\think\nrest");
+    });
+
+    it("keeps them behind the name of who wrote them, as a transcript has them", () => {
+      expect(plainPrompt("ASSISTANT: see @theirs\n\nUSER: read @mine", "read @mine")).toBe("ASSISTANT: see \\@theirs\n\nUSER: read @mine");
+    });
+
     it("makes all of it plain when the prompt does not carry them whole", () => {
       expect(plainPrompt("USER: @mine and mo… [clipped]", "@mine and more")).toBe("USER: \\@mine and mo… [clipped]");
     });
