@@ -9,7 +9,7 @@ import type { TodoFilters } from "@/lib/todos"
 import { FilterBar } from "../filter-bar"
 
 /* The Sprint filter takes several entries at once: ticking a row combines it with the
- * rest and keeps the menu open, "Any sprint" clears, and the chip summarises the choice. */
+ * rest and keeps the menu open, "All sprints" clears, and the chip summarises the choice. */
 
 const sprintApi = vi.hoisted(() => ({ listSprints: vi.fn() }))
 vi.mock("@/lib/sprint-api", async (importOriginal) => {
@@ -94,7 +94,7 @@ describe("the Sprint chip (desktop)", () => {
     fireEvent.click(screen.getByTestId("filter-sprint-active"))
     expect(latest.sprints).toEqual(["none", "active"])
     expect(screen.getByTestId("filter-sprint-active")).toBeTruthy()
-    await waitFor(() => expect(screen.getByTestId("filter-chip-sprint").textContent).toContain("No sprint, Sprint 1 (active)"))
+    await waitFor(() => expect(screen.getByTestId("filter-chip-sprint").textContent).toContain("Backlog, Sprint 1 (active)"))
 
     fireEvent.click(screen.getByTestId("filter-sprint-none"))
     expect(latest.sprints).toEqual(["active"])
@@ -104,7 +104,7 @@ describe("the Sprint chip (desktop)", () => {
     await waitFor(() => expect(screen.getByTestId("filter-chip-sprint").textContent).not.toContain("Sprint 1"))
   })
 
-  it("combines two named sprints, and Any sprint clears the lot", async () => {
+  it("combines two named sprints, and All sprints clears the lot", async () => {
     setMobile(false)
     mount({ status: "open", sprints: [NEXT.id] })
     openChip()
@@ -136,7 +136,7 @@ describe("an entry the menu does not list", () => {
 })
 
 describe("the Sprint panel (phone sheet)", () => {
-  it("ticks rows in place, then Any sprint clears and returns to the list", async () => {
+  it("ticks rows in place, then All sprints clears and returns to the list", async () => {
     setMobile(true)
     mount({ status: "open", sprints: ["none"] })
     fireEvent.click(screen.getByRole("button", { name: "Filter todos" }))
@@ -145,11 +145,11 @@ describe("the Sprint panel (phone sheet)", () => {
     fireEvent.click(await within(sheet).findByRole("button", { name: /Active sprint/ }))
     expect(latest.sprints).toEqual(["none", "active"])
     // Still on the Sprint panel.
-    expect(within(sheet).getByRole("button", { name: /Not in a sprint/ })).toBeTruthy()
-    fireEvent.click(within(sheet).getByRole("button", { name: /Not in a sprint/ }))
+    expect(within(sheet).getByRole("button", { name: /Backlog \(no sprint\)/ })).toBeTruthy()
+    fireEvent.click(within(sheet).getByRole("button", { name: /Backlog \(no sprint\)/ }))
     expect(latest.sprints).toEqual(["active"])
-    fireEvent.click(within(sheet).getByRole("button", { name: /Any sprint/ }))
+    fireEvent.click(within(sheet).getByRole("button", { name: /All sprints/ }))
     expect(latest.sprints).toBeUndefined()
-    expect(within(sheet).queryByRole("button", { name: /Any sprint/ })).toBeNull()
+    expect(within(sheet).queryByRole("button", { name: /All sprints/ })).toBeNull()
   })
 })

@@ -22,6 +22,7 @@ import { awaitRemoteHostForRetry } from "./remote-ready.js";
 import { ENGINE_SWITCHED_REASON } from "../../shared/engine-switch.js";
 import { withLeftBackgroundTasksCleared } from "../left-background-tasks.js";
 import { isSignedOutError, recordLoginStop } from "../login-stops.js";
+import { recordMessageEvent, recordReply } from "../message-events.js";
 
 export interface RateLimitTurnArgs {
   input: TurnInput;
@@ -55,7 +56,10 @@ async function settleRecoveredTurn(
 ): Promise<Session | undefined> {
   const sessionId = args.input.session.id;
   const text = turnDisplayText(recovered.result, recovered.error);
-  if (text) insertMessage(sessionId, "assistant", text);
+  if (text) {
+    insertMessage(sessionId, "assistant", text);
+    recordReply(sessionId);
+  }
   // The target that answered after the limit (a stand-in, or the own one once it reopened) can be signed out too.
   const ranOn = getSession(sessionId) ?? args.input.session;
   if (isSignedOutError(ranOn.engine, recovered.error)) recordLoginStop(args.input, ranOn);
@@ -347,6 +351,7 @@ function usageLimitRetryPrompt(input: TurnInput, plan: TurnPlan): () => string {
  */
 export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session | undefined> {
   const { input, plan } = args;
+  recordMessageEvent(input.session.id, "limitStop");
   const outcome = await handleRateLimit({
     session: input.session,
     attemptToken: input.attemptToken,

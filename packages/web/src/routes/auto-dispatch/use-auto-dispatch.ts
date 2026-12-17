@@ -14,7 +14,7 @@ import {
   type UsageSample,
 } from "@/lib/api-auto-dispatch"
 
-/** Status, tick log and session re-read cadence while visible — the Limits page's. */
+/** Status, tick log and session re-read cadence while visible — the Engines page's. */
 export const LIVE_REFRESH_INTERVAL_MS = 60_000
 /** Usage samples are collapsed to one per five minutes on the gateway, so
  *  asking more often than that can never show anything new. */

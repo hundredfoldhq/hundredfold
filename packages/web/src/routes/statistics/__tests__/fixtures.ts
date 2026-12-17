@@ -93,7 +93,11 @@ export function usageFixture(opts: FixtureOptions = {}): UsageAnalytics {
       turns: 3 * wave,
       turnsWithoutTokens: 0,
     }
-    return { ...spend, start, end: bucketEnd(start, bucket, to), sessions: wave, activeMs: wave * 11 * 60_000, messages: { toAgents: 4 * wave, fromAgents: 3 * wave } }
+    return { ...spend, start, end: bucketEnd(start, bucket, to), sessions: wave, activeMs: wave * 11 * 60_000, messages: { toAgents: 4 * wave, fromAgents: 3 * wave },
+      messageKinds: { operatorToAgent: 2 * wave, agentToOperator: 2 * wave, agentToAgent: wave, systemToAgent: wave, unrecorded: 0 },
+      problems: { notDelivered: wave % 3, turnError: wave % 2, limitStop: wave % 4 === 0 ? 1 : 0 },
+      comments: { byOperator: wave, byAgents: 2 * wave },
+    }
   })
   const bucketTokens = buckets.map((entry) => entry.tokens)
   const all = sum(bucketTokens)
@@ -123,6 +127,7 @@ export function usageFixture(opts: FixtureOptions = {}): UsageAnalytics {
   return {
     range: { from, to, timeZone: opts.timeZone ?? "UTC", bucket },
     tokensSince: opts.tokensSince === undefined ? "2026-11-02T09:00:00.000Z" : opts.tokensSince,
+    messageKindsSince: "2026-12-16T09:00:00.000Z",
     totals: {
       tokens: totalTokens,
       cost: Number(buckets.reduce((s, b) => s + (b.cost ?? 0), 0).toFixed(2)),
@@ -131,6 +136,19 @@ export function usageFixture(opts: FixtureOptions = {}): UsageAnalytics {
       sessions: buckets.reduce((s, b) => s + b.sessions, 0),
       activeMs: buckets.reduce((s, b) => s + b.activeMs, 0),
       messages: { toAgents: buckets.reduce((s, b) => s + b.messages.toAgents, 0), fromAgents: buckets.reduce((s, b) => s + b.messages.fromAgents, 0) },
+      messageKinds: {
+        operatorToAgent: buckets.reduce((s, b) => s + b.messageKinds.operatorToAgent, 0),
+        agentToOperator: buckets.reduce((s, b) => s + b.messageKinds.agentToOperator, 0),
+        agentToAgent: buckets.reduce((s, b) => s + b.messageKinds.agentToAgent, 0),
+        systemToAgent: buckets.reduce((s, b) => s + b.messageKinds.systemToAgent, 0),
+        unrecorded: buckets.reduce((s, b) => s + b.messageKinds.unrecorded, 0),
+      },
+      problems: {
+        notDelivered: buckets.reduce((s, b) => s + b.problems.notDelivered, 0),
+        turnError: buckets.reduce((s, b) => s + b.problems.turnError, 0),
+        limitStop: buckets.reduce((s, b) => s + b.problems.limitStop, 0),
+      },
+      comments: { byOperator: buckets.reduce((s, b) => s + b.comments.byOperator, 0), byAgents: buckets.reduce((s, b) => s + b.comments.byAgents, 0) },
     },
     buckets,
     byEngine: groups(engineShares.sort((a, b) => b[1] - a[1])),
@@ -149,6 +167,12 @@ export function usageFixture(opts: FixtureOptions = {}): UsageAnalytics {
   }
 }
 
+const NO_EVENTS = {
+  messageKinds: { operatorToAgent: 0, agentToOperator: 0, agentToAgent: 0, systemToAgent: 0, unrecorded: 0 },
+  problems: { notDelivered: 0, turnError: 0, limitStop: 0 },
+  comments: { byOperator: 0, byAgents: 0 },
+}
+
 /** An answer for a range with nothing in it. */
 export function emptyUsage(opts: Pick<FixtureOptions, "from" | "to" | "bucket"> = {}): UsageAnalytics {
   const base = usageFixture(opts)
@@ -156,8 +180,9 @@ export function emptyUsage(opts: Pick<FixtureOptions, "from" | "to" | "bucket"> 
   return {
     ...base,
     tokensSince: null,
-    totals: { tokens: zero, cost: null, turns: 0, turnsWithoutTokens: 0, sessions: 0, activeMs: 0, messages: { toAgents: 0, fromAgents: 0 } },
-    buckets: base.buckets.map((entry) => ({ ...entry, tokens: zero, cost: null, turns: 0, turnsWithoutTokens: 0, sessions: 0, activeMs: 0, messages: { toAgents: 0, fromAgents: 0 } })),
+    messageKindsSince: null,
+    totals: { tokens: zero, cost: null, turns: 0, turnsWithoutTokens: 0, sessions: 0, activeMs: 0, messages: { toAgents: 0, fromAgents: 0 }, ...NO_EVENTS },
+    buckets: base.buckets.map((entry) => ({ ...entry, tokens: zero, cost: null, turns: 0, turnsWithoutTokens: 0, sessions: 0, activeMs: 0, messages: { toAgents: 0, fromAgents: 0 }, ...NO_EVENTS })),
     byEngine: [],
     byModel: [],
     byAccount: [],

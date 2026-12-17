@@ -106,7 +106,7 @@ off it, it is made private, or your account is disabled. You are told that you n
 Nothing more is shown, read out or sent, and nothing you type or say reaches the session.
 
 **Stopping a session** you may not read says whether it was running and how many background tasks
-it had, and nothing of what they were. The Limits page does not name a stopped session you may not
+it had, and nothing of what they were. The Engines page does not name a stopped session you may not
 read: it says there are some, and trying the login again restarts them with the rest.
 
 **The remote MCP connector is the one exception, for writing.** It is a single session for each

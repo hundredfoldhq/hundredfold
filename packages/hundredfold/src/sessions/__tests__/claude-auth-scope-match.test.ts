@@ -13,7 +13,7 @@ import { claudeAccountsFor } from "../../shared/engine-limits-accounts.js";
 
 /**
  * The turn path files a Claude outage under `claudeAuthScope`; the login watch reads and writes the same ledger under
- * `claudeOutageScope`. If they disagree for a login, the Limits page misses its refusal and a told expiry is told twice.
+ * `claudeOutageScope`. If they disagree for a login, the Engines page misses its refusal and a told expiry is told twice.
  */
 function scopes(employee: Employee, config: HundredfoldConfig): { turn: string; watch: string } {
   hoisted.config = config;

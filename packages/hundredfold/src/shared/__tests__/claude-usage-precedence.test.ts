@@ -6,7 +6,7 @@
  * for an account it holds no reading for. That is indistinguishable from a
  * genuinely idle account on its own — but not when the CLI, which reads its
  * percentages off the rate-limit headers of real requests, says otherwise.
- * These tests pin that tie-break so the Limits page never renders 0% over a
+ * These tests pin that tie-break so the Engines page never renders 0% over a
  * live session that is really at 12%.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";

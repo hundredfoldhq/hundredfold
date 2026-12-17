@@ -7,7 +7,7 @@ import type { EngineLimitEngineSnapshot } from "./types.js";
 /**
  * A bounded history of the account's live Claude readings (US4) —
  * the one thing the Auto-Dispatch page's usage graph needed that the tree did
- * not have: the Limits page and the engine-health refresh both read the
+ * not have: the Engines page and the engine-health refresh both read the
  * account and keep nothing.
  *
  * Recorded on the Claude collector's live path, which is the one place every
@@ -15,7 +15,7 @@ import type { EngineLimitEngineSnapshot } from "./types.js";
  * so a hook on `collectEngineLimits` would miss the readings that matter most.
  * Advisory, like the engine-health store: reads and writes swallow their own
  * errors, and a lost sample under a race between two writers (the gateway and
- * `hundredfold limits` on the same host; the preview, the Limits page and the loop
+ * `hundredfold limits` on the same host; the preview, the Engines page and the loop
  * in-process) is accepted, which is why the write goes whole to a per-process
  * temporary name and is renamed — a fixed name would let two writers tear
  * each other, and then the file rather than a sample is what is lost.

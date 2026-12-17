@@ -19,10 +19,11 @@ import { preloadSubBoardDialog } from "./sub-board-dialog-lazy"
 import { moveOptionsOf, moveRows, type MoveOptions } from "./move-menu"
 import { AssignMenu, AssignMenuItems, AssignSheet, type CardAssign } from "./assign-menu"
 import { canAssignFromBoard } from "./assign-triggers"
+import { DispatchLaterDialog, DispatchLaterItems, type CardDispatchLater } from "./dispatch-later-menu"
 
 /* Right-click a board card for the actions the board has, without dragging it
  * or opening it: Open, Dispatch (the Todo page's own button, for a Todo that can
- * start), Turn auto-dispatch on/off (for a Todo the board walk could start), View as board (its sub-Todos in a pop-up, when it has any), a move to
+ * start), Dispatch later (a flyout of quick times and a picker, for a Todo in the backlog), Turn auto-dispatch on/off (for a Todo the board walk could start), View as board (its sub-Todos in a pop-up, when it has any), a move to
  * any column the card can legally go to, keep on Home, and, on a desktop, a move
  * between sprints. "Assign to" gives the Todo an employee or a person from a flyout of each (assign-menu.tsx), and the assignee circle
  * on a card or row opens just those two, under the circle; on a phone both are one sheet.
@@ -81,6 +82,8 @@ export interface BoardCardMenuOptions {
   onKeep?: (vars: { id: string; kept: boolean }) => void
   /** Dispatch the Todo, as the Todo page's button does. Absent = no Dispatch row. `pending` lists the Todos being dispatched. */
   dispatch?: { run: (id: string, opts?: { refocus?: boolean; scope?: () => ParentNode | null }) => void; pending: ReadonlySet<string> }
+  /** Schedule the Todo's dispatch for a later time, as the Todo page's Dispatch later does. Absent = no row. */
+  dispatchLater?: CardDispatchLater
   /** Turn the Todo's auto-dispatch on or off (one row that reads its current state). Absent = no row. */
   autoDispatch?: (vars: { id: string; autoStart: boolean }) => void
   /** Sprints to offer, when the board has them in reach (not on a phone). */
@@ -182,8 +185,23 @@ export function useBoardCardMenu(options: BoardCardMenuOptions) {
     closeMenu(target, latest)
   }
   const onSheet = () => setTarget((last) => last && { ...last, view: "sheet" })
-  const menu = target && live ? <CardMenuHost key={target.seq} target={{ ...target, item: live }} options={options} onClose={close} onSheet={onSheet} /> : null
+  const pick = useDispatchLaterDialog(options)
+  const menu = (
+    <>
+      {target && live ? <CardMenuHost key={target.seq} target={{ ...target, item: live }} options={options} onClose={close} onSheet={onSheet} onPickTime={pick.open} /> : null}
+      {pick.dialog}
+    </>
+  )
   return { onContextMenu, onKeyDown, onClick, menu }
+}
+
+/** The Dispatch later picker's dialog: a surface of its own, opened as the menu closes (not a view the menu swaps to), so the menu's
+ *  close takes nothing down with it and the dialog keeps its own place and focus. */
+function useDispatchLaterDialog({ itemsByStatus, dispatchLater }: BoardCardMenuOptions) {
+  const [pickFor, setPickFor] = useState<string | null>(null)
+  const item = pickFor ? findCard(itemsByStatus, pickFor) : undefined
+  const dialog = item && dispatchLater ? <DispatchLaterDialog item={item} dispatchLater={dispatchLater} onClose={() => setPickFor(null)} /> : null
+  return { open: setPickFor, dialog }
 }
 
 /** A menu opened from the circle by the keyboard (a click with no pointer) leaves focus on the menu's list, where Right and Enter do
@@ -204,7 +222,7 @@ function useFocusFirstAssignEntry(wanted: boolean) {
 }
 
 /** The menu for the target's view: the card's, the assign entries under a circle, or the phone's sheet. */
-function CardMenuHost({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
+function CardMenuHost({ target, options, onClose, onSheet, onPickTime }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void; onPickTime: (id: string) => void }) {
   const { item } = target
   const { assign } = options
   useFocusFirstAssignEntry(target.view === "assign" && target.point.keyboard === true)
@@ -216,7 +234,7 @@ function CardMenuHost({ target, options, onClose, onSheet }: { target: MenuTarge
       </PointMenu>
     )
   }
-  return <BoardCardMenu target={target} options={options} onClose={onClose} onSheet={onSheet} />
+  return <BoardCardMenu target={target} options={options} onClose={onClose} onSheet={onSheet} onPickTime={onPickTime} />
 }
 
 /** The menu was opened from a card by the keyboard: focus goes back to that card's title, which a move has by now put in
@@ -247,7 +265,7 @@ function ViewAsBoardRow({ onSelect }: { onSelect: () => void }) {
   )
 }
 
-function BoardCardMenu({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
+function BoardCardMenu({ target, options, onClose, onSheet, onPickTime }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void; onPickTime: (id: string) => void }) {
   const { item } = target
   const { sprints, onKeep, onOpen, onMove, onViewAsBoard, dispatch, assign } = options
   // The current column is where the card already is: only the others are moves.
@@ -260,6 +278,7 @@ function BoardCardMenu({ target, options, onClose, onSheet }: { target: MenuTarg
           Open
         </ContextMenuItem>
         {dispatch && <DispatchItem item={item} dispatch={dispatch} keyboard={target.point.keyboard === true} scope={options.scope} />}
+        {options.dispatchLater && <DispatchLaterItems item={item} dispatchLater={options.dispatchLater} onPick={() => onPickTime(item.id)} />}
         <AutoDispatchItem item={item} onToggle={options.autoDispatch} />
         {onViewAsBoard && (options.subTodosOf?.(item.id) ?? 0) > 0 && <ViewAsBoardRow onSelect={() => onViewAsBoard(item.id)} />}
         <KeepItem item={item} onKeep={onKeep} />

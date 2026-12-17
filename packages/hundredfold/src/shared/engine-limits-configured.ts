@@ -29,7 +29,7 @@ export function fallbackEngines(entries: unknown): Set<string> {
 }
 
 /**
- * What "configured" means for the Limits surface, stated once: the engines in
+ * What "configured" means for the Engines surface, stated once: the engines in
  * use, and every engine with a block under `engines`. An engine the registry
  * merely supports is not configured, so the screen never offers a card for it.
  */

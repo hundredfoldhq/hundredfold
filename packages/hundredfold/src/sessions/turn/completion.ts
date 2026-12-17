@@ -11,6 +11,7 @@ import { notifyParentSessionAndWait } from "../callbacks.js";
 import { notifyLateTurnCost, notifySessionSettled } from "../settled-listeners.js";
 import type { CompactionStats } from "../../shared/compaction-stats.js";
 import type { TurnSurface } from "./types.js";
+import { recordMessageEvent } from "../message-events.js";
 
 /** The three ways a turn can end. Anything else is not terminal. */
 export type TurnOutcome = "succeeded" | "failed" | "interrupted";
@@ -89,6 +90,7 @@ export async function settleTurn(input: SettleTurnInput): Promise<Session | unde
     if (input.accounting) notifyLateTurnCost(input.sessionId);
     return undefined;
   }
+  noteTurnEnd(input);
   if (input.compaction) input.surface.compacted?.(input.compaction);
 
   const report = {
@@ -103,6 +105,11 @@ export async function settleTurn(input: SettleTurnInput): Promise<Session | unde
   await input.surface.settled({ session: settled, ...report });
   notifySessionSettled(settled);
   return settled;
+}
+
+/** What the Statistics page counts about a turn that ended: a failure is a turn error. */
+function noteTurnEnd(input: SettleTurnInput): void {
+  if (input.outcome === "failed") recordMessageEvent(input.sessionId, "turnError");
 }
 
 /**

@@ -16,7 +16,7 @@ import type { TurnInput } from "./turn/types.js";
 /**
  * Which turns a signed-out login stopped.
  *
- * A turn refused for its login is written down against that exact login (the key the Limits page
+ * A turn refused for its login is written down against that exact login (the key the Engines page
  * lists it under), so that signing in can be followed by one press rather than a visit to every
  * session. Only a refusal of the login is recorded: a usage limit waits and resumes by itself.
  */

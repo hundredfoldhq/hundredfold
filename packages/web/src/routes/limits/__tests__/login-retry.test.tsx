@@ -1,5 +1,5 @@
 /**
- * Limits page — a login that stopped sessions: what it lists, when the button shows, and what each end of a retry says.
+ * Engines page — a login that stopped sessions: what it lists, when the button shows, and what each end of a retry says.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"

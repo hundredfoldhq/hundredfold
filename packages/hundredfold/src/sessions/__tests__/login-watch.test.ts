@@ -588,7 +588,7 @@ describe("Claude: one alert for one expired login, on every profile and account,
       observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, at(60_000));
       settle();
       expect(hoisted.sent).toHaveLength(1);
-      // This read sees the new login and closes the quiet outage; the Limits page reads it as ok from then on.
+      // This read sees the new login and closes the quiet outage; the Engines page reads it as ok from then on.
       await checkEngineLogins(config(), at(15 * 60_000));
       const logins = await checkEngineLogins(config(), at(16 * 60_000));
       expect(logins.find((login) => login.location === "remote")?.state).toBe("ok");

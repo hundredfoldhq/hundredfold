@@ -80,7 +80,7 @@ export const APP_PAGES: readonly AppPage[] = [
   pageWithChild({ id: 'settings', title: 'Settings', icon: 'settings', base: '/settings', key: 'section', accept: isSettingsSection }),
   plainPage('org', 'Org', 'org', '/org'),
   pageWithChild({ id: 'cron', title: 'Cron', icon: 'cron', base: '/cron', key: 'jobId' }),
-  plainPage('limits', 'Limits', 'limits', '/limits'),
+  plainPage('limits', 'Engines', 'limits', '/limits'),
   plainPage('statistics', 'Statistics', 'statistics', '/statistics'),
   notesPage,
   plainPage('auto-dispatch', 'Auto-Dispatch', 'auto-dispatch', '/auto-dispatch'),

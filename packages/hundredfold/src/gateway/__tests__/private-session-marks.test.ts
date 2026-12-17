@@ -74,7 +74,7 @@ describe("what a session is handed is recorded against it", () => {
     expect(marksOf(reader)).toEqual(["home"]);
   });
 
-  it("the title of one a sign-out stopped, as the Limits page lists it to a member", async () => {
+  it("the title of one a sign-out stopped, as the Engines page lists it to a member", async () => {
     const [stopped, member, other] = [newSession("insider"), newSession("insider"), newSession("route-worker")];
     markSession(db, stopped, "home");
     db.prepare("UPDATE sessions SET title = 'The roof quote', attempt_token = 'a1', attempt_outcome = 'failed' WHERE id = ?").run(stopped);

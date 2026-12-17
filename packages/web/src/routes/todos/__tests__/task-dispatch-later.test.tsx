@@ -95,6 +95,33 @@ describe("Dispatch later", () => {
     expect(when.getTime()).toBeGreaterThan(Date.now())
   })
 
+  it("arms the next 01:00 from the 1am preset, one click, on the rail's Dispatch later picker", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-12", at: "x" })
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-dispatchLater"))
+    const preset = await screen.findByTestId("dispatch-preset-1am")
+    // Says which night it means, e.g. "Thu 17 Dec, 01:00".
+    expect(preset.textContent).toMatch(/^1am(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2} [A-Z][a-z]{2}, 01:00$/)
+    fireEvent.click(preset)
+    await waitFor(() => expect(scheduleDispatch).toHaveBeenCalledTimes(1))
+    const [id, at] = scheduleDispatch.mock.calls[0]
+    expect(id).toBe("TSK-12")
+    const when = new Date(at as string)
+    expect([when.getHours(), when.getMinutes()]).toEqual([1, 0])
+    expect(when.getTime()).toBeGreaterThan(Date.now())
+    expect(when.getTime()).toBeLessThanOrEqual(Date.now() + 24 * 3_600_000 + 3_600_000)
+  })
+
+  it("keeps the date-only Start and Due pickers free of the 1am preset", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full()))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-start"))
+    expect(await screen.findByTestId("start-picker")).toBeTruthy()
+    expect(screen.queryByTestId("start-preset-1am")).toBeNull()
+    expect(screen.queryByTestId("dispatch-preset-1am")).toBeNull()
+  })
+
   it("names the pickers that hold a calendar or a time field dialogs, and the option lists menus", async () => {
     getWorkItem.mockResolvedValue(detailOf(full()))
     renderTask()

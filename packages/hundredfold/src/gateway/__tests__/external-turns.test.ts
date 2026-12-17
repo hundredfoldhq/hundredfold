@@ -174,6 +174,36 @@ describe("syncExternalTurn", () => {
     expect(reg.getMessages(id).map((m) => m.content)).toEqual([typed, "because"]);
   });
 
+  it("writes down who sent each message it adds, once, and nothing for rows it only reconciles", async () => {
+    const db = (await import("../../shared/db.js")).initDb();
+    const kindsOf = (sessionId: string) => (db.prepare("SELECT kind FROM message_events WHERE session_id = ? ORDER BY id").all(sessionId) as Array<{ kind: string }>).map((row) => row.kind);
+    const typed = makeSession();
+    const file = writeTranscript([
+      { type: "user", text: "typed in the terminal", ts: iso(10_000) },
+      { type: "assistant", text: "answered there", ts: iso(5_000) },
+    ]);
+    const stop = { hook_event_name: "Stop", session_id: "cli-kinds", transcript_path: file };
+    expect(ext.syncExternalTurn(typed, emit, stop)).toBe(2);
+    expect(ext.syncExternalTurn(typed, emit, stop)).toBe(0);
+    expect(kindsOf(typed)).toEqual(["operatorToAgent", "agentToOperator"]);
+
+    // The hook's own text, when there is no transcript to read: in a session that reports to another, its answer.
+    const child = makeSession();
+    db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(typed, child);
+    expect(ext.syncExternalTurn(child, emit, { hook_event_name: "Stop", session_id: "gone", transcript_path: "/nope.jsonl", last_assistant_message: "late report" })).toBe(1);
+    expect(kindsOf(child)).toEqual(["agentToAgent"]);
+
+    const gatewayTurn = makeSession();
+    reg.insertMessage(gatewayTurn, "user", "sent from the chat");
+    reg.insertMessage(gatewayTurn, "assistant", "the answer");
+    const same = writeTranscript([
+      { type: "user", text: "sent from the chat", ts: iso(-1_000) },
+      { type: "assistant", text: "the answer, in full", ts: iso(-2_000) },
+    ]);
+    expect(ext.syncExternalTurn(gatewayTurn, emit, { hook_event_name: "Stop", session_id: "cli-same", transcript_path: same })).toBe(0);
+    expect(kindsOf(gatewayTurn)).toEqual([]);
+  });
+
   it("collapses a usage-limit retry storm — N identical adjacent user turns become one row, anchor still advances to the newest entry", () => {
     const id = makeSession();
     const now = Date.now();

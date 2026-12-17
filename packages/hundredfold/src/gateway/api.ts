@@ -91,6 +91,8 @@ import {
   recordChildReportedToParent,
   RESTART_ACK_META_KEY,
 } from "../sessions/registry.js";
+import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
+import { isScheduledReplay } from "../sessions/message-events-schema.js";
 import { claimIncomingTurn, IDEMPOTENCY_KEY_WINDOW_MS, isDuplicateSend, lateralSendDedupeKey, lateralSendKeyedDedupeKey } from "../sessions/incoming-turn.js";
 import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../sessions/queued-send-supersede.js";
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
@@ -4295,6 +4297,7 @@ export async function handleApiRequest(
       rehomeAttachmentsToSession(attachments, session.id);
       const delegationMedia = fileIdsToMedia(attachments);
       insertMessage(session.id, "user", spawnBrief, delegationMedia.length > 0 ? delegationMedia : undefined);
+      recordMessageEvent(session.id, incomingKindOf("user", undefined, delegationCaller.kind === "session" ? "agent" : "operator"));
 
       // 3. LINK — BEFORE any dispatch step (017d codex review finding 1). The
       //    whole point of the in-process transaction is that the work item ↔
@@ -4494,7 +4497,7 @@ export async function handleApiRequest(
         deadLetterSessionDelivery(callbackDelivery.id, STOPPED_SESSION_NOT_DELIVERED);
         releaseSelfCompactionOfDelivery(callbackDelivery);
         withdrawPendingSwitchOfDelivery(callbackDelivery);
-        refuseStoppedSession(res, session);
+        refuseStoppedSession(res, session, req.headers);
         return;
       }
       // An automatic update from a child this session stopped listening to is
@@ -4565,7 +4568,7 @@ export async function handleApiRequest(
         const targetParentId = reportingParentSessionId(session);
         // Whoever may stop a session may start it again by messaging it; anyone
         // else is told it was not delivered, so it never wakes a handed-over folder.
-        if (isStoppedByUser(session) && !sessionIsWithinReach(session, caller.id) && refuseStoppedSession(res, session)) return;
+        if (isStoppedByUser(session) && !sessionIsWithinReach(session, caller.id) && refuseStoppedSession(res, session, req.headers)) return;
         const callerIsAboveTarget = isAboveSession(session, caller.id);
         const targetSessionId = params.id;
         // A caller-named key outranks the content identity: a retry after a timeout is
@@ -4603,6 +4606,7 @@ export async function handleApiRequest(
             || callerIsAboveTarget || isAboveSession(caller, session.id),
         });
         if (!plan.ok) {
+          if (!isScheduledReplay(req.headers)) recordMessageEvent(caller.id, "notDelivered");
           res.writeHead(plan.status, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: plan.error }));
           return;
@@ -4650,7 +4654,7 @@ export async function handleApiRequest(
         };
       } else if (body.role === "notification" && !deliberateTag && isStoppedByUser(session)) {
         // No session sent it (a compaction turn, an operator relay): never a deliberate start.
-        return void refuseStoppedSession(res, session);
+        return void refuseStoppedSession(res, session, req.headers);
       } else if (
         msgCaller.kind === "operator" &&
         body.role === "notification" &&
@@ -4890,6 +4894,7 @@ export async function handleApiRequest(
         incomingMessageId = claim.messageId;
       }
       // Every duplicate answer has returned above, so what reaches here is queued.
+      recordMessageEvent(session.id, incomingKindOf(messageRole, notificationMeta, msgCaller.kind === "session" ? "agent" : "operator"));
       chargeLateralSend?.();
       if (parentFollowUp) {
         const preview = clipSessionMessage(parentFollowUp.message, 220);
@@ -5507,6 +5512,7 @@ function scheduleTranscriptBackfill(sessionId: string, engineSessionId: string, 
       const db = initDb();
       const txn = db.transaction((items: Array<{ role: string; content: string }>) => {
         for (const tm of items) {
+          // No message event: this copies an old conversation in for display. Nothing is sent now, and the transcript does not say who sent it.
           insertMessage(sessionId, tm.role, tm.content);
         }
       });

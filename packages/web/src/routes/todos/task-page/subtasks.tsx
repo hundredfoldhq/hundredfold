@@ -47,6 +47,7 @@ export function SubTasksSection({
   onAddSubTask,
   onViewBoard,
   dispatch,
+  dispatchLater,
 }: {
   node: WorkItemTreeNodeWire | undefined
   parentDepth: number
@@ -61,6 +62,8 @@ export function SubTasksSection({
   onViewBoard: () => void
   /** Dispatches a sub-task from its right-click menu, as the board's card menu does. Absent = no Dispatch row. */
   dispatch?: BoardCardMenuOptions["dispatch"]
+  /** Schedules a sub-task's dispatch from the same menu. Absent = no Dispatch later row. */
+  dispatchLater?: BoardCardMenuOptions["dispatchLater"]
 }) {
   const children = node?.children ?? []
   // Counts cover the whole SUBTREE (the board's 2/5 roll-up counts descendants
@@ -76,7 +79,7 @@ export function SubTasksSection({
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState("")
   const [openFor, setOpenFor] = useState<{ id: string; kind: "status" | "assign" } | null>(null)
-  const subTaskMenu = useSubTaskMenu({ rows: children, onOpenChild, onChildStatus, dispatch })
+  const subTaskMenu = useSubTaskMenu({ rows: children, onOpenChild, onChildStatus, dispatch, dispatchLater })
 
   // At the cap an empty group can offer nothing at all, so it stays out of the
   // document entirely rather than heading a list nobody can add to.

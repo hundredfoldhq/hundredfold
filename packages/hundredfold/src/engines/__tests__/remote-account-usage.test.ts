@@ -186,7 +186,7 @@ describe("the gateway's side of the reading", () => {
 
 const { cachedRemoteAccountReader, clearRemoteAccountReaderCache } = await import("../remote-account-usage.js");
 
-describe("the cached reader the Limits page uses", () => {
+describe("the cached reader the Engines page uses", () => {
   const live = { name: "claude", available: true, status: "live" as const, source: "t", refreshedAt: new Date().toISOString(), models: [] };
 
   it("never makes a request wait on a slow host beyond its budget, and serves the reading once it lands", async () => {
