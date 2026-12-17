@@ -296,7 +296,8 @@ function joined(calendar: Calendar, job: Job, placed: Placement[]): Placement[] 
  * it that does, or the span's first. A block as long as the work wants (or as long as the breaks allow) is chosen over a shorter
  * one nearer `aim`, which would leave the rest of the work to be cut into a second block.
  */
-function nearestIn(calendar: Calendar, work: Workload, filling: Filling, span: Span, aim: number, rested: boolean): Span | null {
+function nearestIn(calendar: Calendar, work: Workload, filling: Filling, span: Span, target: { aim: number; rested: boolean }): Span | null {
+  const { aim, rested } = target
   const low = ceilGrid(span.start)
   const high = floorGrid(span.end)
   if (high <= low) return null
@@ -331,7 +332,7 @@ function fillAround(calendar: Calendar, work: Workload, filling: Filling, spans:
     let open = free
     while (filling.left > 0) {
       const options = open.flatMap((span) => {
-        const block = nearestIn(calendar, work, filling, span, aim, rested)
+        const block = nearestIn(calendar, work, filling, span, { aim, rested })
         return block ? [{ span, block }] : []
       })
       if (options.length === 0) break

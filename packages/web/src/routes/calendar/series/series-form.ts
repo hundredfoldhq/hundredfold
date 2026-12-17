@@ -36,6 +36,15 @@ export interface SeriesForm {
   employee: string
 }
 
+/** The editor's three fields for a series' preferred time. */
+function preferredFields({ template }: SeriesWire): Pick<SeriesForm, "preferredTime" | "preferredFlex" | "preferredWas"> {
+  return {
+    preferredTime: template.preferredTime ?? "",
+    preferredFlex: String(template.preferredFlexMin ?? DEFAULT_FLEX),
+    preferredWas: Boolean(template.preferredTime),
+  }
+}
+
 export function seriesForm(series: SeriesWire | undefined, today: string, board: string): SeriesForm {
   if (!series) {
     return {
@@ -56,9 +65,7 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     days: series.rule.days ?? [],
     monthDay: series.rule.monthDay ? String(series.rule.monthDay) : "",
     fixedTime: series.fixedTime ?? "",
-    preferredTime: series.template.preferredTime ?? "",
-    preferredFlex: String(series.template.preferredFlexMin ?? DEFAULT_FLEX),
-    preferredWas: Boolean(series.template.preferredTime),
+    ...preferredFields(series),
     estimateMin: series.template.estimateMin ? String(series.template.estimateMin) : "",
     startsOn: series.startsOn,
     endsOn: series.endsOn ?? "",

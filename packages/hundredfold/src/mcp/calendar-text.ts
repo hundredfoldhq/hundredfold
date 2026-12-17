@@ -217,6 +217,10 @@ export function flexText(flexMin: unknown): string {
   return `give or take ${min % 60 === 0 ? `${min / 60} hour${min === 60 ? "" : "s"}` : `${min} minutes`}`;
 }
 
+/** A Todo's preferred time as one part of its line; false for a Todo with none. */
+const preferredPart = (view: Row): string | false =>
+  !!view.preferredTime && `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`;
+
 /** A Todo's scheduling fields in one line. */
 export function scheduleText(view: Row): string {
   const planned = plannedText(view.planned as Row | null | undefined);
@@ -224,7 +228,7 @@ export function scheduleText(view: Row): string {
     ...effortText(view),
     view.autoSchedule ? "auto-scheduled" : "not auto-scheduled",
     !!view.fixedStart && `fixed at ${view.fixedStart} for ${minutesText(view.fixedDurationMin)}`,
-    !!view.preferredTime && `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`,
+    preferredPart(view),
     view.noChunks ? "in one block" : !!view.minChunkMin && `blocks of at least ${minutesText(view.minChunkMin)}`,
     !!view.dailyCapMin && `at most ${minutesText(view.dailyCapMin)} a day`,
     !!view.scheduleId && `schedule ${view.scheduleId}`,

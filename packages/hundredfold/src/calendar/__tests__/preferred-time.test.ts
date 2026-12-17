@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans, startCalendar, stopCalendar } from "./placement-harness.js";
+import { at, blocksOf, call, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans, startCalendar, stopCalendar } from "./placement-harness.js";
 import { clearPrivacy } from "./private-boards-fixture.js";
 
 /**

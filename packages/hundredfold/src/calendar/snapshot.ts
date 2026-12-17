@@ -94,6 +94,10 @@ function sprintWaitOf({ sprintStatus, sprintReason }: TodoRow): Pick<PlacerTodo,
 const handsOver = (row: TodoRow, ownName: boolean): Pick<PlacerTodo, "keepsHandPlaced"> =>
   ownName && row.calendar === OPERATOR_ASSIGNEE && !isClosed(row.status) ? { keepsHandPlaced: true } : {};
 
+/** Left out of a Todo with none, so a snapshot (and a run's fingerprint of it) reads as it did before there was one. */
+const preferredOf = (row: TodoRow): Pick<PlacerTodo, "preferred"> =>
+  (row.preferredTime && !row.fixedStart ? { preferred: { time: row.preferredTime, flexMin: row.preferredFlexMin ?? 60 } } : {});
+
 function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>, ownName: boolean): Omit<PlacerTodo, "avoid"> {
   return {
     id: row.id,
@@ -114,8 +118,7 @@ function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>,
     deadline: row.dueAt ? { due: dateOf(row.dueAt, row.dueDateOnly), kind: row.deadlineKind ?? "soft" } : null,
     start: row.start_at ? dateOf(row.start_at, row.startDateOnly) : null,
     fixed: row.fixedStart && row.fixedDurationMin ? { start: row.fixedStart, durationMin: row.fixedDurationMin } : null,
-    // Left out of a Todo with none, so a snapshot (and a run's fingerprint of it) reads as it did before there was one.
-    ...(row.preferredTime && !row.fixedStart ? { preferred: { time: row.preferredTime, flexMin: row.preferredFlexMin ?? 60 } } : {}),
+    ...preferredOf(row),
     ...sprintWaitOf(row),
   };
 }

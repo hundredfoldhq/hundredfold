@@ -92,51 +92,55 @@ function Rule({ form, change }: { form: SeriesForm; change: Change }) {
 /** What a repeat's one time of the two says, once: the editor's words for it, which the calendar's docs repeat. */
 export const ONE_TIME_HELP = "A repeat has a fixed time or a time to aim at, not both: turning on one turns the other off."
 
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
+      <span>{label}</span>
+      <ToggleSwitch checked={checked} onChange={onChange} ariaLabel={label} />
+    </div>
+  )
+}
+
+/** The time of a repeat, once it has one: where it is fixed, or where it is aimed and how far it may move. */
+function TimeFields({ form, change, kind, another }: { form: SeriesForm; change: Change; kind: "fixed" | "around" | null; another?: () => void }) {
+  if (kind === "around") {
+    return (
+      <>
+        <Field label="Around"><TimeField value={form.preferredTime} onChange={(preferredTime) => change({ preferredTime })} data-testid="series-preferred-time" /></Field>
+        <Choice label="It may move by" value={form.preferredFlex} options={FLEX_CHOICES.map((choice) => [String(choice.minutes), choice.label])} onChange={(preferredFlex) => change({ preferredFlex })} />
+      </>
+    )
+  }
+  if (kind !== "fixed") return null
+  return (
+    <>
+      <Field label="Time"><TimeField value={form.fixedTime} onChange={(fixedTime) => change({ fixedTime })} /></Field>
+      {another && laterTime(form.fixedTime) !== undefined && (
+        <div className="col-span-2 flex flex-col gap-1">
+          <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
+          <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
+        </div>
+      )}
+    </>
+  )
+}
+
 function Timing({ form, change, another }: { form: SeriesForm; change: Change; another?: () => void }) {
   const { today } = useToday()
-  // Held apart from the time, which is empty for a moment while another is typed.
-  const [fixed, setFixed] = useState(form.fixedTime !== "")
-  const [around, setAround] = useState(form.preferredTime !== "")
-  const onFixed = (on: boolean) => {
-    setFixed(on)
-    if (on) setAround(false)
-    change(on ? { fixedTime: "07:00", preferredTime: "" } : { fixedTime: "" })
+  // Held apart from the times, which are empty for a moment while another is typed. A repeat has one: turning on one turns the other off.
+  const [kind, setKind] = useState<"fixed" | "around" | null>(form.fixedTime !== "" ? "fixed" : form.preferredTime !== "" ? "around" : null)
+  const choose = (next: "fixed" | "around", on: boolean) => {
+    setKind(on ? next : null)
+    change(on ? (next === "fixed" ? { fixedTime: "07:00", preferredTime: "" } : { preferredTime: "12:00", fixedTime: "" }) : { fixedTime: "", preferredTime: "" })
   }
-  const onAround = (on: boolean) => {
-    setAround(on)
-    if (on) setFixed(false)
-    change(on ? { preferredTime: "12:00", fixedTime: "" } : { preferredTime: "" })
-  }
-  const timed = fixed || around
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
-        <span>At a fixed time</span>
-        <ToggleSwitch checked={fixed} onChange={onFixed} ariaLabel="At a fixed time" />
-      </div>
-      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
-        <span>Around a time</span>
-        <ToggleSwitch checked={around} onChange={onAround} ariaLabel="Around a time" />
-      </div>
+      <Toggle label="At a fixed time" checked={kind === "fixed"} onChange={(on) => choose("fixed", on)} />
+      <Toggle label="Around a time" checked={kind === "around"} onChange={(on) => choose("around", on)} />
       <p className="text-[11.5px] text-[var(--text-secondary)]" data-testid="series-one-time">{ONE_TIME_HELP}</p>
       <div className="grid grid-cols-2 gap-2">
-        {fixed && <Field label="Time"><TimeField value={form.fixedTime} onChange={(fixedTime) => change({ fixedTime })} /></Field>}
-        {around && <Field label="Around"><TimeField value={form.preferredTime} onChange={(preferredTime) => change({ preferredTime })} data-testid="series-preferred-time" /></Field>}
-        {around && (
-          <Choice
-            label="It may move by"
-            value={form.preferredFlex}
-            options={FLEX_CHOICES.map((choice) => [String(choice.minutes), choice.label])}
-            onChange={(preferredFlex) => change({ preferredFlex })}
-          />
-        )}
-        {fixed && another && laterTime(form.fixedTime) !== undefined && (
-          <div className="col-span-2 flex flex-col gap-1">
-            <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
-            <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
-          </div>
-        )}
-        <div className={timed ? undefined : "col-span-2"}>
+        <TimeFields form={form} change={change} kind={kind} another={another} />
+        <div className={kind === "fixed" ? undefined : "col-span-2"}>
           <Field label="Estimate (minutes)"><Input inputMode="numeric" placeholder="Your default" value={form.estimateMin} onChange={(event) => change({ estimateMin: event.target.value })} /></Field>
         </div>
         <Field label="Starts"><DateField aria-label="Starts" today={today} value={form.startsOn} onChange={(startsOn) => change({ startsOn })} /></Field>

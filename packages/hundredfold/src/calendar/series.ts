@@ -247,6 +247,12 @@ export const wholeDay = (date: string): string => `${date}T00:00:00.000Z`;
 
 export const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
 
+/** The preferred time a series gives its Todo: none beside a fixed time, nor for one that starts its employee and takes no time on the calendar. */
+function preferredGiven({ template }: Series, none: boolean): Pick<ScheduleFields, "preferredTime" | "preferredFlexMin"> {
+  if (none || !template.preferredTime) return { preferredTime: null, preferredFlexMin: null };
+  return { preferredTime: template.preferredTime, preferredFlexMin: template.preferredFlexMin ?? DEFAULT_FLEX_MIN };
+}
+
 function fieldsOf(series: Series, zone: string, date: string, estimate: { min: number; kind: "confirmed" | "default" }): ScheduleFields {
   const { template } = series;
   // One that starts its employee takes none of the person's time: its time is the start's, and it is a line on its day.
@@ -266,9 +272,7 @@ function fieldsOf(series: Series, zone: string, date: string, estimate: { min: n
     fixedDurationMin: null,
     seriesId: series.id,
     dailyCapMin: template.dailyCapMin ?? null,
-    // A series has a fixed time or a preferred time, not both; one that starts its employee takes no time on the calendar.
-    preferredTime: fixed || starts ? null : template.preferredTime ?? null,
-    preferredFlexMin: fixed || starts || !template.preferredTime ? null : template.preferredFlexMin ?? DEFAULT_FLEX_MIN,
+    ...preferredGiven(series, fixed || starts),
   };
   if (!fixed) return base;
   return { ...base, fixedStart: new Date(zonedInstant(date, series.fixedTime!, zone)).toISOString(), fixedDurationMin: grid(estimate.min) };

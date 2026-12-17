@@ -33,5 +33,11 @@ export function repeatOf(db: DatabaseType, caller: CalendarCaller, visibility: V
   const readsBoard = visibility.canReadBoard(series.board)
     && (visibility.reader.kind !== "person" || ownerStanding(db, series.owner, series.board) !== "none");
   if (!readsBoard) return null;
-  return { seriesId: series.id, owner: series.owner, rule: series.rule, fixedTime: series.fixedTime, preferredTime: series.template.preferredTime ?? null, preferredFlexMin: series.template.preferredTime ? series.template.preferredFlexMin ?? DEFAULT_FLEX_MIN : null, paused: series.paused, endsOn: series.endsOn };
+  return { seriesId: series.id, owner: series.owner, rule: series.rule, fixedTime: series.fixedTime, ...preferredOf(series), paused: series.paused, endsOn: series.endsOn };
+}
+
+/** The preferred time a repeat gives each Todo, and how far it may move; both null for a repeat with none. */
+function preferredOf({ template }: Series): Pick<RepeatOf, "preferredTime" | "preferredFlexMin"> {
+  if (!template.preferredTime) return { preferredTime: null, preferredFlexMin: null };
+  return { preferredTime: template.preferredTime, preferredFlexMin: template.preferredFlexMin ?? DEFAULT_FLEX_MIN };
 }

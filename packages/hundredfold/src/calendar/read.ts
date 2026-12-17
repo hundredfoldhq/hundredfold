@@ -49,6 +49,10 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
     });
 }
 
+/** The preferred time of a block's Todo, said only of a Todo that has one, and not of its block at a fixed time, which has no other. */
+const preferredOf = (time: string | null | undefined, block: PlacerBlock): { preferredTime?: string } =>
+  (time && block.source !== "fixed" ? { preferredTime: time } : {});
+
 interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null; preferredTime: string | null }
 
 /**
@@ -69,8 +73,7 @@ function blocksIn(
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
     estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
-    // Said only of a Todo that has one, and not of its block at a fixed time, which has no other.
-    ...(extras.get(block.id)?.preferredTime && block.source !== "fixed" ? { preferredTime: extras.get(block.id)!.preferredTime! } : {}),
+    ...preferredOf(extras.get(block.id)?.preferredTime, block),
     // The reply says which are private and narrows what a reader may not see (privacy/calendar-replies.ts).
     private: false, reason: extras.get(block.id)?.reason ?? "",
   }));
