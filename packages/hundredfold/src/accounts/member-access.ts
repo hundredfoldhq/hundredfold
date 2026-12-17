@@ -6,6 +6,7 @@ import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { HOOK_CONSULTATION_SQL } from "../work-items/link-role.js";
 import { memberIdentity } from "../work-items/member-identity.js";
+import { personalBoardFor } from "../calendar/privacy/boards.js";
 import { memberEmployeePerson } from "../calendar/privacy/personal-employees.js";
 import { getGrant, type BoardGrant, type BoardRole } from "./board-members.js";
 import type { MemberRouteContext } from "./member-context.js";
@@ -167,7 +168,7 @@ export function requireCommenter(ctx: MemberRouteContext, granted: GrantedTodo):
  * comment-only, as anywhere. Read over the root's whole tree, so it must run inside the transaction of the write it guards:
  * the moment the operator assigns or dispatches anything, the tree stops being member-only and members can only comment.
  */
-export function isMemberOnlyTree(db: DatabaseType, rootId: string, userId: string): boolean {
+export function isMemberOnlyTree(db: DatabaseType, rootId: string, userId: string, onOwnPersonalBoard: boolean): boolean {
   const person = memberIdentity(userId);
   const foreign = db.prepare(
     `SELECT 1 FROM work_items w
@@ -176,12 +177,13 @@ export function isMemberOnlyTree(db: DatabaseType, rootId: string, userId: strin
          OR EXISTS (
            SELECT 1 FROM sessions
            WHERE sessions.work_item_id = w.id AND NOT ${HOOK_CONSULTATION_SQL}
-             AND NOT EXISTS (SELECT 1 FROM held_sessions h WHERE h.session_id = sessions.id AND h.person = ?)))
+             AND NOT (? AND EXISTS (SELECT 1 FROM held_sessions h WHERE h.session_id = sessions.id AND h.person = ?))))
      LIMIT 1`,
-  ).get(rootId, person);
+  ).get(rootId, onOwnPersonalBoard ? 1 : 0, person);
   if (foreign !== undefined) return false;
+  // On a shared board nothing is relaxed: an employee in the tree there, held or not, is one the member does not hold.
   const assignees = db.prepare("SELECT DISTINCT assignee FROM work_items WHERE root_id = ? AND COALESCE(assignee, '') <> ''").pluck().all(rootId) as string[];
-  return assignees.every((assignee) => memberEmployeePerson(db, assignee) === person);
+  return assignees.length === 0 || (onOwnPersonalBoard && assignees.every((assignee) => memberEmployeePerson(db, assignee) === person));
 }
 
 /** Thrown inside a write transaction when the tree is not (or is no longer) member-only; rolls the write back. */
@@ -192,8 +194,8 @@ export class NotMemberEditableError extends Error {
   }
 }
 
-export function assertMemberOnlyTree(db: DatabaseType, rootId: string, userId: string): void {
-  if (!isMemberOnlyTree(db, rootId, userId)) throw new NotMemberEditableError();
+export function assertMemberOnlyTree(db: DatabaseType, rootId: string, userId: string, onOwnPersonalBoard: boolean): void {
+  if (!isMemberOnlyTree(db, rootId, userId, onOwnPersonalBoard)) throw new NotMemberEditableError();
 }
 
 /** Answers a refusal thrown by `assertMemberOnlyTree`; false for any other error. */
@@ -257,7 +259,7 @@ export function assertWritableTodo(db: DatabaseType, userId: string, id: string)
   const access = currentAccess(db, userId, current);
   if (access.via === "creator") throw new NotMemberEditableError();
   assertCollaborator(db, userId, access.board);
-  assertMemberOnlyTree(db, current.rootId, userId);
+  assertMemberOnlyTree(db, current.rootId, userId, access.board === personalBoardFor(db, memberIdentity(userId)));
   return current;
 }
 

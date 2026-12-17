@@ -1,0 +1,464 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BoardHarness, Member } from "./board-harness.js";
+import type { PersonalWorld } from "./personal-world.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-held-reach-"));
+
+/**
+ * T115 (call C94). Who a board member's own employee may talk to, both ways, by every way there is of reaching an employee
+ * (message, one for later, a delegation with and without a Todo, a new chat, an assignment, a start, a mention, a `~` tag, a reply and
+ * an answer); what its writes set off (nothing: no hook, no start, no wake); what a company employee reads of them; and what the
+ * member may do by hand on their own personal board. A repeating Todo that starts one waits for the repeating-work change.
+ */
+
+let h: BoardHarness;
+let w: typeof import("./personal-world.js");
+let world: typeof import("./operator-world.js");
+let s: PersonalWorld;
+let cleo: Member;
+let bo: Member;
+let cleoBoard: string;
+let registry: typeof import("../../sessions/registry.js");
+let store: typeof import("../../work-items/store.js");
+let identity: typeof import("../../mcp/identity.js");
+let standing: typeof import("../../sessions/held/standing.js");
+let stopRouting: () => void;
+let stopHooks: () => void;
+
+const PLANNER = "cleos-planner";
+const SCRIBE = "cleos-scribe";
+const BOS = "bos-planner";
+const COMPANY = "alice";
+
+beforeAll(async () => {
+  world = await import("./operator-world.js");
+  w = await import("./personal-world.js");
+  h = await world.startWorld();
+  s = await w.seedPersonal(h, await world.seedWorld(h));
+  cleo = await h.join("cleo@example.test", "collaborator", "ops", "Cleo");
+  bo = await h.join("bo@example.test", "owner", "ops", "Bo Owner");
+  cleoBoard = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+  const boBoard = (await h.as(bo, "GET", "/api/member/boards/personal")).body.department as string;
+  await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, PLANNER);
+  await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, SCRIBE);
+  await w.makePersonalEmployee(h, boBoard, `user:${bo.userId}`, BOS);
+  await w.reloadOrg(h);
+  expect((await h.as(cleo, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+  registry = await import("../../sessions/registry.js");
+  store = await import("../../work-items/store.js");
+  identity = await import("../../mcp/identity.js");
+  standing = await import("../../sessions/held/standing.js");
+  (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();
+  stopRouting = (await import("../../gateway/todo-comment-routing.js")).installTodoCommentRouting(h.context);
+}, 120_000);
+afterAll(async () => { stopHooks?.(); stopRouting?.(); await h?.close(); });
+
+const asSession = (id: string) => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: id,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+});
+const tool = (id: string, method: string, url: string, body?: unknown) =>
+  h.request(method, url, { bearer: true, headers: asSession(id), ...(body === undefined ? {} : { body }) });
+const op = (method: string, url: string, body?: unknown) => h.operator(method, url, body);
+const sam = (method: string, url: string, body?: unknown) => world.asOwner(h, s.other, method, url, body);
+const member = (m: Member, method: string, url: string, body?: unknown) => h.as(m, method, url, body);
+const flush = async () => { for (let i = 0; i < 4; i++) await new Promise<void>((resolve) => setImmediate(() => setTimeout(resolve, 15))); };
+const count = (sql: string, ...args: unknown[]): number => h.db.prepare(sql).pluck().get(...args) as number;
+
+/** A held chat of this member's employee, made as the gateway makes one. */
+function heldChat(m: Member, employee: string): string {
+  const person = `user:${m.userId}`;
+  const grant = (standing.holdDecision(h.db, person, "held-chat") as { grant: { person: string; toolset: "held-chat"; tools: string[] } }).grant;
+  return registry.createSession({
+    engine: "claude", source: "web", sourceRef: `held-reach:${Math.random()}`, sessionKey: `held-reach:${Math.random()}`, employee, held: grant, people: [person],
+  } as never).id;
+}
+/** An ordinary chat of an employee, with whoever is behind it. */
+const plainChat = (employee: string, people: string[] = ["@operator"]): string =>
+  registry.createSession({ engine: "claude", source: "web", sourceRef: `plain-reach:${Math.random()}`, sessionKey: `plain-reach:${Math.random()}`, employee, people } as never).id;
+
+/** Everything a reach could leave behind, for a target: words in its chat, a delivery to it, a queued message, a session of its employee. */
+function leftBehind(target: { chat?: string; employee?: string }): Record<string, number> {
+  return {
+    messages: target.chat ? count("SELECT COUNT(*) FROM messages WHERE session_id = ?", target.chat) : 0,
+    deliveries: target.chat ? count("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?", target.chat) : 0,
+    queued: target.chat ? count("SELECT COUNT(*) FROM queue_items WHERE session_id = ?", target.chat) : 0,
+    sessions: target.employee ? count("SELECT COUNT(*) FROM sessions WHERE employee = ?", target.employee) : 0,
+  };
+}
+
+/** The employees a held session may not reach, each with a chat of theirs. */
+function outsiders(): Array<{ label: string; employee: string; chat: string }> {
+  return [
+    { label: "a company employee", employee: COMPANY, chat: plainChat(COMPANY) },
+    { label: "the operator's planner", employee: s.planner, chat: plainChat(s.planner) },
+    { label: "an owner's own employee", employee: s.sams, chat: plainChat(s.sams, [s.other.slot]) },
+    { label: "another member's employee", employee: s.members, chat: heldChat(s.member, s.members) },
+  ];
+}
+
+async function sharedTodo(title: string, assignee?: string): Promise<string> {
+  const made = await op("POST", "/api/work-items", { title, department: "ops" });
+  expect(made.status, made.text).toBe(201);
+  const id = made.body.workItem.id as string;
+  if (assignee) h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(assignee, id);
+  return id;
+}
+async function personalTodo(title: string): Promise<string> {
+  const made = await member(cleo, "POST", `/api/member/boards/${cleoBoard}/todos`, { title });
+  expect(made.status, made.text).toBe(201);
+  return made.body.workItem.id as string;
+}
+
+describe("a held session tries to reach others, by every way there is", () => {
+  it.each([0, 1, 2, 3])("is refused, or kept and wakes nobody: %i", async (which) => {
+    const from = heldChat(cleo, PLANNER);
+    const target = outsiders()[which]!;
+    const personal = await personalTodo(`Reach ${target.label}`);
+    const shared = await sharedTodo(`Shared ${target.label}`);
+    const colleague = plainChat("alice-colleague");
+    const before = leftBehind(target);
+    const todosBefore = count("SELECT COUNT(*) FROM work_items");
+    const scheduledBefore = count("SELECT COUNT(*) FROM scheduled_messages");
+
+    // A message, and one for later: the chat does not exist for it, and neither does the route that keeps one.
+    expect((await tool(from, "POST", `/api/sessions/${target.chat}/message`, { message: "Please look" })).status).toBe(404);
+    expect((await tool(from, "POST", `/api/sessions/${target.chat}/scheduled-messages`, { message: "Later", sendAt: new Date(Date.now() + 3_600_000).toISOString() })).status).toBe(404);
+    // A delegation, with a Todo and without.
+    expect((await tool(from, "POST", "/api/delegations", { task: "Do this", employee: target.employee })).status).toBe(403);
+    expect((await tool(from, "POST", "/api/delegations", { task: "Do this", employee: target.employee, workItemId: personal })).status).toBe(403);
+    // A new chat.
+    expect((await tool(from, "POST", "/api/sessions", { prompt: "Hello", employee: target.employee })).status).toBe(403);
+    // An assignment, on both boards, and a start of a Todo that is given to it.
+    for (const todo of [personal, shared]) expect((await tool(from, "POST", `/api/work-items/${todo}/assign`, { assignee: target.employee })).status).toBe(403);
+    const given = await sharedTodo("Already given", target.employee);
+    expect((await tool(from, "POST", `/api/work-items/${given}/dispatch`, {})).status).toBe(403);
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(target.employee, personal);
+    expect((await tool(from, "POST", `/api/work-items/${personal}/dispatch`, {})).status).toBe(409);
+    h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(personal);
+    // A mention, a `~` tag and a reply: kept as the member's words, and nobody is woken by them.
+    const asked = await tool(from, "POST", `/api/work-items/${shared}/comments`, { body: `@${target.employee} please look, and ~${target.chat.slice(0, 8)} too` });
+    expect(asked.status, asked.text).toBe(201);
+    const parent = await tool(colleague, "POST", `/api/work-items/${shared}/comments`, { body: "a word from a colleague" });
+    await tool(from, "POST", `/api/work-items/${shared}/comments`, { body: "a reply", parentCommentId: parent.body.comment?.id });
+    // An answer to a question: no such route for it, and the question stays asked.
+    expect((await tool(from, "POST", "/api/decisions/dec_0000000000000000/answer", { option: 1, surface: "todo" })).status).toBe(404);
+    expect((await tool(from, "POST", "/api/member/decisions/dec_0000000000000000/answer", { option: 1, surface: "todo" })).status).toBe(404);
+    await flush();
+
+    expect(leftBehind(target)).toEqual(before);
+    expect(count("SELECT COUNT(*) FROM scheduled_messages")).toBe(scheduledBefore);
+    // No Todo made by any of it but the one that was set up above, and no assignee given.
+    expect(count("SELECT COUNT(*) FROM work_items") - todosBefore).toBe(1);
+    expect(store.getWorkItem(shared)!.assignee).toBeNull();
+  });
+});
+
+describe("others try to reach a held session, by every way there is", () => {
+  /** Who tries: the company's employee as a session, the operator's own planner as one, and the operator and an owner by hand. */
+  const askers = (): Array<{ label: string; send: (method: string, url: string, body?: unknown) => Promise<{ status: number; body: any; text: string }> }> => {
+    const company = plainChat(COMPANY);
+    const planner = plainChat(s.planner);
+    const sams = plainChat(s.sams, [s.other.slot]);
+    const melsHeld = heldChat(s.member, s.members);
+    return [
+      { label: "a company employee", send: (m, u, b) => tool(company, m, u, b) },
+      { label: "the operator's planner", send: (m, u, b) => tool(planner, m, u, b) },
+      { label: "an owner's own employee", send: (m, u, b) => tool(sams, m, u, b) },
+      { label: "another member's employee", send: (m, u, b) => tool(melsHeld, m, u, b) },
+      { label: "the operator", send: op },
+      { label: "another owner", send: sam },
+    ];
+  };
+
+  it.each([0, 1, 2, 3, 4, 5])("is refused, or kept and wakes nobody: %i", async (which) => {
+    const asker = askers()[which]!;
+    const chat = heldChat(cleo, PLANNER);
+    const target = { chat, employee: PLANNER };
+    const shared = await sharedTodo(`Toward it ${asker.label}`);
+    const before = leftBehind(target);
+    const bad = (status: number) => status >= 400;
+
+    expect(bad((await asker.send("POST", `/api/sessions/${chat}/message`, { message: "Please look" })).status), "message").toBe(true);
+    const later = await asker.send("POST", `/api/sessions/${chat}/scheduled-messages`, { message: "Later", sendAt: new Date(Date.now() + 3_600_000).toISOString() });
+    if (later.status < 300) {
+      // Kept, and judged again when it is due: the message route refuses it then.
+      const { GATEWAY_INFO_FILE } = await import("../../shared/paths.js");
+      const { GATEWAY_TOKEN } = await import("./accounts-harness.js");
+      fs.writeFileSync(GATEWAY_INFO_FILE, JSON.stringify({ port: Number(new URL(h.baseUrl).port), host: "127.0.0.1", token: GATEWAY_TOKEN, pid: process.pid }));
+      const queue = h.context.sessionManager.getQueue();
+      for (const name of ["releaseCallbackDrain", "holdForCallbackDrain", "hasInFlightItem", "isRunning", "isPaused", "clearCancelled"]) queue[name] ??= () => false;
+      const { fireScheduledMessage } = await import("../../sessions/scheduled-message-fire.js");
+      expect((await fireScheduledMessage(later.body.scheduledMessage.id, {}))?.sent).not.toBe(true);
+    }
+    expect(bad((await asker.send("POST", "/api/delegations", { task: "Do this", employee: PLANNER })).status), "delegation").toBe(true);
+    expect(bad((await asker.send("POST", "/api/delegations", { task: "Do this", employee: PLANNER, workItemId: shared })).status), "delegation with a Todo").toBe(true);
+    expect(bad((await asker.send("POST", "/api/sessions", { prompt: "Hello", employee: PLANNER })).status), "new chat").toBe(true);
+    expect(bad((await asker.send("POST", `/api/work-items/${shared}/assign`, { assignee: PLANNER })).status), "assign").toBe(true);
+    expect(store.getWorkItem(shared)!.assignee).toBeNull();
+    // A Todo that is given to it anyway, and then started.
+    const given = await sharedTodo("Given anyway", PLANNER);
+    expect(bad((await asker.send("POST", `/api/work-items/${given}/dispatch`, {})).status), "start").toBe(true);
+    // A mention, a `~` tag, a reply.
+    await asker.send("POST", `/api/work-items/${shared}/comments`, { body: `@${PLANNER} please look, and ~${chat.slice(0, 8)} too` });
+    const own = await tool(chat, "POST", `/api/work-items/${shared}/comments`, { body: "its own word" });
+    const parentId = own.body.comment?.id;
+    await asker.send("POST", `/api/work-items/${shared}/comments`, { body: "a reply to it", parentCommentId: parentId });
+    await flush();
+    expect(leftBehind(target)).toEqual(before);
+    expect(registry.listSessionsByWorkItem(given).map((one) => one.employee)).toEqual([]);
+  });
+
+  it("is told an answer by its person alone: the operator's and another owner's tell nobody", async () => {
+    const asker = heldChat(bo, BOS);
+    const todo = store.createWorkItem({ title: "Needs a decision", department: "ops", assignee: BOS, status: "executing" }).id;
+    store.linkSession(todo, asker);
+    registry.updateSession(asker, { status: "running" });
+    const { askDecision } = await import("../../decisions/service.js");
+    const ask = (): string => askDecision(asker, { workItemId: todo, question: "Which day?", options: [{ label: "Thursday" }, { label: "Friday" }], recommended: 1 }).row.id;
+    const delivered = (): number => count("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?", asker);
+    // A collaborator of the board is not the one to answer it at all; the operator and another owner answer: kept, and the employee is told neither.
+    const first = ask();
+    expect((await member(cleo, "POST", `/api/member/decisions/${first}/answer`, { option: 1, surface: "todo" })).status).toBe(403);
+    expect((await op("POST", `/api/decisions/${first}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
+    expect((await sam("POST", `/api/decisions/${ask()}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
+    expect(delivered()).toBe(0);
+    // Its person answers: it is told.
+    expect((await member(bo, "POST", `/api/member/decisions/${ask()}/answer`, { option: 2, surface: "todo" })).status).toBe(200);
+    expect(delivered()).toBe(1);
+  });
+
+  it("is never started by a hook, the board walk, the Todo Dispatcher or an auto-start; only by its person and their other employees", async () => {
+    const { startTodoDispatcher } = await import("../../gateway/todo-dispatch.js");
+    const { dispatchRefusal, reachRefusalFor } = await import("../../calendar/privacy/dispatch-refusal.js");
+    const { NOBODY } = await import("../../calendar/privacy/personal-employees.js");
+    const shared = await sharedTodo("Walk it", PLANNER);
+    const item = store.getWorkItem(shared)!;
+    for (const by of [NOBODY, { kind: "hook" } as const, { kind: "behind", tokens: ["@operator"] } as const, { kind: "behind", tokens: [s.other.slot] } as const]) {
+      expect(dispatchRefusal(h.db, item, PLANNER, by), JSON.stringify(by)).toBeDefined();
+      expect(reachRefusalFor(h.db, PLANNER, by), JSON.stringify(by)).toBeDefined();
+    }
+    // The board walk and the Dispatcher start with nobody behind them: nothing is started.
+    const before = count("SELECT COUNT(*) FROM sessions WHERE employee = ?", PLANNER);
+    const walked = startTodoDispatcher(item, h.context, {});
+    expect(walked.ok).toBe(false);
+    expect(count("SELECT COUNT(*) FROM sessions WHERE employee = ?", PLANNER)).toBe(before);
+    expect(registry.listSessionsByWorkItem(shared)).toEqual([]);
+    // What it may be started by: its person, their other employees, and a session held for them.
+    expect(reachRefusalFor(h.db, PLANNER, { kind: "person", slots: [`user:${cleo.userId}`] })).toBeUndefined();
+    expect(reachRefusalFor(h.db, PLANNER, { kind: "session", employee: SCRIBE })).toBeUndefined();
+    expect(reachRefusalFor(h.db, PLANNER, { kind: "behind", tokens: [`user:${cleo.userId}`] })).toBeUndefined();
+    expect(reachRefusalFor(h.db, PLANNER, { kind: "person", slots: [s.other.slot] })).toBeDefined();
+    expect(reachRefusalFor(h.db, PLANNER, { kind: "person", slots: ["@operator"] })).toBeDefined();
+    expect(reachRefusalFor(h.db, PLANNER, { kind: "behind", tokens: [`user:${cleo.userId}`, "@operator"] })).toBeDefined();
+  });
+
+  it.todo("a repeating Todo that names a member's employee starts it for its person alone, judged each time it fires (with repeating work)");
+});
+
+describe("what it writes sets nothing off", () => {
+  const hooksConfig = (): unknown[] => ["todo.created", "todo.commented", "todo.status_changed", "todo.assigned", "todo.delegated", "todo.dispatched", "todo.session_detached", "todo.scheduling_changed"].map((event) => ({
+    name: `all-${event.replace(".", "-")}`, event, action: { spawn: { employee: COMPANY, prompt: "{{todo.id}} saw an event" } },
+  }));
+  const hookRuns = (): number => count("SELECT COUNT(*) FROM board_hook_runs");
+  const hookSessions = (): number => count("SELECT COUNT(*) FROM sessions WHERE source = 'hook'");
+
+  beforeAll(async () => {
+    (h.context.config as Record<string, unknown>).hooks = hooksConfig();
+    const hooks = await import("../../board-hooks/index.js");
+    hooks.installBoardHooks(h.context);
+    stopHooks = () => hooks.stopBoardHooks();
+  });
+
+  it("makes a Todo on a shared board with no assignee, no start and no hook, with a hook that matches everything", async () => {
+    const held = heldChat(cleo, PLANNER);
+    // The control: the operator's own Todo fires them.
+    const runs = hookRuns();
+    await sharedTodo("The operator's own");
+    await flush();
+    expect(hookRuns()).toBeGreaterThan(runs);
+    const after = { runs: hookRuns(), sessions: hookSessions(), all: count("SELECT COUNT(*) FROM sessions") };
+    const made = await tool(held, "POST", "/api/work-items", { title: "Made by the employee", department: "ops" });
+    expect(made.status, made.text).toBe(201);
+    const id = made.body.workItem.id as string;
+    await tool(held, "POST", `/api/work-items/${id}/comments`, { body: "and a word on it" });
+    await tool(held, "PATCH", `/api/work-items/${id}`, { title: "Renamed by the employee", expectedVersion: store.getWorkItem(id)!.version });
+    await flush();
+    expect(store.getWorkItem(id)).toMatchObject({ assignee: null });
+    expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(id)).toBe(0);
+    expect(registry.listSessionsByWorkItem(id)).toEqual([]);
+    expect({ runs: hookRuns(), sessions: hookSessions(), all: count("SELECT COUNT(*) FROM sessions") }).toEqual(after);
+  });
+
+  it("a change to its person's calendar sets off no calendar hook, run or repeating Todo, with a hook that matches everything", async () => {
+    const hooks = await import("../../calendar/hooks/dispatcher.js");
+    (h.context.config as Record<string, unknown>).hooks = [
+      ...hooksConfig(),
+      { name: "cal-all", event: ["calendar.time_off_changed", "calendar.busy_changed", "calendar.block_changed", "calendar.synced", "calendar.at_risk_changed"], action: { spawn: { employee: COMPANY, prompt: "{{event}} on {{owner}}" } } },
+    ];
+    const stop = hooks.installCalendarHooks(h.context, { onExternalChanges: () => () => undefined } as never);
+    try {
+      const rows = (): number => count("SELECT COUNT(*) FROM calendar_hook_runs");
+      const runs = (): number => count("SELECT COUNT(*) FROM calendar_runs");
+      // The control: the operator's own calendar fires it.
+      const control = rows();
+      await op("POST", "/api/calendar/busy", { start: "2031-04-01T10:00:00.000Z", end: "2031-04-01T11:00:00.000Z", title: "Operator's" });
+      await flush();
+      expect(rows()).toBeGreaterThan(control);
+      const held = heldChat(cleo, PLANNER);
+      const before = { rows: rows(), runs: runs(), series: count("SELECT COUNT(*) FROM calendar_series"), sessions: count("SELECT COUNT(*) FROM sessions WHERE source = 'hook'") };
+      const busy = await tool(held, "POST", "/api/calendar/busy", { start: "2031-04-02T10:00:00.000Z", end: "2031-04-02T11:00:00.000Z", title: "Its person's" });
+      expect(busy.status, busy.text).toBe(201);
+      const mine = await personalTodo("Place me with a hook");
+      const version = (await tool(held, "GET", `/api/work-items/${mine}/schedule`)).body.version as number;
+      expect((await tool(held, "PATCH", `/api/work-items/${mine}/schedule`, { expectedVersion: version, autoSchedule: true, estimateMin: 45 })).status).toBe(200);
+      expect((await tool(held, "POST", "/api/calendar/time-off", { from: "2031-04-03", to: "2031-04-03" })).status).toBe(201);
+      await flush();
+      expect({ rows: rows(), runs: runs(), series: count("SELECT COUNT(*) FROM calendar_series"), sessions: count("SELECT COUNT(*) FROM sessions WHERE source = 'hook'") }).toEqual(before);
+    } finally {
+      stop();
+    }
+  });
+
+  it("counts as the member wherever the calendar decides who is behind a change", async () => {
+    const { standingOf } = await import("../../calendar/causes.js");
+    const held = heldChat(cleo, PLANNER);
+    const employee = { raw: `employee:${PLANNER}`, kind: "employee", employee: PLANNER, sessionId: held } as never;
+    expect(standingOf([employee]).memberOnly).toBe(true);
+    // The same employee name from a session that is not held for a member is an employee, which a hook does see.
+    const ordinary = { raw: `employee:${COMPANY}`, kind: "employee", employee: COMPANY, sessionId: plainChat(COMPANY) } as never;
+    expect(standingOf([ordinary]).memberOnly).toBe(false);
+    expect(standingOf([employee, ordinary]).memberOnly).toBe(false);
+    const { actorOfChange } = await import("../../calendar/hooks/actor.js");
+    expect(actorOfChange(`employee:${PLANNER}`, { sessionId: held, owner: `user:${cleo.userId}` })).toMatchObject({ kind: "member", member: cleo.userId });
+    expect(actorOfChange(`employee:${COMPANY}`, { sessionId: plainChat(COMPANY), owner: `user:${cleo.userId}` }).kind).not.toBe("member");
+  });
+
+  it("is read by a company employee later given the Todo as whose words they are", async () => {
+    const held = heldChat(cleo, PLANNER);
+    const made = await tool(held, "POST", "/api/work-items", { title: "Words to read", department: "ops" });
+    const id = made.body.workItem.id as string;
+    await tool(held, "POST", `/api/work-items/${id}/comments`, { body: "Please do the thing" });
+    // Given to a company employee by the operator.
+    expect((await op("POST", `/api/work-items/${id}/assign`, { assignee: COMPANY })).status).toBe(200);
+    const reader = plainChat(COMPANY);
+    const read = await tool(reader, "GET", `/api/work-items/${id}/comments`);
+    expect(read.status).toBe(200);
+    const comment = (read.body.comments as Array<{ body: string; authorKind: string; authorLabel?: string }>).find((one) => one.body === "Please do the thing")!;
+    expect(comment.authorKind).toBe("member");
+    expect(comment.authorLabel).toBe(`${PLANNER} (for Cleo, a board member)`);
+    // A comment the member wrote by hand carries no such label.
+    await member(cleo, "POST", `/api/member/todos/${id}/comments`, { body: "My own word" });
+    const again = await tool(reader, "GET", `/api/work-items/${id}/comments`);
+    expect((again.body.comments as Array<{ body: string; authorLabel?: string }>).find((one) => one.body === "My own word")!.authorLabel).toBeUndefined();
+    // And the words the gateway hands a woken session name them the same way.
+    const { heldAuthorLabel } = await import("../../gateway/held/annotation.js");
+    expect(heldAuthorLabel(h.db, held)).toBe(`${PLANNER} (for Cleo, a board member)`);
+    expect(heldAuthorLabel(h.db, reader)).toBeUndefined();
+  });
+});
+
+describe("on their own personal board a member assigns, starts and goes on editing", () => {
+  const edit = (id: string, title: string) => member(cleo, "PATCH", `/api/member/todos/${id}`, { title, expectedVersion: store.getWorkItem(id)!.version });
+
+  it("gives a Todo to one of their own employees, starts it and edits it after, and the employee's own writes go on too", async () => {
+    const id = await personalTodo("Give and start");
+    expect((await member(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: SCRIBE })).status).toBe(200);
+    expect(store.getWorkItem(id)!.assignee).toBe(SCRIBE);
+    expect((await edit(id, "Edited with an employee in it")).status).toBe(200);
+    const started = await member(cleo, "POST", `/api/member/todos/${id}/start`, {});
+    expect([200, 201], started.text).toContain(started.status);
+    const worker = registry.getSession(started.body.sessionId)!;
+    expect(worker.employee).toBe(SCRIBE);
+    expect((await import("../../sessions/held/held-sessions.js")).getHold(worker.id)).toMatchObject({ person: `user:${cleo.userId}` });
+    expect(h.db.prepare("SELECT person FROM session_people WHERE session_id = ?").pluck().all(worker.id)).toEqual([`user:${cleo.userId}`]);
+    // Still theirs to edit with the employee's held session linked to it, and still the employee's to write on.
+    expect((await edit(id, "Edited after it started")).status).toBe(200);
+    expect((await tool(worker.id, "PATCH", `/api/work-items/${id}`, { title: "Edited by the employee", expectedVersion: store.getWorkItem(id)!.version })).status).toBe(200);
+    // Taking it off again is theirs too, on a Todo that was only given.
+    const spare = await personalTodo("Give and take back");
+    expect((await member(cleo, "POST", `/api/member/todos/${spare}/assign`, { assignee: SCRIBE })).status).toBe(200);
+    expect((await member(cleo, "POST", `/api/member/todos/${spare}/assign`, { assignee: null })).status).toBe(200);
+    expect(store.getWorkItem(spare)!.assignee).toBeNull();
+  });
+
+  it("gives it to none but their own: not a company employee, an owner's, another member's or one that does not exist", async () => {
+    const id = await personalTodo("Give wrongly");
+    for (const outsider of [COMPANY, s.planner, s.sams, s.members, "nobody-at-all"]) {
+      const refused = await member(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: outsider });
+      expect([outsider, refused.status]).toEqual([outsider, 403]);
+    }
+    expect(store.getWorkItem(id)!.assignee).toBeNull();
+    // And starts nothing that is given to another, however it came to be.
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(COMPANY, id);
+    const before = registry.listSessionsByWorkItem(id).length;
+    expect((await member(cleo, "POST", `/api/member/todos/${id}/start`, {})).status).toBe(409);
+    expect(registry.listSessionsByWorkItem(id).length).toBe(before);
+  });
+
+  it("can only comment with an employee 'Added before' in the tree, or a session from when they were an owner", async () => {
+    const lent = await personalTodo("Lent employee");
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(COMPANY, lent);
+    const refused = await edit(lent, "Not mine to edit");
+    expect([refused.status, refused.body.code]).toEqual([403, "todo_not_member_editable"]);
+    expect((await member(cleo, "POST", `/api/member/todos/${lent}/comments`, { body: "I can still comment" })).status).toBe(201);
+    expect((await member(cleo, "POST", `/api/member/todos/${lent}/assign`, { assignee: SCRIBE })).status).toBe(403);
+
+    const old = await personalTodo("Owner-era session");
+    const unheld = registry.createSession({ engine: "claude", source: "web", sourceRef: `owner-era:${Math.random()}`, employee: SCRIBE } as never).id;
+    h.db.prepare("DELETE FROM held_sessions WHERE session_id = ?").run(unheld);
+    store.linkSession(old, unheld, SCRIBE, "execute", { via: "dispatch" } as never);
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(SCRIBE, old);
+    expect((await edit(old, "Not mine to edit either")).status).toBe(403);
+    expect((await member(cleo, "POST", `/api/member/todos/${old}/comments`, { body: "Comment still" })).status).toBe(201);
+    // A held session of another member's in the tree is no more theirs.
+    const foreign = await personalTodo("Another member's session");
+    store.linkSession(foreign, heldChat(s.member, s.members), s.members, "execute", { via: "dispatch" } as never);
+    expect((await edit(foreign, "Not mine to edit")).status).toBe(403);
+  });
+
+  it("changes nothing on a shared board: no employee given or started there, and an agent in the tree still ends their edits", async () => {
+    const shared = (await member(cleo, "POST", "/api/member/boards/ops/todos", { title: "Shared and theirs" })).body.workItem.id as string;
+    expect((await member(cleo, "POST", `/api/member/todos/${shared}/assign`, { assignee: PLANNER })).status).toBe(403);
+    expect((await member(cleo, "POST", `/api/member/todos/${shared}/start`, {})).status).toBe(403);
+    expect((await edit(shared, "Still theirs")).status).toBe(200);
+    // An employee given by the operator ends it, as before, and so does a held one set there by hand.
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(PLANNER, shared);
+    expect([(await edit(shared, "Not now")).status]).toEqual([403]);
+    h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(shared);
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(COMPANY, shared);
+    expect((await edit(shared, "Not now either")).status).toBe(403);
+    // The operator's own Todo on the shared board: comment only, as before.
+    expect((await member(cleo, "POST", `/api/member/todos/${s.sharedTodo}/assign`, { assignee: PLANNER })).status).toBe(403);
+  });
+
+  it("is judged again in the write: an employee lent while the request waits ends the edit", async () => {
+    const id = await personalTodo("Race");
+    expect((await member(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: SCRIBE })).status).toBe(200);
+    expect((await edit(id, "Fine")).status).toBe(200);
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(COMPANY, id);
+    expect((await edit(id, "Not any more")).status).toBe(403);
+  });
+});
+
+describe("a board's owner answers a company employee's question, and their employee cannot", () => {
+  it("answers it by hand, and their held employee has no such route and leaves the question asked", async () => {
+    const todo = store.createWorkItem({ title: "Needs Bo", department: "ops", assignee: COMPANY, status: "executing" }).id;
+    const asker = plainChat(COMPANY);
+    store.linkSession(todo, asker);
+    registry.updateSession(asker, { status: "running" });
+    const { askDecision } = await import("../../decisions/service.js");
+    const first = askDecision(asker, { workItemId: todo, question: "Which day?", options: [{ label: "Thursday" }, { label: "Friday" }], recommended: 1 }).row.id;
+    const boBot = heldChat(bo, BOS);
+    for (const route of [`/api/decisions/${first}/answer`, `/api/member/decisions/${first}/answer`]) {
+      expect([route, (await tool(boBot, "POST", route, { option: 1, surface: "todo" })).status]).toEqual([route, 404]);
+    }
+    expect(h.db.prepare("SELECT state FROM decisions WHERE id = ?").pluck().get(first)).toBe("open");
+    expect((await member(bo, "POST", `/api/member/decisions/${first}/answer`, { option: 1, surface: "todo" })).status).toBe(200);
+    expect(h.db.prepare("SELECT state FROM decisions WHERE id = ?").pluck().get(first)).not.toBe("open");
+  });
+});

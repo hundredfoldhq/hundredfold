@@ -101,7 +101,7 @@ describe("every route of the gateway, asked by a held session", () => {
 
   it("answers the listed ones and none other: every other route is not there, whatever the method", async () => {
     const id = heldSession(cleo, PLANNER);
-    const hold = registry.getSession(id) && (await import("../../sessions/held/held-sessions.js")).getHold(id)!;
+    const hold = (await import("../../sessions/held/held-sessions.js")).getHold(id)!;
     const routes = await everyRoute();
     expect(routes.length).toBeGreaterThan(150);
     const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
