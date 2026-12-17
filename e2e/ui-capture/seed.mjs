@@ -387,7 +387,38 @@ async function seedCalendarScreens(repo, call) {
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_REPEATS) await seedRepeats(call)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_CRON_SERIES) await seedCronSeries(call)
   if (process.env.HUNDREDFOLD_CAPTURE_SEED_GRID) await seedGrid(call)
-  return process.env.HUNDREDFOLD_CAPTURE_SEED_PLANNED ? seedPlanned(call) : {}
+  const planned = process.env.HUNDREDFOLD_CAPTURE_SEED_PLANNED ? await seedPlanned(call) : {}
+  return process.env.HUNDREDFOLD_CAPTURE_SEED_PREFERRED ? { ...planned, ...await seedPreferred(call) } : planned
+}
+
+// Walking the dog around lunchtime, as a Todo on each of three days: two where the time is free and one where a meeting
+// takes it, so the Todo says where it went and why. On a build from before the preferred time they are ordinary Todos and
+// the screens show them as they are placed there.
+async function seedPreferred(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const day = (offset) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(Date.now() + offset * 86_400_000))
+  const body = 'Neutral fixture used for interface captures.'
+  const made = []
+  // The next three days that have work hours, whatever day the capture runs on, and that the grid's fixtures leave open (a day
+  // that stops early on its third day, and a day off on its fifth).
+  const working = []
+  for (let offset = 1; working.length < 3; offset++) {
+    if (offset === 3 || offset === 5) continue
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(new Date(Date.now() + offset * 86_400_000))
+    if (weekday !== 'Sat' && weekday !== 'Sun') working.push(offset)
+  }
+  for (const [offset, flexMin] of [[working[0], 60], [working[1], 60], [working[2], 30]]) {
+    const { workItem } = await call('POST', '/api/work-items', { title: 'Walk the dog', body, startAt: day(offset) })
+    const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
+    const plan = { expectedVersion: version, autoSchedule: true, estimateMin: 30, estimateKind: 'confirmed' }
+    await call('PATCH', `/api/work-items/${workItem.id}/schedule`, { ...plan, preferredTime: '12:30', preferredFlexMin: flexMin })
+      .catch(() => call('PATCH', `/api/work-items/${workItem.id}/schedule`, plan))
+    made.push(workItem.id)
+  }
+  // A meeting over lunch on the third day, which a half hour either way does not clear.
+  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Lunch with the team', start: `${day(working[2])}T11:30`, end: `${day(working[2])}T14:00` })
+  return { preferredTodos: { free: made[0], taken: made[2] } }
 }
 
 // A fortnight for the grid screens (the 24-hour grid, Week, Month, blocked time): planned work, deadlines, and each kind of

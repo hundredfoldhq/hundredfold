@@ -23,6 +23,14 @@ async function openActivity(page) {
 
 export const PLANNED_SCREENS = [
   {
+    name: 'todo-preferred-time',
+    calendar: true,
+    title: 'Todo page, Schedule: walking the dog around lunchtime, placed where a meeting leaves room, and why',
+    url: (f) => `/todos/${f.preferredTodos.taken}`,
+    ready: TODO_READY,
+    prepare: showSchedule,
+  },
+  {
     name: 'todo-planned-scheduled',
     calendar: true,
     title: 'Todo page, Schedule: planned over three days',

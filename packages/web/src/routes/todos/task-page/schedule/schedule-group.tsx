@@ -105,7 +105,7 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
       <FieldRow {...row("fixed")} label="Fixed time" value={fixedValue(view, zone)} readOnly={!editable} autoFocusFirst={false}>
         <FixedTimeEditor view={view} zone={zone} sheet={mobile} onPick={pick} />
       </FieldRow>
-      <FieldRow {...row("preferred")} label="Preferred time" value={preferredValue(view.preferredTime, view.preferredFlexMin)} readOnly={!editable} autoFocusFirst={false}>
+      <FieldRow {...row("preferred")} label="Preferred time" value={preferredValue(view.preferredTime, view.preferredFlexMin)} readOnly={!editable} autoFocusFirst={false} wrap>
         <PreferredTimeEditor view={view} zone={zone} sheet={mobile} onPick={pick} />
       </FieldRow>
       {editable

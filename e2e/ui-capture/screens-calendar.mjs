@@ -203,6 +203,44 @@ const GRID = { calendar: true, url: (f) => `/?session=${f.chatSession}`, ready: 
 export const GRID_SCREENS = [
   {
     ...GRID,
+    name: 'calendar-preferred-week',
+    viewports: ['desktop'],
+    title: 'Calendar tab, week: walking the dog around lunchtime, where there is room and where a meeting takes it',
+    prepare: async (page) => {
+      const tab = await openTab(page)
+      await tab.getByRole('button', { name: /Walk the dog/ }).first().waitFor({ timeout: 10_000 })
+      await putDown(page)
+    },
+  },
+  {
+    ...GRID,
+    name: 'calendar-preferred-editor',
+    viewports: ['desktop'],
+    title: 'The repeat editor: Around a time, next to At a fixed time, and how far it may move',
+    prepare: async (page) => {
+      await openCalendarSection(page)
+      const place = page.getByRole('complementary', { name: 'Calendar' })
+      await place.getByRole('button', { name: 'New repeating Todo' }).first().click({ timeout: 10_000 }).catch(async () => {
+        await page.getByRole('button', { name: 'Add to the calendar' }).click()
+        await page.getByRole('menuitem', { name: /Repeating Todo/ }).click()
+      })
+      const dialog = page.getByRole('dialog', { name: 'New repeating Todo' })
+      await dialog.waitFor({ timeout: 10_000 })
+      await dialog.getByLabel('Title').fill('Walk the dog')
+      // A build from before the preferred time has no such switch: the editor is photographed with what it has.
+      const around = dialog.getByRole('switch', { name: 'Around a time' })
+      if (await around.count()) {
+        await around.click({ force: true })
+        await dialog.getByTestId('series-preferred-time').fill('12:30')
+      } else {
+        await dialog.getByRole('switch', { name: 'At a fixed time' }).click({ force: true })
+      }
+      await page.mouse.move(700, 450)
+      await page.waitForTimeout(500)
+    },
+  },
+  {
+    ...GRID,
     name: 'calendar-grid-week',
     viewports: ['desktop'],
     title: 'Calendar tab, week at 1440 wide: all 24 hours, opening at the day\'s start, with Due and Any time above the hours',
