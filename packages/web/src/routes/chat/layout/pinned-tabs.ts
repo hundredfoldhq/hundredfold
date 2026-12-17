@@ -67,6 +67,17 @@ export function canCloseTab(layout: SplitLayout, tabId: string): boolean {
   return !isPinned(layout, tabId)
 }
 
+/**
+ * Where the close shortcut goes instead of closing a pinned tab, as in VS Code: the tab after it in its
+ * strip, or the one before when it is the last. Null when the pane has no other tab, which leaves a
+ * lone pinned tab where it is. Pinned tabs lead a strip, so the next tab is another pinned one only when
+ * the run goes on, and the shortcut then asks again of that one.
+ */
+export function tabBesidePinned(tabs: string[], tabId: string): string | null {
+  const at = tabs.indexOf(tabId)
+  return at < 0 ? null : tabs[at + 1] ?? tabs[at - 1] ?? null
+}
+
 /** Whether anything is left once the tab closes. */
 export function holdsAfterClose(layout: SplitLayout, tabId: string): boolean {
   return closeSession(layout, tabId).root !== null

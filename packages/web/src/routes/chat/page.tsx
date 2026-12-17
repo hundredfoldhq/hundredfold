@@ -28,7 +28,7 @@ import { MultiChatGrid } from './multi-chat-grid'
 import { deriveChatGridIds } from './grid-placement'
 import { usePaneIdentity } from './pane-identity'
 import { useChatPaneState } from './use-chat-pane-state'
-import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, focusedGroupTabs, hasPaneGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
+import { SplitChatGrid, SplitDropOverlay, SplitGridContext, TODOS_TAB_ID, canCloseTab, closeAllUnpinned, closeOtherUnpinned, closedTabs, loadsEmptyWorkspace, focusedGroupTabs, hasPaneGroup, hasOtherUnpinnedTabs, hasUnpinnedTabs, holdsAfterClose, isChatTabId, isChatlessLayout, isPinned, loadsChatless, pinnedChats, routeChatForTodoBoardOpen, selectTab, tabBesidePinned, todosTabFocused, workingSetFromLayout, useSplitGridAdd, useSplitGridWorkspace } from './layout'
 import { ChatPageHeader } from './chat-page-header'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
@@ -899,7 +899,13 @@ function ChatPage() {
       // On a phone a pane's only tab closes from here when it is a chat, which lands on the chat list. A page, a document
       // or a new chat stays: it is all the one pane has to show, and the address would still name it.
       const stays = viewport.mobile && groupTabs?.tabs.length === 1 && shown !== null && !isChatTabId(shown)
-      if (shown) { if (!stays && canCloseTab(workingSet.split.layout, shown)) handleRemovePane(shown) }
+      // A pinned tab does not close from the keyboard: the key moves to the next tab of its pane (the previous one when it is
+      // last), and the key again closes that one. A pinned tab alone in its pane stays.
+      if (shown && groupTabs && !canCloseTab(workingSet.split.layout, shown)) {
+        const beside = tabBesidePinned(groupTabs.tabs, shown)
+        if (beside) selectGroupTab(beside)
+      }
+      else if (shown) { if (!stays) handleRemovePane(shown) }
       else if (closeRouteComposer) closeRouteComposer()
       else if (!emptyWorkspace.active && chatTabs.activeIndex >= 0) chatTabs.closeTab(chatTabs.activeIndex)
     } },
