@@ -22,6 +22,7 @@ import {
   type CronJobWire,
 } from "./shared"
 import { CronDeleteMenu } from "./delete-menu"
+import { CronSeriesSection } from "./series-section"
 import { ListSkeleton } from "./list-skeleton"
 import { useCronViewParams, type CronLens } from "./use-cron-params"
 
@@ -293,6 +294,7 @@ export default function CronPage() {
                 )}
               </>
             )}
+            <CronSeriesSection now={now} />
           </TabsContent>
         </Tabs>
       </PageScaffold>

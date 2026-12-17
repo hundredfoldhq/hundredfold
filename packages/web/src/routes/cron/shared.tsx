@@ -26,6 +26,10 @@ export interface CronJobWire {
   timezone?: string | null
   /** A built-in gateway action the job runs instead of a prompt. */
   action?: string | null
+  /** `false` keeps no Todo for the job's runs; absent, it keeps one as every job always has. */
+  todo?: boolean
+  /** Why the job's `todo` cannot be used (written by hand to something that is neither true nor false). */
+  problem?: string
   lastRun?: CronRunWire | null
   [key: string]: unknown
 }

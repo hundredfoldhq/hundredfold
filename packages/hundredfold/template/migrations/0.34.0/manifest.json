@@ -59,7 +59,7 @@
       "path": "docs/cron.md",
       "operation": "modify",
       "baseSha256": "ce940ef58008ed347d6b4beb40a55ffedf5d24f7922b4d46fc6f607f61a84973",
-      "targetSha256": "a1ab39c7f79b3fcddd4b573c7f9513be21ea177b80178d4c2ad279a10ff673bc",
+      "targetSha256": "2a8bf3f995a76f561e5af64a161e9896881221b4da1fca9347d998e0ba17c202",
       "basePayload": "files/base/docs/cron.md",
       "targetPayload": "files/target/docs/cron.md"
     },
@@ -123,7 +123,7 @@
       "path": "skills/calendar/SKILL.md",
       "operation": "add",
       "baseSha256": null,
-      "targetSha256": "f02e05810c60e1d5e81d6bf97c74a4731e0167fba4e31fb6f0cfc54bc1fe66b4",
+      "targetSha256": "4ddf09216ca1bdba1bb94b26657a3bb9ebfc45bc44b973eec68a51ab47ff67b8",
       "basePayload": null,
       "targetPayload": "files/target/skills/calendar/SKILL.md"
     },
@@ -131,7 +131,7 @@
       "path": "skills/cron-manager/SKILL.md",
       "operation": "modify",
       "baseSha256": "954338dee3ba4cafbe7a31a17f5f2fbbf300e89437dd67ed53db1deb49ba3550",
-      "targetSha256": "84b002bb8ba6ae6889877d74a49074462d1be98c7fd8e6d4cb756c12c673665c",
+      "targetSha256": "8e74abc32469c1ffc59398b675f59c589410b4609640caa6046c5d4ebaf53e1d",
       "basePayload": "files/base/skills/cron-manager/SKILL.md",
       "targetPayload": "files/target/skills/cron-manager/SKILL.md"
     },

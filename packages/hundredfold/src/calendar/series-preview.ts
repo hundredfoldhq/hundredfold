@@ -5,6 +5,7 @@ import { ownerIsActive } from "./owner-active.js";
 import { ownerSettings } from "./runs/config.js";
 import { seriesProblem } from "./series-access.js";
 import { periodStarts, runningPeriodStart } from "./series-rule.js";
+import { startsEmployee } from "./series-start.js";
 import { grid, listSeries, periodEnd, type Series } from "./series.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { localDate, MINUTE_MS, zonedInstant } from "./time.js";
@@ -24,6 +25,11 @@ export interface SeriesPreview {
   /** A fixed time's instants, or null for one with no set time: it is a line on its day, not at an hour. */
   start: string | null;
   end: string | null;
+  /**
+   * Only on a repeat that starts its employee, which takes no time of the person's and so has no `start` and `end`: the instant
+   * it starts, or null when it starts as its day begins. A view draws it as a line on its day.
+   */
+  startsAt?: string | null;
   title: string;
   /** For the reply to decide who may be told the title. Never sent as it is. */
   board: string;
@@ -95,6 +101,11 @@ function unmade(series: Series, reading: Reading): Array<{ date: string; over: b
 
 function previewOf(series: Series, date: string, reading: Reading): SeriesPreview | undefined {
   const base = { seriesId: series.id, date, title: series.template.title, board: series.board };
+  if (startsEmployee(series.template)) {
+    const startsAt = series.fixedTime === null ? null : new Date(zonedInstant(date, series.fixedTime, reading.zone)).toISOString();
+    // A start that has gone by is not one to come.
+    return startsAt !== null && Date.parse(startsAt) <= reading.now ? undefined : { ...base, start: null, end: null, startsAt };
+  }
   if (series.fixedTime === null) return { ...base, start: null, end: null };
   const start = zonedInstant(date, series.fixedTime, reading.zone);
   const end = start + grid(series.template.estimateMin ?? reading.estimateMin) * MINUTE_MS;
@@ -131,7 +142,9 @@ export interface PreviewQuery {
 /** The repeats that could have a preview: a calendar that is off, or whose owner cannot be worked for, has none. */
 function candidates({ db, owner, config, fixedOnly }: PreviewQuery): Series[] {
   if (!calendarOn(config) || !isPlaced(db, owner, config) || !ownerIsActive(db, owner)) return [];
-  const live = listSeries(db, owner).filter((series) => !series.paused && (!fixedOnly || series.fixedTime !== null));
+  // What the placer keeps free is the time a repeat will take: one that starts its employee takes none.
+  const holdsTime = (series: Series): boolean => series.fixedTime !== null && !startsEmployee(series.template);
+  const live = listSeries(db, owner).filter((series) => !series.paused && (!fixedOnly || holdsTime(series)));
   return live.filter(makesOf(db));
 }
 
@@ -151,7 +164,7 @@ export function seriesPreviews(query: PreviewQuery): SeriesPreview[] {
     return preview ? [preview] : [];
   }));
   return found.sort((a, b) =>
-    a.date.localeCompare(b.date) || (a.start ?? "").localeCompare(b.start ?? "") || a.seriesId.localeCompare(b.seriesId));
+    a.date.localeCompare(b.date) || (a.startsAt ?? a.start ?? "").localeCompare(b.startsAt ?? b.start ?? "") || a.seriesId.localeCompare(b.seriesId));
 }
 
 /** The days a read of `from` to `to` (instants, the end not included) covers in the owner's zone. */

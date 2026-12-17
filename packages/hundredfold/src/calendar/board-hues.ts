@@ -48,6 +48,7 @@ interface Preview { seriesId: string; private: boolean }
 interface Reply {
   blocks: object[];
   deadlines: object[];
+  starts: object[];
   unscheduled: object[];
   atRisk: object[];
   changedSinceSeen: object[];
@@ -59,7 +60,7 @@ const todoOf = (row: object): string | undefined => (row as { todoId?: string })
 
 /** The reply, with the board of each thing it names, and once for each of those boards what it is called and its hue. */
 export function withBoards<T extends Reply>(db: DatabaseType, reply: T) {
-  const lists = [reply.blocks, reply.deadlines, reply.unscheduled, reply.atRisk, reply.changedSinceSeen];
+  const lists = [reply.blocks, reply.deadlines, reply.starts, reply.unscheduled, reply.atRisk, reply.changedSinceSeen];
   const ofTodo = boardsBy(db, BOARD_OF_TODOS_SQL, lists.flat().flatMap((row) => todoOf(row) ?? []));
   const ofSeries = boardsBy(db, BOARD_OF_SERIES_SQL, reply.previews.flatMap((preview) => (preview.private ? [] : preview.seriesId)));
   const named = new Set<string>();
@@ -70,7 +71,7 @@ export function withBoards<T extends Reply>(db: DatabaseType, reply: T) {
   };
   const todos = (rows: object[]) => rows.map((row) => onBoard(row, ofTodo.get(todoOf(row) ?? "")));
   const hued = {
-    blocks: todos(reply.blocks), deadlines: todos(reply.deadlines), unscheduled: todos(reply.unscheduled), atRisk: todos(reply.atRisk),
+    blocks: todos(reply.blocks), deadlines: todos(reply.deadlines), starts: todos(reply.starts), unscheduled: todos(reply.unscheduled), atRisk: todos(reply.atRisk),
     changedSinceSeen: todos(reply.changedSinceSeen), previews: reply.previews.map((preview) => onBoard(preview, ofSeries.get(preview.seriesId))),
   };
   return { ...reply, ...hued, boards: describe(db, [...named]) };

@@ -922,7 +922,7 @@ personal-department.md, sections 1 and 3, through the API and the tools.
 - **FR-091**: The person MUST be able to add, change and remove their personal employees in the app. A
   session MUST NOT. A board member may once an owner has allowed it for them (FR-099). (C88)
 
-**Recurring work** *(agreed, not built; section 5)*
+**Recurring work** *(built; section 5)*
 
 - **FR-092**: A repeating Todo MAY start its employee on each Todo it makes, at its set time or as its
   day begins. Such a Todo MUST take no time on the person's calendar. On a board member's calendar it MUST

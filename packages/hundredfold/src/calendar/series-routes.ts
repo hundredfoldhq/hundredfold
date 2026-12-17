@@ -8,6 +8,9 @@ import { holdRefusal } from "../work-items/department-scope.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem } from "../work-items/store.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { PERSONAL_BOARD_CODE, reachRefusalFor } from "./privacy/dispatch-refusal.js";
+import { starterOfReader } from "./privacy/readable.js";
+import { employeeStanding, isPersonalDepartment } from "./privacy/personal-employees.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { ownerSettings } from "./runs/config.js";
 import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
@@ -16,7 +19,7 @@ import { boardsFor, isBoard } from "./series-boards.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
-  readSeries, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+  readSeries, rearmAfterChange, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -29,7 +32,7 @@ import { addDays, GRID_MIN, localDate } from "./time.js";
 
 const SERIES_FIELDS = ["owner", "board", "template", "rule", "fixedTime", "kind", "stackLimit", "leadMin", "startsOn", "endsOn", "paused"];
 const TEMPLATE_FIELDS = [
-  "title", "body", "priority", "assignee", "estimateMin", "deadlineKind", "minChunkMin", "noChunks", "scheduleId", "dailyCapMin",
+  "title", "body", "priority", "assignee", "estimateMin", "deadlineKind", "minChunkMin", "noChunks", "scheduleId", "dailyCapMin", "autoStart",
 ];
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -69,6 +72,12 @@ const TEMPLATE_READERS: Readonly<Record<string, (value: unknown, ctx: TemplateCo
     // A member may take one off their own series, and not put one on.
     if (!ctx.operator && value !== null) throw invalid("template.assignee is the operator's to set");
     return readOptional(value, (assignee) => readText(assignee, "template.assignee", 100));
+  },
+  // Whom it starts is the operator's to say, so the switch is too: a member may only turn it off.
+  autoStart: (value, ctx) => {
+    const on = readBool(value, "template.autoStart");
+    if (on && !ctx.operator) throw invalid("template.autoStart is the operator's to set");
+    return on;
   },
   estimateMin: (value) => readOptional(value, (min) => readInteger(min, "template.estimateMin", 1, 1440)),
   deadlineKind: (value) => {
@@ -198,7 +207,9 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
   const context: FieldContext = {
     write, now, series, base,
     zone: ownerTimeZone(write.db, series.owner, write.r.deps.getConfig()),
-    operator: write.caller.kind === "session" || write.caller.operator,
+    // An owner account has the company's powers over who works on what, as the operator does, whether or not it is the account that
+    // stands for the operator: it names its own personal employee on its own board, or any employee on the company's.
+    operator: write.caller.kind === "session" || write.caller.operator || write.caller.owner === true,
   };
   let next: Series = { ...series };
   for (const [field, read] of Object.entries(FIELD_READERS)) {
@@ -206,9 +217,7 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
   if (changesFit(series, next)) checkFixedTimeFits(next);
-  if (next.template.assignee && (next.template.assignee !== series.template.assignee || next.board !== series.board)) {
-    checkTemplateAssignee(write, next.template.assignee, next.board);
-  }
+  checkTemplate(write, series, next);
   return next;
 }
 
@@ -230,12 +239,41 @@ function checkFixedTimeFits(series: Series): void {
   }
 }
 
+/** What a changed template asks of its board: whom the Todos go to, and whom it starts. */
+function checkTemplate(write: Write, was: Series, next: Series): void {
+  const { assignee } = next.template;
+  if (assignee && (assignee !== was.template.assignee || next.board !== was.board)) checkTemplateAssignee(write, assignee, next.board);
+  checkAutoStart(write, was, next);
+}
+
 /** Whoever each Todo is handed to must be able to hold one there, as for a Todo made by hand. */
 function checkTemplateAssignee(write: Write, assignee: string, board: string): void {
   const checked = checkAssignee(orgRegistry(write.r.deps.getConfig()), assignee, { operator: true });
   if (!checked.ok) throw invalid(`template.assignee: ${checked.error}`);
   const refused = holdRefusal(assignee, "its Todos", board);
   if (refused) throw invalid(`template.assignee: ${refused}`);
+}
+
+/**
+ * A repeat that starts its employee needs one to start (400), and on a personal board that employee must be of its department
+ * (409 `personal_board`). Judged when saved, and again each time a Todo is started (gateway/series-start.ts).
+ */
+function checkAutoStart(write: Write, was: Series, next: Series): void {
+  const { template } = next;
+  if (template.autoStart !== true) return;
+  if (!template.assignee) throw invalid("template.autoStart needs template.assignee: the employee to start on each one. To hand the Todos to nobody, switch autoStart off in the same save");
+  const changed = was.template.autoStart !== true || was.template.assignee !== template.assignee || was.board !== next.board;
+  if (!changed) return;
+  if (isPersonalDepartment(write.db, next.board)) {
+    const standing = employeeStanding(write.db, template.assignee);
+    if (standing.kind !== "personal" || standing.department !== next.board) {
+      throw new CalendarError(409, PERSONAL_BOARD_CODE, `A repeating Todo on a personal board starts only an employee of that board's department, and "${template.assignee}" is not one`);
+    }
+  }
+  // As delegating to it is: a person's own employee is named only by its person, and by the chats that act for them alone. At the fire
+  // the starter is only the repeating Todo, so who is behind this save is judged now.
+  const unreached = reachRefusalFor(write.db, template.assignee, starterOfReader(write.r.deps.visibility().reader));
+  if (unreached) throw new CalendarError(409, unreached.code, unreached.message);
 }
 
 const author = (write: Write, owner: string) => authorOf(write.caller, owner, readReason(write.body.reason));
@@ -301,7 +339,9 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   const today = localDate(now, ownerTimeZone(write.db, series.owner, r.deps.getConfig()));
   const next = { ...changed, owedFrom: owedFromAfter(write.db, series, changed, today) };
   const version = commitChangeSet(write.db, series.owner, author(write, series.owner), (set) => writeSeries(write.db, set, next));
-  sweepOneSeries({ db: write.db, config: r.deps.getConfig(), now }, series.id);
+  const ctx = { db: write.db, config: r.deps.getConfig(), now };
+  rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
+  sweepOneSeries({ ...ctx, afterSave: true }, series.id);
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version });
 }
 
