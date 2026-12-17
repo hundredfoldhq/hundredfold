@@ -560,6 +560,22 @@ operator's is open to every employee already.
 
 A board member can choose only employees that have worked on a board they are on.
 
+### Your own employees
+
+An owner account can make employees of its own, which read what you read, your calendar and its Google titles included, and
+nothing more (`/api/boards/personal/employees`; the screens for it come later). Reading your own board does not stop one from
+passing on what it read of yours, in its own words, to a colleague or on a Todo others read, and what it says marks nobody: the
+[limits above](#after-an-agent-has-read-something-private) still apply to anything it read on a private board shared with others,
+and a shared note, a skill, a label, a sprint, a connector, a hook, a cron job or a setting is never its to write.
+
+**How much it tells others is bound by its instructions only.** Nothing can tell whether a sentence to a colleague holds
+something you would rather keep, what it has said cannot be called back, and the colleague's chat is read by whoever reads that
+colleague's chats, every other owner included. **What another owner wrote earlier can still ask it:** a cron job's prompt, a
+hook's, the words of a Todo that the board walk or the operator starts, a shared note. Its author is not behind that session, so it
+may ask, and only the employee's instructions stop it from answering. Anybody who started, dispatched or woke a session, or wrote
+in it, is behind it, and with somebody else behind it a session reaches none of your employees and is messaged by none
+([who may reach it](private-boards.md#who-may-reach-it)).
+
 ### After an agent has read something private
 
 Google events count as private, and so do Todos on a private board. Once an agent has read either, the gateway limits

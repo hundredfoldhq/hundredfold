@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { calendarOfReply, givesWords } from "./calendar-words.js";
-import { markedBoards, sessionsMarked } from "./marks.js";
+import { boardsHeldBack, carriesOnlyItsOwnBoard, markedBoards, ownPersonalBoardOf, sessionsMarked } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
 import { boardsOfTodos } from "./todo-boards.js";
 
@@ -30,6 +30,11 @@ export interface CarriedContent {
   trees?: Iterable<TreeRow>;
   /** Calendars whose events are named, or a member's whose words are given: content of the owner's personal board. */
   eventsOf?: Iterable<string>;
+  /**
+   * Sessions whose own words are handed on (a delegator's brief): what they read is not carried by their words as such. A
+   * person's own employee's own board is its person's to speak of, so it is not carried; every other board it holds is.
+   */
+  speaking?: Iterable<string>;
   /** Boards whose content it carries without naming a Todo: a repeating Todo's title and notes. */
   boards?: Iterable<string>;
 }
@@ -79,6 +84,15 @@ function carriedTodoIds(content: CarriedContent): Set<string> {
   return ids;
 }
 
+/** What the words of these sessions carry: the marks they hold back, and the Todo each is linked to, bar a person's own board alone. */
+function spokenBoards(db: DatabaseType, sessionIds: Iterable<string>): string[] {
+  return [...sessionIds].flatMap((id) => {
+    const linked = db.prepare("SELECT work_item_id FROM sessions WHERE id = ?").pluck().get(id) as string | null | undefined;
+    const own = carriesOnlyItsOwnBoard(db, id) ? ownPersonalBoardOf(db, id) : undefined;
+    return [...boardsHeldBack(db, id), ...(linked ? boardsOfTodos(db, [linked]) : []).filter((board) => board !== own)];
+  });
+}
+
 /** The private boards this content carries, sorted. */
 export function privateBoardsCarried(db: DatabaseType, content: CarriedContent): string[] {
   const sessions = [...content.sessions ?? []];
@@ -87,7 +101,7 @@ export function privateBoardsCarried(db: DatabaseType, content: CarriedContent):
   const personal = [...content.eventsOf ?? []].flatMap((owner) =>
     db.prepare("SELECT department FROM board_privacy WHERE private = 1 AND personal_owner = ?").pluck().all(owner) as string[]);
   const named = [...content.boards ?? []].filter((board) => isPrivateBoard(db, board));
-  return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds), ...personal, ...named])].sort();
+  return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds), ...spokenBoards(db, content.speaking ?? []), ...personal, ...named])].sort();
 }
 
 const SESSIONS_LINKED_SQL = `

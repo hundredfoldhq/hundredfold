@@ -4,6 +4,8 @@ import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
+import { peopleOfDelivery, recordWriters } from "../calendar/privacy/people-writes.js";
+import { startPeople } from "../calendar/privacy/session-people.js";
 import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
@@ -576,7 +578,7 @@ function parentUserId(db: Database.Database, parentSessionId: string | undefined
   return row?.user_id ?? null;
 }
 
-export function createSession(opts: CreateSessionOpts & { prompt?: string; portalName?: string }): Session {
+export function createSession(opts: CreateSessionOpts & { prompt?: string; portalName?: string; people?: readonly string[] }): Session {
   const db = initDb();
   const now = new Date().toISOString();
   const id = uuidv4();
@@ -629,6 +631,8 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
     );
     // A person's own employee's chats are readable only by its person and that department from their first moment, whoever started them.
     markPersonalEmployeeSession(db, id, opts.employee);
+    // Everybody behind it, in the same write: a way of starting one that names nobody leaves no row, which reaches no personal employee.
+    if (opts.people) startPeople(db, id, opts.people);
     // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
     const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
     if (held) recordHold(db, id, held, now);
@@ -3160,7 +3164,7 @@ export function isTodoDetachedRefusal(delivery: SessionDelivery | undefined): bo
  * dead-lettered `todo-detached`, so the once-only dedupe still holds, and the answer is
  * `claimed: false`. See {@link isTodoDetachedRefusal}. */
 export function claimSessionDelivery(
-  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload },
+  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload; behind?: readonly string[] },
 ): { delivery: SessionDelivery; claimed: boolean } {
   const identity = canonicalSessionDeliveryIdentity(input);
   validateSessionDeliveryIdentity(identity);
@@ -3174,6 +3178,9 @@ export function claimSessionDelivery(
     && identity.deliveryKind !== TODO_SESSION_TAG_DELIVERY_KIND
     && isDetachedFromTodoOrAncestorRow(database, identity.targetSessionId, identity.sourceId);
   const nowMs = Date.now();
+  // Everybody behind what it says is kept on the row too, so that it is judged again, by them, when it is carried out.
+  const behind = peopleOfDelivery(database, identity, input.behind);
+  const payload = { ...input.payload, behind: [...behind] };
   // A claim and the mark it carries are one write: a delivery that could not be marked is not claimed.
   const claim = database.transaction(() => { const inserted = database.prepare(`
     INSERT INTO callback_deliveries (
@@ -3203,7 +3210,7 @@ export function claimSessionDelivery(
     identity.sourceOutcome,
     identity.sourceVersion,
     identity.deliveryKind,
-    JSON.stringify(input.payload),
+    JSON.stringify(payload),
     refused ? 'dead_letter' : 'pending',
     createdAt,
     refused ? 1 : 0,
@@ -3211,7 +3218,11 @@ export function claimSessionDelivery(
     refused ? TODO_DETACHED_DELIVERY_REASON : null,
     refused ? nowMs : null,
   );
-    if (inserted.changes === 1 && !refused) markDelivery(database, identity);
+    if (inserted.changes === 1 && !refused) {
+      markDelivery(database, identity);
+      // Who is behind what it says goes with it, in the same write as the mark: a delivery that is not recorded is not claimed.
+      recordWriters(database, identity.targetSessionId, behind);
+    }
     return inserted;
   });
   const result = claim();
@@ -3245,7 +3256,7 @@ export function claimSessionDelivery(
  * retrying after a newer target appears reuses the original receipt.
  */
 export function claimSessionDeliveryWithinSourceLimit(
-  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload },
+  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload; behind?: readonly string[] },
   maxDeliveries: number,
 ): { delivery?: SessionDelivery; claimed: boolean; capped: boolean } {
   if (!Number.isInteger(maxDeliveries) || maxDeliveries < 1) {

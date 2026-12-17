@@ -2,6 +2,7 @@ import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import type { HeldGrant } from "../sessions/held/held-sessions.js";
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
+import { behindStart, type Behind } from "../calendar/privacy/session-people.js";
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
 import { detach } from "../sessions/detachments.js";
@@ -70,6 +71,11 @@ export interface SpawnSessionInput {
    * personal employees (call C83). A spawn that says nothing (a plugin, a calendar run) reaches none.
    */
   starter?: Starter;
+  /**
+   * Everybody behind the start (call C85), kept with the row as it is made, with everybody behind its parent. A spawn that says
+   * nothing leaves no row, which reaches no personal employee and is reached by none.
+   */
+  behind?: Behind;
   /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
@@ -355,6 +361,7 @@ function createSpawnedSession(
     // spawning a phantom group that renders with the portal's own title.
     employee: employeeName,
     parentSessionId: input.parentSessionId,
+    ...(input.behind ? { people: behindStart(initDb(), input.behind, input.parentSessionId) } : {}),
     effortLevel: selection.effortLevel,
     ...stored,
     claudeConfigDir: selection.claudeConfigDir,

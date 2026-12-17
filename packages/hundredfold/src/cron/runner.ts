@@ -1,3 +1,4 @@
+import { UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { cronJobTargetRefusal } from "./job-target.js";
 import type { CronJob, Connector, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
@@ -32,6 +33,11 @@ export interface RunCronJobOptions {
   /** What fired the job. The scheduler passes `schedule`; every other caller is
    *  a person's run-now. Only an `action` job reads it. */
   trigger?: CronActionTrigger;
+  /**
+   * Who is behind the run (call C85): nobody when the schedule fires it, the person who pressed Run now. A caller that says
+   * nothing is `unknown`, so a way of firing a job that forgets to name its person fails shut.
+   */
+  behind?: Behind;
 }
 
 /**
@@ -200,6 +206,7 @@ export async function runCronJob(
         // default and defeat resolveEffort()'s graceful skip→employee fallback.
         effortLevel: job.effortLevel,
         title: job.name,
+        behind: opts?.behind ?? UNKNOWN_BEHIND,
         // `route()` resolves only after the whole turn, so the link and claim cannot
         // wait for it: until they exist the item reads as unstarted, and the board
         // walk would start a second session on the same brief. Claim first, so a

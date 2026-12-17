@@ -1,5 +1,6 @@
-import { deliveryRefused } from "../calendar/privacy/dispatch-refusal.js";
+import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { sessionStanding } from "../calendar/privacy/personal-employees.js";
+import { disarmHeartbeat } from "../heartbeats/store.js";
 import { getSessionDelivery } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import type { Session, SessionDelivery } from "../shared/types.js";
@@ -53,14 +54,40 @@ function subjectTodo(delivery: SessionDelivery): WorkItem | undefined {
  * board have changed since. Two things are judged live, each by the function that judged it where it was made:
  *  - the chat's employee: one that is no longer its person's own, or whose person is not an active owner account, is started
  *    by nothing, a heartbeat or a restart nudge included (call C83);
+ *  - who is behind it: what a person, or somebody a comment or an answer names, said into a person's own employee's chat is
+ *    judged again by those it recorded, as `reachRefusal` judged them where it was made (call C85). A reply a child sends its
+ *    parent, and the gateway's own notice, are not such a start: they answer a request the chat made, or say nothing of anybody's;
  *  - the Todo it is about: a chat that may not read it, or on a personal board any employee but its person's own, is told
  *    nothing of it (call C78, `deliveryRefused`, the rule `deliverIntoSessionOutcome` applies before it claims one).
  */
 export function deliveryRefusal(delivery: SessionDelivery, session: Pick<Session, "id" | "employee">): string | undefined {
   const standing = chatStandingRefusal(session);
   if (standing) return standing;
+  const unreached = deliveryReachRefusal(delivery, session);
+  if (unreached) return unreached;
   const todo = subjectTodo(delivery);
   return todo && deliveryRefused(initDb(), session, todo) ? `${todo.id} is on a private board that chat may not be told of` : undefined;
+}
+
+/**
+ * Why those behind this delivery may not reach this chat now, or undefined. Only a delivery whose source is no session is judged
+ * so: a session's own reply to its parent (and the gateway's notices about it) is how a request it was made for is answered,
+ * and goes back whoever the child has had behind it since.
+ */
+function deliveryReachRefusal(delivery: SessionDelivery, session: Pick<Session, "id" | "employee">): string | undefined {
+  const tokens = delivery.payload.behind;
+  if (delivery.sourceKind === "session" || tokens === undefined || tokens.length === 0) return undefined;
+  const refused = reachRefusalFor(initDb(), session.employee, { kind: "behind", tokens });
+  return refused?.message;
+}
+
+/**
+ * A heartbeat whose chat can no longer start is stopped, and not left to fire every interval for ever and be refused each time
+ * (call C83): it was armed by the chat itself, and the chat is no longer one anything may be told in. Nothing else's delivery
+ * is touched, and a chat that is its person's again arms a new one.
+ */
+export function stopRefusedHeartbeat(delivery: Pick<SessionDelivery, "sourceKind" | "sourceId">, refusal: string): void {
+  if (delivery.sourceKind === "heartbeat") disarmHeartbeat(delivery.sourceId, `its chat takes no turn: ${refusal}`);
 }
 
 /**
