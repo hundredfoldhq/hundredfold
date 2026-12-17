@@ -40,6 +40,21 @@ function NotYet() {
   )
 }
 
+/** What an employee is as it stands, and nothing for one not made yet. */
+function wasOf(employee?: OwnEmployeeWire) {
+  return { displayName: employee?.displayName ?? "", persona: employee?.persona ?? "", engine: employee?.engine, model: employee?.model ?? undefined }
+}
+
+/** Only what a change changed: an engine or model not chosen is left as it is. */
+function changes(was: ReturnType<typeof wasOf>, text: { displayName: string; persona: string }, chosen: SelectorValue): OwnEmployeeFields {
+  const fields: OwnEmployeeFields = {}
+  if (text.displayName !== was.displayName) fields.displayName = text.displayName
+  if (text.persona !== was.persona) fields.persona = text.persona
+  if (chosen.engine && chosen.engine !== was.engine) fields.engine = chosen.engine
+  if (chosen.model && chosen.model !== was.model) fields.model = chosen.model
+  return fields
+}
+
 function Form({ employee, busy, error, onSave, onCancel }: {
   employee?: OwnEmployeeWire
   busy: boolean
@@ -47,20 +62,13 @@ function Form({ employee, busy, error, onSave, onCancel }: {
   onSave: (fields: OwnEmployeeFields) => void
   onCancel: () => void
 }) {
-  const [name, setName] = useState(employee?.displayName ?? "")
-  const [persona, setPersona] = useState(employee?.persona ?? "")
-  const [chosen, setChosen] = useState<SelectorValue>({ engine: employee?.engine, model: employee?.model ?? undefined })
+  const was = wasOf(employee)
+  const [name, setName] = useState(was.displayName)
+  const [persona, setPersona] = useState(was.persona)
+  const [chosen, setChosen] = useState<SelectorValue>({ engine: was.engine, model: was.model })
   const ids = useId()
   const ready = name.trim() !== "" && persona.trim() !== ""
-  const submit = () => {
-    if (!ready || busy) return
-    const fields: OwnEmployeeFields = {}
-    if (name.trim() !== (employee?.displayName ?? "")) fields.displayName = name.trim()
-    if (persona !== (employee?.persona ?? "")) fields.persona = persona
-    if (chosen.engine && chosen.engine !== employee?.engine) fields.engine = chosen.engine
-    if (chosen.model && chosen.model !== (employee?.model ?? undefined)) fields.model = chosen.model
-    onSave(fields)
-  }
+  const submit = () => { if (ready && !busy) onSave(changes(was, { displayName: name.trim(), persona }, chosen)) }
   return (
     <form className="flex flex-col gap-2.5 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5" data-testid="own-employee-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
       <div className="flex flex-col gap-1">
@@ -118,36 +126,36 @@ function Row({ employee, busy, onChange, onRemove }: {
   )
 }
 
-/** The person's own employees and the form for them. What was lent to the board before is the rest of the dialog's, which shows it after. */
-export function OwnEmployees() {
+const INTRO = "They work for you and read only what you can. Removing one keeps its chats; a Todo it holds stays as it is."
+
+const saveWords = (error: unknown): string =>
+  (isUnsettled(error) ? "Choose which owner account is the operator first." : accountsErrorText(error))
+
+/** Saving and removing, each followed by the list read again and the focus put back in the section. */
+function useChanges(afterSave: () => void, afterRemove: () => void) {
   const queryClient = useQueryClient()
-  const list = useQuery({ queryKey: OWN_EMPLOYEES_KEY, queryFn: accountsApi.listOwnEmployees, retry: false })
-  const [editing, setEditing] = useState<string | "new" | null>(null)
-  const section = useRef<HTMLDivElement>(null)
-  const adding = useRef<HTMLButtonElement>(null)
-  const done = () => {
-    setEditing(null)
-    section.current?.focus()
-  }
   const refresh = () => queryClient.invalidateQueries({ queryKey: OWN_EMPLOYEES_KEY })
   const save = useMutation({
     mutationFn: ({ name, fields }: { name: string | null; fields: OwnEmployeeFields }) =>
       name === null
         ? accountsApi.makeOwnEmployee({ displayName: "", persona: "", ...fields })
         : accountsApi.changeOwnEmployee(name, fields),
-    onSuccess: async () => {
-      await refresh()
-      done()
-    },
+    onSuccess: async () => { await refresh(); afterSave() },
   })
   const remove = useMutation({
     mutationFn: (name: string) => accountsApi.removeOwnEmployee(name),
-    onSuccess: async () => {
-      await refresh()
-      section.current?.focus()
-    },
+    onSuccess: async () => { await refresh(); afterRemove() },
   })
-  const intro = "They work for you and read only what you can. Removing one keeps its chats; a Todo it holds stays as it is."
+  return { save, remove }
+}
+
+/** The person's own employees and the form for them. What was lent to the board before is the rest of the dialog's, which shows it after. */
+export function OwnEmployees() {
+  const list = useQuery({ queryKey: OWN_EMPLOYEES_KEY, queryFn: accountsApi.listOwnEmployees, retry: false })
+  const [editing, setEditing] = useState<string | "new" | null>(null)
+  const section = useRef<HTMLDivElement>(null)
+  const adding = useRef<HTMLButtonElement>(null)
+  const { save, remove } = useChanges(() => { setEditing(null); section.current?.focus() }, () => section.current?.focus())
   if (list.isPending) return <p className={NOTE}>Loading…</p>
   if (isUnsettled(list.error)) return <NotYet />
   if (list.isError) return <p role="alert" className={ERROR}>{accountsErrorText(list.error, "Couldn't load your employees.")}</p>
@@ -157,7 +165,7 @@ export function OwnEmployees() {
     <Form
       employee={employee}
       busy={busy}
-      error={save.isError ? (isUnsettled(save.error) ? "Choose which owner account is the operator first." : accountsErrorText(save.error)) : null}
+      error={save.isError ? saveWords(save.error) : null}
       onSave={(fields) => (name !== null && Object.keys(fields).length === 0 ? setEditing(null) : save.mutate({ name, fields }))}
       onCancel={() => { save.reset(); setEditing(null); if (name === null) adding.current?.focus() }}
     />
@@ -165,7 +173,7 @@ export function OwnEmployees() {
   return (
     <div ref={section} tabIndex={-1} className="outline-none" data-testid="own-employees" role="group" aria-label="Your employees">
       <h3 className={HEADING}>Your employees</h3>
-      <p className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{intro}</p>
+      <p className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{INTRO}</p>
       {employees.length === 0 && editing === null && <p className={NOTE}>You have none yet.</p>}
       <ul className="flex flex-col gap-2">
         {employees.map((employee) => editing === employee.name ? <li key={employee.name}>{form(employee.name, employee)}</li> : (

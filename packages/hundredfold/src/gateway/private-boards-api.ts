@@ -41,20 +41,24 @@ function handleGrantRoutes({ method, pathname }: ParsedRoute, host: BoardHost, a
   return false;
 }
 
+/** Where the request is from a person, and not from a browser with no account, which a board of one's own would record as the operator's. */
+function asker(req: HttpRequest, res: ServerResponse, context: ApiContext): { host: BoardHost; actor: () => BoardActor } | null {
+  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
+  if (refuseNoAccount(res, initDb(), person)) return null;
+  return { host: { getConfig: () => context.getConfig(), emit: context.emit }, actor: () => operatorActor(person) };
+}
+
 export async function handlePrivateBoardsApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
   const { method, pathname } = route;
-  // A person's own employees are a route of their own, not a board's: they are answered by the same handler as before, behind the same refusal.
+  // A person's own employees are a route of their own, not a board's: answered by their own handler, behind the same refusal.
   const own = isPersonalEmployeesRoute(route);
-  if (!pathname.startsWith("/api/boards") && !own) return false;
-  const host: BoardHost = { getConfig: () => context.getConfig(), emit: context.emit };
-  const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
-  const actor = () => operatorActor(person);
+  if (!own && !pathname.startsWith("/api/boards")) return false;
+  const asked = asker(req, res, context);
+  if (!asked) return true;
+  const { host, actor } = asked;
   const answer: Answer = (result) => (json(res, result.body, result.status), true);
-  // A board of one's own is a person's: from a browser with no account it would be recorded as the operator's.
-  if (refuseNoAccount(res, initDb(), person)) return true;
-
+  if (own) return handlePersonalEmployeesApi(req, res, route, context);
   if (method === "GET" && pathname === "/api/boards/personal") return answer(personalBoard(host, actor()));
-  if (own && await handlePersonalEmployeesApi(req, res, route, context)) return true;
   if (method === "POST" && pathname === "/api/boards") return createFromRequest(req, res, (name) => createBoard(host, actor(), name), answer);
   return handleGrantRoutes(route, host, actor, answer);
 }

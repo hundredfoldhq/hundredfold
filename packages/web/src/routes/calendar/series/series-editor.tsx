@@ -125,10 +125,6 @@ export const START_HELP = "A change starts nobody at that moment. A Must-do star
  */
 function StartThem({ form, change, board, personal }: { form: SeriesForm; change: Change; board: string; personal: boolean }) {
   const member = useMember() !== null
-  const org = useOrg()
-  const employees = offeredEmployees(org.data?.employees ?? [], { department: board, ...(personal ? { personalBoard: true as const } : {}) })
-  // One it already names stays choosable, whoever it is.
-  const named = form.employee && !employees.some((employee) => employee.name === form.employee) ? [{ name: form.employee, displayName: form.employee }] : []
   if (member && !form.start) return null
   return (
     <div className="flex flex-col gap-2">
@@ -136,18 +132,26 @@ function StartThem({ form, change, board, personal }: { form: SeriesForm; change
         <span>Start them on each one</span>
         <ToggleSwitch checked={form.start} onChange={(start) => change({ start })} ariaLabel="Start them on each one" />
       </div>
-      {form.start && !member && (
-        <Field label="Employee">
-          <Select value={form.employee || undefined} onValueChange={(employee) => change({ employee })}>
-            <SelectTrigger aria-label="Employee to start" className="w-full"><SelectValue placeholder={employees.length === 0 ? "No employee to start" : "Choose an employee"} /></SelectTrigger>
-            <SelectContent>
-              {[...named, ...employees].map((employee) => <SelectItem key={employee.name} value={employee.name}>{employee.displayName}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </Field>
-      )}
+      {form.start && !member && <StartWhom named={form.employee} onChange={(employee) => change({ employee })} board={board} personal={personal} />}
       <p className="text-[11.5px] text-[var(--text-secondary)]">{START_HELP}</p>
     </div>
+  )
+}
+
+/** Whom it starts: the board's employees, and one it already names, whoever it is. */
+function StartWhom({ named, onChange, board, personal }: { named: string; onChange: (employee: string) => void; board: string; personal: boolean }) {
+  const org = useOrg()
+  const employees = offeredEmployees(org.data?.employees ?? [], { department: board, ...(personal ? { personalBoard: true as const } : {}) })
+  const kept = named && !employees.some((employee) => employee.name === named) ? [{ name: named, displayName: named }] : []
+  return (
+    <Field label="Employee">
+      <Select value={named || undefined} onValueChange={onChange}>
+        <SelectTrigger aria-label="Employee to start" className="w-full"><SelectValue placeholder={employees.length === 0 ? "No employee to start" : "Choose an employee"} /></SelectTrigger>
+        <SelectContent>
+          {[...kept, ...employees].map((employee) => <SelectItem key={employee.name} value={employee.name}>{employee.displayName}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }
 

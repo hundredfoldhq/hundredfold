@@ -241,8 +241,8 @@ const EDITORS = [
     const link = page.locator('a[href="/todos"]')
     if (await link.count()) await link.first().evaluate((el) => el.click())
     else await page.evaluate(() => {
-      history.pushState({ usr: null, key: 'leave', idx: (history.state?.idx ?? 0) + 1 }, '', '/todos')
-      dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+      window.history.pushState({ usr: null, key: 'leave', idx: (window.history.state?.idx ?? 0) + 1 }, '', '/todos')
+      dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
     })
     await page.getByRole('alertdialog').waitFor()
     await page.mouse.move(2, 2)
@@ -429,7 +429,7 @@ const SETTINGS = [
     await page.getByRole('button', { name: 'Add the planner' }).click()
     await page.getByTestId('planner-refused').waitFor()
     await settle(page)
-  }, { setup: async (page, context) => { await planner({ employee: null, offer: true, unavailable: null })(page, context); await refusing('**/api/calendar/planner', 409, { error: 'x', code: 'planner_would_hold_runs', problems: ['engine "sample" is not allowed here'] })(page) }, shows: 'would hold this calendar' }),
+  }, { setup: async (page) => { await planner({ employee: null, offer: true, unavailable: null })(page); await refusing('**/api/calendar/planner', 409, { error: 'x', code: 'planner_would_hold_runs', problems: ['engine "sample" is not allowed here'] })(page) }, shows: 'would hold this calendar' }),
   settings('settings-cost', 'This month: runs and chats, per person', section('Run limits'), { setup: spending, shows: '2 chats' }),
   settings('settings-file', 'The config file', async (page) => { await configFile(page).waitFor(); await configFile(page).evaluate((el) => el.scrollIntoView({ block: 'center' })); await settle(page) }),
   settings('settings-notify', 'Notifications, both on', section('Notifications'), { setup: notified }),
