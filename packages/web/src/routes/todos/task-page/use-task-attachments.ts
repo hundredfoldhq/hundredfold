@@ -10,6 +10,27 @@ import { refuseOversizeAttachments } from "@/lib/native-attachment-limit"
  * `onError` for a mutation that failed outright, `onUploadFailures` for the
  * files an otherwise-successful batch could not take. */
 
+/* A drop of five files is five independent uploads, so one refusal reports
+ * itself and the other four still land. Failures are collected instead of
+ * thrown: rejecting here would abort the batch at the first bad file. */
+async function uploadAttachments(
+  id: string,
+  attached: File[],
+  onRefused: (message: string) => void,
+): Promise<string[]> {
+  const { accepted: files, error } = refuseOversizeAttachments(attached)
+  if (error) onRefused(error)
+  const failed: string[] = []
+  for (const file of files) {
+    try {
+      await api.uploadWorkItemAttachment(id, file)
+    } catch {
+      failed.push(file.name)
+    }
+  }
+  return failed
+}
+
 export function useTaskAttachments({
   id,
   enabled,
@@ -29,23 +50,8 @@ export function useTaskAttachments({
     void qc.invalidateQueries({ queryKey: ["work-item-attachments", id] })
     if (id) void qc.invalidateQueries({ queryKey: ["work-item", id] })
   }
-  // A drop of five files is five independent uploads, so one refusal reports
-  // itself and the other four still land. Failures are collected instead of
-  // thrown: rejecting here would abort the batch at the first bad file.
   const upload = useMutation({
-    mutationFn: async (attached: File[]) => {
-      const { accepted: files, error } = refuseOversizeAttachments(attached)
-      if (error) onRefused(error)
-      const failed: string[] = []
-      for (const file of files) {
-        try {
-          await api.uploadWorkItemAttachment(id!, file)
-        } catch {
-          failed.push(file.name)
-        }
-      }
-      return failed
-    },
+    mutationFn: (attached: File[]) => uploadAttachments(id!, attached, onRefused),
     onSuccess: (failed) => {
       if (failed.length > 0) onUploadFailures(failed)
     },
