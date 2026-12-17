@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { calendarOfReply, givesWords } from "./calendar-words.js";
-import { boardsHeldBack, carriesOnlyItsOwnBoard, markedBoards, ownPersonalBoardOf, sessionsMarked } from "./marks.js";
+import { boardsHeldBack, markedBoards, sessionsMarked } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
 import { boardsOfTodos } from "./todo-boards.js";
 
@@ -84,13 +84,12 @@ function carriedTodoIds(content: CarriedContent): Set<string> {
   return ids;
 }
 
-/** What the words of these sessions carry: the marks they hold back, and the Todo each is linked to, bar a person's own board alone. */
+/**
+ * What the words of these sessions carry: the boards each holds its writes back for. That already counts the Todo it is linked to
+ * (`boardsOfSession`), and leaves out a person's own employee's own board while it holds nothing else.
+ */
 function spokenBoards(db: DatabaseType, sessionIds: Iterable<string>): string[] {
-  return [...sessionIds].flatMap((id) => {
-    const linked = db.prepare("SELECT work_item_id FROM sessions WHERE id = ?").pluck().get(id) as string | null | undefined;
-    const own = carriesOnlyItsOwnBoard(db, id) ? ownPersonalBoardOf(db, id) : undefined;
-    return [...boardsHeldBack(db, id), ...(linked ? boardsOfTodos(db, [linked]) : []).filter((board) => board !== own)];
-  });
+  return [...sessionIds].flatMap((id) => boardsHeldBack(db, id));
 }
 
 /** The private boards this content carries, sorted. */

@@ -116,3 +116,53 @@ describe("what a colleague it hands work to is told", () => {
     expect(privateNoticePrefix(h.db, { speaking: [s.opChat] })).toContain("PRIVATE BOARD");
   });
 });
+
+describe("the boards the words of a session carry", () => {
+  // What a delegator's brief or a decision's text carries is judged by the session that wrote it: the marks it holds its writes back for,
+  // and the Todo it is linked to, except that a person's own employee has its own board as its person has.
+  const carried = async (sessionId: string, link: string | null, marks: readonly string[] = []): Promise<string[]> => {
+    const { privateBoardsCarried } = await import("../../calendar/privacy/detect.js");
+    const { recordMarks } = await import("../../calendar/privacy/marks.js");
+    h.db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(link, sessionId);
+    if (marks.length > 0) recordMarks(h.db, sessionId, marks);
+    return privateBoardsCarried(h.db, { speaking: [sessionId] });
+  };
+
+  it("are none for a person's own employee that has read its own board alone, linked to a Todo on it or not", async () => {
+    expect(await carried(await chat(s.planner), null, [s.opBoard])).toEqual([]);
+    expect(await carried(await chat(s.planner), s.opTodo, [s.opBoard])).toEqual([]);
+    expect(await carried(await chat(s.planner), s.opTodo)).toEqual([]);
+  });
+
+  it("are all it holds once it holds another board, its own with it, whether by a mark or by the Todo it is linked to", async () => {
+    const both = [s.opBoard, s.hiringBoard].sort();
+    expect(await carried(await chat(s.planner), s.hiringTodo)).toEqual(both);
+    expect(await carried(await chat(s.planner), s.opTodo, [s.opBoard, s.hiringBoard])).toEqual(both);
+    expect(await carried(await chat(s.planner), null, [s.hiringBoard])).toEqual(both);
+  });
+
+  it("are all it holds, and the board of its Todo, for any session that is not one of a person's own employees", async () => {
+    expect(await carried(await chat("alice"), s.opTodo)).toEqual([s.opBoard]);
+    expect(await carried(await chat("alice"), null, [s.opBoard])).toEqual([s.opBoard]);
+    expect(await carried(await chat(null), s.hiringTodo, [s.opBoard])).toEqual([s.opBoard, s.hiringBoard].sort());
+  });
+
+  it("are none for a session with nothing, and for one that does not exist", async () => {
+    const { privateBoardsCarried } = await import("../../calendar/privacy/detect.js");
+    expect(await carried(await chat("alice"), null)).toEqual([]);
+    expect(privateBoardsCarried(h.db, { speaking: ["no-such-session", ""] })).toEqual([]);
+  });
+
+  it("are not those of an employee that was a person's own and no longer is", async () => {
+    const strayed = await chat(s.planner);
+    expect(await carried(strayed, s.opTodo, [s.opBoard])).toEqual([]);
+    const { removePersonalEmployee, recordPersonalEmployee } = await import("../../calendar/privacy/personal-employees.js");
+    const row = h.db.prepare("SELECT department, person, fingerprint FROM personal_employees WHERE employee = ?").get(s.planner) as { department: string; person: string; fingerprint: string };
+    removePersonalEmployee(h.db, s.planner);
+    try {
+      expect(await carried(strayed, s.opTodo)).toEqual([s.opBoard]);
+    } finally {
+      recordPersonalEmployee(h.db, { employee: s.planner, ...row });
+    }
+  });
+});
