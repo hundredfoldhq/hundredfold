@@ -171,6 +171,8 @@ import { recordReceived } from "./private-mark-recorder.js";
 import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
 import { copyMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
+import { endMemberChatsOf } from "./member-chat-ends.js";
+import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
 import { handlePluginsApi } from "./plugins-api.js";
 import QRCode from "qrcode";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -1753,6 +1755,8 @@ export async function handleApiRequest(
       getConfig: context.getConfig,
       forgetCalendar: (owner) => forgetCalendarOf(context, owner),
       resumeCalendar: (owner) => context.calendarNotices?.resume(owner),
+      memberChats: () => memberChats(context),
+      endMemberChats: (person, reason) => void endMemberChatsOf(context, person, reason),
       gatewayToken: () => context.gatewayAuthToken,
     })) return;
 
@@ -2556,6 +2560,7 @@ export async function handleApiRequest(
         instead: "Ask the operator or the session's parent instead.",
       })) return;
       const stopped = stopSession(context, session, effectiveSessionStatus(session, currentRuntimeActivity(session, context)));
+      noteOwnerStopOfChat(session.id);
       // A stop on an idle session changes no status, so nothing else tells open pages (the Todo rail reads the stop mark).
       if (stopped.changed) context.emit("session:updated", { sessionId: params.id });
       return json(res, stopReply(params.id, stopped, sessionReader(requestVisibility(req, context))(session)));

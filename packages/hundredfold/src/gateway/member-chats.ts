@@ -1,6 +1,8 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { checkMemberTurn } from "../sessions/held/allowance-check.js";
+import { modelOfTurn } from "../sessions/held/allowance-turn.js";
 import { clearChatStop, recordChatStop } from "../sessions/held/member-chat-stops.js";
+import { chatPersonOf } from "../sessions/held/member-chats.js";
 import { clearDelegationCompletionContract } from "../sessions/delegation-completion-contract.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { getSession, updateSession } from "../sessions/registry.js";
@@ -25,12 +27,6 @@ import { dispatchWebSessionRun } from "./web-session-dispatch.js";
  * What is different from the operator's chat, on purpose: a message always waits for the turn running now, and never cuts it off (a
  * message sent while a turn runs waits for its own); nothing is attached to it; and what is behind the chat is the member alone.
  */
-
-/** The model an employee's chat will run on, as the check before every turn will ask: the employee's own, else the engine's configured one. */
-function modelOf(context: ApiContext, employee: { engine: string; model?: string }): string | undefined {
-  const configured = (context.getConfig().engines as unknown as Record<string, { model?: string } | undefined>)[employee.engine]?.model;
-  return employee.model ?? configured ?? undefined;
-}
 
 /** The member's words, queued behind any turn that runs now and run in their turn (`MemberChatHands.send`). */
 function sendMessage(context: ApiContext, session: Session, message: string): ReturnType<MemberChatHands["send"]> {
@@ -65,7 +61,7 @@ export const memberChats = (context: ApiContext): MemberChatHands => ({
     if (refused) return { ok: false, status: 409, error: refused.message, code: refused.code };
     const emp = orgRegistry(context.getConfig()).get(employee);
     // Asked before the chat is made, so a member whose assistants are off, or at the limit, is told so and is left no chat with nothing in it.
-    const verdict = emp && checkMemberTurn(db, context.getConfig(), { person, toolset: "held-chat", engine: emp.engine, model: modelOf(context, emp) });
+    const verdict = emp && checkMemberTurn(db, context.getConfig(), { person, toolset: "held-chat", engine: emp.engine, model: modelOfTurn(context.getConfig(), { engine: emp.engine, model: emp.model ?? null }, {}) });
     if (verdict && !verdict.ok) return { ok: false, status: 409, error: verdict.message, code: verdict.reason };
     const spawned = await spawnSession(context, {
       prompt, employee, starter, behind: [person], userId,
@@ -84,3 +80,9 @@ export const memberChats = (context: ApiContext): MemberChatHands => ({
     return { wasRunning: stopped.wasRunning, cancelled: stopped.cancelled };
   },
 });
+
+/** A stop by the general route is an owner's, since a member has no such route: when the session is a member's chat, the member is told so. */
+export function noteOwnerStopOfChat(sessionId: string): void {
+  const db = initDb();
+  if (chatPersonOf(db, sessionId) !== undefined) recordChatStop(db, sessionId, "owner", "stopped");
+}

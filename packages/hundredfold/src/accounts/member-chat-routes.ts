@@ -5,10 +5,12 @@ import { orgRegistry } from "../gateway/org-registry.js";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { badRequest, json, notFound } from "../gateway/route-helpers.js";
 import { listChatsOf } from "../sessions/held/member-chats.js";
+import { checkMemberTurn } from "../sessions/held/allowance-check.js";
+import { modelOfTurn } from "../sessions/held/allowance-turn.js";
 import { archiveSession, getMessagePage, getSession } from "../sessions/registry.js";
 import { pendingTurnMessageIds } from "../sessions/queue-item-registry.js";
 import { messageBodyError } from "../shared/message-body.js";
-import type { Session } from "../shared/types.js";
+import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
 import { chatState } from "./member-chat-view.js";
@@ -134,6 +136,11 @@ async function writeInChat(ctx: MemberRouteContext): Promise<void> {
   const writable = ownChatToWriteIn(db, ctx.principal.userId, session.id);
   if (!writable) return json(ctx.res, { error: "This chat is closed. Start a new one", status: "not_delivered" }, 409);
   if (writable.archivedAt) return json(ctx.res, { error: "This chat is archived. Start a new one", status: "not_delivered" }, 409);
+  // Asked before the words are queued, as before a chat is started: a member whose assistants are off or at the limit is told so, and nothing waits.
+  const verdict = checkMemberTurn(db, ctx.deps.getConfig() as HundredfoldConfig, {
+    person: memberIdentity(ctx.principal.userId), toolset: "held-chat", engine: writable.engine, model: modelOfTurn(ctx.deps.getConfig() as HundredfoldConfig, writable, {}),
+  });
+  if (!verdict.ok) return json(ctx.res, { error: verdict.message, code: verdict.reason, status: "not_delivered" }, 409);
   const sent = ctx.deps.chats.send(writable, message);
   if (sent.status === "unavailable") return json(ctx.res, { error: "This assistant's engine is not available", status: "not_delivered" }, 503);
   json(ctx.res, { status: "queued", messageId: sent.messageId, chat: chatView(ctx, getSession(session.id) ?? session) });

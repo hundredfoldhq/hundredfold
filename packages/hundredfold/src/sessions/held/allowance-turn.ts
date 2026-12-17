@@ -34,7 +34,7 @@ function refusal(person: string, why: TurnRefusal): EngineResult {
  * The model the turn runs on, as the turn runner works it out: the one the turn names, else the session's own, else the one the
  * engine is configured with. Undefined when none is named, and the engine then runs on its own default, which no owner ticked.
  */
-function modelOfTurn(config: HundredfoldConfig, session: AllowedTurn["session"], opts: AllowedTurn["opts"]): string | undefined {
+export function modelOfTurn(config: HundredfoldConfig, session: Pick<AllowedTurn["session"], "engine" | "model">, opts: AllowedTurn["opts"]): string | undefined {
   const configured = (config.engines as unknown as Record<string, { model?: string } | undefined>)[session.engine]?.model;
   return opts.model ?? session.model ?? configured ?? undefined;
 }

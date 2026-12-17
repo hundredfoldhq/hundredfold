@@ -303,14 +303,23 @@ describe("the question 'may this member message this session'", () => {
     expect(access.memberMayTagSession(principalOf(cleo), own)).toBe(false);
   });
 
-  it("is not how a `~` tag of the member's own chat is let through in a comment", async () => {
+  it("is not how a `~` tag of a chat is let through in a comment: no member's chat is a session a tag finds, and a company chat is still refused", async () => {
     const own = heldChat(cleo, PLANNER);
+    const company = plainChat(COMPANY);
     const board = (await mine("GET", "/api/member/boards/personal")).body.department as string;
     const todo = (await mine("POST", `/api/member/boards/${board}/todos`, { title: "A note" })).body.workItem.id as string;
-    const tagged = await mine("POST", `/api/member/todos/${todo}/comments`, { body: `look ~${own.slice(0, 8)}` });
-    expect(tagged.status, tagged.text).toBe(403);
-    expect(tagged.body.code).toBe("session_tag_refused");
-    expect(registry.getMessages(own)).toEqual([]);
+    const refused = await mine("POST", `/api/member/todos/${todo}/comments`, { body: `look ~${company.slice(0, 8)}` });
+    expect(refused.status, refused.text).toBe(403);
+    expect(refused.body.code).toBe("session_tag_refused");
+    // A member's own chat is told of nothing by a comment: its tag is words, as the tag of an id nobody made is, and delivers nothing.
+    for (const target of [own, heldChat(bo, BOS)]) {
+      const tagged = await mine("POST", `/api/member/todos/${todo}/comments`, { body: `look ~${target.slice(0, 8)}` });
+      expect(tagged.status, tagged.text).toBe(201);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(registry.getMessages(target)).toEqual([]);
+      expect(count("SELECT COUNT(*) FROM queue_items WHERE session_id = ?", target)).toBe(0);
+      expect(count("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?", target)).toBe(0);
+    }
   });
 });
 

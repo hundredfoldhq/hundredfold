@@ -4,6 +4,7 @@ import { readJsonBody } from "../gateway/http-helpers.js";
 import type { ParsedRoute } from "../gateway/route-helpers.js";
 import { HashBusyError, hashPassword } from "./passwords.js";
 import type { AccountsRuntime } from "./runtime.js";
+import type { MemberChatHands } from "./member-context.js";
 import type { CalendarConfigSource } from "../calendar/store.js";
 import type { TokenRecord } from "./tokens.js";
 import { getUserById } from "./users.js";
@@ -28,6 +29,10 @@ export interface AccountsApiDeps {
   forgetCalendar?(owner: string): void;
   /** A disabled account was enabled again: their calendar notices go on from now. */
   resumeCalendar?(owner: string): void;
+  /** The gateway's own start, write and stop of a member's chats: an owner's stop of one, or of all, is made through it (call C97). */
+  memberChats?(): MemberChatHands;
+  /** A member's assistants were turned off, or their account was disabled, removed or changed role: what runs of theirs ends (call C97). */
+  endMemberChats?(person: string, reason: "turned-off" | "disabled" | "removed" | "role-changed"): void;
 }
 
 export interface AccountRouteContext {
