@@ -9,7 +9,7 @@ const apiMocks = vi.hoisted(() => ({
   updateSession: vi.fn(() => Promise.resolve({})),
   sendMessage: vi.fn(() => Promise.resolve({})),
 }))
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 // Stable references: a fresh object per render would re-trigger the pane's effects.
 const orgResult = { data: { employees: [] } }
@@ -172,7 +172,7 @@ describe('the context inspector on a phone (T407)', () => {
     expect(screen.getByTestId('inspector-sheet').getAttribute('data-session')).toBe('s1')
   })
 
-  it('opens the sheet when a section is asked for (a header\'s +N, the Teammates menu entry)', () => {
+  it('opens the sheet when a section is asked for (a header\'s +N, the Sessions menu entry)', () => {
     renderPane('s1')
     act(() => { revealInspectorSection('s1', 'todos') })
     expect(screen.getByTestId('inspector-sheet')).toBeTruthy()

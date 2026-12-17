@@ -56,16 +56,16 @@ describe('the inspector open state (plan D18)', () => {
 describe('a request to show a section', () => {
   it('opens the inspector and is taken once', () => {
     setInspectorOpen('a', false)
-    revealInspectorSection('a', 'teammates')
+    revealInspectorSection('a', 'todos')
     expect(isInspectorOpen('a')).toBe(true)
     const reveal = pendingInspectorReveal('a')!
-    expect(reveal.section).toBe('teammates')
+    expect(reveal.section).toBe('todos')
     takeInspectorReveal('a', reveal.seq)
     expect(pendingInspectorReveal('a')).toBeNull()
   })
 
   it('is not taken by an older request', () => {
-    revealInspectorSection('a', 'teammates')
+    revealInspectorSection('a', 'todos')
     const first = pendingInspectorReveal('a')!
     revealInspectorSection('a', 'attachments')
     takeInspectorReveal('a', first.seq)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '@/components/chat/session-signals'
 import { flattenSessionForest } from '@/components/chat/session-tree'
-import { isSessionWorking, rootAncestorId, sessionFamily, subtreeIds } from '../session-family'
+import { isSessionWorking, rootAncestorId, sessionFamily, subtreeIds, withOwnReads } from '../session-family'
 
 const s = (id: string, parentSessionId?: string | null, extra: Partial<Session> = {}): Session => ({ id, parentSessionId, ...extra })
 
@@ -15,7 +15,7 @@ const ids = (roots: ReturnType<typeof sessionFamily>['roots']) => flattenSession
 describe('sessionFamily', () => {
   it('whole: the tree under the top-most ancestor, with the chat placed in it', () => {
     const family = sessionFamily(list, 'dev', 'whole')
-    expect(family.size).toBe(5)
+    expect(family.members).toHaveLength(5)
     const rows = ids(family.roots)
     expect(rows).toHaveLength(5)
     expect(rows).toContain('0:principal')
@@ -28,7 +28,7 @@ describe('sessionFamily', () => {
   it('children: only the chat and what hangs below it', () => {
     const family = sessionFamily(list, 'lead', 'children')
     expect(ids(family.roots)).toEqual(['0:lead', '1:dev', '2:qa'])
-    expect(family.size).toBe(3)
+    expect(family.members).toHaveLength(3)
   })
 
   it('a chat with no relatives is a tree of one in either scope', () => {
@@ -51,12 +51,12 @@ describe('sessionFamily', () => {
   it('survives a parent loop, drawing each session once', () => {
     const loop = [s('a', 'b'), s('b', 'a'), s('c', 'b')]
     const family = sessionFamily(loop, 'c', 'whole')
-    expect(family.size).toBe(3)
+    expect(family.members).toHaveLength(3)
     expect(ids(family.roots).map((row) => row.split(':')[1]).sort()).toEqual(['a', 'b', 'c'])
   })
 
   it('has nothing to draw for a chat the list does not hold', () => {
-    expect(sessionFamily(list, 'missing', 'whole')).toEqual({ roots: [], working: new Set(), size: 0 })
+    expect(sessionFamily(list, 'missing', 'whole')).toEqual({ roots: [], members: [], working: new Set() })
   })
 })
 
@@ -77,5 +77,42 @@ describe('rootAncestorId and subtreeIds', () => {
     expect(['a', 'b']).toContain(rootAncestorId(loop, 'a'))
     expect([...subtreeIds(list, 'lead')].sort()).toEqual(['dev', 'lead', 'qa'])
     expect([...subtreeIds([s('a', 'a')], 'a')]).toEqual(['a'])
+  })
+})
+
+describe('withOwnReads', () => {
+  const reads = (extra: Partial<Parameters<typeof withOwnReads>[2]> = {}) => ({ children: [], view: null, strays: [], ...extra })
+  const detachedFrom = (childSessionId: string) => ({ childSessionId, createdAt: '2026-01-02T03:04:05Z', createdBy: 'operator', suppressed: 2 })
+  const at = (sessions: Session[], id: string) => sessions.find((session) => session.id === id)
+
+  it('adds a child the loaded list does not hold, once, and keeps one it does as the list has it', () => {
+    const loaded = [s('chat'), s('known', 'chat', { status: 'running' })]
+    const children = [s('known', 'chat', { status: 'idle' }), s('old', 'chat', { archivedAt: '2026-01-01T00:00:00Z' })]
+    const merged = withOwnReads(loaded, 'chat', reads({ children }))
+    expect(merged.map((session) => session.id)).toEqual(['chat', 'known', 'old'])
+    expect(at(merged, 'known')?.status).toBe('running')
+    expect(at(merged, 'old')?.archivedAt).toBeTruthy()
+  })
+
+  it("takes the detach state from the chat's own reads, since a row past the list's first page is as it was when loaded", () => {
+    const parentDetached = { parentSessionId: 'chat', createdAt: '2026-01-02T03:04:05Z' }
+    const merged = withOwnReads([s('chat'), s('child', 'chat', { parentDetached: null })], 'chat', reads({
+      children: [s('child', 'chat', { parentDetached })],
+      view: { detachments: [detachedFrom('child')], parentDetached: null },
+    }))
+    expect(at(merged, 'child')?.parentDetached).toEqual(parentDetached)
+    expect(at(merged, 'chat')?.detachments).toHaveLength(1)
+  })
+
+  it('places a session it detached from that hangs under another one beneath the chat, whether or not it was loaded', () => {
+    const view = { detachments: [detachedFrom('elsewhere'), detachedFrom('unloaded')], parentDetached: null }
+    const merged = withOwnReads([s('chat'), s('other'), s('elsewhere', 'other')], 'chat', reads({ view, strays: [s('unloaded', 'gone')] }))
+    expect(ids(sessionFamily(merged, 'chat', 'children').roots)).toEqual(['0:chat', '1:elsewhere', '1:unloaded'])
+  })
+
+  it('leaves a grandchild it detached from where it sits', () => {
+    const view = { detachments: [detachedFrom('grandchild')], parentDetached: null }
+    const merged = withOwnReads([s('chat'), s('child', 'chat'), s('grandchild', 'child')], 'chat', reads({ view }))
+    expect(ids(sessionFamily(merged, 'chat', 'children').roots)).toEqual(['0:chat', '1:child', '2:grandchild'])
   })
 })

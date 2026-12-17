@@ -166,7 +166,7 @@ describe('the context inspector', () => {
     act(() => { revealInspectorSection('S1', 'sessions') })
     expect(await screen.findByTestId('sessions-panel')).toBeTruthy()
     await waitFor(() => expect(pendingInspectorReveal('S1')).toBeNull())
-    act(() => { revealInspectorSection('S1', 'teammates') })
+    act(() => { revealInspectorSection('S1', 'todos') })
     expect(inspectorTabOf('S1')).toBe('context')
     expect(await section('Model')).toBeTruthy()
   })
@@ -240,17 +240,17 @@ describe('the context inspector', () => {
     usage = usageFixture({ engine: 'codex', contextTokens: null, compact: { available: false, reason: { code: 'unsupported', message: 'no' } } })
     renderInspector()
     await section('Model')
-    for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Scheduled sends', 'Context window', 'Teammates']) {
+    for (const name of ['Todos', 'Attachments', 'Skills and MCP servers', 'Spend', 'Scheduled sends', 'Context window']) {
       expect(screen.queryByRole('region', { name })).toBeNull()
     }
   })
 
-  it('lists the teammates when the chat has child sessions', async () => {
+  it('keeps to the chat itself: its child sessions are the Sessions tab\'s', async () => {
     children = [{ id: 'C1', title: 'Builder' }]
-    renderInspector()
-    const teammates = await section('Teammates')
-    fireEvent.click(within(teammates).getByRole('button', { name: /Teammates/ }))
-    expect(within(teammates).getByTestId('session-detach-panel')).toBeTruthy()
+    renderInspector({ tabs: true })
+    await section('Model')
+    expect(screen.queryByRole('region', { name: 'Teammates' })).toBeNull()
+    expect(screen.queryByText('Builder')).toBeNull()
   })
 
   it('opens a section another surface asked for', async () => {

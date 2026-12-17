@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
 import { api, type BackgroundActivity, type SessionsResponse } from '@/lib/api'
+import { dropFromChildren, refreshDetachReads } from '@/lib/session-detach-cache'
 
 // The query cache holds the full SessionsResponse; both hooks below select from
 // the same cached object so there is only ever one network request. Sidebar
@@ -213,6 +214,7 @@ export function useDeleteSession() {
     // re-add it as a "previously loaded" extra and the delete wouldn't stick.
     onSuccess: (_data, id) => {
       removeFromSessionsCache(qc, [id])
+      dropFromChildren(qc, [id])
       qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     },
   })
@@ -239,6 +241,8 @@ export function useArchiveSession() {
     onSuccess: (_data, id) => {
       removeFromSessionsCache(qc, [id])
       qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+      // Its parent's inspector still lists it, now as archived.
+      refreshDetachReads(qc)
     },
   })
 }
@@ -247,7 +251,10 @@ export function useUnarchiveSession() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.unarchiveSession(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sessions.all }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+      refreshDetachReads(qc)
+    },
   })
 }
 
@@ -257,6 +264,7 @@ export function useBulkDeleteSessions() {
     mutationFn: (ids: string[]) => api.bulkDeleteSessions(ids),
     onSuccess: (_data, ids) => {
       removeFromSessionsCache(qc, ids)
+      dropFromChildren(qc, ids)
       qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
     },
   })

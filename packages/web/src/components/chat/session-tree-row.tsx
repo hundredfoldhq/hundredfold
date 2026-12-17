@@ -20,6 +20,8 @@ export interface TreeRowMeta {
   dispatchedRoot?: boolean
   /** What a folded parent is hiding, so an errored, busy or unread child is not lost. */
   hiddenSignal?: HiddenTreeSignal
+  /** The session above stopped listening to this one: the tooltip that says since when. Absent where a line under the row says it. */
+  detached?: string
   onToggle: (sessionId: string) => void
 }
 
@@ -150,7 +152,7 @@ export function TreeMarker({ meta, variant }: { meta: TreeRowMeta; variant: Vari
   const key = rootMarkerKey(meta)
   const marker = key ? ROOT_MARKERS[key] : null
   const beyondCap = meta.depth > LAYOUT[variant].maxDepth
-  if (!marker && !beyondCap) return null
+  if (!marker && !beyondCap && !meta.detached) return null
   return (
     <>
       {beyondCap ? (
@@ -171,6 +173,11 @@ export function TreeMarker({ meta, variant }: { meta: TreeRowMeta; variant: Vari
           className={cn("flex shrink-0 items-center", marker.tone)}
         >
           <marker.Icon aria-hidden className="size-3" />
+        </span>
+      ) : null}
+      {meta.detached ? (
+        <span role="img" aria-label="Detached" title={meta.detached} data-tree-detached className="flex shrink-0 items-center text-[var(--text-tertiary)]">
+          <Unlink aria-hidden className="size-3" />
         </span>
       ) : null}
     </>

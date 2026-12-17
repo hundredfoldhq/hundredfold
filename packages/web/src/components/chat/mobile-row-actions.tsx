@@ -5,7 +5,7 @@ import {
   DropdownMenuContent,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
-import { SESSION_MENU_CONTENT_CLASS, SessionRowMenu } from "@/components/chat/session-row-menu"
+import { SESSION_MENU_CONTENT_CLASS, SessionRowMenu, type RowDetach } from "@/components/chat/session-row-menu"
 import { type Session } from "@/components/chat/session-signals"
 import { type SwipeSide } from "@/components/chat/use-swipe-actions"
 
@@ -79,8 +79,9 @@ export function MobileRowMenu({
   session,
   isPinned,
   isArchived,
+  detach,
   ...actions
-}: RowActions & { session: Session; isPinned: boolean; isArchived: boolean }) {
+}: RowActions & { session: Session; isPinned: boolean; isArchived: boolean; detach?: RowDetach }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -93,7 +94,7 @@ export function MobileRowMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={SESSION_MENU_CONTENT_CLASS}>
-        <SessionRowMenu variant="dropdown" session={session} isPinned={isPinned} isArchived={isArchived} {...actions} />
+        <SessionRowMenu variant="dropdown" session={session} isPinned={isPinned} isArchived={isArchived} detach={detach} {...actions} />
       </DropdownMenuContent>
     </DropdownMenu>
   )

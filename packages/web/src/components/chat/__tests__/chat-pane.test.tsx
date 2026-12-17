@@ -20,8 +20,7 @@ const detachState = vi.hoisted(() => ({ parentDetached: null as { createdAt: str
 vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({ modelControl, fallbackControl, statusControl }: { modelControl?: import('react').ReactNode; fallbackControl?: import('react').ReactNode; statusControl?: import('react').ReactNode }) => <aside aria-label="Context inspector">{statusControl}{modelControl}{fallbackControl}</aside> }))
 vi.mock('@/components/chat/session-detach-panel', () => ({
   ParentDetachedNotice: ({ at, belowFloatingHeader }: { at: string; belowFloatingHeader?: boolean }) => <div data-testid="detached-notice-stub" data-below-header={String(Boolean(belowFloatingHeader))}>{at}</div>,
-  ChildSessionsList: () => null,
-  useSessionChildren: (sessionId: string | null) => { detachState.lastArg = sessionId; return { detachments: [], parentDetached: detachState.parentDetached, byId: new Map(), hasChildren: false } },
+  useSessionChildren: (sessionId: string | null) => { detachState.lastArg = sessionId; return { detachments: [], parentDetached: detachState.parentDetached, children: [] } },
 }))
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 

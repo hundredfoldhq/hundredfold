@@ -1,7 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Archive, ArchiveRestore, Copy, ExternalLink, ListTree, MoreHorizontal, PanelRightOpen, Pin, PinOff, Search, Share2, Trash2 } from '@/components/ui/icon'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
-import { useChildSessionsMenu } from '@/components/chat/child-sessions-menu'
 import { ViewModeItems } from '@/components/chat/view-mode-items'
 import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -58,7 +57,7 @@ interface ChatHeaderMenuProps {
 }
 
 /** The items below the view toggle, where a session is guaranteed to exist. */
-type SelectedChatProps = Omit<ChatHeaderMenuProps, 'selectedId'> & { selectedId: string; childSessionsItem?: ReactNode }
+type SelectedChatProps = Omit<ChatHeaderMenuProps, 'selectedId'> & { selectedId: string }
 
 function usePlacedPopup(open: boolean, onOpenChange: (open: boolean) => void) {
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -93,11 +92,9 @@ function usePlacedPopup(open: boolean, onOpenChange: (open: boolean) => void) {
 export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
   const { open, onOpenChange, selectedId } = props
   const { triggerRef, shown } = usePlacedPopup(open, onOpenChange)
-  const childSessions = useChildSessionsMenu(selectedId)
   const quickOpenKey = commandKeyLabel('quick-open')
 
   return (
-    <>
     <DropdownMenu open={open && shown} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
         <button
@@ -126,11 +123,9 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
           <PanelRightOpen aria-hidden />
           <span className="flex-1">Open beside</span>
         </DropdownMenuItem>
-        {selectedId && <SelectedChatItems {...props} selectedId={selectedId} childSessionsItem={childSessions.item} />}
+        {selectedId && <SelectedChatItems {...props} selectedId={selectedId} />}
       </DropdownMenuContent>
     </DropdownMenu>
-    {childSessions.dialog}
-    </>
   )
 }
 
@@ -150,7 +145,6 @@ function SelectedChatItems(props: SelectedChatProps) {
         <Copy aria-hidden />
         <span className="flex-1">{props.duplicatePending ? 'Duplicating...' : 'Duplicate...'}</span>
       </DropdownMenuItem>
-      {props.childSessionsItem}
       <SessionTreeItem {...props} />
 
       <DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} />

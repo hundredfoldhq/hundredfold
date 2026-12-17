@@ -34,7 +34,7 @@ const stable = vi.hoisted(() => ({
   principal: { value: null as { kind: string; user?: unknown; boards?: unknown[] } | null },
 }))
 
-vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, TodoDetachedNotice: () => null, ChildSessionsList: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, todoDetachment: null, byId: new Map(), hasChildren: false }) }))
+vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, TodoDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, todoDetachment: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(() => Promise.resolve({})) }, get: vi.fn(() => new Promise(() => {})), post: vi.fn() }))
 vi.mock('@/hooks/use-principal', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/hooks/use-principal')>()), usePrincipal: () => stable.principal.value }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))

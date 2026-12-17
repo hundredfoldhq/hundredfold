@@ -5,7 +5,7 @@ import { SessionDepartmentBadge } from "@/components/session-department-badge"
 import { cleanPreview } from "@/lib/clean-preview"
 import { cn } from "@/lib/utils"
 import { ACTION_WIDTH, MobileRowMenu, SwipeActionRails, type RowActions } from "@/components/chat/mobile-row-actions"
-import { SessionSelectCheckbox } from "@/components/chat/session-row-menu"
+import { SessionSelectCheckbox, type RowDetach } from "@/components/chat/session-row-menu"
 import {
   formatTime,
   getSessionActivity,
@@ -29,6 +29,8 @@ export interface MobileSessionRowProps {
   hidePin?: boolean
   /** Tree view only: indent, fold toggle and root marker. */
   tree?: TreeRowMeta
+  /** Tree view only: the menu item that detaches the session from the one above it, or re-attaches it. */
+  detach?: RowDetach
   selectedId: string | null
   readSessions: Set<string>
   pinnedSessions: Set<string>
@@ -301,7 +303,7 @@ export const MobileSessionRow = React.memo(function MobileSessionRow(props: Mobi
           />
         ) : null}
         {props.selectionMode ? null : (
-          <MobileRowMenu session={session} isPinned={isPinned} isArchived={isArchived} {...actions} />
+          <MobileRowMenu session={session} isPinned={isPinned} isArchived={isArchived} detach={props.detach} {...actions} />
         )}
       </RowSurface>
     </div>
