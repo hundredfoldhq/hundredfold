@@ -18,7 +18,7 @@ import { stopSession } from "./session-stop.js";
  *
  *   turned-off   their employees' chats and Todo work. The scheduler goes on without an employee, within its limit.
  *   disabled     everything of theirs, scheduler runs included. Switched on again they find what was kept.
- *   removed      the same, and their employees are taken away. Their chats stay stored, and nobody can open them.
+ *   removed      the same, and a member's employees are taken away (an owner's stay). Their chats stay stored, and nobody can open them.
  *   role-changed an owner made a member, or a member made an owner: their chats stop, and so does whatever of theirs runs unheld.
  */
 export type EndReason = Extract<StopReason, "turned-off" | "disabled" | "removed" | "role-changed">;
@@ -62,8 +62,13 @@ export function endMemberChatsOf(context: ApiContext, person: string, reason: En
   }
 }
 
-/** The account is gone: its employees go with it, and their chats stay as they are. */
+/**
+ * A member's account is gone: their employees go with it, and their chats stay as they are. An owner's own employees stay, as they
+ * did before members had any: taking one away must also take it off its Todos and stop its work (call C88), which this does not do.
+ */
 function removeEmployeesOf(context: ApiContext, db: DatabaseType, person: string): void {
+  const role = db.prepare("SELECT instance_role FROM users WHERE id = ?").pluck().get(person.slice("user:".length));
+  if (role !== "member") return;
   const rows = db.prepare("SELECT employee, department FROM personal_employees WHERE person = ?").all(person) as Array<{ employee: string; department: string }>;
   for (const { employee, department } of rows) unmakeOwnEmployee({ getConfig: context.getConfig, emit: context.emit }, employee, department);
 }

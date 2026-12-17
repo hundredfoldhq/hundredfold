@@ -467,6 +467,19 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     }
     expect((await h.as(doomed, "GET", "/api/member/chats")).status).toBe(401);
   });
+
+  it("removing an owner's account leaves their own employees, which could otherwise be left holding Todos", async () => {
+    const leaving = await h.join("leaving-owners@example.test", "viewer", "ops", "Leaving");
+    const board = (await h.as(leaving, "GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, board, `user:${leaving.userId}`, "leavings-planner");
+    await w.reloadOrg(h);
+    const made = await h.operator("PATCH", `/api/people/${leaving.userId}`, { instanceRole: "owner" });
+    expect(made.status, made.text).toBe(200);
+    const removed = await owner("op", "DELETE", `/api/people/${leaving.userId}`);
+    expect(removed.status, removed.text).toBe(200);
+    expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = ?", "leavings-planner")).toBe(1);
+    expect(fs.existsSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", board, "leavings-planner.yaml"))).toBe(true);
+  });
 });
 
 describe("a member made an owner, and an owner made a member", () => {
