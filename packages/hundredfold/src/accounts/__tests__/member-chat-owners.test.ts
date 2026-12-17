@@ -213,6 +213,60 @@ describe("what the owners never see of a member's chats, by any list, search or 
   });
 });
 
+/**
+ * What makes a chat a member's chat is the hold: a chat held from the start for a member's own employee. A person of the form `user:<id>`
+ * on an ordinary chat is not that: a connector's user, an account that is gone, a member who is not an owner and a chat with no person
+ * recorded are read by the owners and the operator exactly as before.
+ */
+describe("an ordinary chat is not closed because of who it names", () => {
+  it("stays readable by every owner whatever person it carries, and is found by every list and search that finds the control", async () => {
+    const { createUser, deleteUser } = await import("../users.js");
+    const gone = createUser(h.db, { email: "gone-chat@example.test", displayName: "Gone", passwordHash: null, createdBy: "test" });
+    deleteUser(h.db, gone.id);
+    const stillAMember = await h.join("plain-member@example.test", "viewer", "ops", "Plain");
+    const people: Array<[string, string[]]> = [
+      ["a user id nobody made", ["user:no-such-account"]],
+      ["an account that was deleted", [`user:${gone.id}`]],
+      ["a member who is not an owner", [`user:${stillAMember.userId}`]],
+      ["the member who has chats of their own", [`user:${cleo.userId}`]],
+      ["no person at all", []],
+    ];
+    for (const [label, who] of people) {
+      const words = `Plain-words-${Math.random().toString(36).slice(2)}`;
+      const id = registry.createSession({ engine: "claude", source: "web", sourceRef: `plain:${Math.random()}`, sessionKey: `plain:${Math.random()}`, employee: "alice", title: `Plain title ${words}`, people: who } as never).id;
+      registry.insertMessage(id, "user", words);
+      // No hold, and nothing that closes it: this is the chat as it was before there were members' chats.
+      expect(count("SELECT COUNT(*) FROM held_sessions WHERE session_id = ?", id), label).toBe(0);
+      for (const { who: asker, ask } of askers()) {
+        const opened = await ask("GET", `/api/sessions/${id}`);
+        expect(opened.status, `${asker}: ${label}: open`).toBe(200);
+        expect((await ask("GET", `/api/sessions/${id}/messages`)).text, `${asker}: ${label}: words`).toContain(words);
+        expect((await ask("GET", "/api/sessions?limit=500")).text, `${asker}: ${label}: list`).toContain(id);
+        expect((await ask("GET", `/api/search/sessions?text=${words}`)).text, `${asker}: ${label}: search`).toContain(id);
+        expect((await ask("GET", `/api/search/messages?q=${words}`)).text, `${asker}: ${label}: message search`).toContain(id);
+      }
+      const messages = feed.operatorMessages(() => h.db, "session:updated", { sessionId: id, title: "t" });
+      expect(messages(() => ({ kind: "person", slots: ["@operator"], owner: true })), `${label}: socket`).not.toBeNull();
+      expect(feed.operatorMessages(() => h.db, "session:updated", { sessionId: id, title: "t" })(() => ({ kind: "session", sessionId: s.openChat, employee: "alice", boards: [] } as never)), `${label}: socket to a session`).not.toBeNull();
+    }
+  });
+
+  it("is closed only by a hold of the chat toolset: the same chat held to it is closed, and held to anything else is not a chat of anyone", async () => {
+    const person = `user:${cleo.userId}`;
+    const make = (held?: { person: string; toolset: string }): string => registry.createSession({
+      engine: "claude", source: "web", sourceRef: `hold:${Math.random()}`, sessionKey: `hold:${Math.random()}`, employee: "alice", title: "Hold title", people: [person],
+      ...(held ? { held: { ...held, tools: ["x"] } } : {}),
+    } as never).id;
+    const open = async (id: string): Promise<number> => (await owner("op", "GET", `/api/sessions/${id}`)).status;
+    expect(await open(make())).toBe(200);
+    expect(await open(make({ person, toolset: "held-chat" }))).toBe(404);
+    // A hold of another toolset, or of a person who is no account, is not a member's chat.
+    expect(await open(make({ person, toolset: "some-other-toolset" }))).toBe(200);
+    expect(await open(make({ person: "held-check", toolset: "held-chat" }))).toBe(200);
+    expect(await open(make({ person: "not-a-user-id", toolset: "held-chat" }))).toBe(200);
+  });
+});
+
 describe("an owner stops a chat, or all of them", () => {
   it("stops one that runs, and the member is told an owner did it", async () => {
     const chat = heldChat(PLANNER);
