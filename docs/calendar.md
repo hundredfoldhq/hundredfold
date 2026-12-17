@@ -442,7 +442,9 @@ itself stays what it was: the calendar's two tools, the shipped skill and your r
 is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
 several owner accounts still share the operator (say which account is the operator first), or for a board member, and turning the
 calendar on works as it did, with `employee: null`. Turning it off and on again makes no second one while the first is named in the
-file. Its engine and model still have to be ones the operator allows (`calendar.runs.allowed`); the employee itself needs no place in
+file. It is made on an engine and model the operator allows (`calendar.runs.allowed`), the instance's default first, and before its name
+is written to your file the file is checked as a run will check it: if the planner would give it a problem it did not have, the
+planner is taken back and you are told why, with the calendar left as it was. The employee itself needs no place in
 `calendar.runs.allowed.employees`. A file that names another person's employee, or a file in a personal department that none of
 their rows backs, is refused when it is saved and when a run starts.
 

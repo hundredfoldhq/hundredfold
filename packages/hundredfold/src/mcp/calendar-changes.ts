@@ -63,11 +63,11 @@ async function recent(call: Call): Promise<string> {
   return [`Changes to the calendar of ${reply.owner}, newest first, times in UTC:`, ...changes.map(changeLine)].join("\n");
 }
 
-function appliedLine(change: Row, withheld: boolean): string {
+function appliedLine(change: Row): string {
   const title = change.title ? ` "${one(change.title)}"` : "";
   const block = change.blockId ? ` block ${one(change.blockId)}` : "";
   const place = change.op === "estimate" ? estimateText(change) : movement(change.before, change.after);
-  return `- ${sentence(one(change.op), `${one(change.todoId)}${title}${block}`, place)}. ${runWhy(change.why, withheld)}`;
+  return `- ${sentence(one(change.op), `${one(change.todoId)}${title}${block}`, place)}. ${runWhy(change.why)}`;
 }
 
 function estimateText(change: Row): string {
@@ -78,14 +78,14 @@ function estimateText(change: Row): string {
   return `estimate from ${minutes(change.before)} to ${minutes(change.after)}`;
 }
 
-const runWhy = (why: unknown, withheld: boolean): string =>
-  (withheld || !one(why) ? `Why: ${WITHHELD}.` : `Why: ${one(why)}`);
+/** The gateway blanks the words of a run this reader may not have, and a run always gives its reason, so none here is one withheld. */
+const runWhy = (why: unknown): string => (one(why) ? `Why: ${one(why)}` : `Why: ${WITHHELD}.`);
 
-function refusedLine(item: Row, withheld: boolean): string {
+function refusedLine(item: Row): string {
   const proposed = (item.change ?? {}) as Row;
   const title = item.title ? ` "${one(item.title)}"` : "";
   const span = proposed.start && proposed.end ? `${instant(proposed.start)} to ${instant(proposed.end)}` : undefined;
-  return `- ${sentence(one(proposed.op), `${one(proposed.todoId)}${title}`, span)}: refused (${one(item.rule)}): ${one(item.reason)}. ${runWhy(proposed.why, withheld)}`;
+  return `- ${sentence(one(proposed.op), `${one(proposed.todoId)}${title}`, span)}: refused (${one(item.rule)}): ${one(item.reason)}. ${runWhy(proposed.why)}`;
 }
 
 function riskLine(item: Row): string {
@@ -119,8 +119,8 @@ async function oneRun(call: Call): Promise<string> {
   const none = changes.length + refused.length === 0 ? ["", "It changed nothing."] : [];
   return [
     ...head, ...none,
-    ...section("Changed", changes.map((change) => appliedLine(change, withheld))),
-    ...section("Refused", refused.map((item) => refusedLine(item, withheld))),
+    ...section("Changed", changes.map(appliedLine)),
+    ...section("Refused", refused.map(refusedLine)),
     ...section("At risk", atRisk.map(riskLine)),
   ].join("\n");
 }
