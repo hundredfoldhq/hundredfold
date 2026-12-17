@@ -404,6 +404,7 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/work-items/:id/sprint": refuse("write sprints"),
   "/api/work-items/:id/archive": pathTodo,
   "/api/boards*": refuse("change a board"),
+  "/api/personal-employees*": refuse("change a person's own employees"),
   "/api/departments/:slug": refuse("change a board"),
   "/api/departments/:slug/archive": refuse("change a board"),
   "/api/departments/:slug/unarchive": refuse("change a board"),

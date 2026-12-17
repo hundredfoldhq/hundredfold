@@ -20,10 +20,10 @@ import type { ApiContext } from "./api.js";
  * A person's own employees (spec 013, personal-department.md section 3; calls C81 and C88). The route that makes one, changes
  * one and takes one away: the only writer of a personal employee's file and of its row, so that nothing else can make one.
  *
- *   GET    /api/boards/personal/employees          the person's employees, and `lent`: those lent to their personal board before it had employees of its own
- *   POST   /api/boards/personal/employees          {displayName, persona, engine?, model?}: a new one, under a name no session has used
- *   PATCH  /api/boards/personal/employees/:name    the same fields; 404 for one that is not theirs
- *   DELETE /api/boards/personal/employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so. A name lent to their
+ *   GET    /api/personal-employees          the person's employees, and `lent`: those lent to their personal board before it had employees of its own
+ *   POST   /api/personal-employees          {displayName, persona, engine?, model?}: a new one, under a name no session has used
+ *   PATCH  /api/personal-employees/:name    the same fields; 404 for one that is not theirs
+ *   DELETE /api/personal-employees/:name    404 for one that is not theirs; a calendar file that named it names none, and the reply says so. A name lent to their
  *                                                  personal board is taken off it (`lent: true`)
  *
  * Only the person, and only where `@operator` is one account: where several owners share it, whose employee it would be is not
@@ -183,13 +183,13 @@ function takeOffLent(ask: Ask, name: string): true {
 
 /** Whether the path is one of these routes. */
 export const isPersonalEmployeesRoute = ({ pathname }: ParsedRoute): boolean =>
-  pathname === "/api/boards/personal/employees" || matchRoute("/api/boards/personal/employees/:name", pathname) !== null;
+  pathname === "/api/personal-employees" || matchRoute("/api/personal-employees/:name", pathname) !== null;
 
 /** `false` when the request is none of these routes. */
 export async function handlePersonalEmployeesApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
   const { method, pathname } = route;
-  const one = matchRoute("/api/boards/personal/employees/:name", pathname);
-  const collection = pathname === "/api/boards/personal/employees";
+  const one = matchRoute("/api/personal-employees/:name", pathname);
+  const collection = pathname === "/api/personal-employees";
   const wanted = collection ? ["GET", "POST"] : one ? ["PATCH", "DELETE"] : [];
   if (!wanted.includes(method)) return false;
   const db = initDb();

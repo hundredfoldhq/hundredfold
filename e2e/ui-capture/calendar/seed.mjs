@@ -384,7 +384,7 @@ async function privateBoards(call) {
  * refuses to lend to a personal board). Two Todos of the personal board go to the first, and a repeat on it starts it.
  */
 async function ownEmployees(call, boards) {
-  const ada = (await call('POST', '/api/boards/personal/employees', { displayName: 'Reading helper', persona: 'You keep my reading list and say what to read next.' })).name
+  const ada = (await call('POST', '/api/personal-employees', { displayName: 'Reading helper', persona: 'You keep my reading list and say what to read next.' })).name
   const Database = requireFrom('better-sqlite3')
   const db = new Database(path.join(home, 'sessions', 'registry.db'))
   db.prepare('INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, ?, ?)').run(boards.personal, 'illustrator', 'seed', new Date().toISOString())

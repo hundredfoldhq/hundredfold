@@ -511,7 +511,7 @@ const closedList = async (page) => {
 /** Your employees, opened from the personal board's header. */
 const ownOn = async (page) => { await page.getByTestId('board-share').locator('visible=true').first().click(); await page.getByTestId('own-employees').waitFor(); await page.getByTestId('board-employee-illustrator').waitFor(); await page.getByTestId('own-employees').evaluate((el) => el.scrollIntoView({ block: 'start' })); await page.mouse.move(2, 2) }
 const nobody = async (page) => {
-  await page.route('**/api/boards/personal/employees', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { employees: [], lent: [] } }) : route.fallback()))
+  await page.route('**/api/personal-employees', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { employees: [], lent: [] } }) : route.fallback()))
 }
 const OWN = [
   board('own-employees', 'Your employees: the planner and one more, and one added before', ownOn, { ...personalBoard, allowTargets: ['*'] }),

@@ -661,7 +661,7 @@ A Todo on your personal board is given to one of your own employees, and to nobo
 ### Your own employees
 
 An owner account can make employees of its own, which read what you read, your calendar and its Google titles included, and
-nothing more (`/api/boards/personal/employees`; the [screen for it](#your-employees) is on your personal board). Reading your own board does not stop one from
+nothing more (`/api/personal-employees`; the [screen for it](#your-employees) is on your personal board). Reading your own board does not stop one from
 passing on what it read of yours, in its own words, to a colleague or on a Todo others read, and what it says marks nobody: the
 [limits above](#after-an-agent-has-read-something-private) still apply to anything it read on a private board shared with others,
 and a shared note, a skill, a label, a sprint, a connector, a hook, a cron job or a setting is never its to write.

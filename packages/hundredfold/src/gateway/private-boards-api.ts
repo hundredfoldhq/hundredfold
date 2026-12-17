@@ -19,7 +19,7 @@ import type { ApiContext } from "./api.js";
  *   GET    /api/boards/:department/employees         the employees granted on a private board
  *   PUT    /api/boards/:department/employees/:employee
  *   DELETE /api/boards/:department/employees/:employee
- *   GET, POST /api/boards/personal/employees, PATCH, DELETE …/:name   their own employees (personal-employees-api.ts)
+ *   GET, POST /api/personal-employees, PATCH, DELETE …/:name   their own employees (personal-employees-api.ts)
  */
 
 type Answer = (result: BoardAnswer) => true;
@@ -43,7 +43,9 @@ function handleGrantRoutes({ method, pathname }: ParsedRoute, host: BoardHost, a
 
 export async function handlePrivateBoardsApi(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
   const { method, pathname } = route;
-  if (!pathname.startsWith("/api/boards")) return false;
+  // A person's own employees are a route of their own, not a board's: they are answered by the same handler as before, behind the same refusal.
+  const own = isPersonalEmployeesRoute(route);
+  if (!pathname.startsWith("/api/boards") && !own) return false;
   const host: BoardHost = { getConfig: () => context.getConfig(), emit: context.emit };
   const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
   const actor = () => operatorActor(person);
@@ -52,8 +54,7 @@ export async function handlePrivateBoardsApi(req: HttpRequest, res: ServerRespon
   if (refuseNoAccount(res, initDb(), person)) return true;
 
   if (method === "GET" && pathname === "/api/boards/personal") return answer(personalBoard(host, actor()));
-  // A person's own employees: `/api/boards/personal/employees` is theirs, not a grant on a board of that name.
-  if (isPersonalEmployeesRoute(route) && await handlePersonalEmployeesApi(req, res, route, context)) return true;
+  if (own && await handlePersonalEmployeesApi(req, res, route, context)) return true;
   if (method === "POST" && pathname === "/api/boards") return createFromRequest(req, res, (name) => createBoard(host, actor(), name), answer);
   return handleGrantRoutes(route, host, actor, answer);
 }

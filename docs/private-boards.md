@@ -26,16 +26,12 @@ mention are still not offered on them, and a board member's Todo offers none. An
 
 ## A person's own employees
 
-Only the person makes one: `POST /api/boards/personal/employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
-them, `PATCH` and `DELETE` on `/api/boards/personal/employees/:name`). It is refused to anything but the person's own signed-in
+Only the person makes one: `POST /api/personal-employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
+them, `PATCH` and `DELETE` on `/api/personal-employees/:name`). It is refused to anything but the person's own signed-in
 browser (or, as for everything the operator does, the gateway's own token), to an agent session, to a board member, and with
 `409 operator_account_unset` while several owner accounts still share the operator. The name is made new each time, so it brings
 no earlier chat with it, and a file already under that name (even one that cannot be read as an employee) is never written over:
-the next name is taken. `personal` is the name of everyone's own board, so no board a person makes is given that slug (`400
-reserved_board_name`); a department that already has it (one made before this) keeps it, and then its employee grants
-(`/api/boards/personal/employees/:employee`) are answered as the person's own employees' route. That is every person's first personal board, whose
-slug is `personal`, so the own-employee list also returns `lent`, the names lent to the board before, and `DELETE /api/boards/personal/employees/:name` takes
-a lent one off the board (`{deleted, lent: true}`); the app's Added before reads and removes them there. An instance with none behaves as it always has.
+the next name is taken. An instance with none behaves as it always has. These routes are `/api/personal-employees`, not under `/api/boards`: the board routes are the grants on a board, and a board's slug (the first personal board's is `personal`) is never taken for these.
 
 A personal board's department holds employees that are its person's own. An employee is one only when its file
 names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route

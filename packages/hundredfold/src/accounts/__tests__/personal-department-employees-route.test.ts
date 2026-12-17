@@ -10,7 +10,7 @@ process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfol
 vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 
 /**
- * The route that makes a person's own employee (call C88, `/api/boards/personal/employees`), the last of the child: nothing can
+ * The route that makes a person's own employee (call C88, `/api/personal-employees`), the last of the child: nothing can
  * have one before it, so everything above it already holds. Only the person, only where `@operator` is one account, and never a
  * board member; it is the only writer of an employee's file and row.
  */
@@ -37,7 +37,7 @@ afterAll(async () => { await h?.close(); });
 
 const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
 const sam = (method: string, url: string, body?: unknown) => world.asOwner(h, s.other, method, url, body);
-const BASE = "/api/boards/personal/employees";
+const BASE = "/api/personal-employees";
 const fileOf = (department: string, name: string): string => path.join(process.env.HUNDREDFOLD_HOME!, "org", department, `${name}.yaml`);
 const rowOf = (name: string) => h.db.prepare("SELECT employee, department, person, fingerprint FROM personal_employees WHERE employee = ?").get(name) as
   { employee: string; department: string; person: string; fingerprint: string } | undefined;
@@ -209,6 +209,23 @@ describe("what was lent to the board before it had employees of its own", () => 
     lend(s.opBoard, "gone-away");
     expect((await op("DELETE", `${BASE}/gone-away`)).status).toBe(200);
     expect((await op("DELETE", `${BASE}/never-lent`)).status).toBe(404);
+  });
+});
+
+describe("the board whose slug is personal", () => {
+  const lend = (department: string, employee: string) =>
+    h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, 'seed', ?)").run(department, employee, new Date().toISOString());
+
+  it("has its grants read and revoked on the board routes, which a person's own employees do not shadow", async () => {
+    expect(s.opBoard).toBe("personal");
+    lend(s.opBoard, "alice");
+    const listed = await op("GET", "/api/boards/personal/employees");
+    expect([listed.status, listed.body.employees]).toEqual([200, ["alice"]]);
+    // Not the own-employee list: that is a route of its own.
+    expect((await op("GET", BASE)).body.employees.map((employee: { name: string }) => employee.name)).not.toContain("alice");
+    const revoked = await op("DELETE", "/api/boards/personal/employees/alice");
+    expect([revoked.status, revoked.body.employees]).toEqual([200, []]);
+    expect((await op("GET", "/api/boards/personal/employees")).body.employees).toEqual([]);
   });
 });
 

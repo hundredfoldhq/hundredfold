@@ -105,10 +105,6 @@ export function createBoard(host: BoardHost, actor: BoardActor, name: unknown): 
   const title = typeof name === "string" ? name.trim() : "";
   if (!title || title.length > NAME_MAX) return { status: 400, body: { error: `name is required, at most ${NAME_MAX} characters` } };
   const department = freeSlug(host, title);
-  // `/api/boards/personal/employees` is the person's own employees': a board with that slug would put its grant route out of reach.
-  if (department === PERSONAL_SLUG) {
-    return { status: 400, body: { error: `"${PERSONAL_SLUG}" is the name of everyone's own board and cannot be a board's name; choose another`, code: "reserved_board_name" } };
-  }
   makeBoard(actor, department, null);
   // The slug says it already unless the name has capitals, spaces or other letters the slug drops.
   if (title !== department) {
