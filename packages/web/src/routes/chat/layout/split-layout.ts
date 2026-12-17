@@ -552,11 +552,12 @@ export function closeSession(layout: SplitLayout, sessionId: string): SplitLayou
   return refocus({ ...detached, focusHistory: detached.focusHistory.filter((id) => id !== sessionId) })
 }
 
-/** A chat that no longer exists (hydration against the live session list) goes with the documents beside it,
- * when it is its group's only chat: they were opened from it and have nothing left to sit beside. */
-function closeVanishedChat(layout: SplitLayout, sessionId: string): SplitLayout {
+/** A chat that no longer exists (deleted, archived, or missing from the live session list at hydration) goes with
+ * the documents beside it when it is its group's only chat: they were opened from it and have nothing left to sit
+ * beside. Only a close the user asks for (closeSession) leaves them open. */
+export function closeVanishedChat(layout: SplitLayout, sessionId: string): SplitLayout {
   const files = strandedFiles(layout, sessionId)
-  return files.reduce(closeSession, closeSession(layout, sessionId))
+  return files.reduce((current, id) => closeSession(current, id), closeSession(layout, sessionId))
 }
 
 /** Closes a whole group, every tab in it. */
@@ -567,16 +568,18 @@ export function closeGroup(layout: SplitLayout, groupId: string): SplitLayout {
 }
 
 /**
- * Swaps a session for another in the same tab slot, and focuses it. A replacement already in the
- * layout keeps its own slot and the departing tab simply closes, as in replaceWorkingSetSession.
+ * Swaps a session for another in the same tab slot, and focuses it. The departing session is gone (deleted or
+ * archived, with a fallback to show), or is a preview tab giving way. A replacement already in the layout keeps
+ * its own slot and the departing chat closes as a vanished one, its group's documents with it (closeVanishedChat);
+ * a replacement that takes the slot keeps them, since the group still has a chat.
  */
 export function replaceSession(layout: SplitLayout, removedId: string, rawReplacementId: string): SplitLayout {
   const replacementId = rawReplacementId.trim()
   const owner = groupOfSession(layout, removedId)
   if (!owner || !layout.root) return layout
-  if (!replacementId) return closeSession(layout, removedId)
+  if (!replacementId) return closeVanishedChat(layout, removedId)
   if (replacementId === removedId) return focusSession(layout, removedId)
-  if (groupOfSession(layout, replacementId)) return focusSession(closeSession(layout, removedId), replacementId)
+  if (groupOfSession(layout, replacementId)) return focusSession(closeVanishedChat(layout, removedId), replacementId)
   const tabs = owner.tabs.map((id) => (id === removedId ? replacementId : id))
   const activeTab = owner.activeTab === removedId ? replacementId : owner.activeTab
   const previewTab = owner.previewTab === removedId ? replacementId : owner.previewTab

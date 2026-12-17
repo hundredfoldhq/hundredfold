@@ -3,6 +3,7 @@ import { fileTabId, fileTabTitle, isFileTabId, parseFileTabId } from '../file-ta
 import {
   appendSession,
   closeSession,
+  closeVanishedChat,
   createSplitLayout,
   focusSession,
   groupOfSession,
@@ -11,6 +12,7 @@ import {
   openInFocusedGroup,
   paneSessionForTab,
   placeTab,
+  replaceSession,
   showTab,
   splitGroup,
   workingSetFromLayout,
@@ -211,5 +213,36 @@ describe('closing the layout\'s only chat', () => {
     expect(groupsOf(beside).map((group) => group.tabs)).toEqual([[report], ['b']])
     const twoChats = openDocTab(placeTab(lone, groupsOf(lone)[0].id, 'x'), 'a', report)
     expect(groupsOf(closeSession(twoChats, 'a')).map((group) => group.tabs)).toEqual([[report, 'x']])
+  })
+})
+
+describe('a chat that is gone (deleted or archived) and its file tabs', () => {
+  // One rule with hydration (pruneSessions): a gone chat takes the files opened beside it; only a user's close leaves them.
+  it('takes them with it when it was its group\'s only chat, as the next load would', () => {
+    const layout = openDocTab(twoPanes(), 'a', report)
+    const gone = closeVanishedChat(layout, 'a')
+    expect(groupsOf(gone).map((group) => group.tabs)).toEqual([['b']])
+    const store = new Map<string, string>()
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value) } }
+    persistSplitLayout(storage as Storage, layout)
+    const reloaded = hydrateSplitLayout(storage, new Set(['b']), 4)
+    expect(groupsOf(reloaded).map((group) => group.tabs)).toEqual(groupsOf(gone).map((group) => group.tabs))
+  })
+
+  it('leaves them to the other chat of its group', () => {
+    const lone = createSplitLayout(['a'], 'a')
+    const twoChats = openDocTab(placeTab(lone, groupsOf(lone)[0].id, 'x'), 'a', report)
+    expect(groupsOf(closeVanishedChat(twoChats, 'a')).map((group) => group.tabs)).toEqual([[report, 'x']])
+  })
+
+  it('with a fallback already open, closes with them and focuses the fallback', () => {
+    const replaced = replaceSession(openDocTab(twoPanes(), 'a', report), 'a', 'b')
+    expect(groupsOf(replaced).map((group) => group.tabs)).toEqual([['b']])
+    expect(replaced.focusHistory.at(-1)).toBe('b')
+  })
+
+  it('with a fallback not open, gives the fallback its slot, the files staying beside it', () => {
+    const replaced = replaceSession(openDocTab(twoPanes(), 'a', report), 'a', 'c')
+    expect(groupsOf(replaced).map((group) => group.tabs)).toEqual([['c', report], ['b']])
   })
 })

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { layoutFor } from './grid-layout'
 
 interface ChatGridProps {
@@ -19,10 +19,14 @@ interface PaneFrameProps {
 }
 
 /** A pane jumps to its new place the frame its siblings change: a close, a reorder and a drop never slide or fade it, so
- *  data-grid-motion is always idle (the e2e checks read it as the grid's "nothing is moving"). */
+ *  data-grid-motion is always idle (the e2e checks read it as the grid's "nothing is moving"). A pane that mounts beside
+ *  others is still for its whole life (data-pane-still, latched at mount): its chat never plays the open fade, and a
+ *  close that leaves it alone in the grid does not start the fade either, as a rule on the live pane count would. */
 function PaneFrame({ sessionId, active, singlePane, onFocus, children }: PaneFrameProps) {
+  const [still] = useState(!singlePane)
   return (
     <section
+      data-pane-still={still ? '' : undefined}
       data-testid={`pane-${sessionId}`}
       data-chat-grid-pane={sessionId}
       data-grid-active={String(active)}

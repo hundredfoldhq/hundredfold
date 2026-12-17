@@ -214,7 +214,8 @@ function ChatPage() {
   const { connectionSeq, skillsVersion, subscribe } = useGateway()
   const { data: engineRegistry } = useModelRegistry() // PTY capability per engine — drives the CLI view toggle
   const chatTabs = useChatTabs()
-  const removeWorkingSetPane = workingSet.remove
+  // A deleted or archived chat leaves with the documents beside it (closeVanishedChat); a user's close is handleRemovePane's.
+  const removeWorkingSetPane = workingSet.vanish
   const closeSessionTab = chatTabs.closeTabBySessionId
   // Bulk archive/delete removes many sessions at once. Per-id navigation is not
   // wanted (the operator is culling a list, not switching chats), but a pane or

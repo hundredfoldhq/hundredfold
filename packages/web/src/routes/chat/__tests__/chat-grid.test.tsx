@@ -172,4 +172,16 @@ describe('live chat grid', () => {
     for (const [id, node] of nodes) expect(screen.getByTestId(`pane-${id}`)).toBe(node)
     expectNoMotion(animations)
   })
+  it('marks a pane still when it mounts beside others, for its whole life: a lone pane keeps the open fade', () => {
+    const { rerender } = render(quietGrid(['a']))
+    expect(screen.getByTestId('pane-a').hasAttribute('data-pane-still')).toBe(false)
+
+    rerender(quietGrid(['a', 'b']))
+    expect(screen.getByTestId('pane-a').hasAttribute('data-pane-still')).toBe(false)
+    expect(screen.getByTestId('pane-b').hasAttribute('data-pane-still')).toBe(true)
+
+    // The close leaves `b` alone: read from the pane count, the mark would go and the fade would play on it.
+    rerender(quietGrid(['b']))
+    expect(screen.getByTestId('pane-b').hasAttribute('data-pane-still')).toBe(true)
+  })
 })

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefCallback } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import type { ChatGrid } from '../chat-grid'
 import { focusedGroup, paneKeyOf, paneSessionForTab, setVisibleSplitSizes } from './split-layout'
 import { isChatTabId, isDocTabId } from './tab-kind'
@@ -48,13 +48,16 @@ const cornerAttrs = (corners: PaneCorners) => ({
   'data-pane-top-left': corners.topLeft ? '' : undefined,
 })
 
-/** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. */
+/** chat-grid.tsx's PaneFrame, placed by geometry instead of by CSS grid flow. Like it, a pane that mounts beside others
+ *  is marked still for its whole life (data-pane-still, globals.css). */
 function PaneFrame({ paneKey, active, singlePane, rect, corners, folded, byTabSwitch, onFocus, children }: PaneFrameProps) {
   // Latched at mount: how the pane arrived does not change while it is showing.
   const [arrival] = useState(byTabSwitch ? 'tab-switch' : undefined)
+  const [still] = useState(!singlePane)
   return (
     <section
       data-pane-arrival={arrival}
+      data-pane-still={still ? '' : undefined}
       data-testid={`pane-${paneKey}`}
       data-chat-grid-pane={paneKey}
       data-grid-active={String(active)}
@@ -186,11 +189,7 @@ function useChatlessPaneProps(props: ChatGridProps, split: SplitLayoutControls):
 /** The grid element, measured. */
 function useGridNode() {
   const [node, setNode] = useState<HTMLDivElement | null>(null)
-  const refCallback = useRef<RefCallback<HTMLDivElement> | null>(null)
-  refCallback.current ??= (element) => {
-    setNode(element)
-  }
-  return { ref: refCallback.current, ...useBox(node) }
+  return { ref: setNode, ...useBox(node) }
 }
 
 /** Geometry for the committed layout, and for the live sizes while a splitter is dragged. */

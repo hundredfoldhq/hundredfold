@@ -167,3 +167,34 @@ test('phone: tapping a session tab switches instantly, while opening from the ch
   }
   await context.close()
 })
+
+test('desktop: closing a pane leaves the pane beside it where it is, with no fade, slide or remount', async ({ browser }) => {
+  const [a, b, c] = await firstThreeChats(browser)
+  const group = (id: string, tabs: string[]) => ({ type: 'group', id, tabs, activeTab: tabs[0] })
+  const layout = {
+    version: 1, auto: false, focusedGroupId: 'g2', focusHistory: [c, a, b], nextId: 9, pinned: [],
+    root: { type: 'split', id: 's1', direction: 'row', children: [group('g1', [a, c]), group('g2', [b])], sizes: [0.5, 0.5] },
+  }
+  const workingSet = { version: 1, sessionIds: [a, b], focusedId: b, focusHistory: [a, b] }
+  const context = await seededContext(browser, { width: 1440, height: 900 }, { 'hundredfold-chat-split-layout': layout, 'hundredfold-chat-working-set': workingSet })
+  const page = await open(context, `/?session=${b}`)
+  await expect(page.locator('[data-chat-pane-session]')).toHaveCount(2)
+
+  const survivor = page.locator(`[data-chat-pane-session="${a}"]`)
+  await survivor.evaluate((element) => { (element as HTMLElement & { __mark?: boolean }).__mark = true })
+  // The X is pointer-only (out of the accessibility tree), so it is found as the other specs find it.
+  const closing = page.locator(`[data-pane-tab-cell="${b}"] button[aria-label^="Close tab"]`)
+  const closed = await motionDuring(page, () => closing.click())
+  expect(closed).toEqual(INSTANT)
+  await expect(page.locator('[data-chat-pane-session]')).toHaveCount(1)
+  await expect(survivor).toBeVisible()
+  // The same node: the chat beside the closed one was never unmounted and mounted again.
+  expect(await survivor.evaluate((element) => (element as HTMLElement & { __mark?: boolean }).__mark === true)).toBe(true)
+  // Its other tab is still open: the close took one tab.
+  await expect(page.locator(`[data-pane-tab-id="${c}"]`)).toHaveCount(1)
+
+  // Control: a chat opened from the sidebar into the lone pane plays its entrance, so the observer could see motion.
+  const opened = await motionDuring(page, () => page.locator(`[data-chat-session-row="${b}"]`).first().click())
+  expect(opened.animations).toContain('hundredfold-chat-open')
+  await context.close()
+})

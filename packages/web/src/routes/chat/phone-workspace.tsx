@@ -107,7 +107,7 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
   }, [])
 
   const close = useCallback((tabId: string) => closePhoneTab(latest.current, tabId), [])
-  const dropChat = useCallback((sessionId: string) => latest.current.workingSet.remove(sessionId), [])
+  const dropChat = useCallback((sessionId: string) => latest.current.workingSet.vanish(sessionId), [])
 
   const strip = usePhoneStrip({
     enabled: mobile, layout, frontId, sessions, subscribe,
