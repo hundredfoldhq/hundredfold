@@ -186,9 +186,9 @@ describe('a Todo tab', () => {
     expect(groupOfSession(again, todo)!.tabs).toEqual([todo])
   })
 
-  it('closes with the chat it sat beside, like a file', () => {
+  it('stays when the chat it sat beside closes, like a file', () => {
     const layout = closeSession(openDocTab(twoPanes(), 'a', todo), 'a')
-    expect(groupOfSession(layout, todo)).toBeNull()
+    expect(groupOfSession(layout, todo)).not.toBeNull()
   })
 })
 

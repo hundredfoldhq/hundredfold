@@ -47,6 +47,23 @@ function setup(props: Partial<PaneTabStripProps> = {}) {
 
 afterEach(() => { clearPaneTabDrag(); clearChatSessionDrag() })
 
+describe('no motion between tabs (MAR-734)', () => {
+  /** Every class that makes a tab, its buttons or its parts ease between states: a close, a reorder or a drop puts the
+   *  neighbours in their new place in one frame, and a hover or a new active tab changes them at once. The running
+   *  chat's spinner is a status, not a move. */
+  it('puts no transition or animation on a tab strip, its tabs or their buttons', () => {
+    const tabs: PaneTabItem[] = [
+      ...TABS,
+      { id: 'd', title: 'Pinned', employee: 'op', pinned: true, state: { activity: null, queued: 0, unread: 2 } },
+      { id: 'app:settings', title: 'Settings', kind: 'app' },
+    ]
+    const { container } = setup({ tabs, onPin: vi.fn(), onUnpin: vi.fn() })
+    const moving = [...container.querySelectorAll<HTMLElement>('*')]
+      .flatMap((node) => (node.getAttribute('class') ?? '').split(/\s+/).filter((name) => /(^|:)(transition|duration-|ease-|delay-|animate-)/.test(name) && !['animate-spin', 'motion-reduce:animate-none'].includes(name)))
+    expect(moving).toEqual([])
+  })
+})
+
 describe('pure helpers', () => {
   it('maps a pointer to an insertion slot by tab midpoints', () => {
     const rects = [0, 100, 200].map((left) => ({ left, width: 100 }))

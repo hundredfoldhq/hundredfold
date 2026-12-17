@@ -8,7 +8,7 @@ import type { PaneTabItem } from './pane-tab-strip'
 /** The pinning a strip tab carries: the unpin X button a pinned tab shows over its pin mark, and the tab menu
  * that offers Pin tab / Unpin tab (right-click, or Shift+F10 / the Menu key on the focused tab). */
 
-const GLYPH_CLASS = 'grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-opacity duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
+const GLYPH_CLASS = 'grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)]'
 
 /**
  * In a strip, a tab's buttons are shortcuts for the pointer alone, hidden from assistive tech: a tablist may hold
@@ -107,7 +107,7 @@ function TabCloseButton({ title, active, giveWay, onClose }: { title: string; ac
       aria-label={`Close tab ${title}`}
       onClick={(event) => { event.stopPropagation(); onClose() }}
       onMouseDown={(event) => event.stopPropagation()}
-      className={`grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] transition-opacity duration-[var(--duration-fast)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] ${shown}`}
+      className={`grid size-4 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)] hover:text-[var(--text-primary)] ${shown}`}
     >
       <X size={12} aria-hidden />
     </button>
@@ -150,7 +150,7 @@ export function TabControls({ tab, active, onClose, onUnpin }: { tab: PaneTabIte
   )
 }
 
-const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium transition-[background-color,color,box-shadow] duration-[var(--duration-fast)] has-[[role=tab]:focus-visible]:outline has-[[role=tab]:focus-visible]:outline-2 has-[[role=tab]:focus-visible]:-outline-offset-2 has-[[role=tab]:focus-visible]:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
+const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium has-[[role=tab]:focus-visible]:outline has-[[role=tab]:focus-visible]:outline-2 has-[[role=tab]:focus-visible]:-outline-offset-2 has-[[role=tab]:focus-visible]:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
 
 /** The tab itself inside its cell: the face, filling the pill up to the buttons, its focus drawn on the cell. */
 export const TAB_FACE_CLASS = 'flex min-w-0 flex-1 items-center gap-1.5 self-stretch outline-none'

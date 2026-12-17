@@ -777,6 +777,11 @@ h1, h2, h3, h4, h5, h6 {
    resting state, so the transform is gone once it finishes and the transcript's
    ancestor is not left promoted underneath a scroll. */
 [data-chat-pane-session] { animation: hundredfold-chat-open var(--duration-base) var(--ease-smooth); }
+/* A pane that mounted beside others appears where it is: a tab dropped into another pane never fades or lifts its
+   chat. The mark (data-pane-still) is latched when the pane mounts, never read from the live pane count: a close
+   that leaves one pane must not switch its animation back on, which would play the fade on the survivor. Only a
+   lone chat opening plays the animation. */
+[data-pane-still] [data-chat-pane-session] { animation: none; }
 
 @keyframes hundredfold-mobile-chat-crossfade { from { opacity: 0; } }
 
