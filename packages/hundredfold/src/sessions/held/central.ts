@@ -1,9 +1,11 @@
 import { loadConfig } from "../../shared/config.js";
 import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
 import { getSession } from "../registry.js";
+import { isStoppedByUser } from "../stopped-marker.js";
 import { ensureHeldFolder } from "./folder.js";
 import { heldMessage, isHeldMessage } from "./line.js";
 import { initDb } from "../../shared/db.js";
+import { runWithinAllowance } from "./allowance-turn.js";
 import { getHold, isHeldSession } from "./held-sessions.js";
 import { runHeldTurn } from "./run.js";
 import { heldTurnGate } from "./turn-gate.js";
@@ -23,7 +25,10 @@ function refused(opts: EngineRunOpts, error: string): EngineResult {
 
 /** Why a held session's turn may not be tried again, or undefined: it is gone, or it was stopped, since the first try. */
 function whyNotAgain(sessionId: string): string | undefined {
-  if (!getSession(sessionId)) return "held: the session cannot be found";
+  const session = getSession(sessionId);
+  if (!session) return "held: the session cannot be found";
+  // Stopped by its person or an owner while it waited (for a usage limit to lift, or for a place among their two turns).
+  if (isStoppedByUser(session)) return "held: this chat was stopped";
   const hold = getHold(sessionId);
   return hold && !hold.closedAt ? undefined : "held: this chat was stopped";
 }
@@ -66,5 +71,7 @@ async function runHeldSession(
     attachments: undefined,
     cwd: ensureHeldFolder(sessionId),
   };
-  return await runHeldTurn(sessionId, () => run(held), () => whyNotAgain(sessionId));
+  // The member's owners have allowed these turns up to a limit, and two at once (allowance-turn.ts).
+  const again = () => whyNotAgain(sessionId);
+  return await runWithinAllowance({ session, opts }, () => runHeldTurn(sessionId, () => run(held), again), again);
 }

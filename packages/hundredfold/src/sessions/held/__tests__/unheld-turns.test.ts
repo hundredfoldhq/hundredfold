@@ -12,6 +12,7 @@ import { createSession, deleteSession } from "../../registry.js";
 import { timedEngine } from "../../run-timed.js";
 import { runEngineAttempt } from "../../turn/engine-run.js";
 import { removeHeldFolders } from "../folder.js";
+import { allowMember } from "../member-allowance.js";
 import { writeGate } from "../version-gate.js";
 
 /**
@@ -19,7 +20,7 @@ import { writeGate } from "../version-gate.js";
  * chats with their own employee that were made unheld; none of them takes a turn, on any path that reaches an engine.
  */
 
-const config = vi.hoisted(() => ({ value: { engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
+const config = vi.hoisted(() => ({ value: { engines: { claude: { model: "sonnet" }, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
 vi.mock("../../../engines/engine-version.js", () => ({ readEngineVersion: () => "2.1.348" }));
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
@@ -111,6 +112,8 @@ describe("a person's own employee's chat with no hold", () => {
 describe("a held chat of a member's own employee", () => {
   it("is let through to the hold's own checks, and an ordinary employee's chat is left alone", async () => {
     const person = memberIdentity(account("member").id);
+    // A member's employees take turns only once their owners have allowed them.
+    allowMember(db(), person, { limitUsd: 100, engines: ["claude"], models: ["sonnet"], account: null }, "@operator");
     const { id } = chatOf(person, { held: true });
     const engine = { name: "claude", run: vi.fn().mockResolvedValue(answered) };
     await timedEngine(engine).run(opts(id));

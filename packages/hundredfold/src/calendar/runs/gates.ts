@@ -10,6 +10,7 @@ import { initDb } from "../../shared/db.js";
 import { engineAvailable, isKnownEngine } from "../../shared/models.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 import { scopedDepartmentOf } from "../../work-items/department-scope.js";
+import { memberEmployeesAreOff } from "../../sessions/held/member-allowance.js";
 import { employeeStanding } from "../privacy/personal-employees.js";
 import { declaredModelOf, isOwnEmployee } from "../own-employee.js";
 import { addDays, localDate, startOfDay } from "../time.js";
@@ -161,7 +162,11 @@ const about = (key: string, messages: string[]): ConfigIssue[] => messages.map((
 /** A config file's text against what the instance allows. */
 export function checkConfigText(config: HundredfoldConfig, text: string, owner: string): ConfigCheck {
   const read = inspectConfig(text);
-  const settings = fillSettings(read.set);
+  const named = fillSettings(read.set);
+  // A board member whose employees are not on (never allowed, or turned off) has the scheduler without one, whatever the file names:
+  // it is no problem and the file is left as it is.
+  const ignored = named.employee !== null && memberEmployeesAreOff(initDb(), owner) ? named.employee : null;
+  const settings = ignored === null ? named : { ...named, employee: null };
   const policy = [...about("employee", employeeProblems(config, settings, owner)), ...about("engine", engineProblems(config, settings))];
   const issues = [...read.issues, ...policy, ...(policy.length > 0 ? [] : about("model", modelProblems(config, settings)))];
   const { engine } = resolveRunner(config, settings);
@@ -169,7 +174,10 @@ export function checkConfigText(config: HundredfoldConfig, text: string, owner: 
   return {
     problems: issues.map((issue) => issue.message),
     issues,
-    warnings: missing ? [`${engine} is not installed here, so runs are skipped until it is`] : [],
+    warnings: [
+      ...(ignored === null ? [] : [`employee ${ignored} is not used: this person's employees are not turned on, so runs go without one`]),
+      ...(missing ? [`${engine} is not installed here, so runs are skipped until it is`] : []),
+    ],
     settings,
     rules: rulesOf(read.body),
   };

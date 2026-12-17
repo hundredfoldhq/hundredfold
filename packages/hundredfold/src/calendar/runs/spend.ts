@@ -70,17 +70,40 @@ const RUNS_OF_SQL = `SELECT engine, model, status = 'running' AS running,
    FROM calendar_runs
   WHERE owner IN (SELECT value FROM json_each(?)) AND started_at >= ? AND status NOT IN ('skipped', 'refused')`;
 
+/** The sessions that began as one of the person's own employees', less a scheduler run's own, whose cost is in the runs' figure. */
+const THEIR_CHATS_SQL = `session_id IN (SELECT session_id FROM personal_employee_sessions WHERE person IN (SELECT value FROM json_each(?)))
+  AND session_id NOT IN (SELECT session_id FROM calendar_runs WHERE session_id IS NOT NULL)`;
+
 /**
  * What their own employees' chats cost since `since`: every turn of a session that began as one of their employees', whoever the
- * employee is now, less the sessions that are a scheduler run's, which are in the runs' figure.
+ * employee is now, less the sessions that are a scheduler run's, which are in the runs' figure. A turn counts in the month it ran.
  */
 function chatsOf(db: DatabaseType, person: string, since: string): { costUsd: number; chats: number } {
   // Under any slot the person holds now: a chat begun under the account's own name is the operator's once the account is chosen, and the other way round.
   return db.prepare(
-    `SELECT COALESCE(SUM(cost), 0) AS costUsd, COUNT(DISTINCT session_id) AS chats FROM turn_usage
-      WHERE at_ms >= ? AND session_id IN (SELECT session_id FROM personal_employee_sessions WHERE person IN (SELECT value FROM json_each(?)))
-        AND session_id NOT IN (SELECT session_id FROM calendar_runs WHERE session_id IS NOT NULL)`,
+    `SELECT COALESCE(SUM(cost), 0) AS costUsd, COUNT(DISTINCT session_id) AS chats FROM turn_usage WHERE at_ms >= ? AND ${THEIR_CHATS_SQL}`,
   ).get(Date.parse(since), JSON.stringify(chatPeopleOf(db, person))) as { costUsd: number; chats: number };
+}
+
+/**
+ * Turns of their own employees' chats since `since` that no figure was recorded for: the engine said none and the model has no
+ * price. Such a turn is not free, it is not known, and `costUsd` above leaves it out. One turn is one `turn_id`, which has a row
+ * for each model that answered: it is unknown only when none of its rows has a cost.
+ *
+ * Only a turn that reached a model counts, which is one that reported tokens. A turn that failed before anything ran (the
+ * allowance refused it, the hold could not be confirmed, the engine did not start) is settled with no cost like any other, and is
+ * not an unknown cost: nothing was spent that was not counted.
+ */
+export function chatTurnsWithoutCost(db: DatabaseType, person: string, since: string): number {
+  return db.prepare(
+    `SELECT COUNT(*) FROM (SELECT turn_id FROM turn_usage WHERE at_ms >= ? AND ${THEIR_CHATS_SQL}
+       GROUP BY turn_id HAVING COUNT(cost) = 0 AND SUM(turns) > 0 AND COUNT(input_tokens) > 0)`,
+  ).pluck().get(Date.parse(since), JSON.stringify(chatPeopleOf(db, person))) as number;
+}
+
+/** Runs of the person's that started since `since` and whose cost cannot be told. */
+export function runsWithoutCost(db: DatabaseType, person: string, since: string): number {
+  return (db.prepare(RUNS_OF_SQL).all(JSON.stringify(calendarsOf(db, person)), since) as RunRow[]).filter(costUnknown).length;
 }
 
 /** One person's row: the one function that says what a person has cost this month. */
