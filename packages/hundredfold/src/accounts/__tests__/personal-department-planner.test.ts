@@ -528,3 +528,97 @@ describe("what starts a run as an employee", () => {
     expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template().replace("employee: null", "employee: planner-3"));
   });
 });
+
+describe("what a month costs a person", () => {
+  const MONTH = new Date();
+  const thisMonth = (day: number): number => Date.UTC(MONTH.getUTCFullYear(), MONTH.getUTCMonth(), day, 12);
+  const lastMonth = (): number => Date.UTC(MONTH.getUTCFullYear(), MONTH.getUTCMonth() - 1, 20, 12);
+  let n = 0;
+  /** A turn of a session that cost something, as the turn ledger records it. */
+  const turn = (sessionId: string, cost: number, at: number, employee: string | null = null): void => {
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, employee, source, at_ms, turns, cost) VALUES (?, ?, 'claude', 'sonnet', ?, 'web', ?, 1, ?)")
+      .run(`t${n += 1}`, sessionId, employee, at, cost);
+  };
+  const chat = (employee: string, person: string, department: string): string => {
+    const id = crypto.randomUUID();
+    h.db.prepare("INSERT INTO sessions (id, engine, source, source_ref, session_key, employee, created_at, last_activity, status) VALUES (?, 'claude', 'web', ?, ?, ?, ?, ?, 'idle')")
+      .run(id, `web:${id}`, `web:${id}`, employee, new Date().toISOString(), new Date().toISOString());
+    h.db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, ?, ?, ?, ?)").run(id, employee, department, person, new Date().toISOString());
+    return id;
+  };
+  const since = (): string => new Date(Date.UTC(MONTH.getUTCFullYear(), MONTH.getUTCMonth(), 1)).toISOString();
+  const spendOf = async (who: typeof op) => ((await who("GET", CONFIG)).body.spend as Array<Record<string, unknown>>);
+
+  it("is their runs and their own employees' chats, with a run counted once", async () => {
+    const { spendOfPerson } = await import("../../calendar/runs/spend.js");
+    const plannerName = h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() as string;
+    const before = spendOfPerson(h.db, "@operator", since());
+    // A run that cost 0.40, which is also a session of the planner, and has turns in the ledger: it is in the runs' figure alone.
+    const runSession = h.db.prepare("SELECT session_id FROM calendar_runs WHERE owner = '@operator' AND session_id IS NOT NULL AND employee = 'planner'").pluck().get() as string;
+    h.db.prepare("UPDATE calendar_runs SET cost_usd = 0.4, started_at = ? WHERE session_id = ?").run(new Date(thisMonth(2)).toISOString(), runSession);
+    turn(runSession, 0.4, thisMonth(2), "planner");
+    // A chat with the planner, begun last month, with a turn this month and one last month: this month's turn is this month's.
+    const old = chat(plannerName, "@operator", s.opBoard);
+    turn(old, 5, lastMonth(), plannerName);
+    turn(old, 0.3, thisMonth(3), plannerName);
+    // A chat with an employee that has been taken away still counts: they spent it.
+    const gone = chat("scribe-removed", "@operator", s.opBoard);
+    turn(gone, 0.1, thisMonth(4), "scribe-removed");
+    // Somebody else's, and an outside employee's, are not theirs.
+    turn(chat("planner-2", s.other.slot, s.otherBoard), 7, thisMonth(2), "planner-2");
+    turn((await import("../../sessions/registry.js")).createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never).id, 9, thisMonth(2), "alice");
+    const after = spendOfPerson(h.db, "@operator", since());
+    expect(after.runs).toBe(before.runs);
+    expect(Number((after.runsCostUsd - before.runsCostUsd).toFixed(6))).toBe(0.4);
+    expect(Number((after.chatsCostUsd - before.chatsCostUsd).toFixed(6))).toBe(0.4);
+    expect(after.chats - before.chats).toBe(2);
+    expect(Number((after.costUsd - before.costUsd).toFixed(6))).toBe(0.8);
+    expect(after.costUsd).toBeCloseTo(after.runsCostUsd + after.chatsCostUsd, 9);
+  });
+
+  it("is shown to the operator for everyone, to another owner for everyone but the operator, and to a member for themselves alone", async () => {
+    const mine = (await spendOf(op)).find((row) => row.owner === "@operator")!;
+    expect(mine).toMatchObject({ name: "You", chats: 2 });
+    expect(mine.costUsd).toBeCloseTo((mine.runsCostUsd as number) + (mine.chatsCostUsd as number), 9);
+    expect((await spendOf(op)).map((row) => row.owner)).toContain(s.other.slot);
+    // The other owner is not told what the operator's employees cost.
+    expect((await spendOf(sam)).map((row) => row.owner)).not.toContain("@operator");
+    expect(JSON.stringify((await sam("GET", CONFIG)).body.spend)).not.toContain("0.4");
+    const member = await spendOf(mel);
+    expect(member.map((row) => row.owner)).toEqual([`user:${(await mel("GET", CONFIG)).body.owner.slice("user:".length)}`]);
+  });
+
+  it("is counted for the operator under both slots: a run made on the chosen account's own-name calendar is the operator's", async () => {
+    const { spendOfPerson, spendOfEveryone } = await import("../../calendar/runs/spend.js");
+    const before = spendOfPerson(h.db, "@operator", since());
+    h.db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, cost_usd) VALUES ('run_own_name', ?, 'manual', 'applied', 'f', ?, 0.6)")
+      .run(s.op.slot, new Date(thisMonth(2)).toISOString());
+    try {
+      const after = spendOfPerson(h.db, "@operator", since());
+      expect([after.runs - before.runs, Number((after.runsCostUsd - before.runsCostUsd).toFixed(6))]).toEqual([1, 0.6]);
+      // It has no row of its own: the account is the operator, and counted once.
+      expect(spendOfEveryone(h.db, since()).filter((row) => row.owner === s.op.slot)).toEqual([]);
+    } finally {
+      h.db.prepare("DELETE FROM calendar_runs WHERE id = 'run_own_name'").run();
+    }
+  });
+
+  it("is not what the monthly limit stops: it stops runs on what runs cost, and chats do not count towards it", async () => {
+    const { costSince } = await import("../../calendar/runs/store.js");
+    const { overCap } = await import("../../calendar/runs/gates.js");
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    const runs = costSince(h.db, "@operator", since());
+    try {
+      // The chats alone cost more than this, and the runs do not: the limit is not reached.
+      config.calendar!.runs = { monthlyUsdPerUser: runs + 1 };
+      const runner = { employee: undefined, engine: "claude", model: undefined, effort: undefined };
+      const cap = (): string | null => overCap({ db: h.db, config, owner: "@operator", runner, now: thisMonth(5), timeZone: "UTC" });
+      expect(cap()).toBeNull();
+      config.calendar!.runs = { monthlyUsdPerUser: runs };
+      expect(cap()).toBe("monthly_cost_cap");
+    } finally {
+      config.calendar!.runs = original;
+    }
+  });
+});

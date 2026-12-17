@@ -3,23 +3,32 @@ import { getUserById } from "../../accounts/users.js";
 import { priceFor } from "../../shared/model-pricing.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
+import { calendarPersonOf } from "../own-employee.js";
 import { ownerIsActive } from "../owner-active.js";
+import { personalSlots } from "../privacy/personal-employees.js";
 import { enabledOwners, costSince } from "./store.js";
 
 /**
- * What each person's scheduler runs have cost this month (call C74): with no monthly limit it is the only thing that shows
- * the spend. The operator reads every person's; a member reads their own and nothing else of anyone's calendar (C38, C41).
+ * What each person has cost this month (calls C74 and C87): their scheduler runs and their own employees' chats, a run counted
+ * once. With no monthly limit it is the only thing that shows the spend. The operator reads every person's; a member reads their
+ * own and nothing else of anyone's (C38, C41). A monthly limit still stops runs only, on what runs cost (`costSince`), never on this.
  */
 
 export interface SpendRow {
-  /** `@operator` or `user:<id>`. */
+  /** The person: `@operator` or `user:<id>`. */
   owner: string;
   /** What the operator calls them: the account's name, or "You" for `@operator`. Never read by a member of anyone else. */
   name: string;
   /** Runs that started this month. */
   runs: number;
-  /** What they cost, from the runs and the turn ledger, whichever knows more (as the monthly limit counts it). */
+  /** The month's figure: what their runs cost and what their own employees' chats cost. */
   costUsd: number;
+  /** Of it, what their runs cost, from the runs and the turn ledger, whichever knows more (as the monthly limit counts it). */
+  runsCostUsd: number;
+  /** Of it, what their own employees' chats cost this month, whenever each chat was begun. A run's own session is not counted twice. */
+  chatsCostUsd: number;
+  /** Their own employees' chats that had a turn this month. */
+  chats: number;
   /** Started runs whose cost cannot be told: the engine did not say, and the model has no price. */
   costUnknownRuns: number;
 }
@@ -35,29 +44,52 @@ function costUnknown(run: RunRow): boolean {
   return run.engine !== "opencode" && !(run.model && priceFor(run.model));
 }
 
-function nameOf(db: DatabaseType, owner: string): string {
-  const id = memberIdOf(owner);
-  return id === undefined ? "You" : getUserById(db, id)?.displayName ?? owner;
+function nameOf(db: DatabaseType, person: string): string {
+  const id = memberIdOf(person);
+  return id === undefined ? "You" : getUserById(db, id)?.displayName ?? person;
 }
 
-/** One calendar's row. */
-export function spendOf(db: DatabaseType, owner: string, since: string): SpendRow {
-  const runs = db.prepare(
-    `SELECT engine, model, status = 'running' AS running,
-            MAX(COALESCE(cost_usd, 0), COALESCE((SELECT SUM(cost) FROM engine_spend WHERE engine_spend.session_id = calendar_runs.session_id), 0)) AS cost
-       FROM calendar_runs
-      WHERE owner = ? AND started_at >= ? AND status NOT IN ('skipped', 'refused')`,
-  ).all(owner, since) as RunRow[];
+/**
+ * The calendars whose runs are this person's: their own, and for the operator both slots the chosen account holds, so a run made
+ * on the account's own-name calendar before it was chosen is counted once, under the person.
+ */
+const calendarsOf = (db: DatabaseType, person: string): string[] => (person === OPERATOR_ASSIGNEE ? personalSlots(db, person) : [person]);
+
+const RUNS_OF_SQL = `SELECT engine, model, status = 'running' AS running,
+        MAX(COALESCE(cost_usd, 0), COALESCE((SELECT SUM(cost) FROM engine_spend WHERE engine_spend.session_id = calendar_runs.session_id), 0)) AS cost
+   FROM calendar_runs
+  WHERE owner IN (SELECT value FROM json_each(?)) AND started_at >= ? AND status NOT IN ('skipped', 'refused')`;
+
+/**
+ * What their own employees' chats cost since `since`: every turn of a session that began as one of their employees', whoever the
+ * employee is now, less the sessions that are a scheduler run's, which are in the runs' figure.
+ */
+function chatsOf(db: DatabaseType, person: string, since: string): { costUsd: number; chats: number } {
+  return db.prepare(
+    `SELECT COALESCE(SUM(cost), 0) AS costUsd, COUNT(DISTINCT session_id) AS chats FROM turn_usage
+      WHERE at_ms >= ? AND session_id IN (SELECT session_id FROM personal_employee_sessions WHERE person = ?)
+        AND session_id NOT IN (SELECT session_id FROM calendar_runs WHERE session_id IS NOT NULL)`,
+  ).get(Date.parse(since), person) as { costUsd: number; chats: number };
+}
+
+/** One person's row: the one function that says what a person has cost this month. */
+export function spendOfPerson(db: DatabaseType, person: string, since: string): SpendRow {
+  const calendars = calendarsOf(db, person);
+  const runs = db.prepare(RUNS_OF_SQL).all(JSON.stringify(calendars), since) as RunRow[];
+  const runsCostUsd = calendars.reduce((sum, owner) => sum + costSince(db, owner, since), 0);
+  const chats = chatsOf(db, person, since);
   return {
-    owner, name: nameOf(db, owner), runs: runs.length, costUsd: costSince(db, owner, since),
-    costUnknownRuns: runs.filter(costUnknown).length,
+    owner: person, name: nameOf(db, person), runs: runs.length, costUsd: runsCostUsd + chats.costUsd, runsCostUsd,
+    chatsCostUsd: chats.costUsd, chats: chats.chats, costUnknownRuns: runs.filter(costUnknown).length,
   };
 }
 
-/** Every person with a calendar turned on or a run this month, the operator's first. */
+/** Every person with a calendar turned on, a run, or a chat of their own employees' this month, the operator's first. */
 export function spendOfEveryone(db: DatabaseType, since: string): SpendRow[] {
   const ran = db.prepare("SELECT DISTINCT owner FROM calendar_runs WHERE started_at >= ? AND status NOT IN ('skipped', 'refused')").pluck().all(since) as string[];
-  const owners = [...new Set([...enabledOwners(db), ...ran])].filter((owner) => ownerIsActive(db, owner));
-  return owners.map((owner) => spendOf(db, owner, since)).sort((a, b) =>
+  const talked = db.prepare("SELECT DISTINCT person FROM personal_employee_sessions").pluck().all() as string[];
+  const owners = [...new Set([...enabledOwners(db), ...ran, ...talked])].filter((owner) => ownerIsActive(db, owner));
+  const people = [...new Set(owners.map((owner) => calendarPersonOf(db, owner)))];
+  return people.map((person) => spendOfPerson(db, person, since)).sort((a, b) =>
     Number(b.owner === OPERATOR_ASSIGNEE) - Number(a.owner === OPERATOR_ASSIGNEE) || a.name.localeCompare(b.name));
 }

@@ -26,8 +26,9 @@ import { titlesOf } from "../titles.js";
 import { configVersion, ownerSettings, readConfigText, readsExactly, writeConfigText, type ConfigIssue } from "./config.js";
 import { editConfigText, locateIssues, readConfigSet } from "./config-edit.js";
 import { configPathOf } from "../config-path.js";
+import { calendarPersonOf } from "../own-employee.js";
 import { allowList, checkConfigText, DEFAULT_CONCURRENCY, dailyLimit, monthlyLimit, periodStarts, unpricedAllowed } from "./gates.js";
-import { spendOf, spendOfEveryone } from "./spend.js";
+import { spendOfEveryone, spendOfPerson } from "./spend.js";
 import type { SubmitBody } from "./service.js";
 import { costSince, listRuns, readRun, startedCount, type CalendarRun, type ProposedChange } from "./store.js";
 import type { Undone } from "./undo.js";
@@ -59,7 +60,7 @@ function spendFor(config: HundredfoldConfig, caller: CalendarCaller, owner: stri
   const db = initDb();
   const { month } = periodStarts(Date.now(), ownerTimeZone(db, owner, config));
   if (isOperatorCaller(caller)) return spendOfEveryone(db, month);
-  if (!mayChangeLimits(caller)) return [spendOf(db, owner, month)];
+  if (!mayChangeLimits(caller)) return [spendOfPerson(db, calendarPersonOf(db, owner), month)];
   return spendOfEveryone(db, month).filter((row) => row.owner !== OPERATOR_ASSIGNEE);
 }
 
