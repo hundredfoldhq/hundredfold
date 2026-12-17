@@ -179,7 +179,8 @@ describe("/todos/b/everything?status=executing", () => {
     expect(screen.queryAllByText("Item TSK-1")).toEqual([])
     expect(screen.queryByTestId("board-column-backlog")).toBeNull()
 
-    const asked = listWorkItems.mock.calls.map(([params]) => params).filter((params) => params?.status)
+    // The header's "N of M shown" is a limit-1 count read; what is asked of the gateway here is the columns'.
+    const asked = listWorkItems.mock.calls.map(([params]) => params).filter((params) => params?.status && params.limit !== 1)
     expect(asked.map((params) => params.status)).toEqual(["executing"])
     // Everything is roots only with no board-scope filter.
     expect(asked[0]).toMatchObject({ status: "executing", rootsOnly: true })
@@ -220,7 +221,8 @@ describe("/todos/b/everything?status=done", () => {
     expect(within(board).queryByTestId("board-closed-group-cancelled")).toBeNull()
     expect(within(board).queryByTestId("board-closed-rail")).toBeNull()
 
-    const asked = listWorkItems.mock.calls.map(([params]) => params).filter((params) => params?.status)
+    // The header's "N of M shown" is a limit-1 count read; what is asked of the gateway here is the columns'.
+    const asked = listWorkItems.mock.calls.map(([params]) => params).filter((params) => params?.status && params.limit !== 1)
     expect(asked.map((params) => params.status)).toEqual(["done"])
   })
 

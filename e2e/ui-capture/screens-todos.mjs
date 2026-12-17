@@ -13,6 +13,20 @@ async function openTodoTab(page, name) {
 
 export const TODOS_SCREENS = [
   {
+    // Two sprint choices at once, the Backlog (Todos in no sprint) and the running sprint: the header says how many
+    // of the board's Todos show.
+    name: 'board-sprint-multi',
+    title: 'Todos board, several sprints',
+    url: () => '/todos?sprint=none&sprint=active',
+    ready: 'Draft the release checklist',
+  },
+  {
+    name: 'board-sprint-backlog',
+    title: 'Todos board, Backlog',
+    url: () => '/todos?sprint=none',
+    ready: 'Tidy the settings layout',
+  },
+  {
     name: 'needs-you',
     title: 'Needs you',
     url: () => '/todos/b/attention',

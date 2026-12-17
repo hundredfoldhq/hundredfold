@@ -83,7 +83,7 @@ export function useSetWorkItemSprint() {
 /** What the Sprint chip reads for one chosen entry. A sprint the registry no longer lists
  *  still reads as set, so the operator can see why the board is empty. */
 export function sprintEntryLabel(value: string, sprints: SprintWire[] | undefined): string {
-  if (value === "none") return "No sprint"
+  if (value === "none") return "Backlog"
   const sprint = resolveSprintFilter(sprints, value)
   if (value === "active") return sprint ? `${sprint.name} (active)` : "Active sprint"
   return sprint?.name ?? "Sprint"

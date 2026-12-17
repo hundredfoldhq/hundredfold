@@ -3,9 +3,9 @@ import type { SprintWire } from "@/lib/sprint-api"
 import { MenuCheck } from "../filter-chips"
 import { sprintEntryLabel, sprintSelected, splitSprintChoices, unlistedSprintEntries } from "./use-sprints"
 
-/* The board's Sprint chip menu: any sprint (clears the choice), then a tick-list of
+/* The board's Sprint chip menu: all sprints (clears the choice), then a tick-list of
  * the running one (which follows the sprint as sprints roll over, so it is the one
- * to bookmark), Todos in no sprint, each open sprint and the last few closed ones,
+ * to bookmark), the Backlog (Todos in no sprint), each open sprint and the last few closed ones,
  * which combine, and the way into the planner. Ticking a row leaves the menu open. */
 
 const keepOpen = (event: Event) => event.preventDefault()
@@ -23,13 +23,13 @@ export function SprintFilterItems({ value, sprints, onChoose, onManage, itemClas
   return (
     <>
       <DropdownMenuItem className={itemClassName} data-testid="filter-sprint-any" onClick={() => onChoose(undefined)}>
-        Any sprint<MenuCheck on={!value?.length} />
+        All sprints<MenuCheck on={!value?.length} />
       </DropdownMenuItem>
       <DropdownMenuItem className={itemClassName} data-testid="filter-sprint-active" onSelect={keepOpen} onClick={() => onChoose("active")}>
         Active sprint<MenuCheck on={on("active")} />
       </DropdownMenuItem>
       <DropdownMenuItem className={itemClassName} data-testid="filter-sprint-none" onSelect={keepOpen} onClick={() => onChoose("none")}>
-        Not in a sprint<MenuCheck on={on("none")} />
+        Backlog (no sprint)<MenuCheck on={on("none")} />
       </DropdownMenuItem>
       {open.map((sprint) => (
         <DropdownMenuItem key={sprint.id} className={itemClassName} data-testid={`filter-sprint-${sprint.id}`} onSelect={keepOpen} onClick={() => onChoose(sprint.id)}>

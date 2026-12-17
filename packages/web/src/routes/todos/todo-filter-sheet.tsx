@@ -69,7 +69,7 @@ export function TodoFilterSheet({
     onChange(next)
     setPanel("root")
   }
-  // Sprints combine: a tap ticks or unticks a row and the panel stays open; "Any sprint" clears and returns.
+  // Sprints combine: a tap ticks or unticks a row and the panel stays open; "All sprints" clears and returns.
   const toggleSprint = (entry: string) => onChange({ ...filters, sprints: toggleSprintFilter(filters.sprints, entry, sprints.data) })
 
   return (
@@ -219,13 +219,13 @@ export function TodoFilterSheet({
           {panel === "sprint" && (
             <>
               <button type="button" onClick={() => choose({ ...filters, sprints: undefined })} className={ROW_CLASS}>
-                Any sprint<Selection selected={!filters.sprints?.length} />
+                All sprints<Selection selected={!filters.sprints?.length} />
               </button>
               <button type="button" onClick={() => toggleSprint("active")} className={ROW_CLASS}>
                 Active sprint<Selection selected={sprintSelected(filters.sprints, "active", sprints.data)} />
               </button>
               <button type="button" onClick={() => toggleSprint("none")} className={ROW_CLASS}>
-                Not in a sprint<Selection selected={sprintSelected(filters.sprints, "none", sprints.data)} />
+                Backlog (no sprint)<Selection selected={sprintSelected(filters.sprints, "none", sprints.data)} />
               </button>
               {/* Open sprints, then the last five closed, as the desktop chip lists them. */}
               {sprintChoices(sprints.data).map((sprint) => (

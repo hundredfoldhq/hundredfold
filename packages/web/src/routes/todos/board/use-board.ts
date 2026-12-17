@@ -60,19 +60,17 @@ interface BoardPage {
   nextOffset: number | null
 }
 
-async function fetchBoardPage(
+/** The list params a board's query sends, minus paging: the scope, then each chip as the list matches it. */
+function boardListParams(
   board: BoardId,
-  status: WorkItemStatusWire,
   filters: TodoFilters,
   since: string | undefined,
   until: string | undefined,
-  offset: number,
   personMatch: string | undefined,
   withSubTodos: boolean,
-): Promise<BoardPage> {
+) {
   const scope = boardScopeParams(board, withSubTodos)
-  const r = await api.listWorkItems({
-    status,
+  return {
     ...scope,
     // A department board IS its department filter; other chips pass through. A sub-board has no department chip at all,
     // and a stale one in its filters must not narrow it: its Todos are the root's, whatever each one's own department is.
@@ -86,12 +84,66 @@ async function fetchBoardPage(
     q: filters.q,
     since,
     until,
+  }
+}
+
+async function fetchBoardPage(
+  board: BoardId,
+  status: WorkItemStatusWire,
+  filters: TodoFilters,
+  since: string | undefined,
+  until: string | undefined,
+  offset: number,
+  personMatch: string | undefined,
+  withSubTodos: boolean,
+): Promise<BoardPage> {
+  const r = await api.listWorkItems({
+    status,
+    ...boardListParams(board, filters, since, until, personMatch, withSubTodos),
     // Closed columns read newest-closed first, not by manual rank.
     order: isClosedStatus(status) ? "closed" : undefined,
     offset,
     limit: BOARD_PAGE_SIZE,
   })
   return { workItems: r.workItems, total: r.total ?? r.workItems.length, nextOffset: r.nextOffset ?? null }
+}
+
+/** What the board holds against what its chips leave showing, over every status (the gateway counts the whole
+ *  matched set before paging, so a limit-1 read carries the true count). `total` is the board's own scope with no
+ *  chip set — Everything, a department — so "37 of 212" reads the same whichever sprints are ticked, All and Backlog
+ *  included. */
+export interface BoardScopeCount {
+  shown: number
+  total: number
+}
+
+export function useBoardScopeCount(board: BoardId, filters: TodoFilters, now: number, enabled: boolean, withSubTodos: boolean): { data: BoardScopeCount | undefined } {
+  const personMatch = usePersonMatch(filters.person)
+  const { since, until } = dateBounds(filters.date, now)
+  // The Status chip narrows the board to one column; "open" and "all" leave every column on screen.
+  const status = filters.status === "open" || filters.status === "all" ? undefined : filters.status
+  const shown = useQuery({
+    queryKey: ["work-items", "board-count", "shown", boardKey(board), ...filterKeyParts(filters), ...widerPersonMatch(filters.person, personMatch), filters.status, withSubTodos],
+    enabled,
+    placeholderData: keepPreviousData,
+    ...TODO_QUERY_FRESHNESS,
+    queryFn: async ({ signal }): Promise<number> => {
+      const r = await api.listWorkItems({ ...boardListParams(board, filters, since, until, personMatch, withSubTodos), status, limit: 1 }, signal)
+      return r.total ?? r.workItems.length
+    },
+  })
+  // The board's scope alone: no chip is in it, so a chip change does not ask for it again.
+  const total = useQuery({
+    queryKey: ["work-items", "board-count", "total", boardKey(board), withSubTodos],
+    enabled,
+    placeholderData: keepPreviousData,
+    ...TODO_QUERY_FRESHNESS,
+    queryFn: async ({ signal }): Promise<number> => {
+      const r = await api.listWorkItems({ ...boardListParams(board, { status: "all" }, undefined, undefined, undefined, withSubTodos), limit: 1 }, signal)
+      return r.total ?? r.workItems.length
+    },
+  })
+  return { data: shown.data === undefined || total.data === undefined ? undefined : { shown: shown.data, total: total.data } }
 }
 
 /** A column's key. The Person filter's wider match, when it has one, is a last element of its own, so the key the URL's filters
