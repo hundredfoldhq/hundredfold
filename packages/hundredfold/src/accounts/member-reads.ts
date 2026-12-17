@@ -7,7 +7,7 @@ import { orgRegistry } from "../gateway/org-registry.js";
 import { initDb } from "../shared/db.js";
 import { getAttachment } from "../work-items/attachments.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, listComments } from "../work-items/comments.js";
-import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
+import { memberIdentity } from "../work-items/member-identity.js";
 import { WORK_ITEM_STATUS_VALUES, ensureDepartmentRegistered, getWorkItem, getWorkItemTree, queryWorkItems, type WorkItem, type WorkItemPage, type WorkItemTotals } from "../work-items/store.js";
 import { isOwnSkipped } from "../calendar/series-reopen.js";
 import { personSlots, privateBoards, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
@@ -15,7 +15,7 @@ import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
-  memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, viewerOf,
+  memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readPeopleAsViewer, viewerOf,
 } from "./member-serialise.js";
 import { getUserById } from "./users.js";
 import { initialsOf } from "./initials.js";
@@ -55,21 +55,10 @@ export function boardTodos(ctx: MemberRouteContext): void {
   // The operator's desk (Home, the attention queue) is not a board: only the board's own Todos, whatever else was asked for.
   const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, ...scoped } = filter;
   const viewer = viewerOf(ctx);
-  // A person filter names someone the member may read as a person: the operator, none, or a user they share a board with. Anyone
-  // else is the generic `member` they read, which no Todo stores, so the filter cannot tell them who holds which Todo. Each
-  // name in a comma-separated list is judged on its own, so a known name cannot carry an unknown one past this check.
-  const readAs = (person: string) => {
-    const personId = memberIdOf(person.trim());
-    return personId !== undefined && !viewer.knows(personId) ? "member" : person;
-  };
-  if (scoped.humanAssignee !== undefined) scoped.humanAssignee = scoped.humanAssignee.split(",").map(readAs).join(",");
-  // The same check on every person a `match` names, "is" and "is not" alike: "is not" would otherwise tell who holds a Todo.
-  if (scoped.match !== undefined) {
-    scoped.match = scoped.match.map((entry) => entry.field === "humanAssignee" ? { ...entry, values: [...new Set(entry.values.map(readAs))] } : entry);
-  }
+  const scopedFilter = readPeopleAsViewer(scoped, viewer);
   const db = ctx.deps.accounts.getDb();
   const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
-  json(ctx.res, memberPagePayload(queryWorkItems(visibleFilter(privacy, { ...scoped, rootDepartment: department, limit, offset })), viewer));
+  json(ctx.res, memberPagePayload(queryWorkItems(visibleFilter(privacy, { ...scopedFilter, rootDepartment: department, limit, offset })), viewer));
 }
 
 /**

@@ -8,6 +8,7 @@ import { commentsTail, type WorkItemComment } from "../work-items/comments.js";
 import { recoveryByItem } from "../work-items/recovery-rows.js";
 import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-wait.js";
 import { getWorkItemLabels, labelSets, type Label } from "../work-items/labels.js";
+import type { MatchFilter } from "../work-items/list-match-filters.js";
 import { memberDisplayName, memberIdOf, outwardComment, isMemberIdentity } from "../work-items/member-identity.js";
 import { blockedSet, type WorkItemRelationView } from "../work-items/relations.js";
 import { reviewAddressee } from "../work-items/review-addressee.js";
@@ -44,6 +45,25 @@ function isEmployee(name: string): boolean {
  * reader or is an active user who currently holds one of the reader's boards. Remembered per reader, so a page asks the
  * database once per person.
  */
+/**
+ * A list filter with every person it names read the way the viewer reads people: the operator, none, or a user they share a
+ * board with by name, anyone else as the generic `member`, which no Todo stores. Without this a person filter could tell the
+ * viewer who holds which Todo. It covers the single `humanAssignee` param (a comma-separated list, each name judged on its own,
+ * so a known name cannot carry an unknown one past the check) and every `humanAssignee` entry of `match`, "is" and "is not" alike.
+ */
+export function readPeopleAsViewer<T extends { humanAssignee?: string; match?: readonly MatchFilter[] }>(filter: T, viewer: Viewer): T {
+  const readAs = (person: string) => {
+    const personId = memberIdOf(person.trim());
+    return personId !== undefined && !viewer.knows(personId) ? "member" : person;
+  };
+  const out = { ...filter };
+  if (out.humanAssignee !== undefined) out.humanAssignee = out.humanAssignee.split(",").map(readAs).join(",");
+  if (out.match !== undefined) {
+    out.match = out.match.map((entry) => entry.field === "humanAssignee" ? { ...entry, values: [...new Set(entry.values.map(readAs))] } : entry);
+  }
+  return out;
+}
+
 export class Viewer {
   private readonly known = new Map<string, boolean>();
   private readonly held = new Map<string, boolean>();

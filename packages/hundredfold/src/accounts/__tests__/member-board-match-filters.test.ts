@@ -109,4 +109,24 @@ describe("a member's held employee list drops sprint entries of a match", () => 
     expect(ask("is.priority=2")).toEqual(["held by kim", "held by nobody"]);
     expect(ask("not.priority=2&is.sprint=active")).toEqual(ask("not.priority=2"));
   });
+
+  it("reads people as the member does: a person the viewer does not know cannot be told apart from nobody", () => {
+    const everything = ask("");
+    const unknown = `user:${stranger.userId}`;
+    const nobody = "user:00000000-0000-4000-8000-000000000000";
+    // The single param, with someone known and someone not.
+    expect(ask(`humanAssignee=${encodeURIComponent(`user:${known.userId}`)}`)).toEqual(["held by kim"]);
+    expect(ask(`humanAssignee=${encodeURIComponent(unknown)}`)).toEqual(ask(`humanAssignee=${encodeURIComponent(nobody)}`));
+    expect(ask(`humanAssignee=${encodeURIComponent(unknown)}`)).toEqual([]);
+    expect(ask(`humanAssignee=${encodeURIComponent(`user:${known.userId},${unknown}`)}`)).toEqual(["held by kim"]);
+    // `is`.
+    expect(ask(`is.humanAssignee=${encodeURIComponent(`user:${known.userId}`)}`)).toEqual(["held by kim"]);
+    expect(ask(`is.humanAssignee=${encodeURIComponent(unknown)}`)).toEqual([]);
+    expect(ask(`is.humanAssignee=${encodeURIComponent(`user:${known.userId}`)}&is.humanAssignee=${encodeURIComponent(unknown)}`)).toEqual(["held by kim"]);
+    // `not`: the unknown person's Todo stays in the list, as it does for an id nobody holds.
+    expect(ask(`not.humanAssignee=${encodeURIComponent(`user:${known.userId}`)}`)).toEqual(["held by ann", "held by nobody", "held by sue"]);
+    expect(ask(`not.humanAssignee=${encodeURIComponent(unknown)}`)).toEqual(everything);
+    expect(ask(`not.humanAssignee=${encodeURIComponent(unknown)}`)).toEqual(ask(`not.humanAssignee=${encodeURIComponent(nobody)}`));
+    expect(ask("not.humanAssignee=@unassigned")).toEqual(["held by ann", "held by kim", "held by sue"]);
+  });
 });
