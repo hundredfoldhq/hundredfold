@@ -90,7 +90,7 @@ describe("a member's calendar", () => {
     ran(`user:${vic.userId}`);
     ran("@operator");
     const own = await h.as(mia, "GET", "/api/calendar/config");
-    expect(own.body.spend).toEqual([{ owner: `user:${mia.userId}`, name: "Mia", runs: 1, costUsd: 0.5, costUnknownRuns: 0 }]);
+    expect(own.body.spend).toEqual([{ owner: `user:${mia.userId}`, name: "Mia", runs: 1, costUsd: 0.5, runsCostUsd: 0.5, chatsCostUsd: 0, chats: 0, costUnknownRuns: 0 }]);
     expect(JSON.stringify(own.body)).not.toContain("Vic");
     const operators = await h.operator("GET", "/api/calendar/config");
     expect(operators.body.spend.map((row: { owner: string }) => row.owner).sort()).toEqual(["@operator", `user:${mia.userId}`, `user:${vic.userId}`].sort());
