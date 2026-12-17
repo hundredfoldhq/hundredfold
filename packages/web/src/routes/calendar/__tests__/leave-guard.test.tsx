@@ -20,6 +20,7 @@ function Typing() {
       <button ref={anchor} type="button" onClick={() => { editor.open(note("Typed", true)) }}>Change</button>
       <button type="button" onClick={() => { editor.open(note("Untouched", false)) }}>Open</button>
       <button type="button" onClick={() => { editor.open(note("Kept", false), { held: true }) }}>Keeps its own</button>
+      <button type="button" onClick={() => { editor.open(note("Kept and typed in", true), { held: true }) }}>Keeps its own, changed</button>
     </>
   )
 }
@@ -67,6 +68,15 @@ describe("leaving the calendar page with a changed editor", () => {
   it("asks nothing of an editor that keeps what is in it by its own means", async () => {
     const router = mount()
     fireEvent.click(screen.getByRole("button", { name: "Keeps its own" }))
+    fireEvent.click(screen.getByRole("link", { name: "Todos" }))
+    await waitFor(() => expect(router.state.location.pathname).toBe("/todos"))
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
+
+  it("asks nothing of one that keeps its own words even once it has been changed", async () => {
+    const router = mount()
+    fireEvent.click(screen.getByRole("button", { name: "Keeps its own, changed" }))
+    expect(screen.getByRole("dialog", { name: "Note" }).textContent).toContain("Kept and typed in")
     fireEvent.click(screen.getByRole("link", { name: "Todos" }))
     await waitFor(() => expect(router.state.location.pathname).toBe("/todos"))
     expect(screen.queryByRole("alertdialog")).toBeNull()

@@ -18,10 +18,12 @@ import { modelText, OwnEmployees } from "../own-employees"
 const own = (name: string, extra: Partial<OwnEmployeeWire> = {}): OwnEmployeeWire =>
   ({ name, displayName: name[0]!.toUpperCase() + name.slice(1), department: "mine", persona: `${name} keeps the notes.`, engine: "claude", model: null, ...extra })
 
-function show() {
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+function show(queries = client()) {
   return render(
     <MemoryRouter>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><OwnEmployees /></QueryClientProvider>
+      <QueryClientProvider client={queries}><OwnEmployees /></QueryClientProvider>
     </MemoryRouter>,
   )
 }
@@ -66,6 +68,20 @@ describe("your employees", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada L" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(api.changeOwnEmployee).toHaveBeenCalledWith("ada", { displayName: "Ada L" }))
+  })
+
+  it("tells the roster the Todos' pickers read when one is made or removed, and puts the focus back when a change is cancelled", async () => {
+    const queries = client()
+    const told = vi.spyOn(queries, "invalidateQueries")
+    api.listOwnEmployees.mockResolvedValue([own("ada")])
+    api.removeOwnEmployee.mockResolvedValue({ deleted: "ada" })
+    show(queries)
+    fireEvent.click(await screen.findByRole("button", { name: "Change Ada" }))
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(document.activeElement).toBe(screen.getByTestId("own-employees"))
+    fireEvent.click(screen.getByRole("button", { name: "Remove Ada" }))
+    fireEvent.click(within(screen.getByRole("group", { name: /Remove Ada\?/ })).getByRole("button", { name: "Remove" }))
+    await waitFor(() => expect(told).toHaveBeenCalledWith({ queryKey: ["org"] }))
   })
 
   it("removes one only once asked again, and says its chats stay and a Todo it holds does too", async () => {

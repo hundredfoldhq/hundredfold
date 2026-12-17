@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -24,6 +24,8 @@ vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: {
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 
 const { tree } = vi.hoisted(() => ({ tree: { dispatch: { allowed: true } as unknown } }))
+const who = vi.hoisted(() => ({ member: false }))
+vi.mock("@/hooks/use-principal", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/hooks/use-principal")>()), useMember: () => (who.member ? { user: "u", boards: [] } : null) }))
 vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/session-tree-api")>()),
   getWorkItemSessionTree: () => Promise.resolve({ roots: [], detached: [], dispatch: tree.dispatch, directory: {}, truncated: { depth: false, count: false }, totals: { nodes: 0, live: 0 } }),
@@ -72,6 +74,7 @@ async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  who.member = false
   calls.createWorkItem.mockResolvedValue({ workItem: { id: "TSK-20", version: 1 } })
   calls.assignWorkItem.mockResolvedValue({ workItem: { id: "TSK-20", version: 2 } })
 })
@@ -120,6 +123,25 @@ describe("the page of a Todo on a personal board", () => {
     unmount()
     chips({ personalBoard: true, assignee: "ada" })
     expect(screen.getByTestId("chip-assignee-clear")).toBeTruthy()
+  })
+
+  it("gives a board member no Agent row until an employee holds the Todo, on the page and as a chip", async () => {
+    who.member = true
+    const none = await openPage({ personalBoard: true }, REFUSED)
+    expect(none.getByTestId("rail-person")).toBeTruthy()
+    expect(none.queryByTestId("rail-assignee")).toBeNull()
+    cleanup()
+    const held = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
+    expect(held.getByTestId("rail-assignee")).toBeTruthy()
+    cleanup()
+    const rowFor = vi.fn(() => ({ onOpen: vi.fn(), open: false, picker: null, onClear: vi.fn() }))
+    const chips = (over: Partial<WorkItemFullWire>) =>
+      render(<MemoryRouter><ChipCluster detail={detailOf(over)} byName={new Map([["ada", ADA]])} rowFor={rowFor} mobile /></MemoryRouter>)
+    const { unmount } = chips({ personalBoard: true })
+    expect([screen.queryByTestId("chip-assignee"), screen.getByTestId("chip-person") !== null]).toEqual([null, true])
+    unmount()
+    chips({ personalBoard: true, assignee: "ada" })
+    expect(screen.getByTestId("chip-assignee")).toBeTruthy()
   })
 
   it("names no one in a comment's mention list", async () => {

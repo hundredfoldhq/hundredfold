@@ -6,6 +6,7 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ModelSelectorRow, type SelectorValue } from "@/components/chat/model-selector-row"
+import { queryKeys } from "@/lib/query-keys"
 import { accountsApi, AccountsError, type OwnEmployeeFields, type OwnEmployeeWire } from "@/lib/accounts-api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { accountsErrorText } from "./errors"
@@ -134,7 +135,8 @@ const saveWords = (error: unknown): string =>
 /** Saving and removing, each followed by the list read again and the focus put back in the section. */
 function useChanges(afterSave: () => void, afterRemove: () => void) {
   const queryClient = useQueryClient()
-  const refresh = () => queryClient.invalidateQueries({ queryKey: OWN_EMPLOYEES_KEY })
+  // The roster the Todos' pickers read is told too, so that one made or removed here is offered, or not, at once.
+  const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: OWN_EMPLOYEES_KEY }), queryClient.invalidateQueries({ queryKey: queryKeys.org.all })])
   const save = useMutation({
     mutationFn: ({ name, fields }: { name: string | null; fields: OwnEmployeeFields }) =>
       name === null
@@ -167,7 +169,7 @@ export function OwnEmployees() {
       busy={busy}
       error={save.isError ? saveWords(save.error) : null}
       onSave={(fields) => (name !== null && Object.keys(fields).length === 0 ? setEditing(null) : save.mutate({ name, fields }))}
-      onCancel={() => { save.reset(); setEditing(null); if (name === null) adding.current?.focus() }}
+      onCancel={() => { save.reset(); setEditing(null); if (name === null) adding.current?.focus(); else section.current?.focus() }}
     />
   )
   return (

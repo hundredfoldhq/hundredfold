@@ -31,8 +31,17 @@ vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
 vi.mock("@/lib/private-board-move-confirm", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/private-board-move-confirm")>()), confirmingPrivateMove: moves.confirming }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => null }))
-vi.mock("@/hooks/use-employees", () => ({ useOrg: () => ({ data: { employees: [{ name: "ada", displayName: "Ada", department: "ops", rank: "employee" }, { name: "bo", displayName: "Bo", department: "home", rank: "employee" }] } }) }))
-vi.mock("../series/use-series-boards", () => ({ useSeriesBoards: () => [{ value: "ops", label: "ops" }, { value: "home", label: "home" }] }))
+const who = vi.hoisted(() => ({ member: false }))
+vi.mock("@/hooks/use-principal", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/hooks/use-principal")>()), useMember: () => (who.member ? { user: "u", boards: [] } : null) }))
+vi.mock("@/hooks/use-employees", () => ({
+  useOrg: () => ({ data: { employees: [
+    { name: "ada", displayName: "Ada", department: "ops", rank: "employee" }, { name: "bo", displayName: "Bo", department: "home", rank: "employee" },
+    { name: "mia", displayName: "Mia", department: "mine", rank: "employee" },
+  ] } }),
+}))
+vi.mock("../series/use-series-boards", () => ({
+  useSeriesBoards: () => [{ value: "ops", label: "ops" }, { value: "home", label: "home" }, { value: "mine", label: "Personal", personal: true }],
+}))
 
 const TODAY = "2026-03-06"
 
@@ -68,6 +77,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(`${TODAY}T20:00:00.000Z`))
   resetCalendarUi()
+  who.member = false
 })
 
 describe("the repeating list, live", () => {
@@ -466,6 +476,43 @@ describe("the series editor", () => {
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(2))
     expect(calls.patchSeries.mock.calls[1]![1].template).toMatchObject({ autoStart: false })
     expect(calls.patchSeries.mock.calls[1]![1].template).not.toHaveProperty("assignee")
+  })
+
+  it("offers a board member the switch only to turn it off, and no choice of whom", async () => {
+    who.member = true
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review" } })])
+    expect(within(await openEditor(/Weekly review, repeating\./)).queryByRole("switch", { name: "Start them on each one" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await refetched([seriesFixture({ template: { title: "Weekly review", assignee: "ada", autoStart: true } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    expect((within(dialog).getByRole("switch", { name: "Start them on each one" }) as HTMLInputElement).checked).toBe(true)
+    expect(within(dialog).queryByRole("combobox", { name: "Employee to start" })).toBeNull()
+  })
+
+  it("puts the hand-them-to-nobody row away while the repeat starts its employee, and has it back otherwise", async () => {
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada" } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    expect(within(dialog).getByRole("button", { name: "Hand them to nobody" })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
+    expect(within(dialog).queryByRole("button", { name: "Hand them to nobody" })).toBeNull()
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
+    expect(within(dialog).getByRole("button", { name: "Hand them to nobody" })).toBeTruthy()
+  })
+
+  it("offers a repeat on a personal board that board's own employees and nobody else's", async () => {
+    show(<SidebarDay />, [seriesFixture({ board: "mine", template: { title: "Weekly review" } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Employee to start" }))
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Mia"])
+  })
+
+  it("offers a repeat on an ordinary board any employee, Bo as well as Ada", async () => {
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review" } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Employee to start" }))
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Ada", "Bo", "Mia"])
   })
 
   it("says what a change gives up while periods are waiting, and not otherwise", async () => {
