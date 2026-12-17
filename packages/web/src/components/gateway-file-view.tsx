@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { ArrowLeft, Download } from "@/components/ui/icon"
-import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle } from "@/components/ui/image-viewer"
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react"
+import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "@/components/ui/icon"
+import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle, type Swipe } from "@/components/ui/image-viewer"
 import { MarkdownView, SyntaxHighlighter, oneDark, oneLight } from "@/components/markdown-view"
 import { VideoPlayer } from "@/components/ui/video-player"
 import { FileTypeIcon } from "@/lib/file-type-icon"
 import { formatSize } from "@/components/chat/file-view-notices"
 import type { GatewayFileRef } from "@/lib/gateway-file"
+import { galleryOf } from "@/lib/gateway-gallery"
 import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-kind"
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
 import { canSaveFiles, saveGatewayFile, type SaveOutcome } from "@/lib/save-gateway-file"
@@ -88,15 +89,17 @@ function Notice({ children, testId = "gateway-file-error" }: { children: ReactNo
 
 /**
  * A picture, fitted to the viewer, on the tab's own surface. The zoom and pan are the shared image viewer's
- * (ui/image-viewer.tsx): wheel and trackpad zoom around the pointer, pinch, drag, double-click, and + / - / 0 and the
- * arrows while the picture has focus. Keys are heard only there, never on the window: the viewer is often a tab beside
- * a chat, and a "-" typed into its composer is not a zoom.
+ * (ui/image-viewer.tsx): wheel and trackpad zoom around the pointer, pinch, drag, a click or tap to zoom in and out,
+ * and + / - / 0 and the arrows while the picture has focus. In a tab keys are heard only there, never on the window:
+ * the viewer is often a tab beside a chat, and a "-" typed into its composer is not a zoom. The full page owns the
+ * keyboard, as a modal does.
  */
-function ImageBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean }) {
+function ImageBody({ file, embedded, onZoom, onSwipe }: { file: GatewayFileRef; embedded: boolean; onZoom: (zoom: number) => void; onSwipe?: (swipe: Swipe) => void }) {
   const media = useGatewayMediaSrc(file.url)
   const [broken, setBroken] = useState(false)
   const [handle, setHandle] = useState<ImageViewerHandle | null>(null)
   const [zoom, setZoom] = useState(1)
+  const [actualScale, setActualScale] = useState<number | undefined>(undefined)
   useEffect(() => preloadImageViewer(), [])
   if (broken || media.failed) return <Notice>{embedded ? "This image" : file.name} could not be loaded.</Notice>
   if (!media.src) return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading image…</p>
@@ -107,17 +110,19 @@ function ImageBody({ file, embedded }: { file: GatewayFileRef; embedded: boolean
           <ImageViewer
             src={media.src}
             alt={file.name}
-            keys="element"
+            keys={embedded ? "element" : "window"}
             label={`${file.name}, zoom with + and -`}
             stageTestId="gateway-file-image-stage"
             imageTestId="gateway-file-image"
             handleRef={setHandle}
-            onScaleChange={setZoom}
+            onScaleChange={(next) => { setZoom(next); onZoom(next) }}
+            onActualScaleChange={setActualScale}
+            onSwipe={onSwipe}
             onError={() => setBroken(true)}
           />
         </div>
       </div>
-      <ImageZoomControls handle={handle} zoom={zoom} testIdPrefix="gateway-file" className="mx-auto my-1 pb-[env(safe-area-inset-bottom)]" />
+      <ImageZoomControls handle={handle} zoom={zoom} actualScale={actualScale} testIdPrefix="gateway-file" className="mx-auto my-1 pb-[env(safe-area-inset-bottom)]" />
     </div>
   )
 }
@@ -233,10 +238,10 @@ function Loading() {
 }
 
 /** What the probe settled the file to be, drawn the one way each kind is drawn. */
-function Body({ file, probe, embedded }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean }) {
+function Body({ file, probe, embedded, onZoom, onSwipe }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean; onZoom: (zoom: number) => void; onSwipe?: (swipe: Swipe) => void }) {
   if (probe.status === "loading") return <Loading />
   if (probe.status === "error") return <Notice>{probe.message}</Notice>
-  if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} />
+  if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} onZoom={onZoom} onSwipe={onSwipe} />
   if (probe.kind === "video") return <VideoBody file={file} embedded={embedded} />
   if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
   if ((probe.kind === "text" || probe.kind === "markdown") && probe.text !== undefined) {
@@ -245,7 +250,7 @@ function Body({ file, probe, embedded }: { file: GatewayFileRef; probe: GatewayF
   return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} embedded={embedded} />
 }
 
-function Header({ file, embedded, onBack, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; actions?: ReactNode; save: ReactNode }) {
+function Header({ file, embedded, onBack, position, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; position?: ReactNode; actions?: ReactNode; save: ReactNode }) {
   return (
     <header
       className="flex flex-none items-center gap-1 border-b border-[var(--separator)] px-2"
@@ -261,42 +266,172 @@ function Header({ file, embedded, onBack, actions, save }: { file: GatewayFileRe
           {file.name}
         </h1>
       </div>
+      {position}
       {actions}
       {save}
     </header>
   )
 }
 
+const STEP_BUTTON = "focus-outline pointer-events-auto absolute top-1/2 z-10 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-[var(--material-thick-opaque)] text-[var(--text-secondary)] shadow-[var(--shadow-overlay)] outline-none transition-transform duration-150 ease-out hover:text-[var(--text-primary)] active:scale-[0.96]"
+
 /**
- * A gateway file shown inside the app: in a tab beside a chat (`embedded`), or full screen as the `/view` route's page.
- * `onBack` puts a back button first in the header; `actions` are more header controls, before Save/Share.
+ * The pictures that were opened together with `file` (a comment's screenshots, a Todo's attachment list), and which
+ * of them is showing. Stepping stays in this view, wraps at either end, and starts the next picture at fit. The group
+ * is whatever the opener filed (lib/gateway-gallery.ts); a file opened alone, or by an address with nothing filed,
+ * is a group of one and has no way to step.
  */
-export function GatewayFileView({ file, embedded = false, onBack, actions }: {
+function useGallery(file: GatewayFileRef) {
+  const group = useMemo(() => galleryOf(file), [file.url]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [picked, setPicked] = useState<{ from: string; url: string }>({ from: file.url, url: file.url })
+  const shown = (picked.from === file.url ? group.find((member) => member.url === picked.url) : undefined) ?? group.find((member) => member.url === file.url) ?? file
+  const index = Math.max(0, group.findIndex((member) => member.url === shown.url))
+  const step = useCallback((direction: -1 | 1) => {
+    if (group.length < 2) return
+    setPicked({ from: file.url, url: group[(index + direction + group.length) % group.length].url })
+  }, [group, index, file.url])
+  return { shown, count: group.length, index, step }
+}
+
+const ARROW_DIRECTION: Partial<Record<string, -1 | 1>> = { ArrowLeft: -1, ArrowRight: 1 }
+
+/** A key with no modifier, typed anywhere but into a field. */
+function isPlain(event: KeyboardEvent | ReactKeyboardEvent): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey) return false
+  const target = event.target
+  return !(target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)))
+}
+
+/**
+ * The keys of the viewer: the arrows step through a group, and on the full page Escape goes back. A zoomed picture
+ * keeps the arrows (they move it) and the Escape (it goes back to fit). The full page owns the keyboard; a tab beside
+ * a chat hears keys only while focus is inside it, and hears them first (see `onKeyDownCapture` below).
+ */
+function useViewerKeys({ embedded, stepping, step, onBack, resetKey }: { embedded: boolean; stepping: boolean; step: (direction: -1 | 1) => void; onBack?: () => void; resetKey: string }) {
+  const zoomed = useRef(false)
+  useEffect(() => { zoomed.current = false }, [resetKey])
+  const onZoom = useCallback((zoom: number) => { zoomed.current = zoom > 1.01 }, [])
+  const onKey = useCallback((event: KeyboardEvent | ReactKeyboardEvent) => {
+    if (!isPlain(event) || event.defaultPrevented || zoomed.current) return
+    const direction = ARROW_DIRECTION[event.key]
+    if (direction && stepping) {
+      event.preventDefault()
+      step(direction)
+    } else if (event.key === "Escape" && !embedded && onBack) {
+      event.preventDefault()
+      onBack()
+    }
+  }, [stepping, step, embedded, onBack])
+  useEffect(() => {
+    if (embedded) return
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [embedded, onKey])
+  return { onZoom, onKey }
+}
+
+function GalleryPosition({ index, count }: { index: number; count: number }) {
+  return (
+    <span data-testid="gateway-file-position" aria-label={`Image ${index + 1} of ${count}`} className="flex-none px-2 text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">
+      {index + 1} / {count}
+    </span>
+  )
+}
+
+function GalleryButtons({ step }: { step: (direction: -1 | 1) => void }) {
+  return (
+    <>
+      <button type="button" data-testid="gateway-file-prev" aria-label="Previous image" title="Previous image" onClick={() => step(-1)} className={`${STEP_BUTTON} left-2`}>
+        <ChevronLeft size={19} aria-hidden />
+      </button>
+      <button type="button" data-testid="gateway-file-next" aria-label="Next image" title="Next image" onClick={() => step(1)} className={`${STEP_BUTTON} right-2`}>
+        <ChevronRight size={19} aria-hidden />
+      </button>
+    </>
+  )
+}
+
+/** The full page names the browser tab for the file; a tab beside a chat is named by its own strip. */
+function useFullPageTitle(embedded: boolean, name: string) {
+  useEffect(() => {
+    if (embedded) return
+    const previous = document.title
+    document.title = name
+    return () => { document.title = previous }
+  }, [embedded, name])
+}
+
+/** Save/Share for the file, once the gateway has answered and the file is something the viewer shows. */
+function HeaderSave({ file, probe }: { file: GatewayFileRef; probe: GatewayFileProbe }) {
+  if (probe.status !== "ready" || probe.kind === "file") return null
+  return <SaveButton file={file} bytes={probe.bytes} />
+}
+
+/** The body's scrolling area, with the group's buttons over it when there is a group to step through. */
+function Stage({ stepping, step, children }: { stepping: boolean; step: (direction: -1 | 1) => void; children: ReactNode }) {
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">{children}</div>
+      {stepping && <GalleryButtons step={step} />}
+    </div>
+  )
+}
+
+/**
+ * A group's arrow keys need focus inside the view: a fresh open takes it (the reader just asked for this picture), and
+ * a step keeps it. Stepping replaces the stage, and a focused node that goes takes focus to the page, so focus that
+ * was on the stage or nowhere comes back to the view; focus on a button the reader used stays on it.
+ */
+function useGalleryFocus(root: RefObject<HTMLDivElement | null>, stepping: boolean, url: string) {
+  useEffect(() => {
+    if (stepping) root.current?.focus({ preventScroll: true })
+  }, [root, stepping])
+  useEffect(() => {
+    const active = document.activeElement
+    if (stepping && (!active || active === document.body)) root.current?.focus({ preventScroll: true })
+  }, [root, stepping, url])
+}
+
+/** A file shown inside the app: in a tab beside a chat (`embedded`), or full screen as the `/view` route's page. */
+export function GatewayFileView({ file: opened, embedded = false, onBack, actions }: {
   file: GatewayFileRef
   embedded?: boolean
   onBack?: () => void
   actions?: ReactNode
 }) {
+  const { shown: file, count, index, step } = useGallery(opened)
   const probe = useGatewayFileProbe(file)
   // What the gateway calls the file, once it has answered, rather than the text of the link that opened it.
   const shown = probe.status === "ready" && probe.name ? { url: file.url, name: probe.name } : file
-  useEffect(() => {
-    if (embedded) return
-    const previous = document.title
-    document.title = shown.name
-    return () => { document.title = previous }
-  }, [embedded, shown.name])
+  useFullPageTitle(embedded, shown.name)
 
-  const bytes = probe.status === "ready" ? probe.bytes : undefined
-  const showSave = probe.status === "ready" && probe.kind !== "file"
+  const stepping = count > 1
+  const root = useRef<HTMLDivElement>(null)
+  useGalleryFocus(root, stepping, file.url)
+  const { onZoom, onKey } = useViewerKeys({ embedded, stepping, step, onBack, resetKey: file.url })
+  const onSwipe = useCallback((swipe: Swipe) => { if (swipe !== "down") step(swipe === "left" ? 1 : -1) }, [step])
+
   return (
     <div
+      ref={root}
+      tabIndex={-1}
       data-testid="gateway-file-view"
       data-embedded={embedded ? "true" : "false"}
-      className={`flex min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text-primary)] ${embedded ? "h-full flex-1" : "h-[100dvh] w-full"}`}
+      // Captured: the zoom library takes every arrow for itself on its way up from the picture, so the group must hear it first.
+      onKeyDownCapture={embedded ? onKey : undefined}
+      className={`flex min-h-0 flex-col overflow-hidden bg-[var(--bg)] text-[var(--text-primary)] outline-none ${embedded ? "h-full flex-1" : "h-[100dvh] w-full"}`}
     >
-      <Header file={shown} embedded={embedded} onBack={onBack} actions={actions} save={showSave ? <SaveButton file={shown} bytes={bytes} /> : null} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto"><Body file={shown} probe={probe} embedded={embedded} /></div>
+      <Header
+        file={shown}
+        embedded={embedded}
+        onBack={onBack}
+        actions={actions}
+        position={stepping ? <GalleryPosition index={index} count={count} /> : undefined}
+        save={<HeaderSave file={shown} probe={probe} />}
+      />
+      <Stage stepping={stepping} step={step}>
+        <Body key={file.url} file={shown} probe={probe} embedded={embedded} onZoom={onZoom} onSwipe={stepping ? onSwipe : undefined} />
+      </Stage>
     </div>
   )
 }
