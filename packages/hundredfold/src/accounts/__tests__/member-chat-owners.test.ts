@@ -496,7 +496,8 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     const unheld = session({ held: false });
     // Their calendar names it as the scheduler's employee.
     const calendar = await import("../../calendar/runs/config.js");
-    calendar.writeConfigText(person, `---\nemployee: ${name}\n---\nX
+    calendar.writeConfigText(person, `---\nemployee: ${name}\n---\nMornings are for writing.\n`);
+    expect(count("SELECT COUNT(*) FROM held_sessions WHERE session_id = ?", unheld)).toBe(0);
     kills.length = 0;
     const removed = await owner("op", "DELETE", `/api/people/${leaver.userId}`);
     expect(removed.status, removed.text).toBe(200);
@@ -510,8 +511,8 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     expect([backlog, blocked, executing, review].map(statusOf)).toEqual(["backlog", "blocked", "backlog", "in_review"]);
     expect(assignee(review)).toBe(name);
     expect(count("SELECT COUNT(*) FROM work_item_events WHERE work_item_id = ? AND kind = 'note' AND actor = ?", backlog, person)).toBeGreaterThan(0);
-    // The calendar that named it names none.
-    expect(calendar.readConfigText(person)).toContain("employee: null");
+    // No calendar of theirs names it any more (the account's own calendar goes with it, so the file may be gone).
+    expect(calendar.readConfigText(person) ?? "").not.toContain(name);
     // The employee is gone, its row and its file.
     expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = ?", name)).toBe(0);
     expect(fs.existsSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", board, `${name}.yaml`))).toBe(false);
