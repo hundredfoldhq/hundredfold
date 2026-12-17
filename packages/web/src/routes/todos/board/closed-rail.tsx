@@ -1,12 +1,13 @@
 import type { ReactNode } from "react"
 import { Check, ChevronRight } from "@/components/ui/icon"
-import { StateCircle } from "../state-glyph"
+import type { WorkItemCompactWire } from "@/lib/api"
 
 /* Todos v2 slice 6 — the folded Closed rail (design-doc §2.1). Done and
  * Cancelled never occupy full columns at rest: one 44px vertical strip labeled
- * `Closed · N`, expanding on click into a closed-items column (Done group,
- *  then Cancelled, true counts + show-more paging). Cards inside drag only to
- *  To do — reopening. */
+ * `Closed · N`, expanding on click into one closed-items column: a single
+ *  header and count over one newest-closed-first list of done and cancelled
+ *  cards (cancelled ones marked on the card), with show-more paging. Cards
+ *  inside drag only to To do — reopening. */
 
 export function ClosedRail({ count, onExpand }: { count: number; onExpand: () => void }) {
   return (
@@ -30,25 +31,18 @@ export function ClosedRail({ count, onExpand }: { count: number; onExpand: () =>
   )
 }
 
-export interface ClosedColumnGroupProps {
-  status: "done" | "cancelled"
-  count: number
+export interface ClosedColumnListProps {
   children: ReactNode
   hasMore: boolean
   loadMore: () => void
   loadingMore: boolean
 }
 
-/** One group (Done, then Cancelled) inside the expanded closed column. */
-export function ClosedColumnGroup({ status, count, children, hasMore, loadMore, loadingMore }: ClosedColumnGroupProps) {
-  if (count === 0) return null
+/** The expanded closed column's one list: done and cancelled cards together, newest-closed first. A cancelled card
+ *  says so on its own state circle; there is no sub-header repeating the column's meaning. */
+export function ClosedColumnList({ children, hasMore, loadMore, loadingMore }: ClosedColumnListProps) {
   return (
-    <div data-testid={`board-closed-group-${status}`} className="flex flex-col gap-2">
-      <div className="flex items-center gap-2 px-[13px] pt-1">
-        <StateCircle keyOf={status} size={20} decorative />
-        <span className="text-[13px] font-semibold text-[var(--text-secondary)]">{status === "done" ? "Done" : "Cancelled"}</span>
-        <span className="text-[12px] tabular-nums text-[var(--text-quaternary)]">{count}</span>
-      </div>
+    <div data-testid="board-closed-list" className="flex flex-col gap-2">
       {children}
       {hasMore && (
         <button
@@ -62,6 +56,27 @@ export function ClosedColumnGroup({ status, count, children, hasMore, loadMore, 
       )}
     </div>
   )
+}
+
+/** Merges the per-status lists (each already newest-closed first from the gateway) into one, keeping each list's own
+ *  order and taking the newer head each step. The compact row carries no close time, so the two lists are weighed by
+ *  `updatedAt`, which a close stamps; a card with an optimistic move is the newest closed, so it leads. */
+export function mergeClosedItems(
+  lists: WorkItemCompactWire[][],
+  fresh: (item: WorkItemCompactWire) => boolean,
+): WorkItemCompactWire[] {
+  const at = (item: WorkItemCompactWire) => (fresh(item) ? Infinity : Date.parse(item.updatedAt) || 0)
+  const heads = lists.map(() => 0)
+  const out: WorkItemCompactWire[] = []
+  for (;;) {
+    let pick = -1
+    for (let i = 0; i < lists.length; i++) {
+      if (heads[i] >= lists[i].length) continue
+      if (pick === -1 || at(lists[i][heads[i]]) > at(lists[pick][heads[pick]])) pick = i
+    }
+    if (pick === -1) return out
+    out.push(lists[pick][heads[pick]++])
+  }
 }
 
 export function ClosedColumnHeader({ count, onCollapse }: { count: number; onCollapse: () => void }) {

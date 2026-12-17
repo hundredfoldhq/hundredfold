@@ -218,7 +218,7 @@ describe("/todos/b/everything?status=done", () => {
     await waitFor(() => expect(within(board).getByTestId("board-closed-column")).toBeTruthy())
     expect(within(board).getAllByText("Item TSK-3").length).toBeGreaterThan(0)
     // Cancelled was never asked for, so it is absent rather than drawn as a zero.
-    expect(within(board).queryByTestId("board-closed-group-cancelled")).toBeNull()
+    expect(within(board).queryByText("Item TSK-4")).toBeNull()
     expect(within(board).queryByTestId("board-closed-rail")).toBeNull()
 
     // The header's "N of M shown" is a limit-1 count read; what is asked of the gateway here is the columns'.
@@ -237,9 +237,9 @@ describe("/todos/b/everything?status=done", () => {
     renderBoard("/todos/b/everything?status=cancelled")
 
     const board = screen.getByTestId("todo-board-scroll")
-    await waitFor(() => expect(within(board).getByTestId("board-closed-group-cancelled")).toBeTruthy())
+    await waitFor(() => expect(within(board).getByTestId("board-closed-list")).toBeTruthy())
     expect(within(board).getAllByText("Item TSK-4").length).toBeGreaterThan(0)
-    expect(within(board).queryByTestId("board-closed-group-done")).toBeNull()
+    expect(within(board).queryByText("Item TSK-3")).toBeNull()
   })
 
   it("still offers the way back when the filter genuinely matches nothing", async () => {
