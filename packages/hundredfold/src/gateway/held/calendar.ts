@@ -1,6 +1,10 @@
 import { calendarRunsOf, turnCalendarJobOn } from "../calendar-runs.js";
 import { calendarServices, emitTodoProjectionEvent } from "../api.js";
-import { handleCalendarApi, type CalendarApiDeps } from "../../calendar/routes.js";
+import { handleCalendarApi, type CalendarApiDeps, type TodoWriteRules } from "../../calendar/routes.js";
+import type { Refusal } from "../../calendar/schedule-patch.js";
+import { assertWritableTodo, mayScheduleTodo, NotMemberEditableError, NotVisibleError, RoleRefusedError, ROLE_REFUSAL } from "../../accounts/member-access.js";
+import { OPERATOR_ONLY_SCHEDULE_FIELDS } from "../../accounts/member-calendar.js";
+import type { WorkItem } from "../../work-items/store.js";
 import { liveWorkOn } from "../../calendar/series-live-work.js";
 import { sessionCalendars } from "../../calendar/privacy/session-calendars.js";
 import { Visibility } from "../../calendar/privacy/readable.js";
@@ -12,12 +16,33 @@ import type { HeldContext } from "./context.js";
  * writes as the employee. What it never reaches is not in the list of paths (`held-router.ts`): the rules and settings, the
  * Google account and every other calendar; and a move of a Todo off a private board is not one it may confirm.
  */
+/** What its member's own routes take where the calendar writes a Todo (accounts/member-calendar*.ts): the same, read again at each write. */
+function writeRules({ db, userId }: HeldContext): TodoWriteRules {
+  const forbidden = (error: string, status: Refusal["status"] = 403): Refusal => ({ ok: false, status, code: "todo_not_member_editable", error });
+  return {
+    fields: (item: WorkItem) => (mayScheduleTodo(db, userId, item) ? undefined : forbidden(ROLE_REFUSAL)),
+    close: (item: WorkItem) => {
+      try {
+        assertWritableTodo(db, userId, item.id);
+        return undefined;
+      } catch (err) {
+        if (err instanceof NotVisibleError) return forbidden("No such Todo", 404);
+        if (err instanceof RoleRefusedError) return forbidden(ROLE_REFUSAL);
+        if (err instanceof NotMemberEditableError) return forbidden(err.message);
+        throw err;
+      }
+    },
+    operatorOnly: OPERATOR_ONLY_SCHEDULE_FIELDS,
+  };
+}
+
 function depsOf(held: HeldContext): CalendarApiDeps {
   const { db, session, employee, context } = held;
   const reader = { kind: "session" as const, sessionId: session.id, employee };
   const services = calendarServices(context);
   return {
     getConfig: context.getConfig,
+    todoWrites: writeRules(held),
     caller: () => ({ kind: "session", calendars: sessionCalendars(db, reader), actor: `employee:${employee}`, sessionId: session.id }),
     visibility: () => new Visibility(db, () => reader),
     refuseDetached: () => false,

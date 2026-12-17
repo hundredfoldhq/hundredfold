@@ -14,7 +14,7 @@ import { json, matchRoute, type ParsedRoute } from "./route-helpers.js";
 import { armPrivateNotice } from "./private-notice.js";
 import { heldCalendar } from "./held/calendar.js";
 import * as chats from "./held/chats.js";
-import type { HeldContext } from "./held/context.js";
+import { HAND_ON, type HeldContext } from "./held/context.js";
 import * as todos from "./held/todos.js";
 
 /**
@@ -23,10 +23,12 @@ import * as todos from "./held/todos.js";
  * Which session is asking is read from the gateway's own record: the capability proves which session the request is, and the
  * list of tools it was held to is the one written when it was made, never anything the request says. A route that is not
  * in the table below does not exist for it, so a route added to the gateway tomorrow is closed to held sessions until somebody
- * adds it here (a test goes over every route there is). It never falls through to the general router.
+ * adds it here (a test goes over every route there is). It never falls through to the general router, with one exception named
+ * in the table: a message into a chat, which is the ordinary send once the chat and the words are judged, so that a held
+ * session's words carry the same loop limit, retry key, framing and stop as anybody's (`HAND_ON`).
  */
 
-type Run = (held: HeldContext) => void | Promise<void>;
+type Run = (held: HeldContext) => void | typeof HAND_ON | Promise<void | typeof HAND_ON>;
 
 interface HeldRoute {
   /** The held tool whose call this is: a session held to a list without it has no such route. `*` is every held session's. */
@@ -130,30 +132,33 @@ function prepare(req: IncomingMessage, res: ServerResponse, context: ApiContext,
   return { held: contextOf(req, res, context, { target, params: found.params, session, hold }), run: found.route.run };
 }
 
-async function answer(req: IncomingMessage, res: ServerResponse, context: ApiContext, sessionId: string): Promise<void> {
+async function answer(req: IncomingMessage, res: ServerResponse, context: ApiContext, sessionId: string, proceed: () => void | Promise<void>): Promise<void> {
   const prepared = prepare(req, res, context, sessionId);
   if (!("held" in prepared)) return json(res, prepared.body, prepared.status);
   const { held, run } = prepared;
   // What it reads of a private board comes with the notice, as to any session: its own board's, in the words for a member's employee.
   armPrivateNotice(res, held.route, held.session.id);
+  let outcome: void | typeof HAND_ON;
   try {
-    await run(held);
+    outcome = await run(held);
   } catch {
     if (!res.headersSent) json(res, { error: "Internal error" }, 500);
     else if (!res.writableEnded) res.end();
+    return;
   }
+  if (outcome === HAND_ON) await proceed();
 }
 
 /**
  * The held router's answer to this request, or false when it is not a held session's. A request that names a held session without
  * proving it is one, or that is for one whose hold no longer applies, is refused here too: it never reaches the general router.
  */
-export function answerHeld(req: IncomingMessage, res: ServerResponse, context: ApiContext): false | Promise<void> {
+export function answerHeld(req: IncomingMessage, res: ServerResponse, context: ApiContext, proceed: () => void | Promise<void>): false | Promise<void> {
   if (!(req.url || "/").startsWith("/api/")) return false;
   const identity = resolveCallerIdentity(req.headers, {
     sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true,
   });
-  if (identity.kind === "session") return getHold(identity.callerId) ? answer(req, res, context, identity.callerId) : false;
+  if (identity.kind === "session") return getHold(identity.callerId) ? answer(req, res, context, identity.callerId, proceed) : false;
   const named = headerString(req.headers[CALLER_SESSION_HEADER]);
   if (named && getHold(named)) {
     json(res, { error: "forbidden" }, 403);

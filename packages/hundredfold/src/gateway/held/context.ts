@@ -45,3 +45,6 @@ export function starterOf(held: HeldContext): Starter {
 
 /** The identity its writes are stored under: the member's, with the session and employee beside it (held/annotation.ts). */
 export const actorOfHeld = (held: HeldContext): string => memberIdentity(held.userId);
+
+/** What a held route answers with, other than an answer of its own: the request is the ordinary route's, once judged (`send_to_session`). */
+export const HAND_ON = Symbol("held-hand-on");

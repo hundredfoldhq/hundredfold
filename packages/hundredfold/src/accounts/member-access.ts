@@ -263,6 +263,16 @@ export function assertWritableTodo(db: DatabaseType, userId: string, id: string)
   return current;
 }
 
+/**
+ * Whether the member's role on the Todo's board lets them change its scheduling fields: a collaborator or more, on the board it is
+ * on. Read where the write is, so a role withdrawn or a Todo moved since the request was routed is judged as it stands.
+ */
+export function mayScheduleTodo(db: DatabaseType, userId: string, item: WorkItem): boolean {
+  const board = boardOfTodo(item);
+  const grant = board ? getGrant(db, userId, board) : undefined;
+  return !!grant && roleAtLeast(grant.role, "collaborator");
+}
+
 /** The same asked rather than enforced, for what a reply offers: whether this member may write the Todo now. */
 export function mayWriteTodo(db: DatabaseType, userId: string, id: string): boolean {
   try {

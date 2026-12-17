@@ -32,7 +32,7 @@ export function isPersonSlot(value: string): boolean {
   return value === OPERATOR_ASSIGNEE || isMemberIdentity(value);
 }
 
-/** A member-created Todo's `source_ref`: unique per Todo (the `(source, source_ref)` index needs it), never a session. */
+/** A member-created Todo's `source_ref`: unique per Todo (the `(source, source_ref)` index needs it). A member's own never names a session; one made by their held employee carries `held-<session id>` in the nonce. */
 export function memberSourceRef(userId: string, nonce: string = randomUUID().replace(/-/g, '').slice(0, 12)): string {
   return `${MEMBER_PREFIX}${userId}:${nonce}`;
 }

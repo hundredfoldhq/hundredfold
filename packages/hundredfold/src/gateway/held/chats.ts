@@ -1,16 +1,15 @@
 import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
 import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
-import { addPeople } from "../../calendar/privacy/session-people.js";
 import { agentReadableContent } from "../../shared/full-message.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
-import { enqueueQueueItem, getMessages, getSession, insertMessage, listChildSessions, updateSession } from "../../sessions/registry.js";
+import { getMessages, getSession, listChildSessions } from "../../sessions/registry.js";
 import type { Session } from "../../shared/types.js";
 import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
 import { stopSession } from "../session-stop.js";
 import { spawnSession } from "../spawn-session.js";
-import { dispatchWebSessionRun } from "../web-session-dispatch.js";
-import { behindOf, starterOf, type HeldContext } from "./context.js";
+import { behindOf, HAND_ON, starterOf, type HeldContext } from "./context.js";
+import { peekJsonObject } from "../department-scope/body.js";
 
 /**
  * A held session's chats (call C93): inside its department, which is its person's own employees and nobody else's. It starts one,
@@ -60,28 +59,31 @@ export async function startChat(held: HeldContext): Promise<void> {
   json(held.res, { id, employee, title: title ?? null, engine, model: model ?? null, status }, 201);
 }
 
-/** Words into a chat of one of its person's own employees: queued behind the turn that is running, and delivered as a message from a colleague. */
-export async function writeInChat(held: HeldContext): Promise<void> {
-  const body = await readBody(held, new Set(["message", "idempotencyKey"]));
-  if (!body) return;
+/**
+ * The words a chat is sent, judged: the chat is one of its person's own, not its own session, not stopped, and the body carries
+ * nothing but the message and a retry key. Answers its refusal itself; undefined for any other.
+ */
+async function wordsForChat(held: HeldContext): Promise<true | undefined> {
+  const body = await peekJsonObject(held.req, held.res);
+  if (body === null) return undefined;
+  if (!body) return void badRequest(held.res, "request body must be a JSON object");
+  const stray = Object.keys(body).filter((name) => name !== "message" && name !== "idempotencyKey");
+  if (stray.length > 0) return void badRequest(held.res, `${stray.join(", ")} ${stray.length > 1 ? "are" : "is"} not available to this assistant`);
   const target = ownChat(held, held.params.id);
-  if (!target) return;
-  const message = body.message;
-  if (!validText(message)) return badRequest(held.res, "message is required and must be a non-empty string");
-  if (target.id === held.session.id) return badRequest(held.res, "cannot message your own session — write your conclusion in your reply instead.");
-  if (getHold(target.id)?.closedAt) return json(held.res, { error: "That chat was stopped", status: "not_delivered" }, 409);
-  const engine = held.context.sessionManager.getEngine(target.engine);
-  if (!engine) return json(held.res, { error: `Engine "${target.engine}" is not available` }, 500);
-  // Everybody behind this chat's words is behind the one that is written to.
-  addPeople(held.db, target.id, behindOf(held));
-  const text = `Message from your colleague ${held.employee} (session ${held.session.id}):\n\n${message}`;
-  insertMessage(target.id, "user", text);
-  const key = target.sessionKey || target.sourceRef || target.id;
-  const queueItemId = enqueueQueueItem(target.id, key, text);
-  held.context.emit("queue:updated", { sessionId: target.id, sessionKey: key });
-  updateSession(target.id, { status: "running", lastActivity: new Date().toISOString() });
-  dispatchWebSessionRun({ ...target, status: "running" }, text, engine, held.context, { queueItemId });
-  json(held.res, { status: "queued", sessionId: target.id, queueItemId });
+  if (!target) return undefined;
+  if (!validText(body.message)) return void badRequest(held.res, "message is required and must be a non-empty string");
+  if (target.id === held.session.id) return void badRequest(held.res, "cannot message your own session — write your conclusion in your reply instead.");
+  if (getHold(target.id)?.closedAt) return void json(held.res, { error: "That chat was stopped", status: "not_delivered" }, 409);
+  return true;
+}
+
+/**
+ * Words into a chat of one of its person's own employees. Once the chat and the words are judged the send is the ordinary one
+ * (`POST /api/sessions/:id/message`, which this session's request is handed on to): the same loop limit between two chats, the
+ * same retry key, the same framing as a message from a colleague and the same refusal of a chat its person stopped.
+ */
+export async function writeInChat(held: HeldContext): Promise<typeof HAND_ON | undefined> {
+  return (await wordsForChat(held)) ? HAND_ON : undefined;
 }
 
 /** What a chat holds, as words: who said what, and nothing of how the turn ran. */

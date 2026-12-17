@@ -8,8 +8,7 @@ import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import type { WorkItem } from "../work-items/store.js";
-import { getGrant } from "./board-members.js";
-import { boardOfTodo, grantedTodo, requireBoardRole, roleAtLeast, ROLE_REFUSAL } from "./member-access.js";
+import { grantedTodo, mayScheduleTodo, requireBoardRole, ROLE_REFUSAL } from "./member-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 import { memberHuman, viewerOf } from "./member-serialise.js";
 import { ownerVisibility } from "./member-visibility.js";
@@ -22,7 +21,7 @@ import { timeZoneBody, writeTimeZone } from "./time-zone.js";
  * and a collaborator on its board may change them. The dates themselves, and how to read them, stay the operator's.
  */
 
-const OPERATOR_ONLY_SCHEDULE_FIELDS = ["dueDateOnly", "startDateOnly"] as const;
+export const OPERATOR_ONLY_SCHEDULE_FIELDS = ["dueDateOnly", "startDateOnly"] as const;
 
 const callerOf = (ctx: MemberRouteContext): CalendarCaller => {
   const identity = memberIdentity(ctx.principal.userId);
@@ -92,12 +91,8 @@ export async function patchSchedule(ctx: MemberRouteContext): Promise<void> {
     mayChooseOwner: mayUse,
     self: memberIdentity(ctx.principal.userId),
     // Read again with the write: the role may have been withdrawn, or the Todo moved, since the request was routed.
-    refuse: (item): Refusal | undefined => {
-      const board = boardOfTodo(item);
-      const grant = board ? getGrant(ctx.deps.accounts.getDb(), ctx.principal.userId, board) : undefined;
-      if (grant && roleAtLeast(grant.role, "collaborator")) return undefined;
-      return { ok: false, status: 403, code: "todo_not_member_editable", error: ROLE_REFUSAL };
-    },
+    refuse: (item): Refusal | undefined =>
+      mayScheduleTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, item) ? undefined : { ok: false, status: 403, code: "todo_not_member_editable", error: ROLE_REFUSAL },
   });
   if (!written.ok) return answerRefusal(ctx.res, written);
   if (written.updatedFields.length > 0) announce(ctx, written.item.id, "metadata-updated", true);

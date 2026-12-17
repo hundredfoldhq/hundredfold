@@ -25,7 +25,7 @@ const SERIES_REF = /^calendar-series:([^:]+):/;
 
 /** A board member's employee writes as the employee for its person, and counts as the member's wherever a write decides whether to set something off. */
 function heldBehind(raw: string, sessionId: string | undefined): HookActor | undefined {
-  const member = heldMemberIdOf(initDb(), sessionId);
+  const member = heldMemberIdOf(sessionId);
   return member === undefined ? undefined : { raw, kind: "member", member, sessionId };
 }
 

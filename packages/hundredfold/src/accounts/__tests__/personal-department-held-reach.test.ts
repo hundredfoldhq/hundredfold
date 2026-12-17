@@ -456,6 +456,52 @@ describe("what it writes sets nothing off", () => {
     }
   });
 
+  it("is still the member's when judged after the member is disabled or made an owner: a block, a change and a comment it made set nothing off", async () => {
+    const hooks = await import("../../calendar/hooks/dispatcher.js");
+    const fay = await h.join("fay@example.test", "collaborator", "ops", "Fay");
+    const fayBoard = (await h.as(fay, "GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, fayBoard, `user:${fay.userId}`, "fays-planner");
+    await w.reloadOrg(h);
+    expect((await h.as(fay, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    (h.context.config as Record<string, unknown>).hooks = [
+      ...hooksConfig(),
+      { name: "cal-all-later", event: ["calendar.time_off_changed", "calendar.busy_changed", "calendar.block_changed", "calendar.synced", "calendar.at_risk_changed"], action: { spawn: { employee: COMPANY, prompt: "{{event}} on {{owner}}" } } },
+    ];
+    const stop = hooks.installCalendarHooks(h.context, { onExternalChanges: () => () => undefined } as never);
+    try {
+      const rows = (): number => count("SELECT COUNT(*) FROM calendar_hook_runs");
+      const held = heldChat(fay, "fays-planner");
+      const todo = (await h.as(fay, "POST", `/api/member/boards/${fayBoard}/todos`, { title: "Fay's plan" })).body.workItem.id as string;
+      await flush();
+      const before = { rows: rows(), hooked: hookRuns(), sessions: hookSessions() };
+      // Its member is disabled in the very commit of its block, before the hooks look at who made the change.
+      const { onCalendarChanges } = await import("../../calendar/changes.js");
+      const stopDisabling = onCalendarChanges(() => { h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(fay.userId); });
+      let block;
+      try {
+        block = await tool(held, "POST", "/api/calendar/blocks", { todoId: todo, start: "2031-04-08T10:00:00.000Z", end: "2031-04-08T10:30:00.000Z" });
+      } finally {
+        stopDisabling();
+      }
+      expect(block.status, block.text).toBe(201);
+      await flush();
+      expect(count("SELECT status FROM users WHERE id = ?", fay.userId) as unknown).toBe("disabled");
+      // Then made an owner, and the repair told of it.
+      h.db.prepare("UPDATE users SET status = 'active', instance_role = 'owner' WHERE id = ?").run(fay.userId);
+      h.context.calendarRepair.flush(`user:${fay.userId}`);
+      await flush();
+      expect({ rows: rows(), hooked: hookRuns(), sessions: hookSessions() }).toEqual(before);
+      // And what is read of who wrote them later says the member.
+      const { actorOf } = await import("../../board-hooks/actor.js");
+      const event = { id: "e", workItemId: todo, kind: "comment_added", actor: `session:${held}`, detail: null, createdAt: new Date().toISOString() } as never;
+      expect(actorOf(event)).toMatchObject({ kind: "member", member: fay.userId });
+      const { standingOf } = await import("../../calendar/causes.js");
+      expect(standingOf([{ raw: "employee:fays-planner", kind: "employee", employee: "fays-planner", sessionId: held } as never]).memberOnly).toBe(true);
+    } finally {
+      stop();
+    }
+  });
+
   it("counts as the member wherever the calendar decides who is behind a change", async () => {
     const { standingOf } = await import("../../calendar/causes.js");
     const held = heldChat(cleo, PLANNER);

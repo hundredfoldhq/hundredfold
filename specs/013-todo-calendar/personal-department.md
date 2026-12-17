@@ -556,7 +556,12 @@ session's recorded list, and is answered "Not available to this assistant". Its 
 (`created_by` and comment author `user:<id>`, kind `system`), with the session that wrote them kept beside, which is how every reader
 that decides whether to wake, start or set off a hook already treats them; a company employee reads them labelled with the
 employee and its member. The member's side is `POST /api/member/todos/:id/assign` and `/start`, and the member-only rule is
-read with the personal board in mind (see board-members.md).
+read with the personal board in mind (see board-members.md). An edit is of a Todo the employee made (its own write, or any of its
+person's employees') or holds (given to it, or linked to its session), and of nothing else in the tree; the calendar's writes of a
+Todo's own fields (the schedule, time done on a block, skipping a repeat) take the role the member's own route takes, read again
+inside the write, and the two fields only the operator sets are not its to send. Words into one of its person's other chats are
+the ordinary send once the chat and the words are judged (the same loop limit, retry key, framing and stop). Whose a held write is
+is read from the hold row, never from the person's standing today: it stays the member's after they are disabled or made an owner.
 
 "The employee, for its person" is shown as "Sam's planner (for Sam, a board member)". Wherever the gateway decides whether a write
 wakes somebody, starts something or sets off a hook, it counts as the member's.

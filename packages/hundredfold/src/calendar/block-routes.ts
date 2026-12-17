@@ -10,7 +10,7 @@ import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from
 import { blockReason, isPrivateTodo, runNotice } from "./privacy/calendar-replies.js";
 import { addProgress } from "./progress.js";
 import {
-  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { ownerTimeZone } from "./store.js";
 import { isOnGrid, MINUTE_MS } from "./time.js";
@@ -144,6 +144,8 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   const block = write && namedBlock(write);
   if (!write || !block) return;
   const next = patchedBlock(write, block);
+  // Time done is the Todo's own field: it takes the role a scheduling change does.
+  if (write.body.doneMin !== undefined) requireTodoWrite(r, { id: block.todoId }, "fields");
   const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
   const delta = next.doneMin - block.doneMin;
   const stored = commitChangeSet(write.db, block.owner, author, (set) => {

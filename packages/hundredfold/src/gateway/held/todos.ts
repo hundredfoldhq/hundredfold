@@ -30,6 +30,8 @@ import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
 import { startTodoDispatcher } from "../todo-dispatch.js";
 import { emitTodoProjectionEvent } from "../api.js";
+import { heldSessionOfRef } from "../../sessions/held/author.js";
+import { getHold } from "../../sessions/held/held-sessions.js";
 import { actorOfHeld, behindOf, starterOf, type HeldContext } from "./context.js";
 
 /**
@@ -135,9 +137,15 @@ export function showAttachments(held: HeldContext): void {
 
 // ---- writes ---------------------------------------------------------------------------------------------
 
+/** An edit of a Todo that is neither one the employee made nor one it holds. */
+class NotMadeOrHeldError extends Error {
+  constructor() { super("You may edit a Todo you made or hold"); }
+}
+
 type Answer = [new (...args: never[]) => Error, (held: HeldContext, err: never) => void];
 const ANSWERS: readonly Answer[] = [
   [NotMemberEditableError, (held, err: NotMemberEditableError) => void json(held.res, { error: err.message, code: "todo_not_member_editable" }, 403)],
+  [NotMadeOrHeldError, (held, err: NotMadeOrHeldError) => void json(held.res, { error: err.message, code: "todo_not_held" }, 403)],
   [NotVisibleError, (held) => notFound(held.res)],
   [RoleRefusedError, (held) => void json(held.res, { error: ROLE_REFUSAL }, 403)],
   [WorkItemVersionConflictError, (held, err: WorkItemVersionConflictError) => void json(held.res, { error: "Todo changed since it was loaded.", code: "todo_version_conflict", currentVersion: err.currentVersion }, 409)],
@@ -253,7 +261,7 @@ function editRequest(held: HeldContext, body: Record<string, unknown>): EditRequ
   return { input: input.value, times, expectedVersion };
 }
 
-/** Title, text, priority and times, on a Todo in a tree its person may edit. */
+/** Title, text, priority and times, on a Todo it made or holds, in a tree its person may edit. */
 export async function editTodo(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
@@ -265,6 +273,9 @@ export async function editTodo(held: HeldContext): Promise<void> {
   const actor = actorOfHeld(held);
   try {
     const updated = holdLiveSignalsUntilCommit(() => db.transaction(() => {
+      // Read again with the write: what it holds, and who made it, may have changed since the request was routed.
+      const current = getWorkItem(found.item.id);
+      if (!current || !(madeByOwn(held, current) || holds(held, current))) throw new NotMadeOrHeldError();
       assertWritableTodo(db, held.userId, found.item.id);
       const zone = ownerTimeZone(db, held.person, held.context.getConfig());
       return updateWorkItemConditional(found.item.id, { ...input.fields, ...times }, {
@@ -321,6 +332,12 @@ const STATUSES = new Set(["backlog", "executing", "blocked", "in_review", "done"
 /** The Todo is one it holds: assigned to this employee, or linked to this session. */
 function holds(held: HeldContext, item: WorkItem): boolean {
   return item.assignee === held.employee || held.session.workItemId === item.id;
+}
+
+/** A held session of this member's wrote the Todo into being: any of their own employees', not only this one's. */
+function madeByOwn(held: HeldContext, item: WorkItem): boolean {
+  const maker = heldSessionOfRef(item.sourceRef);
+  return maker !== undefined && getHold(maker)?.person === held.person;
 }
 
 /** The Todo is below one it holds, in the same tree. */

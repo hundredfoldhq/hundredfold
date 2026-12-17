@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { eventChain } from "../board-hooks/loop-guard.js";
 import type { HookActor } from "../board-hooks/types.js";
 import { initDb } from "../shared/db.js";
-import { heldMemberIdOf } from "../sessions/held/author.js";
+import { isHeldWriter } from "../sessions/held/author.js";
 import { boardMemberIdOf } from "./privacy/readable.js";
 
 /**
@@ -99,7 +99,7 @@ function behind(actor: HookActor): LastingCause[] {
  * calendar decides whether a change sets off a hook, a run or a repeating Todo (call C93), whatever kind its record says.
  */
 function isMember(actor: HookActor): boolean {
-  return actor.kind === "member" || heldMemberIdOf(initDb(), actor.sessionId) !== undefined;
+  return actor.kind === "member" || isHeldWriter(actor.sessionId);
 }
 
 export interface Standing {

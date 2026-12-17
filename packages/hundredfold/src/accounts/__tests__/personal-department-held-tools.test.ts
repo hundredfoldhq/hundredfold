@@ -368,9 +368,10 @@ describe("what it may do, row by row", () => {
     for (const hidden of [s.opTodo, s.hiringTodo]) expect((await as(id, "POST", `/api/work-items/${hidden}/comments`, { body: "No" })).status).toBe(404);
   });
 
-  it("edits title, text, priority and times of a Todo in a tree its person may edit, and of no other", async () => {
+  it("edits title, text, priority and times of a Todo it made or holds, in a tree its person may edit, and of no other", async () => {
     const id = heldSession(cleo, PLANNER);
-    const mine = await ownTodo("Edit me");
+    // One it made itself: its person's own hand's Todos are theirs, and are not for it to rename (personal-department-held-writes.test.ts).
+    const mine = (await as(id, "POST", "/api/work-items", { title: "Edit me" })).body.workItem.id as string;
     const version = (await as(id, "GET", `/api/work-items/${mine}`)).body.workItem.version as number;
     const edited = await as(id, "PATCH", `/api/work-items/${mine}`, { title: "Edited by the employee", priority: 2, dueAt: "2030-01-02T10:00:00.000Z", expectedVersion: version });
     expect(edited.status).toBe(200);
@@ -516,12 +517,24 @@ describe("its calendar", () => {
     }
   });
 
-  it("refuses to confirm a move of a Todo off a private board", async () => {
+  it("has no way to confirm a move of work off a private board: the repeating-Todo routes that take one are not its own", async () => {
     const id = heldSession(cleo, PLANNER);
-    const made = await member(cleo, "POST", `/api/member/boards/${cleoBoard}/todos`, { title: "Private plan" });
-    const todo = made.body.workItem.id as string;
-    const moved = await as(id, "PATCH", `/api/work-items/${todo}/schedule`, { department: "ops", confirmBoardMove: true });
-    expect(moved.status).not.toBe(200);
+    const made = await member(cleo, "POST", "/api/calendar/series", {
+      board: cleoBoard, template: { title: "Private repeat" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", leadMin: 0,
+    });
+    expect(made.status, made.text).toBe(201);
+    const series = made.body.series.id as string;
+    // The move a calendar route guards is a series' change of board: asked with every confirmation it knows, it is not there.
+    for (const body of [{ board: "ops" }, { board: "ops", confirmBoardMove: true }, { board: "ops", confirm: true }]) {
+      const moved = await as(id, "PATCH", `/api/calendar/series/${series}`, body);
+      expect([JSON.stringify(body), moved.status, moved.body?.error]).toEqual([JSON.stringify(body), 404, NOT_THERE]);
+    }
+    expect((await member(cleo, "GET", "/api/calendar/series")).body.series.find((one: { id: string }) => one.id === series).board).toBe(cleoBoard);
+    // And the Todo itself, asked to leave on its schedule or on an edit, stays where it is.
+    const todo = (await as(id, "POST", "/api/work-items", { title: "Private plan" })).body.workItem.id as string;
+    const version = (await as(id, "GET", `/api/work-items/${todo}/schedule`)).body.version as number;
+    expect((await as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: version, department: "ops", confirmBoardMove: true })).status).toBe(400);
+    expect((await as(id, "PATCH", `/api/work-items/${todo}`, { department: "ops", expectedVersion: store.getWorkItem(todo)!.version })).status).toBe(400);
     expect(store.getWorkItem(todo)!.department).toBe(cleoBoard);
   });
 });

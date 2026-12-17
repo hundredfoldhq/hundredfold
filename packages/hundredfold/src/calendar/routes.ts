@@ -38,7 +38,7 @@ import type { LiveWork } from "./series-live-work.js";
 import { SERIES_ROUTES } from "./series-routes.js";
 import type { CalendarRuns } from "./runs/service.js";
 import { scheduleWriteFor } from "./schedule-access.js";
-import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
+import { parseSchedulePatch, writeSchedule, type Refusal, type SchedulePatch } from "./schedule-patch.js";
 import {
   listSchedules, ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
   type OwnerSettingsPatch,
@@ -56,12 +56,28 @@ import { scheduleBody, undoOf } from "./schedule-reply.js";
 
 export { readCalendarBody };
 
+/**
+ * What a caller's role takes where the calendar writes a Todo's own fields, which the person's own calendar leaves to the routes
+ * of the member API: the caller is not that person but acts for them (a board member's held employee), and writes nothing the
+ * person's own route would refuse. Each is read again at the write, never at the request.
+ */
+export interface TodoWriteRules {
+  /** Why a Todo's scheduling fields, or time done on its blocks, may not be written: the role the member's own schedule route takes. */
+  fields(item: WorkItem): Refusal | undefined;
+  /** Why a Todo may not be closed by skipping it: what editing it takes. */
+  close(item: WorkItem): Refusal | undefined;
+  /** Scheduling fields only the operator sets. */
+  operatorOnly: readonly string[];
+}
+
 export interface CalendarApiDeps {
   getConfig(): HundredfoldConfig;
   /** Who is asking; undefined once the refusal is written. */
   caller(): CalendarCaller | undefined;
   /** What private boards let this caller see. */
   visibility(): Visibility;
+  /** The role rules of a caller that acts for a member, and only for one; absent for the person and for every other caller. */
+  todoWrites?: TodoWriteRules;
   /** True once a session detached from the Todo has been refused. */
   refuseDetached(todoId: string): boolean;
   /** Whether the caller may close a Todo they read. */
@@ -234,20 +250,35 @@ function scheduleReply(r: CalendarRequest, db: DatabaseType, caller: CalendarCal
   return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
 }
 
+/** How this caller writes a Todo's scheduling fields: the way of its kind, and the role rule of a caller that acts for a member, read inside the write. */
+function scheduleContext(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, expectedVersion: number) {
+  const base = scheduleWriteFor(db, r.deps.getConfig(), caller, expectedVersion);
+  return { ...base, refuse: (current: WorkItem) => base.refuse?.(current) ?? r.deps.todoWrites?.fields(current) };
+}
+
+/** A schedule write's body, judged: the patch and the version it was read at; undefined once the refusal is written. */
+async function schedulePatchOf(r: CalendarRequest): Promise<{ patch: SchedulePatch; expectedVersion: number } | undefined> {
+  const body = await readCalendarBody(r.req, r.res);
+  if (!body) return undefined;
+  const precondition = readTodoEditPrecondition(r.req, body);
+  if (!precondition.ok) return void json(r.res, precondition.body, precondition.status);
+  const reserved = r.deps.todoWrites?.operatorOnly.find((field) => Object.hasOwn(body, field));
+  if (reserved) return void json(r.res, { error: `${reserved} can only be set by the operator` }, 403);
+  const parsed = parseSchedulePatch(body);
+  if (!parsed.ok) return void answerRefusal(r.res, parsed);
+  return { patch: parsed.patch, expectedVersion: precondition.expectedVersion };
+}
+
 async function patchSchedule(r: CalendarRequest): Promise<void> {
   const caller = r.deps.caller();
   if (!caller) return;
   const item = namedTodo(r);
   if (!item || r.deps.refuseDetached(item.id)) return;
-  const body = await readCalendarBody(r.req, r.res);
-  if (!body) return;
-  const precondition = readTodoEditPrecondition(r.req, body);
-  if (!precondition.ok) return json(r.res, precondition.body, precondition.status);
-  const parsed = parseSchedulePatch(body);
-  if (!parsed.ok) return answerRefusal(r.res, parsed);
+  const asked = await schedulePatchOf(r);
+  if (!asked) return;
   const db = initDb();
-  const context = scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion);
-  const written = writeSchedule(db, item.id, parsed.patch, context);
+  const context = scheduleContext(r, db, caller, asked.expectedVersion);
+  const written = writeSchedule(db, item.id, asked.patch, context);
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
   json(r.res, { ...scheduleReply(r, db, caller, written.item), ...undoOf(db, item.id, written.updatedFields, context.mayChooseOwner) });
