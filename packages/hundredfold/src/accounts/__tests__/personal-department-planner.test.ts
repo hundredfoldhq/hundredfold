@@ -593,10 +593,12 @@ describe("what starts a run as an employee", () => {
     expect(reachRefusalFor(h.db, "found-in-the-folder", slots("@operator"))?.message).toMatch(/started by nothing/);
     fs.rmSync(fileOf(s.opBoard, "found-in-the-folder"), { force: true });
     await personal.reloadOrg(h);
-    // A person who is no longer an active owner has none started by a run: their employees are a board member's now, which a run does not reach.
+    // A person who is no longer an active owner is a board member: their own employees are still reached by the run of their own calendar,
+    // as a member's own employees are, and by no other (personal-department-held-reach.test.ts).
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
     try {
-      expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))?.message).toMatch(/one of a board member's own employees/);
+      expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))).toBeUndefined();
+      expect(reachRefusalFor(h.db, "planner-2", slots("@operator"))?.message).toMatch(/one of a board member's own employees/);
     } finally {
       h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
     }

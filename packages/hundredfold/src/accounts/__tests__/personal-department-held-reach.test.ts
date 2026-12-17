@@ -566,6 +566,33 @@ describe("what it writes sets nothing off", () => {
   });
 });
 
+describe("a scheduler run on a member's calendar", () => {
+  const runOf = async (owner: string) => ({ kind: "run", slots: (await import("../../calendar/google/boards.js")).ownerSlots(h.db, owner) }) as const;
+
+  it("reaches that member's own employees, held, and no other person's: not an owner's or another member's", async () => {
+    const { reachRefusalFor } = await import("../../calendar/privacy/dispatch-refusal.js");
+    const run = await runOf(`user:${cleo.userId}`);
+    for (const own of [PLANNER, SCRIBE]) expect(reachRefusalFor(h.db, own, run), own).toBeUndefined();
+    for (const other of [s.planner, s.sams, s.members]) expect(reachRefusalFor(h.db, other, run)?.code, other).toBeDefined();
+    // Spawned, it is held for the member and nobody else is behind it.
+    const { spawnSession } = await import("../../gateway/spawn-session.js");
+    const spawned = await spawnSession(h.context, { prompt: "plan the week", employee: PLANNER, starter: run });
+    expect(spawned.ok, JSON.stringify(spawned)).toBe(true);
+    if (!spawned.ok) return;
+    expect((await import("../../sessions/held/held-sessions.js")).getHold(spawned.session.id)).toMatchObject({ person: `user:${cleo.userId}` });
+    expect((await spawnSession(h.context, { prompt: "plan", employee: s.members, starter: run }))).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("is never how an owner's calendar's run, or no run at all, reaches a member's employee", async () => {
+    const { reachRefusalFor } = await import("../../calendar/privacy/dispatch-refusal.js");
+    for (const owner of ["@operator", s.other.slot, `user:${bo.userId}`]) {
+      const run = await runOf(owner);
+      for (const employee of [PLANNER, SCRIBE]) expect(reachRefusalFor(h.db, employee, run)?.code, `${owner} -> ${employee}`).toBe("personal_employee");
+    }
+    expect(reachRefusalFor(h.db, PLANNER, { kind: "run", slots: [] })?.code).toBe("personal_employee");
+  });
+});
+
 describe("on their own personal board a member assigns, starts and goes on editing", () => {
   const edit = (id: string, title: string) => member(cleo, "PATCH", `/api/member/todos/${id}`, { title, expectedVersion: store.getWorkItem(id)!.version });
 

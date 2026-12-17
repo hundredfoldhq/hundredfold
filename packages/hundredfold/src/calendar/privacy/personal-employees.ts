@@ -355,8 +355,8 @@ function reachesMember(db: DatabaseType, person: string, starter: Starter, onOwn
     case "behind": return onlyTheMemberBehind(db, starter.tokens, person);
     // A repeating Todo on the member's own calendar starts the member's own employee, on the member's own personal board (call C89); a hook never does.
     case "hook": return starter.series === person && onOwnBoard;
-    // A scheduler run starts no board member's employee yet: a member's calendar has no planner of its own, so nothing opens here.
-    case "run":
+    // A scheduler run on a member's own calendar starts that member's own employees and nobody's else; an owner's calendar's run (its slots are the owner's) never reaches a member's employee (call C86).
+    case "run": return starter.slots.includes(person);
     case "nobody": return false;
   }
 }
