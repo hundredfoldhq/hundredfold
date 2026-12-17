@@ -393,9 +393,9 @@ describe("a repeat that starts its employee", () => {
     const plain = await make({ fixedTime: "09:30", template: { title: "Stretch", estimateMin: 60 }, stackLimit: 20 });
     const previews = (await previewsOf("2027-01-05", "2027-01-05")).filter((preview) => preview.date === "2027-01-05");
     const of = (id: string) => previews.find((preview) => preview.seriesId === id) as Preview & { startsAt?: string | null };
-    expect(of(timed.id)).toEqual({ seriesId: timed.id, date: "2027-01-05", start: null, end: null, startsAt: at("2027-01-05", "09:30"), title: "Standup", private: false });
-    expect(of(whole.id)).toEqual({ seriesId: whole.id, date: "2027-01-05", start: null, end: null, startsAt: null, title: "Daily", private: false });
-    expect(of(plain.id)).toEqual({ seriesId: plain.id, date: "2027-01-05", start: at("2027-01-05", "09:30"), end: at("2027-01-05", "10:30"), title: "Stretch", private: false });
+    expect(of(timed.id)).toEqual({ seriesId: timed.id, date: "2027-01-05", start: null, end: null, startsAt: at("2027-01-05", "09:30"), title: "Standup", private: false, board: "platform" });
+    expect(of(whole.id)).toEqual({ seriesId: whole.id, date: "2027-01-05", start: null, end: null, startsAt: null, title: "Daily", private: false, board: "platform" });
+    expect(of(plain.id)).toEqual({ seriesId: plain.id, date: "2027-01-05", start: at("2027-01-05", "09:30"), end: at("2027-01-05", "10:30"), title: "Stretch", private: false, board: "platform" });
   });
 
   it("shows no preview for a start that has gone by today, as for a block that has ended", async () => {

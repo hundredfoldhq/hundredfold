@@ -108,7 +108,7 @@ describe("when each one starts", () => {
     const created = await make(op, { fixedTime: "09:30", startsOn: MONDAY });
     const todo = todoOf(created.id, MONDAY);
     expect(armOf(todo)?.at).toBe(at(MONDAY, "09:30"));
-    expect((await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-05")).body.starts).toEqual([{ todoId: todo, title: "Standup", employee: "alice", at: at(MONDAY, "09:30"), dateOnly: false }]);
+    expect((await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-05")).body.starts).toEqual([{ todoId: todo, title: "Standup", employee: "alice", at: at(MONDAY, "09:30"), dateOnly: false, board: "ops" }]);
     expect(pass(at(MONDAY, "09:29")).fired).toBe(0);
     expect(pass(at(MONDAY, "09:30")).fired).toBe(1);
     expect(startedIds()).toEqual([todo]);
