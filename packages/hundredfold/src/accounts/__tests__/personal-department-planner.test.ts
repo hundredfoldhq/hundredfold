@@ -637,3 +637,153 @@ describe("what a month costs a person", () => {
     }
   });
 });
+
+describe("why a block moved, asked of the calendar tool", () => {
+  /** The `calendar` tool as one session calls it, its calls answered by the gateway's real routes. */
+  async function toolOf(sessionId: string) {
+    const identity = await import("../../mcp/identity.js");
+    const mcp = await import("../../mcp/server.js");
+    const belt = mcp.buildTools({ calendarEnabled: true });
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      const { pathname, search } = new URL(url);
+      const reply = await h.request(init.method ?? "GET", pathname + search, {
+        bearer: true, headers: await asSession(sessionId), ...(init.body === undefined ? {} : { body: JSON.parse(String(init.body)) }),
+      });
+      return { status: reply.status, text: async () => reply.text, headers: { get: () => null } };
+    }) as unknown as typeof fetch;
+    const ctx = { gatewayUrl: "http://gateway.test", token: "t", fetchFn, callerSessionId: sessionId, sessionCapability: identity.ensureSessionCapability(sessionId) };
+    return async (args: Record<string, unknown>): Promise<string> => {
+      const reply = await mcp.handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "calendar", arguments: args } }, belt, ctx);
+      return (reply!.result as { content: Array<{ text: string }> }).content[0]!.text;
+    };
+  }
+
+  const WORDS = { moved: "Moved after the Tuesday call, which left no room before it", removed: "Dropped: the draft was finished by hand", kept: "the review stays on Friday, which suits the reviewer" };
+  let plannerChat: string;
+  let plannerName: string;
+  let employeeChat: string;
+  const todos: Record<"moved" | "removed" | "kept" | "open", string> = { moved: "", removed: "", kept: "", open: "" };
+  const runs: Record<"alone" | "shared", { id: string; session: string }> = { alone: { id: "run_alone", session: "" }, shared: { id: "run_shared", session: "" } };
+
+  const todoOn = async (department: string, title: string): Promise<string> => {
+    const made = await op("POST", "/api/work-items", { title, department });
+    expect(made.status, made.text).toBe(201);
+    return made.body.workItem.id as string;
+  };
+  const span = (from: string, to: string) => ({ start: `2027-01-04T${from}:00.000Z`, end: `2027-01-04T${to}:00.000Z` });
+
+  /** A run as it was recorded: its session carried the boards named, it moved one block, removed one, and was refused a third. */
+  function recordRun(id: string, boards: string[], on: { moved: string; removed: string; kept: string }): void {
+    const { createSession } = require_("../../sessions/registry.js");
+    const session = createSession({ engine: "claude", source: "calendar", sourceRef: `calendar-run:${id}`, employee: plannerName } as never).id as string;
+    require_("../../calendar/privacy/marks.js").recordMarks(h.db, session, boards);
+    const applied = [
+      { op: "move", todoId: on.moved, blockId: `blk_${id}_m`, before: span("09:00", "10:00"), after: span("14:00", "15:00"), why: WORDS.moved },
+      { op: "remove", todoId: on.removed, blockId: `blk_${id}_r`, before: span("11:00", "12:00"), after: null, why: WORDS.removed },
+    ];
+    const refused = [{ change: { op: "place", todoId: on.kept, ...span("16:00", "17:00"), why: "Fit it in" }, rule: "inside_work_hours", reason: "16:00 to 17:00 is outside the work hours" }];
+    h.db.prepare(
+      "INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, ended_at, session_id, employee, summary, changes, rejected, at_risk) VALUES (?, '@operator', 'manual', 'applied', 'f', ?, ?, ?, ?, ?, ?, ?, '[]')",
+    ).run(id, "2027-01-04T08:00:00.000Z", "2027-01-04T08:05:00.000Z", session, plannerName, `Rearranged Monday.\n\nDecided against:\n- ${WORDS.kept}`, JSON.stringify(applied), JSON.stringify(refused));
+    for (const change of applied) {
+      const [entityId, after] = [change.blockId, change.after ? { ...change.after, todoId: change.todoId, source: "run", pinned: false } : null];
+      h.db.prepare(
+        "INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, before, after, reason) VALUES (?, '@operator', ?, ?, 'run', 'block', ?, ?, ?, ?)",
+      ).run(`chg_${entityId}`, `2027-01-04T08:0${change.op === "move" ? 3 : 4}:00.000Z`, `run:${id}`, entityId, JSON.stringify({ ...change.before, todoId: change.todoId, source: "run", pinned: false }), after && JSON.stringify(after), change.why);
+    }
+    runs[id === "run_alone" ? "alone" : "shared"].session = session;
+  }
+  const importedModules = new Map<string, unknown>();
+  const require_ = (path: string): any => importedModules.get(path);
+
+  beforeAll(async () => {
+    for (const path of ["../../sessions/registry.js", "../../calendar/privacy/marks.js", "../../calendar/privacy/requesters.js"]) importedModules.set(path, await import(path));
+    todos.moved = await todoOn(s.opBoard, "Write the board paper");
+    todos.removed = await todoOn(s.opBoard, "Tidy the draft");
+    todos.kept = await todoOn(s.opBoard, "Review the contract");
+    todos.open = await todoOn("ops", "Order the stationery");
+    // Whatever the earlier tests left: the planner the calendar names, or one made now.
+    let planner = (await op("GET", SETTINGS)).body.planner?.employee as string | null | undefined;
+    if (!planner) {
+      const made = await op("POST", "/api/calendar/planner");
+      expect(made.status, made.text).toBe(201);
+      planner = made.body.employee as string;
+    }
+    plannerName = planner;
+    const started = await op("POST", "/api/sessions", { prompt: "why did my block move?", employee: planner });
+    expect(started.status, started.text).toBeLessThan(300);
+    plannerChat = started.body.id as string;
+    const { createSession } = importedModules.get("../../sessions/registry.js") as typeof import("../../sessions/registry.js");
+    employeeChat = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice", people: ["@operator"] } as never).id;
+    (importedModules.get("../../calendar/privacy/requesters.js") as typeof import("../../calendar/privacy/requesters.js"))
+      .recordRequester(h.db, employeeChat, { person: "@operator", source: "dispatch", scopeBoard: "ops" });
+  });
+
+  it("lists what changed and why, from the changes the calendar keeps, for a run that carried only the personal board", async () => {
+    recordRun("run_alone", [s.opBoard], { moved: todos.moved, removed: todos.removed, kept: todos.kept });
+    const text = await (await toolOf(plannerChat))({ op: "changes" });
+    expect(text).toContain("Changes to the calendar of @operator, newest first, times in UTC:");
+    expect(text).toContain(`changed block blk_run_alone_m "Write the board paper" [${todos.moved}] from 2027-01-04T09:00Z to 2027-01-04T10:00Z to`);
+    expect(text).toContain("to 2027-01-04T14:00Z to 2027-01-04T15:00Z by run run_alone. Why: " + WORDS.moved);
+    expect(text).toContain(`removed block blk_run_alone_r "Tidy the draft" [${todos.removed}] from 2027-01-04T11:00Z to 2027-01-04T12:00Z by run run_alone. Why: ${WORDS.removed}`);
+  });
+
+  it("gives a run's record: its summary, each change with its reason, what it was refused and what it decided against", async () => {
+    const text = await (await toolOf(plannerChat))({ op: "changes", args: { runId: "run_alone" } });
+    expect(text).toContain(`Run run_alone of @operator: applied, manual, started 2027-01-04T08:00Z, ended 2027-01-04T08:05Z, by ${plannerName}. Times in UTC.`);
+    expect(text).toContain(`Summary:\nRearranged Monday.\n\nDecided against:\n- ${WORDS.kept}`);
+    expect(text).toContain(`- move ${todos.moved} "Write the board paper" block blk_run_alone_m from 2027-01-04T09:00Z to 2027-01-04T10:00Z to 2027-01-04T14:00Z to 2027-01-04T15:00Z. Why: ${WORDS.moved}`);
+    expect(text).toContain(`- remove ${todos.removed} "Tidy the draft" block blk_run_alone_r from 2027-01-04T11:00Z to 2027-01-04T12:00Z. Why: ${WORDS.removed}`);
+    expect(text).toContain(`- place ${todos.kept} "Review the contract" 2027-01-04T16:00Z to 2027-01-04T17:00Z: refused (inside_work_hours): 16:00 to 17:00 is outside the work hours. Why: Fit it in`);
+    expect(text).not.toContain("withheld");
+  });
+
+  it("says a reason is withheld to a company employee started for a Todo on an ordinary board, who may read that board's Todos and not the personal one a run carried", async () => {
+    // A run that also touched an ordinary board's Todo: the employee reads that one, and not the run's words, which the personal board is in.
+    const { id } = runs.alone;
+    h.db.prepare("UPDATE calendar_runs SET changes = ? WHERE id = ?").run(JSON.stringify([
+      ...JSON.parse(h.db.prepare("SELECT changes FROM calendar_runs WHERE id = ?").pluck().get(id) as string),
+      { op: "remove", todoId: todos.open, blockId: "blk_open", before: span("13:00", "14:00"), after: null, why: "Not needed this week" },
+    ]), id);
+    h.db.prepare("INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, before, after, reason) VALUES ('chg_open', '@operator', '2027-01-04T08:06:00.000Z', ?, 'run', 'block', 'blk_open', ?, NULL, 'Not needed this week')")
+      .run(`run:${id}`, JSON.stringify({ ...span("13:00", "14:00"), todoId: todos.open, source: "run", pinned: false }));
+    const ask = await toolOf(employeeChat);
+    // It acts for no one person, so it names the calendar.
+    const list = await ask({ op: "changes", owner: "@operator" });
+    expect(list).toContain(`removed block blk_open "Order the stationery" [${todos.open}]`);
+    expect(list).toContain("Why: a reason is withheld");
+    for (const secret of [WORDS.moved, WORDS.removed, "Write the board paper", "Tidy the draft", "Not needed this week"]) expect(list, secret).not.toContain(secret);
+    const record = await ask({ op: "changes", args: { runId: id } });
+    expect(record).toContain("Summary: a reason is withheld");
+    expect(record).toContain(`- remove ${todos.open} "Order the stationery" block blk_open from 2027-01-04T13:00Z to 2027-01-04T14:00Z. Why: a reason is withheld`);
+    for (const secret of [WORDS.moved, WORDS.removed, WORDS.kept, "Write the board paper", "Tidy the draft", "Review the contract", "Not needed this week", "Rearranged Monday"]) expect(record, secret).not.toContain(secret);
+  });
+
+  it("gives the planner's chat the reasons of a run that also carried another private board its person is on, marked as the private words they are", async () => {
+    h.db.prepare("INSERT OR REPLACE INTO board_privacy (department, private, personal_owner, changed_by, changed_at) VALUES ('ops', 1, NULL, '@operator', '2027-01-01T00:00:00.000Z')").run();
+    try {
+      recordRun("run_shared", [s.opBoard, "ops"], { moved: todos.moved, removed: todos.removed, kept: todos.kept });
+      const ask = await toolOf(plannerChat);
+      const record = await ask({ op: "changes", args: { runId: "run_shared" } });
+      // The person is on both boards, and the chat is theirs: it is told, and told what the words are marked with.
+      expect(record).toMatch(/^PRIVATE BOARD "ops", "[^"]+": this carries content from a private board/);
+      expect(record).toContain(`Summary:\nRearranged Monday.\n\nDecided against:\n- ${WORDS.kept}`);
+      expect(record).toContain(`block blk_run_shared_m from 2027-01-04T09:00Z to 2027-01-04T10:00Z to 2027-01-04T14:00Z to 2027-01-04T15:00Z. Why: ${WORDS.moved}`);
+      expect(record).toContain(`block blk_run_shared_r from 2027-01-04T11:00Z to 2027-01-04T12:00Z. Why: ${WORDS.removed}`);
+      expect(await ask({ op: "changes" })).toContain(`by run run_shared. Why: ${WORDS.moved}`);
+      // The employee started for an ordinary board's Todo is on neither board: what the planner reads it is not given, and is told so.
+      const theirs = await (await toolOf(employeeChat))({ op: "changes", args: { runId: "run_shared" } });
+      expect(theirs).toContain("Summary: a reason is withheld");
+      for (const secret of [WORDS.moved, WORDS.removed, WORDS.kept, "Write the board paper"]) expect(theirs, secret).not.toContain(secret);
+    } finally {
+      h.db.prepare("DELETE FROM board_privacy WHERE department = 'ops'").run();
+    }
+  });
+
+  it("is a route of the person's own calendar and no other: another owner's is refused as the routes refuse it, and a run that is not there is not found", async () => {
+    const ask = await toolOf(plannerChat);
+    expect(await ask({ op: "changes", args: { runId: "run_nobody" } })).toMatch(/^Error: reading the run failed \(404\)/);
+    expect(await ask({ op: "changes", owner: s.other.slot })).toMatch(/^Error: reading the changes refused \(403\)/);
+    expect(await ask({ op: "changes", args: { runId: ".." } })).toBe("Error: changes needs runId");
+  });
+});

@@ -1,5 +1,6 @@
 import { busyTitle, calendarText, minutesText, restOfDay, scheduleText, type CalendarReply } from "./calendar-text.js";
 import { changeHours, HOURS_ARGS, hoursText, type HoursReply } from "./calendar-hours.js";
+import { changes } from "./calendar-changes.js";
 import { repeat } from "./calendar-repeat.js";
 import { changedText, settingsText, type SettingsReply } from "./calendar-settings-text.js";
 import { gatewayRequest, HundredfoldMcpToolError, type HundredfoldMcpContext, type HundredfoldMcpTool } from "./toolkit.js";
@@ -282,6 +283,8 @@ async function changeSettings(call: Call, set: unknown): Promise<void> {
 const OPS: Readonly<Record<string, (call: Call) => Promise<string>>> = {
   read, set_todo: setTodo, busy, time_off: timeOff, override, work_block: workBlock, skip, link_event: linkEvent, run,
   replan_from_now: replanFromNow, settings, repeat,
+  // Through a function, since this file and that one name each other and one is read first.
+  changes: (call) => changes(call),
 };
 
 export function buildCalendarTools(): HundredfoldMcpTool[] {

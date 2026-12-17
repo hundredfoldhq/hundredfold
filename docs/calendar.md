@@ -434,7 +434,9 @@ Two things plan your calendar:
 **The planner.** Turning a calendar on makes one employee for you, the planner, in your personal department, and names it in your
 config file as the employee that runs the scheduler. You can open a chat with it and ask why a block moved: it answers from the
 calendar, each block's reason and what the runs recorded, and it cannot open a run's own session (which is yours alone; see
-[who can open a run](#privacy)). It is made as any employee of your own is, so it is listed under your own employees and
+[who can open a run](#privacy)). Through the calendar tool's `changes` it reads what changed lately and one run's record (what it
+changed and why, what it was refused, what it decided against), and where the record holds a reason it may not give, because it
+names a private board the chat is not on, it says a reason is withheld. It is made as any employee of your own is, so it is listed under your own employees and
 can be changed or removed there; removing it sets the file's `employee` to `null` in the same action, and the reply says so. The run
 itself stays what it was: the calendar's two tools, the shipped skill and your rules. A calendar that was on before the planner existed
 is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
