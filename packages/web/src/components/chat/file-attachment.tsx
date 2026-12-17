@@ -37,7 +37,7 @@ function FaceTag({ file, open, children }: { file: GatewayFileRef | null; open: 
 }
 
 export function FileAttachment({ name, size, mimeType, url, isUser }: FileAttachmentProps) {
-  const file = gatewayFileRef(url, name)
+  const file = gatewayFileRef(url, name, mimeType)
   const open = useOpenGatewayFile()
   return (
     <div style={{

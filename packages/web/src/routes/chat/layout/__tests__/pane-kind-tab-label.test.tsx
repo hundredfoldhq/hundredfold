@@ -2,7 +2,11 @@ import { render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { FileAttachment } from '@/components/chat/file-attachment'
+import { gatewayFileRef } from '@/lib/gateway-file'
+import { fileTabId } from '../file-tab'
 import { PaneKindTabLabel } from '../pane-kind-tab-label'
+import { TabLead } from '../pane-tab-face'
+import { viewTabId } from '../view-tab'
 
 vi.mock('@/lib/todo-preview', () => ({ useTodoPreview: () => ({ data: undefined }) }))
 
@@ -37,6 +41,32 @@ describe('PaneKindTabLabel file glyphs', () => {
 
   it.each(cases)('draws %s as an attachment in a comment does', (_label, name) => {
     expect(tabGlyph('view', name)).toBe(attachmentGlyph(name))
+  })
+
+  it('draws an extensionless view tab by the type its opener noted, and by its name when none was', () => {
+    const file = gatewayFileRef('/api/work-items/w1/attachments/a1', 'PDF a1', 'application/pdf')!
+    const id = viewTabId(file)
+    const { container } = render(<PaneKindTabLabel kind="view" title="PDF a1" active focused={false} tabId={id} />)
+    expect(container.querySelector('svg')?.getAttribute('data-icon')).toBe('FilePdf')
+    expect(tabGlyph('view', 'Screenshot')).toBe('FileBlank')
+  })
+
+  it('draws a legacy picture tab as an image', () => {
+    const { container } = render(<PaneKindTabLabel kind="view" title="Image" active focused={false} tabId="image:url=%2Fapi%2Ffiles%2Fleg1" />)
+    expect(container.querySelector('svg')?.getAttribute('data-icon')).toBe('FileImage')
+  })
+
+  it.each([
+    ['file', fileTabId({ path: '/work/report.pdf', sessionId: null }), 'report.pdf'],
+    ['view', viewTabId({ url: '/api/files/p1', name: 'photo.png' }), 'photo.png'],
+    ['file', fileTabId({ path: 'docs/README.md', sessionId: null }), 'README.md'],
+  ] as const)('shows the same glyph in the preview card heading as on the %s tab (%s)', (kind, tabId, title) => {
+    const label = render(<PaneKindTabLabel kind={kind} title={title} active focused={false} tabId={tabId} />)
+    const tab = label.container.querySelector('svg')?.getAttribute('data-icon')
+    label.unmount()
+    const lead = render(<TabLead tabId={tabId} active />)
+    expect(lead.container.querySelector('svg')?.getAttribute('data-icon')).toBe(tab)
+    expect(tab).not.toBe('FileText')
   })
 
   it('keeps a kind with no file behind it on its own glyph', () => {

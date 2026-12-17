@@ -1,5 +1,9 @@
 import { Activity, Bot, Calendar, ChartBar, Clock, FileText, Gauge, Image, Layers, ListChecks, ListTodo, MessageSquare, NotebookPen, Puzzle, Rocket, Settings, SquarePen, Terminal, Users, Workflow, Zap, type IconComponent } from '@/components/ui/icon'
 import { tabIcon, type TabIconName } from '@/components/shell/tabs/registry'
+import { fileTypeHint } from '@/lib/file-type-hints'
+import { fileTypeIcon } from '@/lib/file-type-icon'
+import { fileTabTitle, parseFileTabId } from './file-tab'
+import { parseViewTabId } from './view-tab'
 
 /** The glyph for each of the registry's icon names (components/shell/tabs/registry.ts): a page's is its rail entry's. */
 const TAB_ICONS: Record<TabIconName, IconComponent> = {
@@ -8,7 +12,20 @@ const TAB_ICONS: Record<TabIconName, IconComponent> = {
   notes: NotebookPen, 'auto-dispatch': Rocket, hooks: Workflow, logs: Activity, skills: Zap, plugin: Puzzle,
 }
 
-/** A tab's glyph, by the icon the registry gives its kind. */
+/**
+ * The glyph of a file or view tab: its file's type, the one a comment or attachment draws that file with, from the
+ * type the opener noted for the file (a view tab's address) or else the name. `title` names the file when the id
+ * does not (a tab item's own title); the id wins where it carries a name.
+ */
+export function fileTabIconComponent(tabId: string | undefined, title: string): IconComponent {
+  const view = tabId ? parseViewTabId(tabId) : null
+  if (view) return fileTypeIcon(fileTypeHint(view.url), view.name)
+  const file = tabId ? parseFileTabId(tabId) : null
+  return fileTypeIcon(undefined, file ? fileTabTitle(file.path) : title)
+}
+
+/** A tab's glyph, by the icon the registry gives its kind; a file or view tab's is its file's type. */
 export function tabIconComponent(tabId: string): IconComponent {
-  return TAB_ICONS[tabIcon(tabId)]
+  const icon = tabIcon(tabId)
+  return icon === 'file' || icon === 'view' ? fileTabIconComponent(tabId, '') : TAB_ICONS[icon]
 }

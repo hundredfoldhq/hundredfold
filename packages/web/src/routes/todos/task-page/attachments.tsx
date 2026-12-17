@@ -84,7 +84,7 @@ export function AttachmentsSection({
 
   // A plain tap opens the file in the app's viewer (Save/Share is there); a modified or middle click is the link's own, a browser tab.
   const openAttachment = (attachment: WorkItemAttachmentWire, event: Parameters<typeof openFile>[1]) => {
-    const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename)
+    const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename, attachment.mime)
     if (file) openFile(file, event)
   }
 

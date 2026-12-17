@@ -69,7 +69,8 @@ export function fileTypeKind(mime?: string | null, name?: string | null): FileTy
     return Object.hasOwn(EXT_TO_LANG, ext) ? "code" : "text"
   }
   if (viewer !== "file") return viewer
-  return kindFromExtension(getExt(fileName)) ?? "file"
+  // A bare name ("doc", "pdf") is no extension: only what follows a dot counts for these types.
+  return (fileName.includes(".") ? kindFromExtension(getExt(fileName)) : null) ?? "file"
 }
 
 /** The glyph for a file of this type: what a tab, an attachment and a comment all draw it with. */

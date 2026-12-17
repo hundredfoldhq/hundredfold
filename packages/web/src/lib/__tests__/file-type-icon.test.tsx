@@ -26,6 +26,7 @@ describe("fileTypeKind", () => {
     ["an unknown extension", undefined, "blob.xyz", "file"],
     ["an unknown type", "application/x-unknown", "blob", "file"],
     ["no type and no name", undefined, undefined, "file"],
+    ["a bare name that spells an extension", undefined, "pdf", "file"],
     ["a name that is an object key", undefined, "constructor", "file"],
   ]
   it.each(cases)("%s", (_label, mime, name, kind) => {

@@ -32,7 +32,7 @@ function AttachmentRefRow({ attachment }: { attachment: AttachmentRef }) {
       target="_blank"
       rel="noopener noreferrer"
       onClick={(event) => {
-        const file = gatewayFileRef(href, `${kindLabel(attachment.mime)} ${attachment.attachmentId}`)
+        const file = gatewayFileRef(href, `${kindLabel(attachment.mime)} ${attachment.attachmentId}`, attachment.mime)
         if (file) openFile(file, event)
       }}
       data-testid={`attachment-ref-file-${attachment.attachmentId}`}

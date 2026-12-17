@@ -1,8 +1,7 @@
 import { Bot, Calendar, FileText, Layers, ListChecks, ListTodo, Settings, SquarePen, type IconComponent } from '@/components/ui/icon'
-import { fileTypeIcon } from '@/lib/file-type-icon'
 import { useTodoPreview } from '@/lib/todo-preview'
 import type { PaneTabKind } from './tab-kind'
-import { tabIconComponent } from './tab-icons'
+import { fileTabIconComponent, tabIconComponent } from './tab-icons'
 
 type KindOfTab = Exclude<PaneTabKind, 'chat'>
 
@@ -64,7 +63,7 @@ const APP_NAME_FOLD = 'transition-[max-width,margin] hoverable:-ml-1.5 hoverable
 
 /** A file or view tab's title is the file's name, so its glyph is that file type's, the one a comment or attachment shows for it. */
 function kindIcon(kind: KindOfTab, tabId: string | undefined, title: string): IconComponent {
-  if (kind === 'file' || kind === 'view') return fileTypeIcon(undefined, title)
+  if (kind === 'file' || kind === 'view') return fileTabIconComponent(tabId, title)
   return kind === 'app' && tabId ? tabIconComponent(tabId) : ICONS[kind]
 }
 

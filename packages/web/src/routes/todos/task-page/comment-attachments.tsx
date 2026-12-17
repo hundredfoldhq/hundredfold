@@ -34,7 +34,7 @@ export function AttachmentChips({ attachments, workItemId }: { attachments: Work
             target="_blank"
             rel="noopener noreferrer"
             onClick={(event) => {
-              const file = gatewayFileRef(api.workItemAttachmentUrl(workItemId, attachment.id), attachment.filename)
+              const file = gatewayFileRef(api.workItemAttachmentUrl(workItemId, attachment.id), attachment.filename, attachment.mime)
               if (file) openFile(file, event)
             }}
             data-testid={`comment-attachment-${attachment.id}`}
