@@ -24,13 +24,19 @@ export function declaredOpenrouterProviders(config: Pick<HundredfoldConfig, "eng
   return declaredOpencodeAccounts(config).map((account) => account.provider).filter((provider) => isOpenrouterProvider(config, provider));
 }
 
+/** An alias account's key: the one its variable holds in the gateway's environment, and nothing when that is unset. */
+function aliasKey(keyEnv: string | undefined, env: GoKeyDeps["env"]): string | undefined {
+  const key = keyEnv === undefined ? undefined : (env ?? opencodeAccountKeyEnvironment())[keyEnv]?.trim();
+  return key ? key : undefined;
+}
+
+/** The built-in provider's key: what opencode stored for it, else `OPENROUTER_API_KEY`. */
+function builtInKey(provider: string, processEnv: NodeJS.ProcessEnv | undefined): string | undefined {
+  return storedKey(provider, processEnv) ?? ((processEnv ?? process.env).OPENROUTER_API_KEY?.trim() || undefined);
+}
+
 /** The key that signs `provider` in to OpenRouter, or undefined when none can be found. */
 export function openrouterKeyFor(config: Pick<HundredfoldConfig, "engines">, provider: string, deps: GoKeyDeps = {}): string | undefined {
   const account = opencodeAccountByProvider(config, provider);
-  if (account?.base !== undefined) {
-    const key = account.keyEnv === undefined ? undefined : (deps.env ?? opencodeAccountKeyEnvironment())[account.keyEnv]?.trim();
-    return key ? key : undefined;
-  }
-  const fallback = (deps.processEnv ?? process.env).OPENROUTER_API_KEY?.trim();
-  return storedKey(provider, deps.processEnv) ?? (fallback ? fallback : undefined);
+  return account?.base === undefined ? builtInKey(provider, deps.processEnv) : aliasKey(account.keyEnv, deps.env);
 }

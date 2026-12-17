@@ -12,7 +12,7 @@ const HOUR = 60 * MIN
 export const FRIEND = 'claude:ab12cd34'
 export const STUDIO = 'claude@harry@studio'
 
-export type LimitsState = 'one' | 'two' | 'three' | 'host-asleep' | 'no-reading' | 'opencode'
+export type LimitsState = 'one' | 'two' | 'three' | 'host-asleep' | 'no-reading' | 'opencode' | 'openrouter'
 
 interface Window { name: string; usedPercent: number; windowDurationMins: number; resetsAt: number; resetsAtIso: string }
 
@@ -47,7 +47,7 @@ function friend(now: number, over: Record<string, unknown> = {}) {
 }
 
 /** The extra Claude accounts each state adds beside the default. */
-function extras(state: Exclude<LimitsState, 'one' | 'opencode'>, now: number): unknown[] {
+function extras(state: Exclude<LimitsState, 'one' | 'opencode' | 'openrouter'>, now: number): unknown[] {
   switch (state) {
     case 'two':
       return [friend(now)]
@@ -86,6 +86,17 @@ export function engineLimits(state: LimitsState, now: number) {
   const codex = snapshot('codex', now, { accountPlan: 'Plus', windows: windows(now, 18, 33).slice(0, 1) })
   const base = { generatedAt: new Date(now).toISOString(), default: 'claude', engines: { claude, codex } }
   if (state === 'one') return base
+  if (state === 'openrouter') {
+    // An OpenRouter key with no account declared for it, beside opencode's one account: its own card, in dollars.
+    const own = {
+      name: 'opencode', available: true, status: 'snapshot', source: 'ledger', refreshedAt: new Date(now).toISOString(), models: [],
+      providerUsage: {
+        provider: 'openrouter', source: 'OpenRouter usage API', status: 'ok', fetchedAt: new Date(now).toISOString(), windows: [],
+        credit: { keyUsedUsd: 9.37, totalUsd: 25, usedUsd: 12.6, remainingUsd: 12.4 },
+      },
+    }
+    return { ...base, engines: { ...base.engines, opencode: own }, accounts: { opencode: [opencodeAccount(now)] } }
+  }
   if (state === 'opencode') {
     const bare = { name: 'opencode', available: true, status: 'snapshot', source: 'ledger', refreshedAt: new Date(now - 5 * MIN).toISOString(), models: [], outOfDate: 'Still reading: the engine is slow to answer.' }
     return { ...base, engines: { ...base.engines, opencode: bare }, accounts: { opencode: [opencodeAccount(now)] } }

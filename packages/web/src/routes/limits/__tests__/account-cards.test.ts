@@ -91,4 +91,13 @@ describe("cardsOf — opencode's own card beside its accounts", () => {
     const d: EngineLimitsResponse = { generatedAt: NOW, default: "claude", engines: { claude: engine("claude") }, accounts: { claude: [{ ...account("claude", "x"), name: "claude" }] } }
     expect(cardsOf(d).map((c) => c.key)).toEqual(["claude"])
   })
+
+  it("names its card for OpenRouter when that is all it holds, and for the engine otherwise", () => {
+    const reading = { provider: "openrouter", source: "OpenRouter usage API", status: "ok" as const, fetchedAt: NOW, windows: [], credit: { keyUsedUsd: 1 } }
+    const own = (buckets: EngineLimitEngineSnapshot["buckets"]) => cardsOf(data(engine("opencode", { providerUsage: reading, buckets }), [GO_A]))[0]!
+    expect(own([{ id: "openrouter/x", windows: [win("30d", 5)] }]).title).toBe("OpenRouter")
+    expect(own(undefined).title).toBe("OpenRouter")
+    expect(own([{ id: "openrouter/x", windows: [win("30d", 5)] }, { id: "deepseek/y", windows: [win("30d", 5)] }]).title).toBeUndefined()
+    expect(cardsOf(data(engine("opencode", { providerUsage: reading }), undefined))[0]!.title).toBe("OpenRouter")
+  })
 })
