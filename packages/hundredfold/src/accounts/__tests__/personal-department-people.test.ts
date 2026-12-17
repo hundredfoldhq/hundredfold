@@ -345,25 +345,25 @@ describe("who stands for whom, asked when it is needed", () => {
 
   it("its own board holds nothing back only while its person is an active owner", async () => {
     const marks = await import("../../calendar/privacy/marks.js");
+    const ownBoardOnly = (id: string): boolean => marks.boardsOfSession(h.db, id).length > 0 && marks.boardsHeldBack(h.db, id).length === 0;
     const theirs = await chat(s.sams, [s.other.slot], s.other.slot);
-    expect(marks.carriesOnlyItsOwnBoard(h.db, theirs)).toBe(true);
+    expect(ownBoardOnly(theirs)).toBe(true);
     h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(s.other.id);
     try {
-      expect(marks.carriesOnlyItsOwnBoard(h.db, theirs)).toBe(false);
+      expect(ownBoardOnly(theirs)).toBe(false);
       expect(marks.boardsHeldBack(h.db, theirs)).toEqual(marks.boardsOfSession(h.db, theirs));
     } finally {
       h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(s.other.id);
     }
-    expect(marks.carriesOnlyItsOwnBoard(h.db, theirs)).toBe(true);
+    expect(ownBoardOnly(theirs)).toBe(true);
   });
 
-  it("a copy is the person's to make: a personal employee may not make one, so the route's employee argument is a second line behind that refusal", async () => {
+  it("a copy is the person's to make: a personal employee may not make one, and the route's own check of what the copy would act for says so", async () => {
     const planner = await chat(s.planner);
     const colleague = await chat("alice", ["@operator"]);
-    // Copying is a standing place (it takes every mark), so the mark gate refuses it before the route is reached: the route's
-    // own check of what the copy would act for (`requesterFromCaller` with the source's employee) cannot be reached by a session.
     const copy = await tool(planner, "POST", `/api/sessions/${colleague}/duplicate`, {});
-    expect([copy.status, copy.body.code]).toEqual([403, "private_mark"]);
+    expect(copy.status).toBe(403);
+    expect(copy.body.code).not.toBe("private_mark");
   });
 });
 

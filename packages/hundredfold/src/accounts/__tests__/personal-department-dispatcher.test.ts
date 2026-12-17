@@ -110,13 +110,14 @@ describe("a dispatch the planner sets for later on an open Todo", () => {
     expect(result.started).toHaveLength(1);
   });
 
-  it("is still refused when it has read another private board by then", async () => {
+  it("is started when it fires even though it has read another private board by then: reading limits no write", async () => {
     const finance = (await op("POST", "/api/boards", { name: "Finance" })).body.department as string;
     const financeTodo = (await op("POST", "/api/work-items", { title: "Quarterly figures", department: finance })).body.workItem.id as string;
     const planner = await chat(s.planner);
     const result = await armedAndFired(planner, financeTodo);
-    expect(result.tally.skipped, JSON.stringify(result)).toBe(1);
-    expect(result.started).toHaveLength(0);
-    expect(result.thread.join(" ")).toMatch(/may no longer write to this Todo's board/);
+    expect(result.tally.fired, JSON.stringify(result)).toBe(1);
+    expect(result.tally.skipped).toBe(0);
+    expect(result.started).toHaveLength(1);
+    expect(result.thread.join(" ")).not.toMatch(/may no longer write to this Todo's board/);
   });
 });

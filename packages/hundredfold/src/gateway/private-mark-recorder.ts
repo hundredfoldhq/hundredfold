@@ -5,6 +5,7 @@ import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/mar
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
+import { getScheduledMessage } from "../sessions/scheduled-messages.js";
 import { isTodoId } from "../work-items/id.js";
 import { isPrunedRoute } from "./private-read-filter.js";
 import { tapSuccess } from "./response-tap.js";
@@ -75,8 +76,19 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   ];
 }
 
+/**
+ * The session a message set to go out later is for. Its words are written now, with what the caller has read now, and may
+ * go out after a connector's marks have lapsed, so the session they are for is marked as they are written.
+ */
+function scheduledFor(route: ParsedRoute): string | undefined {
+  if (route.method === "PATCH") return getScheduledMessage(matchRoute("/api/scheduled-messages/:id", route.pathname)?.id ?? "")?.targetSessionId;
+  return route.method === "POST" ? matchRoute("/api/sessions/:id/scheduled-messages", route.pathname)?.id : undefined;
+}
+
 /** The session a write hands the caller's content to: the one messaged, spawned or delegated to. */
 function handedTo(route: ParsedRoute, body: unknown): string | undefined {
+  const later = scheduledFor(route);
+  if (later) return later;
   if (route.method !== "POST") return undefined;
   const messaged = matchRoute("/api/sessions/:id/message", route.pathname);
   if (messaged) return messaged.id;

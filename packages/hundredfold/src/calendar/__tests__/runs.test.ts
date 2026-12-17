@@ -835,7 +835,7 @@ describe("private boards (FR-073)", () => {
     await check("twice");
   });
 
-  it("keeps a run's reason out of the history of a Todo outside the boards it was shown", async () => {
+  it("gives a run's reason in the history of a Todo whatever private boards the run was shown", async () => {
     const [plain, open] = [await placedTodo("plain guess", {}), await placedTodo("open guess", {})];
     const historyOf = async (id: string) => JSON.stringify(await expectStatus(call("GET", `/api/work-items/${id}`), 200));
     const estimate = async (todoId: string, why: string) => {
@@ -849,10 +849,8 @@ describe("private boards (FR-073)", () => {
     await placedTodo("zebrafish plan", { estimateMin: 60 }, { department: "home" });
     makePrivate(h.db, "home", { personalOwner: "@operator" });
     await estimate(open, "Smaller than the zebrafish plan");
-    const history = await historyOf(open);
-    expect(history).toContain("Estimate changed by the scheduler");
-    expect(history).not.toContain("zebrafish");
-    // The run's record, which only a reader of what it was shown gets, keeps the reason.
+    // Having been shown something private limits no write: the history says what the run said, as it did before.
+    expect(await historyOf(open)).toContain("Smaller than the zebrafish plan");
     expect((await readRuns())[0]!.changes[0]!.why).toBe("Smaller than the zebrafish plan");
   });
 

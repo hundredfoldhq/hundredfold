@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { context } from "../../gateway/__tests__/todo-route-harness.js";
-import { at, busyBy, call, expectStatus, leaks, MONDAY, REASON, resetCast, startCast, TITLE, type Cast } from "./private-words-harness.js";
+import { at, busyBy, call, expectStatus, hold, leaks, MONDAY, REASON, resetCast, startCast, TITLE, type Cast } from "./private-words-harness.js";
 import { stopCalendar } from "./placement-harness.js";
 import type { Reader } from "../privacy/readable.js";
 
@@ -50,6 +50,7 @@ beforeEach(async () => {
   upsertGrant(cast.db, { userId: users.member!, department: "home", role: "collaborator", grantedBy: "@operator" });
   await busyBy(cast.marked);
   await expectStatus(call("PUT", "/api/calendar/overrides/2027-01-08", { owner: "@operator", kind: "off", reason: REASON }, cast.marked), 200);
+  hold(cast);
 });
 
 const SEEN = { title: TITLE, reason: REASON, override: REASON, changed: REASON };

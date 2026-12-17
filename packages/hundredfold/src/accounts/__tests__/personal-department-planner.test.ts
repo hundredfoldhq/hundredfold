@@ -1101,14 +1101,16 @@ describe("a person's own employees after the operator is handed over", () => {
 });
 
 describe("a reason that is held back is said to be", () => {
-  it("withheld, for an agent's reason that carries private words and the reader may not read", async () => {
-    // The planner's chat carries the personal board: its reason on a day's change is kept apart.
+  it("withheld, for a reason kept as private words that the reader may not read", async () => {
+    // The planner's chat carries the personal board, and reasons already kept apart stay so.
     const started = await op("POST", "/api/sessions", { prompt: "plan my week", employee: h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() });
     expect(started.status, started.text).toBeLessThan(300);
     const writer = started.body.id as string;
     (await import("../../calendar/privacy/marks.js")).recordMarks(h.db, writer, [s.opBoard]);
     const put = await tool(writer, "PUT", "/api/calendar/overrides/2027-03-02", { kind: "off", reason: "Heron merger day" });
     expect(put.status, put.text).toBe(200);
+    // No write makes private words now: this is a day's change whose reason was kept apart before that stopped.
+    (await import("../../calendar/__tests__/private-boards-fixture.js")).holdWords(h.db, [s.opBoard]);
     const { createSession } = await import("../../sessions/registry.js");
     const { recordRequester } = await import("../../calendar/privacy/requesters.js");
     const reader = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice", people: ["@operator"] } as never).id;

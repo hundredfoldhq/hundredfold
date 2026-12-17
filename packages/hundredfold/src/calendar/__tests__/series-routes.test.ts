@@ -217,7 +217,7 @@ describe("private boards on the series routes (FR-073)", () => {
     expect(await expectStatus(call("POST", `/api/calendar/occurrences/${todoId}/skip`, { owner: "@operator" }, insider), 200)).toMatchObject({ skipped: true });
   });
 
-  it("marks a session that is handed a private series, so its writes are held (FR-078)", async () => {
+  it("marks a session that is handed a private series, so what it hands on stays private (FR-078)", async () => {
     await expectStatus(call("POST", "/api/calendar/series", secret()), 201);
     const insider = callerOf("insider");
     expect(boardsOfSession(db, insider.id)).toEqual([]);
@@ -226,42 +226,31 @@ describe("private boards on the series routes (FR-073)", () => {
   });
 });
 
-describe("the mark gate on series writes (FR-078)", () => {
-  it("refuses a marked session a repeating Todo's words on a board whose readers are not all members", async () => {
+describe("a session that has read a private board and its series writes (FR-078)", () => {
+  it("writes a repeating Todo's words on any board, as one that has read nothing does", async () => {
     const marked = callerOf("insider");
     markSession(db, marked.id, "home");
     const open = await call("POST", "/api/calendar/series", { ...body(), owner: "@operator" }, marked.headers);
-    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
-    expect(db.prepare("SELECT COUNT(*) FROM calendar_series").pluck().get()).toBe(0);
-    // On the private board itself the words stay among its members.
+    expect(open.status, JSON.stringify(open.body)).toBe(201);
     const inside = await call("POST", "/api/calendar/series", { ...secret(), owner: "@operator" }, marked.headers);
     expect(inside.status, JSON.stringify(inside.body)).toBe(201);
+    expect(db.prepare("SELECT COUNT(*) FROM calendar_series").pluck().get()).toBe(2);
   });
 
-  it("reads an encoded Todo id on a skip as the route does: its reason goes to the board that Todo is on", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
+  it("gives a reason on a skip, moves a series to other readers' words, and gives it an assignee off the private board", async () => {
     const daily = { rule: { freq: "daily", interval: 1 }, leadMin: 0 };
-    const skip = async (series: Record<string, unknown>) => {
-      const made = (await expectStatus(call("POST", "/api/calendar/series", series), 201)).series;
-      return call("POST", `/api/calendar/occurrences/${encodedId(made.occurrences[0].todoId)}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
-    };
-    const open = await skip(body(daily));
-    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
-    expect(await expectStatus(skip({ ...secret(), ...daily }), 200)).toMatchObject({ skipped: true });
-  });
-
-  it("refuses moving a series to a board of other readers, and a reason on a skip, but not a pause", async () => {
-    const created = (await expectStatus(call("POST", "/api/calendar/series", body({ rule: { freq: "daily", interval: 1 }, leadMin: 0 })), 201)).series;
-    const todoId = created.occurrences[0].todoId as string;
+    const created = (await expectStatus(call("POST", "/api/calendar/series", body(daily)), 201)).series;
     const marked = callerOf("insider");
     markSession(db, marked.id, "home");
+    const skip = await call("POST", `/api/calendar/occurrences/${encodedId(created.occurrences[0].todoId)}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
+    expect(skip.status, JSON.stringify(skip.body)).toBe(200);
     const move = await call("PATCH", `/api/calendar/series/${created.id}`, { owner: "@operator", template: { title: "zebrafish ledger" } }, marked.headers);
-    expect([move.status, move.body.code]).toEqual([403, "private_mark"]);
-    const skip = await call("POST", `/api/calendar/occurrences/${todoId}/skip`, { owner: "@operator", reason: "zebrafish" }, marked.headers);
-    expect([skip.status, skip.body.code]).toEqual([403, "private_mark"]);
-    const pause = await call("PATCH", `/api/calendar/series/${created.id}`, { owner: "@operator", paused: true }, marked.headers);
+    expect(move.status, JSON.stringify(move.body)).toBe(200);
+    const assigned = await call("POST", "/api/calendar/series", { ...secret({ template: { title: "x", assignee: "route-worker" } }), owner: "@operator" }, marked.headers);
+    expect(assigned.status, JSON.stringify(assigned.body)).toBe(201);
+    const pause = await call("PATCH", `/api/calendar/series/${created.id}`, { owner: "@operator", paused: true, reason: "holiday" }, marked.headers);
     expect(pause.status, JSON.stringify(pause.body)).toBe(200);
+    expect((await call("DELETE", `/api/calendar/series/${created.id}?reason=holiday`, undefined, marked.headers)).status).toBe(200);
   });
 
   it("reads a parent Todo as a move to its board: a repeat's words go where the parent's readers are", async () => {
@@ -334,44 +323,6 @@ describe("who a series hands its Todos to", () => {
     expect((await call("POST", "/api/calendar/series", body({ template }))).status).toBe(400);
     const made = (await expectStatus(call("POST", "/api/calendar/series", body({ template: { title: "x", assignee: "route-worker" } })), 201)).series;
     expect((await call("PATCH", `/api/calendar/series/${made.id}`, { template })).status).toBe(400);
-  });
-
-  it("refuses a marked session an assignee who is not on the private board (FR-078)", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
-    const make = (assignee: string) => call("POST", "/api/calendar/series", { ...secret({ template: { title: "x", assignee } }), owner: "@operator" }, marked.headers);
-    const refused = await make("route-worker");
-    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
-    expect((await make("insider")).status).toBe(201);
-  });
-
-  it("refuses it new words for a series that already goes to one, unless it hands that on too (FR-078)", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
-    const made = (await expectStatus(call("POST", "/api/calendar/series", secret({ template: { title: "x", assignee: "route-worker" } })), 201)).series;
-    const patch = (template: Record<string, unknown>) => call("PATCH", `/api/calendar/series/${made.id}`, { owner: "@operator", template }, marked.headers);
-    const refused = await patch({ title: "zebrafish ledger" });
-    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
-    // Nor by writing the id another way: the route reads an encoded one as the same series.
-    const encoded = `%${made.id.charCodeAt(0).toString(16)}${made.id.slice(1)}`;
-    const sly = await call("PATCH", `/api/calendar/series/${encoded}`, { owner: "@operator", board: made.board, template: { title: "zebrafish ledger" } }, marked.headers);
-    expect([sly.status, sly.body.code]).toEqual([403, "private_mark"]);
-    expect((await patch({ title: "zebrafish ledger", assignee: "insider" })).status).toBe(200);
-    expect((await patch({ title: "zebrafish ledger 2" })).status).toBe(200);
-  });
-
-  it("lets it pause or delete such a series with a reason, which hands that assignee nothing, though not one off the board (FR-078)", async () => {
-    const marked = callerOf("insider");
-    markSession(db, marked.id, "home");
-    const made = async (of: typeof secret) => (await expectStatus(call("POST", "/api/calendar/series", of({ template: { title: "x", assignee: "route-worker" } })), 201)).series.id as string;
-    const pause = (id: string) => call("PATCH", `/api/calendar/series/${id}`, { owner: "@operator", paused: true, reason: "holiday" }, marked.headers);
-    const remove = (id: string) => call("DELETE", `/api/calendar/series/${id}?reason=holiday`, undefined, marked.headers);
-    const [inside, outside] = [await made(secret), await made(body)];
-    for (const write of [pause, remove]) {
-      const refused = await write(outside);
-      expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
-      await expectStatus(write(inside), 200);
-    }
   });
 
   describe("confined to a department since", () => {

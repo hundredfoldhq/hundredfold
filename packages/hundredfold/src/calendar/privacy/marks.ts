@@ -6,12 +6,13 @@ import { boardsOfTodos } from "./todo-boards.js";
 /**
  * Session private marks (FR-078): a session that has received private content carries its board for the rest of its
  * life. This is the only module that reads or writes `session_private_marks`; a mark is only ever added. A session
- * needs no Todo link to carry one: its marks alone decide who reads it and what it may write. A remote connector
- * anchor, one row for a person's every conversation, is the exception for writing only: its marks hold writes back
- * for `CONNECTOR_WRITE_GATE_MS` after its last read of that board (C34).
+ * needs no Todo link to carry one: its marks alone decide who reads it, and, for a held session, what a scheduled dispatch it armed may still
+ * do. A mark limits no write a session makes: it keeps the session, and whatever it hands content to, readable by the
+ * board's members alone. A remote connector anchor, one row for a person's every conversation, hands its marks on to what
+ * it messages or delegates to only for `CONNECTOR_HAND_ON_MS` after its last read of that board (C34).
  */
 
-export const CONNECTOR_WRITE_GATE_MS = 60 * 60 * 1000;
+export const CONNECTOR_HAND_ON_MS = 60 * 60 * 1000;
 
 export function recordMarks(db: DatabaseType, sessionId: string, boards: readonly string[]): void {
   if (boards.length === 0) return;
@@ -43,13 +44,13 @@ function isConnectorAnchor(db: DatabaseType, sessionId: string): boolean {
     .get(sessionId, REMOTE_MCP_SESSION_SOURCE) !== undefined;
 }
 
-/** The marks that still hold a session's writes back: all it has, less a connector anchor's lapsed ones. */
-function writeMarks(db: DatabaseType, sessionId: string): Array<{ board: string; lastAt: string }> {
+/** The marks a session still hands on: all it has, less a connector anchor's lapsed ones. */
+function liveMarks(db: DatabaseType, sessionId: string): Array<{ board: string; lastAt: string }> {
   const marks = db.prepare(`SELECT mark.department AS board, mark.last_at AS lastAt FROM session_private_marks mark
       JOIN board_privacy privacy ON privacy.department = mark.department AND privacy.private = 1
      WHERE mark.session_id = ?`).all(sessionId) as Array<{ board: string; lastAt: string }>;
   if (marks.length === 0 || !isConnectorAnchor(db, sessionId)) return marks;
-  const cutoff = new Date(Date.now() - CONNECTOR_WRITE_GATE_MS).toISOString();
+  const cutoff = new Date(Date.now() - CONNECTOR_HAND_ON_MS).toISOString();
   return marks.filter((mark) => mark.lastAt > cutoff);
 }
 
@@ -59,16 +60,9 @@ function linkedBoards(db: DatabaseType, sessionId: string): string[] {
   return boardsOfTodos(db, workItemId ? [workItemId] : []);
 }
 
-/** The private boards a session writes and hands on with: its marks that still hold, and its linked Todo's board. */
+/** The private boards a session hands on with: its marks that still hold, and its linked Todo's board. */
 export function boardsOfSession(db: DatabaseType, sessionId: string): string[] {
-  return [...new Set([...writeMarks(db, sessionId).map((mark) => mark.board), ...linkedBoards(db, sessionId)])].sort();
-}
-
-/** When a connector anchor's writes open again; undefined where time alone will not open them. */
-export function writesReopenAt(db: DatabaseType, sessionId: string): string | undefined {
-  if (!isConnectorAnchor(db, sessionId) || linkedBoards(db, sessionId).length > 0) return undefined;
-  const last = writeMarks(db, sessionId).map((mark) => mark.lastAt).sort().at(-1);
-  return last ? new Date(Date.parse(last) + CONNECTOR_WRITE_GATE_MS).toISOString() : undefined;
+  return [...new Set([...liveMarks(db, sessionId).map((mark) => mark.board), ...linkedBoards(db, sessionId)])].sort();
 }
 
 /**
@@ -83,10 +77,10 @@ export function ownPersonalBoardOf(db: DatabaseType, sessionId: string): string 
 }
 
 /**
- * What a session holds its writes back for, and hands on to whoever it writes to (call C84). A person's own employee reads its
- * person's board and calendar as its person does, and what it says of them in its own words is its person's to say, so that one
- * mark alone holds nothing back and travels nowhere. Any other private board it has read as well, and every session that is
- * not one of these, is held to all its marks: they are then what {@link boardsOfSession} says.
+ * What a session hands on to whoever it messages, delegates to or spawns (call C84), so that they are readable by the board's
+ * members alone. A person's own employee reads its person's board and calendar as its person does, so that one mark alone
+ * travels nowhere. Any other private board it has read as well, and every session that is not one of these, hands on all its
+ * marks: they are then what {@link boardsOfSession} says.
  */
 export function boardsHeldBack(db: DatabaseType, sessionId: string): string[] {
   const marks = boardsOfSession(db, sessionId);
@@ -95,13 +89,7 @@ export function boardsHeldBack(db: DatabaseType, sessionId: string): string[] {
   return own !== undefined && marks.every((board) => board === own) ? [] : marks;
 }
 
-/** Whether this session's only marks are its own personal board's: what a person's own employee carries from its first moment. */
-export function carriesOnlyItsOwnBoard(db: DatabaseType, sessionId: string): boolean {
-  const marks = boardsOfSession(db, sessionId);
-  return marks.length > 0 && boardsHeldBack(db, sessionId).length === 0;
-}
-
-/** `to` has been handed something of `from`'s: what `from` holds its writes back for, which its own personal board's mark does not. */
+/** `to` has been handed something of `from`'s: what `from` hands on, which its own personal board's mark does not. */
 export function inheritMarks(db: DatabaseType, from: string, to: string): void {
   recordMarks(db, to, boardsHeldBack(db, from));
 }

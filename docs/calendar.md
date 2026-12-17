@@ -460,7 +460,7 @@ view's menu).
 
 Every kind has a **Note** field, for why the time is blocked. Clear it and save to remove it. A note belongs to the block,
 and is not the reason you give for a change, which only the record of changes keeps. Employees can write a note too, and
-what an agent writes after reading something private is kept as [private words](#private-words).
+what an agent writes is the block's own, as written; only private words kept before that changed are held apart ([private words](#private-words)).
 
 ### Change one day
 
@@ -698,38 +698,42 @@ in it, is behind it, and with somebody else behind it a session reaches none of 
 
 ### After an agent has read something private
 
-Google events count as private, and so do Todos on a private board. Once an agent has read either, the gateway limits
-what it may write, so that nothing private reaches people who may not see it:
+Google events count as private, and so do Todos on a private board. Once an agent has read either, **the gateway holds
+back nothing it writes**. It changes a shared Todo's title, notes, person and priority, comments, makes Todos, and puts titles,
+notes and reasons on the calendar exactly as it could before it read. What it writes is what everyone who reads that place
+reads, as written. The instructions an agent is given still ask it to keep what it read private; the gateway does not enforce that on
+its writes.
 
-| What it writes to | What it can still do |
-|---|---|
-| The operator's calendar | Move and place blocks, add blocked time and days off, change a day's hours and skip a repeating Todo, with a title, a note or a reason if it has one. Those words are kept as [private words](#private-words): only people and agents who can read every private board the agent had read are shown them, and everyone else sees **Busy** and no reason. It can also ignore or unlink an event (without a reason), re-plan, and start a run |
-| A member's calendar | The same. Words go on the calendar as they are if that member's calendar and personal board are the only private things it has read, and are kept as private words if it has read others |
-| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Change its due or start date, as long as the edit is only the date. Nothing else about it: not its title, notes, person or priority, and no date with any of those beside it |
+What the read does change is who may read the agent. It is marked with the private boards it has read, for the rest of its life
+(a remote connector's mark is handed on to what it messages only for [an hour after its last private read](private-boards.md#what-the-gateway-enforces)):
 
-So ask for new Todos and comments before the agent reads the calendar, or start a new chat for them. A
-remote connector is free again [an hour after its last private read](private-boards.md#what-the-gateway-enforces).
+- Its transcript, files and the sockets that stream it are read by those boards' members alone, and it is left out of lists and
+  searches for everyone else.
+- What it messages, delegates to or spawns carries the marks on, so those sessions are read by the same people.
+- A scheduled dispatch starts nothing once the held session (a scheduler run, a member's chat) that armed it could no longer write to the Todo's board. One an ordinary session armed starts as scheduled, whatever it has read since.
+- Who may read a Todo, a Google event, a private board or a member's calendar is as it was.
 
 #### Private words
 
-A title or a note an agent gives after reading something private, or a reason for a change, is kept apart from the calendar: the blocked time,
-the day's change and the record of the change hold none of it. Who is shown it is worked out each time, from the boards
-the agent had read when it wrote it:
+Before this changed, the title or note an agent gave on the operator's calendar after reading something private, or a reason for a change,
+was kept apart from the calendar as **private words**. No write makes new ones now: a title, a note or a reason goes on the
+blocked time, the day's change and the record of the change as written. Private words made earlier stay, and are read as they
+always were:
 
-- A person or agent who can read **every** one of those boards sees the words, in the calendar, in Recent changes and
-  in the answer to a write. An agent shown them is marked with those boards, as for an event's title, and is then held to
-  the same limits as above.
+- A person or agent who can read **every** board they came from sees the words, in the calendar, in Recent changes and
+  in the answer to a write. An agent shown them is marked with those boards, as for an event's title.
 - Everyone else sees **Busy**, or no note, and nothing says there is more. Google, board hooks and their run history,
   notices, quick fixes, search and the scheduler's runs never have the words.
-- Someone who cannot see the words can still move, change or delete the block. The words stay with it. Writing the
-  title or the note again, by anyone, replaces them, and clearing the field clears them. A title or note sent back
-  exactly as it was read changes nothing, and someone who is shown none cannot clear the words by sending none, so saving
-  only a new time keeps the words private. A Fixed event whose title is private still counts as having one, so someone
-  who sees **Busy** can change its time, and is told nothing of a title.
+- Someone who cannot see the words can still move, change or delete the block. The words stay with it until somebody writes
+  the title or the note again, which replaces them, or clears the field, which clears them. A title or note sent back
+  exactly as it was read changes nothing, and someone who is shown none cannot clear the words by sending none. A Fixed
+  event whose title is private still counts as having one, so someone who sees **Busy** can change its time.
 - Deleting busy time takes the words out of view at once and holds them with the change, so that the delete can still be
   undone. Undoing it gives them back as private words, whoever undoes it, and the answer to the undo does not carry them.
   They are let go once the delete has been undone.
 - If a board they came from stops being private, or is a person's board whose account is gone, nobody is shown them.
+
+Words that come over from another calendar with [Bring over](#bring-over) are kept this way too.
 
 ### Hooks
 
@@ -898,8 +902,7 @@ Who may do what through the tool:
 
 - Anyone who may use a calendar may **read** its settings.
 - Only a **session acting for the calendar's owner** may **change** them. An employee the owner granted, a session that
-  acts for nobody, and a scheduler run may not. A session that has read private content may not set `effort`, which is free
-  text.
+  acts for nobody, and a scheduler run may not. 
 - The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them. A call changes
   settings or limits, not both. A change that is refused says why, each problem with its line, and whether the value was at
   fault or the file already had a mistake.
@@ -1210,7 +1213,7 @@ not reach it, and nobody else messages it. An owner can stop one, and sees only 
 record (which blocks it moved, and its reasons) is read as before, by whoever may open the calendar and is on every board the
 run carried. If it read a Todo on a private board, sessions that are not on that board cannot read it.
 
-**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from words an agent gave after reading something private (see [private words](#private-words)). Keep private
+**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from private words an agent gave before no write made them (see [private words](#private-words)). Keep private
 appointments in Google, or give the block a neutral title such as "Appointment".
 
 **Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule
