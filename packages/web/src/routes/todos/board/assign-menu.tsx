@@ -18,7 +18,7 @@ import type { Employee, WorkItemCompactWire, WorkItemDetailWire } from "@/lib/ap
 import { agentOf, OperatorSelfAvatar, PersonName, personChoiceHints } from "../assignee-circles"
 import { useViewer } from "../attribution"
 import { AssigneePickerContent } from "../pickers/picker-contents"
-import { NONE_OF_YOUR_OWN, offeredEmployees } from "../own-employees"
+import { noneOfYourOwn, offeredEmployees } from "../own-employees"
 import { PersonPickerContent } from "../pickers/person-picker-content"
 import { PickerRow, PickerSheet } from "../pickers/picker-shell"
 import { MENU_ITEM_CLASS, MENU_LABEL_CLASS } from "../sprints/sprint-card-menu"
@@ -139,7 +139,8 @@ function EmployeeFlyout({ item, assign }: { item: WorkItemCompactWire; assign: C
   const departmentName = useDepartmentName()
   const personal = item.personalBoard === true
   const held = agentOf(item.assignee)
-  const roster = useMemo(() => offeredEmployees(assign.employees, item), [assign.employees, item])
+  const viewer = useViewer()
+  const roster = useMemo(() => offeredEmployees(assign.employees, item, viewer), [assign.employees, item, viewer])
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     return q ? roster.filter((employee) => employee.name.toLowerCase().includes(q) || employee.displayName.toLowerCase().includes(q) || employee.department?.toLowerCase().includes(q)) : roster
@@ -151,7 +152,7 @@ function EmployeeFlyout({ item, assign }: { item: WorkItemCompactWire; assign: C
       className={SUBMENU_CLASS}
       aria-label={`Assign ${item.id} to an employee`}
       data-testid="assign-employee-flyout"
-      empty={<EmptyNote>{none ? NONE_OF_YOUR_OWN : `No employee matches "${query.trim()}".`}</EmptyNote>}
+      empty={<EmptyNote>{none ? noneOfYourOwn(viewer) : `No employee matches "${query.trim()}".`}</EmptyNote>}
       search={none ? undefined : { value: query, onChange: setQuery, label: "Search employees", placeholder: "Search employees…", inputClassName: SEARCH_CLASS }}
     >
       {held !== null && <ClearRow testId="assign-employee-none" onPick={() => pick(null)} />}
@@ -168,7 +169,7 @@ function EmployeeFlyout({ item, assign }: { item: WorkItemCompactWire; assign: C
           <span className="flex min-w-0 flex-col items-start">
             <span className="max-w-full truncate">{employee.displayName}</span>
             <span className="max-w-full truncate text-[11px] font-normal text-[var(--text-tertiary)]">
-              {[RANK_LABEL[employee.rank], employee.department ? departmentName(employee.department) : ""].filter(Boolean).join(" · ")}
+              {[RANK_LABEL[employee.rank], employee.department && !personal ? departmentName(employee.department) : ""].filter(Boolean).join(" · ")}
             </span>
           </span>
           <MenuCheck on={held === employee.name} />

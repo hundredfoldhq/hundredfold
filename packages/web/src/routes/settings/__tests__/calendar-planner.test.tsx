@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   asked.length = 0
   planner = { employee: null, offer: true, unavailable: null }
-  accounts.listOwnEmployees.mockResolvedValue([])
+  accounts.listOwnEmployees.mockResolvedValue({ employees: [], lent: [] })
   gateway.handle.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     asked.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
@@ -75,7 +75,7 @@ describe('the planner', () => {
 
   it('names the planner, links to a chat with it, and says it follows the default model when its file names none', async () => {
     planner = { employee: 'planner', offer: false, unavailable: null }
-    accounts.listOwnEmployees.mockResolvedValue([{ name: 'planner', displayName: 'Planner', department: 'mine', persona: 'p', engine: 'claude', model: null, runModel: null }])
+    accounts.listOwnEmployees.mockResolvedValue({ employees: [{ name: 'planner', displayName: 'Planner', department: 'mine', persona: 'p', engine: 'claude', model: null, runModel: null }], lent: [] })
     show()
     const row = await screen.findByTestId('planner')
     await waitFor(() => expect(within(row).getByText('Claude · Follows the default model')).toBeTruthy())

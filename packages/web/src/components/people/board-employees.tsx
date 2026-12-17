@@ -21,10 +21,10 @@ export function grantText(mode: ShareMode): string {
 /** Under the departments' key, which a grant made anywhere else refreshes. */
 const employeesKey = (mode: ShareMode, department: string) => ["departments", department, "employees", mode] as const
 
-function useBoardEmployees(mode: ShareMode, department: string) {
+function useBoardEmployees(mode: ShareMode, department: string, enabled: boolean) {
   const queryClient = useQueryClient()
   const api = endpoints(mode)
-  const granted = useQuery({ queryKey: employeesKey(mode, department), queryFn: () => api.employees(department) })
+  const granted = useQuery({ queryKey: employeesKey(mode, department), queryFn: () => api.employees(department), enabled })
   const change = useMutation({
     mutationFn: ({ employee, add }: { employee: string; add: boolean }) => (add ? api.addEmployee : api.removeEmployee)(department, employee),
     onSuccess: (employees) => queryClient.setQueryData(employeesKey(mode, department), employees),
@@ -45,7 +45,9 @@ const ERROR = "text-[length:var(--text-footnote)] text-[var(--system-red)]"
 /** The employees granted on a private board, for whoever may change them: its owner. `titled` where the dialog's title
  *  says what they are already. */
 export function BoardEmployees({ department, mode, personal, titled = false }: { department: string; mode: ShareMode; personal: boolean; titled?: boolean }) {
-  const { granted, change } = useBoardEmployees(mode, department)
+  // The operator's personal board answers for itself: its own employees and those added before come from one route, whatever its slug.
+  const own = personal && mode === "operator"
+  const { granted, change } = useBoardEmployees(mode, department, !own)
   const section = useRef<HTMLElement>(null)
   const grantId = useId()
   // The button pressed goes with its row, and the dialog would lose the keyboard with it.
@@ -53,9 +55,9 @@ export function BoardEmployees({ department, mode, personal, titled = false }: {
   return (
     <section ref={section} tabIndex={-1} aria-label="Employees" className={`outline-none ${titled ? "mt-1" : "mt-5"}`} data-testid="board-employees">
       {!titled && <h3 className={HEADING}>Employees</h3>}
-      {personal && mode === "operator" && <div className="mb-5"><OwnEmployees /></div>}
+      {own && <OwnEmployees />}
       {!personal && <p id={grantId} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{grantText(mode)}</p>}
-      {granted.isPending && !(personal && mode === "operator") && <p className={NOTE}>Loading…</p>}
+      {!own && granted.isPending && <p className={NOTE}>Loading…</p>}
       {granted.isError && <p role="alert" className={ERROR}>{accountsErrorText(granted.error, "Couldn't load the employees.")}</p>}
       {granted.isSuccess && (
         <Granted names={granted.data} department={department} mode={mode} personal={personal} busy={change.isPending} onChange={onChange} describedBy={grantId} />

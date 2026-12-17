@@ -9,6 +9,7 @@ import { workItemNode } from "./fixtures/task-wire"
 import { AutoDispatchOffMark, AutoDispatchStateMark, autoDispatchApplies } from "../auto-dispatch-mark"
 import { cardDispatchRow } from "../board/dispatch-row"
 import { NewTodoDialog } from "../new-todo-dialog"
+import { noneOfYourOwn, offeredEmployees } from "../own-employees"
 import { AssigneePickerContent } from "../pickers/picker-contents"
 import { ChipCluster } from "../task-page/chip-cluster"
 import TaskPage from "../task-page/task-page"
@@ -189,6 +190,22 @@ describe("the other places that give a Todo to an employee", () => {
     expect([...document.querySelectorAll<HTMLElement>("[data-picker-row]")].map((row) => row.dataset.testid)).toEqual(["assignee-option-@operator"])
     expect(screen.getByText(/You have no employees yet/)).toBeTruthy()
     expect(screen.queryByTestId("assignee-search")).toBeNull()
+  })
+})
+
+describe("whom a Todo may be given to", () => {
+  const roster = [MASON, ADA, { ...ADA, name: "sys", system: true }]
+  it("is the employees of the board's own department on a personal board, and any but a system one elsewhere", () => {
+    expect(offeredEmployees(roster, { department: "mine", personalBoard: true }).map((one) => one.name)).toEqual(["ada"])
+    expect(offeredEmployees(roster, { department: "platform" }).map((one) => one.name)).toEqual(["mason", "ada"])
+    expect(offeredEmployees(roster, { department: null, personalBoard: true })).toEqual([])
+  })
+
+  it("is nobody on a member's personal board, whose own employees come later, and says so", () => {
+    expect(offeredEmployees(roster, { department: "mine", personalBoard: true }, "member")).toEqual([])
+    expect(offeredEmployees(roster, { department: "platform" }, "member")).toHaveLength(2)
+    expect(noneOfYourOwn("member")).toBe("A Todo on a personal board is not given to an employee.")
+    expect(noneOfYourOwn()).toMatch(/Add one under Employees/)
   })
 })
 

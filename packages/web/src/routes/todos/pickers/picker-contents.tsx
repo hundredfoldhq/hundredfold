@@ -12,12 +12,12 @@ import { DepartmentPrefix, RailPriorityBars } from "../task-page/rail-rows"
 import { departmentTitleOf } from "@/lib/department-name"
 import { useDepartmentName } from "@/hooks/use-department-name"
 import type { DepartmentRowWire } from "@/lib/department-api"
-import { MemberName } from "../attribution"
+import { MemberName, useViewer } from "../attribution"
 import type { CreatorKeeps, MemberCreator } from "@/hooks/use-member-creator-keeps"
 import { PickerNote, PickerRow } from "./picker-shell"
 import { heldInPicker, OperatorAssignRow } from "./operator-assign-row"
 import { OPERATOR_ASSIGNEE } from "../util"
-import { NONE_OF_YOUR_OWN, offeredEmployees } from "../own-employees"
+import { noneOfYourOwn, offeredEmployees } from "../own-employees"
 
 /* Todos v2 slice 6 — the picker CONTENTS (design-doc §7.3): one component per
  * property, rendered by either shell (popover desktop / bottom sheet mobile).
@@ -86,8 +86,8 @@ export function PriorityPickerContent({
 }
 
 /** Why no agent is listed, when none is. */
-function NoAgentsNote({ none, query }: { none: boolean; query: string }) {
-  if (none) return <PickerNote><span className="text-[var(--text-secondary)]">{NONE_OF_YOUR_OWN}</span></PickerNote>
+function NoAgentsNote({ none, query, viewer }: { none: boolean; query: string; viewer: "operator" | "member" }) {
+  if (none) return <PickerNote><span className="text-[var(--text-secondary)]">{noneOfYourOwn(viewer)}</span></PickerNote>
   return <PickerNote>No agent matches "{query.trim()}".</PickerNote>
 }
 
@@ -109,7 +109,8 @@ export function AssigneePickerContent({
   // Without a person slot beside it (`offerOperator`), the operator is assigned here as it always was, and clearing clears them too.
   const personal = detail.workItem.personalBoard === true
   const current = heldInPicker(detail.workItem.assignee, offerOperator)
-  const offered = useMemo(() => offeredEmployees(employees, detail.workItem), [employees, detail.workItem])
+  const viewer = useViewer()
+  const offered = useMemo(() => offeredEmployees(employees, detail.workItem, viewer), [employees, detail.workItem, viewer])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return offered
@@ -150,7 +151,8 @@ export function AssigneePickerContent({
             sheet={sheet}
             glyph={<EmployeeAvatar name={employee.name} size={22} fontSize={12} className="bg-[var(--fill-secondary)]" />}
             label={employee.displayName}
-            sub={employee.department ? departmentName(employee.department) : undefined}
+            // On a personal board every one is of its own department, which would only say so again.
+            sub={employee.department && !personal ? departmentName(employee.department) : undefined}
             checked={current === employee.name}
             onSelect={() => {
               if (current !== employee.name) commit(employee.name)
@@ -159,7 +161,7 @@ export function AssigneePickerContent({
             testId={`assignee-option-${employee.name}`}
           />
         ))}
-        {filtered.length === 0 && <NoAgentsNote none={none} query={query} />}
+        {filtered.length === 0 && <NoAgentsNote none={none} query={query} viewer={viewer} />}
       </div>
     </>
   )

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const api = vi.hoisted(() => ({
   getBoardEmployees: vi.fn(), addBoardEmployee: vi.fn(), removeBoardEmployee: vi.fn(),
   getMemberBoardEmployees: vi.fn(), memberAddBoardEmployee: vi.fn(), memberRemoveBoardEmployee: vi.fn(),
-  getBoardRoster: vi.fn(), listOwnEmployees: vi.fn(),
+  getBoardRoster: vi.fn(), listOwnEmployees: vi.fn(), removeOwnEmployee: vi.fn(),
 }))
 const org = vi.hoisted(() => ({ getOrg: vi.fn(), getDepartments: vi.fn(async () => ({ departments: [{ slug: "mine", personal: true }] })) }))
 vi.mock("@/lib/accounts-api", async (importActual) => ({ ...(await importActual<typeof import("@/lib/accounts-api")>()), accountsApi: api }))
@@ -137,26 +137,18 @@ describe("what adding one gives", () => {
 })
 
 describe("the dialog of a personal board", () => {
-  it("has your employees and those added before, no people, and lends no more", async () => {
-    api.listOwnEmployees.mockResolvedValue([])
-    show(<BoardShareDialog department="mine" mode="operator" people={false} employees personal open onClose={() => {}} />)
+  it("has your employees and those added before, from the one route, no people, and lends no more", async () => {
+    api.listOwnEmployees.mockResolvedValue({ employees: [], lent: ["planner"] })
+    show(<BoardShareDialog department="personal" mode="operator" people={false} employees personal open onClose={() => {}} />)
     expect(await screen.findByRole("heading", { name: "Employees on Personal" })).toBeTruthy()
     expect(await screen.findByTestId("own-employees")).toBeTruthy()
     expect(await screen.findByRole("heading", { name: "Added before" })).toBeTruthy()
     expect((await screen.findByTestId("board-employee-planner")).textContent).toContain("Planner")
     expect(screen.queryByLabelText("Email")).toBeNull()
     expect(screen.queryByRole("listbox", { name: "Employee to add" })).toBeNull()
+    // The board's own grant routes share a path with this one where its slug is `personal`, so they are never asked.
     expect(api.getBoardRoster).not.toHaveBeenCalled()
-  })
-
-  it("takes one added before off, once asked again", async () => {
-    api.listOwnEmployees.mockResolvedValue([])
-    api.removeBoardEmployee.mockResolvedValue([])
-    show(<BoardEmployees department="mine" mode="operator" personal />)
-    fireEvent.click(await screen.findByRole("button", { name: "Remove Planner" }))
-    expect(api.removeBoardEmployee).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "Remove" }))
-    await waitFor(() => expect(api.removeBoardEmployee).toHaveBeenCalledWith("mine", "planner"))
+    expect(api.getBoardEmployees).not.toHaveBeenCalled()
   })
 
   it("shows a member only what was added before, and none of the rest", async () => {

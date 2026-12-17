@@ -9,10 +9,13 @@ export interface OfferedTo {
   personalBoard?: true
 }
 
-export function offeredEmployees<T extends Pick<Employee, "department" | "system">>(employees: readonly T[], todo: OfferedTo): T[] {
+export function offeredEmployees<T extends Pick<Employee, "department" | "system">>(employees: readonly T[], todo: OfferedTo, viewer: "operator" | "member" = "operator"): T[] {
   const open = employees.filter((employee) => !employee.system)
-  return todo.personalBoard === true ? open.filter((employee) => todo.department !== null && employee.department === todo.department) : open
+  if (todo.personalBoard !== true) return open
+  // A board member has none of their own yet (their screens come later), so a Todo of theirs is given to nobody.
+  return viewer === "member" ? [] : open.filter((employee) => todo.department !== null && employee.department === todo.department)
 }
 
 /** What the list says when a personal board has no employee of its own to offer. */
-export const NONE_OF_YOUR_OWN = "You have no employees yet. Add one under Employees on your personal board."
+export const noneOfYourOwn = (viewer: "operator" | "member" = "operator"): string =>
+  (viewer === "member" ? "A Todo on a personal board is not given to an employee." : "You have no employees yet. Add one under Employees on your personal board.")

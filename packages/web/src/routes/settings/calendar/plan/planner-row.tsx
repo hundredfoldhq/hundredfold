@@ -42,7 +42,7 @@ function Present({ name }: { name: string }) {
   const org = useOrg()
   // Only the person's own employees are listed here; one the file names that is not theirs has no model line.
   const own = useQuery({ queryKey: ["own-employees"], queryFn: accountsApi.listOwnEmployees, retry: false })
-  const found = own.data?.find((employee) => employee.name === name)
+  const found = own.data?.employees.find((employee) => employee.name === name)
   const displayName = org.data?.employees.find((employee) => employee.name === name)?.displayName ?? found?.displayName ?? slugTitle(name)
   return (
     <FieldBlock>

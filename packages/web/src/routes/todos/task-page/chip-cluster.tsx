@@ -75,17 +75,18 @@ function OwnerChips({ item, byName, rowFor, mobile }: OwnerChipProps) {
   const onClearPerson = personPick?.onClear
   const removeLabel = removePersonLabel(item, viewer)
   const agentPick = rowFor("assignee")
+  const showAgent = !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null
   const onClearAssignee = agentPick?.onClear
   const clearClass = `absolute right-0 top-0 ${mobile ? "size-[34px]" : "size-7"}`
   return (
     <>
-      <div className="relative flex-none">
+      {showAgent && <div className="relative flex-none">
         <Chip mobile={mobile} label="Agent" testId="chip-assignee" clearSlot={!!onClearAssignee} onOpen={agentPick?.onOpen}>
           <AgentChipBody item={item} byName={byName} viewer={viewer} />
         </Chip>
         {/* Sibling of the pill, laid over the room `clearSlot` reserved: the chip itself is a button, so the × cannot live inside it. */}
         {onClearAssignee && <RemoveButton label="Remove agent" testId="chip-assignee-clear" onClick={onClearAssignee} className={clearClass} />}
-      </div>
+      </div>}
       <div className="relative flex-none">
         <Chip mobile={mobile} label="Person" testId="chip-person" clearSlot={!!onClearPerson} onOpen={personPick?.onOpen}>
           <PersonCircle person={item.humanAssignee} size={20} />

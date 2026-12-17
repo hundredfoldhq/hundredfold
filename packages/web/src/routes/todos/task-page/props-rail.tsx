@@ -111,6 +111,8 @@ export function PropsRail({
   const statusPick = pick("status")
   const prioPick = pick("priority")
   const assigneePick = pick("assignee")
+  // A board member has no employee of their own to give a personal Todo to yet, so the row is theirs only while one holds it.
+  const showAgent = !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
@@ -134,7 +136,7 @@ export function PropsRail({
         </RailRow>
         {prioPick?.picker}
       </div>
-      <div className="relative">
+      {showAgent && <div className="relative">
         <RailRow testId="rail-assignee" label="Agent" onOpen={assigneePick?.onOpen} open={assigneePick?.open}>
           {agent ? (
             <>
@@ -165,7 +167,7 @@ export function PropsRail({
           />
         )}
         {assigneePick?.picker}
-      </div>
+      </div>}
       <div className="relative">
         <RailRow testId="rail-person" label="Person" onOpen={personPick?.onOpen} open={personPick?.open}>
           <PersonCircle person={item.humanAssignee} size={20} />

@@ -124,6 +124,8 @@ async function operatorTime(call) {
   await call('PUT', `/api/calendar/overrides/${workday(3)}`, { kind: 'stop_early', ranges: [['00:00', '15:00']] })
 }
 
+/** Not every day: a month leaves out what happens every day. */
+const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri']
 const EVERY_DAY = ['mon', 'wed', 'fri', 'sat', 'sun', 'tue', 'thu']
 
 /** Repeating Todos: one with a stack, one with its stack full, one skipped when missed, a paused one and a monthly one. */
@@ -376,6 +378,30 @@ async function privateBoards(call) {
   return { personal, hiring: slug, hiringTodo: hiring }
 }
 
+/**
+ * Employees of the operator's own, on their personal board: one made here, beside the planner the calendar made when it was
+ * turned on, and one lent to the board before it had employees of its own, which only the database can say now (the route
+ * refuses to lend to a personal board). Two Todos of the personal board go to the first, and a repeat on it starts it.
+ */
+async function ownEmployees(call, boards) {
+  const ada = (await call('POST', '/api/boards/personal/employees', { displayName: 'Reading helper', persona: 'You keep my reading list and say what to read next.' })).name
+  const Database = requireFrom('better-sqlite3')
+  const db = new Database(path.join(home, 'sessions', 'registry.db'))
+  db.prepare('INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, ?, ?)').run(boards.personal, 'illustrator', 'seed', new Date().toISOString())
+  db.close()
+  const given = await todo(call, 'Book the dentist', { department: boards.personal })
+  await call('POST', `/api/work-items/${given}/assign`, { assignee: ada })
+  await call('POST', '/api/calendar/series', {
+    board: boards.personal, kind: 'skippable', startsOn: dayFrom(0), rule: { freq: 'weekly', interval: 1, days: WEEKDAYS }, fixedTime: '09:30',
+    template: { title: 'Tidy the reading list', assignee: ada, autoStart: true },
+  })
+  await call('POST', '/api/calendar/series', {
+    board: boards.personal, kind: 'must_do', startsOn: dayFrom(1), rule: { freq: 'weekly', interval: 1, days: WEEKDAYS },
+    template: { title: 'Sort the post', assignee: ada, autoStart: true },
+  })
+  return { ada, given }
+}
+
 /** Who is on them: an employee on the operator's private board and on one a member made, and a person on it who does not own it.
  *  A personal board is lent nobody's employees. */
 async function onPrivateBoards(call, boards, people) {
@@ -395,6 +421,8 @@ async function seedWorld() {
   const ids = await operatorTodos(call)
   const boards = await privateBoards(call)
   ids.errand = await todo(call, 'Collect the parcel', { department: boards.personal })
+  const own = await ownEmployees(call, boards)
+  ids.given = own.given
   const { department: board } = (await call('GET', `/api/work-items/${ids.release}`)).workItem
   const made = await series(call, board ?? boards.personal)
   await letStacksBuild(call, made)
@@ -410,7 +438,7 @@ async function seedWorld() {
   await hookRuns(call)
   const cookies = Object.fromEntries(Object.entries(people).map(([key, { cookie, id }]) => [key, { cookie, id }]))
   breakConfig(`user-${people.priya.id}`)
-  const world = { ids, boards: { ...all, studio: 'studio' }, series: made, blocks, runs, people: cookies, shared, account }
+  const world = { ids, own: own.ada, boards: { ...all, studio: 'studio' }, series: made, blocks, runs, people: cookies, shared, account }
   fs.writeFileSync(path.join(home, WORLD_FILE), JSON.stringify(world, null, 2))
   console.log('calendar seeded')
 }

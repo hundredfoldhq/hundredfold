@@ -6,7 +6,9 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { ModelSelectorRow, type SelectorValue } from "@/components/chat/model-selector-row"
+import { useOrg } from "@/hooks/use-employees"
 import { accountsApi, AccountsError, type OwnEmployeeFields, type OwnEmployeeWire } from "@/lib/accounts-api"
+import { slugTitle } from "@/lib/department-name"
 import { engineDisplayName } from "@/lib/engine-names"
 import { accountsErrorText } from "./errors"
 import { RemoveControl } from "./remove-control"
@@ -65,7 +67,7 @@ function Form({ employee, busy, error, onSave, onCancel }: {
     <form className="flex flex-col gap-2.5 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5" data-testid="own-employee-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${ids}-name`} className={LABEL}>Name</label>
-        <Input id={`${ids}-name`} value={name} maxLength={80} autoFocus onChange={(event) => setName(event.target.value)} />
+        <Input id={`${ids}-name`} className="max-md:h-11" value={name} maxLength={80} autoFocus onChange={(event) => setName(event.target.value)} />
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${ids}-does`} className={LABEL}>What it does</label>
@@ -118,7 +120,31 @@ function Row({ employee, busy, onChange, onRemove }: {
   )
 }
 
-/** The person's own employees and the form for them. `lent` is what the rest of the dialog holds: those lent before, which it shows after. */
+/** Those lent to the board before it had employees of its own: they keep what they could read, and can be taken off. */
+function AddedBefore({ names, busy, onRemove }: { names: readonly string[]; busy: boolean; onRemove: (name: string) => void }) {
+  const org = useOrg()
+  if (names.length === 0) return null
+  const nameOf = (name: string) => org.data?.employees.find((one) => one.name === name)?.displayName ?? slugTitle(name)
+  return (
+    <section aria-label="Added before" className="mt-5" data-testid="added-before">
+      <h3 className={HEADING}>Added before</h3>
+      <p className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+        Lent to this board before it had employees of its own. They keep what they could read, are never given your Todos, and can be removed.
+      </p>
+      <ul className="flex flex-col gap-2">
+        {names.map((name) => (
+          <li key={name} data-testid={`board-employee-${name}`} className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5">
+            <EmployeeAvatar name={name} size={28} />
+            <span className="min-w-32 flex-1 truncate text-[length:var(--text-subheadline)] text-[var(--text-primary)]">{nameOf(name)}</span>
+            <RemoveControl name={nameOf(name)} isSelf={false} busy={busy} onRemove={() => onRemove(name)} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The person's own employees, the form for them, and those added before. */
 export function OwnEmployees() {
   const queryClient = useQueryClient()
   const list = useQuery({ queryKey: OWN_EMPLOYEES_KEY, queryFn: accountsApi.listOwnEmployees, retry: false })
@@ -151,7 +177,7 @@ export function OwnEmployees() {
   if (list.isPending) return <p className={NOTE}>Loading…</p>
   if (isUnsettled(list.error)) return <NotYet />
   if (list.isError) return <p role="alert" className={ERROR}>{accountsErrorText(list.error, "Couldn't load your employees.")}</p>
-  const employees = list.data
+  const { employees, lent } = list.data
   const busy = save.isPending || remove.isPending
   const form = (name: string | null, employee?: OwnEmployeeWire) => (
     <Form
@@ -178,6 +204,7 @@ export function OwnEmployees() {
           <Button ref={adding} variant="secondary" disabled={editing !== null} onClick={() => { save.reset(); setEditing("new") }}>Add an employee</Button>
         </div>
       )}
+      <AddedBefore names={lent} busy={busy} onRemove={(name) => remove.mutate(name)} />
     </div>
   )
 }

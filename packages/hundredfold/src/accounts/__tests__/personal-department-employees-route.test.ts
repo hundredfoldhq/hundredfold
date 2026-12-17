@@ -187,6 +187,31 @@ describe("changing and removing one", () => {
   });
 });
 
+describe("what was lent to the board before it had employees of its own", () => {
+  const lend = (department: string, employee: string) =>
+    h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, 'seed', ?)").run(department, employee, new Date().toISOString());
+
+  it("is listed with the person's own, and taken off by the same route as one of them, for nobody else's board", async () => {
+    expect((await op("GET", BASE)).body.lent).toEqual([]);
+    lend(s.opBoard, "alice");
+    expect((await op("GET", BASE)).body.lent).toEqual(["alice"]);
+    // Another person's board lent nothing, and their route does not reach this one's.
+    expect((await sam("GET", BASE)).body.lent).toEqual([]);
+    expect((await sam("DELETE", `${BASE}/alice`)).status).toBe(404);
+    expect((await op("GET", BASE)).body.lent).toEqual(["alice"]);
+    const gone = await op("DELETE", `${BASE}/alice`);
+    expect([gone.status, gone.body]).toEqual([200, { deleted: "alice", lent: true }]);
+    expect((await op("GET", BASE)).body.lent).toEqual([]);
+    expect((await op("DELETE", `${BASE}/alice`)).status).toBe(404);
+  });
+
+  it("takes an employee off that has since left, and never a name nobody lent", async () => {
+    lend(s.opBoard, "gone-away");
+    expect((await op("DELETE", `${BASE}/gone-away`)).status).toBe(200);
+    expect((await op("DELETE", `${BASE}/never-lent`)).status).toBe(404);
+  });
+});
+
 describe("who may ask", () => {
   it("makes the other owner's own, not the operator's", async () => {
     const made = await sam("POST", BASE, { displayName: "Sams Scribe", persona: "x" });
