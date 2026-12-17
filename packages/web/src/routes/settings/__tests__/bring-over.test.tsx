@@ -101,10 +101,16 @@ describe("the dialog", () => {
     api.preview.mockResolvedValue({ kind: "ready", preview: plan({ replacedReasons: 2, privateWords: 0, moves: {}, closesOnly: true, turnsOnOperator: true, takesZone: false }) })
     await open()
     const shown = await screen.findByTestId("bring-over-plan")
-    expect(shown.textContent).toContain("2 blocks you placed have reasons you typed. They are lost when the blocks move")
+    expect(shown.textContent).toContain("The reasons you wrote on 2 blocks are not kept: each block says it was brought over.")
     expect(shown.textContent).not.toContain("stay on this calendar")
     expect(shown.textContent).toContain("Nothing is carried. This calendar is only turned off")
     expect(shown.textContent).toContain("in its own zone (Europe/London)")
+  })
+
+  it("says the same of one block's reason", async () => {
+    api.preview.mockResolvedValue({ kind: "ready", preview: plan({ replacedReasons: 1 }) })
+    await open()
+    expect((await screen.findByTestId("bring-over-plan")).textContent).toContain("The reason you wrote on 1 block is not kept: the block says it was brought over.")
   })
 
   it("sends the fingerprint of what was shown, and closes when it is done", async () => {
