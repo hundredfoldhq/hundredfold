@@ -9,6 +9,8 @@ import { OPERATOR_ASSIGNEE } from "./util"
 /** Which of a Todo's two assignee slots a circle is. */
 export type AssignSlot = "employee" | "person"
 
+/* Every circle sits in a `flex` wrapper (or is a `block`), never in a plain inline line box: the line box would add the font's strut
+ * under a filled circle and not under an empty one, and the pair would sit a few pixels off one line. */
 /* A Todo's two assignees as two small circles, the person left and the agent right, on the board card and the
  * list row, on every instance. Both are always circles, whoever or whatever they hold. They answer different questions and are set apart: the person is who is responsible,
  * the agent is who does the work. An empty slot is a dashed outline so the pair never changes width or reads as missing data. */
@@ -20,7 +22,7 @@ function EmptyCircle({ size, label, testId }: { size: number; label: string; tes
       aria-label={label}
       title={label}
       data-testid={testId}
-      className="inline-block flex-none rounded-full border border-dashed border-[var(--text-quaternary)]"
+      className="block flex-none rounded-full border border-dashed border-[var(--text-quaternary)]"
       style={{ width: size, height: size }}
     />
   )
@@ -40,12 +42,12 @@ export function PersonCircle({ person, size = 20 }: { person: string | null | un
   if (!person) return <EmptyCircle size={size} label="No person" testId="person-circle-empty" />
   if (person === OPERATOR_ASSIGNEE) {
     return (
-      <span title={viewer === "member" ? "Operator" : self.label} data-testid="person-circle" className="flex-none">
+      <span title={viewer === "member" ? "Operator" : self.label} data-testid="person-circle" className="flex flex-none">
         <OperatorSelfAvatar self={self} size={size} round />
       </span>
     )
   }
-  return <span data-testid="person-circle" className="flex-none"><MemberAvatar identity={person} size={size} round /></span>
+  return <span data-testid="person-circle" className="flex flex-none"><MemberAvatar identity={person} size={size} round /></span>
 }
 
 /** The person's name where a row spells it out: the operator reads as themselves to themselves (see `useOperatorSelf`) and "Operator" to a board member. */
@@ -71,14 +73,14 @@ export function AgentCircle({ assignee, name, size = 20, waitsOnYou = false }: {
   const agent = agentOf(assignee)
   if (!agent && waitsOnYou) {
     return (
-      <span title="Needs the operator" data-testid="agent-circle-operator" className="flex-none">
+      <span title="Needs the operator" data-testid="agent-circle-operator" className="flex flex-none">
         <EmployeeAvatar name="operator" fallback={OPERATOR_DEFAULT_EMOJI} size={size} fontSize={Math.round(size * 0.55)} className="bg-[var(--fill-secondary)]" />
       </span>
     )
   }
   if (!agent) return <EmptyCircle size={size} label="No agent" testId="agent-circle-empty" />
   return (
-    <span title={name ?? agent} data-testid="agent-circle" className="flex-none">
+    <span title={name ?? agent} data-testid="agent-circle" className="flex flex-none">
       <EmployeeAvatar name={agent} size={size} fontSize={Math.round(size * 0.55)} className="bg-[var(--fill-secondary)]" />
     </span>
   )

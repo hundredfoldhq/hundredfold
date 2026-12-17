@@ -155,6 +155,19 @@ describe.each(surfaces)("on the %s, both slots are circles", (_name, draw) => {
     }
   })
 
+  // jsdom has no layout, so this pins the cause of the pair sitting a few pixels off one line: a badge inside a plain inline wrapper
+  // gets a line box (the font's strut) under it, and an empty slot has none. A badge must be a flex item or a block itself.
+  it.each(states)("%s: no badge sits in an inline line box, so both circles share one line", async (_state, over) => {
+    draw(compact(over))
+    const pair = screen.getByTestId("assignee-circles")
+    if (over.humanAssignee === "user:ada1") await waitFor(() => expect(within(pair).getByTestId("human-avatar").getAttribute("aria-label")).toBe("Ada Lovelace"))
+    for (const slot of pair.children) {
+      const badge = slotBadge(slot) as HTMLElement
+      const hasClass = (el: Element | null, name: string) => !!el && (el.getAttribute("class") ?? "").split(/\s+/).includes(name)
+      expect(hasClass(badge, "block") || hasClass(badge.parentElement, "flex"), badge.parentElement?.outerHTML).toBe(true)
+    }
+  })
+
   it("draws a person's initials in a circle, never a rounded square, while the directory is still answering too", () => {
     draw(compact({ humanAssignee: "user:ada1" }))
     const badge = within(screen.getByTestId("assignee-circles")).getByTestId("person-circle").firstElementChild as HTMLElement
