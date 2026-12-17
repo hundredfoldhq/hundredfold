@@ -111,11 +111,11 @@ const VIEWS = [
   scene('starts-phone', 'Phone: the same line in the week\'s list', { at: ['phone'], open: async (page) => { await phoneWeek(page); await startLine(page); await settle(page) } }),
   scene('starts-phone-month', 'Phone: the month, and the day picked in it', { at: ['phone'], open: async (page) => { await phoneView(page, 'Month'); await page.getByTestId('phone-month').waitFor() } }),
   scene('tab-week-deadlines', 'Week: the rest of a day\'s deadlines opened', { at: ['desktop'], open: async (page) => { await calendar(page); await openDeadlines(page) } }),
-  scene('phone-deadlines', 'Phone: a day with more deadlines than it shows', { at: ['phone'], open: deadlineDay }),
+  scene('phone-deadlines', 'Phone: a day with more deadlines than it shows', { at: ['phone'], time: '17:30', open: deadlineDay }),
   scene('phone-due', 'Phone: everything due that day, and at any time', { at: ['phone'], root: DIALOG, open: dueSheet }),
   scene('phone-month', 'Phone: the month', { at: ['phone'], open: async (page) => { await phoneView(page, 'Month'); await page.getByTestId('phone-month').waitFor() } }),
-  scene('phone-day-off', 'Phone: a day off with an all-day event', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, workday(4)); await page.waitForTimeout(500) } }),
-  scene('phone-day-full', 'Phone: tomorrow', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, dayFrom(1)); await page.waitForTimeout(500) } }),
+  scene('phone-day-off', 'Phone: a day off with an all-day event', { at: ['phone'], time: '17:30', open: async (page) => { await calendar(page); await goToDay(page, workday(4)); await page.waitForTimeout(500) } }),
+  scene('phone-day-full', 'Phone: tomorrow', { at: ['phone'], time: '17:30', open: async (page) => { await calendar(page); await goToDay(page, dayFrom(1)); await page.waitForTimeout(500) } }),
   scene('phone-risk', 'Phone: At risk', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
   scene('phone-unscheduled', 'Phone: Unscheduled', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'Unscheduled') } }),
   scene('phone-repeating', 'Phone: Repeating', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'Repeating') } }),
@@ -222,7 +222,7 @@ const EDITORS = [
   over('event-edit', 'Editing a Fixed event that repeats', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(3)); await press(page, card(page, 'Team standup')); await inDialog(page).getByLabel('Note (optional)').waitFor() }),
   over('busy-edit', 'Editing a busy block that repeats', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(1)); await press(page, card(page, 'Lunch')); await inDialog(page).waitFor() }),
   over('busy-untitled', 'Editing busy time with no title', async (page, { phone }) => { await calendar(page); if (phone) await goToDay(page, workday(2)); await press(page, page.getByRole('button', { name: /^Busy, Unavailable/ }).first()); await inDialog(page).getByLabel('Title (optional)').waitFor() }),
-  scene('phone-day-untitled', 'Phone: a whole day blocked out with no title, which reads as Days off', { at: ['phone'], open: async (page) => { await calendar(page); await goToDay(page, saturday()); await page.getByText(/, day off/).waitFor(); await settle(page) } }),
+  scene('phone-day-untitled', 'Phone: a whole day blocked out with no title, which reads as Days off', { at: ['phone'], time: '17:30', open: async (page) => { await calendar(page); await goToDay(page, saturday()); await page.getByText(/, day off/).waitFor(); await settle(page) } }),
   scene('day-menu', 'A day\'s menu', { root: MENU, open: dayMenu(workday(2)) }),
   scene('day-menu-changed', 'The menu of a day with changed hours', { root: MENU, open: dayMenu(workday(3)) }),
   over('day-block', 'Block time from a day\'s menu', fromDayMenu('Block time…')),
@@ -247,7 +247,9 @@ const EDITORS = [
     await page.getByRole('alertdialog').waitFor()
     await page.mouse.move(2, 2)
   }, shows: 'Leave the calendar?' }),
-  over('series-delete', 'Deleting a repeating Todo', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Delete', exact: true }).click(); await page.getByRole('button', { name: /^Delete and close/ }).scrollIntoViewIfNeeded() }),
+  over('series-delete', 'Deleting a repeating Todo', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Delete', exact: true }).click(); // To the end of the form, where the question is the last thing in it and sits over nothing.
+    await page.getByRole('button', { name: /^Delete and close/ }).evaluate((button) => { for (let el = button.parentElement; el; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { el.scrollTop = el.scrollHeight; break } })
+    await page.mouse.move(2, 2) }),
 ]
 
 /* ── The scheduler ──────────────────────────────────────────────────────────── */
@@ -379,7 +381,7 @@ const STATES = [
     at: ['desktop'], root: DIALOG, setup: refusing('**/api/calendar/replan-from-now', 409, { error: 'Your calendar is off', code: 'calendar_owner_off' }),
     open: async (page) => { await openBar(page); await page.getByRole('button', { name: 'Re-plan from now' }).click(); await page.getByRole('alert').first().waitFor() },
   }),
-  scene('member', 'A member\'s own calendar', { who: 'mia' }),
+  scene('member', 'A member\'s own calendar', { who: 'mia', time: '17:30' }),
   scene('member-lists', 'A member\'s lists', { who: 'mia', open: async (page) => { await calendar(page); await toList(page, 'Repeating') } }),
 ]
 
