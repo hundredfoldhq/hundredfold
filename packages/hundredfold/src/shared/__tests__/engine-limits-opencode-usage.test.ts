@@ -14,8 +14,9 @@ import { readEngineHealth } from "../engine-health.js";
 import { recordMeteredExhaustion } from "../engine-health-meter.js";
 import { collectOpencodeAccounts } from "../engine-limits-opencode-accounts.js";
 import { OPENCODE_UNMETERED_REASON } from "../engine-limits-opencode.js";
-import { collectGoUsage, goProvidersInUse, providerHealthBuckets, withEngineUsage } from "../engine-limits-opencode-usage.js";
+import { collectGoUsage, collectOpenrouterUsage, goProvidersInUse, openrouterProvidersInUse, providerHealthBuckets, withEngineUsage } from "../engine-limits-opencode-usage.js";
 import { forgetGoUsageCacheForTest, parseGoUsage, unavailableUsage } from "../opencode-go-usage.js";
+import { forgetOpenrouterUsageCacheForTest } from "../openrouter-usage.js";
 
 const NOW = new Date("2026-11-22T12:00:00Z");
 const HOUR = 3_600_000;
@@ -42,7 +43,7 @@ const ACCOUNTS = {
   second: { provider: "go-second", base: "opencode-go", keyEnv: "GO_SECOND_KEY", usageLimits: { monthlyUsd: { "*": 60 } } },
 };
 
-beforeEach(() => { fs.mkdirSync(path.join(TEST_HOME, "tmp"), { recursive: true }); forgetGoUsageCacheForTest(); });
+beforeEach(() => { fs.mkdirSync(path.join(TEST_HOME, "tmp"), { recursive: true }); forgetGoUsageCacheForTest(); forgetOpenrouterUsageCacheForTest(); });
 afterEach(() => fs.rmSync(TEST_HOME, { recursive: true, force: true }));
 
 describe("goProvidersInUse", () => {
@@ -168,5 +169,74 @@ describe("feeding engine health without counting twice", () => {
   it("records nothing for a provider under its limits, and an old ledger spend a fresh reading says is gone no longer holds it", () => {
     recordMeteredExhaustion(providerHealthBuckets([ledgerBucket("opencode-go/flash", 100)], new Map([["opencode-go", reading(10, 20, 30)]])), NOW);
     expect(readEngineHealth(NOW)["opencode/opencode-go"]).toBeUndefined();
+  });
+});
+
+describe("OpenRouter's reading", () => {
+  const unmetered = (): EngineLimitEngineSnapshot => ({
+    name: "opencode", available: true, status: "unsupported", source: "model-registry", refreshedAt: NOW.toISOString(), defaultModel: "openrouter/x", models: [],
+    unsupportedReason: "OpenCode exposes no account quota endpoint",
+  });
+  const ROUTER_ACCOUNTS = { router: { provider: "router-b", base: "openrouter", keyEnv: "ROUTER_B_KEY" } };
+  const NO_STORE = { XDG_DATA_HOME: path.join(TEST_HOME, "none") };
+  const openrouterAnswer = (): typeof fetch => vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify(
+    new URL(String(url)).pathname.endsWith("/key")
+      ? { data: { usage: 3.5, limit: null, limit_remaining: null } }
+      : { data: { total_credits: 10, total_usage: 6 } },
+  ), { status: 200 })) as unknown as typeof fetch;
+
+  it("names the providers in use: each declared account's, and the built-in one when a model runs on it", () => {
+    expect(openrouterProvidersInUse(cfg(), { employees: [] })).toEqual([]);
+    expect(openrouterProvidersInUse(cfg({ accounts: ROUTER_ACCOUNTS }), { employees: [] })).toEqual(["router-b"]);
+    expect(openrouterProvidersInUse(cfg({ model: "openrouter/some-model" }), { employees: [] })).toEqual(["openrouter"]);
+    expect(openrouterProvidersInUse(cfg({ accounts: ROUTER_ACCOUNTS }), { employees: [employee("dev", "openrouter/x"), employee("other", "openrouter/y", "claude")] })).toEqual(["openrouter", "router-b"]);
+  });
+
+  it("does not count Go providers, and Go does not count OpenRouter's", () => {
+    expect(goProvidersInUse(cfg({ model: "openrouter/x", accounts: ROUTER_ACCOUNTS }), { employees: [] })).toEqual([]);
+    expect(openrouterProvidersInUse(cfg({ accounts: ACCOUNTS }), { employees: [] })).toEqual([]);
+  });
+
+  it("reads each account with its own key, as dollars with no window, tagged with its provider", async () => {
+    const fetchImpl = openrouterAnswer();
+    const usage = await collectOpenrouterUsage(cfg({ accounts: ROUTER_ACCOUNTS }), { employees: [], env: { ROUTER_B_KEY: "router-key" }, processEnv: NO_STORE, fetchImpl });
+    expect(usage.get("router-b")).toMatchObject({
+      status: "ok", provider: "router-b", windows: [], credit: { keyUsedUsd: 3.5, totalUsd: 10, usedUsd: 6, remainingUsd: 4 },
+    });
+    for (const [, init] of vi.mocked(fetchImpl).mock.calls) expect((init as RequestInit).headers).toMatchObject({ Authorization: "Bearer router-key" });
+  });
+
+  it("is unavailable with no-key, never a zero spend, when no key can be found, without asking the provider", async () => {
+    const fetchImpl = vi.fn();
+    const usage = await collectOpenrouterUsage(cfg({ accounts: ROUTER_ACCOUNTS }), { employees: [], env: {}, processEnv: NO_STORE, fetchImpl: fetchImpl as unknown as typeof fetch });
+    expect(usage.get("router-b")).toMatchObject({ status: "unavailable", provider: "router-b", unavailable: { code: "no-key" } });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing when OpenRouter is not configured", async () => {
+    const fetchImpl = vi.fn();
+    expect((await collectOpenrouterUsage(cfg({ accounts: ACCOUNTS }), { employees: [], fetchImpl: fetchImpl as unknown as typeof fetch })).size).toBe(0);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("puts the reading on the engine when the default provider is OpenRouter and no account covers it, and leaves a covered one to its card", () => {
+    const credit = { keyUsedUsd: 3.5 };
+    const reading: ProviderUsage = { source: "OpenRouter usage API", status: "ok", fetchedAt: NOW.toISOString(), windows: [], provider: "openrouter", credit };
+    const snap = withEngineUsage(unmetered(), cfg({ model: "openrouter/x" }), new Map([["openrouter", reading]]));
+    expect(snap).toMatchObject({ status: "snapshot", providerUsage: { credit } });
+    const covered = withEngineUsage(unmetered(), cfg({ model: "openrouter/x", accounts: { main: { provider: "openrouter" } } }), new Map([["openrouter", reading]]));
+    expect(covered.providerUsage).toBeUndefined();
+  });
+
+  it("puts the reading on the account's snapshot", () => {
+    const reading: ProviderUsage = { source: "OpenRouter usage API", status: "ok", fetchedAt: NOW.toISOString(), windows: [], provider: "router-b", credit: { keyUsedUsd: 3.5 } };
+    const [account] = collectOpencodeAccounts(cfg({ accounts: ROUTER_ACCOUNTS }), { ...unmetered(), buckets: [] }, { employees: [], env: {}, health: {}, now: NOW, providerUsage: new Map([["router-b", reading]]) })!;
+    expect(account).toMatchObject({ provider: "router-b", status: "snapshot", providerUsage: { credit: { keyUsedUsd: 3.5 } } });
+  });
+
+  it("leaves its ledger buckets in the health meter: a reading in dollars has no window to replace them with", () => {
+    const bucket = { id: "openrouter/x", windows: [{ name: "30d", usedPercent: 90 }] };
+    const reading: ProviderUsage = { source: "OpenRouter usage API", status: "ok", fetchedAt: NOW.toISOString(), windows: [], provider: "openrouter", credit: { keyUsedUsd: 1 } };
+    expect(providerHealthBuckets([bucket], new Map([["openrouter", reading]]))).toEqual([bucket]);
   });
 });

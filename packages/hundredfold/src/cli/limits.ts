@@ -68,6 +68,16 @@ function printProviderUsage(usage: ProviderUsage): void {
   if (usage.monthlyLimitUsd !== undefined && usage.consumedUsd !== undefined && usage.remainingUsd !== undefined) {
     console.log(`    - month: $${usage.consumedUsd} of $${usage.monthlyLimitUsd} used, $${usage.remainingUsd} left`);
   }
+  if (usage.credit) printCredit(usage.credit);
+}
+
+/** A credit-metered provider's dollars: what the key spent, its own limit if it has one, and the account's credits. */
+function printCredit(credit: NonNullable<ProviderUsage["credit"]>): void {
+  const keyLimit = credit.keyLimitUsd === undefined ? "" : ` of its $${credit.keyLimitUsd} limit${credit.keyRemainingUsd === undefined ? "" : `, $${credit.keyRemainingUsd} left`}`;
+  console.log(`    - key: $${credit.keyUsedUsd} spent${keyLimit}`);
+  if (credit.totalUsd !== undefined && credit.usedUsd !== undefined && credit.remainingUsd !== undefined) {
+    console.log(`    - credits: $${credit.usedUsd} of $${credit.totalUsd} used, $${credit.remainingUsd} left`);
+  }
 }
 
 /**
