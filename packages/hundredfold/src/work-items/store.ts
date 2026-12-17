@@ -196,6 +196,9 @@ export interface ListWorkItemsFilter {
   /** Items in this sprint (a sub-task reads its root's): id, name, `active` or `none`. A list matches
    *  an item in any of them (OR); an empty list is no filter. */
   sprint?: string | readonly string[];
+  /** Only Todos that may start now: no start date, or one that has begun. A timed start has begun once `instant`
+   *  has passed; a whole day has begun once `day` (the date in the reader's zone at `instant`) has come. */
+  startable?: { instant: string; day: string };
   /** Free text, matched by the FTS5 indexes over title, body and comments. Relevance-ordered, exact Todo id first. */
   text?: string;
   /** Inclusive ISO timestamp bounds over `updated_at`. */
@@ -630,6 +633,12 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     const sprint = sprintFilterCondition(filter.sprint);
     conditions.push(sprint.sql);
     values.push(...sprint.values);
+  }
+  if (filter.startable) {
+    conditions.push(
+      `NOT EXISTS (SELECT 1 FROM work_item_start_dates sd WHERE sd.work_item_id = work_items.id AND (CASE WHEN EXISTS (SELECT 1 FROM todo_time_precision tp WHERE tp.todo_id = work_items.id AND tp.field = 'start') THEN substr(sd.start_at, 1, 10) > ? ELSE sd.start_at > ? END))`,
+    );
+    values.push(filter.startable.day, filter.startable.instant);
   }
   if (filter.needsAttentionFor) {
     // A blocked Todo held by the caller, or one recovery routed to a human; the operator's own queue

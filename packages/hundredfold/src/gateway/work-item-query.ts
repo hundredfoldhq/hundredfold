@@ -3,7 +3,7 @@ import { parseTodoId } from "../work-items/id.js";
 import { SPRINT_FILTER_ALL } from "../work-items/sprint-model.js";
 import { stripControlChars } from "../shared/sanitize.js";
 import type { SearchWorkItemsFilter, WorkItemSource, WorkItemStatus } from "../work-items/store.js";
-import { isDate, isLocalDateTime, ISO_DATE_OR_INSTANT, readDateInput } from "../calendar/time.js";
+import { canonicalTimeZone, hostTimeZone, isDate, isLocalDateTime, ISO_DATE_OR_INSTANT, localDate, readDateInput } from "../calendar/time.js";
 
 /**
  * Reading the Todo list/search surface off a URL: every query parameter the
@@ -237,6 +237,18 @@ const readSprintFilter: FilterReader = (url, filter) => {
   return undefined;
 };
 
+/** `startable=true` leaves out Todos whose start date is still ahead, read now. `zone` (an IANA name, the host's when
+ *  left out) says where a whole-day start begins. Anything but `true` is no filter. */
+const readStartableFilter: FilterReader = (url, filter) => {
+  if (readCleanSearchParam(url, 'startable') !== 'true') return undefined;
+  const raw = readCleanSearchParam(url, 'zone');
+  const zone = raw === null ? hostTimeZone() : canonicalTimeZone(raw);
+  if (!zone) return 'zone must be an IANA time zone name';
+  const now = Date.now();
+  filter.startable = { instant: new Date(now).toISOString(), day: localDate(now, zone) };
+  return undefined;
+};
+
 const readWindowFilters: FilterReader = (url, filter) => {
   for (const name of ['since', 'until'] as const) {
     const bound = readWorkItemDateParam(url, name);
@@ -261,7 +273,7 @@ const readOrderFilter: FilterReader = (url, filter) => {
 };
 
 const FILTER_READERS: readonly FilterReader[] = [
-  readEnumFilters, readNameFilters, readTextFilter, readTreeFilters, readBoardScopeFilters, readLabelFilter, readSprintFilter, readWindowFilters, readOrderFilter,
+  readEnumFilters, readNameFilters, readTextFilter, readTreeFilters, readBoardScopeFilters, readLabelFilter, readSprintFilter, readStartableFilter, readWindowFilters, readOrderFilter,
 ];
 
 export function readWorkItemQueryParams(url: URL): { ok: true; value: WorkItemQueryParams } | { ok: false; error: string } {

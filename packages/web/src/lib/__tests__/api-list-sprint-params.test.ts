@@ -35,3 +35,20 @@ describe("api.listWorkItems sprint filter", () => {
     expect(requested(fetchMock).has("sprint")).toBe(false)
   })
 })
+
+describe("api.listWorkItems start-date filter", () => {
+  it("sends startable with the browser's zone, so a whole-day start begins where the user is", async () => {
+    const fetchMock = stubFetch()
+    await api.listWorkItems({ status: "backlog", startable: true })
+    const sent = requested(fetchMock)
+    expect(sent.get("startable")).toBe("true")
+    expect(sent.get("zone")).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")
+  })
+
+  it("sends neither param when the filter is off", async () => {
+    const fetchMock = stubFetch()
+    await api.listWorkItems({ status: "backlog", startable: false })
+    expect(requested(fetchMock).has("startable")).toBe(false)
+    expect(requested(fetchMock).has("zone")).toBe(false)
+  })
+})

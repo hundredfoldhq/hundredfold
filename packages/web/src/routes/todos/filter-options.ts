@@ -37,3 +37,12 @@ export const DUE_OPTIONS: { value: DueFilter | undefined; label: string }[] = [
   { value: "week", label: "Due this week" },
   { value: "month", label: "Due this month" },
 ]
+
+/** Start-date options (board filter row — read by the gateway, so counts and paging follow). */
+export const START_OPTIONS: { value: boolean; label: string }[] = [
+  { value: false, label: "Any start date" },
+  { value: true, label: "Hide scheduled for later" },
+]
+
+/** What the Start chip reads when set. */
+export const START_SET_LABEL = "Started"

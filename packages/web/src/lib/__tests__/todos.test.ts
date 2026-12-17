@@ -291,6 +291,20 @@ describe("filter persistence (board survives a return, a board switch and a new 
     expect(hasFilterParams(new URLSearchParams("wi_private=1"))).toBe(false)
   })
 
+  it("carries the start-date filter in the URL, in storage and in the active count", () => {
+    const hiding: TodoFilters = { status: "open", startable: true }
+    expect(filtersToSearchParams(hiding).toString()).toBe("startable=true")
+    expect(filtersFromSearchParams(new URLSearchParams("startable=true"))).toEqual(hiding)
+    // Only `true` is the filter: anything else reads as off.
+    expect(filtersFromSearchParams(new URLSearchParams("startable=false"))).toEqual({ status: "open" })
+    expect(hasFilterParams(new URLSearchParams("startable=true"))).toBe(true)
+    expect(activeFilterCount(hiding)).toBe(1)
+    expect(activeFilterCount({ status: "open" })).toBe(0)
+    const storage = memoryStorage()
+    writePersistedFilters(hiding, storage)
+    expect(readPersistedFilters(storage)).toEqual(hiding)
+  })
+
   it("round-trips the whole set, sprint included, through storage", () => {
     const storage = memoryStorage()
     const f: TodoFilters = { status: "executing", person: "user:u1", agent: "scout", department: "platform", source: "cron", date: "week", label: "infra", sprints: ["active"], due: "overdue" }

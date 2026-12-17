@@ -202,6 +202,9 @@ export interface TodoFilters {
   /** Sprints to show: each an id, `active` (the running sprint) or `none` (in no sprint). A Todo shows when it is in
    *  any of them. Absent or empty is no sprint filter. */
   sprints?: string[]
+  /** Hide Todos whose start date is still ahead. The gateway reads it at each request, so a Todo comes back once its
+   *  start has passed. Absent is no filter. */
+  startable?: boolean
   due?: DueFilter
   q?: string
 }
@@ -232,6 +235,7 @@ export function activeFilterCount(f: TodoFilters): number {
   if (f.date) n++
   if (f.label) n++
   if (f.sprints?.length) n++
+  if (f.startable) n++
   if (f.due) n++
   return n
 }
@@ -256,7 +260,7 @@ export function dateBounds(date: DateFilter | undefined, now: number): { since?:
 
 // NOTE: there is deliberately NO client-side re-filter of server results for
 // dimensions the gateway owns. The gateway owns `q` (escaped-LIKE over
-// title+body), `since`/`until`, `label` and `sprint` — a title-only client pass would
+// title+body), `since`/`until`, `label` and `sprint` and `startable` — a title-only client pass would
 // silently discard body-only matches (shipped bug, QA 2026-07-10). The ONE
 // sanctioned client-side dimension is the due WINDOW below: the wire has no
 // due param and must not grow one (stage-A review F1 disposition), so it
@@ -293,6 +297,7 @@ export function filtersToSearchParams(f: TodoFilters): URLSearchParams {
   if (f.date) p.set("date", f.date)
   if (f.label) p.set("label", f.label)
   for (const sprint of f.sprints ?? []) p.append("sprint", sprint)
+  if (f.startable) p.set("startable", "true")
   if (f.due) p.set("due", f.due)
   const safeQuery = publicWorkItemReference(f.q)
   if (safeQuery) p.set("q", safeQuery)
@@ -338,6 +343,7 @@ export function filtersFromSearchParams(p: URLSearchParams): TodoFilters {
       .map((sprint) => (/^(active|none)$/i.test(sprint) ? sprint.toLowerCase() : sprint)),
   )].slice(0, MAX_SPRINT_FILTERS)
   if (sprints.length > 0) f.sprints = sprints
+  if (p.get("startable") === "true") f.startable = true
   const due = p.get("due")
   if (due && DUE_VALUES.has(due)) f.due = due as DueFilter
   const q = publicWorkItemReference(p.get("q"))
@@ -358,7 +364,7 @@ export const BOARD_FILTERS_STORAGE_KEY = "hundredfold-board-filters"
 /** The dimensions the board filters on — the params a filtered URL carries.
  *  Key-based on purpose: `?status=open` is an explicit request for the default
  *  and must not read as an empty, unfiltered URL. */
-const FILTER_PARAM_KEYS = ["status", "person", "agent", "assignee", "department", "source", "date", "label", "sprint", "due", "q"] as const
+const FILTER_PARAM_KEYS = ["status", "person", "agent", "assignee", "department", "source", "date", "label", "sprint", "startable", "due", "q"] as const
 
 export function hasFilterParams(p: URLSearchParams): boolean {
   return FILTER_PARAM_KEYS.some((key) => p.has(key))

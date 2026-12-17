@@ -16,7 +16,7 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { useSearchOverlay } from "@/components/search-overlay-context"
 import type { Employee } from "@/lib/api"
 import { activeFilterCount, type TodoFilters } from "@/lib/todos"
-import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS } from "./filter-options"
+import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, START_OPTIONS, START_SET_LABEL, STATUS_OPTIONS } from "./filter-options"
 import { useLabelRegistry } from "./use-todos"
 import { sprintFilterLabel, toggleSprintFilter, useSprints } from "./sprints/use-sprints"
 import { SprintFilterItems } from "./sprints/sprint-filter-items"
@@ -258,6 +258,14 @@ export function FilterBar({
           {DUE_OPTIONS.map((option) => (
             <DropdownMenuItem key={option.label} className={ITEM_CLASS} onClick={() => onChange({ ...filters, due: option.value })}>
               {option.label}<MenuCheck on={filters.due === option.value} />
+            </DropdownMenuItem>
+          ))}
+        </ValueChip>
+
+        <ValueChip label="Start" set={!!filters.startable} display={START_SET_LABEL} testId="filter-chip-start">
+          {START_OPTIONS.map((option) => (
+            <DropdownMenuItem key={option.label} className={ITEM_CLASS} onClick={() => onChange({ ...filters, startable: option.value || undefined })}>
+              {option.label}<MenuCheck on={!!filters.startable === option.value} />
             </DropdownMenuItem>
           ))}
         </ValueChip>

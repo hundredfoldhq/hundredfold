@@ -81,6 +81,7 @@ function boardListParams(
     source: filters.source,
     label: filters.label,
     sprint: filters.sprints,
+    startable: filters.startable,
     q: filters.q,
     since,
     until,
@@ -127,6 +128,7 @@ export function useBoardScopeCount(board: BoardId, filters: TodoFilters, now: nu
     enabled,
     placeholderData: keepPreviousData,
     ...TODO_QUERY_FRESHNESS,
+    refetchInterval: startableRefetch(filters),
     queryFn: async ({ signal }): Promise<number> => {
       const r = await api.listWorkItems({ ...boardListParams(board, filters, since, until, personMatch, withSubTodos), status, limit: 1 }, signal)
       return r.total ?? r.workItems.length
@@ -158,10 +160,15 @@ export function boardColumnQueryKey(board: BoardId, status: WorkItemStatusWire, 
   ]
 }
 
+/** The gateway reads "now" at each request, so a Todo whose start date passes while the board is open comes back on the
+ *  next read. With the Start filter on, the board asks again this often; with it off, it does not poll. */
+export const STARTABLE_REFETCH_MS = 60_000
+const startableRefetch = (filters: TodoFilters): number | false => (filters.startable ? STARTABLE_REFETCH_MS : false)
+
 function filterKeyParts(filters: TodoFilters): string[] {
   return [
     filters.agent ?? "", filters.person ?? "", filters.department ?? "", filters.source ?? "", filters.date ?? "",
-    filters.label ?? "", [...(filters.sprints ?? [])].sort().join("\u0000"), filters.q ?? "",
+    filters.label ?? "", [...(filters.sprints ?? [])].sort().join("\u0000"), filters.q ?? "", filters.startable ? "startable" : "",
   ]
 }
 
@@ -179,6 +186,7 @@ function useBoardColumn(board: BoardId, status: WorkItemStatusWire, filters: Tod
     enabled,
     placeholderData: keepPreviousData,
     ...TODO_QUERY_FRESHNESS,
+    refetchInterval: startableRefetch(filters),
   })
 }
 

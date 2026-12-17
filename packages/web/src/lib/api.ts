@@ -27,6 +27,7 @@ import {
 import type { WorkItemCommentPageWire, WorkItemCommentWire } from "@/lib/work-item-comment-wire"
 import type { WorkItemRunWire } from "@/lib/work-item-runs-wire"
 import type { WorkItemSprintRefWire } from "./sprint-api"
+import { browserTimeZone } from "./todo-dates"
 
 /** One repeating Todo as the Cron list tells it: not a job, the calendar's own, opened in its editor. */
 export interface CronSeriesWire {
@@ -867,6 +868,8 @@ export const api = {
     label?: string
     /** A sprint id or name, `active`, or `none`; a list shows the Todos in any of them. */
     sprint?: string | readonly string[]
+    /** Leave out Todos whose start date is still ahead; a whole-day start begins at 00:00 in the browser's zone. */
+    startable?: boolean
     kept?: boolean
     /** `closed`: newest-closed first (done and cancelled lists). */
     order?: "closed"
@@ -875,7 +878,8 @@ export const api = {
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
     // `sprint` repeats, one param per entry (names may hold commas).
     for (const sprint of typeof params?.sprint === "string" ? [params.sprint] : params?.sprint ?? []) q.append("sprint", sprint)
-    for (const flag of ["rootsOnly", "kept"] as const) if (params?.[flag]) q.set(flag, "true")
+    for (const flag of ["rootsOnly", "kept", "startable"] as const) if (params?.[flag]) q.set(flag, "true")
+    if (params?.startable) q.set("zone", browserTimeZone())
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)
   },

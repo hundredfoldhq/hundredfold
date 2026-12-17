@@ -445,6 +445,34 @@ describe("the board surface", () => {
     expect(screen.getByTestId("board-column-backlog").textContent).toContain("1")
   })
 
+  it("sends the start-date filter to the wire for every column and the count, and the column shows what the gateway answers", async () => {
+    // The gateway owns the filter: it answers the startable Todo and a total that leaves the scheduled one out.
+    listWorkItems.mockImplementation((params: { status?: WorkItemStatusWire; startable?: boolean }) => {
+      const hidden = params.startable ? 1 : 0
+      const items = (rows[params.status!] ?? []).filter((item) => !(hidden && item.id === "TSK-2"))
+      return Promise.resolve({ workItems: items, total: items.length, totals: { [params.status!]: items.length }, nextOffset: null })
+    })
+    rows.backlog = [compact({ id: "TSK-1", status: "backlog" }), compact({ id: "TSK-2", status: "backlog", startAt: "2099-01-01T00:00:00.000Z" })]
+    renderBoard("/todos/b/platform?startable=true")
+    await waitFor(() => expect(screen.getByTestId("board-card-TSK-1")).toBeTruthy())
+    expect(screen.queryByTestId("board-card-TSK-2")).toBeNull()
+    const calls = listWorkItems.mock.calls.map(([params]) => params)
+    const columnCalls = calls.filter((p) => p.status && p.limit !== 1)
+    expect(columnCalls.length).toBeGreaterThan(0)
+    for (const params of columnCalls) expect(params.startable).toBe(true)
+    // The "shown" count follows the filter; the board's own scope total deliberately does not.
+    expect(calls.some((p) => p.limit === 1 && p.startable === true)).toBe(true)
+    expect(calls.some((p) => p.limit === 1 && !p.startable)).toBe(true)
+    expectColumnCountMatchesCards("backlog")
+  })
+
+  it("sends no start-date filter when it is off", async () => {
+    rows.backlog = [compact({ id: "TSK-2", status: "backlog", startAt: "2099-01-01T00:00:00.000Z" })]
+    renderBoard("/todos/b/platform")
+    await waitFor(() => expect(screen.getByTestId("board-card-TSK-2")).toBeTruthy())
+    for (const [params] of listWorkItems.mock.calls) expect(params.startable).toBeFalsy()
+  })
+
   it("folds Done and Cancelled into the Closed rail with the combined true count", async () => {
     rows.done = [compact({ id: "TSK-2", status: "done" })]
     totals.done = 12

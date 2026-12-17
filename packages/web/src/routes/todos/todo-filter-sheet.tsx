@@ -6,7 +6,7 @@ import type { Employee } from "@/lib/api"
 import { activeFilterCount, type TodoFilters } from "@/lib/todos"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
-import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, STATUS_OPTIONS } from "./filter-options"
+import { DATE_OPTIONS, DUE_OPTIONS, SOURCE_OPTIONS, START_OPTIONS, STATUS_OPTIONS } from "./filter-options"
 import { useLabelRegistry } from "./use-todos"
 import { sprintChoices, sprintEntryLabel, sprintFilterLabel, sprintSelected, toggleSprintFilter, unlistedSprintEntries, useSprints } from "./sprints/use-sprints"
 import { agentFilterLabel, OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "./util"
@@ -14,7 +14,7 @@ import { HumanAvatar } from "@/components/ui/human-avatar"
 import { memberIdentity } from "@/lib/accounts-api"
 import { personFilterLabel, usePersonFilterChoices } from "./person-filter"
 
-type FilterPanel = "root" | "status" | "person" | "agent" | "department" | "source" | "date" | "label" | "sprint" | "due"
+type FilterPanel = "root" | "status" | "person" | "agent" | "department" | "source" | "date" | "label" | "sprint" | "start" | "due"
 
 const ROW_CLASS =
   "flex min-h-11 w-full min-w-0 items-center gap-3 rounded-[12px] px-3 text-left text-[length:var(--text-subheadline)] text-[var(--text-primary)] transition-[background-color,transform] active:scale-[0.96] hover:bg-[var(--fill-tertiary)]"
@@ -106,6 +106,7 @@ export function TodoFilterSheet({
                 ["agent", "Agent", agentFilterLabel(filters.agent, byName) ?? "Anyone"],
                 ["label", "Label", filters.label ?? "Any"],
                 ["sprint", "Sprint", sprintFilterLabel(filters.sprints, sprints.data) ?? "Any"],
+                ["start", "Start", START_OPTIONS.find((option) => option.value === !!filters.startable)?.label ?? "Any start date"],
                 ["due", "Due", DUE_OPTIONS.find((option) => option.value === filters.due)?.label ?? "Any"],
                 ["department", "Department", filters.department ? departmentNameIn(departmentRows, filters.department) : "Any"],
                 ["source", "Source", SOURCE_OPTIONS.find((option) => option.value === filters.source)?.label ?? "Any"],
@@ -113,7 +114,7 @@ export function TodoFilterSheet({
               ] as const).filter(([value]) =>
                 !(hideStatus && value === "status")
                 && !(hideDepartment && value === "department")
-                && !(!showLabelDue && (value === "label" || value === "sprint" || value === "due")),
+                && !(!showLabelDue && (value === "label" || value === "sprint" || value === "start" || value === "due")),
               ).map(([value, label, current]) => (
                 <button key={value} type="button" aria-label={label} onClick={() => setPanel(value)} className={ROW_CLASS}>
                   <span>{label}</span>
@@ -248,6 +249,11 @@ export function TodoFilterSheet({
               )}
             </>
           )}
+          {panel === "start" && START_OPTIONS.map((option) => (
+            <button key={option.label} type="button" onClick={() => choose({ ...filters, startable: option.value || undefined })} className={ROW_CLASS}>
+              {option.label}<Selection selected={!!filters.startable === option.value} />
+            </button>
+          ))}
           {panel === "due" && DUE_OPTIONS.map((option) => (
             <button key={option.label} type="button" onClick={() => choose({ ...filters, due: option.value })} className={ROW_CLASS}>
               {option.label}<Selection selected={filters.due === option.value} />
