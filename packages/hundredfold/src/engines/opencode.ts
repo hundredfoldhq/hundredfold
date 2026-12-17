@@ -1,3 +1,4 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { withRemoteAttachments } from "../shared/remote-attachments.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import readline from "node:readline";
@@ -249,6 +250,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   }
 
   private steerableTurn(sessionId: string): OpencodeV2ServerTurn | undefined {
+    // A message sent to a held session while its turn runs waits for a turn of its own.
+    if (isHeldSession(sessionId)) return undefined;
     const turn = this.serverTurns.get(sessionId)?.turn;
     return turn instanceof OpencodeV2ServerTurn ? turn : undefined;
   }
@@ -273,6 +276,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   }
 
   async run(requested: EngineRunOpts): Promise<EngineResult> {
+    // A held session's turn is given the hold by whoever calls (sessions/held/central.ts); a call that was not is refused.
+    if (!requested.held && requested.sessionId && isHeldSession(requested.sessionId)) return { sessionId: requested.resumeSessionId ?? "", result: "", error: "held: this turn was not given the hold" };
     const trackingId = requested.sessionId || `opencode-${Date.now()}`;
     const accounts = this.accountsFor(trackingId, requested.model);
     // An account model whose base's details have not loaded yet (a fresh gateway's first turn) waits for them: staged now,
@@ -327,6 +332,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     if (this.servers && this.readMode() === "server" && opts.sessionId) {
       return await this.runOnServer(opts, trackingId, onStream);
     }
+    // A held turn is posted to its own server, where the hold is read back: no other way of running it is held.
+    if (opts.held) return { sessionId: opts.resumeSessionId || "", result: "", error: "held: this assistant needs opencode in server mode" };
     // Back in `run` mode with servers still warm from `server` mode: stop them,
     // and wait, or this turn's `opencode run` would write a session a server
     // still holds. (Only in `run` mode: a server-mode turn without a session id
@@ -424,6 +431,13 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     onStream: ((delta: StreamDelta) => void) | null,
     why: Error,
   ): Promise<EngineResult> {
+    // A held turn is posted to its own server and never runs as a plain `run`, which has no such read-back. A server that
+    // would not start with the gateway's tools is an engine that is slow, not one that is loose: the turn is tried again, and
+    // its person told to try later. What the server said is the log's, and never the person's.
+    if (opts.held) {
+      logger.warn(`opencode held turn for session ${trackingId}: no server (${why.message})`);
+      return { sessionId: opts.resumeSessionId || "", result: "", error: "held: no server", held: { kind: "missing", reason: "the engine's server could not be started with the gateway's tools", engine: "opencode", version: opts.held.version } };
+    }
     logger.warn(`opencode server mode: no server for session ${trackingId} (${why.message}); running this turn as a plain opencode run`);
     await this.servers!.stop(trackingId);
     // Still this turn's slot until the plain run's process exists to be killed.
@@ -737,6 +751,7 @@ function serverSpecFor(opts: EngineRunOpts): OpencodeServerSpec {
     ...(opts.bin ? { bin: opts.bin } : {}),
     ...(opts.model ? { model: opts.model } : {}),
     ...(opts.resolvedMcp ? { resolvedMcp: opts.resolvedMcp } : {}),
+    ...(opts.held ? { held: opts.held } : {}),
     ...(opts.remoteHost ? { remoteHost: opts.remoteHost } : {}),
     ...(opts.remoteUser ? { remoteUser: opts.remoteUser } : {}),
     ...(opts.remoteCwd ? { remoteCwd: opts.remoteCwd } : {}),

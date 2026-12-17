@@ -1,3 +1,5 @@
+import { checkHeldOpencodeSession, toolOutsideList } from "./opencode-held.js";
+import type { HeldViolation } from "../sessions/held/failure.js";
 import type { EngineResult, EngineRunOpts, ForegroundWork, SteerOutcome, StreamDelta } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -331,7 +333,7 @@ export class OpencodeV2ServerTurn {
       noAnswer: this.noAnswer(),
     }));
     const notices = [...(this.ranOn ? [fallbackModelNotice(this.ranOn)] : []), ...(reseedNotice ? [reseedNotice] : [])];
-    return notices.length ? { ...result, notices } : result;
+    return this.withHeldViolation(notices.length ? { ...result, notices } : result);
   }
 
   /**
@@ -377,7 +379,7 @@ export class OpencodeV2ServerTurn {
   }
 
   private async afterTurn(): Promise<void> {
-    if (this.terminationReason) return;
+    if (this.terminationReason || this.heldViolation) return;
     if (this.failure || this.abandonedRetry) await this.stopOnServer();
     if (!this.failure && this.needsStore()) await this.recover();
   }
@@ -392,6 +394,16 @@ export class OpencodeV2ServerTurn {
       await this.stopOnServer();
     }
     this.finish();
+  }
+
+  /** The hold refused this turn: see sessions/held/failure.ts. */
+  private heldViolation?: Pick<HeldViolation, "kind" | "reason">;
+
+  /** What the turn came to, or what the hold made of it when it refused the turn. */
+  private withHeldViolation(result: EngineResult): EngineResult {
+    const held = this.opts.held;
+    if (!this.heldViolation || !held) return result;
+    return { ...result, result: "", held: { ...this.heldViolation, engine: "opencode", version: held.version } };
   }
 
   private async stopOnServer(): Promise<void> {
@@ -457,6 +469,15 @@ export class OpencodeV2ServerTurn {
     this.turn.readLine(JSON.stringify({ type: "session", sessionID: this.sessionId }), null);
     this.deps.onSessionId?.(this.sessionId);
     if (this.terminationReason) return;
+    // A held session's message is posted only once the gateway's tools are there and the read-back says the session is held to them.
+    if (this.opts.held) {
+      const fault = await checkHeldOpencodeSession(this.server, this.opts.held, this.sessionId, agentFromCliFlags(this.opts.cliFlags));
+      if (fault) {
+        this.heldViolation = fault;
+        this.finish();
+        return;
+      }
+    }
     const cancelled = this.opts.resumeSessionId ? await this.readHistory() : [];
     if (this.terminationReason) return;
     this.posting = this.postPrompt(cancelled);
@@ -540,10 +561,12 @@ export class OpencodeV2ServerTurn {
   /** What goes in front of the prompt: the system prompt again after a
    *  compaction, then the requests the operator cancelled and the user stopped. */
   private notices(cancelled: string[]): string[] {
+    // A held session is told nothing that quotes what its person wrote: those notices would put their words before the gateway's line.
+    const quoting = !this.opts.held;
     return [
       ...(this.notes.reseed && this.opts.systemPrompt ? [`${RESEED_PREAMBLE}\n\n${this.opts.systemPrompt}`] : []),
-      ...(cancelled.length ? [cancelledRequestsNotice(cancelled)] : []),
-      ...(this.notes.stopped.length ? [stoppedRequestsNotice(this.notes.stopped)] : []),
+      ...(quoting && cancelled.length ? [cancelledRequestsNotice(cancelled)] : []),
+      ...(quoting && this.notes.stopped.length ? [stoppedRequestsNotice(this.notes.stopped)] : []),
     ];
   }
 
@@ -672,8 +695,28 @@ export class OpencodeV2ServerTurn {
     "form.created": (data) => this.dismissForm(record(data.form) ?? {}),
   };
 
+  /** The names of a held session's tool calls, by the call's id, as the engine announced them. */
+  private readonly heldCallNames = new Map<string, string>();
+
+  /**
+   * The second check of a held session. A model may ask for a tool outside its list, and the hold refuses it: that is the
+   * hold working. A call to such a tool that the engine carried out is not, and ends the turn.
+   */
+  private checkHeldCall(event: V2Event, data: Record<string, unknown>): void {
+    const held = this.opts.held;
+    if (!held || this.heldViolation || !event.type.startsWith("session.tool.")) return;
+    const id = str(data.id);
+    const name = str(data.name);
+    if (id && name) this.heldCallNames.set(id, name);
+    if (event.type !== "session.tool.success") return;
+    if (!toolOutsideList(held, name ?? (id ? this.heldCallNames.get(id) : undefined))) return;
+    this.heldViolation = { kind: "loose", reason: "a tool outside the session's list was carried out" };
+    void this.interrupt("Interrupted: the hold refused this turn");
+  }
+
   private onEvent(event: V2Event): void {
     const data = record(event.data) ?? {};
+    this.checkHeldCall(event, data);
     this.noteForegroundEnd(event, data);
     const handler = this.handlers[event.type];
     if (handler) {
@@ -894,7 +937,8 @@ export class OpencodeV2ServerTurn {
     const id = str(data.id);
     const sessionId = str(data.sessionID) ?? "";
     if (!id || !this.asksForThisTurn(sessionId, str(record(data.source)?.messageID))) return;
-    void this.call("POST", sessionRoute(sessionId, `/permission/${encodeURIComponent(id)}/reply`), { decision: "once" });
+    // A held turn is never given what it asks for: whatever it asks outside the gateway's tools is refused.
+    void this.call("POST", sessionRoute(sessionId, `/permission/${encodeURIComponent(id)}/reply`), { decision: this.opts.held ? "reject" : "once" });
   }
 
   private dismissForm(form: Record<string, unknown>): void {

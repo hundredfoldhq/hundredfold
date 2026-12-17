@@ -1,3 +1,4 @@
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import type { WebSocket } from "ws";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import type { Reader } from "../calendar/privacy/readable.js";
@@ -47,6 +48,14 @@ export function attachPtyWebSocket(
   engine: PtyViewEngine,
   options: AttachPtyWebSocketOptions = {},
 ): void {
+  // The terminal view is closed for a held session, to everybody: whoever types there is past the hold (sessions/held).
+  if (isHeldSession(sessionId)) {
+    try {
+      ws.send(JSON.stringify({ type: "error", message: "This chat has no terminal view.", recoverable: false } satisfies PtyControlEvent));
+      ws.close(VOICE_CLOSE.accessLost, "held");
+    } catch { /* disconnected mid-send */ }
+    return;
+  }
   let disconnected = false;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;

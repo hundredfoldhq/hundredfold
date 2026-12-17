@@ -17,6 +17,7 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["POST", "/api/instances/:id/start", "workspace start"],
   ["DELETE", "/api/auth/devices/*", "auth device revoke"],
   ["POST", "/api/engines/refresh", "engine registry refresh"],
+  ["POST", "/api/engines/held-check/retry", "retry of a failed hold check"],
   ["POST", "/api/engine-limits/refresh", "engine limits refresh"],
   ["POST", "/api/engine-limits/logins/retry", "retry after signing in"],
   ["POST", "/api/board-walk/tick", "board walk manual tick"],

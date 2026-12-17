@@ -1,3 +1,6 @@
+import { removeHeldFolders } from "./held/folder.js";
+import { closeHoldsOf, isHeldSession, recordHold, type HeldGrant } from './held/held-sessions.js';
+import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
@@ -533,6 +536,8 @@ export interface CreateSessionOpts {
   fallbackTarget?: StoredFallbackTarget;
   /** The declared Claude account's canonical directory the session runs on instead of its employee's own (sessions/primary-profile.ts); undefined stores NULL. */
   claudeConfigDir?: string;
+  /** Held sessions only (sessions/held): written in the write that makes the session. */
+  held?: HeldGrant;
   /**
    * Optional human-facing excerpt override. When the prompt is scaffolded
    * (e.g. a delegation wraps the operator's ask in a brief + verbatim
@@ -628,6 +633,9 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
     markPersonalEmployeeSession(db, id, opts.employee);
     // Everybody behind it, in the same write: a way of starting one that names nobody leaves no row, which reaches no personal employee.
     if (opts.people) startPeople(db, id, opts.people);
+    // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
+    const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
+    if (held) recordHold(db, id, held, now);
   });
   write();
 
@@ -2400,6 +2408,9 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
   const source = getSession(sourceId);
   if (!source) throw new Error(`Session ${sourceId} not found`);
   if (!source.engineSessionId) throw new Error(`Session ${sourceId} has no engine session ID — cannot duplicate`);
+  // A copy is a session of its own, and whether it is held is settled as one is made: a held chat, or a chat of a member's
+  // employee, is not copied (a lookup that fails throws, and nothing is made).
+  if (isHeldSession(sourceId) || heldGrantForEmployee(db, source.employee)) throw new Error("a held chat is not copied");
 
   const now = new Date().toISOString();
   const newId = uuidv4();
@@ -2472,10 +2483,16 @@ export function deleteSession(id: string): boolean {
     db.prepare('DELETE FROM meta WHERE key = ?').run(stoppedMarkerKey(id));
     db.prepare('DELETE FROM session_detachments WHERE parent_session_id = ? OR child_session_id = ?').run(id, id);
     db.prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(id);
+    // The hold stays, closed: a turn still waiting for this session finds it held and refused, never an ordinary session.
+    closeHoldsOf(db, [id], 'deleted');
     return db.prepare('DELETE FROM sessions WHERE id = ? AND work_item_id IS NULL').run(id).changes > 0;
   });
   const deleted = txn();
-  if (deleted) ptySnapshotStore.deleteSync(id);
+  if (deleted) {
+    ptySnapshotStore.deleteSync(id);
+    // A held session's own folders go with it, whoever it was made for.
+    removeHeldFolders(id);
+  }
   return deleted;
 }
 
@@ -2501,11 +2518,15 @@ export function deleteSessions(ids: string[]): number {
     db.prepare(`DELETE FROM session_detachments WHERE parent_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM session_detachments WHERE child_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM chat_pins WHERE pin_key IN (${placeholders})`).run(...deletable);
+    closeHoldsOf(db, deletable, 'deleted');
     const result = db.prepare(`DELETE FROM sessions WHERE id IN (${placeholders}) AND work_item_id IS NULL`).run(...deletable);
     return { changes: result.changes, deletedIds: deletable };
   });
   const result = txn();
-  for (const id of result.deletedIds) ptySnapshotStore.deleteSync(id);
+  for (const id of result.deletedIds) {
+    ptySnapshotStore.deleteSync(id);
+    removeHeldFolders(id);
+  }
   return result.changes;
 }
 

@@ -1,3 +1,6 @@
+import { initDb } from "../../shared/db.js";
+import { holdDecision } from "../../sessions/held/standing.js";
+import type { HeldGrant } from "../../sessions/held/held-sessions.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { ApiContext } from "../../gateway/api.js";
@@ -67,5 +70,17 @@ export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessio
     fallbackMode: "auto-resume",
     provenance: { source: "calendar", sourceRef: `${RUN_SESSION_KEY_PREFIX}${runId}` },
     userId: "system",
+    // A run on a board member's calendar is held, as their chats are, with its own two tools as its list.
+    ...heldRun(owner),
   };
+}
+
+/**
+ * The hold of a run on this calendar: its owner's standing as the run is made decides it. An owner who is no longer an
+ * active account, or a standing that cannot be read, makes no run: the error stops the session being made.
+ */
+function heldRun(owner: string): { held?: HeldGrant } {
+  const decision = holdDecision(initDb(), owner, "calendar-run");
+  if (decision.kind === "refuse") throw new Error(`The run is not started: ${decision.reason}`);
+  return decision.kind === "held" ? { held: decision.grant } : {};
 }

@@ -1,3 +1,5 @@
+import { resumeHoldChecks, startHoldCheck } from "../sessions/held/check/start.js";
+import { setHoldCheckStarter } from "../sessions/held/turn-gate.js";
 import http from "node:http";
 import { resetCreditsOnGroupChange } from "../sessions/account-pin.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -609,6 +611,9 @@ export async function startGateway(
   }
 
   bootClaudeProfiles(() => currentConfig);
+  // A version of an engine nobody has tried is tried before a held turn runs on it (sessions/held/check).
+  resumeHoldChecks();
+  setHoldCheckStarter((engine, version) => startHoldCheck(engine, version));
 
   // Orphan-PTY tracking spans all interactive engines.
   // Declared as a hoisted function so the lifecycle callbacks below can reference
