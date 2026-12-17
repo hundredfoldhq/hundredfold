@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useContext, useState } from "react"
+import { UnderStripContext } from "@/components/shell/tabs/under-strip"
 import type { CalendarWire } from "@/lib/calendar-api"
 import "../calendar.css"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
@@ -59,7 +60,7 @@ function WeekHome({ data, owner, week, bare }: Pick<HomeProps, "data" | "owner" 
         <section key={day.day} aria-label={dayFull(day.day)}>
           <h2>
             <button type="button" className="min-h-11" onClick={() => select(day.day)}>{day.isToday ? "Today" : dayFull(day.day)}</button>
-            {isDayOff(day) && <DayOff busy={day.timeOff[0]} calendarZone={data.timeZone} owner={owner} sheet />}
+            {isDayOff(day) && <DayOff timeOff={day.timeOff} calendarZone={data.timeZone} owner={owner} sheet />}
           </h2>
           {!bare && <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet free />}
         </section>
@@ -88,7 +89,7 @@ export function PhoneCalendar() {
   const [view, setView] = useState<ViewMode>("day")
   const home = { data, owner, week, day, bare: !read.data, onDrop: drop }
   return (
-    <div className="cal cal-ph" data-testid="calendar-page">
+    <div className="cal cal-ph" data-tabs={useContext(UnderStripContext) ? "" : undefined} data-testid="calendar-page">
       <PhoneTop view={view} onView={setView} day={day} week={week} data={read.data} owner={owner} onDrop={drop} />
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
       {error && <p role="alert" className="cal-said">{error}</p>}

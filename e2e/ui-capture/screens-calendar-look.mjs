@@ -1,7 +1,7 @@
 // The calendar's screens over the days its mock-ups draw (calendar-look/wire.mjs), one for each of theirs, so that the two
 // can be laid side by side. What the gateway would say is answered in the browser, at that Tuesday's 10:40, and nothing is
 // written: they need no seed, and they read the same against a build from before the look.
-import { calendar, FULL, MOVED, NOW, SERIES_REPLY, SETTINGS, todoSchedule } from './calendar-look/wire.mjs'
+import { AWAY, calendar, FULL, MOVED, NOW, SERIES_REPLY, SETTINGS, todoSchedule } from './calendar-look/wire.mjs'
 
 const PLAN_READY = 'Add a step for the changelog'
 
@@ -99,6 +99,11 @@ const pickDay = async (page, day) => {
   await page.waitForTimeout(600)
 }
 
+const openDay = async (page, tab, name) => {
+  await tab.getByRole('button', { name: new RegExp(`^${name}.*Open the day$`) }).click()
+  await page.waitForTimeout(700)
+}
+
 /** The phone's view: a menu, or the radios there were before it. */
 async function phoneView(page, name) {
   const menu = page.getByRole('button', { name: /^View: / })
@@ -166,7 +171,13 @@ export const CALENDAR_LOOK_SCREENS = [
     ...desktop, name: 'look-full', title: 'A full day: long titles, eight things at once, all-day events, and a block kept under a meeting', setup: answering({ data: FULL }),
     prepare: async (page) => { const tab = await openTab(page); await scrollTo(tab, 7.4); await putDown(page) },
   },
+  { ...desktop, name: 'look-off', title: 'Day: a day off with a name', setup: answering({ data: AWAY }), prepare: async (page) => { const tab = await openTab(page); await openDay(page, tab, 'Thursday 8 Oct'); await putDown(page) } },
+  { ...desktop, name: 'look-off-week', widths: { desktop: 2200 }, title: 'Week at 2200: a day off with a name', setup: answering({ data: AWAY }), prepare: async (page) => { await openTab(page); await putDown(page) } },
+  { ...desktop, name: 'look-side-off', title: 'Sidebar: a day off with a name, and Google access that has expired', setup: answering({ data: AWAY }), prepare: (page) => stepSide(page, 2) },
   { ...phone, name: 'look-phone-day', title: 'Phone: day' },
+  { ...phone, name: 'look-phone-tabs', title: 'Phone: day, with other tabs open', url: (f) => `/?session=${f.chatSession}`, ready: PLAN_READY, readyLocator: undefined, prepare: async (page) => { await page.goto(new URL('/calendar', page.url()).href); await page.getByTestId('hours-scroll').waitFor(); await page.waitForTimeout(800) } },
+  { ...phone, name: 'look-phone-menu', title: 'Phone: the menu of the view', prepare: async (page) => { await page.getByRole('button', { name: /^View: / }).click(); await page.waitForTimeout(500) } },
+  { ...phone, name: 'look-phone-off', title: 'Phone: a day off with a name', setup: answering({ data: AWAY }), prepare: (page) => pickDay(page, 2) },
   { ...phone, name: 'look-phone-day-late', title: 'Phone: a day with a deadline that will be missed', prepare: (page) => pickDay(page, 2) },
   { ...phone, name: 'look-phone-day-none', title: 'Phone: a day with nothing due', prepare: (page) => pickDay(page, 4) },
   {

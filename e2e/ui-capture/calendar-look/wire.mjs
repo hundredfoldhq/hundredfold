@@ -117,6 +117,24 @@ export const MOVED = {
   ],
 }
 
+/** A day off with a name, and Google access that has expired. */
+export const AWAY = (() => {
+  const { busy: rest, sync } = calendar()
+  const span = { start: iso(8, 0), end: iso(9, 0) }
+  const away = { id: 'busy_away', kind: 'unavailable', title: 'Half-term', note: null, ...span, allDay: true, repeat: null, bufferBeforeMin: null, bufferAfterMin: null, seriesStart: span.start, seriesEnd: span.end }
+  return { busy: [...rest, away], sync: { ...sync, status: 'auth_expired', lastError: 'Google access has expired or was removed.' } }
+})()
+
+/** Quarter hours one after another, beside a longer block and over blocked time. */
+export const SHORT = (() => {
+  const { blocks, busy: rest } = calendar()
+  const quarter = (at, title, board) => block(8, { kind: 'work', start: at, end: at + 15, title, board })
+  return {
+    busy: [...rest, busy(8, { kind: 'block', start: 1200, end: 1380, note: 'Nothing new in the evening' })],
+    blocks: [...blocks, block(8, { kind: 'work', start: 1170, end: 1260, title: 'A longer block', board: 'studio' }), quarter(1200, 'Reply to the venue', 'support'), quarter(1215, 'Check the total', 'research'), quarter(1230, 'Send the receipt', 'personal'), quarter(1320, 'Water the plants', 'support')],
+  }
+})()
+
 /** What real days hold and the mock-ups do not: long titles, many things at once, whole-day events, and a block kept where a
  *  meeting landed on it. */
 export const FULL = (() => {

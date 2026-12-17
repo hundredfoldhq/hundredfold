@@ -5,11 +5,12 @@ import type { CalendarWire } from "@/lib/calendar-api"
 import { MonthGrid } from "../todos/pickers/month-grid"
 import { DayStrip } from "./day-strip"
 import { AddMenu } from "./editors/add-menu"
+import { DayOff } from "./grid/day-header"
 import { TimeGrid } from "./grid/time-grid"
 import { useDrop } from "./grid/use-drop"
 import { ListRowsFrame } from "./lists/list-names"
 import { ListRows } from "./lists/lists"
-import { dayModel, stripDay, unreadCalendar, weekOf, type DayModel } from "./model"
+import { dayModel, isDayOff, stripDay, unreadCalendar, weekOf, type DayModel } from "./model"
 import { ReadFailed } from "./read-state"
 import { StatusButton } from "./runs/status-button"
 import { SideDay, SIDEBAR_PX_PER_HOUR, SideTop } from "./sidebar-frame"
@@ -79,12 +80,12 @@ export default function SidebarDay() {
   const { zone, today } = useToday()
   const { owner } = useCalendarOwner()
   const week = useSideWeek(owner)
-  const { day, days, select } = week
+  const { day, days, shown, data, select } = week
   if (week.off) return <><SideTop /><TurnOn owner={owner} /></>
   return (
     <>
       <SideTop add={<AddMenu day={day < today ? today : day} owner={owner} zone={zone} quiet />} />
-      <SideDay day={day} onSelect={select} pick={<PickDay day={day} today={today} onSelect={select} />} />
+      <SideDay day={day} onSelect={select} pick={<PickDay day={day} today={today} onSelect={select} />} off={isDayOff(shown) && <DayOff timeOff={shown.timeOff} calendarZone={data.timeZone} owner={owner} sheet={false} />} />
       <DayStrip days={days.map(stripDay)} selected={day} onSelect={select} />
       <Day owner={owner} week={week} />
     </>

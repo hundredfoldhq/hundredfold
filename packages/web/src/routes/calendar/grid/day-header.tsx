@@ -6,7 +6,7 @@ import { setCalendarUi } from "../calendar-store"
 import { BusyEditor } from "../editors/busy-editor"
 import { EditorAnchorProvider } from "../editors/calendar-dialog"
 import { DayMenu } from "../editors/day-menu"
-import { busyName } from "../labels"
+import { DAYS_OFF, offName } from "../labels"
 import { isDayOff, type DayModel } from "../model"
 import { dayLong, dayNumber, weekdayShort } from "../time"
 
@@ -27,14 +27,16 @@ function Load({ load }: { load: DayLoadWire }) {
   )
 }
 
-/** A day off, which opens the Days off that make it one. */
-export function DayOff({ busy, calendarZone, owner, sheet }: { busy: BusyWire | undefined; calendarZone: string; owner: string | undefined; sheet: boolean }) {
+/** A day off, which opens the Days off that make it one. What they are called stands over the word where all of it fits. */
+export function DayOff({ timeOff, calendarZone, owner, sheet }: { timeOff: readonly BusyWire[]; calendarZone: string; owner: string | undefined; sheet: boolean }) {
   const [editing, setEditing] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
+  const [busy] = timeOff
+  const name = offName(timeOff)
   if (!busy) return <span className="cal-hd__load"><Moon size={12} aria-hidden /><span><span className="sr-only">Day </span>Off</span></span>
   return (
     <EditorAnchorProvider value={button}>
-      <button ref={button} type="button" className="cal-hd__load" aria-label={`Off: ${busyName(busy)}`} title={busyName(busy)} onClick={() => setEditing(true)}><Moon size={12} aria-hidden /><span>Off</span></button>
+      <button ref={button} type="button" className="cal-hd__load" data-named={name === DAYS_OFF ? undefined : ""} aria-label={`Off: ${name}`} title={name} onClick={() => setEditing(true)}><Moon size={12} aria-hidden /><span>Off</span>{name !== DAYS_OFF && <span data-testid="off-name" className="cal-hd__name">{name}</span>}</button>
       {editing && <BusyEditor busy={busy} owner={owner} zone={calendarZone} sheet={sheet} onClose={() => setEditing(false)} />}
     </EditorAnchorProvider>
   )
@@ -52,7 +54,7 @@ export function DayHeader({ day, owner, sheet }: { day: DayModel; owner: string 
           </button>
         </h2>
         {isDayOff(day)
-          ? <DayOff busy={day.timeOff[0]} calendarZone={day.calendarZone} owner={owner} sheet={sheet} />
+          ? <DayOff timeOff={day.timeOff} calendarZone={day.calendarZone} owner={owner} sheet={sheet} />
           // A day with no working hours and nothing planned has no load to speak of.
           : day.load && day.load.freeMin + day.load.plannedMin > 0 && <Load load={day.load} />}
       </div>

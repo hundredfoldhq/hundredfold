@@ -1,38 +1,55 @@
 import { useState } from "react"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Moon } from "@/components/ui/icon"
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Moon, Search, SquarePen } from "@/components/ui/icon"
+import { runCommand, useAvailableCommands } from "@/lib/commands"
 import { setCalendarUi } from "../calendar-store"
 import { PhoneAdd } from "../editors/add-menu"
 import { BusyEditor } from "../editors/busy-editor"
 import { useDayChanges } from "../editors/day-menu"
 import type { DragSpec, DropTarget } from "../grid/drag"
+import { busyName, DAYS_OFF, offName, offSpoken } from "../labels"
 import { isDayOff, type DayModel, type ViewMode } from "../model"
 import { StatusButton } from "../runs/status-button"
 import { addDays, addMonths, dayFull, dayMonth, monthLong, spanParts, weekdayLong, weekdayShort } from "../time"
 import { useCalendarOwner, useToday } from "../use-calendar"
 import { VIEWS } from "../view-switch"
 
+interface Heading {
+  title: string
+  /** What is under it, in full. */
+  under: string
+  /** The same as it may be drawn, the fullest first. */
+  faces: string[]
+}
+
+/** The date under a day's name, and what it is called when it is a day off. Today's has its weekday, which the name does not say. */
+function dayUnder(day: DayModel): Pick<Heading, "under" | "faces"> {
+  const full = dayFull(day.day)
+  const dates = day.isToday ? [full, full.replace(weekdayLong(day.day), weekdayShort(day.day)), `${weekdayShort(day.day)} ${dayMonth(day.day)}`] : [full.replace(/^\S+ /, ""), dayMonth(day.day)]
+  if (!isDayOff(day)) return { under: dates[0]!, faces: dates }
+  const name = offName(day.timeOff)
+  const spoken = offSpoken(name)
+  const words = spoken === "day off" ? ["day off"] : [name!, "day off"]
+  // The row of days says the date as well, so it is the first to go.
+  return { under: `${dates[0]}, ${spoken}`, faces: [...words.flatMap((off) => dates.map((date) => `${date}, ${off}`)), "Day off"] }
+}
+
 /** What the view is of, in the largest type on the screen, and the rest of its date under it. */
-function headingOf(view: ViewMode, day: DayModel, week: DayModel[]): { title: string; under: string } {
-  const off = isDayOff(day) ? ", day off" : ""
-  if (view === "month") return { title: monthLong(day.day), under: day.day.slice(0, 4) }
-  if (view === "week") {
-    const { days } = spanParts(week[0]!.day, week[week.length - 1]!.day)
-    return { title: week[0]!.isToday ? "This week" : `From ${dayMonth(week[0]!.day)}`, under: days }
-  }
-  return day.isToday ? { title: "Today", under: `${dayFull(day.day)}${off}` } : { title: weekdayLong(day.day), under: `${dayFull(day.day).replace(/^\S+ /, "")}${off}` }
+function headingOf(view: ViewMode, day: DayModel, week: DayModel[]): Heading {
+  const of = (title: string, under: string): Heading => ({ title, under, faces: [under] })
+  if (view === "month") return of(monthLong(day.day), day.day.slice(0, 4))
+  if (view === "week") return of(week[0]!.isToday ? "This week" : `From ${dayMonth(week[0]!.day)}`, spanParts(week[0]!.day, week[week.length - 1]!.day).days)
+  return { title: day.isToday ? "Today" : weekdayLong(day.day), ...dayUnder(day) }
 }
 
 /** About what the line holds before it is cut, in letters. */
 const LINE = 29
 
-/** Today's name in full, or as much of it as leaves room for what the scheduler says. */
-function subtitle(under: string, label: string, day: DayModel): string {
+/** The date as fully as leaves room for what the scheduler says. */
+function subtitle(faces: readonly string[], label: string): string {
   const state = label.startsWith("Google") ? label : label.charAt(0).toLowerCase() + label.slice(1)
-  const shortest = `${weekdayShort(day.day)} ${dayMonth(day.day)}`
-  const shorter = [under, under.replace(weekdayLong(day.day), weekdayShort(day.day))]
-  const date = day.isToday ? shorter.find((words) => words.length + state.length + 2 <= LINE) ?? shortest : under
+  const date = faces.find((words) => words.length + state.length + 2 <= LINE) ?? faces[faces.length - 1]
   return `${date}, ${state}`
 }
 
@@ -47,6 +64,21 @@ function Steps({ view, day }: { view: ViewMode; day: string }) {
     <>
       <DropdownMenuItem className="min-h-11" onClick={() => step(-1)}><ChevronLeft aria-hidden />Previous {what}</DropdownMenuItem>
       <DropdownMenuItem className="min-h-11" onClick={() => step(1)}><ChevronRight aria-hidden />Next {what}</DropdownMenuItem>
+    </>
+  )
+}
+
+/** What the page's own bar offers over any other tab, which stands down over this one: a chat, and the search. */
+const BAR = [{ id: "new-chat", label: "New chat", Icon: SquarePen }, { id: "quick-open", label: "Search…", Icon: Search }] as const
+
+function BarItems() {
+  const available = useAvailableCommands()
+  const items = BAR.filter(({ id }) => available.some(({ meta }) => meta.id === id))
+  if (items.length === 0) return null
+  return (
+    <>
+      <DropdownMenuSeparator />
+      {items.map(({ id, label, Icon }) => <DropdownMenuItem key={id} className="min-h-11" onClick={() => void runCommand(id)}><Icon aria-hidden />{label}</DropdownMenuItem>)}
     </>
   )
 }
@@ -71,7 +103,7 @@ function ViewMenu({ view, onView, day, owner }: { view: ViewMode; onView: (view:
           <DropdownMenuSeparator />
           <DropdownMenuItem className="min-h-11" disabled={day.isToday} onClick={() => setCalendarUi({ anchor: undefined })}><CalendarDays aria-hidden />Go to today</DropdownMenuItem>
           <Steps view={view} day={day.day} />
-          {view === "day" && off && <DropdownMenuItem className="min-h-11" onClick={() => setEditing(true)}><Moon aria-hidden />Edit days off</DropdownMenuItem>}
+          {view === "day" && off && <DropdownMenuItem className="min-h-11" onClick={() => setEditing(true)}><Moon aria-hidden />Edit days off{busyName(off) !== DAYS_OFF && `: ${busyName(off)}`}</DropdownMenuItem>}
           {view === "day" && items}
           {options.length > 1 && <DropdownMenuSeparator />}
           {options.length > 1 && (
@@ -79,6 +111,7 @@ function ViewMenu({ view, onView, day, owner }: { view: ViewMode; onView: (view:
               {options.map((option) => <DropdownMenuRadioItem key={option.value ?? MINE} value={option.value ?? MINE} className="min-h-11">{option.label}&apos;s calendar</DropdownMenuRadioItem>)}
             </DropdownMenuRadioGroup>
           )}
+          <BarItems />
         </DropdownMenuContent>
       </DropdownMenu>
       {after}
@@ -101,7 +134,7 @@ interface TopProps {
 /** The top of the phone's calendar. The line under its name also says how the scheduler stands, and opens the rest of it. */
 export function PhoneTop({ view, onView, day, week, data, owner, onDrop }: TopProps) {
   const { zone } = useToday()
-  const { title, under } = headingOf(view, day, week)
+  const { title, under, faces } = headingOf(view, day, week)
   return (
     <header className="cal-ph__top">
       <div>
@@ -110,7 +143,7 @@ export function PhoneTop({ view, onView, day, week, data, owner, onDrop }: TopPr
           <StatusButton
             data={data} owner={owner} days={view === "week" ? week : [day]} sheet
             face={({ label, tone }) => (
-              <button type="button" data-testid="scheduler-status" aria-label={`${under}. Scheduler: ${label}`} data-warn={tone === "warn" ? "" : undefined} className="cal-ph__state"><span className="cal-ph__sub">{subtitle(under, label, day)}</span></button>
+              <button type="button" data-testid="scheduler-status" aria-label={`${under}. Scheduler: ${label}`} data-warn={tone === "warn" ? "" : undefined} className="cal-ph__state"><span className="cal-ph__sub">{subtitle(faces, label)}</span></button>
             )}
           />
         ) : <p className="cal-ph__sub">{under}</p>}

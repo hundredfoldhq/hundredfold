@@ -1,3 +1,4 @@
+import { offSpoken } from "./labels"
 import type { DueMark } from "./model"
 import { dayLong, dayNumber, weekdayShort } from "./time"
 
@@ -20,6 +21,8 @@ export interface StripDay {
   /** Nothing is planned on it: a day off, or one with no working hours. */
   closed?: boolean
   off?: boolean
+  /** What its day off is called, when it has a name. */
+  offName?: string
   mark?: DueMark
 }
 
@@ -27,12 +30,12 @@ export interface StripDay {
 export function DayStrip({ days, selected, onSelect }: { days: StripDay[]; selected: string; onSelect?: (day: string) => void }) {
   return (
     <div role="group" aria-label="Day" className="cal-days">
-      {days.map(({ day, isToday, closed, off, mark }) => (
+      {days.map(({ day, isToday, closed, off, offName, mark }) => (
         <button
           key={day}
           type="button"
           aria-pressed={day === selected}
-          aria-label={[dayLong(day), isToday && "today", off && "day off", dueSpoken(mark)].filter(Boolean).join(", ")}
+          aria-label={[dayLong(day), isToday && "today", off && offSpoken(offName), dueSpoken(mark)].filter(Boolean).join(", ")}
           data-today={isToday ? "" : undefined}
           data-closed={closed ? "" : undefined}
           onClick={() => onSelect?.(day)}

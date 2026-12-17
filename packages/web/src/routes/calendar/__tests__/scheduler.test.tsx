@@ -9,6 +9,7 @@ import { useQueryInvalidation } from "@/hooks/use-query-invalidation"
 import { resetCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
+import SidebarDay from "../sidebar-day"
 import { calendarFixture, lastRun, recentChange, run, SETTINGS } from "./fixtures"
 
 /** T046b and T063: the scheduler's line, its history, Run now and Undo, each as the API says it is. */
@@ -469,5 +470,32 @@ describe("what others changed", () => {
     frame("block", {})
     await waitFor(async () => expect(await rows()).toHaveLength(2))
     expect(within((await rows())[1]!).getByRole("button", { name: "Undo" })).toBeTruthy()
+  })
+})
+
+describe("the sidebar's row", () => {
+  const EXPIRED = { connected: true, lastSyncAt: null, status: "auth_expired", lastError: "Google access has expired or was removed." } as const
+
+  async function row(data: Partial<CalendarWire>, patch: Partial<CalendarSettingsWire> = {}) {
+    held = { lastRun: lastRun(), ...data }
+    settings = { ...SETTINGS, ...patch }
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><SidebarDay /></MemoryRouter></QueryClientProvider>)
+    await screen.findByTestId("hours-scroll")
+    await act(async () => { await Promise.resolve() })
+    return screen.queryByRole("button", { name: /^Scheduler/ })
+  }
+
+  it("is not there when all is well", async () => {
+    expect(await row({})).toBeNull()
+  })
+
+  it.each([
+    ["Google access that has expired", { sync: EXPIRED }, {}, "SchedulerGoogle isn't syncing"],
+    ["a config file with a problem", {}, { configProblems: ["engine x is not one the operator allows"] }, "SchedulerOn hold"],
+    ["a price that is not known", {}, { runsHeld: "The price of the model x is not known." }, "SchedulerOn hold"],
+  ])("is there, as a warning, for %s", async (_what, data, patch, words) => {
+    const found = await row(data, patch)
+    expect(found?.textContent).toBe(words)
+    expect(found?.dataset.warn).toBe("")
   })
 })

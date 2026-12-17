@@ -2,7 +2,9 @@ import type { CalendarWire } from "@/lib/calendar-api"
 import { boardProps } from "../board"
 import { setCalendarUi } from "../calendar-store"
 import { DateMark, dueSpoken } from "../day-strip"
-import { dayModel, monthBounds, monthGrid, unreadCalendar } from "../model"
+import { DayOff } from "../grid/day-header"
+import { offSpoken } from "../labels"
+import { dayModel, isDayOff, monthBounds, monthGrid, unreadCalendar } from "../model"
 import { monthCells, type MonthCell } from "../month/month-model"
 import { WEEKDAYS } from "../month/month-view"
 import { ReadFailed } from "../read-state"
@@ -27,7 +29,7 @@ function Dots({ cell }: { cell: MonthCell }) {
 
 const nameOf = (cell: MonthCell): string => {
   const items = cell.lines.filter((line) => line.kind !== "deadline").length
-  return [dayLong(cell.day), cell.isToday && "today", cell.off && "day off", dueSpoken(cell.mark), items > 0 && "has items"].filter(Boolean).join(", ")
+  return [dayLong(cell.day), cell.isToday && "today", cell.off && offSpoken(cell.off), dueSpoken(cell.mark), items > 0 && "has items"].filter(Boolean).join(", ")
 }
 
 function Days({ cells, selected, bare }: { cells: MonthCell[]; selected: string; bare: boolean }) {
@@ -63,14 +65,15 @@ export function PhoneMonth({ owner, selected }: { owner: string | undefined; sel
   const defaultScheduleId = useCalendarSettings(owner).data?.defaultScheduleId
   const swipe = useSwipe((by) => setCalendarUi({ anchor: addMonths(selected, by) }))
   const data: CalendarWire = read.data ?? unreadCalendar(zone)
+  const day = dayModel(data, selected, zone, today, defaultScheduleId)
   const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId })
   return (
     <>
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
       <div {...swipe}><Days cells={cells} selected={selected} bare={!read.data} /></div>
       <div className="cal-pl" tabIndex={0} role="region" aria-label={dayFull(selected)}>
-        <h2>{dayFull(selected)}</h2>
-        {read.data && <AgendaList day={dayModel(data, selected, zone, today, defaultScheduleId)} zone={zone} now={now} data={data} owner={owner} sheet focusable />}
+        <h2>{dayFull(selected)}{isDayOff(day) && <DayOff timeOff={day.timeOff} calendarZone={data.timeZone} owner={owner} sheet />}</h2>
+        {read.data && <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet focusable />}
       </div>
     </>
   )

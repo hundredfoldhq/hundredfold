@@ -75,7 +75,8 @@ A block that a meeting landed on is kept beside the meeting with the at-risk ico
 
 **Due** and **Any time**, over the hours, hold what has no place on them. Due is for deadlines: those that will be missed, in red,
 then the others by time. Any time is for repeats with no set time, and for events that last all day. A day shows two deadlines
-and one other thing, then a count; select the count to see the rest. On a phone, tap the rows for the whole list. Beside a date, a
+and one other thing, then a count; select the count to see the rest. On a phone, tap the rows for the whole list; with other
+tabs open it shows one deadline before the count. Beside a date, a
 flag says something is due then and a red triangle that it will be missed.
 
 **The scheduler** is one button in the tab's toolbar, such as **Up to date** or **3 moved**. Behind it are what moved and why,
@@ -108,8 +109,8 @@ seven days or a month. Select a day's name to open the day.
 - **On a phone** the day is the same grid at a larger size, under a row of seven days. Swipe the hours to step a day, or the row
   of days to step a week. **Week** is a list a day. **Month** is a small month with a dot for each thing on a day, in its
   board's colour, and the picked day's list under it; swipe it to step a month. The button that names the view also has **Go to
-  today**, the week or month before and after, **No tasks** for the day, and whose calendar is shown. **+** offers the next half hour; press **Change** for another
-  time.
+  today**, the week or month before and after, **No tasks** for the day, whose calendar is shown, **New chat** and **Search**.
+  Other open tabs stay in their row at the top. **+** offers the next half hour; press **Change** for another time.
 
 ### Put a Todo on the calendar
 
@@ -386,7 +387,8 @@ Google events, and does not write these back.
 
 Press **+**, then **Days off**, and choose the first and last day. To have them come back, such as every Friday, choose a **Repeat**; changing a repeating one later, its note for instance, keeps the repeat. Work on those days moves elsewhere within seconds.
 Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Off** beside
-the day's name and delete it (on a phone, **Edit days off** in the view's menu).
+the day's name, or what the days are called where there is room for it, and delete it (on a phone, **Edit days off** in the
+view's menu).
 
 ### Add a note
 

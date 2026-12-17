@@ -5,10 +5,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { UnderStripContext } from "@/components/shell/tabs/under-strip"
 import type { BlockWire, CalendarWire, OperatorAccountWire } from "@/lib/calendar-api"
 import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
+import SidebarDay from "../sidebar-day"
 import { calendarFixture, SETTINGS } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
@@ -406,5 +408,90 @@ describe("the phone's daily home", () => {
     await userEvent.click(screen.getByRole("button", { name: "View: Day" }))
     await userEvent.click(await screen.findByRole("menuitem", { name: "Go to today" }))
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today")
+  })
+})
+
+/** Days off, as the gateway sends them: whole days with a name or none. */
+const daysOff = (title: string | null, id = "busy_off") => ({
+  id, kind: "unavailable" as const, note: null, title, start: `${TODAY}T00:00:00.000Z`, end: "2026-03-07T00:00:00.000Z", allDay: true, repeat: null,
+  bufferBeforeMin: null, bufferAfterMin: null, seriesStart: `${TODAY}T00:00:00.000Z`, seriesEnd: "2026-03-07T00:00:00.000Z",
+})
+
+describe("a day off with a name", () => {
+  it("says it in the tab's head and in its button's name, each of them when there are two", async () => {
+    show(<DesktopCalendar withLists={false} />, { busy: [daysOff("Half-term"), daysOff("Boiler visit", "busy_off2")] })
+    const off = await screen.findByRole("button", { name: "Off: Half-term, Boiler visit" })
+    expect(within(off).getByTestId("off-name").textContent).toBe("Half-term, Boiler visit")
+  })
+
+  it("says it beside the sidebar's date, and in the date's name in the row of days", async () => {
+    show(<SidebarDay />, { busy: [daysOff("Half-term")] })
+    expect(within(await screen.findByRole("button", { name: "Off: Half-term" })).getByTestId("off-name")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Friday 6 Mar, today, day off: Half-term" })).toBeTruthy()
+  })
+
+  it("says it under the phone's day while it fits, always in that line's name, and in the menu that edits it", async () => {
+    show(<PhoneCalendar />, { busy: [daysOff("Away")] })
+    const line = await screen.findByTestId("scheduler-status")
+    expect(line.textContent).toBe("Fri 6 Mar, Away, not run yet")
+    expect(line.getAttribute("aria-label")).toBe("Friday 6 March, day off: Away. Scheduler: Not run yet")
+    cleanup()
+    show(<PhoneCalendar />, { busy: [daysOff("A fortnight by the sea")] })
+    const long = await screen.findByTestId("scheduler-status")
+    expect(long.textContent).toBe("Day off, not run yet")
+    expect(long.getAttribute("aria-label")).toContain("day off: A fortnight by the sea")
+    await userEvent.click(screen.getByRole("button", { name: "View: Day" }))
+    expect(await screen.findByRole("menuitem", { name: "Edit days off: A fortnight by the sea" })).toBeTruthy()
+  })
+
+  it("says it in both months, and over the phone month's list", async () => {
+    show(<PhoneCalendar />, { busy: [daysOff("Half-term")] })
+    await screen.findByTestId("hours-scroll")
+    await choose("Month")
+    expect(within(await screen.findByTestId("phone-month")).getByRole("button", { name: /^Friday 6 Mar, today, day off: Half-term/ })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Off: Half-term" })).toBeTruthy()
+    cleanup()
+    setCalendarUi({ mode: "month" })
+    show(<DesktopCalendar withLists={false} />, { busy: [daysOff("Half-term")] })
+    expect((await screen.findByRole("button", { name: /^Friday 6 Mar, today, day off: Half-term/ })).closest("[role=gridcell]")!.textContent).toContain("Half-term")
+  })
+})
+
+describe("the phone under its strip of tabs", () => {
+  it("has one row of Due in place of two, and counts the rest", async () => {
+    const due = ["TSK-1", "TSK-2", "TSK-3"].map((todoId) => ({ todoId, title: `Send ${todoId}`, dueAt: `${TODAY}T00:00:00.000Z`, dateOnly: true, kind: "soft" as const, state: null }))
+    show(<PhoneCalendar />, { deadlines: due })
+    expect((await screen.findByTestId("strips")).textContent).toBe("DueSend TSK-1Send TSK-21 more")
+    cleanup()
+    show(<UnderStripContext.Provider value><PhoneCalendar /></UnderStripContext.Provider>, { deadlines: due })
+    expect((await screen.findByTestId("strips")).textContent).toBe("DueSend TSK-12 more")
+  })
+})
+
+describe("things at the same time", () => {
+  const at = (id: string, title: string, from: string, to: string) => block({ id, title, start: `${TODAY}T${from}:00.000Z`, end: `${TODAY}T${to}:00.000Z` })
+  const together = [at("wb_4", "Fourth", "11:00", "12:00"), at("wb_2", "Second", "09:15", "11:00"), at("wb_1", "First", "09:00", "11:00"), at("wb_3", "Third", "09:30", "11:00")]
+  const blocked = { ...daysOff("Focus"), id: "busy_1", kind: "block" as const, allDay: false, start: `${TODAY}T10:00:00.000Z`, end: `${TODAY}T13:00:00.000Z` }
+
+  it("are gone through by the keyboard in the order of their times, with blocked time among them", async () => {
+    show(<PhoneCalendar />, { blocks: together, busy: [blocked] })
+    await screen.findByRole("button", { name: /^First/ })
+    const names = [...document.querySelectorAll("[data-cal-item] > button")].map((card) => card.getAttribute("aria-label")!.split(",")[0])
+    expect(names).toEqual(["First", "Second", "Third", "Focus", "Fourth"])
+  })
+
+  it("leave a short card's press on the empty time round it to that card, on a phone only", async () => {
+    show(<PhoneCalendar />, { blocks: [at("wb_1", "Short", "09:00", "09:15")] })
+    const card = await screen.findByRole("button", { name: /^Short/ })
+    const place = card.closest<HTMLElement>("[data-cal-item]")!
+    expect(place.dataset.short).toBe("")
+    fireEvent.click(place)
+    expect((await screen.findByTestId("block-detail")).textContent).toContain("Short")
+    cleanup()
+    show(<DesktopCalendar withLists={false} />, { blocks: [at("wb_1", "Short", "09:00", "09:15")] })
+    const wide = (await screen.findByRole("button", { name: /^Short/ })).closest<HTMLElement>("[data-cal-item]")!
+    expect(wide.dataset.short).toBeUndefined()
+    fireEvent.click(wide)
+    expect(screen.queryByTestId("block-detail")).toBeNull()
   })
 })

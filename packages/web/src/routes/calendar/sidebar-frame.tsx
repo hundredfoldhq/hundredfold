@@ -70,12 +70,12 @@ export function SideTop({ add }: { add?: ReactNode }) {
   )
 }
 
-/** The day's name, which `pick` makes the way to choose another, and a step to either side. */
-export function SideDay({ day, onSelect, pick }: { day: string; onSelect?: (day: string) => void; pick?: ReactNode }) {
+/** The day's name, which `pick` makes the way to choose another, whether it is a day off, and a step to either side. */
+export function SideDay({ day, onSelect, pick, off }: { day: string; onSelect?: (day: string) => void; pick?: ReactNode; off?: ReactNode }) {
   return (
     <div className="cal-side__day">
       {pick ?? <button type="button" disabled>{dayFull(day)}<ChevronDown size={12} aria-hidden /></button>}
-      <span className="cal-grow" />
+      <span className="cal-grow">{off}</span>
       <button type="button" className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon" aria-label="Previous day" onClick={() => onSelect?.(addDays(day, -1))}><ChevronLeft size={16} aria-hidden /></button>
       <button type="button" className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon" aria-label="Next day" onClick={() => onSelect?.(addDays(day, 1))}><ChevronRight size={16} aria-hidden /></button>
     </div>

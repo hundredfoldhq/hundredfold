@@ -58,6 +58,8 @@ function dragOf(item: CalendarItem, { sheet, onDrop, zone, day: { day } }: Colum
 const MIN_PX = 14
 /** A card tall enough to be pulled by its lower edge and still be pressed. */
 const RESIZABLE_PX = 28
+/** A card shorter than this on a phone is pressed further out than it is drawn. */
+const REACH_PX = 44
 
 /** Blocked time lies under the rest of the day, across all of it, and is in nobody's way. */
 const isGround = (item: CalendarItem): boolean => item.kind === "busy" && item.busy.kind === "block"
@@ -107,6 +109,14 @@ function roomOf({ day, zone, now, alone, sheet }: ColumnProps, { item, lane, lan
   return { height, covered, roomy: alone, phone: sheet, half: lanes === 2, over: lanes > 2 && lane > 0, past: day.isToday && item.end <= zoned(now, zone).minute }
 }
 
+/** A short card on a phone can be pressed a little above and below it (calendar.css), where its day is empty: that press is the card's. */
+const reachOf = (height: number) => ({
+  "data-short": height < REACH_PX ? "" : undefined,
+  onClick: (event: React.MouseEvent<HTMLElement>) => {
+    if (event.target === event.currentTarget) event.currentTarget.querySelector("button")?.click()
+  },
+})
+
 function Placed({ item, until, lane, lanes, covered, ...props }: ColumnProps & PlacedProps) {
   const { day, sheet } = props
   const { top, height } = upright(props, item.start, until)
@@ -119,6 +129,7 @@ function Placed({ item, until, lane, lanes, covered, ...props }: ColumnProps & P
       data-cal-item=""
       data-tone={toneOf(item)}
       data-day={day.day}
+      {...(sheet && reachOf(height))}
     >
       <ItemCard
         data={props.data} owner={props.owner} sheet={sheet} focusable={props.focusable}
@@ -174,6 +185,8 @@ export function DayColumn(props: ColumnProps) {
   const inside = drawn(day.items.filter((item) => item.end > window.start && item.start < window.end), pxPerHour)
   const laned = layoutLanes(inside.filter(({ item }) => !isGround(item))).map((one) => ({ ...one, covered: undefined }))
   const ground = inside.filter(({ item }) => isGround(item)).map((one) => ({ ...one, lane: 0, lanes: 1, covered: coveredOf(one.start, one.end, laned, pxPerHour / 60) }))
+  // In the order of their times, which is the order the keyboard goes through them. What lies over what is the stylesheet's.
+  const cards = [...ground, ...laned].sort((a, b) => a.start - b.start)
   return (
     <div
       data-cal-column={day.day}
@@ -187,7 +200,7 @@ export function DayColumn(props: ColumnProps) {
       <Shaded {...props} />
       {/* Before the cards, and so under them. */}
       {day.isToday && <NowLine window={window} zone={zone} now={props.now} />}
-      {[...ground, ...laned].map(({ item, end, lane, lanes, covered }) => <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} covered={covered} />)}
+      {cards.map(({ item, end, lane, lanes, covered }) => <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} covered={covered} />)}
       <SlotMark api={slots} day={day.day} />
       <Ghost day={day} window={window} />
     </div>

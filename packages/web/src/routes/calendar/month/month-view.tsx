@@ -1,6 +1,7 @@
 import { Flag, TriangleAlert } from "@/components/ui/icon"
 import { boardProps } from "../board"
 import { dueSpoken } from "../day-strip"
+import { offSpoken } from "../labels"
 import { dayLong, dayNumber, monthLabel, weekdayShort } from "../time"
 import type { MonthCell, MonthLine } from "./month-model"
 
@@ -18,7 +19,7 @@ function Line({ line }: { line: MonthLine }) {
 
 /** What the date of a cell says the day holds. */
 const cellName = (cell: MonthCell): string =>
-  [dayLong(cell.day), cell.isToday && "today", cell.off && "day off", dueSpoken(cell.mark), cell.count > 0 && `${cell.count} ${cell.count === 1 ? "item" : "items"}`].filter(Boolean).join(", ")
+  [dayLong(cell.day), cell.isToday && "today", cell.off && offSpoken(cell.off), dueSpoken(cell.mark), cell.count > 0 && `${cell.count} ${cell.count === 1 ? "item" : "items"}`].filter(Boolean).join(", ")
 
 function Cell({ cell, onOpen }: { cell: MonthCell; onOpen: (day: string) => void }) {
   return (

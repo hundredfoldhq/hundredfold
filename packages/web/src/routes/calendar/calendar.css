@@ -49,6 +49,7 @@
 .cal-bar h1 span { font-weight: 400; color: var(--cal-ink2); }
 .cal-bar__nav { display: flex; flex: none; margin-left: 8px; }
 .cal-grow { flex: 1; }
+.cal-side__day > .cal-grow { display: flex; min-width: 0; padding-right: 2px; }
 .cal-said { flex: none; padding: 0 20px 8px; font-size: 12.5px; color: var(--warning-soft-foreground); }
 /* A pane split beside another gives up words before it gives up controls. */
 @container cal-main (max-width: 860px) {
@@ -77,14 +78,19 @@
 .cal-hd__row > h2 { flex: none; }
 .cal-hd__load > svg { margin-block: 2px; }
 .cal-hd__load { display: flex; flex-wrap: wrap; align-items: center; align-self: center; justify-content: flex-end; column-gap: 3px; min-width: 0; height: 16px; margin: 4px 0 0 auto; overflow: hidden; font-size: 11px; line-height: 16px; color: var(--cal-ink2); }
+/* What a day off is called lies over the word Off, which takes no room of its own, where all of it fits. Where it does not it
+   falls to the second line like the rest, and the word is seen. */
+.cal-hd__load[data-named] { justify-content: flex-start; }
+.cal-hd__load[data-named] > span:not(.cal-hd__name) { width: 18px; margin-right: -21px; }
+.cal-hd__name { min-width: 18px; background: var(--surface); }
 .cal-hd__load:not([data-over])::before { content: ""; width: 1px; height: 16px; }
 .cal-hd__load[data-over] { font-weight: 600; color: var(--warning-soft-foreground); }
 @container (max-width: 134px) { .cal-hd__load[data-easy] { display: none; } }
 @container (max-width: 116px) { .cal-hd__row { gap: 4px; padding-inline: 6px 4px; } button.cal-hd__load > span { display: none; } }
 /* The day's menu takes the place of its spare time, when the pointer or the keyboard is on the day. */
 .cal-hd__menu { position: absolute; top: 4px; right: 4px; border-radius: 8px; background: var(--surface); opacity: 0; }
-/* Off can be pressed, so there the menu is beside it. */
-.cal-hd:has(button.cal-hd__load) .cal-hd__menu { right: 46px; }
+/* Off can be pressed, so there the menu is beside it. One with a name begins nearer the date, and stays clear of it. */
+.cal-hd:has(button.cal-hd__load:not([data-named])) .cal-hd__menu { right: 46px; }
 @container (max-width: 116px) { .cal-hd .cal-hd__row:has(button.cal-hd__load) + .cal-hd__menu { right: 20px; } }
 .cal-hd:hover .cal-hd__menu, .cal-hd__menu:focus-within, .cal-hd__menu:has([aria-expanded="true"]) { opacity: 1; }
 @media (pointer: coarse) { .cal-hd__menu { position: static; opacity: 1; } }
@@ -176,7 +182,7 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-side__top { display: flex; flex: none; align-items: center; gap: 6px; padding: 9px 12px 5px calc(16px + var(--window-controls-notch, 0px)); }
 .cal-side__top h2 { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; line-height: 23px; }
 .cal-side__day { display: flex; flex: none; align-items: center; padding: 4px 8px 2px 10px; font-size: 13px; }
-.cal-side__day button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px; border-radius: 8px; font-weight: 600; }
+.cal-side__day > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px; border-radius: 8px; font-weight: 600; }
 .cal-days { display: grid; flex: none; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 0 8px 6px; }
 .cal-days button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; height: 40px; border-radius: 10px; }
 .cal-days small { font-size: 11px; line-height: 14px; color: var(--cal-ink2); }
@@ -272,6 +278,11 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph__state { display: flex; align-items: center; max-width: 100%; height: 44px; margin-block: -12px; }
 .cal-ph__state[data-warn] > span { font-weight: 600; color: var(--warning-soft-foreground); }
 .cal-ph .cal-days { padding: 0 10px 6px; }
+/* Under the strip of tabs the same two lines take less height, so that the hours still start within 200px. */
+.cal-ph[data-tabs] .cal-ph__top { padding-block: 2px; }
+.cal-ph[data-tabs] .cal-ph__top h1 { font-size: 22px; line-height: 26px; }
+.cal-ph[data-tabs] .cal-ph__sub { font-size: 13px; line-height: 18px; }
+.cal-ph[data-tabs] .cal-days { padding-bottom: 2px; }
 .cal-ph .cal-days button { height: 54px; border-radius: 14px; }
 .cal-ph .cal-days b { font-size: 17px; line-height: 22px; }
 .cal-ph__lists { display: flex; flex: none; justify-content: space-between; padding: 0 6px; border-top: 1px solid var(--cal-rule2); }
@@ -286,8 +297,17 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph .cal-more { height: 22px; }
 .cal-ph .cal-ev { padding: 6px 10px; border-radius: 8px; font-size: 14px; line-height: 18px; }
 .cal-ph .cal-ev[data-tone="block"] { border-radius: 0; }
-.cal-ph .cal-ev[data-size="tiny"], .cal-ph .cal-ev[data-size="thin"] { padding-block: 0; overflow: visible; }
-.cal-ph .cal-ev[data-size="tiny"]::after, .cal-ph .cal-ev[data-size="thin"]::after { content: ""; position: absolute; right: 0; bottom: -1px; left: 0; height: 44px; }
+.cal-ph .cal-ev:is([data-size="tiny"], [data-size="thin"]) { padding-block: 0; }
+/* A short card is pressed further out, 44px either up or down, but only over empty time: its reach lies under
+   every card of the day, so a tap on any part of a card that can be seen is that card's. For that the cards are stacked by
+   themselves and not with the place that holds them. */
+.cal-ph .cal-col { isolation: isolate; }
+.cal-ph .cal-slot { z-index: auto; pointer-events: none; }
+.cal-ph .cal-slot > .cal-ev, .cal-ph .cal-slot[data-short]::after { pointer-events: auto; }
+.cal-ph .cal-slot > .cal-ev { z-index: 1; }
+.cal-ph .cal-slot[data-tone="block"] > .cal-ev { z-index: 0; }
+.cal-ph .cal-slot > .cal-ev:is(:focus-visible, [data-picked], [aria-expanded="true"]) { z-index: 3; }
+.cal-ph .cal-slot[data-short]::after { content: ""; position: absolute; z-index: -1; inset: calc(100% - 44px) 0; }
 .cal-ph .cal-ev__meta { font-size: 12px; line-height: 18px; }
 .cal-ph .cal-ev__note { font-size: 12px; line-height: 16px; }
 .cal-pm { flex: none; padding: 0 10px; }

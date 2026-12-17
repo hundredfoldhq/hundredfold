@@ -1153,7 +1153,7 @@ function ChatPage() {
 
           {/* Mobile keeps its nav chrome; multi-pane desktop moves identity into panes. */}
           <ChatPageHeader
-            hideOnMobile={onMobileList || phone.ownsTop}
+            hideOnMobile={onMobileList} stripOnly={phone.ownsTop}
             title={headerTitle} subtitle={frontIsDoc ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={frontIsDoc ? (viewport.mobile ? phone.frontId : TODOS_TAB_ID) : focusedSessionId}
             backTo={phone.back ?? backTo ?? phoneConsoles.backTo}
             onBack={phoneConsoles.onBack}

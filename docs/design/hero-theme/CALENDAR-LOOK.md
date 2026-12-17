@@ -46,7 +46,7 @@ A calendar change that breaks one of these goes back. Each can be checked on a s
 
 | # | Rule | How to check | Shipped |
 |---|---|---|---|
-| 1 | The calendar comes first. The hours start within 200px of the top of the window at 1440 by 900, in the tab and in the sidebar. On a phone, the same 200px. That is with two rows of Due and one of Any time, the most there are before someone asks for more | Measure the top of the scrolling hours | About 620px |
+| 1 | The calendar comes first. The hours start within 200px of the top of the window at 1440 by 900, in the tab and in the sidebar. On a phone, the same 200px, with other tabs open or not. That is with two rows of Due and one of Any time, the most there are before someone asks for more. A phone with other tabs open has one row of Due | Measure the top of the scrolling hours | About 620px |
 | 2 | One ground. The grid sits on `--surface` and runs to the edges of the pane | No background or radius on anything that holds the grid | Grey well, 16px radius |
 | 3 | No bands. Nothing full-width and tinted stands above the grid. Scheduler status is one 32px text button that opens the rest | Look for a tinted row | Two |
 | 4 | Say it once. A deadline that will be missed is red on the deadline. Its work carries the icon and no red | Count the red things for one deadline | One for the deadline and one for every block |
@@ -137,13 +137,32 @@ all of them (`cal-lists`). On a phone the same details open in a sheet, and the 
 - **Dates and times are the app's own.** `time-field.tsx` is the field `cal-block` draws: typed into, or opened on a
   list of quarter hours, with the length beside each end time, and 24:00 as an end. `date-field.tsx` opens the app's month.
   No calendar screen uses the browser's (`look-rules.test.ts`).
-- **Short blocks on a phone.** A 15 minute block is 22px tall at 88px an hour. Its touch area reaches up
-  to 44px. Where another block ends right above it, the two areas overlap and the later one wins.
-- **What the mock-ups do not draw.** An event that lasts all day shares the Any time row, outlined, under the same limit of
-  one; when the row holds nothing else it is called All day. Off in a day's head opens the Days off it is from. Four or more
-  things at once are dealt at shorter steps, as far as they fit, and the one under the pointer or the focus comes to the front.
-  The sidebar says nothing of the scheduler until it has moved something or needs somebody, and then in a row at its foot.
-  On a phone the app's own header and tab strip stand down while the calendar is in front.
+- **Short blocks on a phone.** A 15 minute block is 22px tall at 88px an hour. Its touch area reaches 44px up and 44px
+  down, but only over empty time: it lies under every block, so a tap on any part of a block that can be seen opens that
+  block. One with others right above and right below it has only its own 22px; the phone's Week lists it in a full row.
+
+## What the mock-ups do not draw
+
+Settled while it was built, on real days.
+
+- **The phone's top.** The app's own 48px bar stands down while the calendar is in front, and for no other tab. The strip of
+  tabs stays when other tabs are open, as it is the way to them. To keep rule 1 under it, the day's name is smaller and Due has
+  one row, then its count: the hours start at 198px with the strip and at 196px without. What the bar offered is still there.
+  Back to the chats is Chat in the bar at the foot, and New chat and Search are at the end of the view's menu. The bar's
+  Chat or CLI switch and Open beside say nothing about a calendar, and are with the chats. The phone's own back is as it was.
+- **All-day events** share the Any time row, outlined, under the same limit of one. When the row holds nothing else it is
+  called All day.
+- **A day off's name** takes the place of the word Off in the day's head where all of it fits, and is always in its spoken name
+  and its tooltip. It is also said by the date in the row of days and in both months, and on a phone under the day while it
+  fits, over the lists of Week and Month, and in the view's menu. Off opens the Days off it is from.
+- **The sidebar and the scheduler.** Nothing while all is well. A row at the foot when it has moved something, is at work, or
+  needs somebody: a run that failed, Google access that has expired or a sync that fails, a problem in the calendar's config
+  file, or a price that is not known.
+- **Four or more at once** are dealt at shorter steps, as far as they fit, and the one under the pointer or the focus comes to
+  the front. The keyboard goes through a day in the order of its times, with blocked time among the rest.
+- **Forest on a dark surface** was looked at as well as measured: as a block it stands clear of the ground (2.4:1,
+  where indigo is 2.1:1), and as a dot it is lifted like the others, to 4.8:1. Its dot and the green's are the nearest of any two
+  (6.9 apart), so the list under a phone's month names each board.
 
 ## Checks
 

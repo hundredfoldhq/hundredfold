@@ -40,6 +40,17 @@ export function busyName(busy: Named): string {
   return busy.title ?? (busy.kind === "block" ? BUSY_KIND_LABEL.block : UNTITLED)
 }
 
+/** What a day off is called, by each of the Days off it is in; undefined when it is off by a change of the day, which has no name. */
+export const offName = (timeOff: readonly Named[]): string | undefined => [...new Set(timeOff.map(busyName))].join(", ") || undefined
+
+/** What a day says that is off by a change of the day. */
+export const NO_TASKS = "No tasks"
+
+const NAMELESS: ReadonlySet<string | undefined> = new Set([undefined, DAYS_OFF, NO_TASKS])
+
+/** A day off in a date's spoken name. */
+export const offSpoken = (name: string | undefined): string => (NAMELESS.has(name) ? "day off" : `day off: ${name}`)
+
 const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a meeting", override: "time you closed" } as const
 
 export function riskLine(item: AtRiskWire, zone: string, calendarZone: string): { state: string; detail: string } {

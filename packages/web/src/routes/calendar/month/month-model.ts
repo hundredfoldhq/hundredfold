@@ -1,6 +1,6 @@
 import type { CalendarWire, SeriesWire } from "@/lib/calendar-api"
 import { boardLook, NO_BOARD, type BoardLook } from "../board"
-import { busyName } from "../labels"
+import { NO_TASKS, offName } from "../labels"
 import { cardText, type Tone } from "../grid/card-text"
 import { dayModel, dueMark, dueOrder, isDayOff, isLate, type CalendarItem, type DayModel, type DueMark, type MonthGrid } from "../model"
 import { clock } from "../time"
@@ -62,7 +62,7 @@ const deadlineLines = (day: DayModel, data: CalendarWire): MonthLine[] =>
     }
   })
 
-const offOf = (day: DayModel): string | undefined => (!isDayOff(day) ? undefined : day.timeOff[0] ? busyName(day.timeOff[0]) : "No tasks")
+const offOf = (day: DayModel): string | undefined => (isDayOff(day) ? offName(day.timeOff) ?? NO_TASKS : undefined)
 
 type Ordered = MonthLine & { at: number }
 type EveryDay = ReturnType<typeof everyDay>

@@ -1,6 +1,7 @@
 import type {
   BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, PreviewWire, ScheduleWire,
 } from "@/lib/calendar-api"
+import { offName } from "./labels"
 import { addDays, daysBetween, daysInMonth, DAY_MIN, instantAt, minuteOf, mondayOf, monthStart, weekdayKey, zoned } from "./time"
 
 /* `GET /api/calendar` as days a view can draw. Everything is read in the reader's zone, except what the gateway
@@ -178,7 +179,7 @@ export const unreadCalendar = (timeZone: string): CalendarWire => ({
 
 /** A day as the row of seven gives it. */
 export const stripDay = (day: DayModel) =>
-  ({ day: day.day, isToday: day.isToday, off: isDayOff(day), closed: isDayOff(day) || (day.scheduled && day.work.length === 0), mark: dueMark(day) })
+  ({ day: day.day, isToday: day.isToday, off: isDayOff(day), offName: offName(day.timeOff), closed: isDayOff(day) || (day.scheduled && day.work.length === 0), mark: dueMark(day) })
 
 /** The seven days, from today in whole weeks, that hold `day`. */
 export const weekOf = (day: string, today: string): string[] => daysFrom(addDays(today, Math.floor(daysBetween(today, day) / 7) * 7), 7)
