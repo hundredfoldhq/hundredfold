@@ -93,6 +93,8 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
   }
   return (
     <>
+      {/* First of the rows, under the dates: the rail scrolls, and a line below Auto-schedule and Planned was off the screen of a short window. */}
+      {view.repeat && <RepeatLine repeat={view.repeat} />}
       {scheduleFields(view, schedule.schedules, Boolean(detail.workItem.dueAt)).map((field) => (
         <div key={field.key}>
           <FieldRow {...row(field.key)} label={field.label} value={field.value} mark={field.mark} readOnly={!editable || field.readOnly}>
@@ -108,7 +110,6 @@ function Fields({ detail, view, schedule }: { detail: WorkItemDetailWire; view: 
         ? <AutoSchedule view={view} schedule={schedule} />
         : <FieldRow {...row("auto")} label="Auto-schedule" value={view.autoSchedule ? "On" : "Off"} readOnly>{null}</FieldRow>}
       <PlannedLine view={view} schedule={schedule} editable={editable} />
-      {view.repeat && <RepeatLine repeat={view.repeat} />}
       <DeadlineState view={view} mayFix={mayFix} />
       {/* Auto-scheduling on and nothing else (plan call C25); the Planned line has its own Schedule it. */}
       <CalendarAction view={view} saving={schedule.saving} onAdd={editable && !view.planned ? () => schedule.save({ autoSchedule: true }) : undefined} />

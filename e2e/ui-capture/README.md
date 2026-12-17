@@ -111,12 +111,16 @@ scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
   run that is going with Google's consent gone.
 - `calendar/fake-google.mjs` stands in for Google inside the gateway, and the repository's fake engine for Claude.
   Nothing leaves the machine.
+- `calendar/fake-clock.mjs` holds the clock of the sandbox and of the seed at today 08:00 (`CALENDAR_CHECK_AT`, set by
+  `scripts/check-calendar-ui.sh`), and `check.mjs` holds the browser at the same instant unless a scene names its own `time`. Blocks are
+  placed from "now", so the check gives the same result at any hour of the day.
 - `calendar/scenes.mjs` lists the scenes: whose browser, which address, and the presses that lead there. A state that
   would take hours to come about, and a refusal, are answered by the scene instead. `shows` is what must be on the
   screen for the scene to count: without it, a state that has gone would pass for one that is fine.
 - `calendar/rules.mjs` (with `in-page.js`, the part run in the page) is what each is held to: WCAG AA contrast as the mock-ups' `build/contrast.mjs` works it out,
   text cut off without an ellipsis, anything that scrolls sideways or spills out of its box, a control under another
-  one, and on a phone a control smaller than 44px (40px in Settings, which draws its rows so). Text that is cut short with
+  one, and on a phone a control smaller than 44px (40px in Settings, which draws its rows so; 24px for a block of the calendar's
+  grid, an exception that `rules.mjs` gives its reason for: 44px for a quarter of an hour would need 176px an hour). Text that is cut short with
   an ellipsis is listed in `report.json` to be compared with the mock-up, and fails nothing.
 
 A card's last lines, and a day's spare time, are left out whole when there is no room for them, and all of it is in their
