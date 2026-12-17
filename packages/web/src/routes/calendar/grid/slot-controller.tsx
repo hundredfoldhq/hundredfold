@@ -49,7 +49,7 @@ function openEntry(state: SlotState, { zone, calendarZone, owner, sheet, onDrop 
     state.placed.current = true
     onDrop({ kind: "place", id: todoId, todoId, title: "", length, grab: 0 }, { day: slot.day, minute: slot.start, length })
   }
-  state.editor.open((close) => (
+  const opened = state.editor.open((close) => (
     <EntryEditor
       entry={entry}
       prefill={days ? { day: slot.day } : slotPrefill(slot, zone, calendarZone)}
@@ -61,6 +61,7 @@ function openEntry(state: SlotState, { zone, calendarZone, owner, sheet, onDrop 
     />
   // The new-Todo form is a dialog over everything, and keeps its own words.
   ), { held: entry === "todo", onClose: () => { state.dismiss(); state.refocus() } })
+  if (!opened) state.dismiss()
 }
 
 /** The grid's empty time as one tab stop: a keyboard arriving shows a slot, and the arrows, Enter and Escape work on it. */

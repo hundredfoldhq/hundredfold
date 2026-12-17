@@ -8,7 +8,7 @@ import { clickSlot, slotPrefill, type Slot } from "../grid/slot"
 import { clock, clockRange, dayLong, minuteOf, zoned } from "../time"
 import { useToday } from "../use-calendar"
 import type { Prefill } from "./busy-form"
-import { EditorAnchorProvider } from "./calendar-dialog"
+import { useEditor } from "./editor-host"
 import { EntryEditor, EntryItems, EntryList } from "./entry-editor"
 import type { MenuEntryId } from "./menu-entries"
 
@@ -17,21 +17,20 @@ interface AddProps { day: string; owner: string | undefined; zone: string }
 /** The + of the calendar: what can be made, from the list the menu of an empty slot is drawn from too. It is the one filled
  *  button of the tab, and a quiet one in the sidebar beside View all. */
 export function AddMenu({ day, owner, zone, quiet }: AddProps & { quiet?: boolean }) {
-  const [adding, setAdding] = useState<MenuEntryId | null>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const editor = useEditor(button)
+  // The new-Todo form is a dialog over everything, and keeps its own words.
+  const add = (entry: MenuEntryId) => editor.open((close) => <EntryEditor entry={entry} prefill={{ day }} owner={owner} zone={zone} sheet={false} onClose={close} />, { held: entry === "todo" })
   return (
-    <EditorAnchorProvider value={button}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button ref={button} type="button" aria-label="Add to the calendar" className={quiet ? "cal-bt cal-bt--soft cal-bt--icon" : "cal-bt cal-bt--main"}>
-            <Plus size={quiet ? 16 : 14} aria-hidden />
-            {!quiet && "Add"}
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-[296px]"><EntryItems place="plus" day={day} onPick={setAdding} /></DropdownMenuContent>
-      </DropdownMenu>
-      {adding && <EntryEditor entry={adding} prefill={{ day }} owner={owner} zone={zone} sheet={false} onClose={() => setAdding(null)} />}
-    </EditorAnchorProvider>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button ref={button} type="button" aria-label="Add to the calendar" className={quiet ? "cal-bt cal-bt--soft cal-bt--icon" : "cal-bt cal-bt--main"}>
+          <Plus size={quiet ? 16 : 14} aria-hidden />
+          {!quiet && "Add"}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-[296px]"><EntryItems place="plus" day={day} onPick={add} /></DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 

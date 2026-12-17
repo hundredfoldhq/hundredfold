@@ -136,7 +136,7 @@ function BusyCard({ item, busy, owner, data, sheet, room, now, className }: Item
         now={now}
         picked={editor.isOpen}
         className={className}
-        onClick={() => { if (!editor.isOpen) editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={close} />) }}
+        onClick={() => editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={close} />)}
         onKeyDown={removable ? (event) => {
           if (event.key !== "Delete" && event.key !== "Backspace") return
           event.preventDefault()

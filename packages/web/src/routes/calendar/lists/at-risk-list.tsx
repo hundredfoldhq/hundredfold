@@ -85,7 +85,7 @@ export function AtRiskList({ data, series, owner, sheet }: ListProps) {
   const { zone, now } = useToday()
   // Beside nothing, and the list's, not its row's: the row goes as soon as a refetch finds room in the stack.
   const editor = useEditor(useRef<HTMLElement>(null))
-  const open = (one: SeriesWire) => { if (!editor.isOpen) editor.open((close) => <SeriesEditor series={one} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={close} />) }
+  const open = (one: SeriesWire) => editor.open((close) => <SeriesEditor series={one} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={close} />)
   return (
     <ul className="cal-list">
       {series.map((one) => <StackRow key={one.id} series={one} onOpen={() => open(one)} />)}

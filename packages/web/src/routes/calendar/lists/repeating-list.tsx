@@ -64,12 +64,8 @@ export function RepeatingList({ data, owner, sheet }: ListProps) {
   const { data: series, isError, refetch } = useSeries(owner)
   const day = useDay()
   // The list's, not its row's: deleting a repeat takes its row away, and what is left to say of it is not over.
-  const anchor = useRef<HTMLElement | null>(null)
-  const editor = useEditor(anchor)
-  const open = (from: HTMLElement, one?: SeriesWire) => {
-    anchor.current = from
-    if (!editor.isOpen) editor.open((close) => <SeriesEditor series={one} day={day} owner={owner} sheet={sheet} onClose={close} />)
-  }
+  const editor = useEditor(useRef<HTMLElement>(null))
+  const open = (beside: HTMLElement, one?: SeriesWire) => editor.open((close) => <SeriesEditor series={one} day={day} owner={owner} sheet={sheet} onClose={close} />, { beside })
   if (series === undefined) return <Unknown failed={isError} onRetry={() => void refetch()} />
   if (series.length === 0) return <None onMake={open} />
   return (

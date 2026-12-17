@@ -517,6 +517,31 @@ describe("an editor somebody has begun to fill in", () => {
     expect(await screen.findByRole("menuitem", { name: "Unavailable" })).toBeTruthy()
   })
 
+  const dentist = {
+    id: "busy_1", kind: "unavailable" as const, note: null, title: "Dentist", start: `${TODAY}T13:00:00.000Z`, end: `${TODAY}T14:00:00.000Z`, allDay: false, repeat: null,
+    bufferBeforeMin: null, bufferAfterMin: null, seriesStart: `${TODAY}T13:00:00.000Z`, seriesEnd: `${TODAY}T14:00:00.000Z`,
+  }
+
+  it("does not take the focus from the editor that takes its place", async () => {
+    show({ busy: [dentist] })
+    await open()
+    fireEvent.click(screen.getByRole("button", { name: /^Dentist/ }))
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(form()).toBeNull()
+    expect(screen.getByRole("dialog", { name: "Edit unavailable" }).contains(document.activeElement)).toBe(true)
+  })
+
+  it("keeps what is chosen for a slot from opening over it, and drops that slot", async () => {
+    show({ busy: [dentist] })
+    await userEvent.click(await screen.findByRole("button", { name: /^Dentist/ }))
+    await userEvent.type(await screen.findByLabelText("Note (optional)"), "Bring the form")
+    click(await column(), 9 * 60 + 40)
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Unavailable" }))
+    await waitFor(() => expect(mark()).toBeNull())
+    expect(form()).toBeNull()
+    expect(screen.getByDisplayValue("Bring the form")).toBeTruthy()
+  })
+
   it("leaves the focus on what was pressed to close it", async () => {
     show()
     await open()
@@ -552,11 +577,7 @@ describe("an editor somebody has begun to fill in", () => {
   })
 
   it("outlives the card it was opened from, when its days go", async () => {
-    const busy = {
-      id: "busy_1", kind: "unavailable" as const, note: null, title: "Dentist", start: `${TODAY}T13:00:00.000Z`, end: `${TODAY}T14:00:00.000Z`, allDay: false, repeat: null,
-      bufferBeforeMin: null, bufferAfterMin: null, seriesStart: `${TODAY}T13:00:00.000Z`, seriesEnd: `${TODAY}T14:00:00.000Z`,
-    }
-    show({ busy: [busy] })
+    show({ busy: [dentist] })
     await userEvent.click(await screen.findByRole("button", { name: /^Dentist/ }))
     const dialog = await screen.findByRole("dialog", { name: "Edit unavailable" })
     await userEvent.type(within(dialog).getByLabelText("Note (optional)"), "Bring the form")

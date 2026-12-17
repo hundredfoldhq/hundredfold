@@ -42,7 +42,7 @@ export function DayOff({ timeOff, calendarZone, owner, sheet }: { timeOff: reado
       data-named={name === DAYS_OFF ? undefined : ""}
       aria-label={`Off: ${name}`}
       title={name}
-      onClick={() => { if (!editor.isOpen) editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={calendarZone} sheet={sheet} onClose={close} />) }}
+      onClick={() => editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={calendarZone} sheet={sheet} onClose={close} />)}
     >
       <Moon size={12} aria-hidden /><span>Off</span>{name !== DAYS_OFF && <span data-testid="off-name" className="cal-hd__name">{name}</span>}
     </button>

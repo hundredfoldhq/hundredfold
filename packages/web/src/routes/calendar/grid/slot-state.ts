@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { inAnOverlay } from "@/components/ui/popover"
-import { useEditor, type EditorHandle } from "../editors/editor-host"
+import { isEditorOpen, useEditor, type EditorHandle } from "../editors/editor-host"
 import type { DayModel } from "../model"
 import type { Slot } from "./slot"
 
@@ -56,7 +56,7 @@ export function useSlotState(days: readonly DayModel[]): SlotState {
   const refocus = useCallback(() => {
     cancelAnimationFrame(coming.current)
     coming.current = requestAnimationFrame(() => {
-      if (focusIsTaken()) return
+      if (focusIsTaken() || isEditorOpen()) return
       quiet.current = true
       stopRef.current?.focus({ preventScroll: true })
       quiet.current = false

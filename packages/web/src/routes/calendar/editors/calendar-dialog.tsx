@@ -18,9 +18,15 @@ const TOUCH = [
 const EditorAnchor = createContext<React.RefObject<Element | null> | null>(null)
 export const EditorAnchorProvider = EditorAnchor.Provider
 
-/** Told whether what is in the editor would be lost, by whoever decides how long it lives (editor-host.tsx). */
-const HeldForm = createContext<React.RefObject<boolean> | null>(null)
-export const HeldFormProvider = HeldForm.Provider
+/** What is told of an editor to whoever decides how long it lives (editor-host.tsx). */
+export interface HeldForm {
+  /** What is in it would be lost. */
+  changed: boolean
+  /** Puts the focus in it. */
+  focus?: () => void
+}
+const HeldFormContext = createContext<HeldForm | null>(null)
+export const HeldFormProvider = HeldFormContext.Provider
 
 interface DialogProps {
   title: string
@@ -33,17 +39,22 @@ interface DialogProps {
 
 /** Whether the form is changed, for what asks outside a render: a press elsewhere, or the days under it going. */
 function useHeld(changed: boolean): () => boolean {
-  const own = useRef(false)
-  const held = useContext(HeldForm) ?? own
-  useLayoutEffect(() => { held.current = changed }, [held, changed])
-  return useCallback(() => held.current, [held])
+  const [own] = useState<HeldForm>(() => ({ changed: false }))
+  const form = useContext(HeldFormContext) ?? own
+  useLayoutEffect(() => { form.changed = changed }, [form, changed])
+  return useCallback(() => form.changed, [form])
 }
 
 /** Beside its anchor. Once something in it has been changed a press elsewhere leaves it open: only Escape, its × and Cancel close it. */
 function Beside({ title, anchor, onClose, holds, children }: Omit<DialogProps, "sheet" | "changed"> & { anchor: React.RefObject<Element | null>; holds: () => boolean }) {
   // Into the first field, as a dialog does: on the panel itself what is typed would go to the page behind, and take the focus with it.
   const fields = useRef<HTMLDivElement>(null)
-  useEffect(() => { fields.current?.querySelector<HTMLElement>("input:not(:disabled), textarea, select, button:not(:disabled)")?.focus({ preventScroll: true }) }, [])
+  const form = useContext(HeldFormContext)
+  useEffect(() => {
+    const focus = () => fields.current?.querySelector<HTMLElement>("input:not(:disabled), textarea, select, button:not(:disabled)")?.focus({ preventScroll: true })
+    focus()
+    if (form) form.focus = focus
+  }, [form])
   return (
     <AnchoredPopover anchor={anchor} onClose={onClose} holds={holds} aria-label={title} className={cn("max-h-[inherit] w-[348px] max-w-[calc(100vw-24px)] overflow-y-auto p-4", FIELDS)}>
       <div className="cal cal-pop">
