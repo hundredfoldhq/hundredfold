@@ -93,7 +93,10 @@ export function listTodos(held: HeldContext): void {
   const parsed = readWorkItemQueryParams(held.route.url);
   if (!parsed.ok) return badRequest(held.res, parsed.error);
   const { filter, limit, offset } = parsed.value;
-  const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, sprint: _sprint, ...scoped } = filter as typeof filter & { sprint?: unknown };
+  const { kept: _kept, home: _home, needsAttentionFor: _attention, needsAttentionOperator: _operator, sprint: _sprint, match: _match, ...withoutMatch } = filter as typeof filter & { sprint?: unknown };
+  // A sprint inside `match` is dropped like the `sprint` param: sprints are not something a personal list filters on.
+  const kept = _match?.filter((entry) => entry.field !== "sprint");
+  const scoped = kept && kept.length > 0 ? { ...withoutMatch, match: kept } : withoutMatch;
   const boards = boardsOfMember(held);
   const named = scoped.department ?? scoped.rootDepartment;
   if (named !== undefined && !boards.includes(named)) return json(held.res, memberPagePayload(queryWorkItems({ limit: 0, offset: 0, rootDepartment: "\0" } as never), held.viewer));

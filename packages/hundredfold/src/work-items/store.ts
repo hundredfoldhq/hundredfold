@@ -15,6 +15,7 @@ import { actorSession, createdEventDetail, onBehalfOf, type WriteOrigin } from '
 import { HOME_SCOPE_SQL, KEPT_EXISTS_SQL } from './kept.js';
 import { sprintFilterCondition } from './sprints-schema.js';
 import { isNoSprint, placeNewTodoInTxn, subTaskSprintRefusal } from './sprint-membership.js';
+import { dateCondition, matchConditions, type DateFilter, type MatchFilter } from './list-match-filters.js';
 import { HUMAN_ASSIGNEE_COLUMN_SQL, HUMAN_ASSIGNEE_EXPR_SQL, storedTodoPerson } from './todo-people.js';
 import { planOwnership, writeOwnership } from './person-write.js';
 import { boardPersonRefusal, fillBoardPerson, landingOwner, treeOf } from './board-person.js';
@@ -196,10 +197,12 @@ export interface ListWorkItemsFilter {
   /** Items in this sprint (a sub-task reads its root's): id, name, `active` or `none`. A list matches
    *  an item in any of them (OR); an empty list is no filter. */
   sprint?: string | readonly string[];
-  /** Leaves out backlog Todos whose start date is still ahead (the Todos a start date holds: one already under way or
-   *  closed is never hidden). A timed start has begun once `instant` has passed; a whole day has begun once `day`
-   *  (the date in the reader's zone at `instant`) has come. */
-  startable?: { instant: string; day: string };
+  /** Several values per field, each entry any-of (or none-of with `not`); entries AND with each other and with
+   *  every other filter. */
+  match?: readonly MatchFilter[];
+  /** Where the start date or due date falls, already resolved to plain bounds (list-match-filters.ts). */
+  start?: DateFilter;
+  due?: DateFilter;
   /** Free text, matched by the FTS5 indexes over title, body and comments. Relevance-ordered, exact Todo id first. */
   text?: string;
   /** Inclusive ISO timestamp bounds over `updated_at`. */
@@ -635,11 +638,16 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     conditions.push(sprint.sql);
     values.push(...sprint.values);
   }
-  if (filter.startable) {
-    conditions.push(
-      `NOT (work_items.status = 'backlog' AND EXISTS (SELECT 1 FROM work_item_start_dates sd WHERE sd.work_item_id = work_items.id AND (CASE WHEN EXISTS (SELECT 1 FROM todo_time_precision tp WHERE tp.todo_id = work_items.id AND tp.field = 'start') THEN substr(sd.start_at, 1, 10) > ? ELSE sd.start_at > ? END)))`,
-    );
-    values.push(filter.startable.day, filter.startable.instant);
+  for (const condition of matchConditions(filter.match ?? [])) {
+    conditions.push(condition.sql);
+    values.push(...condition.values);
+  }
+  for (const field of ['start', 'due'] as const) {
+    const date = filter[field];
+    if (!date) continue;
+    const condition = dateCondition(field, date);
+    conditions.push(condition.sql);
+    values.push(...condition.values);
   }
   if (filter.needsAttentionFor) {
     // A blocked Todo held by the caller, or one recovery routed to a human; the operator's own queue

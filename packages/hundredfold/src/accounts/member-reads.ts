@@ -58,11 +58,14 @@ export function boardTodos(ctx: MemberRouteContext): void {
   // A person filter names someone the member may read as a person: the operator, none, or a user they share a board with. Anyone
   // else is the generic `member` they read, which no Todo stores, so the filter cannot tell them who holds which Todo. Each
   // name in a comma-separated list is judged on its own, so a known name cannot carry an unknown one past this check.
-  if (scoped.humanAssignee !== undefined) {
-    scoped.humanAssignee = scoped.humanAssignee.split(",").map((person) => {
-      const personId = memberIdOf(person.trim());
-      return personId !== undefined && !viewer.knows(personId) ? "member" : person;
-    }).join(",");
+  const readAs = (person: string) => {
+    const personId = memberIdOf(person.trim());
+    return personId !== undefined && !viewer.knows(personId) ? "member" : person;
+  };
+  if (scoped.humanAssignee !== undefined) scoped.humanAssignee = scoped.humanAssignee.split(",").map(readAs).join(",");
+  // The same check on every person a `match` names, "is" and "is not" alike: "is not" would otherwise tell who holds a Todo.
+  if (scoped.match !== undefined) {
+    scoped.match = scoped.match.map((entry) => entry.field === "humanAssignee" ? { ...entry, values: [...new Set(entry.values.map(readAs))] } : entry);
   }
   const db = ctx.deps.accounts.getDb();
   const privacy = new Visibility(db, () => ({ kind: "person", slots: personSlots(db, ctx.principal.userId) }));
