@@ -36,6 +36,12 @@ describe("refuseOversizeAttachments", () => {
     expect(error).toBe("scan.png (10.1 MB) is too large to attach in the app, which sends files up to 8 MB.")
   })
 
+  it("never shows a file just over the cap as the cap itself", () => {
+    window.__HUNDREDFOLD_NATIVE__ = {} as never
+    const { error } = refuseOversizeAttachments([fileOfSize("x.bin", NATIVE_MAX_UPLOAD_BYTES + 1024)])
+    expect(error).toBe("x.bin (8.1 MB) is too large to attach in the app, which sends files up to 8 MB.")
+  })
+
   it("takes a file of exactly the cap", () => {
     window.__HUNDREDFOLD_NATIVE__ = {} as never
     const exact = fileOfSize("exact.png", NATIVE_MAX_UPLOAD_BYTES)

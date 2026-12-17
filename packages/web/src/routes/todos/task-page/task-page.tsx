@@ -209,7 +209,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
   }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
-  const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`) })
+  const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`), onRefused: announce })
 
   // ── Board context (the crumb's back affordance) ───────────────────────────
   const keep = useKeepWorkItem(announce)

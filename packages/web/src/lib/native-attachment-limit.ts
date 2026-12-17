@@ -2,8 +2,9 @@ import { NATIVE_MAX_UPLOAD_BYTES, nativeBridge } from "@/platform/native-bridge"
 
 const MEGABYTE = 1024 * 1024
 
+/** Rounded up to a tenth, so a file just over the limit never reads as the limit itself ("8.0 MB ... up to 8 MB"). */
 function megabytes(bytes: number): string {
-  const value = bytes / MEGABYTE
+  const value = Math.ceil((bytes / MEGABYTE) * 10) / 10
   return `${Number.isInteger(value) ? value : value.toFixed(1)} MB`
 }
 

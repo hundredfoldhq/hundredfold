@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatInput } from '../chat-input'
 
@@ -52,5 +52,36 @@ describe('composer attachments in the native app', () => {
 
     await screen.findByRole('button', { name: 'Remove attachment' })
     expect(screen.queryByTestId('attach-error')).toBeNull()
+  })
+
+  it('refuses a dropped file over the cap, and takes the rest of the drop', async () => {
+    window.__HUNDREDFOLD_NATIVE__ = {} as never
+    const { rerender } = render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} droppedFiles={undefined} />)
+
+    rerender(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} droppedFiles={[fileOfSize('big.txt', 9 * MiB), fileOfSize('ok.txt', MiB)]} />)
+
+    expect((await screen.findByTestId('attach-error')).textContent).toBe(
+      'big.txt (9 MB) is too large to attach in the app, which sends files up to 8 MB.',
+    )
+    expect(await screen.findAllByRole('button', { name: 'Remove attachment' })).toHaveLength(1)
+  })
+
+  it('refuses a pasted image over the cap', async () => {
+    window.__HUNDREDFOLD_NATIVE__ = {} as never
+    render(<ChatInput {...props} sessionId="s1" onSend={vi.fn()} />)
+    const png = fileOfSize('shot.png', 9 * MiB)
+    Object.defineProperty(png, 'type', { value: 'image/png' })
+
+    const box = screen.getByRole('textbox')
+    const event = createEvent.paste(box)
+    Object.defineProperty(event, 'clipboardData', {
+      value: { items: [{ kind: 'file', type: 'image/png', getAsFile: () => png }], files: [png] },
+    })
+    fireEvent(box, event)
+
+    expect((await screen.findByTestId('attach-error')).textContent).toBe(
+      'shot.png (9 MB) is too large to attach in the app, which sends files up to 8 MB.',
+    )
+    expect(screen.queryByRole('button', { name: 'Remove attachment' })).toBeNull()
   })
 })
