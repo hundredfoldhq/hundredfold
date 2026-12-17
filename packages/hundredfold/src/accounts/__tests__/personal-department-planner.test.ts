@@ -115,7 +115,7 @@ describe("where none may be made", () => {
   it("is an instance where several owner accounts still share the operator: the calendar is on, none is made, and one is offered once it is settled", async () => {
     // Taking the planner away puts the calendar file back as it was seeded, and nothing is made while the operator is not settled.
     const removed = await op("DELETE", "/api/personal-employees/planner");
-    expect([removed.status, removed.body]).toEqual([200, { deleted: "planner", calendars: { cleared: ["@operator"], left: [] } }]);
+    expect([removed.status, removed.body]).toEqual([200, { deleted: "planner", calendars: { cleared: ["@operator"], left: [] }, todos: [] }]);
     expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
     expect([rowOf("planner"), fs.existsSync(fileOf(s.opBoard, "planner"))]).toEqual([undefined, false]);
     world.forgetChoice(h);
