@@ -72,6 +72,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
 import { MemoryRouter } from 'react-router-dom'
 import { ChatSidebar, PINNED_VISIBLE, hiddenTreeSignal, isDispatchedRoot } from '../chat-sidebar'
 import { CHAT_SESSION_DND_MIME } from '@/routes/chat/chat-session-dnd'
+import { NEW_CHAT_DRAG_TAB_ID } from '@/routes/chat/layout/core-tab-ids'
+import { PANE_TAB_DND_MIME, readPaneTabDrop } from '@/routes/chat/layout/pane-tab-dnd'
 
 // Every fixture is dated relative to this anchor and the component reads the
 // same pinned clock, so the Today/Yesterday buckets never depend on the time of
@@ -129,6 +131,30 @@ describe('pinned section cap', () => {
     const mobile = renderSidebar('mobile')
     expect(mobile.container.querySelector('[data-chat-session-row="chat-1"]')).toBeNull()
     expect(mobile.container.querySelector('[draggable="true"]')).toBeNull()
+  })
+
+  it('drags the New chat button into the tab area as a new chat, on the desktop list only, and a click still starts one', () => {
+    const onNewChat = vi.fn()
+    const desktop = render(withQueryClient(
+      <MemoryRouter>
+        <ChatSidebar selectedId={null} onSelect={vi.fn()} onNewChat={onNewChat} onSessionsRemoved={sidebarData.removedSpy} variant="desktop" />
+      </MemoryRouter>,
+    ))
+    const button = screen.getByRole('button', { name: 'New chat' })
+    expect(button.getAttribute('draggable')).toBe('true')
+    const store: Record<string, string> = {}
+    const dataTransfer = { get types() { return Object.keys(store) }, setData: (type: string, value: string) => { store[type] = value }, getData: (type: string) => store[type] ?? '', effectAllowed: 'uninitialized' } as unknown as DataTransfer
+    fireEvent.dragStart(button, { dataTransfer })
+    expect(dataTransfer.types).toEqual([PANE_TAB_DND_MIME])
+    expect(readPaneTabDrop(dataTransfer)).toEqual({ groupId: '', tabId: NEW_CHAT_DRAG_TAB_ID })
+    fireEvent.dragEnd(button)
+    fireEvent.click(button)
+    expect(onNewChat).toHaveBeenCalledOnce()
+    desktop.unmount()
+
+    const mobile = renderSidebar('mobile')
+    expect(screen.getByRole('button', { name: 'New chat' }).getAttribute('draggable')).toBeNull()
+    mobile.unmount()
   })
 
   it('folds pins beyond PINNED_VISIBLE behind "N more pinned" and expands on demand', () => {

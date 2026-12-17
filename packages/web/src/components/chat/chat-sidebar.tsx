@@ -73,6 +73,8 @@ import {
   SessionSelectCheckbox,
 } from "@/components/chat/session-row-menu"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
+import { NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
+import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
 import { hiddenTreeSignal, isCronSession, isDirectSession, isDispatchedRoot, resolveRowIdentity, titleCase } from "@/components/chat/session-row-identity"
 export { hiddenTreeSignal, isDirectSession, isDispatchedRoot, resolveRowIdentity }
 import { FlatSessionRow, fixSessionTitle } from "@/components/chat/flat-session-row"
@@ -1662,8 +1664,9 @@ export function ChatSidebar({
             <div className="ml-auto flex items-center gap-2">
               <button
                 onClick={onNewChat}
-                title="New chat"
+                title={variant === "mobile" ? "New chat" : "New chat, or drag it to a place in the tabs"}
                 aria-label="New chat"
+                {...(variant === "mobile" ? null : openTabDragProps(NEW_CHAT_DRAG_TAB_ID))}
                 className="inline-flex size-11 lg:size-9 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--fill-secondary)] hover:text-foreground"
               >
                 <SquarePen className="size-[18px]" />

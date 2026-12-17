@@ -1,5 +1,5 @@
 import type { PaneTabItem, PaneTabStripProps } from './pane-tab-strip'
-import { findGroup, paneSessionForTab, placeTab, type LayoutGroup, type SplitLayout } from './split-layout'
+import { findGroup, paneSessionForTab, placeTab, resolveDragTab, type LayoutGroup, type SplitLayout } from './split-layout'
 import { fileTabTitle, parseFileTabId } from './file-tab'
 import { parseSubagentTabId, subagentTabTitle } from './subagent-tab'
 import { parseViewTabId, viewTabTitle } from './view-tab'
@@ -129,10 +129,13 @@ export function paneTabHandlers(groupId: string, ops: PaneTabOps, drawn?: readon
     const stored = findGroup(ops.layout, groupId)?.tabs
     return drawn && stored ? storedSlot(drawn.map((item) => item.id), stored, sessionId, index, (id) => runOf.get(id) ?? null) : index
   }
-  const place = (sessionId: string, drawnIndex: number) => {
+  const place = (draggedId: string, drawnIndex: number) => {
+    // A new chat's drag names no tab yet: the tab it becomes is the one stored, placed and then selected, so the route follows it.
+    const { tabId: sessionId } = resolveDragTab(ops.layout, draggedId)
     const index = storedIndex(sessionId, drawnIndex)
     const after = placeTab(ops.layout, groupId, sessionId, index)
-    ops.place(groupId, sessionId, index)
+    // The drag itself is handed on: the layout edit resolves it on its own layout, which is what takes the serial.
+    ops.place(groupId, draggedId, index)
     ops.select(sessionId, after)
   }
   return {

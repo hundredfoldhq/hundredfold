@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { paneTabHandlers, paneTabItems, selectTab, tabsOfGroup, type PaneTabOps } from '../pane-tab-ops'
 import { fileTabId } from '../file-tab'
 import { viewTabId } from '../view-tab'
-import { todoTabId } from '../core-tab-ids'
+import { NEW_CHAT_DRAG_TAB_ID, isNewChatTabId, parseNewChatTabId, todoTabId } from '../core-tab-ids'
 import { pinTab, unpinTab } from '../pinned-tabs'
 import {
   closeSession, createSplitLayout, findGroup, focusSession, groupOfSession, groupsOf, openDocTab, openInFocusedGroup, keepTab, placeTab, showTab, splitGroup, type SplitLayout,
@@ -136,6 +136,23 @@ describe('paneTabHandlers routing (selectTab, as the provider wires it)', () => 
     paneTabHandlers(groupsOf(start)[0].id, run.ops).onDropSession!('n', 3)
     expect(run.route).toHaveBeenCalledWith('n')
     expect(groupOfSession(run.layout, 'n')!.activeTab).toBe('n')
+  })
+
+  it('selects, and routes to the pane of, the blank chat a New chat drag becomes when it is dropped on a strip', () => {
+    const start = focusSession(createSplitLayout(['a', 'b'], 'a'), 'a')
+    const target = groupOfSession(start, 'b')!
+    const select = vi.fn()
+    const run = wired(start)
+    const ops = { ...run.ops, select: (id: string, after?: SplitLayout) => { select(id); run.ops.select(id, after) } }
+    paneTabHandlers(target.id, ops).onMoveIn('', NEW_CHAT_DRAG_TAB_ID, 1)
+    const opened = findGroup(run.layout, target.id)!.tabs.find(isNewChatTabId)!
+    expect(opened).toBeDefined()
+    // The id the strip selects is the tab that was placed, never the drag's own, so the route follows to the pane's chat.
+    expect(select).toHaveBeenCalledWith(opened)
+    // The serial it took is spent, so a later new chat is never numbered the same.
+    expect(run.layout.nextId).toBeGreaterThan(start.nextId)
+    expect(parseNewChatTabId(opened)?.serial).toBe(start.nextId)
+    expect(run.route).toHaveBeenCalledWith('b')
   })
 
   it('routes a file moved into another strip to the chat of the pane it landed in', () => {

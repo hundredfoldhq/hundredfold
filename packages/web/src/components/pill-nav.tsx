@@ -15,6 +15,11 @@ import { useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
 import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 import { CALENDAR_NAV_ITEM } from "@/lib/nav"
+import { AREAS } from "@/contrib/types"
+import { useContributions } from "@/contrib/use-contributions"
+import { routeTabFor } from "@/components/shell/tabs/route-location"
+import { CALENDAR_TAB_ID, NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
+import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
 
 // ---------------------------------------------------------------------------
 // Pill primitives
@@ -128,6 +133,7 @@ function RibbonRow({
   to = href,
   state,
   onClick,
+  dragTab,
 }: {
   Icon: ComponentType<{ size?: number | string; className?: string }>
   label: string
@@ -143,7 +149,10 @@ function RibbonRow({
   // Receives the click event so a link row can preventDefault a no-op
   // same-route navigation (used by the Chat icon to reveal the list instead).
   onClick?: (e: ReactMouseEvent) => void
+  /** The tab dragging this row into the tab area opens (a page's, the Todos board's, a new chat's); none for a row that is no destination. */
+  dragTab?: string
 }) {
+  const drag = dragTab ? openTabDragProps(dragTab) : null
   const cls = cn(
     "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 [transition-timing-function:var(--ease-smooth)]",
     isActive
@@ -177,13 +186,14 @@ function RibbonRow({
         aria-label={label}
         aria-current={isActive ? "page" : undefined}
         className={cls}
+        {...drag}
       >
         {inner}
       </Link>
     )
   }
   return (
-    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={restoreLabel} onFocus={restoreLabel} onBlur={restoreLabel} aria-label={label} aria-current={isActive ? "page" : undefined} className={cls}>
+    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={restoreLabel} onFocus={restoreLabel} onBlur={restoreLabel} aria-label={label} aria-current={isActive ? "page" : undefined} className={cls} {...drag}>
       {inner}
     </button>
   )
@@ -210,7 +220,7 @@ function ConsolesRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
 /** The Calendar item, after Consoles, and a section as that is: the workspace's sidebar changes, no tab or URL does. */
 function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
   if (shell) {
-    return <RibbonRow Icon={Calendar} label="Calendar" isActive={shell.section === CALENDAR_SECTION} onClick={() => activateRailSection(shell, CALENDAR_SECTION, chatsOpen, onToggle)} />
+    return <RibbonRow Icon={Calendar} label="Calendar" isActive={shell.section === CALENDAR_SECTION} onClick={() => activateRailSection(shell, CALENDAR_SECTION, chatsOpen, onToggle)} dragTab={CALENDAR_TAB_ID} />
   }
   return <RibbonRow Icon={Calendar} label="Calendar" href="/" state={{ section: CALENDAR_SECTION }} />
 }
@@ -251,6 +261,13 @@ export function NavRibbon({
   const { settings } = useSettings()
   // In the workspace the rail picks a section (plan D10); a page at its own address has none, and the path decides.
   const shell = useShellSection()
+  const contributed = useContributions(AREAS.routes)
+  /** What dragging a page's rail item into the tab area opens: Chats a new chat, any other the page's own tab. Only in the
+   *  workspace, which is the only place with a tab area to drop in. */
+  const dragTabOf = (href: string): string | undefined => {
+    if (!shell) return undefined
+    return href === CHATS_SECTION ? NEW_CHAT_DRAG_TAB_ID : routeTabFor({ pathname: href, search: "" }, contributed)?.tabId
+  }
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME
   const { sidebarOpen, toggleSidebar, sidebarName } = useSidebarToggle(shell, listOpen, onToggleList)
@@ -361,6 +378,7 @@ export function NavRibbon({
                   to={item.href === CHATS_SECTION ? item.href : shell.addressOf(item.href)}
                   isActive={shell.section === item.href}
                   onClick={item.href === CHATS_SECTION ? onChatIconClick : undefined}
+                  dragTab={dragTabOf(item.href)}
                 />
               ) : (
                 <RibbonRow
