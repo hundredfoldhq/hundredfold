@@ -38,6 +38,7 @@ function usable(field: FilterField, value: string): boolean {
   if (value.length === 0 || value.length > MAX_FIELD_VALUE_LENGTH) return false
   if (field === "priority") return /^[0-3]$/.test(value)
   if (field === "source") return SOURCE_VALUES.has(value)
+  if (field === "sprint") return !/^all$/i.test(value)
   return true
 }
 

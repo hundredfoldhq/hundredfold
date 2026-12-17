@@ -27,7 +27,7 @@ export interface DateChoice {
 export const START_CHOICES: DateChoice[] = [
   { value: "today", label: "Today" },
   { value: "week", label: "Next 7 days" },
-  { value: "month", label: "Next month" },
+  { value: "month", label: "Next 30 days" },
   { value: "none", label: "No date" },
   { value: "ready", label: "Can start now" },
   { value: "later", label: "Starts later" },
@@ -37,7 +37,7 @@ export const START_CHOICES: DateChoice[] = [
 export const DUE_CHOICES: DateChoice[] = [
   { value: "today", label: "Today" },
   { value: "week", label: "Next 7 days" },
-  { value: "month", label: "Next month" },
+  { value: "month", label: "Next 30 days" },
   { value: "none", label: "No date" },
   { value: "overdue", label: "Overdue" },
 ]

@@ -34,6 +34,12 @@ describe("field values", () => {
   it("reads the sprint words in any case as the gateway's lower-case ones", () => {
     expect(cleanFieldValues("sprint", ["ACTIVE", "None", "Sprint 2"])).toEqual(["active", "none", "Sprint 2"])
   })
+
+  it("drops blank values and the sprint word the gateway refuses as a filter", () => {
+    expect(cleanFieldValues("label", ["", "  ", "bug"])).toEqual(["bug"])
+    expect(cleanFieldValues("sprint", ["all", "ALL", "Sprint 2"])).toEqual(["Sprint 2"])
+    expect(readFieldFilters(new URLSearchParams("sprint=all&label="))).toEqual({})
+  })
 })
 
 describe("field filters in a URL", () => {
