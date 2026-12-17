@@ -120,7 +120,7 @@ describe("the calendar's tab, dragged from its sidebar before it is open", () =>
     expect(groupOfSession(moved, calendar)!.id).toBe(groupId(moved, 'a'))
   })
 
-  it('is the only tab that need not be in the layout', () => {
+  it('refuses a file tab that is not in the layout (only the tabs a drag opens, rail-drag.test.ts, need not be)', () => {
     const layout = createSplitLayout(['b'], 'b')
     expect(applySplitDrop(layout, report, { region: 'center', key: 'b', groupId: groupId(layout, 'b') }, context)).toBe(layout)
   })

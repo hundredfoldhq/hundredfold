@@ -33,13 +33,13 @@ export function isMemberComment(comment: Pick<WorkItemCommentWire, "authorKind" 
 
 /** The person's badge. While the directory has not answered it is an empty badge of the same size:
  *  a guess would flash a wrong name, and the layout should not move when the answer lands. */
-export function MemberAvatar({ identity, size = 18 }: { identity: string; size?: number }) {
+export function MemberAvatar({ identity, size = 18, round = false }: { identity: string; size?: number; round?: boolean }) {
   // The generic `member` names nobody: it is a former member outright, and the directory is never asked about it.
-  if (identity === GENERIC_MEMBER) return <HumanAvatar name={FORMER_MEMBER} initials="?" size={size} />
-  return <ResolvedMemberAvatar identity={identity} size={size} />
+  if (identity === GENERIC_MEMBER) return <HumanAvatar name={FORMER_MEMBER} initials="?" size={size} round={round} />
+  return <ResolvedMemberAvatar identity={identity} size={size} round={round} />
 }
 
-function ResolvedMemberAvatar({ identity, size }: { identity: string; size: number }) {
+function ResolvedMemberAvatar({ identity, size, round }: { identity: string; size: number; round: boolean }) {
   const resolved = useResolvedIdentity(identity)
   if (resolved.kind === "pending") {
     return (
@@ -47,13 +47,13 @@ function ResolvedMemberAvatar({ identity, size }: { identity: string; size: numb
         aria-hidden
         data-testid="human-avatar-pending"
         className="inline-block shrink-0 bg-[var(--fill-secondary)]"
-        style={{ width: size, height: size, borderRadius: Math.round(size * 0.3) }}
+        style={{ width: size, height: size, borderRadius: round ? "50%" : Math.round(size * 0.3) }}
       />
     )
   }
   return resolved.kind === "member"
-    ? <HumanAvatar name={resolved.displayName} initials={resolved.initials} size={size} />
-    : <HumanAvatar name={identityLabel(resolved)} initials="?" size={size} />
+    ? <HumanAvatar name={resolved.displayName} initials={resolved.initials} size={size} round={round} />
+    : <HumanAvatar name={identityLabel(resolved)} initials="?" size={size} round={round} />
 }
 
 export function MemberName({ identity }: { identity: string }) {

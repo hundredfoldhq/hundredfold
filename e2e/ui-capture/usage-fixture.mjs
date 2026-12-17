@@ -95,10 +95,11 @@ function groupsOf(keys, totals, buckets) {
 }
 
 const MAX_SERIES = 7
-const spendOf = (totals, share) => {
+// `writes` false is an engine whose provider reports cache hits only (opencode on DeepSeek): its cache writes are 0.
+const spendOf = (totals, share, writes = true) => {
   const part = (value) => Math.round(value * share)
   const { input, output, cacheRead, cacheWrite } = totals.tokens
-  return { tokens: kinds(part(input), part(output), part(cacheRead), part(cacheWrite)), cost: Number(part(totals.cost ?? 0).toFixed(2)), turns: part(totals.turns), turnsWithoutTokens: 0 }
+  return { tokens: kinds(part(input), part(output), part(cacheRead), writes ? part(cacheWrite) : 0), cost: Number(part(totals.cost ?? 0).toFixed(2)), turns: part(totals.turns), turnsWithoutTokens: 0 }
 }
 const perBucketOf = (buckets, share, rank) => (rank >= MAX_SERIES ? null : buckets.map((row) => kinds(...['input', 'output', 'cacheRead', 'cacheWrite'].map((kind) => Math.round(row.tokens[kind] * share)))))
 
@@ -158,16 +159,16 @@ export function usageAnswer(url, scenario = 'data') {
     messageKindsSince: KINDS_SINCE,
     totals,
     buckets,
-    byEngine: empty ? [] : engineShares.map(([key, share], rank) => ({ key, ...spendOf(totals, share), perBucket: perBucketOf(buckets, share, rank) })),
+    byEngine: empty ? [] : engineShares.map(([key, share], rank) => ({ key, ...spendOf(totals, share, key !== 'opencode'), perBucket: perBucketOf(buckets, share, rank) })),
     byModel: empty ? [] : groupsOf(models, totals, buckets),
     byAccount: empty
       ? []
       : logins.map(([engine, key, share, , , byModel], rank) => ({
           engine,
           key,
-          ...spendOf(totals, share),
+          ...spendOf(totals, share, engine !== 'opencode'),
           perBucket: perBucketOf(buckets, share, rank),
-          byModel: byModel.map(([model, part]) => ({ key: model, ...spendOf(totals, share * part) })),
+          byModel: byModel.map(([model, part]) => ({ key: model, ...spendOf(totals, share * part, engine !== 'opencode') })),
         })),
     accounts: empty ? [] : logins.filter(([, key]) => key !== '__none__').map(([engine, key, , name, host]) => ({ key, engine, name, host })),
     options: optionsOf(empty, logins, models),

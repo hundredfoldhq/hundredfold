@@ -439,6 +439,17 @@ export const CALENDAR_SCREENS = [
     prepare: openCalendarSection,
   },
   {
+    name: 'calendar-side-narrow',
+    calendar: true,
+    viewports: ['desktop'],
+    title: 'Calendar section: its sidebar dragged narrow, View all and Add on a row beneath the title',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: PLAN_READY,
+    // The sidebar's own saved width, so the window stays desktop-wide and only the sidebar is narrow.
+    setup: (page) => page.addInitScript(() => localStorage.setItem('hundredfold-chat-sidebar-width', '200')),
+    prepare: openCalendarSection,
+  },
+  {
     name: 'calendar-tab',
     calendar: true,
     viewports: ['desktop'],
