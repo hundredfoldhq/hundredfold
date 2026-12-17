@@ -46,7 +46,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | op | fields |
 |---|---|
 | `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`, or `removeFromCalendar: true` alone. `null` clears a field that can be empty. The reply ends with where the Todo is planned ("Planned: Mon 2027-01-04 09:00–10:00 and 2 more"), or "Not scheduled" and why |
-| `op: "busy"` | `args`: `start`, `end`, and if wanted `kind`, `title`, `note`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. `kind` is `unavailable` (the default: time the person cannot work, which with no title shows as Busy), `block` or `event` (below). `note` says why it is blocked, and `null` clears it. `reason` is for the change record only, and never becomes the note. A title or note you give after reading private content is accepted and kept apart: only people who can read every board you read are shown it, and everyone else sees Busy. With `id` it changes that one, and its kind stays; with `id` and `remove: true` it goes |
+| `op: "busy"` | `args`: `start`, `end`, and if wanted `kind`, `title`, `note`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. `kind` is `unavailable` (the default: time the person cannot work, which with no title shows as Busy), `block` or `event` (below). `note` says why it is blocked, and `null` clears it. `reason` is for the change record only, and never becomes the note. A title or note you give is shown as written, whatever you have read. With `id` it changes that one, and its kind stays; with `id` and `remove: true` it goes |
 | `op: "time_off"` | `from`, `to`: whole days off (Days off), both included, and `note` if wanted. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
 | `op: "work_block"` | `todoId` and `args` `start`, `end` to place a block, which is pinned. With `id`: `start`, `end`, `pinned`, `doneMin`, or `remove: true` |
@@ -80,13 +80,14 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 
 `op: "repeat"` does what the app's editor does, to the repeats of the calendar's owner. It uses `args`:
 
-- `{ op: "repeat" }` lists them, each with its id, rule, board, open Todos and next day; `args: { board }` narrows it. A repeat on a private board is listed only when you name that board and are allowed on it.
+- `{ op: "repeat" }` lists them, each with its id, rule, board, open Todos and next day; `args: { board }` narrows it, and `args: { parentId }` lists only the ones that make their Todos under that Todo. A repeat on a private board is listed only when you name that board and are allowed on it.
 - To make one, give `board`, `template` (`title`, and if wanted `body`, `priority`, `estimateMin`, `deadlineKind`, `minChunkMin`, `noChunks`, `dailyCapMin`, `scheduleId`, `assignee`, and `autoStart` with an `assignee`), `rule` and `kind` (`"must_do"` or `"skippable"`). Also `fixedTime` (`"10:00"`, `null` for none), `stackLimit`, `leadMin`, `startsOn`, `endsOn`, `paused`. The rule is `{ freq: "daily" | "weekly" | "monthly", interval: 1, days: ["mon"], monthDay: 15 }`. The owner's calendar must be turned on.
+- `parentId` (a Todo's id) makes each Todo as a sub-Todo of that Todo, on its board, so `board` may be left out (a different one is refused). The Todo must be open, readable and addable-to by the calendar's owner, and not at the deepest level of sub-Todos, else it is refused when you save. `parentId: null` takes the repeat off its parent and leaves it on the board it was on. When the parent is closed, can no longer be read, or is moved too deep to take sub-Todos, the repeat is paused (`Stuck: Paused: its parent Todo is closed`) and makes none until it is given another parent, or none. Moving the parent to another board moves the repeat with it.
 - With its `id` and the fields to change it changes that one: what you leave out stays, and a change applies to the Todos it makes from now on, not to ones already made; the exception is a repeat that starts its employee, whose time, employee and switch also move the Todos already made that have not been started (a block you pinned and a time you set by hand stay yours), and a change starts nobody at that moment. `paused: true` stops it making Todos until `paused: false`. It stays on its calendar, and you may move it to another board only as you may move a Todo.
 - `remove: true` with its `id` ends it. It makes no more Todos, and its open Todos are left open (`closeOpen: false`) or closed with it (`closeOpen: true`), except any that have open sub-Todos, that somebody is working on or that are on a board you may not change. You are asked which when it has open Todos, and the answer says how many were closed and how many stayed.
 - `autoStart: true` (with an `assignee`) starts that employee on each Todo it makes, at its `fixedTime` or as its day begins, through the same dispatch-for-later a person arms by hand. Such a Todo takes none of the person's time: it has no block and is not auto-scheduled, and shows as a line on its day. On a personal board the `assignee` must be an employee of that department (else `409 personal_board`). It is judged again each time a start comes due: if the employee, its department, its person or the Todo no longer allow it, the Todo is made all the same, nobody is started, and the Todo says why. The calendar of a board member starts only that member's own employee. A cron job cannot do this for a person's own employee; this is the way.
 - A repeat has one time of day. Three times a day is three repeats.
-- A repeat on a private board is refused or withheld as it is in the app, and the marks below hold. A scheduler run has no `calendar` tool.
+- A repeat on a private board is refused or withheld as it is in the app (who may read it is the app's rule), and the private-board note below says what you carry. A scheduler run has no `calendar` tool.
 
 ### A day's hours
 
@@ -156,8 +157,6 @@ words, which you do not write.
 ## Private boards
 
 A result that opens with `PRIVATE BOARD` carries a private board's content, and so do you from then
-on. Keep it out of notes, other boards and messages to anyone not on that board. Afterwards a title or
-note you put on blocked time or days off, a reason you put on a day, or give when re-planning, is kept as private words: shown only to people who can read
-every board you read, and as Busy to everyone else. A reason on a Todo's own change, an event or a schedule's name
-is still refused: send it without.
-You may still change a Todo's scheduling fields with `op: "set_todo"`, without a reason.
+on. Keep it out of notes, other boards and messages to anyone not on that board: the gateway does not stop your writes, so
+that is yours to keep. The gateway still marks you with the board, so you and whatever you message are read only by that
+board's members. Titles, notes and reasons you write on the calendar are shown to everyone who reads it, as written.

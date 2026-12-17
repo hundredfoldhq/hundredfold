@@ -57,15 +57,11 @@ describe("a scoped caller", () => {
     expect(JSON.stringify(reply.body)).not.toContain(marked);
   });
 
-  // The scope gate files its Todo on its own department, whatever the body names: that is the board judged.
-  it("is judged on the board its new Todo will land on", async () => {
+  // The scope gate files its Todo on its own department, whatever the body names; the mark holds none of it back.
+  it("files a new Todo where its scope puts it, whatever it has read", async () => {
     const asMarked = as(marked);
-    const refused = await asMarked("POST", "/api/work-items", { title: "quote", department: "home" });
-    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
-    clearPrivacy(db);
-    makePrivate(db, "side-project");
-    markSession(db, marked, "side-project");
-    const filed = await asMarked("POST", "/api/work-items", { title: "quote" });
+    const filed = await asMarked("POST", "/api/work-items", { title: "quote", department: "home" });
+    expect(filed.body.code).not.toBe("private_mark");
     expect(filed.status, JSON.stringify(filed.body)).toBeLessThan(300);
   });
 });

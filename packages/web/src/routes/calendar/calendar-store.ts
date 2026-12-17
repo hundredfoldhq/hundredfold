@@ -14,6 +14,8 @@ export interface CalendarUi {
   focusBlock?: string
   /** A repeating Todo to open in the list of repeats, once. */
   focusSeries?: string
+  /** A new repeating Todo to make as a sub-Todo of this Todo, opened once with it filled in (from the Todo's page). */
+  newSeriesUnder?: { id: string; title: string; board: string }
 }
 
 const START: CalendarUi = { mode: "week" }
@@ -28,7 +30,7 @@ export function setCalendarUi(patch: Partial<CalendarUi>): void {
 }
 
 export function resetCalendarUi(): void {
-  setCalendarUi({ ...START, owner: undefined, anchor: undefined, focusBlock: undefined, focusSeries: undefined })
+  setCalendarUi({ ...START, owner: undefined, anchor: undefined, focusBlock: undefined, focusSeries: undefined, newSeriesUnder: undefined })
 }
 
 const subscribe = (listener: () => void) => {

@@ -14,7 +14,7 @@ import { deleteBusy, listBusy, readBlock, readBusy, updateBlock } from "./placem
 import { readDateOnly } from "./precision.js";
 import { deferReply } from "./privacy/calendar-replies.js";
 import {
-  authorOf, authorWithWords, CalendarError, causeOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, causeOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -50,7 +50,7 @@ async function replanFromNow(r: CalendarRequest): Promise<void> {
   if (!write) return;
   const { db, owner, body } = write;
   onlyFields(body, ["owner", "reason"]);
-  const author = authorWithWords(db, write.caller, owner, readReason(body.reason));
+  const author = authorOf(write.caller, owner, readReason(body.reason));
   const released = commitChangeSet(db, owner, author, (set) => releaseUnfinished(db, set, Date.now()));
   const applied = r.deps.repair().run(owner);
   r.deps.runs().request(owner, "manual", causeOf(write.caller, owner));
@@ -64,7 +64,7 @@ async function deferLoad(r: CalendarRequest): Promise<void> {
   onlyFields(body, ["owner", "reason"]);
   const date = readDay(r.params.date, "date");
   r.deps.repair().flush(owner);
-  const author = authorWithWords(db, write.caller, owner, readReason(body.reason));
+  const author = authorOf(write.caller, owner, readReason(body.reason));
   const done = commitChangeSet(db, owner, author, (set) => deferDay(db, set, { date, config: r.deps.getConfig(), now: Date.now() }));
   json(r.res, deferReply(r.deps.visibility(), done));
 }

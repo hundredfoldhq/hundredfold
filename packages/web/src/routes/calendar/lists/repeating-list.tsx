@@ -5,7 +5,7 @@ import { boardLook, boardProps, type BoardLook } from "../board"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
 import { useEditor } from "../editors/editor-host"
 import { useSeries } from "../use-series"
-import { SeriesEditor } from "../series/series-editor"
+import { SeriesEditor, type ParentTodo } from "../series/series-editor"
 import { KIND_LABEL, seriesDetail, seriesTitle, seriesWarning, stackText } from "../series/series-text"
 import { todayIn } from "../time"
 import { useToday } from "../use-calendar"
@@ -73,10 +73,14 @@ export function RepeatingList({ data, owner, sheet }: ListProps) {
   )
 }
 
-/** A Todo's page opened the repeat that made it, once. The view answers, whether or not its lists are open. */
+/**
+ * A Todo's page opened the repeat that made it, or a new repeat of its sub-Todos, once. The view answers, whether or not its lists
+ * are open.
+ */
 export function FocusedSeries({ owner, sheet }: Omit<ListProps, "data">) {
   const [editing, setEditing] = useState<SeriesWire | null>(null)
-  const { focusSeries } = useCalendarUi()
+  const [making, setMaking] = useState<ParentTodo | null>(null)
+  const { focusSeries, newSeriesUnder } = useCalendarUi()
   const { data } = useSeries(owner)
   const day = useDay()
   useEffect(() => {
@@ -85,5 +89,15 @@ export function FocusedSeries({ owner, sheet }: Omit<ListProps, "data">) {
     setEditing(wanted)
     setCalendarUi({ focusSeries: undefined })
   }, [focusSeries, data])
-  return editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />
+  useEffect(() => {
+    if (!newSeriesUnder) return
+    setMaking(newSeriesUnder)
+    setCalendarUi({ newSeriesUnder: undefined })
+  }, [newSeriesUnder])
+  return (
+    <>
+      {editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
+      {making && <SeriesEditor parent={making} day={day} owner={owner} sheet={sheet} onClose={() => setMaking(null)} />}
+    </>
+  )
 }

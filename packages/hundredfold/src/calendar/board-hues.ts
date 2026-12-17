@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { departmentRecord } from "../gateway/department-registry.js";
 import { isPersonalBoard } from "./privacy/private-board.js";
+import { SERIES_BOARD_SQL } from "./series-schema.js";
 
 /**
  * Which colour is which board (plan call C98). Nothing is stored: a personal board is violet, and the others take a hue
@@ -38,7 +39,7 @@ const BOARD_OF_TODOS_SQL = `
   SELECT item.id AS id, root.department AS board FROM work_items item JOIN work_items root ON root.id = item.root_id
    WHERE root.department IS NOT NULL AND item.id IN (SELECT value FROM json_each(?))`;
 
-const BOARD_OF_SERIES_SQL = "SELECT id, board FROM calendar_series WHERE id IN (SELECT value FROM json_each(?))";
+const BOARD_OF_SERIES_SQL = `SELECT id, ${SERIES_BOARD_SQL} AS board FROM calendar_series WHERE id IN (SELECT value FROM json_each(?))`;
 
 const boardsBy = (db: DatabaseType, sql: string, ids: Iterable<string>): Map<string, string> =>
   new Map((db.prepare(sql).all(JSON.stringify([...new Set(ids)])) as Array<{ id: string; board: string }>).map(({ id, board }) => [id, board]));

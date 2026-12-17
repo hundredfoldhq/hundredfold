@@ -394,7 +394,7 @@ describe("what a repeating Todo makes and closes by itself is the doing of whoev
     const author = by(owner);
     const now = new Date().toISOString();
     commitChangeSet(h.db, owner, author, (set) => series.writeSeries(h.db, set, {
-      ...REPEATS, kind: "skippable", id: series.newSeriesId(), owner, rule: { freq: "daily", interval: 1 }, fixedTime: null, stackLimit: 5, endsOn: null,
+      ...REPEATS, parentId: null, kind: "skippable", id: series.newSeriesId(), owner, rule: { freq: "daily", interval: 1 }, fixedTime: null, stackLimit: 5, endsOn: null,
       owedFrom: MONDAY, paused: false, endedAt: null, createdBy: author.actor, createdAt: now, updatedAt: now,
     }));
     await settle();

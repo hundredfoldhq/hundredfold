@@ -56,6 +56,38 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_calendar_occurrences_todo ON calendar_occu
   },
 ];
 
+/**
+ * The Todo a series makes its occurrences under, when it names one. A side table, as the kinds of busy time are
+ * (`calendar_busy_kinds`): `calendar_series` keeps its shape, so a home that was released without this table is
+ * brought to it at boot and every repeat it has reads as before, with none.
+ */
+export const CALENDAR_SERIES_PARENTS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_series_parents (
+  series_id TEXT PRIMARY KEY,
+  parent_id TEXT NOT NULL
+)`;
+
+/** Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
+export const SERIES_PARENT_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
+  {
+    name: "calendar_series_parents",
+    tableDdl: CALENDAR_SERIES_PARENTS_TABLE_DDL,
+    ddl: `${CALENDAR_SERIES_PARENTS_TABLE_DDL};
+CREATE INDEX IF NOT EXISTS idx_calendar_series_parents_parent ON calendar_series_parents(parent_id);`,
+  },
+];
+
+/**
+ * The board a series makes Todos on, as SQL over `calendar_series`: the board of its parent Todo as it is now (its root's
+ * department, so a parent moved to another board takes the repeat with it), and its own column when it has no parent.
+ */
+export const SERIES_BOARD_SQL = `COALESCE(
+  (SELECT root.department FROM calendar_series_parents link
+     JOIN work_items parent ON parent.id = link.parent_id
+     JOIN work_items root ON root.id = parent.root_id
+    WHERE link.series_id = calendar_series.id),
+  calendar_series.board)`;
+
 const parse = (text: string): unknown => {
   try {
     return JSON.parse(text);

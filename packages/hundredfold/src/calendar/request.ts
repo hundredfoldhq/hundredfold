@@ -2,14 +2,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { isJsonMediaType } from "../gateway/media-type.js";
 import { badRequest, json, type ParsedRoute } from "../gateway/route-helpers.js";
-import type { Database as DatabaseType } from "better-sqlite3";
 import type { HookActor } from "../board-hooks/types.js";
 import { initDb } from "../shared/db.js";
 import { CALENDAR_FORBIDDEN, mayChangeSettings, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import type { ChangeAuthor } from "./changes.js";
 import { actorOfChange } from "./hooks/actor.js";
 import { ownerIsActive } from "./owner-active.js";
-import { wordsBoards } from "./privacy/words.js";
 import type { CalendarApiDeps } from "./routes.js";
 import { readCalendarOwner } from "./store.js";
 import { getWorkItem } from "../work-items/store.js";
@@ -108,15 +106,6 @@ export function authorOf(caller: CalendarCaller, owner: string, reason?: string)
   // The operator acting on `@operator`'s calendar is its owner, however they signed in.
   const actor = caller.operator && owner !== caller.slot ? "@operator" : caller.slot;
   return { actor, source: "web", reason };
-}
-
-/**
- * As `authorOf`, for a write whose words belong to the calendar and not to a Todo. A session carrying private content
- * that others of the calendar's readers may not read gives them as private words (plan call C56): the record holds none.
- */
-export function authorWithWords(db: DatabaseType, caller: CalendarCaller, owner: string, reason?: string): ChangeAuthor {
-  const boards = reason === undefined ? undefined : wordsBoards(db, caller, owner);
-  return boards ? { ...authorOf(caller, owner), privateReason: { words: reason!, boards } } : authorOf(caller, owner, reason);
 }
 
 /** The same caller, as whoever is behind what the calendar then does by itself (causes.ts). */

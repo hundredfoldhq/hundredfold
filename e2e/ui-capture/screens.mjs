@@ -11,6 +11,7 @@ import { CHAT_SCREENS } from './screens-chat.mjs'
 import { FALLBACK_SCREENS } from './screens-fallback.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
+import { MEMBER_EMPLOYEE_SCREENS } from './screens-member-employees.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
 import { CALENDAR_SCREENS, GRID_SCREENS } from './screens-calendar.mjs'
@@ -376,6 +377,7 @@ export const SCREENS = [
   ...FALLBACK_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
+  ...MEMBER_EMPLOYEE_SCREENS,
   ...CALENDAR_SCREENS,
   ...GRID_SCREENS,
   ...CALENDAR_LOOK_SCREENS,

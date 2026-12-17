@@ -2,11 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { home } from "../../gateway/__tests__/todo-route-harness.js";
-import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
+import { clearPrivacy, grantEmployee, holdWords, makePrivate, markSession } from "./private-boards-fixture.js";
 import { at, call, emptyCalendar, expectStatus, MONDAY, startCalendar, type Block } from "./placement-harness.js";
 
 /**
- * The cast of the private-words tests (plan calls C56 and C57). `home` is a private board of the operator's. `insider`
+ * The cast of the private-words tests (plan calls C56 and C57), which are about how words kept as private words read, undo and are
+ * replaced; no write makes new ones, so `heldBusy` and `holdWords` stand them up. `home` is a private board of the operator's. `insider`
  * is an employee on it, and a session of theirs that has read something private is `marked`. `outsider` is an employee who
  * is not on it, `unmarked` is an insider's session that has read nothing, and `sibling` is a second session of the writer's
  * own marks. Everything written here carries the word `zebrafish`, so a leak is a string search.
@@ -86,6 +87,19 @@ export async function busyBy(who: Headers, fields: Record<string, unknown> = {})
     owner: "@operator", start: at(MONDAY, "10:00"), end: at(MONDAY, "11:00"), title: TITLE, note: REASON, reason: REASON, ...fields,
   }, who), 201);
   return { id: body.busy.id as string, version: body.version as number };
+}
+
+/**
+ * Busy time whose words are private words, as they were kept when a marked session gave them: the gateway makes no new private
+ * words, so it is written as anyone's is and then held (`holdWords`). Everything plain on the calendar is held with it.
+ */
+/** Holds the words of the cast, those that carry `WORD`: see `holdWords`. */
+export const hold = (cast: Cast, boards: readonly string[] = ["home"]): void => holdWords(cast.db, boards, (value) => value.includes(WORD));
+
+export async function heldBusy(cast: Cast, fields: Record<string, unknown> = {}, boards: readonly string[] = ["home"], who: Headers = cast.marked): Promise<{ id: string; version: number }> {
+  const made = await busyBy(who, fields);
+  hold(cast, boards);
+  return made;
 }
 
 export const readAs = (who?: Headers, from = MONDAY, to = "2027-01-17") =>

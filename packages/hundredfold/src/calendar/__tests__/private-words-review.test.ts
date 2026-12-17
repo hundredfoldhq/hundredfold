@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  at, busyBy, call, changesAs, everyRowOf, expectStatus, leaks, MONDAY, readAs, REASON, resetCast, send, startCast, TITLE, type Cast,
+  at, busyBy, call, changesAs, everyRowOf, expectStatus, heldBusy, hold, leaks, MONDAY, readAs, REASON, resetCast, send, startCast, TITLE, type Cast,
 } from "./private-words-harness.js";
 import { mcpClient } from "./mcp-client.js";
 import { grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
 import { planned, settle, stopCalendar } from "./placement-harness.js";
 
 /**
- * What QA found of the first version of plan calls C56 and C57: the reason on re-plan and on lighten a day was kept in
- * plain text, a client that sent a field back as it read it changed it, and a few private words showed or did what an
- * ordinary one does not.
+ * What QA found of the first version of plan calls C56 and C57: a client that sent a field back as it read it changed it,
+ * and a few private words showed or did what an ordinary one does not. No write makes private words now, so the words these tests
+ * read, send back, undo and replace are written by the real routes and then held (`hold`, `heldBusy`).
  */
 
 let cast: Cast;
@@ -29,7 +29,7 @@ const patch = (id: string, who: Record<string, string> | undefined, body: Record
 const count = (value: unknown): number => (Array.isArray(value) ? value.length : Number(value));
 
 describe("the reason on a write that moves the plan", () => {
-  it("is kept as private words by re-planning, which releases what has begun", async () => {
+  it("goes on the record as written by re-planning, which releases what has begun", async () => {
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
     await planned("Write the report", { estimateMin: 120 }, { dueAt: at("2027-01-08", "17:00") });
     await settle();
@@ -37,14 +37,13 @@ describe("the reason on a write that moves the plan", () => {
     const done = await expectStatus(send("POST", "/api/calendar/replan-from-now", { owner: "@operator", reason: REASON }, cast.marked), 200);
     // Something was released, so a change was recorded to hold the reason.
     expect(count(done.released)).toBeGreaterThan(0);
-    expect(cast.db.prepare("SELECT COUNT(*) FROM calendar_private_words WHERE side = 'reason'").pluck().get()).toBeGreaterThan(0);
-    expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
-    expect(leaks(await changesAs(cast.outsider))).toBe(false);
-    expect(leaks(await readAs(cast.outsider))).toBe(false);
+    expect(cast.db.prepare("SELECT COUNT(*) FROM calendar_private_words").pluck().get()).toBe(0);
+    expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(true);
+    expect(leaks(await changesAs(cast.outsider))).toBe(true);
     expect(leaks(await changesAs())).toBe(true);
   });
 
-  it("is kept as private words by lightening a day that is over full", async () => {
+  it("goes on the record as written by lightening a day that is over full", async () => {
     await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
     await planned("high", { estimateMin: 240 }, { department: "platform", priority: 3 });
     await planned("medium", { estimateMin: 120 }, { department: "platform", priority: 2 });
@@ -52,16 +51,15 @@ describe("the reason on a write that moves the plan", () => {
     await settle();
     const done = await expectStatus(send("POST", `/api/calendar/day-load/${MONDAY}/defer`, { owner: "@operator", reason: REASON }, cast.marked), 200);
     expect(count(done.moved)).toBeGreaterThan(0);
-    expect(cast.db.prepare("SELECT COUNT(*) FROM calendar_private_words WHERE side = 'reason'").pluck().get()).toBeGreaterThan(0);
-    expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(false);
-    expect(leaks(await changesAs(cast.outsider))).toBe(false);
-    expect(leaks(await readAs(cast.outsider))).toBe(false);
+    expect(cast.db.prepare("SELECT COUNT(*) FROM calendar_private_words").pluck().get()).toBe(0);
+    expect(leaks(everyRowOf(cast.db, "calendar_changes"))).toBe(true);
+    expect(leaks(await changesAs(cast.outsider))).toBe(true);
   });
 });
 
 describe("a client that sends a field back as it read it", () => {
   it("changes nothing when it is a reader of the words: they stay private and the time moves", async () => {
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast);
     const shown = (await readAs()).busy.find((busy: { id: string }) => busy.id === id);
     expect(shown.title).toBe(TITLE);
     await patch(id, undefined, { title: shown.title, note: REASON, start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
@@ -76,14 +74,14 @@ describe("a client that sends a field back as it read it", () => {
   });
 
   it("changes nothing when it leaves the title out, as the editor does for one it was not shown", async () => {
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast);
     await patch(id, cast.outsider, { start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00"), allDay: false, repeat: null });
     expect(liveFields()).toEqual(["note", "title"]);
     expect((await readAs()).busy).toContainEqual(expect.objectContaining({ id, title: TITLE }));
   });
 
   it("still replaces the words when what it sends is not what it was shown", async () => {
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast);
     await patch(id, undefined, { title: "Dentist" });
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: null });
     expect(liveFields()).toEqual(["note"]);
@@ -95,6 +93,7 @@ describe("undoing", () => {
     const run = async (reason?: string) => {
       resetCast(cast);
       await expectStatus(send("PUT", "/api/calendar/overrides/2027-01-08", { owner: "@operator", kind: "off", ...(reason ? { reason } : {}) }, cast.marked), 200);
+      hold(cast);
       await expectStatus(send("DELETE", "/api/calendar/overrides/2027-01-08?owner=@operator", {}, cast.outsider), 200);
       const last = (await changesAs(cast.outsider))[0]!;
       await expectStatus(call("POST", `/api/calendar/changes/${last.id}/undo`, {}, cast.outsider), 200);
@@ -115,6 +114,7 @@ describe("undoing", () => {
     const { id } = await busyBy(cast.outsider, { title: "Dentist", note: undefined, reason: undefined });
     await patch(id, cast.outsider, { start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
     await patch(id, cast.marked, { note: REASON });
+    hold(cast);
     const movedOf = async () => (await changesAs(cast.outsider)).find((change) => change.entityId === id && change.before?.start === at(MONDAY, "10:00"))!;
     // The note is part of what an undo compares (plan call C69), so the move is not put back over it.
     expect((await movedOf()).undoable).toBe(false);
@@ -127,7 +127,7 @@ describe("undoing", () => {
   });
 
   it("is still refused when the private title it would put over has changed", async () => {
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast);
     await patch(id, cast.marked, { start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
     await patch(id, cast.marked, { title: `${TITLE} two` });
     const moved = (await changesAs()).find((change) => change.entityId === id && change.before?.start === at(MONDAY, "10:00"))!;
@@ -136,10 +136,14 @@ describe("undoing", () => {
 });
 
 describe("clearing and replacing a busy block's reason", () => {
-  it("a null reason clears a private one, and a private reason leaves the row null", async () => {
+  it("a null reason clears a private one, and a marked session's reason is the row's own", async () => {
     const { id } = await busyBy(cast.outsider, { title: "Dentist", note: "ordinary" });
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: "ordinary" });
     await patch(id, cast.marked, { note: REASON });
+    // A marked session's note goes on the row as written; the words below were kept apart before that stopped.
+    expect(rowOf(id)).toEqual({ title: "Dentist", reason: REASON });
+    expect(liveFields()).toEqual([]);
+    hold(cast);
     expect(rowOf(id)).toEqual({ title: "Dentist", reason: null });
     expect(liveFields()).toEqual(["note"]);
     expect(leaks(everyRowOf(cast.db, "calendar_busy_blocks"))).toBe(false);
@@ -150,7 +154,7 @@ describe("clearing and replacing a busy block's reason", () => {
   });
 
   it("an empty reason or title from someone who may not read the words leaves them, as it cannot clear what it cannot see", async () => {
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast);
     await patch(id, cast.outsider, { note: null, title: null });
     expect(liveFields()).toEqual(["note", "title"]);
     await patch(id, cast.outsider, { note: null, title: null });
@@ -166,7 +170,7 @@ describe("the whole entry sent back with only the time changed", () => {
   const later = { start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") };
 
   it("busy time, by a client of the web editor or an agent's update", async () => {
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast);
     const shown = (who?: Record<string, string>) => readAs(who).then((read) => read.busy.find((busy: { id: string }) => busy.id === id));
     const reader = await shown();
     await patch(id, undefined, { title: reader.title, note: REASON, ...later, allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null });
@@ -182,6 +186,7 @@ describe("the whole entry sent back with only the time changed", () => {
 
   it("time off", async () => {
     await expectStatus(send("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", note: REASON }, cast.marked), 201);
+    hold(cast);
     const id = cast.db.prepare("SELECT id FROM calendar_busy_blocks").pluck().get() as string;
     const whole = (read: { title: string | null }) => ({ title: read.title, note: null, start: "2027-01-07", end: "2027-01-08", allDay: true });
     const one = (who?: Record<string, string>) => readAs(who, "2027-01-04").then((read) => read.busy.find((busy: { id: string }) => busy.id === id));
@@ -196,6 +201,7 @@ describe("the whole entry sent back with only the time changed", () => {
     const put = (who: Record<string, string> | undefined, body: Record<string, unknown>) =>
       expectStatus(send("PUT", "/api/calendar/overrides/2027-01-08", { owner: "@operator", ...body }, who), 200);
     await put(cast.marked, { kind: "stop_early", ranges: [["00:00", "15:00"]], reason: REASON });
+    hold(cast);
     const read = (who?: Record<string, string>) => readAs(who).then((all) => all.overrides.find((day: { date: string }) => day.date === "2027-01-08"));
     // A reader sends it back, with the new hours and the reason as shown.
     await put(undefined, { kind: "stop_early", ranges: [["00:00", "14:00"]], reason: (await read()).reason });
@@ -212,7 +218,7 @@ describe("the whole entry sent back with only the time changed", () => {
   });
 
   it("the calendar tool's update", async () => {
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast);
     const update = async (who: string, args: Record<string, unknown>) => (await mcpClient(who)).calendar({ op: "busy", owner: "@operator", args: { id, ...args } });
     const inside = await mcpClient(cast.unmarkedId);
     // The employee on the board reads it, then sends it back with a new time.
@@ -234,7 +240,7 @@ describe("words from more than one board", () => {
     makePrivate(cast.db, "attic");
     grantEmployee(cast.db, "attic", "resident");
     markSession(cast.db, cast.markedId, "attic");
-    const { id } = await busyBy(cast.marked);
+    const { id } = await heldBusy(cast, {}, ["attic", "home"]);
     expect(cast.db.prepare("SELECT DISTINCT boards FROM calendar_private_words WHERE side = 'live'").pluck().all()).toEqual(['["attic","home"]']);
     const titleAs = async (who?: Record<string, string>) =>
       (await readAs(who)).busy.find((busy: { id: string }) => busy.id === id).title;

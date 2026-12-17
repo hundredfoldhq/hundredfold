@@ -23,8 +23,6 @@ let s: PersonalWorld;
 let registry: typeof import("../../sessions/registry.js");
 let identity: typeof import("../../mcp/identity.js");
 let marks: typeof import("../../calendar/privacy/marks.js");
-let rules: typeof import("../../gateway/private-mark-rules.js");
-let departmentRules: typeof import("../../gateway/department-scope/rules.js");
 
 beforeAll(async () => {
   world = await import("./operator-world.js");
@@ -36,10 +34,9 @@ beforeAll(async () => {
   registry = await import("../../sessions/registry.js");
   identity = await import("../../mcp/identity.js");
   marks = await import("../../calendar/privacy/marks.js");
-  rules = await import("../../gateway/private-mark-rules.js");
-  departmentRules = await import("../../gateway/department-scope/rules.js");
   (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();
 }, 120_000);
+const ownBoardOnly = (id: string): boolean => marks.boardsOfSession(h.db, id).length > 0 && marks.boardsHeldBack(h.db, id).length === 0;
 afterAll(async () => { await h?.close(); });
 
 const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
@@ -65,10 +62,10 @@ describe("the planner's own board", () => {
     const planner = await chat(s.planner);
     expect(carried(planner)).toEqual([s.opBoard]);
     expect(marks.boardsHeldBack(h.db, planner)).toEqual([]);
-    expect(marks.carriesOnlyItsOwnBoard(h.db, planner)).toBe(true);
-    // An ordinary employee's chat that read the same board is held back by it, as it always was.
+    expect(ownBoardOnly(planner)).toBe(true);
+    // An ordinary employee's chat that read the same board hands it on, as it always did.
     expect(marks.boardsHeldBack(h.db, s.opChat)).toEqual([s.opBoard]);
-    expect(marks.carriesOnlyItsOwnBoard(h.db, s.opChat)).toBe(false);
+    expect(ownBoardOnly(s.opChat)).toBe(false);
   });
 
   it("is carried by a copy of its chat, which takes every mark, and by no message it sends", async () => {
@@ -106,7 +103,7 @@ describe("what it may say", () => {
     expect(hears.status, hears.text).toBe(201);
   });
 
-  it("makes a Todo on an open board, comments and edits on one, which an ordinary session that read the board may not", async () => {
+  it("makes a Todo on an open board, comments and edits on one, as does an ordinary session that read the board", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
     const made = await tool(planner, "POST", "/api/work-items", { title: "Send last year's invoices to the accountant", department: "ops" });
@@ -114,36 +111,35 @@ describe("what it may say", () => {
     const todo = made.body.workItem.id as string;
     expect((await tool(planner, "POST", `/api/work-items/${todo}/comments`, { body: "the accountant wants them by Friday" })).status).toBeLessThan(300);
     expect((await tool(planner, "PATCH", `/api/work-items/${todo}`, { title: "Send the invoices to the accountant by Friday", expectedVersion: (await tool(planner, "GET", `/api/work-items/${todo}`)).body.workItem.version })).status).toBeLessThan(300);
-    // The same write from a session held back by the same board is refused, as today.
+    // A session that carries the same board by an ordinary read writes the same: a mark limits no write.
     for (const [method, url, body] of [
       ["POST", "/api/work-items", { title: "x", department: "ops" }],
       ["POST", `/api/work-items/${todo}/comments`, { body: "x" }],
       ["PATCH", `/api/work-items/${todo}`, { title: "x", expectedVersion: 1 }],
     ] as const) {
-      const held = await tool(s.opChat, method, url, body);
-      expect([method, url, held.body?.code]).toEqual([method, url, "private_mark"]);
+      const written = await tool(s.opChat, method, url, body);
+      expect([method, url, written.body?.code]).not.toEqual([method, url, "private_mark"]);
     }
   });
 
-  it("hands over no file: an attachment is not its own words, and is held to the mark like any other session's", async () => {
+  it("hands over no file the mark would hold: an attachment on either board is the route's to judge", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
     const open = (await tool(planner, "POST", "/api/work-items", { title: "For a file", department: "ops" })).body.workItem.id as string;
     for (const url of [`/api/work-items/${open}/attachments`, `/api/work-items/${s.opTodo}/attachments`]) {
       const held = await tool(planner, "POST", url, { path: "/etc/hostname" });
-      // The Todo on its own board is the one place the mark lets a write go; the open board's is held.
-      expect([url, held.body?.code === "private_mark"]).toEqual([url, url.includes(open)]);
+      expect([url, held.body?.code]).not.toEqual([url, "private_mark"]);
     }
-    expect(marks.carriesOnlyItsOwnBoard(h.db, planner)).toBe(true);
+    expect(ownBoardOnly(planner)).toBe(true);
   });
 
-  it("makes no repeating Todo on an open board: it goes on publishing with nobody looking", async () => {
+  it("may make a repeating Todo on an open board, as it could before it read the board", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
     const body = (board: string) => ({ board, template: { title: "Weekly review", estimateMin: 60 }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: "2026-12-14" });
     const open = await tool(planner, "POST", "/api/calendar/series", body("ops"));
-    expect([open.status, open.body.code]).toEqual([403, "private_mark"]);
-    // The same session's other writes in its own words are not held, and its own board's repeat is not held by the mark.
+    expect(open.body.code).not.toBe("private_mark");
+    // Its own board's repeat is no different.
     const own = await tool(planner, "POST", "/api/calendar/series", body(s.opBoard));
     expect(own.body.code).not.toBe("private_mark");
   });
@@ -177,39 +173,7 @@ describe("what it may say", () => {
   });
 });
 
-describe("the standing places stay shut", () => {
-  it("refuses every route of the refused table exactly as it does a session that read the board", async () => {
-    const planner = await chat(s.planner);
-    expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
-    const ordinary = s.opChat;
-    expect(Object.keys(rules.WRITES_BY_REFUSED_ROUTE).sort()).toEqual(Object.keys(departmentRules.REFUSED_ROUTES).sort());
-    const concrete = (pattern: string): string => pattern.replace(/:[a-zA-Z]+/g, "x").replace(/\*$/, "x");
-    for (const pattern of Object.keys(rules.WRITES_BY_REFUSED_ROUTE)) {
-      const url = concrete(pattern);
-      const [mine, theirs] = [await tool(planner, "POST", url, {}), await tool(ordinary, "POST", url, {})];
-      expect([pattern, mine.status, mine.body?.code]).toEqual([pattern, theirs.status, theirs.body?.code]);
-    }
-  });
-
-  it("refuses shared notes, skills, labels, sprints, connectors, hooks, cron and configuration by name", async () => {
-    const planner = await chat(s.planner);
-    expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
-    for (const [method, url, body] of [
-      ["POST", "/api/notes", { path: "knowledge/dentist.md", content: "dentist on Thursday" }],
-      ["PUT", "/api/notes", { path: "knowledge/dentist.md", content: "dentist on Thursday" }],
-      ["POST", "/api/skills", { name: "dentist" }],
-      ["POST", "/api/labels", { name: "dentist" }],
-      ["POST", "/api/sprints", { name: "dentist" }],
-      ["POST", "/api/connectors/telegram/send", { text: "dentist on Thursday" }],
-      ["POST", "/api/hooks", { name: "dentist" }],
-      ["POST", "/api/cron", { name: "dentist", prompt: "dentist on Thursday" }],
-      ["PUT", "/api/config", { gateway: {} }],
-    ] as const) {
-      const refused = await tool(planner, method, url, body);
-      expect([method, url, refused.status, refused.body?.code]).toEqual([method, url, 403, "private_mark"]);
-    }
-  });
-
+describe("a Todo of the board", () => {
   it("refuses moving a Todo of the board, or its parent, off it, by each route that can", async () => {
     const planner = await chat(s.planner);
     const sub = (await op("POST", "/api/work-items", { title: "Sub of the tax return", department: s.opBoard, parentId: s.opTodo })).body.workItem.id as string;
@@ -250,7 +214,7 @@ describe("a move off the board", () => {
 });
 
 describe("another private board it has read as well", () => {
-  it("holds it to every refusal of today, beside the personal board's", async () => {
+  it("hands it on to what it messages, and holds back none of its writes", async () => {
     const made = await op("POST", "/api/boards", { name: "Finance" });
     expect(made.status, made.text).toBeLessThan(300);
     const finance = made.body.department as string;
@@ -263,7 +227,7 @@ describe("another private board it has read as well", () => {
     // It opens a Todo of a private board the colleague is not on.
     expect((await tool(planner, "GET", `/api/work-items/${financeTodo}`)).status).toBe(200);
     expect(carried(planner).sort()).toEqual([finance, s.opBoard].sort());
-    expect(marks.carriesOnlyItsOwnBoard(h.db, planner)).toBe(false);
+    expect(ownBoardOnly(planner)).toBe(false);
     for (const [method, url, body] of [
       ["POST", `/api/sessions/${colleague}/message`, { message: "figures" }],
       ["POST", "/api/work-items", { title: "figures", department: "ops" }],
@@ -271,9 +235,11 @@ describe("another private board it has read as well", () => {
       ["POST", `/api/work-items/${s.sharedTodo}/comments`, { body: "figures" }],
       ["PATCH", `/api/work-items/${s.sharedTodo}`, { title: "figures" }],
     ] as const) {
-      const held = await tool(planner, method, url, body);
-      expect([method, url, held.status, held.body?.code]).toEqual([method, url, 403, "private_mark"]);
+      const written = await tool(planner, method, url, body);
+      expect([method, url, written.body?.code]).not.toEqual([method, url, "private_mark"]);
     }
+    // Both boards travel with what it messaged: the colleague is readable by their members alone.
+    expect(carried(colleague).sort()).toEqual([finance, s.opBoard].sort());
     // A new chat is free again.
     const fresh = await chat(s.planner);
     expect((await tool(fresh, "POST", `/api/sessions/${colleague}/message`, { message: "free again" })).status).toBeLessThan(300);
