@@ -6,6 +6,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getUserByEmail, getUserById } from "../../accounts/users.js";
 import { accountStandsForOperator, isActiveOwner, operatorMode } from "../operator-mode.js";
+import { getHold } from "../../sessions/held/held-sessions.js";
 import { BEHIND_EMAIL_PREFIX, BEHIND_NOBODY, BEHIND_OPERATOR, BEHIND_UNKNOWN, BEHIND_UNRECORDED, peopleOf } from "./session-people.js";
 
 /**
@@ -27,7 +28,7 @@ export type EmployeeStanding =
   /** Its file names no personal board's department. */
   | { kind: "ordinary" }
   /** Its file names a personal board's department, and the row for that board's owner agrees. */
-  | { kind: "personal"; department: string; person: string; activeOwner: boolean }
+  | { kind: "personal"; department: string; person: string; activeOwner: boolean; activeMember: boolean }
   /** Its file names a personal board's department and no row agrees (put there by hand, or its person's board changed). */
   | { kind: "stray"; department: string };
 
@@ -38,6 +39,17 @@ export function personIsActiveOwner(db: DatabaseType, person: string): boolean {
   if (person === OPERATOR_ASSIGNEE) return true;
   const userId = memberIdOf(person);
   return userId !== undefined && isActiveOwner(db, userId);
+}
+
+/**
+ * Whether a person slot is an active board member right now: an account that is neither an owner nor disabled or gone. Their own
+ * employees are the ones that run held (call C91), and reach and are reached by their person and their other employees alone (C94).
+ */
+export function personIsActiveMember(db: DatabaseType, person: string): boolean {
+  const userId = memberIdOf(person);
+  if (userId === undefined) return false;
+  const user = getUserById(db, userId);
+  return user !== undefined && user.status === "active" && user.instanceRole !== "owner";
 }
 
 /**
@@ -81,6 +93,15 @@ export function onlyPersonBehind(db: DatabaseType, behind: readonly string[], pe
   if (behind.length === 0) return false;
   const slots = personalSlots(db, person);
   return slots.length > 0 && behind.every((token) => standsFor(db, token, slots));
+}
+
+/**
+ * Whether these people are the person and nobody else, for a board member's employee (call C94): every token is their own
+ * account, as it is now. `nobody` is not them, and neither is `unknown` or a time before the records: a member's employee is
+ * written to only by its person and their other held employees, never by what the gateway did on its own.
+ */
+export function onlyTheMemberBehind(db: DatabaseType, behind: readonly string[], person: string): boolean {
+  return behind.length > 0 && behind.every((token) => token === person) && personIsActiveMember(db, person);
 }
 
 /** The same for a session, by its rows as they are now. One indexed read, and no walk up the parents. */
@@ -132,7 +153,7 @@ export function employeeStanding(db: DatabaseType, employee: string | null | und
   const owner = department ? personalOwnerOf(db, department) : undefined;
   if (department === undefined || owner === undefined) return row ? { kind: "stray", department: row.department } : ORDINARY;
   if (!row || row.department !== department || row.person !== owner) return { kind: "stray", department };
-  return { kind: "personal", department, person: owner, activeOwner: personIsActiveOwner(db, owner) };
+  return { kind: "personal", department, person: owner, activeOwner: personIsActiveOwner(db, owner), activeMember: personIsActiveMember(db, owner) };
 }
 
 /**
@@ -163,6 +184,15 @@ export interface PersonalEmployeeStanding {
 export function personalEmployeeStanding(db: DatabaseType, employee: string | null | undefined): PersonalEmployeeStanding | undefined {
   const standing = employeeStanding(db, employee);
   return standing.kind === "personal" ? { person: standing.person, activeOwner: standing.activeOwner } : undefined;
+}
+
+/**
+ * Whose employee this is when its person is an active board member right now (call C94): undefined for any other employee, an
+ * owner's included. Such an employee runs held, and reaches and is reached by its member and their other own employees alone.
+ */
+export function memberEmployeePerson(db: DatabaseType, employee: string | null | undefined): string | undefined {
+  const standing = employeeStanding(db, employee);
+  return standing.kind === "personal" && standing.activeMember ? standing.person : undefined;
 }
 
 /**
@@ -297,10 +327,57 @@ export function reachRefusal(
   person: string,
   starter: Starter,
   onOwnBoard: boolean,
+  member = false,
 ): string | undefined {
-  const refuse = `"${employee}" is one of a person's own employees: only that person, their other personal employees and a session that has nobody else behind it reach it. `
-    + "Whoever asked has somebody else behind it, dates from before the gateway recorded who writes in a chat, or was started by the gateway on its own. Start a new chat and ask from there";
-  return reaches(db, person, starter, onOwnBoard) ? undefined : refuse;
+  const refuse = member
+    ? `"${employee}" is one of a board member's own employees: only that member and their other own employees reach it, and it reaches no one else. `
+      + "It is not started, written to, given a Todo, tagged or answered by a company employee, the gateway on its own, or anybody else's employee. Write on a Todo that both can read"
+    : `"${employee}" is one of a person's own employees: only that person, their other personal employees and a session that has nobody else behind it reach it. `
+      + "Whoever asked has somebody else behind it, dates from before the gateway recorded who writes in a chat, or was started by the gateway on its own. Start a new chat and ask from there";
+  return (member ? reachesMember(db, person, starter) : reaches(db, person, starter, onOwnBoard)) ? undefined : refuse;
+}
+
+/**
+ * Whether this start is one of a board member's own (call C94): the member, or a session of another of their own employees. Not a
+ * hook, a repeating Todo, the board walk, a session of the company's with nobody else behind it, or the gateway's own words.
+ */
+function reachesMember(db: DatabaseType, person: string, starter: Starter): boolean {
+  switch (starter.kind) {
+    case "board": return true;
+    case "person": return starter.slots.includes(person);
+    case "session": return sessionIsOfMember(db, person, starter.employee) || (starter.sessionId !== undefined && heldSessionOf(starter.sessionId) === person);
+    case "behind": return onlyTheMemberBehind(db, starter.tokens, person);
+    case "hook":
+    case "nobody": return false;
+  }
+}
+
+/** The person a held session belongs to, or undefined for one that is not held. */
+function heldSessionOf(sessionId: string): string | undefined {
+  return getHold(sessionId)?.person;
+}
+
+/** Whether `employee` is another own employee of this board member. */
+function sessionIsOfMember(db: DatabaseType, person: string, employee: string | null): boolean {
+  return memberEmployeePerson(db, employee) === person;
+}
+
+/**
+ * The board member a starter is held to, or undefined: a held session, or a session of a member's own employee. What it
+ * reaches is that member's own employees and nothing else (call C94): the company's, an owner's and another member's are shut.
+ */
+export function heldStarterPerson(db: DatabaseType, starter: Starter): string | undefined {
+  if (starter.kind !== "session") return undefined;
+  if (starter.sessionId) {
+    const held = heldSessionOf(starter.sessionId);
+    if (held !== undefined) return held;
+  }
+  return memberEmployeePerson(db, starter.employee);
+}
+
+/** Whether `employee` is an own employee of this board member: the only one their held session may name. */
+export function isOwnEmployeeOf(db: DatabaseType, employee: string | null | undefined, person: string): boolean {
+  return sessionIsOfMember(db, person, employee ?? null);
 }
 
 /** Whether this start is one of the person's own: their slots, a hook on their board, or a session of another of their employees. */
@@ -341,8 +418,19 @@ export function writtenIntoRefusal(db: DatabaseType, person: string, target: { i
 export function personalSenderRefusal(db: DatabaseType, senderSessionId: string | null | undefined, target: { id: string; employee?: string | null }): string | undefined {
   if (!senderSessionId) return undefined;
   const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(senderSessionId) as string | null | undefined;
+  const held = heldSessionOf(senderSessionId);
   const sender = personalEmployeeStanding(db, employee);
+  // A board member's employee writes into the chats of the member's own employees and no other (call C94).
+  const member = held ?? memberEmployeePerson(db, employee);
+  if (member !== undefined) return memberWrittenIntoRefusal(db, member, target);
   return sender?.activeOwner ? writtenIntoRefusal(db, sender.person, target) : undefined;
+}
+
+/** Why a board member's employee may not write into this chat, or undefined: only a chat of one of the member's own employees. */
+export function memberWrittenIntoRefusal(db: DatabaseType, person: string, target: { id: string; employee?: string | null }): string | undefined {
+  return sessionIsOfMember(db, person, target.employee ?? null)
+    ? undefined
+    : "a board member's employee writes only into the chats of its member's own employees";
 }
 
 /** A person's personal employees, as the roster's names, in name order: the department the person's board shows. */

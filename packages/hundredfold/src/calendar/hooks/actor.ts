@@ -8,6 +8,7 @@ import { initDb } from "../../shared/db.js";
 import type { CommittedSet } from "../changes.js";
 import { causeOfSeries } from "../causes.js";
 import { actingMemberIdOf } from "../privacy/readable.js";
+import { heldMemberIdOf } from "../../sessions/held/author.js";
 
 export interface Writer {
   /** The session that wrote it, where the row names its employee alone or Google. */
@@ -22,7 +23,15 @@ export const SERIES_ACTOR = "calendar";
 /** What such a Todo is made under: `calendar-series:<series>:<date>`. */
 const SERIES_REF = /^calendar-series:([^:]+):/;
 
+/** A board member's employee writes as the employee for its person, and counts as the member's wherever a write decides whether to set something off. */
+function heldBehind(raw: string, sessionId: string | undefined): HookActor | undefined {
+  const member = heldMemberIdOf(initDb(), sessionId);
+  return member === undefined ? undefined : { raw, kind: "member", member, sessionId };
+}
+
 function sessionBehind(raw: string, sessionId: string): HookActor {
+  const held = heldBehind(raw, sessionId);
+  if (held) return held;
   const employee = getSession(sessionId)?.employee;
   return employee ? { raw, kind: "employee", employee, sessionId } : { raw, kind: "system", sessionId };
 }
@@ -42,6 +51,8 @@ function personBehind(raw: string, slot: string): HookActor {
  */
 export function actorOfChange(actor: string, { sessionId, owner }: Writer = {}): HookActor {
   if (actor.startsWith("employee:")) {
+    const held = heldBehind(actor, sessionId);
+    if (held) return held;
     return { raw: actor, kind: "employee", employee: actor.slice("employee:".length), ...(sessionId ? { sessionId } : {}) };
   }
   if (actor.startsWith("session:")) return sessionBehind(actor, actor.slice("session:".length));

@@ -2,6 +2,7 @@ import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { unheldTurnRefusal } from "../sessions/held/unheld-refusal.js";
 import { isMemberRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
@@ -42,6 +43,8 @@ const NO_SESSION = "00000000-0000-4000-8000-000000000000";
  */
 export function mayMessageSession(seen: Visibility, target: Session): boolean {
   if (isClosedRun(seen, target.id)) return false;
+  // A chat with a person's own employee that was not made held takes no turn once its person is not an owner (part of call C91).
+  if (unheldTurnRefusal(initDb(), target) !== undefined) return false;
   // A person's own employee is messaged only by that person and their other personal employees, whatever else the sender is
   // to the chat: not its parent, not a child that names it as its parent (call C83).
   if (reachRefusalFor(initDb(), target.employee, starterOfReader(seen.reader))) return false;

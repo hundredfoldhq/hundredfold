@@ -6,7 +6,7 @@ import { deleteSession } from "../../sessions/registry.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { spawnInput } from "../../calendar/runs/session.js";
 import { spawnSession } from "../spawn-session.js";
-import type { ApiContext } from "../types.js";
+import type { ApiContext } from "../api.js";
 
 /**
  * A spawn is held when the person it is for is a board member: the session row and its hold are written together, from the

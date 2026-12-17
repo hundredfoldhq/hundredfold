@@ -38,7 +38,7 @@ export async function runIfHeld(
   if (!sessionId) return undefined;
   if (!isHeldSession(sessionId)) {
     // A person's own employee of somebody who is not an owner runs held or not at all, whatever path reached this turn.
-    const unheld = unheldTurnRefusal(initDb(), { id: sessionId, employee: getSession(sessionId)?.employee });
+    const unheld = unheldTurnRefusal(initDb(), { id: sessionId, employee: getSession(sessionId)?.employee ?? null });
     return unheld === undefined ? undefined : refused(opts, `held: ${unheld}`);
   }
   const session = getSession(sessionId);

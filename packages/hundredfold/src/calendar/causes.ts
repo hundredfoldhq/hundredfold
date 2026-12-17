@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { eventChain } from "../board-hooks/loop-guard.js";
 import type { HookActor } from "../board-hooks/types.js";
 import { initDb } from "../shared/db.js";
+import { heldMemberIdOf } from "../sessions/held/author.js";
 import { boardMemberIdOf } from "./privacy/readable.js";
 
 /**
@@ -93,6 +94,14 @@ function behind(actor: HookActor): LastingCause[] {
   return causes.length > 0 ? causes.flatMap(behind) : [actor];
 }
 
+/**
+ * A board member's, or their held employee's: an employee that is held for a member counts as the member wherever the
+ * calendar decides whether a change sets off a hook, a run or a repeating Todo (call C93), whatever kind its record says.
+ */
+function isMember(actor: HookActor): boolean {
+  return actor.kind === "member" || heldMemberIdOf(initDb(), actor.sessionId) !== undefined;
+}
+
 export interface Standing {
   /** Only board members are behind it, so it fires no hook. */
   memberOnly: boolean;
@@ -104,7 +113,7 @@ export interface Standing {
 export function standingOf(actors: readonly HookActor[]): Standing {
   const all = actors.flatMap(behind);
   return {
-    memberOnly: all.length > 0 && all.every((actor) => actor.kind === "member"),
+    memberOnly: all.length > 0 && all.every(isMember),
     chain: [...new Set(all.flatMap((actor) => actor.chain ?? eventChain(actor.sessionId)))],
   };
 }

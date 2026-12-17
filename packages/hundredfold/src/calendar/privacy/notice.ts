@@ -6,7 +6,7 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { operatorMode } from "../operator-mode.js";
 import { ownPersonalBoardOf, recordMarks } from "./marks.js";
-import { employeeStanding } from "./personal-employees.js";
+import { employeeStanding, memberEmployeePerson } from "./personal-employees.js";
 
 /**
  * The private-board notice (FR-077): what a session is told whenever the gateway hands it private-board content, in its
@@ -23,6 +23,12 @@ const OWN_BOARD_NOTICE = (board: string): string =>
   + "You may pass on what you read of it, in your own words, to a colleague who needs it, and only what they need to do their part. "
   + "Do not write it into shared notes, skills, labels or any other place everyone reads, and never pass on what you read from a private board shared with others.";
 
+/** What a board member's own employee is told of its member's board: it may speak of it to its member and their own employees, and to nobody else (call C94). */
+const MEMBER_BOARD_NOTICE = (board: string): string =>
+  `PRIVATE BOARD "${board}": this is the personal board of the person you work for, and you are their own employee. `
+  + "What you read of it is theirs, and you may speak of it to them and to their other own employees only. "
+  + "Do not write it onto a board or Todo that others read, into shared notes, skills, labels or any other place everyone reads, and never pass on what you read from a private board shared with others.";
+
 /**
  * The notice for this content, or undefined when it carries nothing private. `viewer` is the session that is told: a person's
  * own employee is told of its own board that it is its person's to speak of (call C84), and of any other private board as
@@ -33,12 +39,26 @@ export function privateNotice(db: DatabaseType, content: CarriedContent, viewer?
   if (boards.length === 0) return undefined;
   const own = viewer ? ownPersonalBoardOf(db, viewer) : undefined;
   const others = boards.filter((board) => board !== own);
-  const ownNotice = own !== undefined && others.length < boards.length ? OWN_BOARD_NOTICE(own) : undefined;
+  const memberNotice = own !== undefined && viewer !== undefined && memberOwnBoard(db, viewer);
+  const ownNotice = own !== undefined && others.length < boards.length ? (memberNotice ? MEMBER_BOARD_NOTICE(own) : OWN_BOARD_NOTICE(own)) : undefined;
   const named = others.map((board) => `"${board}"`).join(", ");
   const standard = others.length === 0 ? undefined
     : `PRIVATE BOARD ${named}: this carries content from a private board, which only its members may read. `
       + "Do not write it into shared notes or memory, onto other boards, or into messages to anyone who is not a member.";
   return [standard, ownNotice].filter((text): text is string => text !== undefined).join(" ");
+}
+
+/** Whether this session is a board member's own employee's: the one told it may speak of its board to nobody outside (call C94). */
+function memberOwnBoard(db: DatabaseType, sessionId: string): boolean {
+  const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined;
+  return memberEmployeePerson(db, employee) !== undefined;
+}
+
+/** What a board member's own employee is told when it starts: whose it is, what it has, and that it reaches its member and their own employees alone. */
+function memberEmployeeBrief(name: string): string {
+  return `## Whose employee you are
+You are ${name}'s own employee, and you work for them alone. You read their boards and calendar as they do, and you act for them: what you write is recorded as yours, for them. You have a short list of tools and no others: you cannot run commands, read or write files, or reach any other system.
+You work with ${name} and their other own employees only. You cannot message, hand work to, assign, start, tag or answer anybody else's employee, a company employee included, and none of them can write to you. When a Todo is on a board that others read, write there as ${name} could by hand: plain words, no assignee, nothing started, nobody mentioned. Anything you read from a private board that is shared with others stays there.`;
 }
 
 /** What a person's own employee is told when it starts: whose it is, to pass on only what the other needs, and never from a private board shared with others. */
@@ -48,6 +68,7 @@ export function personalEmployeeBrief(db: DatabaseType, employee: string): strin
   const mode = operatorMode(db);
   const userId = standing.person === OPERATOR_ASSIGNEE ? (mode.closed ? mode.account : null) : memberIdOf(standing.person);
   const name = (userId ? getUserById(db, userId)?.displayName : undefined) ?? "the operator";
+  if (!standing.activeOwner && standing.activeMember) return memberEmployeeBrief(name);
   return `## Whose employee you are
 You are ${name}'s own employee, and you work for them alone. You read their personal board and calendar as they do. What you read of those is theirs to speak of, and you may pass it on in your own words to a colleague you hand work to or a person who needs it, as they could: say only what the other needs to do their part, nothing more. Never pass on anything you read from a private board that is shared with others, and never write what you read into shared notes, skills, labels or any other place everyone reads. A colleague you hand work to does not get access to your person's things by being told of them.`;
 }
