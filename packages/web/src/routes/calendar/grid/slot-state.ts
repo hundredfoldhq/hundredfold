@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { inAnOverlay } from "@/components/ui/popover"
 import { useEditor, type EditorHandle } from "../editors/editor-host"
 import type { DayModel } from "../model"
 import type { Slot } from "./slot"
+
+/** Whether somebody has put the focus on something else on the page since: it is theirs, and is not brought back. */
+function focusIsTaken(): boolean {
+  const at = document.activeElement
+  return at !== null && at !== document.body && !inAnOverlay(at) && !at.matches("[data-cal-slot]")
+}
 
 /** The slot that is chosen, whether its menu is open, and the editor that a choice from the menu opened. */
 export interface SlotState {
@@ -45,12 +52,19 @@ export function useSlotState(days: readonly DayModel[]): SlotState {
     setMenuOpen(false)
     release()
   }, [release])
-  const refocus = useCallback(() => void requestAnimationFrame(() => {
-    quiet.current = true
-    stopRef.current?.focus({ preventScroll: true })
-    quiet.current = false
-  }), [])
+  const coming = useRef(0)
+  const refocus = useCallback(() => {
+    cancelAnimationFrame(coming.current)
+    coming.current = requestAnimationFrame(() => {
+      if (focusIsTaken()) return
+      quiet.current = true
+      stopRef.current?.focus({ preventScroll: true })
+      quiet.current = false
+    })
+  }, [])
   const open = useCallback((next: Slot) => {
+    // A frame that comes late would take the focus from what is opened now, and so close it.
+    cancelAnimationFrame(coming.current)
     picked.current = false
     setSlot(next)
     setMenuOpen(true)

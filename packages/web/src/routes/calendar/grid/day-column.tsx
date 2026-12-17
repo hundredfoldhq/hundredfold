@@ -63,6 +63,8 @@ const REACH_PX = 44
 
 /** Blocked time lies under the rest of the day, across all of it, and is in nobody's way. */
 const isGround = (item: CalendarItem): boolean => item.kind === "busy" && item.busy.kind === "block"
+/** Said on the card's place, and not by its tone or its kind: a block of work is a "block" too. */
+const groundMark = (item: CalendarItem) => (isGround(item) ? "" : undefined)
 
 /** Items as they are drawn: one too short to read takes the room of the shortest card, and lanes are laid out on
  *  that, so whatever follows it sits beside it and not over it. */
@@ -78,8 +80,6 @@ export function across(lane: number, lanes: number): React.CSSProperties {
   if (lanes === 2) return lane === 0 ? { left: 2, right: "calc(49% + 1px)" } : { left: "calc(51% + 1px)", right: 3 }
   return { left: `calc(${lane * Math.min(26, 72 / (lanes - 1))}% + 2px)`, right: 3 }
 }
-
-const toneOf = (item: CalendarItem): string => (isGround(item) ? "block" : item.kind)
 
 /** Under this a card is too short to give up a pixel above and below it. */
 const GAPLESS_PX = 20
@@ -128,7 +128,7 @@ function Placed({ item, until, lane, lanes, covered, ...props }: ColumnProps & P
       style={{ top, height, ...(isGround(item) ? { left: 0, right: 0 } : across(lane, lanes)) }}
       data-testid={`cal-item-${item.key}`}
       data-cal-item=""
-      data-tone={toneOf(item)}
+      data-ground={groundMark(item)}
       data-second={lanes === 2 ? lane === 1 : undefined}
       data-day={day.day}
       {...(sheet && reachOf(height))}

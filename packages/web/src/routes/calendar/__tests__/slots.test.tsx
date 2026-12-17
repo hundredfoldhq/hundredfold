@@ -499,6 +499,35 @@ describe("an editor somebody has begun to fill in", () => {
     await waitFor(() => expect(form()).toBeNull())
   })
 
+  it("opens while the focus of the last one is still on its way back, and keeps its own", async () => {
+    show()
+    await open()
+    const frames: FrameRequestCallback[] = []
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback))
+    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => { frames[id - 1] = () => {} })
+    pressElsewhere()
+    await waitFor(() => expect(form()).toBeNull())
+    const late = frames.length
+    expect(late).toBeGreaterThan(0)
+    click(await column(), 9 * 60 + 40)
+    act(() => frames.slice(0, late).forEach((callback) => callback(0)))
+    frame.mockRestore()
+    cancel.mockRestore()
+    expect(document.activeElement).not.toBe(screen.getByTestId("slot-stop"))
+    expect(await screen.findByRole("menuitem", { name: "Unavailable" })).toBeTruthy()
+  })
+
+  it("leaves the focus on what was pressed to close it", async () => {
+    show()
+    await open()
+    const next = screen.getByRole("button", { name: "Next week" })
+    pressElsewhere()
+    act(() => next.focus())
+    await waitFor(() => expect(form()).toBeNull())
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(document.activeElement).toBe(next)
+  })
+
   it.each([["a week is stepped", { anchor: "2026-03-13" }], ["the view is changed", { mode: "month" as const }]])("outlives its slot when %s, and saves what it was opened for", async (_what, to) => {
     show()
     await userEvent.type(within(await open()).getByLabelText("Title (optional)"), "School run")

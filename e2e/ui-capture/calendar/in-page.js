@@ -119,14 +119,14 @@ function checkContrast(el, found) {
 }
 
 /** What gives up whole lines when there is no room for them, all of which are in its name. Half a line is still a fault. */
-const SHEDS_LINES = '.cal-ev__in, .cal-hd__load'
+const SHEDS_LINES = '.cal-ev__in, .cal-ev__meta, .cal-hd__load'
 
-/** Whether the foot of a box cuts through a line of its words, and does not only leave lines out. */
+/** Whether a box cuts through a line of its words, at its foot or its side, and does not only leave lines out. */
 function cutsALine(el) {
-  const foot = el.getBoundingClientRect().bottom
+  const { bottom: foot, right: side } = el.getBoundingClientRect()
   const range = document.createRange()
   range.selectNodeContents(el)
-  return [...range.getClientRects()].some((line) => line.top < foot - 2 && line.bottom > foot + 2)
+  return [...range.getClientRects()].some((line) => line.top < foot - 2 && (line.bottom > foot + 2 || line.right > side + 1))
 }
 
 const hides = (value) => value === 'hidden' || value === 'clip'
@@ -134,13 +134,14 @@ const hides = (value) => value === 'hidden' || value === 'clip'
 /** Words cut off by their own box: without a sign of it, or to an ellipsis where the mock-ups draw none. */
 function checkClipped(el, found, ellipsis) {
   if (!wordsOf(el)) return
+  if (el.matches(SHEDS_LINES) && !cutsALine(el)) return
   const style = getComputedStyle(el)
   const [across, down] = [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight]
   if (hides(style.overflowX) && across > 1) {
     if (style.textOverflow !== 'ellipsis') found.clipped.push(`across by ${across}px: ${nameOf(el)}`)
     else if (!ellipsis.some((selector) => el.closest(selector))) found.ellipsis.push(nameOf(el))
   }
-  if (hides(style.overflowY) && down > 1 && style.getPropertyValue('-webkit-line-clamp') === 'none' && !(el.matches(SHEDS_LINES) && !cutsALine(el))) found.clipped.push(`down by ${down}px: ${nameOf(el)}`)
+  if (hides(style.overflowY) && down > 1 && style.getPropertyValue('-webkit-line-clamp') === 'none') found.clipped.push(`down by ${down}px: ${nameOf(el)}`)
 }
 
 /** How far an element's words run past its right edge. Its touch area may reach further out, and is no part of them. */

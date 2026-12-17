@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from '@playwright/test'
 import { answering, openSection, openTab, scrollTo } from '../screens-calendar-look.mjs'
-import { FULL, MOVED, SHORT } from './wire.mjs'
+import { FULL, MOVED, OVER, SHORT } from './wire.mjs'
 
 const [sandboxHome, baseUrl, outDir] = process.argv.slice(2)
 if (!outDir) throw new Error('usage: measure.mjs <sandbox-home> <base-url> <out-dir>')
@@ -222,6 +222,26 @@ function words(root) {
   return { smallest: Math.min(...sizes), heavier }
 }
 
+/** Of two cards that share a piece of the day, the later lies over the earlier, so its title can be read. */
+function dealt(root) {
+  const scroller = root.querySelector('[data-testid="hours-scroll"]')
+  const under = []
+  let pairs = 0
+  for (const column of root.querySelectorAll('[data-cal-column]')) {
+    const slots = [...column.querySelectorAll('.cal-slot:not([data-ground])')]
+    slots.forEach((slot, index) => slots.slice(index + 1).forEach((later) => {
+      later.scrollIntoView({ block: 'center' })
+      const [one, two] = [slot, later].map((el) => el.getBoundingClientRect())
+      const [left, right, top, bottom] = [Math.max(one.left, two.left), Math.min(one.right, two.right), Math.max(one.top, two.top), Math.min(one.bottom, two.bottom)]
+      if (right - left < 4 || bottom - top < 4) return
+      pairs += 1
+      if (slot.contains(document.elementFromPoint((left + right) / 2, top + 2))) under.push(`${later.textContent} is under ${slot.textContent}`)
+    }))
+  }
+  scroller.scrollTop = 0
+  return { pairs, under }
+}
+
 /** What a card says of its times is there whole or not at all, and no word of a title is broken in the middle. */
 function whole(root) {
   const cutIn = (meta) => {
@@ -242,6 +262,18 @@ function whole(root) {
     cut: [...root.querySelectorAll('.cal-ev__meta')].flatMap(cutIn),
     broken: texts.flatMap((node) => [...node.textContent.matchAll(/\S+/g)].filter((word) => lines(node, word) > 1).map((word) => word[0])),
   }
+}
+
+async function overlaps() {
+  for (const [what, data] of [['work over a meeting and time away', OVER], ['eight at once', FULL]]) await withPage({ data }, async (page) => {
+    await openChat(page)
+    const tab = await openTab(page)
+    await tab.getByRole('button', { name: /^At risk, unscheduled and repeating/ }).click()
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(500)
+    const { pairs, under } = await tab.evaluate(dealt)
+    say(`The later of two lies over the earlier, ${what}`, under.length === 0 && pairs > 1, under.join('; ') || `${pairs} pairs that overlap`)
+  })
 }
 
 async function fits() {
@@ -361,6 +393,7 @@ try {
     await styles('light')
     await styles('dark')
     await fits()
+    await overlaps()
     await quiet()
     await steady()
     await picked()

@@ -98,6 +98,20 @@ describe("all 24 hours", () => {
   })
 })
 
+describe("what lies over what", () => {
+  it("puts blocked time under the day's cards, and no other thing: work over a meeting can be read", async () => {
+    const busy = (id: string, kind: "block" | "unavailable") => ({
+      id, kind, note: null, title: kind === "block" ? null : "Dentist", start: `${TODAY}T10:00:00.000Z`, end: `${TODAY}T11:00:00.000Z`, allDay: false, repeat: null,
+      bufferBeforeMin: null, bufferAfterMin: null, seriesStart: `${TODAY}T10:00:00.000Z`, seriesEnd: `${TODAY}T11:00:00.000Z`,
+    })
+    show({ blocks: [block("a", "10:30", "11:30")], busy: [busy("b", "block"), busy("c", "unavailable")] })
+    await screen.findByTestId("cal-item-a")
+    const slots = [...document.querySelectorAll<HTMLElement>(".cal-slot")]
+    expect(slots.filter((slot) => slot.hasAttribute("data-ground")).map((slot) => slot.dataset.testid)).toEqual([expect.stringContaining("b")])
+    expect(slots).toHaveLength(3)
+  })
+})
+
 describe("where the hours open", () => {
   it("puts now a third of the way down when today is shown", async () => {
     show()

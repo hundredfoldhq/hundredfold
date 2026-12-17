@@ -127,7 +127,7 @@
 /* ── One thing on the grid ──────────────────────────────────────────────────── */
 .cal-slot { position: absolute; z-index: 1; min-width: 0; }
 .cal-slot:hover, .cal-slot:focus-within { z-index: 3; }
-.cal-slot[data-tone="block"] { z-index: 0; }
+.cal-slot[data-ground] { z-index: 0; }
 .cal-ev { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; overflow: hidden; padding: 3px 7px; border-radius: 6px; font-size: 12.5px; line-height: 16px; color: var(--foreground); }
 /* Whole lines only: the title wraps first, and the time has a line when one is left. */
 .cal-ev__in { display: block; width: 100%; min-width: 0; overflow: hidden; }
@@ -319,7 +319,7 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph .cal-slot { z-index: auto; pointer-events: none; }
 .cal-ph .cal-slot > .cal-ev, .cal-ph .cal-slot[data-short]::after { pointer-events: auto; }
 .cal-ph .cal-slot > .cal-ev { z-index: 1; }
-.cal-ph .cal-slot[data-tone="block"] > .cal-ev { z-index: 0; }
+.cal-ph .cal-slot[data-ground] > .cal-ev { z-index: 0; }
 .cal-ph .cal-slot > .cal-ev:is(:focus-visible, [data-picked], [aria-expanded="true"]) { z-index: 3; }
 .cal-ph .cal-slot[data-short]::after { content: ""; position: absolute; z-index: -1; inset: calc(100% - 44px) 0; }
 .cal-ph .cal-ev__meta { height: 18px; font-size: 12px; line-height: 18px; }

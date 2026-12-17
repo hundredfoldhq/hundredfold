@@ -135,6 +135,17 @@ export const SHORT = (() => {
   }
 })()
 
+/** A meeting and time away that work planned later lies over. */
+export const OVER = (() => {
+  const { blocks, busy: rest, external: events } = calendar()
+  const work = (day, start, end, title, board) => block(day, { kind: 'work', start, end, title, board })
+  return {
+    busy: [...rest, busy(9, { kind: 'off', start: 1110, end: 1155, title: 'Dentist' })],
+    external: [...events, external(8, { start: 1110, end: 1200, title: 'Evening call' })],
+    blocks: [...blocks, work(8, 1140, 1230, 'Write up the call', 'studio'), work(9, 1140, 1170, 'Call the supplier', 'support')],
+  }
+})()
+
 /** What real days hold and the mock-ups do not: long titles, many things at once, whole-day events, and a block kept where a
  *  meeting landed on it. */
 export const FULL = (() => {

@@ -51,8 +51,8 @@ const press = async (page, locator) => {
   await locator.click()
 }
 
-/** One thing on the calendar, by the words of its card, on whichever day it is. */
-const card = (page, name) => page.locator('[data-tone]').filter({ hasText: name }).first()
+/** One thing on the calendar, by the words of its card and, where several have them, its look, on whichever day it is. */
+const card = (page, name, look = '[data-tone]') => page.locator(look).filter({ hasText: name }).first()
 const appears = (locator) => locator.waitFor({ timeout: 1500 }).then(() => true, () => false)
 const WEEKS = 3
 /** The day or week that has it: which one depends on the time of day the sandbox was filled at. */
@@ -66,11 +66,11 @@ const toDayOf = async (page, name) => {
 const toWeekOf = async (page, name) => {
   for (let week = 1; week < WEEKS && !await appears(card(page, name)); week += 1) await step(page, 'Next week')
 }
-const openCard = (name, day) => async (page, { phone }) => {
+const openCard = (name, day, look) => async (page, { phone }) => {
   await calendar(page)
   if (phone) await (day ? goToDay(page, day()) : toDayOf(page, name))
   else await toWeekOf(page, name)
-  await press(page, card(page, name))
+  await press(page, card(page, name, look))
   await page.getByTestId('block-detail').or(page.getByTestId('event-detail')).or(page.getByRole('dialog')).first().waitFor()
 }
 
@@ -124,7 +124,7 @@ const over = (name, title, open, rest) => scene(name, title, { root: DIALOG, ope
 
 const DETAILS = [
   over('block-risk', 'A block whose deadline will be missed', openCard('Write the onboarding guide'), { shows: 'will miss' }),
-  over('block-done', 'A block that is done', openCard('Draft the release notes'), { shows: 'Done: 1h counted' }),
+  over('block-done', 'A block that is done', openCard('Draft the release notes', undefined, '[data-tone="done"]'), { shows: 'Done: 1h counted' }),
   over('block-pinned', 'A pinned block', openCard('Book the venue')),
   over('block-guess', 'A block on a guessed estimate', openCard('Review the pricing page')),
   over('block-fixed', 'A fixed time', openCard('Team interview', () => workday(1))),
