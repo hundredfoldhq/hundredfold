@@ -5,18 +5,9 @@ import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
 import { ApiError, type Employee, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
-import {
-  activeFilterCount,
-  compareRank,
-  deriveNeedsYou,
-  matchesDueFilter,
-  operatorSafeTodoError,
-  rankBetween,
-  isPositiveTodoVersion,
-  STATUS_LABEL,
-} from "@/lib/todos"
+import { compareRank, deriveNeedsYou, operatorSafeTodoError, rankBetween, isPositiveTodoVersion, STATUS_LABEL } from "@/lib/todos"
+import { activeFilterCount } from "@/lib/todo-filters"
 import { useDepartments } from "@/hooks/use-departments"
-import { useTimeZone } from "@/hooks/use-time-zone"
 import {
   useEmployeesByName,
   useNeedsAttentionItems,
@@ -131,8 +122,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Attention has no filters of its own, so it neither reads nor writes them. A sub-board's location owns its filters, so it
   // never touches the ones the main board remembers.
   const { filters, setFilters } = useBoardFilters(searchParams, setSearchParams, !isAttention, !subtree)
-  const now = useMemo(() => Date.now(), [filters.date, filters.due])
-  const zone = useTimeZone()
+  const now = useMemo(() => Date.now(), [filters.date])
 
   // The desktop shows the columns. A phone shows them too, swiped one at a time,
   // with the grouped list one tap away; the choice is remembered per device.
@@ -194,9 +184,6 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           const move = moves.get(item.id)
           return !move || move.status === status
         })
-        // The due window is the ONE client-side dimension (review F1: no
-        // server param) — it filters the loaded columns.
-        .filter((item) => matchesDueFilter(item, filters.due, now, zone))
         .map(withRank)
       // A closed column keeps the order the gateway returned (newest-closed first); manual rank is for open work.
       if (!isClosedStatus(status)) base.sort(compareRank)
@@ -222,7 +209,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       counts[status] = Math.max(0, (column?.total ?? 0) + (out[status]?.length ?? 0) - (column?.items.length ?? 0))
     }
     return { itemsByStatus: out, countByStatus: counts }
-  }, [data.columns, moves, rankOverrides, filters.due, now, zone, key, showSubTodos])
+  }, [data.columns, moves, rankOverrides, key, showSubTodos])
 
   // Drop an optimistic move once the server agrees (poll/refetch landed).
   useEffect(() => {
@@ -518,7 +505,8 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   // Filtered-empty (states mock §6): zero visible items with filters/search
   // set always offers the way back. An unfiltered empty board celebrates
   // quietly — the columns and their quick-adds ARE the empty state.
-  const filterCount = activeFilterCount(filters) + (filters.q ? 1 : 0)
+  const hideDepartment = board.kind === "department" || !!subtree
+  const filterCount = activeFilterCount(filters, { hideDepartment }) + (filters.q ? 1 : 0)
   const boardEmpty = !data.isLoading && visibleItemCount(filters.status, itemsByStatus) === 0
   const filteredEmpty = boardEmpty && filterCount > 0
   const showStrip = mobile && mobileView === "board" && !data.isError && !data.isLoading && !filteredEmpty
@@ -546,11 +534,11 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       columns[status] = {
         ...data.columns[status],
         items,
-        total: filters.due ? items.length : data.columns[status].total,
+        total: data.columns[status].total,
       }
     }
     return columns
-  }, [data.columns, itemsByStatus, filters.due])
+  }, [data.columns, itemsByStatus])
   const keep = useKeepWorkItem(announce)
   const dispatchTodo = useDispatchWorkItem(announce)
   const scheduleDispatch = useScheduleDispatchWorkItem(announce)
@@ -635,9 +623,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   const columnFor = (status: WorkItemStatusWire) => {
     const column = data.columns[status]
     const items = itemsByStatus[status] ?? []
-    // Under the client-side due window the server total no longer describes
-    // what's visible — the header count follows the filtered list.
-    const count = filters.due ? items.length : countByStatus[status] ?? 0
+    const count = countByStatus[status] ?? 0
     const quickAdd = status === "backlog" && gate.canCreate ? startCreate : undefined
     return (
       <BoardColumn
@@ -689,17 +675,9 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
             attentionCount={needsYou.length}
             deptPrefix={deptSummary?.prefix}
             isAttention={isAttention}
-            openCount={
-              filters.due
-                ? PIPELINE_STATUSES.reduce((sum, s) => sum + (itemsByStatus[s]?.length ?? 0), 0)
-                : data.openTotal
-            }
+            openCount={data.openTotal}
             blockedTotal={blockedTotal}
-            scopeCount={scopeCount.data && {
-              // The due window is applied here, after the read, so the server's count is wider than what shows.
-              shown: filters.due ? visibleItemCount(filters.status, itemsByStatus) : scopeCount.data.shown,
-              total: scopeCount.data.total,
-            }}
+            scopeCount={scopeCount.data}
           />
         )}
         primaryAction={gate.canCreate && !subtree &&
@@ -727,9 +705,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
               departments={board.kind === "everything" ? org.data?.departments ?? [] : []}
               departmentRows={departments.data}
               byName={byName}
-              hideStatus
-              hideDepartment={board.kind === "department" || !!subtree}
-              board
+              hideDepartment={hideDepartment}
               personBoard={personBoard}
               onManageSprints={sprintTools.openPlanner}
               showSubTodos={subtree ? undefined : showSubTodos}
@@ -948,9 +924,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
           departmentRows={departments.data}
           byName={byName}
           onClose={() => setMobileFilterOpen(false)}
-          hideStatus
-          hideDepartment={board.kind === "department" || !!subtree}
-          showLabelDue
+          hideDepartment={hideDepartment}
           personBoard={personBoard}
           onManageSprints={sprintTools.openPlanner}
         />

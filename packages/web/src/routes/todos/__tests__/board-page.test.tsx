@@ -4,10 +4,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire, WorkItemTreeWire } from "@/lib/api"
-import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todos"
+import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todo-filters"
 import { useQueryInvalidation } from "@/hooks/use-query-invalidation"
 import TodoBoardPage from "../board/board-page"
-import { STARTABLE_REFETCH_MS, boardColumnQueryKey, boardScopeParams, startableRefetch } from "../board/use-board"
+import { CLOCK_REFETCH_MS, boardColumnQueryKey, boardMatch, boardScopeParams, clockRefetch } from "../board/use-board"
 import { clearBoardScrollCache } from "../board/board-route"
 import { useSetWorkItemStatus } from "../use-todos"
 import type { GatewayEvent, GatewayEventListener } from "@hundredfold/gateway-events"
@@ -273,6 +273,10 @@ beforeEach(() => {
   getOrg.mockResolvedValue({ departments: ["platform"], employees: [{ name: "scout", displayName: "Scout", department: "platform", rank: "senior" }] })
 })
 
+type ListCall = { status?: WorkItemStatusWire; match?: { field: string; values: string[]; not?: boolean }[]; start?: string; due?: string; zone?: string; limit?: number; department?: string; rootsOnly?: boolean }
+/** One field's filter as a request carries it. */
+const matchOf = (params: ListCall | undefined, field: string) => params?.match?.find((entry) => entry.field === field)
+
 describe("boardScopeParams — the board data wiring", () => {
   it("a department board = department scope + roots only", () => {
     expect(boardScopeParams({ kind: "department", slug: "platform" })).toEqual({ department: "platform", rootsOnly: true })
@@ -427,56 +431,124 @@ describe("the board surface", () => {
     }
   })
 
-  it("passes the label filter to the wire and applies the due window client-side (review F1)", async () => {
-    const soon = new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString()
+  it("passes the label and due filters to the wire, and the columns and their counts show what the gateway answers", async () => {
+    // The gateway owns every filter, Due included: it answers only the Todo due in the window, with its own total.
+    listWorkItems.mockImplementation((params: ListCall) => {
+      const items = (rows[params.status!] ?? []).filter((item) => !params.due || item.id === "TSK-1")
+      return Promise.resolve({ workItems: items, total: items.length, totals: { [params.status!]: items.length }, nextOffset: null })
+    })
     rows.backlog = [
-      compact({ id: "TSK-1", status: "backlog", dueAt: soon }),
+      compact({ id: "TSK-1", status: "backlog", dueAt: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString() }),
       compact({ id: "TSK-2", status: "backlog", dueAt: null }),
     ]
-    totals.backlog = 2
     renderBoard("/todos/b/platform?label=infra&due=week")
     await waitFor(() => expect(screen.getByTestId("board-card-TSK-1")).toBeTruthy())
-    // Label rides the server query (the gateway owns it)…
-    const statusCalls = listWorkItems.mock.calls.map(([params]) => params).filter((p) => p?.status)
-    for (const params of statusCalls) expect(params.label).toBe("infra")
-    // …the due window filters the loaded columns, and the column count
-    // follows what's visible, not the server total.
     expect(screen.queryByTestId("board-card-TSK-2")).toBeNull()
-    expect(screen.getByTestId("board-column-backlog").textContent).toContain("1")
+    const calls = listWorkItems.mock.calls.map(([params]) => params as ListCall)
+    const columnCalls = calls.filter((p) => p.status && p.limit !== 1)
+    expect(columnCalls.length).toBeGreaterThan(0)
+    for (const params of columnCalls) {
+      expect(matchOf(params, "label")).toEqual({ field: "label", values: ["infra"] })
+      expect(params.due).toBe("week")
+      // A date filter always says where a day begins.
+      expect(params.zone).toBeTruthy()
+    }
+    // The count and the header's "shown" read the same filter; the column's own count is the server's.
+    expect(calls.some((p) => p.limit === 1 && p.due === "week")).toBe(true)
+    expect(calls.some((p) => p.limit === 1 && !p.due)).toBe(true)
+    expectColumnCountMatchesCards("backlog")
   })
 
   it("sends the start-date filter to the wire for every column and the count, and the column shows what the gateway answers", async () => {
     // The gateway owns the filter: it answers the startable Todo and a total that leaves the scheduled one out.
-    listWorkItems.mockImplementation((params: { status?: WorkItemStatusWire; startable?: boolean }) => {
-      const hidden = params.startable ? 1 : 0
+    listWorkItems.mockImplementation((params: ListCall) => {
+      const hidden = params.start === "ready" ? 1 : 0
       const items = (rows[params.status!] ?? []).filter((item) => !(hidden && item.id === "TSK-2"))
       return Promise.resolve({ workItems: items, total: items.length, totals: { [params.status!]: items.length }, nextOffset: null })
     })
     rows.backlog = [compact({ id: "TSK-1", status: "backlog" }), compact({ id: "TSK-2", status: "backlog", startAt: "2099-01-01T00:00:00.000Z" })]
-    renderBoard("/todos/b/platform?startable=true")
+    renderBoard("/todos/b/platform?start=ready")
     await waitFor(() => expect(screen.getByTestId("board-card-TSK-1")).toBeTruthy())
     expect(screen.queryByTestId("board-card-TSK-2")).toBeNull()
-    const calls = listWorkItems.mock.calls.map(([params]) => params)
+    const calls = listWorkItems.mock.calls.map(([params]) => params as ListCall)
     const columnCalls = calls.filter((p) => p.status && p.limit !== 1)
     expect(columnCalls.length).toBeGreaterThan(0)
-    for (const params of columnCalls) expect(params.startable).toBe(true)
+    for (const params of columnCalls) expect(params.start).toBe("ready")
     // The "shown" count follows the filter; the board's own scope total deliberately does not.
-    expect(calls.some((p) => p.limit === 1 && p.startable === true)).toBe(true)
-    expect(calls.some((p) => p.limit === 1 && !p.startable)).toBe(true)
+    expect(calls.some((p) => p.limit === 1 && p.start === "ready")).toBe(true)
+    expect(calls.some((p) => p.limit === 1 && !p.start)).toBe(true)
     expectColumnCountMatchesCards("backlog")
   })
 
-  it("asks again every minute only while the start-date filter is on", () => {
-    expect(startableRefetch({ status: "open", startable: true })).toBe(STARTABLE_REFETCH_MS)
-    expect(STARTABLE_REFETCH_MS).toBe(60_000)
-    expect(startableRefetch({ status: "open" })).toBe(false)
+  it("an old link with the on/off Start option still hides Todos that start later", async () => {
+    renderBoard("/todos/b/platform?startable=true")
+    await waitFor(() => expect(listWorkItems.mock.calls.some(([params]) => (params as ListCall).start === "ready")).toBe(true))
   })
 
-  it("sends no start-date filter when it is off", async () => {
+  it("asks again every minute while a date filter follows the clock, and not for none or a range", () => {
+    expect(CLOCK_REFETCH_MS).toBe(60_000)
+    for (const filters of [{ start: "ready" }, { start: "later" }, { start: "today" }, { due: "overdue" }, { due: "week" }, { due: "none", start: "month" }]) {
+      expect(clockRefetch({ status: "open", ...filters })).toBe(CLOCK_REFETCH_MS)
+    }
+    for (const filters of [{}, { start: "none" }, { due: "none" }, { due: "2026-12-20..2026-12-31" }, { start: "..2026-12-31", due: "none" }]) {
+      expect(clockRefetch({ status: "open", ...filters })).toBe(false)
+    }
+  })
+
+  it("sends no date filter, and no zone, when none is set", async () => {
     rows.backlog = [compact({ id: "TSK-2", status: "backlog", startAt: "2099-01-01T00:00:00.000Z" })]
     renderBoard("/todos/b/platform")
     await waitFor(() => expect(screen.getByTestId("board-card-TSK-2")).toBeTruthy())
-    for (const [params] of listWorkItems.mock.calls) expect(params.startable).toBeFalsy()
+    for (const [params] of listWorkItems.mock.calls) {
+      expect(params.start).toBeUndefined()
+      expect(params.due).toBeUndefined()
+      expect(params.zone).toBeUndefined()
+    }
+  })
+
+  it("sends a department filter only from the Everything board, never from a department board or a sub-board, even when one is held", () => {
+    const filters = { status: "open" as const, fields: { department: { values: ["ops"], not: true }, label: { values: ["bug"] } } }
+    expect(boardMatch({ kind: "everything" }, filters, undefined).map((entry) => entry.field)).toEqual(["label", "department"])
+    expect(boardMatch({ kind: "department", slug: "platform" }, filters, undefined)).toEqual([{ field: "label", values: ["bug"] }])
+    expect(boardMatch({ kind: "subtree", rootId: "TSK-1", depth: "children" }, filters, undefined)).toEqual([{ field: "label", values: ["bug"] }])
+  })
+
+  it("never sends a stored department filter from a department board", async () => {
+    localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, "department=ops&label=bug")
+    renderBoard("/todos/b/platform")
+    await waitFor(() => expect(listWorkItems.mock.calls.some(([params]) => matchOf(params, "label"))).toBe(true))
+    for (const [params] of listWorkItems.mock.calls.filter(([call]) => call?.status && call?.limit !== undefined)) {
+      expect(matchOf(params, "department")).toBeUndefined()
+      expect((params as ListCall).department).toBe("platform")
+    }
+    // The held department filter is not an active filter on this board, so it is not counted or offered as a chip.
+    expect(screen.queryByTestId("filter-chip-department")).toBeNull()
+  })
+
+  it("keys a column by every filter, whatever order the fields or their values were chosen in", () => {
+    const board = { kind: "everything" } as const
+    const a = boardColumnQueryKey(board, "backlog", { status: "open", fields: { label: { values: ["a", "b"] }, agent: { values: ["x"] } } })
+    const b = boardColumnQueryKey(board, "backlog", { status: "open", fields: { agent: { values: ["x"] }, label: { values: ["b", "a"] } } })
+    expect(a).toEqual(b)
+    const differs = [
+      { status: "open", fields: { label: { values: ["a", "b"], not: true }, agent: { values: ["x"] } } },
+      { status: "open", fields: { label: { values: ["a"] }, agent: { values: ["x"] } } },
+      { status: "open", fields: { label: { values: ["a", "b"] }, agent: { values: ["x"] }, priority: { values: ["1"] } } },
+      { status: "open", fields: { label: { values: ["a", "b"] }, agent: { values: ["x"] } }, start: "ready" },
+      { status: "open", fields: { label: { values: ["a", "b"] }, agent: { values: ["x"] } }, due: "overdue" },
+      { status: "open", fields: { label: { values: ["a", "b"] }, agent: { values: ["x"] } }, date: "week" },
+    ] as const
+    for (const filters of differs) expect(boardColumnQueryKey(board, "backlog", filters as never)).not.toEqual(a)
+    // Start and Due are not the same filter, and a range is not its word.
+    expect(boardColumnQueryKey(board, "backlog", { status: "open", start: "week" })).not.toEqual(boardColumnQueryKey(board, "backlog", { status: "open", due: "week" }))
+    // A department filter a department board does not send is not in its key.
+    expect(boardColumnQueryKey({ kind: "department", slug: "p" }, "backlog", { status: "open", fields: { department: { values: ["o"] } } }))
+      .toEqual(boardColumnQueryKey({ kind: "department", slug: "p" }, "backlog", { status: "open" }))
+    // The zone is part of a date filter's key, and not of any other.
+    expect(boardColumnQueryKey(board, "backlog", { status: "open", due: "today" }, { personValues: undefined, zone: "Europe/London" }))
+      .not.toEqual(boardColumnQueryKey(board, "backlog", { status: "open", due: "today" }, { personValues: undefined, zone: "Asia/Tokyo" }))
+    expect(boardColumnQueryKey(board, "backlog", { status: "open" }, { personValues: undefined, zone: "Europe/London" }))
+      .toEqual(boardColumnQueryKey(board, "backlog", { status: "open" }, { personValues: undefined, zone: "Asia/Tokyo" }))
   })
 
   it("folds Done and Cancelled into the Closed rail with the combined true count", async () => {
@@ -960,7 +1032,7 @@ describe("the department filter on the Everything board", () => {
   it("names the set department by its display name on the filter chip", async () => {
     getDepartments.mockResolvedValue({ departments: [{ slug: "platform", prefix: "TSK", createdAt: "2026-07-01", todoCount: 3, displayName: "Platform engineering" }] })
     renderBoard("/todos/b/everything?department=platform")
-    expect(await screen.findByRole("button", { name: "Remove Platform engineering" })).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Platform engineering"))
   })
 
   it("names it by its display name in the phone filter sheet", async () => {
@@ -973,7 +1045,7 @@ describe("the department filter on the Everything board", () => {
       renderBoard("/todos/b/everything?department=platform")
       fireEvent.click(await screen.findByTestId("todo-mobile-filters"))
       await waitFor(() => expect(screen.getByTestId("todo-filter-sheet")).toBeTruthy())
-      await waitFor(() => expect(screen.getByLabelText("Department").textContent).toContain("Platform engineering"))
+      await waitFor(() => expect(screen.getByRole("button", { name: "Department" }).textContent).toContain("Platform engineering"))
     } finally {
       delete (window as { matchMedia?: unknown }).matchMedia
     }
@@ -1044,7 +1116,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, "sprint=active")
     renderBoard("/todos/b/home")
     await waitFor(() =>
-      expect(listWorkItems.mock.calls.some(([params]) => params?.sprint?.[0] === "active")).toBe(true),
+      expect(listWorkItems.mock.calls.some(([params]) => matchOf(params, "sprint")?.values[0] === "active")).toBe(true),
     )
   })
 
@@ -1052,7 +1124,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     renderBoard("/todos/b/home?sprint=none&sprint=active")
     await waitFor(() =>
       expect(
-        listWorkItems.mock.calls.some(([params]) => params?.status && JSON.stringify(params?.sprint) === JSON.stringify(["none", "active"])),
+        listWorkItems.mock.calls.some(([params]) => params?.status && JSON.stringify(matchOf(params, "sprint")?.values) === JSON.stringify(["none", "active"])),
       ).toBe(true),
     )
   })
@@ -1061,21 +1133,21 @@ describe("board filter persistence (survives a return, a board switch and a new 
     renderBoard("/todos/b/platform?person=user%3Au1&agent=scout")
     await waitFor(() =>
       expect(
-        listWorkItems.mock.calls.some(([params]) => params?.status && params?.humanAssignee === "user:u1" && params?.assignee === "scout"),
+        listWorkItems.mock.calls.some(([params]) => params?.status && matchOf(params, "humanAssignee")?.values[0] === "user:u1" && matchOf(params, "assignee")?.values[0] === "scout"),
       ).toBe(true),
     )
     // Every column's request carries both; none carries only one.
     const statusCalls = listWorkItems.mock.calls.map(([params]) => params).filter((p) => p?.status)
-    expect(statusCalls.every((p) => p.humanAssignee === "user:u1" && p.assignee === "scout")).toBe(true)
+    expect(statusCalls.every((p) => matchOf(p, "humanAssignee")?.values[0] === "user:u1" && matchOf(p, "assignee")?.values[0] === "scout")).toBe(true)
   })
 
   it("an old link with the Assignee filter asks for the agent slot only, as it always did", async () => {
     renderBoard("/todos/b/platform?assignee=%40operator")
     await waitFor(() =>
-      expect(listWorkItems.mock.calls.some(([params]) => params?.status && params?.assignee === "@operator")).toBe(true),
+      expect(listWorkItems.mock.calls.some(([params]) => params?.status && matchOf(params, "assignee")?.values[0] === "@operator")).toBe(true),
     )
     const statusCalls = listWorkItems.mock.calls.map(([params]) => params).filter((p) => p?.status)
-    expect(statusCalls.every((p) => p.humanAssignee === undefined)).toBe(true)
+    expect(statusCalls.every((p) => matchOf(p, "humanAssignee") === undefined)).toBe(true)
   })
 
   it("remembers a filter set that arrived in the URL", async () => {
@@ -1092,7 +1164,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     // initial request.
     await waitFor(() =>
       expect(
-        listWorkItems.mock.calls.some(([params]) => params?.department === "platform" && params?.sprint?.[0] === "active"),
+        listWorkItems.mock.calls.some(([params]) => params?.department === "platform" && matchOf(params, "sprint")?.values[0] === "active"),
       ).toBe(true),
     )
 
@@ -1105,7 +1177,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     await waitFor(() =>
       expect(
         listWorkItems.mock.calls.some(
-          ([params]) => params?.department === undefined && params?.rootsOnly === true && params?.sprint?.[0] === "active",
+          ([params]) => params?.department === undefined && params?.rootsOnly === true && matchOf(params, "sprint")?.values[0] === "active",
         ),
       ).toBe(true),
     )

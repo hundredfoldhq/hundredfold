@@ -1,16 +1,5 @@
 import type { WorkItemSourceWire } from "@/lib/api"
-import type { DateFilter, DueFilter, StatusFilter } from "@/lib/todos"
-
-export const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "open", label: "Open" },
-  { value: "backlog", label: "To do" },
-  { value: "executing", label: "In progress" },
-  { value: "blocked", label: "Blocked" },
-  { value: "in_review", label: "In review" },
-  { value: "done", label: "Done" },
-  { value: "cancelled", label: "Cancelled" },
-]
+import type { DateFilter } from "@/lib/todo-filters"
 
 export const SOURCE_OPTIONS: { value: WorkItemSourceWire; label: string }[] = [
   { value: "human", label: "You" },
@@ -22,27 +11,41 @@ export const SOURCE_OPTIONS: { value: WorkItemSourceWire; label: string }[] = [
   { value: "goal", label: "Goal" },
 ]
 
-export const DATE_OPTIONS: { value: DateFilter | undefined; label: string }[] = [
-  { value: undefined, label: "Any time" },
+/** The Updated filter (the last change): a window back from now. */
+export const UPDATED_CHOICES: { value: DateFilter; label: string }[] = [
   { value: "today", label: "Today" },
   { value: "week", label: "This week" },
   { value: "month", label: "This month" },
 ]
 
-/** Due-window options (board filter row — client-side over loaded columns). */
-export const DUE_OPTIONS: { value: DueFilter | undefined; label: string }[] = [
-  { value: undefined, label: "Any due date" },
+export interface DateChoice {
+  value: string
+  label: string
+}
+
+/** The words the Start filter takes: the clock's windows, none, and the two readings of "when it may begin". */
+export const START_CHOICES: DateChoice[] = [
+  { value: "ready", label: "Can start now" },
+  { value: "later", label: "Starts later" },
+  { value: "today", label: "Today" },
+  { value: "week", label: "Next 7 days" },
+  { value: "month", label: "Next 30 days" },
+  { value: "none", label: "No date" },
+]
+
+/** The words the Due filter takes, in the order they are used. */
+export const DUE_CHOICES: DateChoice[] = [
   { value: "overdue", label: "Overdue" },
-  { value: "today", label: "Due today" },
-  { value: "week", label: "Due this week" },
-  { value: "month", label: "Due this month" },
+  { value: "today", label: "Today" },
+  { value: "week", label: "Next 7 days" },
+  { value: "month", label: "Next 30 days" },
+  { value: "none", label: "No date" },
 ]
 
-/** Start-date options (board filter row — read by the gateway, so counts and paging follow). */
-export const START_OPTIONS: { value: boolean; label: string }[] = [
-  { value: false, label: "Any start date" },
-  { value: true, label: "Hide scheduled for later" },
+/** Priority, high first, as the card reads it (0 to 3). */
+export const PRIORITY_OPTIONS: { value: string; label: string }[] = [
+  { value: "3", label: "High" },
+  { value: "2", label: "Medium" },
+  { value: "1", label: "Low" },
+  { value: "0", label: "None" },
 ]
-
-/** What the Start chip reads when set. */
-export const START_SET_LABEL = "Started"
