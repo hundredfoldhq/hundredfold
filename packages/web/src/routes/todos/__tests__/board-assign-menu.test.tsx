@@ -556,7 +556,7 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     expect(card.queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
     const person = card.getByTestId("person-circle")
     expect(person.closest("button")).toBeNull()
-    expect(card.getByRole("img", { name: "Board owner" })).toBeTruthy()
+    expect(card.getByRole("img", { name: "Olive Owner, board owner" })).toBeTruthy()
 
     fireEvent.click(card.getByTestId("assign-trigger-TSK-1-employee"))
     const picker = within(await screen.findByTestId("assign-picker-employee"))
