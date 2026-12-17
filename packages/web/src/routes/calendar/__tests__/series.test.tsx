@@ -267,6 +267,27 @@ describe("the series editor", () => {
     expect((within(screen.getByRole("dialog")).getByLabelText("Title") as HTMLInputElement).value).toBe("Stretch")
   })
 
+  it("holds the editor Add another time opens as changed, while Cancel still closes it without saving", async () => {
+    calls.createSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [])
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
+    const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
+    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
+    fireEvent.change(within(dialog).getByLabelText("Time"), { target: { value: "08:00" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
+    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect((within(screen.getByRole("dialog", { name: "New repeating Todo" })).getByLabelText("Time") as HTMLInputElement).value).toBe("12:00"))
+    // The new editor is changed from the start: a press on the page behind leaves it open.
+    fireEvent.pointerDown(screen.getByTestId("time-grid-head"), { button: 0, pointerType: "mouse" })
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByRole("dialog", { name: "New repeating Todo" })).toBeTruthy()
+    // Cancel still closes it and asks nothing more.
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(calls.createSeries).toHaveBeenCalledTimes(1)
+  })
+
   it("says what is wrong instead of sending", async () => {
     show(<DesktopCalendar withLists={false} />, [])
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(await screen.findByRole("button", { name: "Add to the calendar" }))
