@@ -76,7 +76,7 @@ export function ChatInspector(props: ChatInspectorProps) {
   // A reveal of the Sessions tab has no section to take it, so it is taken once the tab is up.
   useEffect(() => { if (reveal?.section === 'sessions' && tab === 'sessions') takeInspectorReveal(sessionId, reveal.seq) }, [reveal, tab, sessionId])
   return (
-    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset} title={TAB_LABEL[tab]} tabs={tabs}>
+    <InspectorFrame layout={layout} topInset={topInset} title={TAB_LABEL[tab]} tabs={tabs}>
       <FileLinkSessionContext.Provider value={sessionId}>
         <StatusBlock>{props.statusControl}</StatusBlock>
         {tab === 'sessions' && sessionActions ? (

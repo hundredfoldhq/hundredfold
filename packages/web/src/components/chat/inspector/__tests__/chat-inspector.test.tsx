@@ -183,15 +183,15 @@ describe('the context inspector', () => {
     column.unmount()
   })
 
-  it('names itself and its close button after the view shown', async () => {
-    const onClose = vi.fn()
-    renderInspector({ onClose, tabs: true })
-    expect(await screen.findByRole('button', { name: 'Hide Context' })).toBeTruthy()
+  it('names itself after the view shown, with no hide button in its header', async () => {
+    renderInspector({ tabs: true })
+    expect(await screen.findByRole('heading', { name: 'Context' })).toBeTruthy()
     expect(screen.getByRole('complementary', { name: 'Context inspector' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Hide / })).toBeNull()
     act(() => setInspectorTab('S1', 'sessions'))
     expect(screen.getByRole('complementary', { name: 'Sessions inspector' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Sessions' }))
-    expect(onClose).toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: 'Sessions' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Hide / })).toBeNull()
   })
 
   it('draws the tabs in the phone sheet, and has none where there are no session actions', async () => {
