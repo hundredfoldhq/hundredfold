@@ -7,7 +7,9 @@ import { NOT_SCHEDULED_WORDS, OWN_REASONS, whyText, type NotScheduledWhy } from 
 import { listBlocks, type WorkBlock } from "./placement-store.js";
 import { place } from "./placer/place.js";
 import { buildSnapshot } from "./snapshot.js";
+import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
+import { clockMin, formatClock, toMin, weekdayOf, zoneOf } from "./time.js";
 import { readScheduleFields, scheduleOwnerOf, type ScheduleFields } from "./todo-schedule.js";
 
 /**
@@ -45,6 +47,8 @@ export type Planned =
     /** How many of the blocks have not started: what Remove from calendar would take away. */
     removable: number;
     rest?: PlannedRest;
+    /** A block the placer put outside its preferred time's window, and why: "No room around 12:30 on Wed; placed at 15:00". */
+    preferredNote?: string;
   }
   | { state: "not_scheduled"; why: NotScheduledWhy; text: string };
 
@@ -78,18 +82,40 @@ function unplacedOf(query: PlannedQuery, owner: string, todoId: string): { min: 
   return found && { min: found.min, why: found.why };
 }
 
+/**
+ * What the Todo says when the placer put a block of it away from its preferred time: the first such block, with the day and
+ * where it went. A block somebody placed or pinned is where they chose, and says nothing.
+ */
+function preferredNoteOf(fields: ScheduleFields, timeZone: string, blocks: readonly WorkBlock[]): string | undefined {
+  if (fields.preferredTime === null) return undefined;
+  const zone = zoneOf(timeZone);
+  const flex = fields.preferredFlexMin ?? DEFAULT_FLEX_MIN;
+  for (const block of blocks) {
+    if (block.source !== "placer" || block.pinned) continue;
+    const start = toMin(block.start);
+    const { date, minute } = zone.local(start);
+    if (Math.abs(start - zone.at(date, clockMin(fields.preferredTime))) <= flex) continue;
+    const day = weekdayOf(date).replace(/^./, (letter) => letter.toUpperCase());
+    return `No room around ${fields.preferredTime} on ${day}; placed at ${formatClock(minute)}`;
+  }
+  return undefined;
+}
+
 /** A Todo's blocks that have not ended, on the calendar it is on: what is shown of a Todo that has some. */
 function plannedBlocks(query: PlannedQuery, item: WorkItem, fields: ScheduleFields, owner: string, blocks: WorkBlock[]): Planned {
   const { db, now } = query;
   const atFixedTime = fields.fixedStart !== null;
   const unplaced = fields.autoSchedule && !atFixedTime && isPlaced(db, owner, query.config) ? unplacedOf(query, owner, item.id) : undefined;
+  const timeZone = ownerTimeZone(db, owner, query.config);
+  const preferredNote = preferredNoteOf(fields, timeZone, blocks);
   return {
     state: "planned",
-    timeZone: ownerTimeZone(db, owner, query.config),
+    timeZone,
     blocks: blocks.map(({ id, start, end, pinned, source, doneMin }) => ({ id, start, end, pinned, fixed: source === "fixed", doneMin })),
     atFixedTime,
     removable: blocks.filter((block) => Date.parse(block.start) > now).length,
     ...(unplaced ? { rest: { min: unplaced.min, why: unplaced.why, text: whyText(unplaced.why) } } : {}),
+    ...(preferredNote ? { preferredNote } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { HundredfoldMcpToolError } from "./toolkit.js";
 import { send, segment, without, query, type Call } from "./calendar-tools.js";
+import { flexText } from "./calendar-text.js";
 
 /**
  * `calendar` op `repeat`: a user's repeating Todos, over the routes the app's editor uses (`/api/calendar/series`). The
@@ -51,7 +52,8 @@ export function seriesText(series: Row): string {
   }
   const template = (series.template ?? {}) as Row;
   const to = series.endsOn ? ` until ${String(series.endsOn)}` : "";
-  const at = series.fixedTime ? ` at ${String(series.fixedTime)}` : "";
+  const around = template.preferredTime ? ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}` : "";
+  const at = series.fixedTime ? ` at ${String(series.fixedTime)}` : around;
   const kind = series.kind === "skippable" ? "skippable" : "must-do";
   return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${String(series.board)}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}`;
 }

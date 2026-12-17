@@ -41,6 +41,8 @@ interface TodoRow {
   deadlineKind: "soft" | "hard" | null;
   fixedStart: string | null;
   fixedDurationMin: number | null;
+  preferredTime: string | null;
+  preferredFlexMin: number | null;
   periodStart: string | null;
   sprintStatus: string | null;
   sprintReason: string | null;
@@ -68,10 +70,12 @@ const TODOS_SQL = `
     ts.auto_schedule AS autoSchedule, ts.min_chunk_min AS minChunkMin, ts.no_chunks AS noChunks,
     ts.daily_cap_min AS dailyCapMin, ts.schedule_id AS scheduleId, ts.deadline_kind AS deadlineKind,
     ts.fixed_start AS fixedStart, ts.fixed_duration_min AS fixedDurationMin,
+    pt.time AS preferredTime, pt.flex_min AS preferredFlexMin,
     (SELECT period_start FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodStart,
     ${SPRINT_STATUS_SQL} AS sprintStatus,
     CASE WHEN ${SPRINT_STATUS_SQL} = 'planned' THEN ${CARRIED_SQL} END AS sprintReason
   FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
+    LEFT JOIN todo_preferred_time pt ON pt.todo_id = work_items.id
   WHERE work_items.id IN (SELECT todo_id FROM calendar_work_blocks WHERE owner = @owner)
     OR (work_items.status NOT IN ('done', 'cancelled') AND ${CALENDAR_OF_TODO_SQL} = @owner
         AND (ts.auto_schedule = 1 OR ts.fixed_start IS NOT NULL OR (ts.estimate_min IS NOT NULL AND work_items.due_at IS NOT NULL)))
@@ -110,6 +114,8 @@ function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>,
     deadline: row.dueAt ? { due: dateOf(row.dueAt, row.dueDateOnly), kind: row.deadlineKind ?? "soft" } : null,
     start: row.start_at ? dateOf(row.start_at, row.startDateOnly) : null,
     fixed: row.fixedStart && row.fixedDurationMin ? { start: row.fixedStart, durationMin: row.fixedDurationMin } : null,
+    // Left out of a Todo with none, so a snapshot (and a run's fingerprint of it) reads as it did before there was one.
+    ...(row.preferredTime && !row.fixedStart ? { preferred: { time: row.preferredTime, flexMin: row.preferredFlexMin ?? 60 } } : {}),
     ...sprintWaitOf(row),
   };
 }

@@ -184,7 +184,7 @@ describe("date-only flags", () => {
 
 describe("/api/work-items/:id/schedule", () => {
   const KEYS = ["todoId", "owner", "estimateMin", "estimateKind", "progressMin", "remainingMin", "autoSchedule", "minChunkMin", "noChunks",
-    "dailyCapMin", "scheduleId", "deadlineKind", "fixedStart", "fixedDurationMin", "seriesId", "dueDateOnly", "startDateOnly",
+    "dailyCapMin", "scheduleId", "deadlineKind", "fixedStart", "fixedDurationMin", "preferredTime", "preferredFlexMin", "seriesId", "dueDateOnly", "startDateOnly",
     "deadlineState", "riskReason", "dueFromRepeat", "version", "planned", "repeat", "board"];
 
   it("reads a Todo that has no scheduling fields", async () => {

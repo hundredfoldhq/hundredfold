@@ -49,7 +49,7 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
     });
 }
 
-interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null }
+interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null; preferredTime: string | null }
 
 /**
  * The blocks in the range. A Todo made from an event holds the event's time as a fixed block, so the event, which says it
@@ -59,8 +59,9 @@ function blocksIn(
   query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>, linked: ReadonlySet<string>,
 ) {
   const stored = query.db.prepare(
-    `SELECT block.id, block.reason, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind
-       FROM calendar_work_blocks block LEFT JOIN todo_schedule ts ON ts.todo_id = block.todo_id WHERE block.owner = ?`,
+    `SELECT block.id, block.reason, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind, pt.time AS preferredTime
+       FROM calendar_work_blocks block LEFT JOIN todo_schedule ts ON ts.todo_id = block.todo_id
+         LEFT JOIN todo_preferred_time pt ON pt.todo_id = block.todo_id WHERE block.owner = ?`,
   ).all(query.owner) as BlockExtras[];
   const extras = new Map(stored.map((block) => [block.id, block]));
   const seenTwice = (block: PlacerBlock) => block.source === "fixed" && linked.has(block.todoId);
@@ -68,6 +69,8 @@ function blocksIn(
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
     estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
+    // Said only of a Todo that has one, and not of its block at a fixed time, which has no other.
+    ...(extras.get(block.id)?.preferredTime && block.source !== "fixed" ? { preferredTime: extras.get(block.id)!.preferredTime! } : {}),
     // The reply says which are private and narrows what a reader may not see (privacy/calendar-replies.ts).
     private: false, reason: extras.get(block.id)?.reason ?? "",
   }));

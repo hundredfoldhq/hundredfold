@@ -26,6 +26,7 @@ import {
 } from "./request.js";
 import { commitChangeSet } from "./changes.js";
 import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
+import { DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { addDays, GRID_MIN, localDate } from "./time.js";
 
 /** Repeating Todos over HTTP (contracts/calendar-api.md, "Repeating Todos"). */
@@ -33,6 +34,7 @@ import { addDays, GRID_MIN, localDate } from "./time.js";
 const SERIES_FIELDS = ["owner", "board", "template", "rule", "fixedTime", "kind", "stackLimit", "leadMin", "startsOn", "endsOn", "paused"];
 const TEMPLATE_FIELDS = [
   "title", "body", "priority", "assignee", "estimateMin", "deadlineKind", "minChunkMin", "noChunks", "scheduleId", "dailyCapMin", "autoStart",
+  "preferredTime", "preferredFlexMin",
 ];
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -87,6 +89,14 @@ const TEMPLATE_READERS: Readonly<Record<string, (value: unknown, ctx: TemplateCo
   minChunkMin: (value) => readOptional(value, (min) => readInteger(min, "template.minChunkMin", GRID_MIN, 480)),
   noChunks: (value) => readBool(value, "template.noChunks"),
   dailyCapMin: (value) => readOptional(value, (min) => readInteger(min, "template.dailyCapMin", GRID_MIN, 1440)),
+  preferredTime: (value) => readOptional(value, (time) => {
+    if (!isPreferredClock(time)) throw invalid(`template.preferredTime must be HH:MM on a ${GRID_MIN}-minute step`);
+    return time;
+  }),
+  preferredFlexMin: (value) => readOptional(value, (flex) => {
+    if (!isFlexChoice(flex)) throw invalid("template.preferredFlexMin must be 30, 60, 120 or 1440 (any time that day)");
+    return flex;
+  }),
   scheduleId: (value, ctx) => readOptional(value, (id) => {
     const schedule = readText(id, "template.scheduleId", 100);
     if (!ownsSchedule(ctx.db, ctx.owner, schedule)) throw invalid("template.scheduleId is not one of this calendar's schedules");
@@ -102,7 +112,17 @@ function readTemplate(value: unknown, ctx: TemplateContext): SeriesTemplate {
   for (const [field, read] of Object.entries(TEMPLATE_READERS)) {
     if (value[field] !== undefined) template[field] = read(value[field], ctx);
   }
-  return template as unknown as SeriesTemplate;
+  return preferredOf(template as unknown as SeriesTemplate, value);
+}
+
+/** A template's preferred time and how far it may move go together: an hour unless said, and none without a time. */
+function preferredOf(template: SeriesTemplate, given: Body): SeriesTemplate {
+  const { preferredTime, preferredFlexMin, ...rest } = template;
+  if (preferredTime === undefined || preferredTime === null) {
+    if (typeof given.preferredFlexMin === "number") throw invalid("template.preferredFlexMin needs a template.preferredTime");
+    return preferredTime === null ? { ...rest, preferredTime: null } : rest;
+  }
+  return { ...rest, preferredTime, preferredFlexMin: preferredFlexMin ?? DEFAULT_FLEX_MIN };
 }
 
 function readRule(value: unknown): SeriesRule {
@@ -216,9 +236,26 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
     if (write.body[field] !== undefined) next = { ...next, ...read(write.body[field], context) };
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
+  next = oneTimeOf(write.body, next);
   if (changesFit(series, next)) checkFixedTimeFits(next);
   checkTemplate(write, series, next);
   return next;
+}
+
+/**
+ * A repeat has a fixed time or a preferred time, not both: the one a body sets clears the other, and a body that sets both is
+ * refused, as it is not clear which it means.
+ */
+function oneTimeOf(body: Body, series: Series): Series {
+  const preferredSet = isObject(body.template) && typeof body.template.preferredTime === "string";
+  const fixedSet = typeof body.fixedTime === "string";
+  if (preferredSet && fixedSet) throw invalid("A repeating Todo has a fixed time or a preferred time, not both: send one of them");
+  if (series.fixedTime === null || series.template.preferredTime == null) return series;
+  if (fixedSet) {
+    const { preferredFlexMin: _flex, ...template } = series.template;
+    return { ...series, template: { ...template, preferredTime: null } };
+  }
+  return { ...series, fixedTime: null };
 }
 
 /** Only a change to what the fit rests on is refused for it, whatever else the body repeats: a pause or a new title is

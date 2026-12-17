@@ -21,6 +21,7 @@ import { seriesProblem } from "./series-access.js";
 import { nextPeriodStart, periodStarts, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { GRID_MIN, MINUTE_MS, addDays, localDate, startOfDay, zonedInstant } from "./time.js";
+import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { readScheduleFields, scheduleOwnerOf, writeScheduleFields, type DeadlineKind, type ScheduleFields } from "./todo-schedule.js";
 
 /**
@@ -49,6 +50,9 @@ export interface SeriesTemplate {
   noChunks?: boolean;
   scheduleId?: string | null;
   dailyCapMin?: number | null;
+  /** `HH:MM` each occurrence is aimed at, and how far it may move (preferred-time.ts). Never with the series' fixed time. */
+  preferredTime?: string | null;
+  preferredFlexMin?: number | null;
   /**
    * Start the assignee on each Todo (call C89), at its set time or as its day begins. Takes `assignee`, and takes no time on the
    * calendar: such a Todo has no block and is not auto-scheduled.
@@ -262,6 +266,9 @@ function fieldsOf(series: Series, zone: string, date: string, estimate: { min: n
     fixedDurationMin: null,
     seriesId: series.id,
     dailyCapMin: template.dailyCapMin ?? null,
+    // A series has a fixed time or a preferred time, not both; one that starts its employee takes no time on the calendar.
+    preferredTime: fixed || starts ? null : template.preferredTime ?? null,
+    preferredFlexMin: fixed || starts || !template.preferredTime ? null : template.preferredFlexMin ?? DEFAULT_FLEX_MIN,
   };
   if (!fixed) return base;
   return { ...base, fixedStart: new Date(zonedInstant(date, series.fixedTime!, zone)).toISOString(), fixedDurationMin: grid(estimate.min) };
@@ -451,13 +458,13 @@ export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series
   });
 }
 
-type GivenSchedule = Pick<ScheduleFields, "autoSchedule" | "fixedStart" | "fixedDurationMin">;
-const SCHEDULE_GIVEN = ["autoSchedule", "fixedStart", "fixedDurationMin"] as const;
+type GivenSchedule = Pick<ScheduleFields, "autoSchedule" | "fixedStart" | "fixedDurationMin" | "preferredTime" | "preferredFlexMin">;
+const SCHEDULE_GIVEN = ["autoSchedule", "fixedStart", "fixedDurationMin", "preferredTime", "preferredFlexMin"] as const;
 
 /** What a series gives the Todo of the period that begins on `date`: its own time, or none (an employee started takes none). */
 function givenSchedule(series: Series, zone: string, date: string, estimateMin: number): GivenSchedule {
-  const { autoSchedule, fixedStart, fixedDurationMin } = fieldsOf(series, zone, date, { min: estimateMin, kind: "default" });
-  return { autoSchedule, fixedStart, fixedDurationMin };
+  const { autoSchedule, fixedStart, fixedDurationMin, preferredTime, preferredFlexMin } = fieldsOf(series, zone, date, { min: estimateMin, kind: "default" });
+  return { autoSchedule, fixedStart, fixedDurationMin, preferredTime, preferredFlexMin };
 }
 
 /** A block a person placed or pinned, which only a person moves. */

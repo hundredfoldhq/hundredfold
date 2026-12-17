@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { mayReadCalendar } from "./planned.js";
 import type { CalendarCaller } from "./caller.js";
 import type { Visibility } from "./privacy/readable.js";
+import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { ownerStanding } from "./series-access.js";
 import { readSeries, type Series } from "./series.js";
 
@@ -18,6 +19,9 @@ export interface RepeatOf {
   rule: Series["rule"];
   /** `HH:MM` in the owner's zone, or null for a repeat the calendar places. */
   fixedTime: string | null;
+  /** `HH:MM`: each Todo is aimed at it and may move by `preferredFlexMin`. Never with a fixed time. */
+  preferredTime: string | null;
+  preferredFlexMin: number | null;
   paused: boolean;
   endsOn: string | null;
 }
@@ -29,5 +33,5 @@ export function repeatOf(db: DatabaseType, caller: CalendarCaller, visibility: V
   const readsBoard = visibility.canReadBoard(series.board)
     && (visibility.reader.kind !== "person" || ownerStanding(db, series.owner, series.board) !== "none");
   if (!readsBoard) return null;
-  return { seriesId: series.id, owner: series.owner, rule: series.rule, fixedTime: series.fixedTime, paused: series.paused, endsOn: series.endsOn };
+  return { seriesId: series.id, owner: series.owner, rule: series.rule, fixedTime: series.fixedTime, preferredTime: series.template.preferredTime ?? null, preferredFlexMin: series.template.preferredTime ? series.template.preferredFlexMin ?? DEFAULT_FLEX_MIN : null, paused: series.paused, endsOn: series.endsOn };
 }

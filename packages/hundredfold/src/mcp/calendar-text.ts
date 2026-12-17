@@ -206,7 +206,15 @@ export function plannedText(planned: Row | null | undefined): string | undefined
   return [
     `${planned.atFixedTime ? "At its fixed time" : "Planned"}: ${next}${more.length > 0 ? ` and ${more.length} more (${more.join(", ")})` : ""}`,
     rest ? `${minutesText(rest.min)} not placed: ${String(rest.text)}` : undefined,
+    planned.preferredNote ? String(planned.preferredNote) : undefined,
   ].filter(Boolean).join(". ");
+}
+
+/** How far a preferred time may move, in words. */
+export function flexText(flexMin: unknown): string {
+  if (flexMin === 1440) return "any time that day";
+  const min = Number(flexMin);
+  return `give or take ${min % 60 === 0 ? `${min / 60} hour${min === 60 ? "" : "s"}` : `${min} minutes`}`;
 }
 
 /** A Todo's scheduling fields in one line. */
@@ -216,6 +224,7 @@ export function scheduleText(view: Row): string {
     ...effortText(view),
     view.autoSchedule ? "auto-scheduled" : "not auto-scheduled",
     !!view.fixedStart && `fixed at ${view.fixedStart} for ${minutesText(view.fixedDurationMin)}`,
+    !!view.preferredTime && `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`,
     view.noChunks ? "in one block" : !!view.minChunkMin && `blocks of at least ${minutesText(view.minChunkMin)}`,
     !!view.dailyCapMin && `at most ${minutesText(view.dailyCapMin)} a day`,
     !!view.scheduleId && `schedule ${view.scheduleId}`,
