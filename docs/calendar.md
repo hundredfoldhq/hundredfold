@@ -315,7 +315,7 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
 - It starts once. A gateway that was off at the time starts it when it comes back if the Todo is still open, and says how late.
   A clock that jumps, and the days the clocks change, start nothing twice and nothing at the wrong hour.
 - It starts nobody it has not made a Todo for: a must-do at its **Stack limit** makes no more, so it starts no more; one that
-  was skipped, closed or cancelled starts nobody.
+  was skipped, closed or cancelled starts nobody. A must-do that comes back after days off makes every Todo it owes, up to its stack limit, and they all start at once.
 - Changing the repeat (its time, its employee or the switch), pausing it or deleting it moves the Todos not yet started with it. A
   Todo already started is left as it is. A start you set by hand on one Todo, one you cancelled, and a start date or employee
   you changed on a Todo are yours, and are not replaced. Switching the start on takes the time of the Todos already made (no fixed
