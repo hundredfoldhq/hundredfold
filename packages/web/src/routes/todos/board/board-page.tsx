@@ -36,7 +36,7 @@ import { ClosedColumnGroup, ClosedColumnHeader, ClosedRail } from "./closed-rail
 import { ArchiveDoneCommand, type ArchiveDoneScope } from "../archive-done/archive-done-command"
 import { departmentNameIn } from "@/lib/department-name"
 import { runConfirmingCascade } from "@/lib/cascade-close-confirm"
-import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem } from "./use-board"
+import { boardDetailIds, useBoardData, useBoardRank, useBoardTransition, useBoardTrees, useCreateSubTask, useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "./use-board"
 import { useAutoDispatchWorkItem } from "./use-auto-dispatch"
 import {
   BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, OPEN_COLUMN_ORDER, PIPELINE_STATUSES, visibleItemCount,
@@ -535,6 +535,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
   }, [data.columns, itemsByStatus, filters.due])
   const keep = useKeepWorkItem(announce)
   const dispatchTodo = useDispatchWorkItem(announce)
+  const scheduleDispatch = useScheduleDispatchWorkItem(announce)
   // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
@@ -559,6 +560,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     onMove: moveCard,
     onKeep: keep.mutate,
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
+    dispatchLater: { schedule: scheduleDispatch, sheet: mobile },
     autoDispatch: autoDispatch.mutate,
     sprints: sprintTools.cardSprints,
     assign: assignOptions,

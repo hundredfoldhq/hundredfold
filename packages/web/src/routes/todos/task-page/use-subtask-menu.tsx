@@ -32,16 +32,12 @@ function descendantCounts(node: WorkItemTreeNodeWire): { total: number; open: nu
   return { total, open }
 }
 
-export function useSubTaskMenu({
-  rows,
-  onOpenChild,
-  onChildStatus,
-  dispatch,
-}: {
+export function useSubTaskMenu({ rows, onOpenChild, onChildStatus, dispatch, dispatchLater }: {
   rows: WorkItemTreeNodeWire[]
   onOpenChild: OpenTodoFromClick
   onChildStatus: (childId: string, status: WorkItemStatusWire, cascade?: boolean) => void
   dispatch?: BoardCardMenuOptions["dispatch"]
+  dispatchLater?: BoardCardMenuOptions["dispatchLater"]
 }) {
   const { operatorControls } = useTodoCapabilities()
   const openSubBoard = useCardSubBoard()
@@ -71,6 +67,7 @@ export function useSubTaskMenu({
     onOpen: useCallback((id: string) => onOpenChild(id), [onOpenChild]),
     onMove: useCallback((item: WorkItemCompactWire, to: WorkItemStatusWire, options?: { cascade?: boolean }) => onChildStatus(item.id, to, options?.cascade), [onChildStatus]),
     dispatch,
+    dispatchLater,
   })
 
   // The status and assignee pickers open inside their row, and a press in them is theirs, not the row's.

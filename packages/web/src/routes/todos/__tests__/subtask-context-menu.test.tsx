@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemStatusWire, WorkItemTreeNodeWire } from "@/lib/api"
@@ -25,6 +25,7 @@ const onOpenChild = vi.fn()
 const onChildStatus = vi.fn()
 const onViewBoard = vi.fn()
 const dispatchRun = vi.fn()
+const scheduleRun = vi.fn()
 
 function Where() {
   const location = useLocation()
@@ -45,6 +46,7 @@ function renderSection(children: WorkItemTreeNodeWire[], { tabHost = true, capab
       onAddSubTask={vi.fn()}
       onViewBoard={onViewBoard}
       dispatch={{ run: dispatchRun, pending: new Set() }}
+      dispatchLater={{ schedule: scheduleRun, sheet: false }}
     />
   )
   return render(
@@ -157,6 +159,25 @@ describe("sub-task right-click menu", () => {
     fireEvent.contextMenu(screen.getByTestId("subtask-row-TSK-14"))
     fireEvent.click(await screen.findByTestId("board-card-dispatch"))
     expect(dispatchRun).toHaveBeenCalledWith("TSK-14", expect.objectContaining({ refocus: false }))
+  })
+
+  it("offers Dispatch later on a backlog sub-task only: its flyout schedules the 1am, and a running one has no row", async () => {
+    renderSection([row("TSK-13", "executing"), row("TSK-14", "backlog")])
+    fireEvent.contextMenu(screen.getByTestId("subtask-row-TSK-13"))
+    await menuOf()
+    expect(screen.queryByTestId("board-card-dispatch-later")).toBeNull()
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
+
+    fireEvent.contextMenu(screen.getByTestId("subtask-row-TSK-14"))
+    const entry = (await menuOf()).getByTestId("board-card-dispatch-later")
+    act(() => entry.focus())
+    fireEvent.keyDown(entry, { key: "ArrowRight" })
+    fireEvent.click(await screen.findByTestId("board-card-dispatch-later-1am"))
+    expect(scheduleRun).toHaveBeenCalledTimes(1)
+    const [item, at] = scheduleRun.mock.calls[0]!
+    expect(item.id).toBe("TSK-14")
+    expect([new Date(at).getHours(), new Date(at).getMinutes()]).toEqual([1, 0])
   })
 
   it("closes a sub-task over open sub-tasks of its own with the cascade, as the board does", async () => {

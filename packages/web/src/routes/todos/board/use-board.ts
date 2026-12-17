@@ -15,6 +15,9 @@ import { todoStatusMutationOptions } from "../todo-status-mutation"
 import type { BoardId } from "./board-route"
 import { boardKey } from "./board-route"
 import { focusCardSoon } from "./card-menu"
+import { useTimeZone } from "@/hooks/use-time-zone"
+import { formatWhen } from "@/lib/schedule-time"
+import { invalidateTodoCaches } from "../todo-edit-request"
 import { BOARD_STATUS_ORDER, CLOSED_STATUSES, EXCEPTION_STATUSES, isClosedStatus, isColumnInStatusFilter, PIPELINE_STATUSES } from "./status-scope"
 
 /* Todos v2 slice 6 — the board data layer (design-doc §11 queries).
@@ -331,6 +334,22 @@ export function useDispatchWorkItem(announce: (message: string) => void) {
     mutate(id)
   }, [mutate])
   return { dispatch, pending }
+}
+
+/** Dispatch later from a card's menu: the Todo page's own write (`api.scheduleDispatch`), the answer announced in the board's words.
+ *  The clock is told as the Todo page tells it, so the card and the page agree on when. */
+export function useScheduleDispatchWorkItem(announce: (message: string) => void) {
+  const qc = useQueryClient()
+  const zone = useTimeZone()
+  const mutation = useMutation({
+    mutationKey: TODO_WRITE_KEY,
+    mutationFn: ({ id, at }: { id: string; at: string }) => api.scheduleDispatch(id, at),
+    onSuccess: (_result, { id, at }) => announce(`${id}: dispatch scheduled for ${formatWhen(at, new Date(), zone)}`),
+    onError: (error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")),
+    onSettled: (_data, _error, { id }) => invalidateTodoCaches(qc, id),
+  })
+  const { mutate } = mutation
+  return useCallback((item: { id: string }, at: string) => mutate({ id: item.id, at }), [mutate])
 }
 
 /** The tray's quick add — a sub-task born in backlog under its parent. */

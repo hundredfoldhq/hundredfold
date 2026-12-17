@@ -1,19 +1,21 @@
 import { describe, expect, it } from "vitest"
-import { formatDispatch, formatFullDispatch, formatFullWhen, formatWhen, MAX_SCHEDULE_DAYS, nextStep, parseClock, schedulePresets, scheduleRefusal, startsWords, stepClock } from "../schedule-time"
+import { formatDispatch, formatNight, nextClockTime, formatFullDispatch, formatFullWhen, formatWhen, MAX_SCHEDULE_DAYS, nextStep, parseClock, schedulePresets, scheduleRefusal, startsWords, stepClock } from "../schedule-time"
 
 // Local-time constructor: the helpers read the viewer's zone, so the fixtures are built in it too.
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const ids = (now: Date) => schedulePresets(now).map((p) => p.id)
 
 describe("schedulePresets", () => {
-  it("offers the four choices on a weekday morning", () => {
+  it("offers the six choices on a weekday morning", () => {
     const wednesday = at(2026, 12, 9, 10, 20)
-    expect(ids(wednesday)).toEqual(["hour", "evening", "tomorrow", "monday"])
+    expect(ids(wednesday)).toEqual(["hour", "evening", "tomorrow", "monday", "midnight", "1am"])
     const byId = Object.fromEntries(schedulePresets(wednesday).map((p) => [p.id, p.at]))
     expect(byId.hour).toEqual(at(2026, 12, 9, 11, 20))
     expect(byId.evening).toEqual(at(2026, 12, 9, 18, 0))
     expect(byId.tomorrow).toEqual(at(2026, 12, 10, 9, 0))
     expect(byId.monday).toEqual(at(2026, 12, 14, 9, 0))
+    expect(byId.midnight).toEqual(at(2026, 12, 10, 0, 0))
+    expect(byId["1am"]).toEqual(at(2026, 12, 10, 1, 0))
   })
 
   it("drops This evening from 17:00 on", () => {
@@ -32,6 +34,76 @@ describe("schedulePresets", () => {
     expect(monday?.at).toEqual(at(2026, 12, 21, 9, 0))
     const saturday = schedulePresets(at(2026, 12, 12, 10, 0)).find((p) => p.id === "monday")
     expect(saturday?.at).toEqual(at(2026, 12, 14, 9, 0))
+  })
+})
+
+describe("the 1am preset (next 01:00)", () => {
+  const oneAm = (now: Date, zone?: string) => schedulePresets(now, zone).find((p) => p.id === "1am")!
+  const London = "Europe/London"
+
+  it("is tonight's 01:00 when it is late evening, so the night after the evening it was pressed", () => {
+    expect(oneAm(at(2026, 12, 16, 23, 30)).at).toEqual(at(2026, 12, 17, 1, 0))
+    expect(oneAm(at(2026, 12, 16, 12, 0)).at).toEqual(at(2026, 12, 17, 1, 0))
+  })
+
+  it("is today's 01:00 when it is early morning and 01:00 is still ahead", () => {
+    expect(oneAm(at(2026, 12, 17, 0, 30)).at).toEqual(at(2026, 12, 17, 1, 0))
+    expect(oneAm(at(2026, 12, 17, 0, 0)).at).toEqual(at(2026, 12, 17, 1, 0))
+  })
+
+  it("is tomorrow's 01:00 once 01:00 has come, exactly at it included", () => {
+    expect(oneAm(at(2026, 12, 17, 1, 0)).at).toEqual(at(2026, 12, 18, 1, 0))
+    expect(oneAm(at(2026, 12, 17, 1, 1)).at).toEqual(at(2026, 12, 18, 1, 0))
+    expect(oneAm(new Date(at(2026, 12, 17, 1, 0).getTime() + 30_000)).at).toEqual(at(2026, 12, 18, 1, 0))
+    expect(oneAm(new Date(at(2026, 12, 17, 1, 0).getTime() - 1)).at).toEqual(at(2026, 12, 17, 1, 0))
+  })
+
+  it("rolls over a month and a year end", () => {
+    expect(oneAm(at(2026, 12, 31, 14, 0)).at).toEqual(at(2027, 1, 1, 1, 0))
+    expect(oneAm(at(2027, 2, 28, 3, 0)).at).toEqual(at(2027, 3, 1, 1, 0))
+  })
+
+  it("reads 01:00 on the clock of the zone it is given, not the browser's", () => {
+    // 23:30 UTC on 16 Dec is 10:30 on the 17th in Auckland (UTC+13): the next 01:00 there is the 18th, 12:00 UTC the 17th.
+    expect(oneAm(new Date("2026-12-16T23:30:00Z"), "Pacific/Auckland").at.toISOString()).toBe("2026-12-17T12:00:00.000Z")
+    // 00:30 in New York (UTC-5) on the 17th: 01:00 there is half an hour away.
+    expect(oneAm(new Date("2026-12-17T05:30:00Z"), "America/New_York").at.toISOString()).toBe("2026-12-17T06:00:00.000Z")
+  })
+
+  it("is 01:00 local on the night the clocks go back (the hour repeats: the first one)", () => {
+    // 25 Oct 2026, London: 02:00 BST becomes 01:00 GMT, so 01:00 happens at 00:00Z (BST) and again at 01:00Z (GMT).
+    const night = oneAm(new Date("2026-10-24T20:00:00Z"), London).at
+    expect(night.toISOString()).toBe("2026-10-25T00:00:00.000Z")
+    expect(formatNight(night, London)).toBe("Sun 25 Oct, 01:00")
+    // Once the first 01:00 has passed, the next one is the following night's, not the repeat.
+    expect(oneAm(new Date("2026-10-25T00:30:00Z"), London).at.toISOString()).toBe("2026-10-26T01:00:00.000Z")
+  })
+
+  it("lands where the gateway would put it on the night the clocks go forward (01:00 does not exist)", () => {
+    // 29 Mar 2026, London: 01:00 GMT jumps to 02:00 BST, so there is no 01:00; the instant is 02:00 BST, the same 01:00Z.
+    const night = oneAm(new Date("2026-03-28T20:00:00Z"), London).at
+    expect(night.toISOString()).toBe("2026-03-29T01:00:00.000Z")
+    expect(formatNight(night, London)).toBe("Sun 29 Mar, 02:00")
+  })
+
+  it("keeps the ordinary night either side of a change", () => {
+    expect(oneAm(new Date("2026-03-27T20:00:00Z"), London).at.toISOString()).toBe("2026-03-28T01:00:00.000Z")
+    expect(oneAm(new Date("2026-03-29T20:00:00Z"), London).at.toISOString()).toBe("2026-03-30T00:00:00.000Z")
+  })
+})
+
+describe("nextClockTime and the Midnight preset", () => {
+  it("is the next 00:00, tomorrow's from late evening and from exactly midnight", () => {
+    expect(nextClockTime(at(2026, 12, 16, 23, 59), "00:00")).toEqual(at(2026, 12, 17, 0, 0))
+    expect(nextClockTime(at(2026, 12, 17, 0, 0), "00:00")).toEqual(at(2026, 12, 18, 0, 0))
+    expect(schedulePresets(at(2026, 12, 16, 22, 0)).find((p) => p.id === "midnight")?.at).toEqual(at(2026, 12, 17, 0, 0))
+  })
+})
+
+describe("formatNight", () => {
+  it("says the day and the clock: Thu 17 Dec, 01:00", () => {
+    expect(formatNight(at(2026, 12, 17, 1, 0))).toBe("Thu 17 Dec, 01:00")
+    expect(formatNight(at(2026, 12, 1, 0, 0))).toBe("Tue 1 Dec, 00:00")
   })
 })
 
@@ -121,6 +193,8 @@ describe("in a time zone that is not the browser's", () => {
       ["evening", "2026-12-10T05:00:00.000Z"],
       ["tomorrow", "2026-12-10T20:00:00.000Z"],
       ["monday", "2026-12-13T20:00:00.000Z"],
+      ["midnight", "2026-12-10T11:00:00.000Z"],
+      ["1am", "2026-12-10T12:00:00.000Z"],
     ])
   })
 })
