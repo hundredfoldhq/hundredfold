@@ -568,6 +568,15 @@ describe("Dispatch later on a card's menu", () => {
     expect(menu.queryByTestId("board-card-dispatch-later")).toBeNull()
   })
 
+  it("is not offered on a Todo on a personal board", async () => {
+    rows = { backlog: [{ ...compact("TSK-1", "backlog"), personalBoard: true }] }
+    renderBoard()
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    const menu = await menuOf()
+    expect(menu.getByTestId("board-card-open")).toBeTruthy()
+    expect(menu.queryByTestId("board-card-dispatch-later")).toBeNull()
+  })
+
   it("is one row that opens the picker on a phone, where there is no hover for a flyout", async () => {
     setViewport(true)
     scheduleDispatch.mockResolvedValue({ scheduled: true, workItemId: "TSK-1", at: "x" })
