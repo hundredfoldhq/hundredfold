@@ -1025,9 +1025,12 @@ A failed sync shows on the member's own settings page. The operator's message ch
 An account with the Owner role counts as the operator, so every such account sees the operator's calendar in full.
 
 **Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
-shown" below. A run on a member's calendar can be read only by that member. The operator can stop one, and sees only its
-employee, engine, cost and times. A run on the operator's calendar can be read by the operator and by employees' sessions.
-If it read a Todo on a private board, sessions that are not on that board cannot read it.
+shown" below. A run can be read only by the person whose calendar it planned, in the app: on the operator's calendar as on a
+member's. No employee's session opens one, not even one of the person's own employees, and a connector does not either; that
+holds for runs made before this rule, since it is decided from the run's own record. A copy of a run is refused, a `~` tag does
+not reach it, and nobody else messages it. An owner can stop one, and sees only its employee, engine, cost and times. The run's
+record (which blocks it moved, and its reasons) is read as before, by whoever may open the calendar and is on every board the
+run carried. If it read a Todo on a private board, sessions that are not on that board cannot read it.
 
 **Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from words an agent gave after reading something private (see [private words](#private-words)). Keep private
 appointments in Google, or give the block a neutral title such as "Appointment".

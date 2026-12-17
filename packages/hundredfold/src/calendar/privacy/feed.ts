@@ -56,7 +56,7 @@ export function privateFrameFilter(db: DatabaseType, event: string, data: unknow
   if (boards.length === 0 && owner === undefined) return undefined;
   return (reader) => {
     // A scheduler run's frames are for who may open the run (call C38), and only then a matter of boards.
-    if (owner !== undefined && !opensRunsOf(db, reader, owner)) return null;
+    if (owner !== undefined && !opensRunsOf(reader, owner)) return null;
     const visibility = new Visibility(db, reader);
     return boards.every((board) => visibility.canReadBoard(board)) ? { event, payload: data } : departure(visibility, event, payload);
   };

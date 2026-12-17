@@ -1,7 +1,7 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalEmployeeStanding, writtenIntoRefusal } from "../calendar/privacy/personal-employees.js";
 import { readerIsOwner, starterOfReader, Visibility, type Reader } from "../calendar/privacy/readable.js";
-import { isMemberRun } from "../calendar/privacy/run-sessions.js";
+import { isRun } from "../calendar/privacy/run-sessions.js";
 import { canReadSession, isClosedRun } from "../calendar/privacy/session-access.js";
 import { sessionOpenTo } from "../calendar/privacy/session-watch.js";
 import { getSession } from "../sessions/registry.js";
@@ -95,7 +95,7 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDeliv
   if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
   // A copy would be no run's session, and so open to everyone.
-  if (isPost(route, "/api/sessions/:id/duplicate") && isMemberRun(initDb(), session.id)) return false;
+  if (isPost(route, "/api/sessions/:id/duplicate") && isRun(initDb(), session.id)) return false;
   if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
   // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
   // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
