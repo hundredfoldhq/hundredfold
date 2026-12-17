@@ -1,14 +1,16 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
-import { changeAfter, changeBefore, laterFor } from "./change-log.js";
-import { commitChangeSet, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
+import { movedAwaySince, MOVED_AWAY } from "./bring-over-record.js";
+import { changeAfter, changeBefore, CHANGE_SELECT, laterFor } from "./change-log.js";
+import { commitChangeSet, parseChange, type CalendarChange, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { eventMayReturn, eventState, restoreEvent } from "./google/event-changes.js";
 import {
   deleteBlock, deleteBusy, deleteOverride, deleteScheduleRow, insertBlock, readBlock, readBusy, readOverride,
   readScheduleRow, updateBlock, writeBusy, writeOverride, writeScheduleRow,
-  type BusyBlock, type DayOverride, type ScheduleRow, type WorkBlock,
+  type BusyBlock, type BusyKind, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
 import { addProgress } from "./progress.js";
+import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords, type WordPatch, type WordSet } from "./privacy/words.js";
 import { makeRoom, PASSED, standing, unsettled, type Placing } from "./put-back.js";
 import { CalendarError } from "./request.js";
 import { withItsRun } from "./runs/store.js";
@@ -69,6 +71,24 @@ function refusal({ source, entity, after }: CalendarChange): CalendarError {
   if (entity === "config") return never("A change to the calendar's file is not undone from here: edit the file instead");
   return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
 }
+
+/**
+ * What an undo does to a thing's private words: back to those the change held before it (C57.3), whoever undoes it. A
+ * field named in `leave` is left as it is, as the note on a busy block is by an ordinary undo.
+ */
+function wordsBefore(db: DatabaseType, change: CalendarChange, leave: readonly string[] = []): WordPatch {
+  const patch = patchTo(change.entity, heldWords(db, change.id, "before"));
+  for (const field of leave) patch.delete(field);
+  return patch;
+}
+
+/** A thing's reason is a note on it, which `isStill` does not look at either, so it does not make a change superseded. */
+const withoutNotes = (set: WordSet): WordSet => new Map([...set].filter(([field]) => field !== "reason"));
+
+/** Whether the private words are as the change left them. A change with none, on a thing with none, is as it left them. */
+const wordsAsLeft = (db: DatabaseType, change: CalendarChange): boolean =>
+  !PRIVATE_FIELDS[change.entity]
+  || sameWords(withoutNotes(liveWords(db, change.entity, change.entityId)), withoutNotes(heldWords(db, change.id, "after")));
 
 /** Whether what is stored is still what the image says; a block's reason is only a note on it. */
 const isStill = (stored: object | undefined, image: Image | null): boolean =>
@@ -149,14 +169,64 @@ function returnBlock({ db, set, change, placing }: Undo, before: Omit<WorkBlock,
   if (why) throw noRoom(why);
 }
 
+type Span = Pick<WorkBlock, "start" | "end">;
+const sameTime = (one: Span, other: Span): boolean => one.start === other.start && one.end === other.end;
+
+/**
+ * Make room for a block to move back to the time it left, or throw why it can't be there: that time has been taken
+ * since, and the calendar would only move the block again. Without this the undo would answer that it was done, and the
+ * block would be somewhere else. Answers what to ask once the block and its Todo's progress are written, or nothing
+ * for one that was over when it was moved, which is a record of what was.
+ */
+function roomForMove({ db, set, change, placing }: Undo, block: WorkBlock, back: WorkBlock): ((moved: WorkBlock) => void) | undefined {
+  const over = Date.parse(back.end);
+  if (over <= Date.parse(change.at)) return undefined;
+  if (over <= placing.now) throw noRoom(PASSED);
+  const others = standing(db, set.owner, new Set([block.todoId]), placing).filter((other) => other.id !== block.id);
+  const full = makeRoom(db, set, back, undefined, { ...placing, keep: new Set([block.id]) });
+  if (full) throw noRoom(full);
+  return (moved) => {
+    const [why] = unsettled(db, set.owner, [moved, ...others], placing).values();
+    if (why) throw noRoom(why);
+  };
+}
+
 function restoreBlock(undo: Undo): void {
   const { db, set, change, actor } = undo;
   const block = readBlock(db, change.entityId);
   if (!change.before) return deleteBlock(db, set, block!, UNDONE);
   const before = withItsRun(db, change.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE);
   if (!block) return returnBlock(undo, before);
-  updateBlock(db, set, block, { ...block, ...before }, UNDONE);
+  const back = { ...block, ...before };
+  const verify = sameTime(block, back) ? undefined : roomForMove(undo, block, back);
+  const moved = updateBlock(db, set, block, back, UNDONE);
   addProgress(db, set, block.todoId, -progressOf(db, change), actor);
+  // After the progress: with it still marked done the calendar would cut the block short.
+  verify?.(moved);
+}
+
+/**
+ * The busy block as the change's before-image had it. `kind` and `note` are in an image written since kinds were made;
+ * one from before has neither, and puts back an Unavailable with no note, or leaves a note a row has as it is (C68).
+ */
+function busyBefore(stored: BusyBlock | undefined, change: CalendarChange, actor: string): BusyBlock {
+  const before = change.before as Image;
+  const fresh: BusyBlock = {
+    id: change.entityId, owner: change.owner, createdBy: actor, title: null, start: "", end: "", allDay: false,
+    repeat: null, bufferBeforeMin: null, bufferAfterMin: null, kind: "unavailable", noted: false, note: null,
+  };
+  const block = { ...(stored ?? fresh), ...before } as BusyBlock;
+  block.kind = (stored?.kind ?? before.kind ?? "unavailable") as BusyKind;
+  return { ...block, ...noteBefore(stored, before, block.kind) };
+}
+
+/** A note the row already shows as the image says is not rewritten, so an old reason in the same column is not lost. */
+function noteBefore(stored: BusyBlock | undefined, before: Image, kind: BusyKind): Pick<BusyBlock, "noted" | "note"> {
+  const changed = "note" in before && (!stored || before.note !== stored.note);
+  return {
+    noted: changed || stored?.noted === true || kind !== "unavailable",
+    note: changed ? (before.note as string | null) : (stored?.note ?? null),
+  };
 }
 
 const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
@@ -166,8 +236,7 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
     restore: ({ db, set, change }) => {
       const stored = readBusy(db, change.entityId);
       if (!change.before) return void deleteBusy(db, set, stored!);
-      const fresh = { id: change.entityId, owner: change.owner, createdBy: set.actor, reason: null };
-      writeBusy(db, set, { ...(stored ?? fresh), ...change.before } as BusyBlock);
+      writeBusy(db, set, busyBefore(stored, change, set.actor), wordsBefore(db, change, "note" in change.before ? [] : ["note"]));
     },
   },
   override: {
@@ -175,7 +244,9 @@ const ENTITIES: Partial<Record<CalendarChange["entity"], Entity>> = {
     restore: ({ db, set, change }) => {
       const stored = readOverride(db, change.owner, overrideDate(change));
       if (!change.before) return void deleteOverride(db, set, stored!);
-      writeOverride(db, set, { owner: change.owner, reason: UNDONE, createdBy: set.actor, ...change.before } as DayOverride);
+      const words = wordsBefore(db, change);
+      // The row says "Undone" whatever the day had, so a reader off the board cannot tell it had private words (C57.4).
+      writeOverride(db, set, { owner: change.owner, reason: UNDONE, createdBy: set.actor, ...change.before } as DayOverride, words);
     },
   },
   event: { read: eventState, restore: ({ db, set, change }) => restoreEvent(db, set, change) },
@@ -210,12 +281,13 @@ export function isUndoable(db: DatabaseType, named: CalendarChange): boolean {
 }
 
 function isAsLeft(db: DatabaseType, change: CalendarChange): boolean {
+  if (movedAwaySince(db, change.owner, change.at)) return false;
   if (change.entity === "todo_schedule") {
     const item = getWorkItem(change.entityId);
     return !!item && schedulePatch(db, change) !== undefined && isStill(readScheduleFields(db, item.id), change.after);
   }
   const entity = ENTITIES[change.entity];
-  return !!entity && isStill(entity.read(db, change), change.after) && (MAY_RETURN[change.entity]?.(db, change) ?? true);
+  return !!entity && isStill(entity.read(db, change), change.after) && wordsAsLeft(db, change) && (MAY_RETURN[change.entity]?.(db, change) ?? true);
 }
 
 export interface UndoContext {
@@ -230,12 +302,18 @@ export interface UndoContext {
 /** Put it back, or throw why not. Answers the Todo whose own fields that changed. */
 export function undoChange(db: DatabaseType, named: CalendarChange, { author, actor, placing, schedule }: UndoContext): WorkItem | undefined {
   return db.transaction(() => {
-    if (!isUndoable(db, named)) throw refusal(named);
+    if (!isUndoable(db, named)) throw movedAwaySince(db, named.owner, named.at) ? new CalendarError(409, "calendar_change_superseded", MOVED_AWAY) : refusal(named);
     const change = leadOf(db, named);
-    if (change.entity === "todo_schedule") return restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
+    if (change.entity === "todo_schedule") {
+      const item = restoreFields(db, change, schedule(getWorkItem(change.entityId)!.version));
+      returnTaken(db, change, { author, actor, placing });
+      return item;
+    }
     const todoId = todoOfChange(change);
     const before = todoId && getWorkItem(todoId);
     commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => ENTITIES[change.entity]!.restore({ db, set, change, actor, placing }));
+    // What it held is the words' way back, and it has been taken (C57.2).
+    dropHeld(db, change.id);
     const after = todoId && getWorkItem(todoId);
     return before && after && after.version !== before.version ? after : undefined;
   }).immediate();
@@ -245,4 +323,55 @@ function restoreFields(db: DatabaseType, change: CalendarChange, context: Schedu
   const written: ScheduleWrite = writeSchedule(db, change.entityId, schedulePatch(db, change)!, context);
   if (!written.ok) throw new CalendarError(written.status, written.code, written.error);
   return written.item;
+}
+
+/**
+ * The blocks a write to a Todo's fields took off the calendar with it (schedule-patch.ts), recorded in its own change set:
+ * Auto-schedule turned off, or the Todo taken off the calendar (plan call C63). Taking the one back is taking the other.
+ */
+function takenWith(db: DatabaseType, change: CalendarChange): CalendarChange[] {
+  if (change.before === null || !("autoSchedule" in change.before)) return [];
+  // After this change's own row and before the next one that writes this Todo's fields, so that two changes made in the same
+  // moment (a clock that does not move) keep their blocks apart.
+  return db.prepare(
+    `${CHANGE_SELECT} WHERE owner = ? AND at = ? AND actor = ? AND source = ? AND entity = 'block' AND before IS NOT NULL AND after IS NULL
+        AND rowid > (SELECT rowid FROM calendar_changes WHERE id = ?)
+        AND rowid < COALESCE((SELECT MIN(rowid) FROM calendar_changes WHERE entity = 'todo_schedule' AND entity_id = ?
+                                AND rowid > (SELECT rowid FROM calendar_changes WHERE id = ?)), 9223372036854775807)
+      ORDER BY rowid`,
+  ).all(change.owner, change.at, change.actor, change.source, change.id, change.entityId, change.id).map(parseChange)
+    .filter((block) => todoOfChange(block) === change.entityId);
+}
+
+/**
+ * Put those blocks back, those not over, and not where one has been put back since. One whose time has been taken since
+ * is left out when the calendar places it (nothing was set by hand, and the Todo is on Auto-schedule again, so it finds
+ * new time); a pinned one was put there by a person, so the undo is refused with the reason, as one of a move is.
+ */
+function returnTaken(db: DatabaseType, change: CalendarChange, { author, actor, placing }: Pick<UndoContext, "author" | "actor" | "placing">): void {
+  const taken = takenWith(db, change).filter((block) => !readBlock(db, block.entityId) && Date.parse(String(block.before!.end)) > placing.now);
+  const put = (set: ChangeSet, blocks: CalendarChange[]): void => {
+    for (const block of blocks) {
+      returnBlock({ db, set, change: block, actor, placing }, withItsRun(db, block.before as Omit<WorkBlock, "id" | "owner" | "version">, UNDONE));
+    }
+  };
+  const write = (blocks: CalendarChange[]): void => void commitChangeSet(db, change.owner, { ...author, reason: UNDONE }, (set) => put(set, blocks));
+  const pinned = taken.filter((block) => block.before!.pinned === true);
+  const loose = taken.filter((block) => block.before!.pinned !== true);
+  if (pinned.length > 0) write(pinned);
+  if (loose.length === 0) return;
+  // All of them together; if one has no room, each on its own set, so the ones that have it go back.
+  if (!noRoomFor(() => write(loose))) return;
+  for (const block of loose) noRoomFor(() => write([block]));
+}
+
+/** Run a write, and say whether it was stopped for want of room. Any other failure is let through. */
+function noRoomFor(write: () => void): boolean {
+  try {
+    write();
+    return false;
+  } catch (error) {
+    if (error instanceof CalendarError && error.code === "calendar_block_no_room") return true;
+    throw error;
+  }
 }

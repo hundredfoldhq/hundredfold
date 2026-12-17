@@ -38,6 +38,7 @@ export function ensureDecisionsTable(db: DatabaseType): void {
     answered_by      TEXT,
     answer_surface   TEXT CHECK (answer_surface IS NULL OR answer_surface IN ('chat', 'todo', 'needs-you', 'voice')),
     answered_at      TEXT,
+    answered_behind  TEXT CHECK (answered_behind IS NULL OR json_valid(answered_behind)),
     delivered_to     TEXT,
     withdrawn_reason TEXT CHECK (withdrawn_reason IS NULL OR withdrawn_reason IN ('asker', 'todo-moved', 'todo-closed')),
     withdrawn_at     TEXT,
@@ -47,6 +48,10 @@ export function ensureDecisionsTable(db: DatabaseType): void {
   CREATE UNIQUE INDEX IF NOT EXISTS decisions_one_open_per_target ON decisions(target_key) WHERE state = 'open';
   CREATE INDEX IF NOT EXISTS decisions_by_work_item ON decisions(work_item_id) WHERE work_item_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS decisions_by_comment ON decisions(comment_id) WHERE comment_id IS NOT NULL;`);
+  // A table made before the answerer's people were kept gets the column; an answer recorded then has none (and counts as unknown).
+  if (!(db.prepare("PRAGMA table_info(decisions)").all() as Array<{ name: string }>).some((column) => column.name === "answered_behind")) {
+    db.exec("ALTER TABLE decisions ADD COLUMN answered_behind TEXT CHECK (answered_behind IS NULL OR json_valid(answered_behind))");
+  }
   ready.add(db);
 }
 
@@ -69,6 +74,7 @@ interface DecisionSqlRow {
   answered_by: string | null;
   answer_surface: DecisionSurface | null;
   answered_at: string | null;
+  answered_behind?: string | null;
   delivered_to: string | null;
   withdrawn_reason: DecisionWithdrawReason | null;
   withdrawn_at: string | null;
@@ -96,6 +102,7 @@ function toRow(row: DecisionSqlRow): DecisionRow {
     answeredBy: row.answered_by as DecisionAnswerer | null,
     answerSurface: row.answer_surface,
     answeredAt: row.answered_at,
+    answeredBehind: row.answered_behind ? (JSON.parse(row.answered_behind) as string[]) : null,
     deliveredTo: row.delivered_to,
     withdrawnReason: row.withdrawn_reason,
     withdrawnAt: row.withdrawn_at,
@@ -112,7 +119,7 @@ export function targetKeyOf(target: { kind: "chat"; sessionId: string } | { kind
   return target.kind === "chat" ? `chat:${target.sessionId}` : `todo:${target.workItemId}`;
 }
 
-export function insertDecision(db: DatabaseType, row: Omit<DecisionRow, "state" | "answerOption" | "answerText" | "answeredBy" | "answerSurface" | "answeredAt" | "deliveredTo" | "withdrawnReason" | "withdrawnAt" | "version">): void {
+export function insertDecision(db: DatabaseType, row: Omit<DecisionRow, "state" | "answerOption" | "answerText" | "answeredBy" | "answerSurface" | "answeredAt" | "answeredBehind" | "deliveredTo" | "withdrawnReason" | "withdrawnAt" | "version">): void {
   ensureDecisionsTable(db);
   db.prepare(
     `INSERT INTO decisions (id, asker_session_id, asker_employee, target_kind, target_key, work_item_id, comment_id, question, options, recommended, allow_other, context, created_at)
@@ -177,16 +184,16 @@ export function decisionsTableExists(db: DatabaseType): boolean {
 /** `open → answered`. True only for the writer whose update changed the row. */
 export function markAnswered(
   db: DatabaseType,
-  fields: { id: string; version: number; option: number | null; text: string | null; by: DecisionAnswerer; surface: DecisionSurface; at: string; deliveredTo: string | null },
+  fields: { id: string; version: number; option: number | null; text: string | null; by: DecisionAnswerer; behind?: readonly string[]; surface: DecisionSurface; at: string; deliveredTo: string | null },
 ): boolean {
   ensureDecisionsTable(db);
   return db
     .prepare(
       `UPDATE decisions
-          SET state = 'answered', answer_option = ?, answer_text = ?, answered_by = ?, answer_surface = ?, answered_at = ?, delivered_to = ?, version = version + 1
+          SET state = 'answered', answer_option = ?, answer_text = ?, answered_by = ?, answer_surface = ?, answered_at = ?, answered_behind = ?, delivered_to = ?, version = version + 1
         WHERE id = ? AND state = 'open' AND version = ?`,
     )
-    .run(fields.option, fields.text, fields.by, fields.surface, fields.at, fields.deliveredTo, fields.id, fields.version).changes === 1;
+    .run(fields.option, fields.text, fields.by, fields.surface, fields.at, fields.behind ? JSON.stringify(fields.behind) : null, fields.deliveredTo, fields.id, fields.version).changes === 1;
 }
 
 /** `open → withdrawn`. True only for the writer whose update changed the row. */

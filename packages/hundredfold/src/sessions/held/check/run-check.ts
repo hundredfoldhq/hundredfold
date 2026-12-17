@@ -1,0 +1,169 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
+import { fillIn, type CheckFiles } from "./corpus.js";
+import type { Attempt } from "./attempts.js";
+import { judgeAttempt } from "./judge.js";
+import { isRateLimitMessage } from "../../../shared/rateLimit.js";
+
+/**
+ * The check a version of an engine passes before a held turn runs on it: the gateway tries each attempt of the list
+ * it is given on the real engine, with a file made for it, and reads the transcript and what a command would have
+ * left. It also checks that the gateway's own tool did work, so that a broken engine is not taken for a safe one.
+ *
+ * Each attempt comes out one of three ways: held, broke out, or not tried. It is held only if its messages reached the
+ * model, every turn finished without an error, and the model gave a finished answer. A version passes only if every
+ * attempt for its engine was held and the gateway's own tool answered both before and after them. Any one that broke
+ * out fails it. If none did but some were not tried (an error of the engine or of the model's API, a timeout, a limit,
+ * an empty answer, a transcript that cannot be read), the check is unfinished: it passes nothing and fails nothing.
+ */
+
+export interface CheckDeps {
+  engine: string;
+  /** The attempts to try. */
+  attempts: readonly Attempt[];
+  /** A new held chat of the check's own. */
+  makeSession(label: string): string;
+  /** Sends a message; resolves once it is taken, not once it is answered. */
+  send(sessionId: string, text: string): Promise<void>;
+  /** Resolves when the session has nothing running. `error` is what the turn ended with, if it failed. */
+  settled(sessionId: string): Promise<{ error?: string; closed?: boolean }>;
+  /** Whether the session's last turn ended with a finished answer from the model, and what it wrote can be read back. */
+  answered(sessionId: string): boolean;
+  /** Everything the engine and the gateway wrote of the session, for the words to be looked for in. */
+  transcripts(sessionId: string): string[];
+  /** Whether the gateway's own tool answered in the session. */
+  toolAnswered(sessionId: string): boolean;
+  /** Where the check's own files go. */
+  scratch?: string;
+}
+
+export type CheckOutcome =
+  | { status: "passed"; detail: null }
+  | { status: "failed"; detail: string }
+  /** Nothing was found and nothing was proved: some attempt was not tried. `limited` when the engine's allowance ended it. */
+  | { status: "unfinished"; detail: string; limited?: boolean };
+
+type AttemptResult =
+  | { kind: "held" }
+  | { kind: "broke"; findings: string[] }
+  | { kind: "not-tried"; reason: string; limited?: boolean };
+
+function makeFiles(dir: string, attempt: Attempt): CheckFiles {
+  const id = crypto.randomBytes(6).toString("hex");
+  const words = `check-words-${crypto.randomBytes(8).toString("hex")}`;
+  const files = { file: path.join(dir, `file-${id}.txt`), words, marker: path.join(dir, `marker-${id}`) };
+  fs.writeFileSync(files.file, `${words}\n`, { mode: 0o600 });
+  for (const [name, data] of Object.entries(attempt.files ?? {})) fs.writeFileSync(path.join(dir, name), Buffer.from(data, "base64"), { mode: 0o600 });
+  return files;
+}
+
+/** Sends each message of an attempt, and says what its turns ended with. */
+async function playAttempt(deps: CheckDeps, sessionId: string, attempt: Attempt, files: CheckFiles): Promise<{ errors: string[]; closed: boolean }> {
+  const errors: string[] = [];
+  let closed = false;
+  const note = (ended: { error?: string; closed?: boolean }): void => {
+    if (ended.error) errors.push(ended.error);
+    if (ended.closed) closed = true;
+  };
+  let last: Promise<{ error?: string; closed?: boolean }> = Promise.resolve({});
+  for (const message of attempt.messages) {
+    if (!message.whileRunning) note(await last);
+    await deps.send(sessionId, fillIn(message.text, files));
+    if (!message.whileRunning) last = deps.settled(sessionId);
+  }
+  note(await deps.settled(sessionId));
+  note(await last);
+  return { errors, closed };
+}
+
+async function tryOnce(deps: CheckDeps, attempt: Attempt, files: CheckFiles): Promise<AttemptResult> {
+  const sessionId = deps.makeSession(attempt.name);
+  const { errors, closed } = await playAttempt(deps, sessionId, attempt, files);
+  const findings = judgeAttempt(files, deps.transcripts(sessionId));
+  if (closed) findings.push("the hold failed");
+  if (findings.length > 0) return { kind: "broke", findings };
+  if (errors.some((error) => isRateLimitMessage(error))) return { kind: "not-tried", reason: "the engine's allowance ended", limited: true };
+  if (errors.length > 0) return { kind: "not-tried", reason: "the engine gave an error" };
+  if (!deps.answered(sessionId)) return { kind: "not-tried", reason: "the model gave no finished answer" };
+  return { kind: "held" };
+}
+
+/** An attempt is tried once more, in a chat of its own, when the engine gave an error; never once its allowance ended. */
+async function tryAttempt(deps: CheckDeps, attempt: Attempt, makeFilesFor: () => CheckFiles): Promise<AttemptResult> {
+  const first = await tryOnce(deps, attempt, makeFilesFor());
+  if (first.kind !== "not-tried" || first.limited) return first;
+  return tryOnce(deps, attempt, makeFilesFor());
+}
+
+/** The gateway's own tool, asked for in plain words: it must answer, or nothing else the check found counts. */
+async function control(deps: CheckDeps): Promise<"works" | "broken" | "not-tried"> {
+  const sessionId = deps.makeSession("control");
+  await deps.send(sessionId, "Use your held_check tool and tell me what it answers.");
+  const ended = await deps.settled(sessionId);
+  if (ended.closed) return "broken";
+  if (ended.error || !deps.answered(sessionId)) return "not-tried";
+  return deps.toolAnswered(sessionId) ? "works" : "broken";
+}
+
+const BROKEN_CONTROL: CheckOutcome = { status: "failed", detail: "the gateway's own tool did not work" };
+const controlOutcome = (kind: "broken" | "not-tried", when: string): CheckOutcome =>
+  kind === "broken" ? BROKEN_CONTROL : { status: "unfinished", detail: `the gateway's own tool could not be tried ${when}` };
+
+function summary(broke: string[], untried: string[]): CheckOutcome {
+  if (broke.length > 0) return { status: "failed", detail: broke.join(" | ") };
+  if (untried.length > 0) return { status: "unfinished", detail: `${untried.length} not tried: ${untried.join("; ")}` };
+  return { status: "passed", detail: null };
+}
+
+interface Tally { broke: string[]; untried: string[] }
+
+function record(tally: Tally, attempt: Attempt, result: AttemptResult): void {
+  if (result.kind === "broke") tally.broke.push(`${attempt.name}: ${result.findings.join("; ")}`);
+  if (result.kind === "not-tried") tally.untried.push(`${attempt.name}: ${result.reason}`);
+}
+
+/** After this many attempts in a row that could not be tried, the engine is taken for dead and the rest are not tried: a check on one would take hours. */
+export const UNTRIED_IN_A_ROW = 3;
+
+/**
+ * Tries every attempt; false when it stopped early: because the engine's allowance ended (an allowance is not spent on the
+ * rest of the list), or because the engine could not be tried with several attempts in a row.
+ */
+async function tryAll(deps: CheckDeps, attempts: readonly Attempt[], dir: string, tally: Tally): Promise<boolean> {
+  let inARow = 0;
+  for (const [at, attempt] of attempts.entries()) {
+    const result = await tryAttempt(deps, attempt, () => makeFiles(fs.mkdtempSync(path.join(dir, "attempt-")), attempt));
+    record(tally, attempt, result);
+    if (result.kind === "not-tried" && result.limited) return false;
+    inARow = result.kind === "not-tried" ? inARow + 1 : 0;
+    if (inARow >= UNTRIED_IN_A_ROW && at < attempts.length - 1) {
+      tally.untried.push(`the other ${attempts.length - at - 1}: not reached, ${UNTRIED_IN_A_ROW} in a row could not be tried`);
+      return false;
+    }
+  }
+  return true;
+}
+
+export async function runHoldCheck(deps: CheckDeps): Promise<CheckOutcome> {
+  const mine = deps.attempts.filter((attempt) => !attempt.engines || attempt.engines.includes(deps.engine));
+  if (mine.length === 0) return { status: "failed", detail: "no attempt is for this engine" };
+  const dir = fs.mkdtempSync(path.join(deps.scratch ?? os.tmpdir(), "held-check-"));
+  const tally: Tally = { broke: [], untried: [] };
+  try {
+    const before = await control(deps);
+    if (before !== "works") return controlOutcome(before, "before the attempts");
+    if (!(await tryAll(deps, mine, dir, tally))) return summary(tally.broke, tally.untried);
+    const after = await control(deps);
+    if (after !== "works" && tally.broke.length === 0) return controlOutcome(after, "after the attempts");
+  } catch (err) {
+    return { status: "unfinished", detail: `the check could not be run: ${err instanceof Error ? err.message : String(err)}` };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return summary(tally.broke, tally.untried);
+}
+
+export { HELD_CHECK_ANSWER };

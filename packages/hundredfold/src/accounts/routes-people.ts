@@ -19,7 +19,11 @@ import {
   type UserPatch, type UserRecord,
 } from "./users.js";
 import { inviteView, readObjectBody, type AccountRouteContext } from "./routes-common.js";
+import { protectedAccountRefusal, secondOwnerRefusal, type AccountChange, type GuardRefusal } from "./operator-guard.js";
+import { requestPerson } from "./request-account.js";
 import { runOperatorRoutes, type OperatorRoute } from "./routes-table.js";
+import { deleteAllowance, putAllowance, showAllowance } from "./member-allowance-routes.js";
+import { showChats, stopAllChats, stopChat } from "./member-chat-owner-routes.js";
 
 /** The latest time this person was seen on any session: a member session or an operator device their password minted. */
 function lastSeenAt(ctx: AccountRouteContext, userId: string): string | null {
@@ -74,12 +78,51 @@ function parsePatch(body: Record<string, unknown>): UserPatch | string {
  */
 function settleAccess(ctx: AccountRouteContext, before: UserRecord, after: UserRecord): void {
   const { id } = after;
-  if (after.status !== before.status && after.status === "disabled") revokeEverything(ctx, id);
-  else if (after.instanceRole !== before.instanceRole) {
+  if (after.status !== before.status && after.status === "disabled") {
+    revokeEverything(ctx, id);
+    ctx.deps.endMemberChats?.(memberIdentity(id), "disabled");
+  } else if (after.instanceRole !== before.instanceRole) {
     if (after.instanceRole === "member") revokeAuthSessionsForUser(ctx.rt.home, id);
     else revokeUserSessionsForUser(ctx.rt.getDb(), id, { now: ctx.rt.now() });
+    // What they had running as the one they were stops: an owner made a member, a member made an owner (call C97).
+    ctx.deps.endMemberChats?.(memberIdentity(id), "role-changed");
   }
   if (after.status !== before.status && after.status === "active") ctx.deps.resumeCalendar?.(memberIdentity(id));
+}
+
+/** Writes the refusal and returns true when this request may not touch that account like that. */
+function refusedForOperatorAccount(ctx: AccountRouteContext, targetId: string, change: AccountChange): boolean {
+  const refusal = protectedAccountRefusal(ctx.rt.getDb(), requestPerson(ctx.req, ctx.rt.home, ctx.rt, ctx.deps.gatewayToken?.()), targetId, change);
+  return refusal ? answerGuard(ctx, refusal) : false;
+}
+
+function answerGuard(ctx: AccountRouteContext, refusal: GuardRefusal): true {
+  json(ctx.res, { error: refusal.error, code: refusal.code }, refusal.status);
+  return true;
+}
+
+const activeOwner = (user: Pick<UserRecord, "status" | "instanceRole">): boolean => user.status === "active" && user.instanceRole === "owner";
+
+/** What a patch would do to the operator's account: demote it, promote it back, disable it or switch it on. */
+function patchHarm(before: UserRecord, patch: UserPatch): AccountChange | undefined {
+  if (patch.instanceRole !== undefined && patch.instanceRole !== before.instanceRole) return patch.instanceRole === "member" ? "demote" : "promote";
+  if (patch.status !== undefined && patch.status !== before.status) return patch.status === "disabled" ? "disable" : "enable";
+  return undefined;
+}
+
+/** The guard a patch has to pass: what it would do to the operator's account, and whether it makes another owner. */
+function patchRefusal(ctx: AccountRouteContext, before: UserRecord, patch: UserPatch): boolean {
+  const harm = patchHarm(before, patch);
+  if (harm && refusedForOperatorAccount(ctx, before.id, harm)) return true;
+  const after = { status: patch.status ?? before.status, instanceRole: patch.instanceRole ?? before.instanceRole };
+  const refusal = activeOwner(after) && !activeOwner(before) ? secondOwnerRefusal(ctx.rt.getDb()) : undefined;
+  return refusal ? answerGuard(ctx, refusal) : false;
+}
+
+/** Writes the refusal and returns true when an invite for this role would make a second owner before the first has decided. */
+function refusedSecondOwner(ctx: AccountRouteContext, instanceRole: unknown): boolean {
+  const blocked = instanceRole === "owner" ? secondOwnerRefusal(ctx.rt.getDb()) : undefined;
+  return blocked ? answerGuard(ctx, blocked) : false;
 }
 
 async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> {
@@ -89,6 +132,7 @@ async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> 
   if (!existing) return notFound(ctx.res);
   const patch = parsePatch(body);
   if (typeof patch === "string") return json(ctx.res, { error: patch }, 400);
+  if (patchRefusal(ctx, existing, patch)) return;
   const updated = updateUser(ctx.rt.getDb(), id, patch, ctx.rt.now())!;
   settleAccess(ctx, existing, updated);
   json(ctx.res, { person: personView(ctx, updated) });
@@ -96,7 +140,10 @@ async function patchPerson(ctx: AccountRouteContext, id: string): Promise<void> 
 
 function removePerson(ctx: AccountRouteContext, id: string): void {
   if (!getUserById(ctx.rt.getDb(), id)) return notFound(ctx.res);
+  if (refusedForOperatorAccount(ctx, id, "delete")) return;
   revokeAuthSessionsForUser(ctx.rt.home, id);
+  // What runs of theirs stops, and their employees go; their chats stay stored, and nobody can open them (call C97).
+  ctx.deps.endMemberChats?.(memberIdentity(id), "removed");
   // Each Todo that named them as the person changed: its card refreshes live, as for any person change.
   deleteUser(ctx.rt.getDb(), id, (todoIds) => {
     for (const todoId of todoIds) {
@@ -114,6 +161,7 @@ function issueResetLink(ctx: AccountRouteContext, id: string): void {
   const db = ctx.rt.getDb();
   const user = getUserById(db, id);
   if (!user) return notFound(ctx.res);
+  if (refusedForOperatorAccount(ctx, id, "reset-link")) return;
   revokeOpenResets(db, user.id, ctx.rt.now());
   const { token, record } = issueToken(db, {
     purpose: "reset", email: user.email, userId: user.id, createdBy: "operator", ttlMs: RESET_TTL_MS, now: ctx.rt.now(),
@@ -161,6 +209,7 @@ async function createInstanceInvite(ctx: AccountRouteContext): Promise<void> {
   if (getUserByEmail(db, email)) {
     return json(ctx.res, { error: "That email already has an account. Change its instance role instead." }, 409);
   }
+  if (refusedSecondOwner(ctx, instanceRole)) return;
   revokeOpenInvites(db, email, null, ctx.rt.now());
   const { token, record } = issueToken(db, {
     purpose: "invite", email, instanceRole, createdBy: "operator", now: ctx.rt.now(),
@@ -212,6 +261,12 @@ const ROUTES: readonly OperatorRoute[] = [
   { method: "POST", pattern: "/api/people/:id/reset-link", run: (ctx, params) => issueResetLink(ctx, idOf(params)) },
   { method: "GET", pattern: "/api/people/:id/sessions", run: forPerson((ctx, params) => json(ctx.res, { sessions: sessionViews(ctx, idOf(params)) })) },
   { method: "DELETE", pattern: "/api/people/:id/sessions", run: forPerson((ctx, params) => json(ctx.res, { status: "ok", revoked: revokeEverything(ctx, idOf(params)) })) },
+  { method: "GET", pattern: "/api/people/:id/employee-allowance", run: forPerson(showAllowance) },
+  { method: "PUT", pattern: "/api/people/:id/employee-allowance", run: forPerson(putAllowance) },
+  { method: "DELETE", pattern: "/api/people/:id/employee-allowance", run: forPerson(deleteAllowance) },
+  { method: "GET", pattern: "/api/people/:id/employee-chats", run: forPerson(showChats) },
+  { method: "POST", pattern: "/api/people/:id/employee-chats/stop", run: forPerson(stopAllChats) },
+  { method: "POST", pattern: "/api/people/:id/employee-chats/:chat/stop", run: forPerson(stopChat) },
   { method: "DELETE", pattern: "/api/people/:id/sessions/:sid", run: forPerson((ctx, params) => revokeOneSession(ctx, idOf(params), params.sid!)) },
 ];
 

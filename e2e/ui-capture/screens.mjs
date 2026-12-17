@@ -13,10 +13,30 @@ import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
-import { CALENDAR_SCREENS } from './screens-calendar.mjs'
+import { CALENDAR_SCREENS, GRID_SCREENS } from './screens-calendar.mjs'
+import { CALENDAR_LOOK_SCREENS } from './screens-calendar-look.mjs'
+import { PLANNED_SCREENS } from './screens-planned.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
 
+/**
+ * One screen to photograph. Said here because the list is too long for TypeScript to work out by itself.
+ * @typedef {object} Screen
+ * @property {string} name
+ * @property {string} title
+ * @property {(fixtures: any) => string} url
+ * @property {string} [ready]
+ * @property {(page: any) => any} [readyLocator]
+ * @property {(page: any, fixtures?: any) => Promise<void>} [setup]
+ * @property {(page: any, fixtures?: any) => Promise<void>} [prepare]
+ * @property {string[]} [viewports]
+ * @property {boolean} [longThread]
+ * @property {boolean} [calendar]
+ * @property {any} [waitUntil]
+ * @property {any} [serviceWorkers]
+ */
+
+/** @type {Screen[]} */
 export const SCREENS = [
   {
     name: 'chat',
@@ -357,6 +377,9 @@ export const SCREENS = [
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
   ...CALENDAR_SCREENS,
+  ...GRID_SCREENS,
+  ...CALENDAR_LOOK_SCREENS,
+  ...PLANNED_SCREENS,
   ...CONTROL_SCREENS,
   ...SHELL_SCREENS,
   ...TODOS_SCREENS,

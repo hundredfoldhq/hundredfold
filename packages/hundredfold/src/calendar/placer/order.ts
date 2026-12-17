@@ -5,7 +5,7 @@
 
 import { ceilGrid, floorGrid, GRID_MIN, type Calendar, type Hours } from "./free.js"
 import { insert, merge, subtract, within, type Span } from "./intervals.js"
-import type { PlacerDate, PlacerTodo } from "./types.js"
+import type { PlacerDate, PlacerSettings, PlacerTodo } from "./types.js"
 import { addDays, toMin } from "../time.js"
 
 /** A Todo with its times resolved against the owner's zone. */
@@ -22,6 +22,8 @@ export interface Job {
   hard: boolean
   /** True when the placer may give it time. */
   schedulable: boolean
+  /** Auto-scheduled, but its sprint has not started: it would be given time were it live. */
+  sprintWait: boolean
   /** Spans it may not be placed in (`PlacerTodo.avoid`). */
   avoid: readonly Span[]
 }
@@ -34,18 +36,28 @@ function endsAt(calendar: Calendar, due: PlacerDate): number {
   return "at" in due ? toMin(due.at) : calendar.zone.startOfDay(addDays(due.date, 1))
 }
 
+/** The shortest block a Todo's work is cut into, before a daily cap makes it shorter. */
+export const minChunkOf = (todo: PlacerTodo, settings: PlacerSettings): number =>
+  Math.max(GRID_MIN, ceilGrid(todo.minChunkMin ?? settings.defaultMinChunkMin))
+
+export const dailyCapOf = (todo: PlacerTodo): number | null => (todo.dailyCapMin === null ? null : floorGrid(todo.dailyCapMin))
+
+/** Auto-scheduled and open, with no fixed time of its own: work the placer would give time. */
+const wantsTime = (todo: PlacerTodo): boolean => todo.autoSchedule && !todo.closed && !todo.fixed
+
 export function makeJob(calendar: Calendar, todo: PlacerTodo): Job {
   const { settings } = calendar.snapshot
   const estimate = todo.estimateMin ?? settings.defaultEstimateMin
   return {
     todo,
     need: Math.max(0, estimate - todo.progressMin),
-    minChunk: Math.max(GRID_MIN, ceilGrid(todo.minChunkMin ?? settings.defaultMinChunkMin)),
-    dailyCap: todo.dailyCapMin === null ? null : floorGrid(todo.dailyCapMin),
+    minChunk: minChunkOf(todo, settings),
+    dailyCap: dailyCapOf(todo),
     notBefore: todo.start ? startsAt(calendar, todo.start) : -Infinity,
     dueAt: todo.deadline ? endsAt(calendar, todo.deadline.due) : null,
     hard: todo.deadline?.kind === "hard",
-    schedulable: todo.autoSchedule && !todo.closed && !todo.fixed,
+    schedulable: wantsTime(todo) && todo.sprintWait === undefined,
+    sprintWait: wantsTime(todo) && todo.sprintWait !== undefined,
     avoid: merge((todo.avoid ?? []).map((span) => ({ start: toMin(span.start), end: toMin(span.end) }))),
   }
 }

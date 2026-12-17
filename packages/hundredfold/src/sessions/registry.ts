@@ -1,6 +1,12 @@
+import { removeHeldFolders } from "./held/folder.js";
+import { closeHoldsOf, isHeldSession, recordHold, type HeldGrant } from './held/held-sessions.js';
+import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
+import { peopleOfDelivery, recordWriters } from "../calendar/privacy/people-writes.js";
+import { startPeople } from "../calendar/privacy/session-people.js";
+import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
@@ -530,6 +536,8 @@ export interface CreateSessionOpts {
   fallbackTarget?: StoredFallbackTarget;
   /** The declared Claude account's canonical directory the session runs on instead of its employee's own (sessions/primary-profile.ts); undefined stores NULL. */
   claudeConfigDir?: string;
+  /** Held sessions only (sessions/held): written in the write that makes the session. */
+  held?: HeldGrant;
   /**
    * Optional human-facing excerpt override. When the prompt is scaffolded
    * (e.g. a delegation wraps the operator's ask in a brief + verbatim
@@ -570,7 +578,7 @@ function parentUserId(db: Database.Database, parentSessionId: string | undefined
   return row?.user_id ?? null;
 }
 
-export function createSession(opts: CreateSessionOpts & { prompt?: string; portalName?: string }): Session {
+export function createSession(opts: CreateSessionOpts & { prompt?: string; portalName?: string; people?: readonly string[] }): Session {
   const db = initDb();
   const now = new Date().toISOString();
   const id = uuidv4();
@@ -596,30 +604,40 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
       ?, ?, ?, ?, ?, 'idle', ?, ?, ?
     )
   `);
-  stmt.run(
-    id,
-    opts.engine,
-    opts.source,
-    opts.sourceRef,
-    connector,
-    sessionKey,
-    replyContext,
-    opts.messageId ?? null,
-    transportMeta,
-    opts.employee ?? null,
-    opts.model ?? null,
-    title,
-    promptExcerpt,
-    opts.parentSessionId ?? null,
-    userId,
-    opts.effortLevel ?? null,
-    opts.fallbackMode ?? null,
-    opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
-    opts.claudeConfigDir ?? null,
-    now,
-    now,
-    scopeDepartment,
-  );
+  const write = db.transaction(() => {
+    stmt.run(
+      id,
+      opts.engine,
+      opts.source,
+      opts.sourceRef,
+      connector,
+      sessionKey,
+      replyContext,
+      opts.messageId ?? null,
+      transportMeta,
+      opts.employee ?? null,
+      opts.model ?? null,
+      title,
+      promptExcerpt,
+      opts.parentSessionId ?? null,
+      userId,
+      opts.effortLevel ?? null,
+      opts.fallbackMode ?? null,
+      opts.fallbackTarget ? JSON.stringify(opts.fallbackTarget) : null,
+      opts.claudeConfigDir ?? null,
+      now,
+      now,
+      scopeDepartment,
+    );
+    // A person's own employee's chats are readable only by its person and that department from their first moment, whoever started them.
+    markPersonalEmployeeSession(db, id, opts.employee);
+    // Everybody behind it, in the same write: a way of starting one that names nobody leaves no row, which reaches no personal employee.
+    if (opts.people) startPeople(db, id, opts.people);
+    // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
+    const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
+    if (held) recordHold(db, id, held, now);
+  });
+  write();
 
   return {
     id,
@@ -2390,6 +2408,9 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
   const source = getSession(sourceId);
   if (!source) throw new Error(`Session ${sourceId} not found`);
   if (!source.engineSessionId) throw new Error(`Session ${sourceId} has no engine session ID — cannot duplicate`);
+  // A copy is a session of its own, and whether it is held is settled as one is made: a held chat, or a chat of a member's
+  // employee, is not copied (a lookup that fails throws, and nothing is made).
+  if (isHeldSession(sourceId) || heldGrantForEmployee(db, source.employee)) throw new Error("a held chat is not copied");
 
   const now = new Date().toISOString();
   const newId = uuidv4();
@@ -2462,10 +2483,16 @@ export function deleteSession(id: string): boolean {
     db.prepare('DELETE FROM meta WHERE key = ?').run(stoppedMarkerKey(id));
     db.prepare('DELETE FROM session_detachments WHERE parent_session_id = ? OR child_session_id = ?').run(id, id);
     db.prepare('DELETE FROM chat_pins WHERE pin_key = ?').run(id);
+    // The hold stays, closed: a turn still waiting for this session finds it held and refused, never an ordinary session.
+    closeHoldsOf(db, [id], 'deleted');
     return db.prepare('DELETE FROM sessions WHERE id = ? AND work_item_id IS NULL').run(id).changes > 0;
   });
   const deleted = txn();
-  if (deleted) ptySnapshotStore.deleteSync(id);
+  if (deleted) {
+    ptySnapshotStore.deleteSync(id);
+    // A held session's own folders go with it, whoever it was made for.
+    removeHeldFolders(id);
+  }
   return deleted;
 }
 
@@ -2491,11 +2518,15 @@ export function deleteSessions(ids: string[]): number {
     db.prepare(`DELETE FROM session_detachments WHERE parent_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM session_detachments WHERE child_session_id IN (${placeholders})`).run(...deletable);
     db.prepare(`DELETE FROM chat_pins WHERE pin_key IN (${placeholders})`).run(...deletable);
+    closeHoldsOf(db, deletable, 'deleted');
     const result = db.prepare(`DELETE FROM sessions WHERE id IN (${placeholders}) AND work_item_id IS NULL`).run(...deletable);
     return { changes: result.changes, deletedIds: deletable };
   });
   const result = txn();
-  for (const id of result.deletedIds) ptySnapshotStore.deleteSync(id);
+  for (const id of result.deletedIds) {
+    ptySnapshotStore.deleteSync(id);
+    removeHeldFolders(id);
+  }
   return result.changes;
 }
 
@@ -3133,7 +3164,7 @@ export function isTodoDetachedRefusal(delivery: SessionDelivery | undefined): bo
  * dead-lettered `todo-detached`, so the once-only dedupe still holds, and the answer is
  * `claimed: false`. See {@link isTodoDetachedRefusal}. */
 export function claimSessionDelivery(
-  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload },
+  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload; behind?: readonly string[] },
 ): { delivery: SessionDelivery; claimed: boolean } {
   const identity = canonicalSessionDeliveryIdentity(input);
   validateSessionDeliveryIdentity(identity);
@@ -3147,6 +3178,9 @@ export function claimSessionDelivery(
     && identity.deliveryKind !== TODO_SESSION_TAG_DELIVERY_KIND
     && isDetachedFromTodoOrAncestorRow(database, identity.targetSessionId, identity.sourceId);
   const nowMs = Date.now();
+  // Everybody behind what it says is kept on the row too, so that it is judged again, by them, when it is carried out.
+  const behind = peopleOfDelivery(database, identity, input.behind);
+  const payload = { ...input.payload, behind: [...behind] };
   // A claim and the mark it carries are one write: a delivery that could not be marked is not claimed.
   const claim = database.transaction(() => { const inserted = database.prepare(`
     INSERT INTO callback_deliveries (
@@ -3176,7 +3210,7 @@ export function claimSessionDelivery(
     identity.sourceOutcome,
     identity.sourceVersion,
     identity.deliveryKind,
-    JSON.stringify(input.payload),
+    JSON.stringify(payload),
     refused ? 'dead_letter' : 'pending',
     createdAt,
     refused ? 1 : 0,
@@ -3184,7 +3218,11 @@ export function claimSessionDelivery(
     refused ? TODO_DETACHED_DELIVERY_REASON : null,
     refused ? nowMs : null,
   );
-    if (inserted.changes === 1 && !refused) markDelivery(database, identity);
+    if (inserted.changes === 1 && !refused) {
+      markDelivery(database, identity);
+      // Who is behind what it says goes with it, in the same write as the mark: a delivery that is not recorded is not claimed.
+      recordWriters(database, identity.targetSessionId, behind);
+    }
     return inserted;
   });
   const result = claim();
@@ -3218,7 +3256,7 @@ export function claimSessionDelivery(
  * retrying after a newer target appears reuses the original receipt.
  */
 export function claimSessionDeliveryWithinSourceLimit(
-  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload },
+  input: SessionDeliveryIdentity & { payload: SessionDeliveryPayload; behind?: readonly string[] },
   maxDeliveries: number,
 ): { delivery?: SessionDelivery; claimed: boolean; capped: boolean } {
   if (!Number.isInteger(maxDeliveries) || maxDeliveries < 1) {

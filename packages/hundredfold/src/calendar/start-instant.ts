@@ -19,6 +19,9 @@ export function readZoneConfig(read: () => CalendarConfigSource): void {
   config = read;
 }
 
+/** The config the zone is read from, for a caller with no config of its own. */
+export const zoneConfig = (): CalendarConfigSource => config();
+
 /** When a start date begins, from its parts. `owner` is whose calendar the Todo is on. */
 export function startInstant(db: DatabaseType, start: { startAt: string; dateOnly: boolean; owner: string }): string {
   if (!start.dateOnly) return start.startAt;

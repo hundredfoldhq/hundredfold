@@ -3,10 +3,11 @@ import { isPlaced } from "./apply.js";
 import { blockChangesSince, type CalendarChange } from "./changes.js";
 import { ignoredCalendars, listEvents, readExternalEvents } from "./google/events-store.js";
 import { externalId } from "./google/shape.js";
-import { listBusy, listOverrides, type BusyBlock } from "./placement-store.js";
+import { listBusy, listOverrides, type BusyBlock, type DayOverride } from "./placement-store.js";
 import { expandBusy, place } from "./placer/place.js";
-import type { PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
+import type { PlacerBlock, PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
 import type { Range } from "./range.js";
+import { periodEndDues } from "./series-due.js";
 import { buildSnapshot } from "./snapshot.js";
 import type { CalendarConfigSource } from "./store.js";
 import { DAY_MS, localDate, MINUTE_MS, toInstant, zoneOf } from "./time.js";
@@ -42,21 +43,28 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
     .map(({ block, start, end }) => {
       const row = byId.get(block.id)!;
       return {
-        id: row.id, title: row.title, start: toInstant(start), end: toInstant(end), allDay: row.allDay, repeat: row.repeat,
-        bufferBeforeMin: row.bufferBeforeMin, bufferAfterMin: row.bufferAfterMin, seriesStart: row.start, seriesEnd: row.end,
+        id: row.id, title: row.title, kind: row.kind, note: row.note, start: toInstant(start), end: toInstant(end), allDay: row.allDay,
+        repeat: row.repeat, bufferBeforeMin: row.bufferBeforeMin, bufferAfterMin: row.bufferAfterMin, seriesStart: row.start, seriesEnd: row.end,
       };
     });
 }
 
 interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null }
 
-function blocksIn(query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>) {
+/**
+ * The blocks in the range. A Todo made from an event holds the event's time as a fixed block, so the event, which says it
+ * is the Todo's, and the block are one thing seen twice: the event is the one given.
+ */
+function blocksIn(
+  query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>, linked: ReadonlySet<string>,
+) {
   const stored = query.db.prepare(
     `SELECT block.id, block.reason, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind
        FROM calendar_work_blocks block LEFT JOIN todo_schedule ts ON ts.todo_id = block.todo_id WHERE block.owner = ?`,
   ).all(query.owner) as BlockExtras[];
   const extras = new Map(stored.map((block) => [block.id, block]));
-  return snapshot.blocks.filter(overlapping(query.range)).map((block) => ({
+  const seenTwice = (block: PlacerBlock) => block.source === "fixed" && linked.has(block.todoId);
+  return snapshot.blocks.filter(overlapping(query.range)).filter((block) => !seenTwice(block)).map((block) => ({
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
     estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
@@ -125,8 +133,17 @@ function datesOf(range: Range, zone: string): { first: string; last: string } {
   return { first: localDate(range.from, zone), last: localDate(range.to - 1, zone) };
 }
 
+/**
+ * The block a linked event's Todo holds its time in. The read leaves it out, as the event and it are one thing seen twice, so
+ * "Mark done" on the event needs to be told which block that is, and how much of it is done.
+ */
+function fixedBlockOf(blocks: readonly PlacerBlock[], todoId: string, start: string, end: string): { blockId: string; doneMin: number } | undefined {
+  const own = blocks.find((block) => block.source === "fixed" && block.todoId === todoId && Date.parse(block.end) > Date.parse(start) && Date.parse(block.start) < Date.parse(end));
+  return own ? { blockId: own.id, doneMin: own.doneMin } : undefined;
+}
+
 /** The stored external events that fall in the range, as the placer read them (FR-063). */
-function externalIn(db: DatabaseType, owner: string, zone: string, range: Range) {
+function externalIn(db: DatabaseType, owner: string, zone: string, range: Range, blocks: readonly PlacerBlock[]) {
   const stored = new Map(listEvents(db, owner).map((event) => [externalId(event.calendarId, event.eventId), event]));
   const ignoredWhole = ignoredCalendars(db, owner);
   return readExternalEvents(db, owner, zone).filter(overlapping(range)).map((event) => {
@@ -135,14 +152,14 @@ function externalIn(db: DatabaseType, owner: string, zone: string, range: Range)
     // Ignored with its whole calendar, it cannot be brought back by itself.
     const calendarIgnored = ignoredWhole.has(calendarId);
     const row = { id, calendarId, eventId, title, start, end, allDay, busy, ignored, calendarIgnored, editable };
-    return { ...row, ...(linkedTodoId ? { todoId: linkedTodoId } : {}) };
+    return { ...row, ...(linkedTodoId ? { todoId: linkedTodoId, ...fixedBlockOf(blocks, linkedTodoId, start, end) } : {}) };
   });
 }
 
 export interface PlacementView {
   external: ReturnType<typeof externalIn>;
-  overrides: unknown[];
-  busy: unknown[];
+  overrides: Array<Pick<DayOverride, "date" | "kind" | "ranges" | "reason">>;
+  busy: ReturnType<typeof busyIn>;
   blocks: ReturnType<typeof blocksIn>;
   atRisk: ReturnType<typeof atRiskView>;
   days: unknown[];
@@ -154,27 +171,35 @@ export interface PlacementView {
   held: Set<string>;
 }
 
+/** The end of a repeat's period is no deadline of anybody's: an occurrence on track for it is not said to be (C66). */
+function leaveUnmarked(db: DatabaseType, states: Map<string, string>, zone: string): void {
+  for (const todoId of periodEndDues(db, [...states.keys()], zone)) if (states.get(todoId) === "on_track") states.delete(todoId);
+}
+
 export function placementView(query: PlacementQuery): PlacementView {
   const { db, owner, range, config, now } = query;
-  const { snapshot } = buildSnapshot(db, owner, config);
+  const { snapshot } = buildSnapshot(db, owner, config, undefined, now);
   const at = new Date(now).toISOString();
   // A calendar that is off is not placed, so the placer has nothing true to say about it.
   const result = isPlaced(db, owner, config) ? place(snapshot, at, "repair") : undefined;
   const states = new Map((result?.deadlines ?? []).map((status) => [status.todoId, status.state]));
+  leaveUnmarked(db, states, snapshot.timeZone);
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
+  const external = externalIn(db, owner, snapshot.timeZone, range, snapshot.blocks);
   return {
-    external: externalIn(db, owner, snapshot.timeZone, range),
+    external,
     overrides: listOverrides(db, owner).filter((override) => override.date >= days.first && override.date <= days.last)
       .map(({ date, kind, ranges, reason }) => ({ date, kind, ranges, reason })),
     busy: busyIn(listBusy(db, owner), snapshot, range),
-    blocks: blocksIn(query, snapshot, titles, states),
+    blocks: blocksIn(query, snapshot, titles, states, new Set(external.flatMap(({ todoId }) => todoId ?? []))),
     atRisk: result ? atRiskView(result, titles) : [],
     days: (result?.days ?? []).filter((day) => day.date >= days.first && day.date <= days.last),
     changedSinceSeen: changedSinceSeen(db, owner, now),
     states,
     unplaced: new Map((result?.unplaced ?? []).map((item) => [item.todoId, item.why])),
-    held: new Set(snapshot.blocks.filter((block) => block.end > at).map((block) => block.todoId)),
+    // Time another calendar keeps by hand for this one's Todos is planned work too.
+    held: new Set([...snapshot.blocks, ...(snapshot.elsewhere ?? [])].filter((block) => block.end > at).map((block) => block.todoId)),
   };
 }
 

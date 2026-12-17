@@ -201,7 +201,7 @@ describe("repair of blocks that became invalid", () => {
   it("clears a day marked as time off", () => {
     const { plan, result } = repaired({ overrides: [{ date: "2027-01-04", kind: "off", ranges: [] }] })
     expect(timesOf(plan, "a")).toEqual(["5 09:00-10:00", "5 10:00-11:00"])
-    expect(result.moves[0].reason).toBe("Overlapped time off; earliest free time in Work hours")
+    expect(result.moves[0].reason).toBe("Overlapped days off; earliest free time in Work hours")
   })
 
   it("moves the less urgent of two overlapping blocks", () => {

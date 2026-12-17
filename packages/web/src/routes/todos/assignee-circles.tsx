@@ -143,18 +143,6 @@ export function personChoiceHints(item: { assignee?: string | null; humanAssigne
   return { handsOn, onClear: item.humanAssignee === OPERATOR_ASSIGNEE ? handsOn : "Leaves you as the person" }
 }
 
-/**
- * The agent row: a Todo on a personal board is never given to an employee, so there it is left out while it would only say
- * that nobody holds it, and has no picker but to take an agent off.
- */
-export function agentRowFor<R>(
-  rowFor: (row: "assignee") => R | undefined,
-  item: { assignee: string | null; humanAssignee?: string | null; personalBoard?: true },
-): { shown: boolean; pick: R | undefined } {
-  if (!item.personalBoard || agentOf(item.assignee)) return { shown: true, pick: rowFor("assignee") }
-  return { shown: waitsOnOperator(item), pick: undefined }
-}
-
 /** The person row's clear button's name, carrying what clearing does to the other slot when it does anything. */
 export function removePersonLabel(item: { assignee?: string | null; humanAssignee?: string | null }, viewer: "operator" | "member"): string {
   const { onClear } = personChoiceHints(item, viewer)
@@ -164,13 +152,15 @@ export function removePersonLabel(item: { assignee?: string | null; humanAssigne
 /**
  * The person row's picker, offering exactly what the gateway allows: a board member never changes a Todo whose person is
  * the operator, nor one that waits on the operator (`@operator` in the agent slot): renaming would hand it on and clearing
- * would name the operator, both the operator's to do (the gateway answers 403). A viewer's role has no picker at all.
+ * would name the operator, both the operator's to do (the gateway answers 403). A viewer's role has no picker at all. On a
+ * personal board the person is always the board's owner and nobody changes it, so the row is shown with no picker and no Remove.
  */
 export function personRowFor<R>(
   rowFor: (row: "person") => R | undefined,
-  item: { assignee?: string | null; humanAssignee?: string | null },
+  item: { assignee?: string | null; humanAssignee?: string | null; personalBoard?: true },
   viewer: "operator" | "member",
 ): R | undefined {
+  if (item.personalBoard) return undefined
   const operatorsToChange = item.humanAssignee === OPERATOR_ASSIGNEE || item.assignee === OPERATOR_ASSIGNEE
   return viewer === "member" && operatorsToChange ? undefined : rowFor("person")
 }

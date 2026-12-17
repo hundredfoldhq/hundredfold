@@ -14,9 +14,9 @@ export interface CalendarConfig {
   /** Default 30. */
   maxRunsPerUserPerDay?: number;
   runs?: {
-    /** Default 10. */
-    monthlyUsdPerUser?: number;
-    /** Let runs start on a model whose cost can't be counted, which the monthly limit then does nothing for. Default false. */
+    /** What one person's runs may cost in a month, in US dollars. Unset or null: no limit. 0 stops every run. */
+    monthlyUsdPerUser?: number | null;
+    /** Let runs start on a model whose cost can't be counted. Default: yes with no monthly limit, no with one; `false` holds them either way. */
     allowUnpricedModels?: boolean;
     /** Runs at once across the instance. Default 2. */
     concurrency?: number;
@@ -66,7 +66,7 @@ function runsProblems(value: unknown): string[] {
   const allowed = mapping("calendar.runs.allowed", block.allowed);
   return [
     ...problems,
-    ...check("calendar.runs.monthlyUsdPerUser", block.monthlyUsdPerUser, isAmount, "a number of at least 0"),
+    ...check("calendar.runs.monthlyUsdPerUser", block.monthlyUsdPerUser, (value) => value === null || isAmount(value), "a number of at least 0, or null for no limit"),
     ...check("calendar.runs.allowUnpricedModels", block.allowUnpricedModels, isBoolean, "a boolean"),
     ...check("calendar.runs.concurrency", block.concurrency, isCount, "a whole number of at least 1"),
     ...check("calendar.runs.deadlineMin", block.deadlineMin, isCount, "a whole number of at least 1"),
@@ -74,6 +74,22 @@ function runsProblems(value: unknown): string[] {
     ...(["engines", "models", "employees"] as const).flatMap((key) =>
       check(`calendar.runs.allowed.${key}`, allowed.block[key], isNames, "a list of names")),
   ];
+}
+
+/** What each of the instance's limits on runs may be, by the name the settings screen and the calendar tool give it (call C75). */
+const LIMITS: Readonly<Record<string, readonly [ok: (value: unknown) => boolean, wanted: string]>> = {
+  runsPerDay: [isCount, "a whole number of at least 1"],
+  monthlyUsd: [(value) => value === null || isAmount(value), "a number of at least 0, or null for no limit"],
+  concurrency: [isCount, "a whole number of at least 1"],
+  allowUnpricedModels: [isBoolean, "true or false"],
+};
+
+export const LIMIT_NAMES: readonly string[] = Object.keys(LIMITS);
+
+/** Why `value` is no value for the limit `name`, or undefined when it is one. */
+export function limitProblem(name: string, value: unknown): string | undefined {
+  const [ok, wanted] = LIMITS[name] ?? [() => false, "a limit the calendar has"];
+  return ok(value) ? undefined : `limits.${name} must be ${wanted}`;
 }
 
 export function calendarConfigProblems(value: unknown): string[] {

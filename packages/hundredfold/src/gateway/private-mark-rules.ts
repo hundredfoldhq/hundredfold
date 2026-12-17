@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { boardOfCalendarWords, personalBoardFor } from "../calendar/privacy/boards.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { BOARD_ONLY } from "../calendar/privacy/personal-employees.js";
 import type { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { writesReopenAt } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
@@ -94,8 +95,29 @@ const scheduling: WriteRule = async (write) => {
   return (await pathTodo(write)) && SCHEDULING_REASON;
 };
 
-const todoEdit: WriteRule = (write) =>
-  (write.method === "PATCH" && idOn(write.pathname, "/api/work-items/:id/schedule") ? scheduling : todoWrite)(write);
+/** The fields of a Todo's own edit (`PATCH /api/work-items/:id`) that a body of dates may also carry: the version it is made against. */
+const DATE_EDIT_FIELDS: ReadonlySet<string> = new Set(["dueAt", "startAt", "expectedVersion"]);
+
+/**
+ * When a Todo is due or may start, like when it is worked on, may be changed whatever board it is on (plan call C49), by
+ * the body of a due or start date and nothing else. A date is a time the route parses, or null, and a value it does not
+ * parse is refused and kept nowhere, so it carries no words; every other field of the edit does (a title, a body, a person's
+ * name, a key kept as text, a reason). The version is the one field beside them, and a number. Which Todos the session
+ * may reach at all is still the access and scope gates' to decide.
+ */
+const datesOnly = (body: Record<string, unknown>): boolean => {
+  const fields = Object.keys(body);
+  return fields.some((field) => field !== "expectedVersion")
+    && fields.every((field) => DATE_EDIT_FIELDS.has(field))
+    && ((["dueAt", "startAt"] as const).every((field) => body[field] === undefined || body[field] === null || typeof body[field] === "string"))
+    && (body.expectedVersion === undefined || typeof body.expectedVersion === "number");
+};
+
+const todoEdit: WriteRule = async (write) => {
+  if (write.method !== "PATCH") return todoWrite(write);
+  if (idOn(write.pathname, "/api/work-items/:id/schedule")) return scheduling(write);
+  return idOn(write.pathname, "/api/work-items/:id") && datesOnly(await write.body()) ? undefined : todoWrite(write);
+};
 
 const todoCreate: WriteRule = async (write) => {
   const body = await write.body();
@@ -119,7 +141,7 @@ function delegatedTodo(write: MarkedWrite, todoId: string, employee: string | nu
 /** A private Todo going to someone off its board is refused by the route itself, with the code that says so (FR-070). */
 const barredByItsBoard = (db: DatabaseType, todoId: string, employee: string | null): boolean => {
   const item = getWorkItem(todoId);
-  return !!item && dispatchRefusal(db, item, employee) !== undefined;
+  return !!item && dispatchRefusal(db, item, employee, BOARD_ONLY) !== undefined;
 };
 
 /** A new session for a member, on a Todo the content may go to. */
@@ -283,10 +305,39 @@ function wordsWrite(write: MarkedWrite, body: Record<string, unknown>): string |
     : `write a schedule's name ${OPEN_CALENDAR}, and a schedule has to have one; leave that to the calendar's owner`;
 }
 
+/**
+ * The writes whose words belong to the calendar and not to a Todo, a schedule or an event: a busy block's title and
+ * reason, time off, a day's change, and the reason on re-planning or lightening a day. A marked session may give them:
+ * they are kept as private words, shown to those who may read every board the session carries and to nobody else, and
+ * no row or record holds them (plan call C56, calendar/privacy/words.ts).
+ */
+const KEPT_PRIVATELY = [
+  "/api/calendar/busy", "/api/calendar/busy/:id", "/api/calendar/time-off", "/api/calendar/overrides/:date",
+  "/api/calendar/replan-from-now", "/api/calendar/day-load/:date/defer",
+] as const;
+
+/**
+ * What a calendar's settings take that is words and not a number, a flag or a name the operator allows (call 12): `effort`
+ * is any text up to 200 characters, kept in a file the scheduler's sessions read, so a session that has read private content
+ * may not write it. `employee`, `engine` and `model` are refused unless the operator names them in `calendar.runs.allowed`,
+ * and the limits are numbers and flags. The file's own text, which holds the owner's rules, is no session's to write at all.
+ */
+const FREE_TEXT_SETTINGS = ["effort"] as const;
+
+const SETTING_WORDS = "put words in a calendar's settings file, which people off the private board read; leave effort as it is";
+
+function settingsWrite(body: Record<string, unknown>): string | undefined {
+  const set = body.set;
+  const named = typeof set === "object" && set !== null && !Array.isArray(set) ? set as Record<string, unknown> : {};
+  return FREE_TEXT_SETTINGS.some((key) => named[key] !== undefined && named[key] !== null) ? SETTING_WORDS : undefined;
+}
+
 /** A calendar's free text is held to who reads it: the board of the Todo it is about, or whoever may open the calendar. */
 const calendar: WriteRule = async (write) => {
   if (write.pathname.startsWith("/api/calendar/google/")) return "change a calendar connection";
   const body = await write.body();
+  if (idOn(write.pathname, "/api/calendar/config")) return settingsWrite(body);
+  if (idOn(write.pathname, "/api/calendar/limits")) return undefined;
   const series = idOn(write.pathname, "/api/calendar/series", "/api/calendar/series/:id");
   if (series) return seriesWrite(write, body, series.id);
   const skipped = idOn(write.pathname, "/api/calendar/occurrences/:todoId/skip");
@@ -295,7 +346,7 @@ const calendar: WriteRule = async (write) => {
   if (eventTodo || idOn(write.pathname, "/api/calendar/events/:calendarId/:eventId")) {
     return eventWrite(write, body, write.method === "POST" && eventTodo !== undefined);
   }
-  return wordsWrite(write, body);
+  return idOn(write.pathname, ...KEPT_PRIVATELY) ? undefined : wordsWrite(write, body);
 };
 
 export const WRITES_BY_KIND: Readonly<Record<ScopedRouteKind, WriteRule>> = {
@@ -336,6 +387,8 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/auto-dispatch*": refuse("write to company dispatch"),
   "/api/board-walk*": refuse("write to company dispatch"),
   "/api/hooks*": refuse("change board hooks"),
+  // The gateway's own server telling the gateway its tools are served: it carries no words, and a held chat may carry private content.
+  "/api/internal/held/tools-served": pass,
   "/api/cron*": refuse("write a scheduled prompt"),
   "/api/calendar*": calendar,
   "/api/work-items/:id/deadline-fixes": pathTodo,
@@ -351,6 +404,7 @@ export const WRITES_BY_REFUSED_ROUTE: Readonly<Record<string, WriteRule>> = {
   "/api/work-items/:id/sprint": refuse("write sprints"),
   "/api/work-items/:id/archive": pathTodo,
   "/api/boards*": refuse("change a board"),
+  "/api/personal-employees*": refuse("change a person's own employees"),
   "/api/departments/:slug": refuse("change a board"),
   "/api/departments/:slug/archive": refuse("change a board"),
   "/api/departments/:slug/unarchive": refuse("change a board"),

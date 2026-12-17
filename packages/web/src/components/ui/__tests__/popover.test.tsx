@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { describe, expect, it, vi } from "vitest"
-import { Popover, PopoverContent, PopoverTrigger } from "../popover"
+import { AnchoredPopover, Popover, PopoverContent, PopoverTrigger } from "../popover"
 
 function Example({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
   return (
@@ -174,5 +174,43 @@ describe("Popover", () => {
     expect(surface.className).not.toMatch(/glass/)
     // The layer React Aria portals into; the table in overlay-layers.ts says where it sits.
     expect(surface.style.zIndex).toBe("100000")
+  })
+})
+
+
+function AnchoredEditor({ onClose, holds }: { onClose: () => void; holds?: () => boolean }) {
+  const anchor = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <button ref={anchor} type="button">Slot</button>
+      <AnchoredPopover anchor={anchor} onClose={onClose} holds={holds} aria-label="Editor beside the slot">
+        <button type="button">Inside</button>
+      </AnchoredPopover>
+      <button type="button">Elsewhere</button>
+    </>
+  )
+}
+
+describe("AnchoredPopover", () => {
+  it("keeps a changed editor open on a press elsewhere, while its hidden Dismiss button still closes it", async () => {
+    const onClose = vi.fn()
+    render(<AnchoredEditor onClose={onClose} holds={() => true} />)
+    await screen.findByRole("dialog", { name: "Editor beside the slot" })
+    const dismiss = screen.getByRole("button", { name: "Dismiss" })
+    expect(dismiss.getAttribute("aria-label")).toBe("Dismiss")
+
+    await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }))
+    expect(onClose).not.toHaveBeenCalled()
+
+    await userEvent.click(dismiss)
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  })
+
+  it("closes on a press elsewhere while nothing has changed", async () => {
+    const onClose = vi.fn()
+    render(<AnchoredEditor onClose={onClose} holds={() => false} />)
+    await screen.findByRole("dialog", { name: "Editor beside the slot" })
+    await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 })

@@ -9,6 +9,7 @@ const script = library
   .slice(library.indexOf(marker) + marker.length, library.indexOf('"#;', library.indexOf(marker)))
   .replace("/*platform*/", "linux")
   .replace("/*voice*/", "")
+  .replace("/*notices*/", "")
   .replace("/*window*/", "")
 
 interface Harness {

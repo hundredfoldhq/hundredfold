@@ -29,7 +29,7 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["GET", "/api/sessions"], ["GET", "/api/sessions/:id/children"], ["GET", "/api/search/sessions"],
   ["GET", "/api/org"], ["GET", "/api/org/employees/:name"],
   ["GET", "/api/notes"], ["GET", "/api/notes/read"], ["GET", "/api/knowledge/search"],
-  ["GET", "/api/cron"], ["GET", "/api/cron/:id/runs"], ["GET", "/api/cost/report"],
+  ["GET", "/api/cron"], ["GET", "/api/cron/series"], ["GET", "/api/cron/:id/runs"], ["GET", "/api/cost/report"],
   ["GET", "/api/heartbeats"],
   ["GET", "/api/files"], ["GET", "/api/files/read"],
   // Class L writes.
@@ -52,6 +52,16 @@ const ALLOWED_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["POST", "/api/calendar/events/:calendarId/:eventId/todo"], ["DELETE", "/api/calendar/events/:calendarId/:eventId/todo"],
   ["PATCH", "/api/calendar/events/:calendarId/:eventId"],
   ["POST", "/api/calendar/occurrences/:todoId/skip"], ["POST", "/api/calendar/runs"], ["POST", "/api/calendar/replan-from-now"],
+  // `override` with kind `lighten`: move the lowest-priority work off a day.
+  ["POST", "/api/calendar/day-load/:date/defer"],
+  // `settings`: read, and change single settings (never the file's text, which stays off) and the operator's limits.
+  ["GET", "/api/calendar/config"], ["PATCH", "/api/calendar/config"], ["PATCH", "/api/calendar/limits"],
+  // `settings` also reads and changes the time zone, the default schedule and the work-hour schedules, which the routes hold to the owner.
+  ["GET", "/api/calendar/settings"], ["PATCH", "/api/calendar/settings"], ["PUT", "/api/calendar/schedules/:id"], ["DELETE", "/api/calendar/schedules/:id"],
+  // `repeat`: a user's repeating Todos.
+  ["GET", "/api/calendar/series"], ["POST", "/api/calendar/series"], ["PATCH", "/api/calendar/series/:id"], ["DELETE", "/api/calendar/series/:id"],
+  // `changes`: what changed on a calendar lately, and one run's record.
+  ["GET", "/api/calendar/changes"], ["GET", "/api/calendar/runs/:id"],
 ];
 
 export function remoteMcpRouteAllowed(method: string, pathname: string): boolean {

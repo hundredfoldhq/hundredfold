@@ -224,6 +224,8 @@ describe("what the app really writes", () => {
       "hundredfold.native.gateway-profiles.v1",
       "hundredfold.native.gateway-notice",
       "hundredfold.native.gateway-layout",
+      // The numbers of the notifications this phone holds: the phone's, whichever gateway is open, so a switch must not hide them from the next sync that takes them back.
+      "hundredfold.phone-notice-ids",
     ]
     const sessionBound: readonly string[] = SESSION_BOUND_KEYS
     const accounted = (literal: string) =>

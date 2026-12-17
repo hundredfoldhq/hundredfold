@@ -1,3 +1,5 @@
+import { resumeHoldChecks, startHoldCheck } from "../sessions/held/check/start.js";
+import { setHoldCheckStarter } from "../sessions/held/turn-gate.js";
 import http from "node:http";
 import { resetCreditsOnGroupChange } from "../sessions/account-pin.js";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -29,7 +31,7 @@ import { handleLostBackgroundTasks } from "../sessions/lost-background-tasks.js"
 import { releaseEngineOnMove } from "../sessions/engine-move-release.js";
 import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunningSessionsForShutdown, recordSessionsRunningAtBoot, resumeRestartInterruptedSessions } from "../sessions/restart-resume.js";
 import { initDb } from "../shared/db.js";
-import { SessionManager, type RouteOptions } from "../sessions/manager.js";
+import { SessionManager } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
 import { operatorHears } from "../shared/operator-notification-target.js";
 import { reviewHeldInterimRepliesOnTodoStatusChange, reviewHeldInterimReply } from "../sessions/held-replies.js";
@@ -58,6 +60,7 @@ import { boardWalkCronHandler } from "../board-walk/job.js";
 import { setCronActionHandler } from "../cron/actions.js";
 import { describeSeed, seedBoardWalk } from "../board-walk/seed.js";
 import { installTodoCommentRouting } from "./todo-comment-routing.js";
+import { installPersonalEmployeeGuard } from "./org-personal.js";
 import { installBoardHooks, stopBoardHooks } from "../board-hooks/index.js";
 import { HookRegistry } from "./hook-registry.js";
 import { writeGatewayInfo, readGatewayInfo, updateGatewayPtyPids, recordedByAnotherHome, gatewayBaseUrl } from "./gateway-info.js";
@@ -77,6 +80,7 @@ import { enforceOwnerOnlyDirectory, pathIsOwnerOnly } from "../shared/owner-only
 import { calendarServices, emitTodoProjectionEvent, interruptSessionTurn, isSameOriginBrowserRequest, resumePendingWebQueueItems, sessionsHoldingEngineCapacity, type ApiContext } from "./api.js";
 import { startTodoSweeps } from "./todo-sweeps.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
+import { startOperatorAccountSync } from "../calendar/operator-account-sync.js";
 import { startCalendarRealtime } from "./calendar-realtime.js";
 import { hidesSessionSocket } from "./private-session-gate.js";
 import { calendarCronHandler } from "../calendar/runs/job.js";
@@ -90,9 +94,10 @@ import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
-import { requestAccountId } from "../accounts/request-account.js";
+import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
-import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
+import { routeConnectorMessage } from "./connector-route.js";
+import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
@@ -606,6 +611,9 @@ export async function startGateway(
   }
 
   bootClaudeProfiles(() => currentConfig);
+  // A version of an engine nobody has tried is tried before a held turn runs on it (sessions/held/check).
+  resumeHoldChecks();
+  setHoldCheckStarter((engine, version) => startHoldCheck(engine, version));
 
   // Orphan-PTY tracking spans all interactive engines.
   // Declared as a hoisted function so the lifecycle callbacks below can reference
@@ -811,13 +819,8 @@ export async function startGateway(
   const initConnector = (instance: NormalizedConnector): Promise<void> => {
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
-      // Connectors are the operator's, so a session they open acts for the operator.
-      const routeOpts: RouteOptions = { requester: CONNECTOR_REQUESTER };
-      if (instance.employee) {
-        const emp = employeeRegistry.get(instance.employee);
-        if (emp) routeOpts.employee = emp;
-      }
-      sessionManager.route(msg, connector, routeOpts).catch((err) => {
+      const emp = instance.employee ? employeeRegistry.get(instance.employee) : undefined;
+      routeConnectorMessage(sessionManager, msg, connector, emp).catch((err) => {
         reportRegistryFault(err, `connector ${instance.id}`);
         logger.error(`${instance.id} route error: ${err instanceof Error ? err.message : err}`);
       });
@@ -876,6 +879,7 @@ export async function startGateway(
     operatorAuthenticated: (req) =>
       verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || (!authRequiredNow() && isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true })),
     readerOf: (req) => readerOfUpgrade(req),
+    behindOf: (req) => () => behindRequest(requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken)),
   });
   const emit = voice ? voice.wrapEmit(broadcast) : broadcast;
   sessionManager.setGatewayEmitter(emit);
@@ -1010,6 +1014,8 @@ export async function startGateway(
   // Comment routing wakes a mentioned employee; like the walk, it starts
   // sessions through apiContext.
   const stopCommentRouting = installTodoCommentRouting(apiContext);
+  // The file of a person's own employee is written by that person's route and no other writer (call C81).
+  installPersonalEmployeeGuard();
   installBoardHooks(apiContext);
   // Decisions: the card is put in the asker's chat through the same broadcast; an answer for a Todo's owner (its asker gone)
   // starts or wakes a session through apiContext, and one whose wake was cut short by a stop is delivered now.
@@ -1092,6 +1098,10 @@ export async function startGateway(
   accounts.memberSockets.onJoined(() => calendarNotices.plan());
   const calendarRepair = (apiContext.calendarRepair = new CalendarRepair({ config: () => apiContext.getConfig(), onSweep: () => calendarNotices.plan() }));
   calendarRepair.start();
+  const stopOperatorAccount = startOperatorAccountSync({
+    db: () => initDb(), config: () => apiContext.getConfig(),
+    repair: { repair: (owner) => void calendarRepair.run(owner), request: (owner) => calendarRepair.request(owner) },
+  });
   const calendarRuns = calendarRunsOf(apiContext, (todoId) => emitTodoProjectionEvent(apiContext, todoId, "metadata-updated"));
   calendarRuns.start();
   setCronActionHandler("calendar", calendarCronHandler(calendarRuns));
@@ -1120,7 +1130,7 @@ export async function startGateway(
     const identified = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
     const trusted = !identified && (authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME)
       || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
-    return socketReader(initDb, trusted, requestAccountId(req, HUNDREDFOLD_HOME, accounts));
+    return socketReader(initDb, trusted, requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken));
   };
 
   const server = http.createServer(createGatewayRequestHandler({
@@ -1267,7 +1277,10 @@ export async function startGateway(
       ptyWss.handleUpgrade(req, socket, head, (ws) => {
         trackHeartbeat(ws);
         try {
-          attachPtyWebSocket(ws, sessionId, ptyEngine, { getConfig: () => currentConfig, reader: readerOfUpgrade(req) });
+          attachPtyWebSocket(ws, sessionId, ptyEngine, {
+            getConfig: () => currentConfig, reader: readerOfUpgrade(req),
+            behind: () => behindRequest(requestPerson(req, HUNDREDFOLD_HOME, accounts, gatewayAuthToken)),
+          });
         } catch (err) {
           logger.warn(`PTY websocket attach failed for ${sessionId}: ${err instanceof Error ? err.message : err}`);
           ws.close();
@@ -1437,7 +1450,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
 
     // Stop caffeinate

@@ -1,4 +1,5 @@
 import { isConfinedTurn } from "../calendar/runs/confine.js";
+import { isHeldSession } from "./held/held-sessions.js";
 import type { ClaudeProfile } from "../shared/claude-profile.js";
 import { engineHealthForTarget, readEngineHealth } from "../shared/engine-health.js";
 import { effectivePosition, linksLeftOver, nextFallbackLink, type FallbackRunCursor, type NextFallbackLink } from "../shared/fallback-chain-next.js";
@@ -71,7 +72,8 @@ export function chooseSubstitute(input: ChooseSubstituteInput): SubstituteChoice
 /** As `chooseSubstitute`, and when a session with its own fallback target cannot use it, why:
  *  it never falls back to the config's chain, so the turn waits and says so. */
 export function chooseSubstituteOrReason(input: ChooseSubstituteInput): SubstituteDecision {
-  if (isConfinedTurn(input.session)) return {};
+  // A held session never moves to another engine: if this one is out of allowance, the chat waits.
+  if (isConfinedTurn(input.session) || isHeldSession(input.session.id)) return {};
   if (isAutoResume(input.config, input.session)) return {};
   // Health recorded about the gateway's own login says nothing about the host
   // this turn is going back to.

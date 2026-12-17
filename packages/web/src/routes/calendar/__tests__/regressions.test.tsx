@@ -59,7 +59,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 const busy = (start: string, end: string): BusyWire => ({
-  id: "b1", title: "Away", start, end, allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null, seriesStart: start, seriesEnd: end,
+  id: "b1", kind: "unavailable", note: null, title: "Away", start, end, allDay: false, repeat: null, bufferBeforeMin: null, bufferAfterMin: null, seriesStart: start, seriesEnd: end,
 })
 
 describe("a timed busy block longer than a night", () => {
@@ -77,10 +77,10 @@ describe("a timed busy block longer than a night", () => {
     expect(busyForm(night, "", "UTC").endsOn).toBeNull()
   })
 
-  it("is not saved, or cut to a day, while its end day is empty", async () => {
+  it("is not saved, or cut to a day, while its end is no time", async () => {
     show(<DesktopCalendar withLists={false} />, { busy: [long] })
     fireEvent.click((await screen.findAllByRole("button", { name: /Away/ }))[0]!)
-    fireEvent.change(screen.getByLabelText("Ends on"), { target: { value: "" } })
+    fireEvent.change(await screen.findByLabelText("End"), { target: { value: "" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(screen.getByRole("alert").textContent).toBe("Give a day, a start and an end")
     expect(screen.getByLabelText("Ends on")).toBeTruthy()

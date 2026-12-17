@@ -90,7 +90,8 @@ export function searchEntities(
   return { results: matched.slice(0, limit), total: matched.length };
 }
 
-export function employeeCandidates(config?: HundredfoldConfig): Candidate[] {
+/** `mayReadPersona` is asked per employee: a person's own employee is found by name, never by what its persona says. */
+export function employeeCandidates(config?: HundredfoldConfig, mayReadPersona: (employee: string) => boolean = () => true): Candidate[] {
   return [...orgRegistry(config).values()].map((employee) => ({
     id: employee.name,
     title: employee.displayName,
@@ -100,7 +101,7 @@ export function employeeCandidates(config?: HundredfoldConfig): Candidate[] {
     fields: [
       { field: "name" as const, value: `${employee.displayName} (${employee.name})` },
       { field: "department" as const, value: employee.department },
-      { field: "persona" as const, value: employee.persona },
+      { field: "persona" as const, value: mayReadPersona(employee.name) ? employee.persona : "" },
     ],
   }));
 }

@@ -434,3 +434,70 @@ describe("on a phone", () => {
     await waitFor(() => expect(screen.queryByTestId("board-card-menu")).toBeNull())
   })
 })
+
+describe("on a personal board the person is its owner: shown, never offered", () => {
+  beforeEach(() => {
+    rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, humanAssignee: "@operator", department: "personal" })] }
+  })
+
+  it("is a row of the card's menu that names the person and opens nothing, where the Employee entry still opens its flyout", async () => {
+    renderBoard()
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    const menu = within(await screen.findByTestId("board-card-menu"))
+    const person = menu.getByTestId("assign-person")
+    expect(person.textContent).toContain("Person")
+    expect(person.textContent).toContain("Olive Owner")
+    expect(person.getAttribute("aria-haspopup")).toBeNull()
+    expect(person.getAttribute("aria-disabled")).toBe("true")
+    fireEvent.click(person)
+    expect(screen.queryByTestId("assign-person-flyout")).toBeNull()
+    expect(updateWorkItem).not.toHaveBeenCalled()
+    expect(assignWorkItem).not.toHaveBeenCalled()
+    // An employee is offered whatever the board allows: on a personal board that is its own, and with none the note says where to add one.
+    fireEvent.click(menu.getByTestId("assign-employee"))
+    expect((await screen.findByTestId("assign-employee-flyout")).textContent).toContain("You have no employees yet")
+  })
+
+  it("is the same from the assignee circle", async () => {
+    renderBoard()
+    fireEvent.click(await triggerOf("TSK-1"))
+    const menu = within(await screen.findByTestId("assign-menu"))
+    expect(menu.getByTestId("assign-person").getAttribute("aria-haspopup")).toBeNull()
+    fireEvent.click(menu.getByTestId("assign-person"))
+    expect(screen.queryByTestId("assign-person-flyout")).toBeNull()
+    expect(updateWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("keeps the Person flyout on any other board", async () => {
+    rows = { backlog: [compact("TSK-1", "backlog", { department: "personal", humanAssignee: "@operator" })] }
+    renderBoard()
+    const flyout = await openFlyout("TSK-1", "person")
+    expect(await flyout.findByTestId("assign-person-operator")).toBeTruthy()
+  })
+
+  it("is a row of the phone's sheet with no list behind it", async () => {
+    setViewport(true)
+    renderBoard()
+    fireEvent.click(await triggerOf("TSK-1"))
+    const sheet = within(await screen.findByTestId("assign-sheet"))
+    const person = sheet.getByTestId("assign-sheet-person")
+    expect(person.getAttribute("aria-disabled")).toBe("true")
+    fireEvent.click(person)
+    expect(screen.queryByTestId("person-option-pat1")).toBeNull()
+    expect(sheet.getByTestId("assign-sheet-employee")).toBeTruthy()
+    expect(updateWorkItem).not.toHaveBeenCalled()
+  })
+
+  it("sends nothing for a person, whoever calls the board's assign lane", async () => {
+    const { renderHook, act: actHook } = await import("@testing-library/react")
+    const { useAssignWorkItem } = await import("../board/use-assign-todo")
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    const { result } = renderHook(() => useAssignWorkItem(() => {}), { wrapper })
+    const personal = compact("TSK-1", "backlog", { personalBoard: true, humanAssignee: "@operator" })
+    actHook(() => { result.current.person(personal, null); result.current.person(personal, "user:pat1") })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(updateWorkItem).not.toHaveBeenCalled()
+    expect(assignWorkItem).not.toHaveBeenCalled()
+  })
+})

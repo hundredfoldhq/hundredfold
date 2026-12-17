@@ -48,6 +48,10 @@ export interface BoardHook {
 
 export interface HookRun {
   id: string
+  /** Which log the run is from: a Todo's event, or a calendar's (no Todo, no payload kept). */
+  kind: "todo" | "calendar"
+  /** Whose calendar a calendar run was for (`@operator` or `user:<id>`); null on a Todo's run. */
+  owner: string | null
   fireId: string
   hook: string
   event: string

@@ -80,6 +80,50 @@ describe("cost + cron tools — schemas and belt registration", () => {
   });
 });
 
+describe("list_cron_jobs — the repeating Todos that start an employee (T111)", () => {
+  const row = { id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: { freq: "daily", interval: 1 }, fixedTime: "09:30", paused: false, nextAt: "2027-01-05T09:30:00.000Z", secret: "left out" };
+
+  it("carries what the gateway lists for this caller beside the jobs, and shapes it", async () => {
+    const { ctx, calls } = stub((call) => {
+      const url = new URL(call.url);
+      if (url.pathname === "/api/cron") return { status: 200, body: [{ id: "daily", name: "Daily", schedule: "0 8 * * *", enabled: true, todo: false }] };
+      if (url.pathname === "/api/cron/series") return { status: 200, body: { series: [row] } };
+      return { status: 404, body: { error: "unexpected" } };
+    });
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as { cronJobs: Array<Record<string, unknown>>; series: Array<Record<string, unknown>> };
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual(["/api/cron", "/api/cron/series"]);
+    expect(listed.cronJobs[0]).toMatchObject({ id: "daily", todo: false });
+    expect(listed.series).toEqual([{ id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: row.rule, fixedTime: "09:30", paused: false, nextAt: row.nextAt }]);
+  });
+
+  it("still lists the jobs, and says the repeating Todos could not be read, when that read fails", async () => {
+    for (const status of [403, 404, 500]) {
+      const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status, body: { error: "no" } }));
+      const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+      expect(listed.cronJobs).toEqual([]);
+      expect(listed).not.toHaveProperty("series");
+      expect(listed.seriesUnread, `status ${status}`).toMatch(/could not be read/);
+    }
+  });
+
+  it("says so too when the read throws, and still lists the jobs", async () => {
+    const { ctx } = stub((call) => {
+      if (new URL(call.url).pathname === "/api/cron") return { status: 200, body: [{ id: "daily", name: "Daily", schedule: "0 8 * * *", enabled: true }] };
+      throw new Error("connection reset");
+    });
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+    expect(listed.cronJobs).toHaveLength(1);
+    expect(listed.seriesUnread).toMatch(/could not be read/);
+  });
+
+  it("says nothing of it when the read worked and there were none to list", async () => {
+    const { ctx } = stub((call) => (new URL(call.url).pathname === "/api/cron" ? { status: 200, body: [] } : { status: 200, body: { series: [] } }));
+    const listed = (await cronTool("list_cron_jobs").handler({}, ctx)) as Record<string, unknown>;
+    expect(listed).not.toHaveProperty("series");
+    expect(listed).not.toHaveProperty("seriesUnread");
+  });
+});
+
 describe("cost + cron tools — unit", () => {
   it("cost_report validates groupBy and sends a capped read query", async () => {
     const { calls, ctx } = stub(() => ({ status: 200, body: { rows: [], total: { cost: 0, turns: 0, sessions: 0 } } }));

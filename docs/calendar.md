@@ -8,6 +8,7 @@ your work blocks in Google beside them.
 
 - [Turn it on](#turn-it-on)
 - [Plan your week](#plan-your-week)
+- [The views](#the-views)
 - [Deadlines](#deadlines)
 - [Repeating Todos](#repeating-todos)
 - [Block out time](#block-out-time)
@@ -59,6 +60,58 @@ is kept for when you turn it back on.
 
 ## Plan your week
 
+### What you see
+
+**The colour says which board the work is from, and the fill says what it is.** Work is solid, in its board's colour. Personal
+work also has a folded corner. An event, from Google or a Fixed event, is outlined. Unavailable is flat grey, Block time is
+hatched, and a repeat that is not a Todo yet is dashed. Work that is done is pale. Hours outside your working day are shaded.
+
+Your personal board is violet. The others take a colour each in the order they were made, so a new board never changes the
+colour of another; after the fifth the colours repeat. Nobody has to choose one. Select a block to see its board, or open the
+lists in the tab for a key to all of them.
+
+An icon on a block says one of four things: it is done, its deadline will be missed or is at risk, it is pinned, or it repeats.
+A block that a meeting landed on is kept beside the meeting with the at-risk icon.
+
+**Due** and **Any time**, over the hours, hold what has no place on them. Due is for deadlines: those that will be missed, in red,
+then the others by time. Any time is for repeats with no set time, and for events that last all day. A day shows two deadlines
+and one other thing, then a count; select the count to see the rest. On a phone, tap the rows for the whole list; with other
+tabs open it shows one deadline before the count. Beside a date, a
+flag says something is due then and a red triangle that it will be missed.
+
+**The scheduler** is one button in the tab's toolbar, such as **Up to date** or **3 moved**. Behind it are what moved and why,
+**Undo**, **Re-plan from now**, **Run now**, the history, when Google last synced, and a day that is over its capacity. On a phone it
+is the line under the day's name. In the sidebar it is a row at the foot, there only when something moved or it needs you.
+
+**The sidebar** has **View all** at the top, which opens the calendar's tab. Drag it to put the tab where you want it, among the
+tabs or beside a pane. Under it are the day's name, which opens a month to choose another, a week to step through, the day, and
+the lists: **At risk**, **Unscheduled** and **Repeating**. In the tab the same lists open beside the grid, from the button next to the
+scheduler's.
+
+### The views
+
+The tab has three views: **Day**, **Week** and **Month**. **Today** goes back to now, and **Previous** and **Next** step a day,
+seven days or a month. Select a day's name to open the day.
+
+- **The hours run from 00:00 to 24:00** in the tab, the sidebar and a phone's day. They scroll in an area of their own, under
+  the day names, **Due** and **Any time**, which stay where they are. The grid opens with the time now a third of the way
+  down when today is shown, and otherwise half an hour before the first of the working hours and the first thing on the
+  days shown. After that nothing moves it: not new data and not stepping to another week. **Show in calendar** on a Todo
+  still brings its block into view. When the rows over the hours come or go, the hours stay where they are on the screen.
+- **Week starts today** and shows as many days as fit at about 132 pixels, from 7 to 14, by the width of the pane it is in
+  and not of the window. Every day is shown, a weekend as much as a weekday, since a day you cannot see is one you cannot put
+  anything on. Earlier releases also had a 7-day view; it is now Week.
+- **Month** is a grid of the whole weeks that hold the month, Monday first, up to 42 days. In a day: up to two deadlines (the
+  ones that will be missed before the others), then work and events in order, as many as the height has room for. Only an
+  event shows a time, since work can move. A Todo in several blocks is one line a day, and what happens every day, a repeat or
+  an event of every working day, is left out. A day off is named beside its date. What does not fit is **N more**, beside the
+  date too. Select the day to open it. A private item is **Busy** here as everywhere.
+- **On a phone** the day is the same grid at a larger size, under a row of seven days. Swipe the hours to step a day, or the row
+  of days to step a week. **Week** is a list a day. **Month** is a small month with a dot for each thing on a day, in its
+  board's colour, and the picked day's list under it; swipe it to step a month. The button that names the view also has **Go to
+  today**, the week or month before and after, **No tasks** for the day, whose calendar is shown, **New chat** and **Search**.
+  Other open tabs stay in their row at the top. **+** offers the next half hour; press **Change** for another time.
+
 ### Put a Todo on the calendar
 
 1. Open the Todo and find **Schedule** in its properties.
@@ -70,8 +123,27 @@ estimate it gets 30 minutes, marked **Default**, and is listed as needing one.
 
 A Todo goes on the calendar of the person it is assigned to. With no person, it goes on the operator's.
 
-Turning **Auto-schedule** off stops the planning. The blocks already placed stay, but one that a meeting, busy time or time
-off lands on is removed and not placed again. Pin a block to keep it.
+**Planned.** The Todo's page has a **Planned** line, apart from its Start after and Due dates, which limit the plan and are not
+the plan. It gives the Todo's blocks that have not ended in the calendar's own time zone ("Wed 16 Dec, 09:00 to 09:30"): the
+next one, and how many follow, which you can open to see all of them. A Todo at a fixed time says so, and where to change
+it. A Todo with no block says **Not scheduled** and why: Auto-schedule is off, its sprint hasn't started, there is no free time
+before the plan ends, it is due after the plan ends, its schedule has no hours, no single slot is long enough, it needs an
+estimate, or the calendar is off. The line follows the calendar while the page is open. Its board card shows the next block
+too. Anyone who may read the Todo but not the calendar it is on is told only what is about the Todo itself (Auto-schedule is
+off, its sprint hasn't started, it needs an estimate), and nothing of the owner's time.
+
+Turning **Auto-schedule** off stops the planning, and takes away at once the Todo's blocks that have not started and are not
+pinned, in the same change: one **Undo** puts back the setting and the blocks. A pinned block, a fixed time, and a block that is
+under way or over stay. **Remove from calendar** on the Planned line goes further: it takes every block that has not started,
+pinned ones too, and turns Auto-schedule off, as one change one **Undo** puts back. **Schedule it** turns Auto-schedule on
+again. If the time of a block has been taken or has gone by the time you Undo, an unpinned block is left out (the calendar plans it new time) and the rest go back; a pinned block whose time has gone is left out, and one whose time is taken refuses the Undo and says why. A Todo at a fixed time has no Remove: change or clear its fixed time instead. A block that a meeting, Unavailable time or one of your Days off
+lands on while Auto-schedule is off is kept, and listed under **At risk** as overlapping time that is taken. Upgrading removes no block.
+
+**Sprints.** A Todo in a sprint that has not started is given no time until the sprint starts, and its blocks are taken
+off. It is listed as not placed, with the reason **Its sprint hasn't started**, and is not counted as at risk. A sub-Todo
+follows the sprint of its top-level Todo. Starting the sprint places its work at once. A Todo with no sprint is planned as
+always, and so is one in the running sprint. Pinned blocks and fixed times are kept whatever the sprint. Work that was
+carried to the next sprint when one closed keeps the blocks it already has, and gets no more until that sprint starts.
 
 | Field | What it does |
 |---|---|
@@ -97,6 +169,22 @@ work is planned around it. To move it, change the fixed time on the Todo.
 On a computer, drag a block to move it, or drag its lower edge to change its length. Drag a Todo from **Unscheduled** onto
 a day to place it. On a phone, tap the block and use **Move to**, or tap **Place** beside an unscheduled Todo.
 
+**Click or drag on empty time** to make something there. A click is 30 minutes from the quarter hour under the pointer (the
+last is 23:30 to 24:00); a drag, up or down, is its own length in 15 minute steps and stays in its day. The slot is drawn, and
+a menu opens beside it headed with the day and times. It offers the same things as **+**, except **Repeating Todo**: **Todo**,
+**Fixed event**, **Block time**, **Unavailable** and **Days off**, each opened beside the slot with that time filled in (**Days
+off** takes the day). Held at the top or the bottom of the hours, a drag scrolls them. **Todo** opens the new-Todo form, and saving it gives the Todo a pinned block at the slot, as dragging one from
+Unscheduled does, with the slot's length as a suggested estimate. If the block is refused (it is on somebody else's calendar,
+or in the past) the Todo is kept, and the calendar says why. **Escape**, or a click outside the menu, drops the slot and
+makes nothing. Pressing on a block never starts one.
+
+By keyboard, the grid's empty time is one tab stop. **Up** and **Down** move the slot by 15 minutes, **Shift** with them changes
+its length, **Left** and **Right** change the day, and **Enter** opens the menu. The slot's day and times are read out, and
+focus comes back to it when the menu or the editor closes. On a phone, a tap opens the menu as a bottom sheet; there is no
+drag to create, so scrolling is never caught.
+
+An editor you have changed stays open until you close it with **Escape**, its **×** or **Cancel**, whatever you do behind it: other days, another week or view. Leaving the Calendar page with one (a link, the rail, back) asks **Leave the calendar?**: **Stay** keeps everything as you typed it, **Leave** drops it. An editor you have not changed asks nothing. Reloading or closing the browser tab brings up the browser's own question. What you typed is not kept across pages, so coming back finds the editor closed.
+
 A block you place or move is **pinned**: nothing moves it until you choose **Unpin**.
 
 Select a block for the rest:
@@ -110,19 +198,19 @@ A block that has passed without being marked done does not count as progress. Th
 
 ### Catch up after a bad day
 
-Press **Re-plan from now** (on a phone, tap a block to find it). Unfinished blocks from before now are let go, except
+Press the scheduler's button, then **Re-plan from now**; a block's own menu has it too. Unfinished blocks from before now are let go, except
 pinned ones and fixed times, and the work is placed again from now on. What you marked done is kept. This also asks for
 a [scheduler run](#the-scheduler).
 
 ### Lighten a full day
 
-Each day shows its planned work against its free time. From 85% it says **Near capacity**. When a day is over capacity,
-**Move lowest-priority work** moves what can wait to later days, as long as it still meets its deadline.
+Each day in the tab says how much time is left in it, or how far its work runs over, such as **15m over**. When a day is over
+capacity, **Move lowest-priority work**, behind the scheduler's button, moves what can wait to later days, as long as it still meets its deadline.
 
 ## Deadlines
 
 A Todo's due date is its deadline. It shows at the top of its day. Without a time of day, it means the end of that day.
-A day with many shows the ones in trouble and two more. The rest are behind a count, such as **3 more**.
+A day with many shows two, the ones that will be missed first. The rest are behind a count, such as **3 more**.
 
 Deadlines of Todos that have an estimate, a block or a fixed time are checked after every change, and every five minutes:
 
@@ -133,8 +221,9 @@ Deadlines of Todos that have an estimate, a block or a fixed time are checked af
 | Will miss | Some of the work does not fit before the deadline |
 | Missed | The deadline has passed and the Todo is still open |
 
-The state says whether the work can still fit, not where its blocks are now. When time frees up, a block that was placed
-late stays where it is until you or a scheduler run moves it, even though its Todo is **On track** again.
+The state says whether the work can still fit. When time frees up, a block that was placed after its deadline moves up to
+the earliest free time by itself, and its Todo is **On track** again. A block that you pinned, one that has begun, one
+inside the freeze window and one that ends before the deadline stay where they are.
 
 **Soft or hard.** Work for a **soft** deadline stays inside its schedule and may end late. Work for a **hard** deadline
 may use buffers and any free hour before the deadline, evenings and nights included. It never goes over busy time, time
@@ -148,7 +237,7 @@ the quick fixes that would help:
 - move the deadline
 - make the deadline hard
 - shorten the estimate
-- free a busy block, or unpin another block
+- free an unavailable block or a Block time, or unpin another block
 - raise the priority
 
 Each fix says where it would leave the deadline. Choosing one applies it and plans the calendar again.
@@ -164,7 +253,9 @@ The **At risk** list also holds work that found no time, Todos that need an esti
 
 ## Repeating Todos
 
-A repeating Todo makes an ordinary Todo each time it is due, and the calendar plans it like any other.
+A repeating Todo makes an ordinary Todo each time it is due, and the calendar plans it like any other. The page of one it made
+says once, under Schedule, that it repeats ("Repeats every day at 09:00"), and opens the repeating Todo. A reader who may not
+see the repeating Todo is told nothing of it.
 
 ### Make one
 
@@ -179,8 +270,35 @@ Each Todo appears up to 12 hours before its day starts. It is not planned before
 the day before the next one**. One that repeats daily is due the same day. One for every Thursday has until the end of
 Wednesday, so use a fixed time if it must happen on the Thursday itself.
 
-Your repeating Todos are in the **Repeating** list beside the calendar. Select one to change it. A change applies to the
-Todos made from then on, never to ones already there.
+Your repeating Todos are in the **Repeating** list, at the foot of the calendar's sidebar, beside the grid in its tab and over the
+tab bar on a phone. It is always there: with none, it says what a repeating Todo is and has a button, **New repeating Todo**, that
+opens the same editor as **+**. While the list loads, or cannot be read, it says so and does not say you have none. Select
+one to change it. A change applies to the Todos made from then on, never to ones already there.
+
+### The days to come
+
+Each Todo is made at most 12 hours before its day, so one that repeats daily would show today and perhaps tomorrow, and
+nothing after. The calendar therefore also shows the days to come as **previews**, drawn with a dashed edge and called
+"Repeating, not a Todo yet":
+
+- A repeat **at a fixed time** is a dashed card at that time, and the time is **kept for it**: other work is not planned
+  there, so when its Todo arrives it takes the time and nothing else moves. A pinned block, a fixed time or a meeting
+  already there is never moved by a preview. On the days the clocks change it keeps its local time.
+- A repeat **with no set time** reserves nothing. It is a dashed line in the **Any time** row of its day, with no hour, and
+  never under **Due**.
+- Select one to open its repeat. A preview is not a Todo: it has no number, cannot be dragged and has no **Done**.
+- There is none for a day that already has its Todo, one that was skipped, a day after **Ends**, or a repeat that is paused,
+  has its board archived or cannot add Todos. A **must-do** shows as many days as its **Stack limit** has room for, and none
+  at the limit, since it makes nothing until some are done.
+- They are worked out when you look. They are not sent to Google, to hooks or to notices, and are not in the day's counts of
+  Todos or in **Recent changes**. For someone who may not read the repeat's board there is a preview with no title.
+
+An agent reads them as a section of the calendar, **Repeating Todos to come, not Todos yet**.
+
+### Three times a day
+
+A repeat has one time of day. For three times a day, make three repeats: press **Add another time** in the editor, which
+saves this repeat and opens a new one with the same settings and a later time, then change the time.
 
 ### When one is missed
 
@@ -217,6 +335,55 @@ Select it in the **Repeating** list:
 A repeating Todo makes nothing while its board is archived, or while you may not add to that board. The list says so. Move
 it to another board to start it again.
 
+### Start an employee on each one
+
+A repeating Todo can **start its employee** on each Todo it makes. It needs an employee to start: the one its Todos are given
+to. Each Todo is then armed with the same start-for-later as one you schedule by hand (**Dispatch** with a time), at the
+repeat's set time, or as the day begins in your calendar's time zone when it has none. So:
+
+- It takes none of your time. Such a Todo has **no block** and is not auto-scheduled; it is a line on its day in the
+  calendar, `starts` in the calendar's reply, and no deadline.
+- It is judged again each time a start comes due, not only when you saved it. If the employee has gone, is no longer of that
+  personal department, belongs to someone who is no longer an owner, or the Todo is no longer open or no longer one that
+  start is allowed to reach, the Todo is made all the same, **nobody is started, and the Todo says why**, once.
+- It starts once. A gateway that was off at the time starts it when it comes back if the Todo is still open, and says how late.
+  A clock that jumps, and the days the clocks change, start nothing twice and nothing at the wrong hour.
+- It starts nobody it has not made a Todo for: a must-do at its **Stack limit** makes no more, so it starts no more; one that
+  was skipped, closed or cancelled starts nobody. A must-do that comes back after days off makes every Todo it owes, up to its stack limit, and they all start at once.
+- Changing the repeat (its time, its employee or the switch), pausing it or deleting it moves the Todos not yet started with it. A
+  Todo already started is left as it is. A start you set by hand on one Todo, one you cancelled, and a start date or employee
+  you changed on a Todo are yours, and are not replaced. Switching the start on takes the time of the Todos already made (no fixed
+  time, no block, no auto-schedule, as for those made after it), and switching it off gives it back; a block you placed or
+  pinned, and a time you set by hand, stay yours.
+- **A change starts nobody at that moment.** Saving a repeat (the switch, unpausing, another time or employee) arms only a Todo whose
+  start is still to come. One whose time has gone by, or whose day has begun, stays open with no start and says so once on its
+  activity; you can press Dispatch. A repeat just created starts the period under way as it is, and a gateway that was off starts
+  what it missed when it comes back: neither is a change.
+- Its days to come take no hour of yours: the placer keeps none free for them, and in the calendar's reply a preview of one has no
+  `start` and `end` but `startsAt`.
+- On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
+  (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
+  starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.
+- If the Todo has been moved to a board its person may not write on, or given to another person's own employee, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own employee cannot make a repeat that starts it either (`409 personal_employee`).
+- It acts for nobody, as every start by a schedule does.
+
+**In the repeat's editor** the switch is **Start them on each one**, with the **Employee** to start beside it (on a personal board, only that board's own employees are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member sees the switch only to turn it off, since whom it starts is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
+
+**On the calendar** each start is a line on its day, never a block: in the week, the sidebar and a phone's day it is in the row above the hours, which is called **Starts** while everything in it is a start; in the month and the phone's list it is a line of its day. It says whom it starts and when (`starts Ada at 09:30`, or `as the day begins`) in its name, and a repeat to come, with no Todo yet, says when it will start. A repeat's day with a Todo that starts is that one line, not two.
+
+The **Cron** page lists these repeating Todos beside the cron jobs, each with its next time, and opens each in its own editor. A
+person is listed their own calendar's, a private board's repeats only to that board's members, and an agent's session sees only
+those of a shared board that its requester opens. A cron job can instead be set to keep no Todo at all for its runs
+(`"todo": false`; see the cron reference), but it cannot run as a person's own employee: for that, use a repeating Todo on their
+personal board.
+
+### The end of its period is not a deadline
+
+Each Todo is made due at the end of its period, so the Todo says when that period is over. Nobody set that as a deadline,
+so it is not listed under **Deadlines**, on any view, and neither the Todo nor its block says "soft, on track". A due date
+you change on the Todo yourself is yours, and is listed as any is. A must-do that stacks up, or does not fit, is still
+marked, in **At risk**.
+
 ### When one is at risk
 
 The [deadline rules](#deadlines) apply, with one difference. The warning before a deadline is left out when it would
@@ -226,21 +393,59 @@ about as usual.
 
 ## Block out time
 
-### Add busy time
+Press **+** to block out time, or click an empty stretch of the grid. There are four kinds, each with an optional **note**
+that says why. On the grid, Block time is **hatched** with its note inside in small text (the whole note is in the block's
+name), a Fixed event is **outlined**, and Unavailable is **flat grey**. A day off says **Off** beside its name, and is shaded and not hatched.
 
-Press **+**, then **Busy block**, and set its time. Without a title it shows as **Busy**. It can repeat every day, week or month, and have its own
-buffers. No work is placed in it. Changing or deleting a repeating block changes every occurrence.
+| Kind | What it is |
+|---|---|
+| **Block time** | One stretch of one day. No repeat and no buffers. It replaces what were called Start early, Start late and Block a time |
+| **Unavailable** | Time you cannot work. It can repeat and have its own buffers. It was called a busy block |
+| **Days off** | Whole days. It can repeat, such as every Friday. It was called time off |
+| **Fixed event** | Something that happens at a set time, such as a standing meeting. It needs a title, may repeat, and keeps the usual buffers |
+
+No work is placed in any of them. A deadline warning may offer to free an Unavailable or a Block time that is in the way,
+but never a Fixed event. Press **Todo** in the same menu to make a Todo, or **Repeating Todo** to make a [repeating
+one](#repeating-todos). The same list is offered on an empty slot of the grid.
+
+### Block time
+
+Press **+**, then **Block time**, and set the day and the times. It is the way to keep an afternoon free or to start the
+day later: there is no other kind for it. Without a title it shows as **Block time**. A change to one counts as a change
+to the day for [board hooks](board-hooks.md) (`calendar.time_off_changed`) and for the scheduler, as the one-day changes
+it replaces did. A Block time is one button: select it, or press **Enter**, to open its editor, which has **Delete**. With it
+selected, **Delete** or **Backspace** deletes it, and **Undo** in [Recent changes](#see-and-undo-changes) brings it back.
+
+### Add unavailable time
+
+Press **+**, then **Unavailable**, and set its time. Without a title it shows as **Busy**. It can repeat every day, week or
+month, and have its own buffers. Changing or deleting a repeating block changes every occurrence.
+
+### Fixed events
+
+Press **+**, then **Fixed event**, and give it a title and its time. It may repeat. Work is never placed over it or in its
+buffers, and **Free a busy block** never offers to delete one. It is not sent to Google Calendar: Hundredfold reads your
+Google events, and does not write these back.
 
 ### Take days off
 
-Press **+**, then **Time off**, and choose the first and last day. Work on those days moves elsewhere within seconds.
-Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Time off** at the
-top of the day and delete it.
+Press **+**, then **Days off**, and choose the first and last day. To have them come back, such as every Friday, choose a **Repeat**; changing a repeating one later, its note for instance, keeps the repeat. Work on those days moves elsewhere within seconds.
+Pinned blocks and fixed times stay, and are listed as conflicts for you to settle. To cancel, select **Off** beside
+the day's name, or what the days are called where there is room for it, and delete it (on a phone, **Edit days off** in the
+view's menu).
+
+### Add a note
+
+Every kind has a **Note** field, for why the time is blocked. Clear it and save to remove it. A note belongs to the block,
+and is not the reason you give for a change, which only the record of changes keeps. Employees can write a note too, and
+what an agent writes after reading something private is kept as [private words](#private-words).
 
 ### Change one day
 
-Open the **…** menu on a day and choose **Start later**, **Stop early**, **Block a time** or **No tasks**. It applies to
-that day only and never adds hours. A second change replaces the first. **Reset to normal hours** removes it.
+Open the **…** menu on a day, which comes with the pointer or the keyboard on its name, and choose **Block time** or **No tasks**. **No tasks** applies to that day only and
+never adds hours. **Reset to normal hours** removes a change to the day, including the Start later, Stop early and Block a time
+changes that were made before these kinds existed. Hours such a change closed are drawn hatched on the grid; select them to
+reset that day.
 
 ## Notifications
 
@@ -250,12 +455,46 @@ Both are off until you turn them on, under **Notifications** in [the settings](#
 - **Today's plan** lists the day's blocks once, when your working day starts.
 
 They go only to you, in the web app: as a browser notification if you allowed those, and otherwise as a notice on the page.
-The mobile app shows them on the page while it is open, not as phone notifications. The operator also gets theirs in the
+In the mobile app they are also phone notifications, shown with the app in the background or closed; see
+[On the phone](#on-the-phone). The operator also gets theirs in the
 channel set under `notifications` in `config.yaml`, unless `notifications.events.calendar` is `false`. A board member's
 are never sent there.
 
 If the app is closed when a notice is due, you see it on opening the app, as long as the block has not started, or the
 working day started less than an hour ago.
+
+### On the phone
+
+In the mobile app the phone shows each notice itself, at its time, with the app in the background or closed, and
+tapping it opens the calendar. Nothing is sent to the phone: no push service, no Apple or Google account or key is
+involved. Each time the app reads the calendar (when it opens, comes back to the front, or the calendar changes) it asks
+the gateway for the notices due in the next two days (`GET /api/calendar/notices/upcoming`, worded as the in-app ones
+are), takes back everything it set before, and sets those again. The phone's permission is asked for the first time
+the app reads the calendar with a notice turned on, never before; if it is refused the notices stay in the app only, and
+the app says so once.
+
+What can be out of date: a block moved, removed or finished while the app is closed, or after the phone loses its
+connection, is still shown at the time it had when the app last read the calendar, until the app is next opened. A
+notice is also not set for a block the calendar places after the app was last open: it shows in the app when it is
+next opened. The phone is told two days ahead at most (the phone holds a limited number). On Android the time is exact
+only where the phone lets the app set exact alarms; otherwise it can be a few minutes late, and the phone may delay it
+while it is idle. Turning notices off, signing out, unpairing or removing the gateway takes back everything scheduled
+(the phone only hears of that when the app is open, so notices turned off from another device are taken back the next time
+the app is opened). The same holds when the session ends elsewhere (unpaired from another device, expired, or the account
+disabled): the app takes everything back the next time it reads the calendar and is told so (a 401), or shows the sign-in or
+pairing screen. A network error or a server fault takes back nothing, since being offline is when these notices matter. While
+the app is closed it cannot know, so a session that ends then leaves its notices on the phone for as long as they last: two
+days at most, as nothing is set further ahead. A read begun before a sign-out, an unpairing or a switch to another gateway
+sets nothing if it answers after it. A notice that has just been shown in the open app is taken off the phone.
+
+What it shows: the same title and body as the in-app notice (a block's start time and Todo title, and its end time, or the
+day's plan lines), and nothing else. On Android each notification is marked private on the lock screen: a phone with a
+secure lock screen shows that the app has a notification and hides the words until it is unlocked (unless the person has
+told the phone to show them). A Todo the person may not read is "Busy", as in the app. iOS shows what the phone's
+notification settings allow on the lock screen, not what the app asks.
+
+An older build of the app has no phone notifications and shows them on the page while it is open, as before; a build with
+them needs the gateway of this version to hold any, and an older gateway holds none (the app finds nothing coming).
 
 When the operator's channel does not accept a message, it is sent again for as long as it is still of use. If the gateway
 restarts meanwhile and the app has already shown the notice, the channel does not get it.
@@ -269,6 +508,26 @@ Two things plan your calendar:
 - **A scheduler run** is a short AI session. It guesses missing estimates, puts urgent work first and applies
   [your rules](#your-rules).
 
+**The planner.** Turning a calendar on makes one employee for you, the planner, in your personal department, and names it in your
+config file as the employee that runs the scheduler. You can open a chat with it and ask why a block moved: it answers from the
+calendar, each block's reason and what the runs recorded, and it cannot open a run's own session (which is yours alone; see
+[who can open a run](#privacy)). Through the calendar tool's `changes` it reads what changed lately and one run's record (what it
+changed and why, what it was refused, what it decided against), and where the record holds a reason it may not give, because it
+names a private board the chat is not on, it says a reason is withheld. It is made as any employee of your own is, so it is listed under your own employees and
+can be changed or removed there; removing it sets the file's `employee` to `null` in the same action, and the reply says so. The run
+itself stays what it was: the calendar's two tools, the shipped skill and your rules. A calendar that was on before the planner existed
+is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
+several owner accounts still share the operator (say which account is the operator first), or for a board member, and turning the
+calendar on works as it did, with `employee: null`. Turning it off and on again makes no second one while the first is named in the
+file. It is made on an engine the operator allows (`calendar.runs.allowed`), the instance's default first. Its file records no model, so
+it follows the instance's default model and changing that holds no calendar; only where the operator's list of models leaves the
+default out does it record one the list names. A run is judged by the model it will really use (the employee's own, else the
+engine's configured one), and a model that is not on a list the operator wrote holds the run, with a reason that names the model and
+where to change it; it is never swapped for another. Before its name is written to your file the file is checked as a run will check
+it: if the planner would give it a problem it did not have, the planner is taken back and you are told why, with the calendar left as it was. The employee itself needs no place in
+`calendar.runs.allowed.employees`. A file that names another person's employee, or a file in a personal department that none of
+their rows backs, is refused when it is saved and when a run starts.
+
 A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times,
 blocks with work marked done, blocks that have started, or blocks starting within the next hour (unless something now
 overlaps them). It never changes an estimate you confirmed. The gateway checks each change, refuses those that break a
@@ -276,7 +535,7 @@ rule and applies the rest.
 
 ### When a run starts
 
-- **After a change**: busy time, time off, a day's hours, an auto-scheduled Todo, or something new from Google. It waits for
+- **After a change**: blocked time, days off, a day's hours, an auto-scheduled Todo, or something new from Google. It waits for
   two quiet minutes, so several changes make one run. Moving or pinning a block does not start one.
 - **Every hour**, through the **Calendar scheduler** job on the **Cron** page. The job is switched on when the first person
   turns their calendar on.
@@ -285,9 +544,14 @@ rule and applies the rest.
 If nothing has changed since the last run, no session starts and nothing is spent.
 
 To leave your calendar out of the hourly run, turn off **Run every hour** in [the settings](#settings). To stop the
-hourly run for everyone, switch the job off. Changes still start runs either way. To stop every run, set the [monthly
-limit](#costs-and-limits) to `0`. The operator then gets a message that the $0 limit is reached, up to once a day for
-each person whose run is skipped. Placement carries on without runs.
+hourly run for everyone, switch the job off. Changes still start runs either way.
+
+To stop **every** run of your calendar, turn off **AI runs** in [the settings](#settings) (`runs.enabled: false` in your
+file). Nothing then starts a run: not the hourly one, not a change, not a quick fix that asks for one, and not the round
+arrow, which says that AI runs are off. Nothing is spent, and no run is recorded. Placement carries on: a new Todo still
+gets its block, by your settings. Missing from the file means on. To stop every run for everyone instead, set the
+[monthly limit](#costs-and-limits) to `0`; the operator then gets a message that the $0 limit is reached, up to once a
+day for each person whose run is skipped.
 
 ### See how it stands
 
@@ -315,10 +579,12 @@ who, when, what it was and is now, and the reason if one was given. It covers em
 scheduler, Google Calendar, and **The calendar** itself, which makes and skips the Todos of repeating ones. Your own
 changes are not in it.
 
-**Undo** puts back one change that an employee or another person made to a block, busy time, time off, a day's hours, a
+**Undo** puts back one change that an employee or another person made to a block, blocked time and its note, days off, a day's hours, a
 schedule, a Todo's scheduling, or whether a Google event is ignored or linked to its Todo. A deleted block goes back to
-its old time, and work that can move makes way for it. If it can't go back there, for example because the time has passed
-or is busy now, or if the same thing has changed since, nothing is touched and you are told why.
+its old time, and work that can move makes way for it. So does a block that was moved by hand: it goes back to where it
+was, and if something has taken that time since, it stays where you moved it. If it can't go back there, for example
+because the time has passed or is busy now, or if the same thing has changed since, nothing is touched and you are told
+why.
 
 The rest has no Undo there. Put it right like this:
 
@@ -352,8 +618,8 @@ is going, and earlier runs cannot be undone.
 While the calendar is on, employees have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
 Friday afternoon free and move what was there." Board members have no chats; theirs is reached through a remote connector.
 
-**What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add busy
-time and time off, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
+**What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add blocked
+time (a Block time, an Unavailable, a Fixed event or Days off), with its note, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
 it, start a scheduler run, and re-plan from now. It cannot make or change a repeating Todo with this tool.
 
 **On a calendar that is not turned on,** an agent can only read it and set a Todo's scheduling, and is told that nothing
@@ -364,7 +630,7 @@ will be planned. It cannot turn one on.
 | Calendar | Agents that can use it |
 |---|---|
 | The operator's | Every employee, except in a scoped department |
-| A board member's | The member's own [remote connector](remote-mcp.md), and employees they [added to their personal board](#add-an-employee-to-your-personal-board) |
+| A board member's | The member's own [remote connector](remote-mcp.md), and employees they [added to their personal board](#your-employees) |
 
 A remote connector uses the calendar of the person it acts for. An agent the gateway started for one Todo,
 whether dispatched or handed it by a person, can also set that Todo's own scheduling, whoever's calendar it is on. It
@@ -378,17 +644,35 @@ only when you said the estimate is right. A scheduler run no longer changes it t
 
 What an agent changes is in [Recent changes](#what-others-changed) under its name, and most of it can be undone there.
 
-### Add an employee to your personal board
+### Your employees
+
+Your personal board has [employees of its own](private-boards.md#a-persons-own-employees), and none is lent to it any more.
 
 1. Open your personal board in **Todos**.
-2. Press the people icon at the top, **Employees on this board**.
-3. Choose an employee and press **Add**. **Remove** takes it off again.
+2. Press the people icon at the top, **Employees on this board**. Under **Your employees** it lists yours, with the planner among them.
+3. **Add an employee** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay and it comes off the Todos it holds in backlog or blocked (one in review, done or cancelled keeps it as its history). One it is working on now has to stop first: while it holds a Todo that is executing, the removal is refused, names the Todo, and nothing is taken off. One whose file was changed outside the app says so, with what the file now says.
 
-The employee can then read and change the Todos on that board, and sees the titles of your Google events. A board
-member's calendar is opened to it as well; the operator's is open to every employee already. It is never started on a Todo
-from a personal board: the app does not offer to assign or dispatch one.
+Where several owner accounts still share the operator, none can be made yet, and the page says so and links to [which account is the operator](#which-account-is-the-operator). A board member sees none of this.
 
-A board member can choose only employees that have worked on a board they are on.
+**Added before** lists the employees that were lent to the board before it had employees of its own. They keep what they could read (the titles of your Google events; a board member's calendar is opened to them as well, and the operator's is open to every employee already), are never started on a Todo from your personal board, and can be removed there.
+
+A Todo on your personal board is given to one of your own employees, and to nobody else: its **Agent** field and the card's **Employee** list offer them alone, and **Dispatch** starts the one it is given to (a Todo with none offers none). A board member can choose only employees that have worked on a board they are on, on boards that lend.
+
+### Your own employees
+
+An owner account can make employees of its own, which read what you read, your calendar and its Google titles included, and
+nothing more (`/api/personal-employees`; the [screen for it](#your-employees) is on your personal board). Reading your own board does not stop one from
+passing on what it read of yours, in its own words, to a colleague or on a Todo others read, and what it says marks nobody: the
+[limits above](#after-an-agent-has-read-something-private) still apply to anything it read on a private board shared with others,
+and a shared note, a skill, a label, a sprint, a connector, a hook, a cron job or a setting is never its to write.
+
+**How much it tells others is bound by its instructions only.** Nothing can tell whether a sentence to a colleague holds
+something you would rather keep, what it has said cannot be called back, and the colleague's chat is read by whoever reads that
+colleague's chats, every other owner included. **What another owner wrote earlier can still ask it:** a cron job's prompt, a
+hook's, the words of a Todo that the board walk or the operator starts, a shared note. Its author is not behind that session, so it
+may ask, and only the employee's instructions stop it from answering. Anybody who started, dispatched or woke a session, or wrote
+in it, is behind it, and with somebody else behind it a session reaches none of your employees and is messaged by none
+([who may reach it](private-boards.md#who-may-reach-it)).
 
 ### After an agent has read something private
 
@@ -397,17 +681,38 @@ what it may write, so that nothing private reaches people who may not see it:
 
 | What it writes to | What it can still do |
 |---|---|
-| The operator's calendar | Move and place blocks, add busy time and time off, change a day's hours and skip a repeating Todo, but without a title or a reason. Its busy time shows as **Busy**. It can also ignore or unlink an event, re-plan, and start a run |
-| A member's calendar | The same, with titles and reasons, if that member's calendar and personal board are the only private things it has read |
-| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Not its due or start date, and nothing else about it |
+| The operator's calendar | Move and place blocks, add blocked time and days off, change a day's hours and skip a repeating Todo, with a title, a note or a reason if it has one. Those words are kept as [private words](#private-words): only people and agents who can read every private board the agent had read are shown them, and everyone else sees **Busy** and no reason. It can also ignore or unlink an event (without a reason), re-plan, and start a run |
+| A member's calendar | The same. Words go on the calendar as they are if that member's calendar and personal board are the only private things it has read, and are kept as private words if it has read others |
+| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time or a hard deadline, but without a reason. Change its due or start date, as long as the edit is only the date. Nothing else about it: not its title, notes, person or priority, and no date with any of those beside it |
 
-So ask for new Todos, comments and new due dates before the agent reads the calendar, or start a new chat for them. A
+So ask for new Todos and comments before the agent reads the calendar, or start a new chat for them. A
 remote connector is free again [an hour after its last private read](private-boards.md#what-the-gateway-enforces).
+
+#### Private words
+
+A title or a note an agent gives after reading something private, or a reason for a change, is kept apart from the calendar: the blocked time,
+the day's change and the record of the change hold none of it. Who is shown it is worked out each time, from the boards
+the agent had read when it wrote it:
+
+- A person or agent who can read **every** one of those boards sees the words, in the calendar, in Recent changes and
+  in the answer to a write. An agent shown them is marked with those boards, as for an event's title, and is then held to
+  the same limits as above.
+- Everyone else sees **Busy**, or no note, and nothing says there is more. Google, board hooks and their run history,
+  notices, quick fixes, search and the scheduler's runs never have the words.
+- Someone who cannot see the words can still move, change or delete the block. The words stay with it. Writing the
+  title or the note again, by anyone, replaces them, and clearing the field clears them. A title or note sent back
+  exactly as it was read changes nothing, and someone who is shown none cannot clear the words by sending none, so saving
+  only a new time keeps the words private. A Fixed event whose title is private still counts as having one, so someone
+  who sees **Busy** can change its time, and is told nothing of a title.
+- Deleting busy time takes the words out of view at once and holds them with the change, so that the delete can still be
+  undone. Undoing it gives them back as private words, whoever undoes it, and the answer to the undo does not carry them.
+  They are let go once the delete has been undone.
+- If a board they came from stops being private, or is a person's board whose account is gone, nobody is shown them.
 
 ### Hooks
 
 A [board hook](board-hooks.md#calendar-events) can start an employee, run a command or send a message when
-the operator's calendar changes: busy time, time off, a moved or pinned block, a Google sync, or a Todo that becomes at
+the operator's calendar changes: blocked time, days off, a moved or pinned block, a Google sync, or a Todo that becomes at
 risk. Nothing a board member does sets one off. When an employee changes a member's calendar, a hook is told only
 whose calendar it is, what kind of change it was and how many, never the times, Todos or titles.
 
@@ -425,11 +730,87 @@ and cover only their own calendar.
 | **Working time** | Your time zone, and the schedules work may use. A member's time zone is in their account menu |
 | **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
 | **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
-| **Scheduler** | Whether your calendar is in the hourly run. The operator also chooses the engine, model, effort and employee |
-| **Run limits** | What you have used this month and today. The operator sets the [limits](#costs-and-limits) |
+| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The **planner**, your own employee that runs it, is named with a link to a chat with it; a calendar that was on before has **Add the planner**, which makes it, and each refusal is said in words (several owners still sharing the operator, a config file that has problems or would hold the runs back, no engine a run can be confined on allowed under `calendar.runs.allowed.engines`). A planner whose file names no model says it follows the default model. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
+| **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own employees (`3 runs, 2 chats, $2.40`), a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
 | **Config file** | The whole file, and the place for [your rules](#your-rules) |
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
+
+### Which account is the operator
+
+The **operator's** calendar is shared by every instance owner account. An owner who signs in with an account also has a
+calendar under their own name, which is a different place to look for the same person's work, so the app offers a choice
+between the two. **Which account is the operator?** names the account that is you, and for it the two become one:
+
+- The Todos assigned to that account, and Todos whose calendar was chosen as that account's, are planned on the operator's
+  calendar. The choice between the two is gone from the calendar and the sidebar.
+- Its own-name calendar is placed once, which lets go of the work the planner put there, and is then turned off, if
+  nothing you typed is on it: busy time, days off, changed days, repeating Todos, blocks you placed by hand, a Google
+  connection, a time zone you set, schedules or a calendar file you changed. If something is, the calendar stays on beside
+  the operator's, and so does the choice between them, and the setting says what keeps it. Nothing you typed is moved to
+  the operator's calendar for you: **Bring over**, beside the setting, does it when you press it (below).
+- A block you placed by hand on the own-name calendar stays where it is, through the choice, every later planning and
+  choosing nobody, whether or not its Todo is auto-scheduled. The operator's calendar counts its time as work already
+  planned, so the same work is not planned a second time, and the Todo is not listed as unscheduled. A block you place
+  by hand on the operator's calendar after choosing is a block of that calendar: choosing nobody puts the Todo back on the
+  own-name calendar, which lets go of the planner's blocks there, and the work is planned again.
+- Nothing is deleted. Choosing nobody puts the Todos back and turns the calendar back on if the choice turned it off.
+
+With one owner account it is the operator's by itself, once. With several, nothing changes until one of them chooses in
+**Settings → Calendar**; an owner account chooses its own account, and an agent cannot. If the account that was chosen
+stops being an owner, or is deleted, the choice lapses and the page asks again.
+
+Choosing is not confirming. Until the account is **confirmed**, other owner accounts keep both calendars as they were, and
+read the operator's. Confirming, after a list of what closes and to whom, makes the operator's calendar, Google events,
+scheduler runs, notices and personal board the operator's alone; every other owner account has a calendar and a personal board
+of its own, as a board member does, and no longer sees the operator's or a chat that has read it. See [One operator, several
+owner accounts](private-boards.md#one-operator-several-owner-accounts).
+
+Nothing turns the operator's calendar on by itself, because a calendar that is on may start runs. So where an account's
+own calendar is planning while the operator's is off, the account is not chosen by itself, the page says before you
+choose that choosing it turns the operator's calendar on, and until the operator's calendar is on the own-name calendar
+stays.
+
+Ending the choice (choosing nobody or another account, a demotion, or deleting the account) puts the Todos back on the
+account's own calendar, and turns that calendar back on only if the choice turned it off. If it was off before, it stays
+off, and those Todos are planned nowhere until its owner turns it on, which Settings says before you press, and while the
+choice reads as lapsed. While an account is the operator's, its own calendar cannot be turned on directly when nothing you
+typed is on it: use the operator's. One with something typed on it can be turned off and on again, and the setting and the choice between calendars stay while it is off, so what was typed can be got back to. Turning off always works.
+
+The setting follows an account change at the next planning after it, a restart at the latest, so for a short time after a
+change it may read as folded while the own-name calendar is still on and holds nothing. A block that was running when you
+chose stays on the calendar that was turned off, and the operator's calendar plans its whole length again, once.
+
+### Bring over
+
+When something you typed keeps the own-name calendar on, **Settings → Calendar → Which account is the operator?** offers
+**Bring over** to the chosen account, from the browser it is signed in on, once the choice is confirmed where several owner
+accounts share the instance (until then every owner account reads the operator's calendar and personal board, and what you
+typed would reach them). It shows first exactly what it will do, and does exactly that:
+
+- Busy time, days off, changed days, working hours you changed or added, blocks you placed by hand or marked done, repeating Todos and a Google
+  connection move to the operator's calendar, with their ids. The Google connection moves with its token file if the
+  operator's has none; if it has, the operator's stays and the other is disconnected. Scheduler runs never move.
+  Working hours nobody changed (the two every calendar starts with) do not move: whatever used them uses the operator's of
+  the same name instead.
+- Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
+  and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
+  sentence of the calendar's own, and the reason you typed for it is lost: copy it first if you want it. If you have no personal board the move is refused, and none is made.
+- What cannot be hidden is said before the button: the names of working hours, and the calendar file, which lands in
+  `calendar/operator.md` when that is still as shipped (otherwise it stays, and yours is shown to copy from). Where the two
+  calendars are in different zones, whole days keep their dates, and working hours with no zone of their own, changed days and
+  repeats keep their clock time, which is then another moment.
+- What would clash stays where it is and is listed: a changed day the operator's calendar has too, and a Google account when
+  the operator's has one.
+- Afterwards the other calendar is off and empty, and comes back, empty, if you end the choice. Undoing a change made there
+  before the move is refused. A calendar that holds only what stays behind (a time zone, a day the operator's has too) is
+  still turned off by the button. Pressing again, once it is off, answers that there is nothing to bring over.
+
+If the calendar file cannot be moved, the rest still moves and the dialog says so. Press **Bring over** again to finish.
+
+The button sends the fingerprint of what you read. If anything changed since, nothing moves and you are shown what it would be
+now. A scheduler run open while you press, and a Google sync under way, are not cut in half: a run's plan for a block that has
+moved is refused as out of date, and a sync writes nothing for the calendar its connection left.
 
 ### Your calendar file
 
@@ -471,6 +852,7 @@ The top, between the `---` lines, holds settings. A setting you leave out keeps 
 | `horizonDays` | `14` | How many days ahead work is planned |
 | `warnMarginDays` | `soft: 1`, `hard: 2` | Working days before a deadline at which it counts as at risk |
 | `autoScheduleNewPersonalTodos` | `false` | Auto-schedule new Todos on your personal board |
+| `runs.enabled` | `true` | Whether AI runs happen for this calendar at all. `false` stops every one and spends nothing; placement goes on |
 | `runs.hourly` | `true` | Take part in the hourly run |
 | `stackLimit` | `5` | How many open Todos a new must-do [repeating Todo](#when-one-is-missed) may stack up |
 | `dayLoadWarnPercent` | `85` | How full a day is before it is marked |
@@ -480,6 +862,28 @@ Only the operator decides which engines, models and employees these files may na
 [Costs and limits](#costs-and-limits).
 
 An engine, model or effort set on the **Calendar scheduler** cron job overrides every calendar file's.
+
+### Who can find and change these settings
+
+Everything in the table above is on **Settings → Calendar**, in your file (`calendar/operator.md` for the operator,
+`calendar/user-<id>.md` for anyone else) and, for an employee, in the `calendar` tool: `op: "settings"` reads them with what
+each means, and with `args` `set` changes some; its time zone, default schedule and work-hour schedules are read the same way and changed with `args` `timeZone`, `defaultSchedule` or `schedule`. The three are one set of settings: the screen and the tool write the file
+as the form does, leaving its comments, rules and unknown lines alone, and refuse a file with a mistake. The shipped
+`calendar` skill tells employees the same.
+
+Who may do what through the tool:
+
+- Anyone who may use a calendar may **read** its settings.
+- Only a **session acting for the calendar's owner** may **change** them. An employee the owner granted, a session that
+  acts for nobody, and a scheduler run may not. A session that has read private content may not set `effort`, which is free
+  text.
+- The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them. A call changes
+  settings or limits, not both. A change that is refused says why, each problem with its line, and whether the value was at
+  fault or the file already had a mistake.
+- The time zone, the default schedule and the work-hour schedules are written under the same rule, over the routes the app uses, so a session that may use a calendar and does not act for its owner reads them and cannot change them. Each is one kind of change to a call.
+- Turning a calendar on, and choosing which account is the operator, are a person's to do in the app, never a session's.
+
+An employee also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
 
 ### Your rules
 
@@ -492,7 +896,7 @@ Below the settings, write rules in your own words:
 ```
 
 A run reads them as guidance. Placement does not read them, so a new block may break a rule until the next run. Pins,
-fixed times, busy time and time off always win. Text inside `<!-- -->` is ignored, so write your rules outside the
+fixed times, blocked time and days off always win. Text inside `<!-- -->` is ignored, so write your rules outside the
 example comment.
 
 ### If the file has a mistake
@@ -506,15 +910,15 @@ something a file names. Everyone sees their own file's mistakes only.
 
 ## Costs and limits
 
-Only runs use an AI model. The operator limits them in `config.yaml`, or the first four under **Run limits** in
+Only runs use an AI model. The operator limits them in `config.yaml`, or under **Run limits** in
 **Settings → Calendar**. Everyone sees there what they have used:
 
 ```yaml
 calendar:
   maxRunsPerUserPerDay: 30      # runs started per person per day
   runs:
-    monthlyUsdPerUser: 10       # US dollars per person per month; 0 stops every run
-    allowUnpricedModels: false  # true lets runs use a model whose price is not known
+    monthlyUsdPerUser: 10       # US dollars per person per month; leave it out or null for no limit; 0 stops every run
+    allowUnpricedModels: false  # a model whose price is not known: see below
     concurrency: 2              # runs at once on the whole instance
     deadlineMin: 15             # a run taking longer is stopped, and changes nothing
     allowed:                    # what people's calendar files may name
@@ -523,20 +927,31 @@ calendar:
       employees: []
 ```
 
-The numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and
+There is **no monthly limit** until the operator sets one: leave `monthlyUsdPerUser` out, or `null`, or choose **No limit**
+under **Run limits**. The other numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and
 that engine's default model, and no employee.
 
 - **At a limit**, runs are skipped until the next day or month in that person's time zone. The operator is told once a day.
   Placement carries on.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
+- **A monthly limit stops runs only**, on what runs cost. The chats of a person's own employees are shown in their month's figure and never count towards the limit. The one exception is a board member, whose employees run on the company's account only once an owner allows them: see [What a board member's employees may spend](#what-a-board-members-employees-may-spend).
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
-- **A model with no known price holds the runs**, because the monthly limit cannot be applied to it. The
+- **With no monthly limit, spend is shown and not capped.** **Run limits** says what this month has cost so far, and what each
+  person has cost: their runs plus their own employees' chats (a run's own session counts once, and a chat counts what its turns
+  this month cost, whenever it began; the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
+  there are runs whose cost cannot be told. **The limit on runs a day (30 for each person unless the operator changes it) is
+  then the only brake** on a fault that keeps starting runs, unless the scheduler works as an employee with a budget of its
+  own (below), so **Run limits** shows today's count beside the spend.
+- **With a monthly limit, a model with no known price holds the runs**, because the limit cannot be applied to it. The
   **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
   **Allow models without a known price** in **Settings → Calendar**. The monthly limit then does nothing for such runs, and
   the daily limit still applies. Runs on `opencode` report their own cost, and local `ollama/` models are free, so neither
-  is held.
+  is held. With **no** limit nothing is held for want of a price, unless `allowUnpricedModels: false` says so in so many
+  words.
+- **Upgrading.** An instance that set `monthlyUsdPerUser` keeps its limit. One that never did had a limit of $10 a month per
+  person, and has none from this version on. Set one to have it back.
 - **An employee's own budget** also stops runs that work as that employee.
 
 Some spending is **not counted**, so your bill can be higher than the figure shown:
@@ -547,6 +962,59 @@ Some spending is **not counted**, so your bill can be higher than the figure sho
 
 Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in
 `calendar.runs.allowed.engines` and in each calendar file, or every run is skipped.
+
+### What a board member's employees may spend
+
+A board member's own employees run on the company's account, so they are **off until an owner allows them** for that member. Nothing
+in the app makes a member's employee yet; this is what the owners set first, in People (`GET`, `PUT` and `DELETE
+/api/people/:id/employee-allowance`, owners only and never an agent's session).
+
+- **A limit for each month, in dollars,** which the owner writes: there is no default, and `0` is a limit. It counts the member's
+  chats, the work on their Todos and their scheduler runs together, each turn in the month it ran, by what it cost. The month runs
+  from the 1st to the 1st in the time zone of the member's calendar (their own, else the instance's). A chat begun last month
+  counts this month's turns only.
+- **A chat runs on the model it names, else its own, else the engine's configured one**, and one that names none is refused, telling
+  the member to pick an allowed model in the assistant's settings and the owners once why: the engine's own default was never ticked. A turn that waits for a place among the two is not run if it was stopped meanwhile, even if a message was sent straight after.
+- **Engines and models** are ticked by the owner from those that can be held and have a known price, with the Claude Code login
+  they run on.
+- **The limit is asked before every turn and before every scheduler run on the member's calendar.** At the limit nothing starts,
+  and the chat or the run says so with the day it starts again; the owners are told once in the month. A turn that is running
+  finishes. **A member has at most two turns at once**, chats, Todo work and runs together: the next waits, is asked again
+  when it gets its turn, and then runs.
+- **A turn whose cost is not known** (it reached a model and reported tokens with no cost and the model has no price, or the engine itself said it could not
+  cost it; a turn that failed before anything ran, or that the allowance refused, is not one) is not free. Nothing of the member's
+  starts until the month ends, and the owners are told once. **An owner saving the member's allowance clears it**, raising the
+  limit or saving it as it is: what ran before the save counts at zero, a later unknown turn holds again, and the owners are told
+  again. Nothing else clears it, and the member can't. The allowance's page says that a turn of unknown cost holds them and that
+  saving clears it.
+- **A scheduler run that does not start says the real reason**: "this member's limit is $0", "this member's limit of $N a month
+  has been reached", or "a turn of this member's employees has no known cost", with "their employees are not on" when they are
+  turned off. It is filed under the nearest skip reason, since the run table has no other, and never reads as the
+  scheduler's own spending limit or as an unpriced model.
+- **Turning it off** keeps the limit. Their employees' chats and Todo work do not start; the scheduler goes on without an
+  employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
+- On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.
+
+### A board member's chats with their employees
+
+Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`; the screens for it come later,
+and so does the route that makes a member's employee). A member lists, opens, starts, writes in, stops and archives the chats of their own
+employees that were held from the start. Any other chat, a scheduler run's included, is to them a chat that does not exist: the same answer
+as for an id nobody made. Search, the terminal, voice, files, attachments, copy and the queue's controls are not open to a member, and the
+socket they already have is sent only the words and changes of their own chats.
+
+- A message waits behind a turn that is running and never cuts it off. If their employees are off or at the limit, they are told so and
+  nothing waits. A message sent to a chat that was stopped starts it again.
+- **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
+  and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
+  last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the employee's persona or which Todo a chat is about,
+  in a list, a search, the cost report, a feed or a socket.
+- **An owner can stop** one chat, or every chat of the member's that runs or waits. The member is told it was an owner; a stop where nothing runs or waits records nothing.
+- **Turning their employees off, disabling the account and deleting it** each end what is running and start nothing. Turning them off keeps
+  the chats and the scheduler goes on without an employee; disabling and switching on again finds everything as it was; deleting takes the
+  employees away and leaves the chats stored, which nobody can open.
+- **A member made an owner** has their held chats stopped. They read them in their own list, as any chat, and cannot write in them: a new chat
+  is free. **An owner made a member** has what runs of theirs stopped, and the chats they had as an owner do not open for them.
 
 ## Google Calendar
 
@@ -596,7 +1064,7 @@ Hundredfold syncs every 15 minutes, and when you press **Sync now**.
 **Reading.** For each of your calendars choose **Read** (events keep work out of their time), **Ignore** (shown, but
 the time stays free for work) or **Off**. From an event Hundredfold keeps its title, time, whether it is busy and
 whether you may edit it. Descriptions and guest lists are read only when an event is turned into a Todo. Only you,
-agents acting for you and employees you [added to your personal board](#add-an-employee-to-your-personal-board) see an event's title.
+agents acting for you and employees you [added to your personal board](#your-employees) see an event's title.
 
 **Writing.** Work blocks, fixed-time Todos and deadlines go to one calendar named **Hundredfold**, which it creates.
 Every event there is private and marked as Hundredfold's. Blocks and fixed times are busy; deadlines are free.
@@ -629,7 +1097,9 @@ Select an event on the calendar:
 - **Unlink** stops the two following each other. Both stay.
 - **Ignore** keeps the event on the calendar and frees its time for work. **Stop ignoring** takes it back.
 
-While the two are linked, the calendar shows both: the event, and the Todo at the same time.
+While the two are linked, the calendar shows the event once, with its Todo's id on it, and not the Todo's block as well.
+Unlink them and both are shown. Select the event to **Mark done** (beside **Unlink**), which counts its whole time as
+progress, as it does on a block.
 
 Only what fits the event is offered. An all-day event, shown above the day's hours, can be ignored but not made a Todo. A
 linked event is not ignored as well, because its Todo holds its time. To bring back an event whose whole calendar is
@@ -710,11 +1180,14 @@ A failed sync shows on the member's own settings page. The operator's message ch
 An account with the Owner role counts as the operator, so every such account sees the operator's calendar in full.
 
 **Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
-shown" below. A run on a member's calendar can be read only by that member. The operator can stop one, and sees only its
-employee, engine, cost and times. A run on the operator's calendar can be read by the operator and by employees' sessions.
-If it read a Todo on a private board, sessions that are not on that board cannot read it.
+shown" below. A run can be read only by the person whose calendar it planned, in the app: on the operator's calendar as on a
+member's. No employee's session opens one, not even one of the person's own employees, and a connector does not either; that
+holds for runs made before this rule, since it is decided from the run's own record. A copy of a run is refused, a `~` tag does
+not reach it, and nobody else messages it. An owner can stop one, and sees only its employee, engine, cost and times. The run's
+record (which blocks it moved, and its reasons) is read as before, by whoever may open the calendar and is on every board the
+run carried. If it read a Todo on a private board, sessions that are not on that board cannot read it.
 
-**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles. Keep private
+**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from words an agent gave after reading something private (see [private words](#private-words)). Keep private
 appointments in Google, or give the block a neutral title such as "Appointment".
 
 **Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule

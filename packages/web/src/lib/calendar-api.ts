@@ -1,4 +1,5 @@
-import { del, get, patch, post, put } from "./api"
+import { ApiError, del, get, patch, post, put } from "./api"
+import { authFetch } from "./auth"
 
 /* The calendar's HTTP surface as the views read it (specs/013-todo-calendar/contracts/calendar-api.md). The
  * routes answer only while the calendar is enabled. A request with no owner is about the caller's own calendar:
@@ -32,10 +33,16 @@ export interface RepeatWire {
   until?: string
 }
 
+/** What a busy row is: Unavailable (and, all day, Days off), a Block time, or a Fixed event. */
+export type BusyKindWire = "unavailable" | "block" | "event"
+
 export interface BusyWire {
   id: string
+  kind: BusyKindWire
   /** Null when it was given none, and it reads as "Busy". */
   title: string | null
+  /** Why it is blocked, or null: none, or one the reader is not shown. */
+  note: string | null
   start: string
   end: string
   allDay: boolean
@@ -64,13 +71,27 @@ export interface ExternalWire {
   editable?: boolean
   /** The Todo it was turned into. */
   todoId?: string
+  /** With `todoId`: the block that holds the Todo's time, which the read leaves out as the same thing seen twice, and how much of it is done. */
+  blockId?: string
+  doneMin?: number
 }
 
 export type EstimateKindWire = "confirmed" | "suggested" | "default"
 export type BlockSourceWire = "placer" | "run" | "person" | "fixed" | "google"
 
+/** A board the reply names, and its colour's number: 0 is the personal one, and the others are 1 to 5 in the order the
+ *  boards were made, then again from 1. Everybody is sent the same number for a board. */
+export interface BoardHueWire {
+  slug: string
+  displayName: string | null
+  hue: number
+  personal?: true
+}
+
 export interface BlockWire {
   id: string
+  /** Its Todo's board, by slug; absent where the Todo is not told, or is on none. */
+  board?: string
   /** Absent for a viewer who may not read the Todo: the block then reads as busy time. */
   todoId?: string
   title?: string | null
@@ -89,6 +110,7 @@ export interface BlockWire {
 }
 
 export interface DeadlineWire {
+  board?: string
   todoId: string
   title: string
   dueAt: string
@@ -97,9 +119,42 @@ export interface DeadlineWire {
   state: DeadlineStateWire | null
 }
 
-export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot"
+/**
+ * One occurrence of a repeating Todo still to come, before its Todo is made. Not a Todo: it has no number, block or
+ * state, and opens its repeat. `date` is the day in the calendar's own zone; `start` and `end` are set for a fixed time,
+ * and both null for a repeat with no set time, which is a line on its day and not at an hour.
+ */
+export interface PreviewWire {
+  board?: string
+  seriesId: string
+  date: string
+  start: string | null
+  end: string | null
+  /** Empty for a reader who may not read the repeat's board, and then `private` is true. */
+  title: string
+  private: boolean
+  /**
+   * Only on a repeat that starts its employee, which takes no time of the person's and so has no `start` and `end`: the instant it
+   * starts, or null when it starts as its day begins. Drawn as a line on its day.
+   */
+  startsAt?: string | null
+}
+
+/** A repeat's Todo that starts its employee at `at`, or as its day begins (`dateOnly`): a line on its day, never a block (call C89). */
+export interface StartWire {
+  board?: string
+  todoId: string
+  title: string
+  /** Whom it starts, a name. */
+  employee: string | null
+  at: string
+  dateOnly: boolean
+}
+
+export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started"
 
 export interface UnscheduledWire {
+  board?: string
   todoId: string
   title: string
   dueAt: string | null
@@ -108,7 +163,9 @@ export interface UnscheduledWire {
   reason: UnplacedWhy | null
 }
 
-export type AtRiskWire =
+export type AtRiskWire = { board?: string } & AtRiskKind
+
+type AtRiskKind =
   | { kind: "deadline"; todoId: string; title: string | null; state: Exclude<DeadlineStateWire, "on_track">; shortfallMin: number; dueAt?: string; reason?: string | null }
   | { kind: "unplaced"; todoId: string; title: string | null; min: number; why: UnplacedWhy }
   | { kind: "needs_estimate"; todoId: string; title: string | null }
@@ -170,7 +227,8 @@ export interface UndoWire {
   hidden?: true
 }
 
-export type StartRunWire = { runId: string } | { skipped: RunSkipWire } | { followUp: true }
+/** `runs_off`: the person has switched AI runs off, so none started and nothing was recorded. */
+export type StartRunWire = { runId: string } | { skipped: RunSkipWire | "runs_off"; why?: string } | { followUp: true }
 
 export interface SyncWire {
   connected: boolean
@@ -181,6 +239,7 @@ export interface SyncWire {
 
 export interface BlockChangeWire {
   kind: "added" | "moved" | "removed"
+  board?: string
   blockId: string
   todoId: string
   title: string | null
@@ -229,6 +288,12 @@ export interface CalendarWire {
   external: ExternalWire[]
   blocks: BlockWire[]
   deadlines: DeadlineWire[]
+  /** The Todos a repeat will start an employee on; absent from a gateway that does not send them. */
+  starts?: StartWire[]
+  /** Each repeat's days to come that have no Todo yet; absent from a gateway that does not send them. */
+  previews?: PreviewWire[]
+  /** The boards of what the reply names, in the order they were made; absent from a gateway that does not send them. */
+  boards?: BoardHueWire[]
   unscheduled: UnscheduledWire[]
   atRisk: AtRiskWire[]
   days: DayLoadWire[]
@@ -240,11 +305,23 @@ export interface CalendarWire {
   nextRunAt: string | null
 }
 
+/** The scheduler's employee, and whether the app offers to make one (`planner` in the calendar's settings). */
+export interface PlannerWire {
+  /** What the calendar file names as the scheduler's employee, or null. */
+  employee: string | null
+  /** The calendar is on, names none, and its person may have one: one button makes it. */
+  offer: boolean
+  /** Why none may be made now, or null where one may. */
+  unavailable: "operator_account_unset" | "board_member" | null
+}
+
 export interface CalendarSettingsWire {
   owner: string
   enabled: boolean
   timeZone: string
   defaultScheduleId: string | null
+  /** Absent from a gateway that does not make planners. */
+  planner?: PlannerWire
   /** The config file, relative to the instance home. */
   configPath?: string
   /** What is wrong with the owner's config file; runs are held until it is put right. */
@@ -293,8 +370,10 @@ export interface SeriesTemplateWire {
   body?: string | null
   priority?: number
   estimateMin?: number | null
-  /** The employee each Todo is handed to; set by an agent or the API, and taken off here. */
+  /** The employee each Todo is handed to. */
   assignee?: string | null
+  /** Each Todo starts that employee at its time, or as its day begins (call C89). On for a series only with an assignee. */
+  autoStart?: boolean
 }
 
 export type OccurrenceOutcomeWire = "done" | "skipped" | "skipped_by_person"
@@ -364,6 +443,123 @@ export const getCalendar = (params: { owner?: string; from: string; to: string }
 export const getCalendarSettings = (owner?: string) =>
   get<CalendarSettingsWire>(`/api/calendar/settings${query({ owner })}`)
 
+/** Which owner account is the operator (call C60): its own-name calendar folds into the Operator's unless something typed keeps it. */
+export interface OperatorAccountWire {
+  accountId: string | null
+  /** An account was chosen and has since stopped being an active owner, so the choice is asked for again. */
+  lapsed: boolean
+  /** `merged`: the chosen account's own-name calendar is the Operator's. `kept`: it stays, for what is typed on it. */
+  state: "unset" | "merged" | "kept"
+  keptFor: string[]
+  /** The account's own-name calendar is off and the choice did not turn it off, so ending the choice does not bring it back. */
+  ownCalendarStaysOff?: boolean
+  /** The chosen account's own-name calendar is on. */
+  ownCalendarOn?: boolean
+  /** `turnsOnOperator`: this account's own calendar is on while the Operator's is off, so choosing it turns the Operator's on. */
+  choices: Array<{ id: string; displayName: string; turnsOnOperator?: boolean }>
+  /** `never`: nobody chose. `unset`: chosen to be nobody, which shares everything. `lapsed`: the chosen account is no longer an active owner. */
+  choice: "never" | "unset" | "chosen" | "lapsed"
+  /** Who chose and when: an account's slot (`user:<id>`), `gateway-token` or `auto`. */
+  chosenBy: string | null
+  chosenAt: string | null
+  /** Confirmed: every other owner account has lost sight of what is personal to the operator. Until then nothing is closed (call C79). */
+  confirmed: boolean
+  confirmedAt: string | null
+  /** What was done to the setting lately, newest first, so nobody changes who the operator is unseen. */
+  events: Array<{ id: number; at: string; kind: "chosen" | "confirmed" | "handed_over" | "unset" | "recovered"; by: string; accountId: string | null; detail: string | null }>
+  /** Another owner account cannot be made until this is decided. */
+  secondOwnerBlocked: boolean
+}
+
+/** What confirming an account would close and to whom, which the page lists before its button (call C79). */
+export interface OperatorClosingWire {
+  accountId: string
+  otherOwners: Array<{ id: string; displayName: string }>
+  boards: Array<{ department: string; kind: "personal" | "private"; closesTo: "other-owners" | "operator" }>
+  browsers: Array<{ id: string; name: string; kind: string; lastSeenAt: string }>
+  connectors: Array<{ email: string }>
+  messaging: Array<{ id: string; type: string; answers: string }>
+  chatsActingForNobody: number
+  resetLinks: number
+  ownBrowsers: Array<{ id: string; name: string; lastSeenAt: string }>
+  cannotStop: string
+}
+
+export const getOperatorAccount = () => get<OperatorAccountWire>("/api/calendar/operator-account")
+export const getOperatorClosing = (accountId: string) =>
+  get<OperatorClosingWire>(`/api/calendar/operator-account/closing?accountId=${encodeURIComponent(accountId)}`)
+/** `confirm` closes what is personal; `share` is the say-so for unsetting a confirmed choice; `signOutOthers` ends the account's other browsers. */
+export const setOperatorAccount = (accountId: string | null, options: { confirm?: boolean; share?: boolean; signOutOthers?: boolean } = {}) =>
+  patch<OperatorAccountWire>("/api/calendar/operator-account", { accountId, ...options })
+
+/** What Bring over would do, or has done, to what was typed on the operator's account's other calendar (call C80). Never a word that was typed. */
+export interface BringOverWire {
+  /** The plan as a hash: sent with the button, so that what is done is what was read. */
+  fingerprint: string
+  from: string
+  /** What moves, by table. */
+  moves: Record<string, number>
+  /** Rows that go, being the calendar's own to write again. */
+  deleted: Record<string, number>
+  left: Array<{ what: string; why: string }>
+  /** What others can read afterwards: the names of working hours, and the calendar file. */
+  named: { schedules: string[]; file?: { text: string; replaces: boolean } }
+  /** Typed words that become private words, which everybody but their owner reads as "Busy". */
+  privateWords: number
+  zones: { from: string; to: string; differ: boolean }
+  keepsClockTime: { workHours: string[]; changedDays: number; repeats: number }
+  /** The Operator's calendar is turned on by it. */
+  turnsOnOperator: boolean
+  /** Nothing is carried: the calendar is only turned off, and what keeps it on stays where it is. */
+  closesOnly: boolean
+  /** Reasons on blocks that move, which a block's one sentence of the calendar's own replaces: they are not kept. */
+  replacedReasons: number
+  /** The Operator's calendar, turned on, takes this calendar's zone; false when it keeps one of its own. */
+  takesZone: boolean
+}
+
+export type BringOverAnswer =
+  | { kind: "ready"; preview: BringOverWire }
+  /** There is nothing to move; what stays behind is still told. */
+  | { kind: "nothing"; preview: BringOverWire }
+  /** What would be done is no longer what was read: nothing moved, and this is what it is now. */
+  | { kind: "changed"; preview: BringOverWire }
+  /** `unfinished` is what could not be moved although the rest was (the calendar file): pressing again finishes it. */
+  | { kind: "moved"; preview: BringOverWire; unfinished: string[] }
+
+async function bringOverCall(body: Record<string, unknown>): Promise<BringOverAnswer> {
+  const res = await authFetch("/api/calendar/bring-over", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  })
+  const answer = (await res.json().catch(() => ({}))) as Partial<BringOverWire> & { error?: string; code?: string; preview?: BringOverWire; moved?: boolean; unfinished?: string[] }
+  if (res.ok && answer.moved) return { kind: "moved", preview: answer as BringOverWire, unfinished: answer.unfinished ?? [] }
+  if (res.ok) return { kind: "ready", preview: answer as BringOverWire }
+  if (answer.preview && answer.code === "nothing_to_bring") return { kind: "nothing", preview: answer.preview }
+  if (answer.preview && answer.code === "bring_over_changed") return { kind: "changed", preview: answer.preview }
+  throw new ApiError(res.status, answer.error ?? `API error: ${res.status}`, answer.code)
+}
+
+/** What asking for the planner came to: made, or refused with the gateway's own name for why (and the problems it lists, if any). */
+export type PlannerAnswer =
+  | { made: true; employee: string }
+  | { made: false; code: string; error: string; problems: string[] }
+
+const PLANNER_REFUSALS = new Set(["operator_account_unset", "planner_not_for_members", "planner_not_needed", "calendar_config_uneditable", "planner_no_engine", "planner_would_hold_runs", "planner_failed", "calendar_off"])
+
+/** `POST /api/calendar/planner`: the one button for a calendar that is on and has none. */
+export async function makePlanner(owner?: string): Promise<PlannerAnswer> {
+  const res = await authFetch("/api/calendar/planner", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(owner ? { owner } : {}),
+  })
+  const reply = (await res.json().catch(() => ({}))) as { made?: boolean; employee?: string; error?: string; code?: string; problems?: string[] }
+  if (res.ok && reply.made && reply.employee) return { made: true, employee: reply.employee }
+  if (reply.code && PLANNER_REFUSALS.has(reply.code)) return { made: false, code: reply.code, error: reply.error ?? "", problems: reply.problems ?? [] }
+  throw new ApiError(res.status, reply.error ?? `API error: ${res.status}`, reply.code)
+}
+
+export const previewBringOver = () => bringOverCall({ preview: true })
+export const bringOver = (fingerprint: string) => bringOverCall({ fingerprint })
+
 export const enableCalendar = (owner?: string) =>
   patch<CalendarSettingsWire>("/api/calendar/settings", { ...(owner ? { owner } : {}), enabled: true })
 
@@ -374,7 +570,12 @@ export const putSchedule = ({ id, ...schedule }: ScheduleWire) => put(`/api/cale
 export const deleteSchedule = (id: string) => del(`/api/calendar/schedules/${encodeURIComponent(id)}`)
 
 export interface BusyInput {
-  title: string | null
+  /** Which kind a new one is; a stored one keeps its own. */
+  kind?: BusyKindWire
+  /** Left out when it was not edited: the gateway then keeps the words it has. */
+  title?: string | null
+  /** The same for the note: null clears it. */
+  note?: string | null
   start: string
   end: string
   allDay: boolean
@@ -389,8 +590,8 @@ export const createBusy = (owner: string | undefined, input: BusyInput) => post(
 export const patchBusy = (id: string, input: Partial<BusyInput>) => patch(`/api/calendar/busy/${enc(id)}`, input)
 export const deleteBusy = (id: string) => del(`/api/calendar/busy/${enc(id)}`)
 
-export const createTimeOff = (owner: string | undefined, from: string, to: string) =>
-  post("/api/calendar/time-off", owned(owner, { from, to }))
+export const createTimeOff = (owner: string | undefined, from: string, to: string, note?: string) =>
+  post("/api/calendar/time-off", owned(owner, { from, to, ...(note ? { note } : {}) }))
 
 export const putOverride = (owner: string | undefined, date: string, kind: OverrideKind, ranges: WallRange[]) =>
   put(`/api/calendar/overrides/${enc(date)}`, owned(owner, { kind, ranges }))

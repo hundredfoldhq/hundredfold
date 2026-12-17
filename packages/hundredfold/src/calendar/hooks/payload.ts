@@ -6,6 +6,7 @@ import type { BoardHookConfig, CalendarHookEvent } from "../../shared/board-hook
 import { getWorkItem } from "../../work-items/store.js";
 import { hearRunSession } from "../privacy/calendar-replies.js";
 import { dispatchRefusal } from "../privacy/dispatch-refusal.js";
+import { BOARD_ONLY } from "../privacy/personal-employees.js";
 import { boardMemberIdOf, privateBoardOfTodo, Visibility } from "../privacy/readable.js";
 import { readRun } from "../runs/store.js";
 import type { RawEntry, RawEvent } from "./events.js";
@@ -66,7 +67,7 @@ const nobody = (db: DatabaseType): Visibility => new Visibility(db, { kind: "nob
 function standing(db: DatabaseType, audience: Audience, todoId: string): "open" | "private" | "closed" {
   const item = getWorkItem(todoId);
   if (!item || !privateBoardOfTodo(db, item)) return "open";
-  return audience.kind === "employee" && dispatchRefusal(db, item, audience.employee) === undefined ? "private" : "closed";
+  return audience.kind === "employee" && dispatchRefusal(db, item, audience.employee, BOARD_ONLY) === undefined ? "private" : "closed";
 }
 
 function reasonFor(db: DatabaseType, raw: RawEvent, reason: string | null): string | null {

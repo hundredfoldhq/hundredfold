@@ -1,3 +1,4 @@
+import { UNKNOWN_BEHIND } from "../../calendar/privacy/session-people.js";
 import type { Session } from "../../shared/types.js";
 import { PluginHostError } from "./errors.js";
 import { requirePluginHostGateway } from "./gateway-link.js";
@@ -25,6 +26,8 @@ export function sessionVerbs(pluginId: string): PluginHostSessions {
         engine: request.engine,
         model: request.model,
         provenance: { source: "plugin", sourceRef: provenanceRef(pluginId) },
+        // A plugin is no person the gateway can name: what it starts counts as somebody else once the operator is confirmed.
+        behind: UNKNOWN_BEHIND,
       });
       if (!outcome.ok) {
         throw new PluginHostError(

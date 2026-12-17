@@ -243,8 +243,8 @@ the at-risk list changed or a Google sync brings changes in), on the next turn o
 
 | Event | Fires when | Carries |
 |---|---|---|
-| `calendar.time_off_changed` | an all-day busy block or a day override is added, changed or removed | `busy` and `override` entries |
-| `calendar.busy_changed` | a timed busy block is added, changed or removed | `busy` entries |
+| `calendar.time_off_changed` | Days off (an all-day busy block), a Block time or a day override is added, changed or removed | `busy` and `override` entries |
+| `calendar.busy_changed` | an Unavailable or a Fixed event (a timed busy block that is not a Block time) is added, changed or removed | `busy` entries, each with its `kind` (`unavailable`, `block` or `event`) and never its note |
 | `calendar.block_changed` | a work block is pinned, unpinned or moved by anyone but the placer | `block` entries, each with `ops` (`pinned`, `unpinned`, `moved`) and, for a move, `from` |
 | `calendar.synced` | a Google sync brought changes in | none |
 | `calendar.at_risk_changed` | a Todo entered or left the at-risk list (`at_risk`, `will_miss`) when the calendar was placed | `deadline` entries with `from` and `to` |
@@ -294,7 +294,7 @@ everyone whose changes they settle. The Todos a repeating Todo makes, and those 
 closed by whoever last set it to repeat, or, on a member's calendar, by the member. That is kept (`calendar_causes`) until a repair or a run has settled them, so it
 outlives a restart, a repair that fails and a run that comes to nothing.
 
-**Run log.** Table `calendar_hook_runs` (there is no `todo_id` to put in `board_hook_runs`): `id` (also the fire id, `chf_…`),
+**Run log.** The Hooks page and `GET /api/hooks/runs` list these runs with the Todo hooks' own. Table `calendar_hook_runs` (there is no `todo_id` to put in `board_hook_runs`): `id` (also the fire id, `chf_…`),
 `hook_id`, `event`, `owner`, `action`, `status`, `chain`, `started_at`, `ended_at`, `error`, and `payload_digest`, a
 fingerprint of what the hook was sent, so the log holds no title. Rows older than 30 days are pruned at write time,
 and rows still `running` from a previous process are marked `interrupted` at start.
@@ -305,8 +305,8 @@ Block-start notifications and the daily plan (FR-037) are not hooks. They are of
 turns them on in its config file (`notify: { blockStart, leadMin, dailyPlan }`), and with them off, or the calendar
 off, nothing is scheduled and nothing is sent. A notice goes to its calendar's owner only: to their open web app and,
 for the operator's calendar alone, through the operator's connector. The web app shows it as a browser notification
-where that is allowed, else as a notice in the app; the mobile shell has no notifications of its own yet, so it shows
-the notice in the app. The daily
+where that is allowed, else as a notice in the app; the mobile shell also sets each one on the phone ahead of time, so it
+arrives with the app in the background (see [On the phone](calendar.md#on-the-phone)). The daily
 plan goes out when the owner's working day starts, in the owner's time zone; a block start goes out `leadMin` minutes
 before it. What was told is kept, so a restart, or a block placed again at a time it was told for, does not tell twice.
 Someone who has only the app is told when it is open: a notice that fell due while it was shut is shown when they open
@@ -374,8 +374,13 @@ previous process are marked `interrupted`.
   `lastFiredAt` and `lastStatus` are the hook's newest run, on a Todo or a calendar event.
 - `GET /api/hooks/runs?hook=&status=&todo=&limit=&before=` → `{ runs: HookRun[], nextBefore: string | null }`,
   newest first, `limit` default 50, max 200, `before` a run id cursor. List rows omit `payload` and `output`.
-  Runs on calendar events are not listed.
-- `GET /api/hooks/runs/:id` → `{ run: HookRun }` with `payload` and `output`.
+  Runs on Todo events and on calendar events are one list, in start order (a Todo's run first when two started in the
+  same millisecond, then in the order written), and `before` pages across both. Each row says which it is (`kind`:
+  `todo` or `calendar`); a calendar run has `owner` (whose calendar), an empty `todoId` and no session. `todo=` lists
+  only a Todo's runs. Of a member's calendar a row says whose it is, which event and which hook, and no more than the hook
+  was told (C41): a failed action's message is not shown for it.
+- `GET /api/hooks/runs/:id` → `{ run: HookRun }` with `payload` and `output` (both null for a calendar run, which keeps
+  only a fingerprint of what was sent).
 - `POST /api/hooks/:name/enabled` `{ enabled: boolean }` → `{ ok: true }`. Edits that hook's
   `enabled` key in `config.yaml` in place (comments preserved) and reloads config.
 

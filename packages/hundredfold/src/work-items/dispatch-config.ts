@@ -273,7 +273,7 @@ export function resolveTodoDispatch(workItemId: string, employee?: string | null
   | { ok: false; error: string } {
   const stored = getTodoDispatchConfig(workItemId);
   // FR-077: what the session is told first, when the Todo (or the session handing it over) carries private content.
-  const notice = privateNoticePrefix(initDb(), { todos: [workItemId], sessions: from ? [from] : [] });
+  const notice = privateNoticePrefix(initDb(), { todos: [workItemId], speaking: from ? [from.id] : [] });
   if (!stored) return { ok: true, preamble: { prefix: notice, engine: null, model: null } };
 
   // An override stored before its Todo's department was scoped (or the Todo moved

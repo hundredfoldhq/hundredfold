@@ -1,7 +1,7 @@
 import { departmentTitleOf } from "@/lib/department-name"
 import { useBoardsForSeries } from "../use-series"
 
-export interface BoardOption { value: string; label: string }
+export interface BoardOption { value: string; label: string; personal?: true }
 
 const NONE: BoardOption[] = []
 
@@ -11,5 +11,5 @@ const NONE: BoardOption[] = []
  */
 export function useSeriesBoards(owner: string | undefined): BoardOption[] {
   const boards = useBoardsForSeries(owner).data
-  return boards?.map((board) => ({ value: board.slug, label: departmentTitleOf(board, board.slug) })) ?? NONE
+  return boards?.map((board) => ({ value: board.slug, label: departmentTitleOf(board, board.slug), ...(board.personal ? { personal: true as const } : {}) })) ?? NONE
 }

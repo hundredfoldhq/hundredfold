@@ -12,12 +12,12 @@ import { unknownTodoLike } from "./unknown-todo.js";
  * narrowed where they are queried. While no board is private this does nothing at all.
  */
 
-/** Routes whose own answer for an unknown Todo names it. */
-const NAMED_NOT_FOUND = [
-  "/api/work-items/:id/dispatch",
-  "/api/work-items/:id/dispatch-schedule",
-  "/api/work-items/:id/sessions/:sessionId/detach",
-  "/api/work-items/:id/sessions/:sessionId/reattach",
+/** Routes whose own answer for an unknown Todo names it, and the one method each gives it to: any other falls to the plain 404. */
+const NAMED_NOT_FOUND: ReadonlyArray<readonly [string, string]> = [
+  ["POST", "/api/work-items/:id/dispatch"],
+  ["DELETE", "/api/work-items/:id/dispatch-schedule"],
+  ["POST", "/api/work-items/:id/sessions/:sessionId/detach"],
+  ["POST", "/api/work-items/:id/sessions/:sessionId/reattach"],
 ];
 
 interface BodyRule {
@@ -53,7 +53,7 @@ function todoInPath(pathname: string): string | undefined {
 function refuseHiddenPath(res: ServerResponse, route: ParsedRoute, visibility: Visibility): boolean {
   const id = todoInPath(route.pathname);
   if (!id || visibility.canReadTodo(id)) return false;
-  if (NAMED_NOT_FOUND.some((named) => matchRoute(named, route.pathname) !== null)) {
+  if (NAMED_NOT_FOUND.some(([method, named]) => method === route.method && matchRoute(named, route.pathname) !== null)) {
     json(res, { error: `Todo ${id} not found` }, 404);
     return true;
   }

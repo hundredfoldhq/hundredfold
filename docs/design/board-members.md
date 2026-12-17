@@ -24,6 +24,9 @@ board, and no way to tell two people apart.
 
 - Sending email. An invite is a link the inviter copies and delivers. Mail delivery is a
   later, optional transport behind the same invite record.
+- *(Decided on 2026-12-16 and not built: board members get employees of their own, on their personal board alone, once
+  an owner allows it. The design is section 6 of `specs/013-todo-calendar/personal-department.md`. What it changes here is
+  marked "spec 013, C9x".)*
 - Members spending money: a member cannot dispatch, assign employees, start agents, or wake
   anyone with an `@mention`. Their Todos are created unassigned and never auto-started.
 - Assigning a Todo to a human **as its agent**. A person is shown as the creator and last toucher of a Todo, and may be
@@ -153,13 +156,18 @@ general API's routes needs auditing, and a route added later is closed to member
 deliberately added to the member router. Tests prove a member cookie is refused on
 `/api/remote-mcp`, the plugin-events upgrade, `/ws/pty/x`, and a sample of general routes.
 
-**Voice mode and chat.** Members have no chat today (see Roles: chat and anything that wakes an agent are the
-operator's), so a member has no session to speak into. Voice mode authorises through one predicate, "may this
-member send messages to this session" (`accounts/member-chat-access.ts`), which answers no for every member. The
-member router admits `/ws/voice/:id` only when it answers yes, and a member's voice socket is then tied to the
-member sweep with that predicate beside the sign-in: it is closed (4401) within one sweep once either is gone. When
-member chat exists it answers here and voice follows; deciding which sessions and roles that covers is a change
-to this security model and is the operator's call, not made here.
+**Voice mode and chat.** A member has no chat with anyone but their own employees (see Roles: chat and anything that
+wakes an agent are the operator's), so a member has no session to speak into. Two questions are asked
+(`accounts/member-chat-access.ts`). "May this member send messages to this session" answers yes for a chat with one of the member's own
+employees that was held from the start, and no for every other session. Voice has a question of its own, "may this member use voice on
+this session", which answers no for every member and every session: it spends on a provider that the member's limit does not count. The
+member router admits `/ws/voice/:id` only when that answers yes, and a member's voice socket would be tied to the member sweep with it
+beside the sign-in. A `~` tag in a member's comment has a third question that also answers no.
+
+*(Spec 013, C95, built for the gateway.)* A member chats with their own employees that are **held** (they have no shell
+and no files), through routes under `/api/member/chats`, and with nobody else's; any other session is answered as one that does
+not exist. `/ws/pty/*` and `/ws/voice/*` stay closed. A member has the chat frames of their own chats on the `/ws` socket they already have.
+Which owner may see what of a member's chats is C97: the count, the cost and the stop, never the words.
 
 **Accounts require gateway auth.** Where `shouldRequireGatewayAuth` is false (loopback-only,
 no auth), every same-origin browser is the operator, so a member identity would be
@@ -180,11 +188,21 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
 
+*(Spec 013, C94 to C97 built for the gateway.)* A member whose employee is held (spec 013, C91) may assign and start their own
+employees on their own personal board, with `POST /api/member/todos/:id/assign` and `POST /api/member/todos/:id/start`, and goes
+on editing the tree afterwards (see below). Chatting with them and reading those chats is C95. The table stands for every other board.
+
 A **member-only tree** is a root Todo whose every Todo (root included) has a `user:`
 `created_by`, no assignee, and no linked session. It is checked over the root's whole tree at
 each member write, inside the write's transaction. The moment the operator assigns or
 dispatches anything in the tree it stops being member-only and members can only comment on
 any of it.
+
+On the member's **own personal board** the tree stays theirs while every employee assigned in it is one of their own
+employees, and every session linked to it (but a hook's, which only consulted) was made held for them (`held_sessions`,
+for that member). An employee lent from the company ("Added before"), a session from when the member was an owner, or
+another member's employee or session in the tree leaves it comment-only, as anywhere. On any other board the rule above is
+unchanged: nothing there is relaxed, and no employee of theirs can be assigned or started there.
 
 **A tree the member created that left their board.** Where departments are open, an assignment can move a member-created
 root to another department, and the operator can move it to the company board (no department). Assigning `@operator`
@@ -203,6 +221,9 @@ Why: an agent executes its Todo's title and body, a parent cannot close over an 
 closing a child can wake its parent's owner. A per-Todo rule leaks: a member's sub-task under a
 parent the operator later assigned could be rewritten, or closed to restart the parent's agent.
 The whole-tree rule leaves no agent anywhere in a tree members can write.
+*(Planned, not built; spec 013, C94.)* The one exception will be a member's personal board: an agent there is always
+one of their own held employees, which can do no more than they can, so the member goes on editing. Where any
+other agent or session is in the tree, the rule stands.
 
 **Member status changes.** The member status route allows three edges in a member-only
 tree: `backlog → done` (refused while the Todo has open children; members get no cascade),
@@ -212,7 +233,8 @@ detail says so). Both reopenings pass `human: true` (the reopen edge requires it
 `cascade`, `manual` or `bounce`. `transition()` writes no child-settle row when the actor is
 `user:`, so a member's close never queues a parent wake, whatever the tree.
 
-**Members never start, wake or steer an agent in v1:**
+**Members never start, wake or steer an agent in v1** (their own held employees excepted, once built; what such an
+employee writes on a shared board is held to the same list; spec 013, C94)**:**
 
 - A member-created Todo is unassigned, and its dispatch row is written with
   `autoStart: false` in the same transaction as the create, so the board walk never starts
@@ -556,7 +578,8 @@ boards), `GET /api/member/todos/:id`, `GET /api/member/todos/:id/tree`,
 `GET /api/member/todos/:id/comments`, `GET /api/member/todos/:id/attachments[/:aid]`,
 `POST /api/member/boards/:department/todos` (root, or `parentId` in a member-only tree), `PATCH /api/member/todos/:id` (title, body,
 priority, labels; member-only trees only), `POST /api/member/todos/:id/status`
-(`done` or `backlog`, member-only trees, edges as in Roles), `PUT /api/member/todos/:id/person` (`{ person: string | null }`: a `user:<id>` or null, collaborators and owners, any Todo on the board),
+(`done` or `backlog`, member-only trees, edges as in Roles), `POST /api/member/todos/:id/assign` (`{ assignee: <their own employee> | null }`)
+and `POST /api/member/todos/:id/start` (the assignee, on their own personal board only; refused for any employee that is not theirs), `PUT /api/member/todos/:id/person` (`{ person: string | null }`: a `user:<id>` or null, collaborators and owners, any Todo on the board),
 `POST /api/member/todos/:id/comments`, `PATCH/DELETE
 /api/member/todos/:id/comments/:cid`, `POST /api/member/todos/:id/attachments`, and the owner
 board-share routes under `/api/member/boards/:department/…` mirroring the operator's.

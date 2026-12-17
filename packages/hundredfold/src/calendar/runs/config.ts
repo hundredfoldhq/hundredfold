@@ -33,7 +33,8 @@ export interface RunSettings {
   warnMarginDays: { soft: number; hard: number };
   stackLimit: number;
   autoScheduleNewPersonalTodos: boolean;
-  runs: { hourly: boolean };
+  /** `enabled`: whether AI runs happen at all (call C75). `hourly`: whether the hourly one includes this calendar. */
+  runs: { enabled: boolean; hourly: boolean };
   dayLoadWarnPercent: number;
   notify: { blockStart: boolean; leadMin: number; dailyPlan: boolean };
 }
@@ -44,7 +45,7 @@ export const DEFAULT_RUN_SETTINGS: RunSettings = {
   defaultEstimateMin: 30, defaultMinChunkMin: 30,
   bufferBeforeMeetingMin: 0, bufferAfterMeetingMin: 10, bufferBetweenBlocksMin: 0, breakAfterMin: null, breakMin: null,
   freezeWindowMin: 60, horizonDays: 14, warnMarginDays: { soft: 1, hard: 2 }, stackLimit: 5,
-  autoScheduleNewPersonalTodos: false, runs: { hourly: true }, dayLoadWarnPercent: 85,
+  autoScheduleNewPersonalTodos: false, runs: { enabled: true, hourly: true }, dayLoadWarnPercent: 85,
   notify: { blockStart: false, leadMin: 5, dailyPlan: false },
 };
 
@@ -82,7 +83,7 @@ const RULES: Readonly<Record<keyof RunSettings, Rule>> = {
   warnMarginDays: shape({ soft: whole(0, 30), hard: whole(0, 30) }),
   stackLimit: whole(1, 100),
   autoScheduleNewPersonalTodos: bool,
-  runs: shape({ hourly: bool }),
+  runs: shape({ enabled: bool, hourly: bool }),
   dayLoadWarnPercent: whole(1, 100),
   notify: shape({ blockStart: bool, leadMin: whole(0, 240), dailyPlan: bool }),
 };
@@ -228,8 +229,14 @@ export const configVersion = (text: string): string => createHash("sha256").upda
 function writeAtomic(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, text, { encoding: "utf-8", mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, text, { encoding: "utf-8", mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    // Nothing of a write that did not finish is left beside the file.
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 export function writeConfigText(owner: string, text: string, home?: string): void {
@@ -294,6 +301,22 @@ export function forgetConfig(owner: string, home: string = HUNDREDFOLD_HOME): vo
   removeWritten(configFile(owner, home));
   remembered.delete(lastGood);
   removeWritten(lastGood);
+}
+
+/**
+ * One calendar's file and what was last good in it become another's (Bring over, call C80): the file at `to` is written by
+ * the caller, and this carries the last good values, so a file with a problem is read over the same ones it was before.
+ * The first calendar is left with neither.
+ */
+export function moveLastGood(from: string, to: string, home: string = HUNDREDFOLD_HOME): void {
+  const source = lastGoodFile(from, home);
+  const good = readLastGood(source);
+  const target = lastGoodFile(to, home);
+  remembered.delete(target);
+  removeWritten(target);
+  remember(target, good);
+  remembered.delete(source);
+  removeWritten(source);
 }
 
 /** A file with no problems is the whole truth; one with problems is read over what was good before. */

@@ -9,6 +9,7 @@ import { initDb } from "../../shared/db.js";
 import { plainOpening } from "../../shared/plain-prompt.js";
 import { redactText } from "../../shared/redact.js";
 import { carrying } from "../privacy/notice.js";
+import { NOBODY_BEHIND } from "../privacy/session-people.js";
 import type { CalendarHookPayload } from "./payload.js";
 
 /** The actions of a calendar hook: the Todo hooks' own, handed a calendar's payload. */
@@ -31,6 +32,8 @@ async function spawn(context: ApiContext, action: BoardHookSpawn, payload: Calen
     // Only an employee on its board is ever given a private Todo.
     ...carrying(initDb(), named, calendarSpawnPrompt(action.prompt, payload)),
     employee: action.employee,
+    // Started by the gateway by itself: what another owner wrote in a hook is not behind it (the documentation says so).
+    behind: NOBODY_BEHIND,
     ...(action.engine ? { engine: action.engine } : {}),
     ...(action.model ? { model: action.model } : {}),
     ...(action.effortLevel ? { effortLevel: action.effortLevel } : {}),

@@ -33,6 +33,11 @@ const pinAt = async (title: string, from: string, to: string): Promise<string> =
   const todoId = await planned(title, { autoSchedule: false });
   return (await expectStatus(call("POST", "/api/calendar/blocks", { todoId, start: at(MONDAY, from), end: at(MONDAY, to) }), 201)).block.id;
 };
+/**
+ * Auto-schedule off as it was before its blocks went with it: the Todo keeps its unpinned blocks, as one from an earlier
+ * version does, and nothing would plan its work again.
+ */
+const leftOff = (todoId: string): void => void h.db.prepare("UPDATE todo_schedule SET auto_schedule = 0 WHERE todo_id = ?").run(todoId);
 const remove = (block: Block, who: Record<string, string> = sized) => expectStatus(call("DELETE", `/api/calendar/blocks/${block.id}`, {}, who), 200);
 const lastChange = (id: string, where = "after IS NULL"): string =>
   h.db.prepare(`SELECT id FROM calendar_changes WHERE entity_id = ? AND ${where} ORDER BY rowid DESC`).pluck().get(id) as string;
@@ -317,7 +322,7 @@ describe("several deleted blocks of one Todo put back", () => {
     await remove(long!);
     await blocksOf(todoId);
     const reply = await undo(lastChange(short!.id));
-    expect([reply.status, reply.body.error]).toEqual([409, expect.stringMatching(/shorter than the Todo's smallest block/)]);
+    expect([reply.status, reply.body.error]).toEqual([409, expect.stringMatching(/smallest block is now/)]);
     for (const block of [long!, short!]) await expectStatus(undo(lastChange(block.id)), 200);
     expect(ids(await blocksOf(todoId))).toEqual(ids([long!, short!]));
   });
@@ -357,7 +362,7 @@ describe("work that nothing would plan again", () => {
     await blocksOf(todoId);
     const other = await planned("Other", { estimateMin: 60 });
     const [theirs] = await blocksOf(other);
-    await schedule(other, { autoSchedule: false });
+    leftOff(other);
     place(theirs!, "14:00", "15:00");
     const before = (await readCalendar()).blocks;
     const reply = await undo(lastChange(block.id));
@@ -370,7 +375,7 @@ describe("work that nothing would plan again", () => {
     await remove(block);
     await schedule(todoId, { estimateMin: 120, noChunks: true });
     expect(spans(await blocksOf(todoId))).toEqual(["04 09:00-11:00"]);
-    await schedule(todoId, { autoSchedule: false });
+    leftOff(todoId);
     const before = (await readCalendar()).blocks;
     const reply = await undo(lastChange(block.id));
     expect([reply.status, reply.body.error]).toEqual([409, expect.stringMatching(/already planned/i)]);
@@ -381,7 +386,8 @@ describe("work that nothing would plan again", () => {
     const { todoId, block } = await afternoon();
     await remove(block);
     const [stand] = await blocksOf(todoId);
-    await schedule(todoId, { autoSchedule: false, estimateMin: 120 });
+    leftOff(todoId);
+    await schedule(todoId, { estimateMin: 120 });
     await expectStatus(undo(lastChange(block.id)), 200);
     expect(ids(await blocksOf(todoId))).toEqual(ids([stand!, block]));
   });
@@ -395,7 +401,7 @@ describe("work that nothing would plan again", () => {
     await blocksOf(todoId);
     const other = await planned("Other", { estimateMin: 60 });
     const [theirs] = await blocksOf(other);
-    await schedule(other, { autoSchedule: false });
+    leftOff(other);
     place(theirs!, "14:00", "15:00");
     await happens(other);
     await expectStatus(undo(lastChange(block.id)), 200);
@@ -406,7 +412,7 @@ describe("work that nothing would plan again", () => {
     const { todoId, block } = await afternoon();
     await remove(block);
     await blocksOf(todoId);
-    await schedule(todoId, { autoSchedule: false });
+    leftOff(todoId);
     await expectStatus(undo(lastChange(block.id)), 200);
     await expectBack(todoId, block);
   });
@@ -437,7 +443,8 @@ describe("a block with work marked done on it", () => {
     const [, later] = await blocksOf(todoId);
     expect(spans([later!])).toEqual(["04 09:30-10:00"]);
     // More is planned now than there is work, and nothing but the undo would take any of it away.
-    await schedule(todoId, { autoSchedule: false, estimateMin: 60 });
+    leftOff(todoId);
+    await schedule(todoId, { estimateMin: 60 });
     await expectStatus(undo(lastChange(block.id)), 200);
     expect((await blocksOf(todoId)).map((one) => [one.id, one.doneMin])).toEqual([[later!.id, 0], [block.id, 30]]);
   });
@@ -541,7 +548,7 @@ describe("a scheduler run undone", () => {
     const [theirs] = await blocksOf(other);
     const run = await applied([{ op: "remove", todoId, blockId: block.id, why: "Not today" }]);
     await blocksOf(todoId);
-    await schedule(other, { autoSchedule: false });
+    leftOff(other);
     place(theirs!, "14:00", "15:00");
     for (const answer of [await previewUndo(run), await undoRun(run)]) {
       expect(answer.notRestored).toEqual([expect.objectContaining({ op: "remove", reason: expect.stringMatching(/another block/i) })]);
@@ -554,7 +561,8 @@ describe("a scheduler run undone", () => {
     const { todoId, block } = await afternoon();
     const run = await applied([{ op: "remove", todoId, blockId: block.id, why: "Not today" }]);
     const stood = await blocksOf(todoId);
-    await schedule(todoId, { autoSchedule: false });
+    // Auto-schedule left off by an earlier version: its block stays under a meeting now (plan call C63), but none goes back there.
+    leftOff(todoId);
     await busy("14:30", "15:00");
     for (const answer of [await previewUndo(run), await undoRun(run)]) {
       expect(answer.notRestored).toEqual([expect.objectContaining({ op: "remove", reason: expect.stringMatching(/meeting or busy time/i) })]);
@@ -579,7 +587,7 @@ describe("a scheduler run undone", () => {
     const { todoId, block } = await afternoon();
     const run = await applied([{ op: "remove", todoId, blockId: block.id, why: "Not today" }]);
     await blocksOf(todoId);
-    await schedule(todoId, { autoSchedule: false });
+    leftOff(todoId);
     expect((await undoRun(run)).notRestored).toEqual([]);
     expect(spans(await blocksOf(todoId))).toEqual(["04 14:00-15:00"]);
   });
@@ -589,7 +597,7 @@ describe("a scheduler run undone", () => {
     await remove(second);
     const [stand] = await blocksOf(todoId);
     const run = await applied([{ op: "move", todoId, blockId: first.id, start: at(TUESDAY, "11:00"), end: at(TUESDAY, "12:00"), why: "Later" }]);
-    await schedule(todoId, { autoSchedule: false });
+    leftOff(todoId);
     expect((await undoRun(run)).notRestored).toEqual([]);
     expect((await blocksOf(todoId)).map((one) => [one.id, ...spans([one])])).toEqual([[stand!.id, "04 09:00-10:00"], [first.id, "04 14:00-15:00"]]);
   });

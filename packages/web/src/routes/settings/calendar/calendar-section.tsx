@@ -5,6 +5,7 @@ import { FieldBlock, Section } from "../shared"
 import { CalendarChoices, PrivacyChoice } from "./calendar-choices"
 import { ClientSettings, type GoogleClient } from "./client-settings"
 import { ConnectionCard } from "./connection-card"
+import { OperatorAccountSection } from "./operator-account"
 import { TodoRules, type BoardOption } from "./todo-rules"
 import { useGoogleCalendar } from "./use-google-calendar"
 
@@ -46,7 +47,6 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
       </>
     )
   }
-
   const { settings, status } = data
   const canSetUpClient = client !== undefined && onSaveClient !== undefined
   return (
@@ -64,6 +64,7 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
           </FieldBlock>
         </Section>
       )}
+      <OperatorAccountSection asked={client !== undefined} />
       <ConnectionCard status={status} actions={actions} canSetUpClient={canSetUpClient} />
       {status.connected && (
         <>

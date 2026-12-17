@@ -1,17 +1,15 @@
 import { useNavigate } from "react-router-dom"
-import type { UnscheduledWire } from "@/lib/calendar-api"
-import { Button } from "@/components/ui/button"
-import { GripVertical, Inbox } from "@/components/ui/icon"
-import { cn } from "@/lib/utils"
+import type { CalendarWire, UnscheduledWire } from "@/lib/calendar-api"
+import { GripVertical } from "@/components/ui/icon"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { boardLook, boardProps, type BoardLook } from "../board"
 import { Anchored } from "../detail/anchored"
 import { MoveFields } from "../detail/move-fields"
 import { startDrag, type DragSpec } from "../grid/drag"
 import { useDrop } from "../grid/use-drop"
 import { UNPLACED_WHY } from "../labels"
-import { DAY_MIN, zoned } from "../time"
+import { addDays, DAY_MIN, zoned } from "../time"
 import { useToday } from "../use-calendar"
-import { Section } from "./section"
 
 /** Blocks are on 5-minute steps, and what is left of a Todo need not be. */
 const BLOCK_STEP = 5
@@ -21,9 +19,13 @@ const DEFAULT_MIN = 30
 const NINE = 9 * 60
 const QUARTER = 15
 
-/** The time first offered for today: nine, or the next quarter of an hour once that has gone. */
-export const firstOffer = (nowMinute: number): number =>
-  Math.min(DAY_MIN - QUARTER, Math.max(NINE, Math.ceil(nowMinute / QUARTER) * QUARTER))
+/** The time first offered: nine, or the next quarter of an hour once that has gone; after the last quarter
+ *  of today (from 23:46), nine tomorrow. */
+export function firstOffer(nowMinute: number, today: string): { day: string; minute: number } {
+  const quarter = Math.ceil(nowMinute / QUARTER) * QUARTER
+  if (quarter >= DAY_MIN) return { day: addDays(today, 1), minute: NINE }
+  return { day: today, minute: Math.max(NINE, quarter) }
+}
 
 export function unscheduledLine(item: UnscheduledWire): string {
   if (item.remainingMin === null) return "Needs an estimate"
@@ -37,34 +39,35 @@ const placeLength = (remaining: number | null): number =>
 const placeSpec = (item: UnscheduledWire): DragSpec =>
   ({ kind: "place", id: item.todoId, todoId: item.todoId, title: item.title, length: placeLength(item.remainingMin), grab: 0 })
 
-function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; drop: ReturnType<typeof useDrop>["drop"] }) {
+interface RowProps { item: UnscheduledWire; sheet: boolean; board: BoardLook; drop: ReturnType<typeof useDrop>["drop"] }
+
+const SMALL = "cal-bt cal-bt--quiet cal-bt--sm max-[700px]:!h-11"
+
+function Row({ item, sheet, board, drop }: RowProps) {
   const navigate = useNavigate()
   const { today, now, zone } = useToday()
   const spec = placeSpec(item)
+  const offer = firstOffer(zoned(now, zone).minute, today)
   return (
     <li
       data-testid={`unscheduled-${item.todoId}`}
+      data-drag={sheet ? undefined : ""}
       onPointerDown={sheet ? undefined : (event) => {
         if (!(event.target as HTMLElement).closest("button")) startDrag(event, spec, (target) => drop(spec, target))
       }}
-      className={cn("flex min-h-11 min-w-0 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--bg)] px-2 py-1", !sheet && "cursor-grab select-none")}
+      className="cal-li"
     >
-      {!sheet && <GripVertical size={13} aria-hidden className="flex-none text-[var(--text-secondary)]" />}
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12.5px] text-[var(--text-primary)]">
-          <span className="font-[family-name:var(--font-code)] text-[11px] text-[var(--text-secondary)]">{item.todoId} </span>
-          {item.title}
-        </span>
-        <span className="block break-words text-[11.5px] text-[var(--text-secondary)]">{unscheduledLine(item)}</span>
-      </span>
+      {!sheet && <GripVertical size={14} aria-hidden />}
+      <b className="cal-dot" {...boardProps(board)} aria-hidden />
+      <span className="cal-li__t" title={item.todoId}>{item.title}<span className="sr-only"> {item.todoId}</span><small>{unscheduledLine(item)}</small></span>
       {item.remainingMin === null ? (
-        <Button variant="ghost" size="sm" onClick={() => void navigate(`/todos/${encodeURIComponent(item.todoId)}`)} className="flex-none max-[700px]:!h-11">Add estimate</Button>
+        <button type="button" className={SMALL} onClick={() => void navigate(`/todos/${encodeURIComponent(item.todoId)}`)}>Add estimate</button>
       ) : (
-        <Anchored sheet={sheet} label={`Place ${item.title}`} trigger={<Button variant="ghost" size="sm" aria-label={`Place ${item.title}`} className="flex-none max-[700px]:!h-11">Place</Button>}>
+        <Anchored sheet={sheet} label={`Place ${item.title}`} trigger={<button type="button" aria-label={`Place ${item.title}`} className={SMALL}>Place</button>}>
           {(close) => (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">{item.title}</h3>
-              <MoveFields today={today} day={today} minute={firstOffer(zoned(now, zone).minute)} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
+            <div className="cal cal-pop">
+              <div className="cal-pop__h"><h3>{item.title}</h3></div>
+              <MoveFields today={today} day={offer.day} minute={offer.minute} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
             </div>
           )}
         </Anchored>
@@ -73,14 +76,13 @@ function Row({ item, sheet, drop }: { item: UnscheduledWire; sheet: boolean; dro
   )
 }
 
-export function UnscheduledList({ items, owner, sheet }: { items: UnscheduledWire[]; owner: string | undefined; sheet: boolean }) {
+export function UnscheduledList({ items, data, owner, sheet }: { items: UnscheduledWire[]; data?: Pick<CalendarWire, "boards">; owner: string | undefined; sheet: boolean }) {
   const { zone } = useToday()
   const { drop, error } = useDrop(owner, zone)
-  if (items.length === 0) return null
   return (
-    <Section icon={Inbox} title="Unscheduled" count={items.length} hint={sheet ? "Tap Place to pick a time" : "Drag onto a day"}>
-      {items.map((item) => <Row key={item.todoId} item={item} sheet={sheet} drop={drop} />)}
-      {error && <li role="alert" className="text-[12px] text-[var(--system-red)]">{error}</li>}
-    </Section>
+    <ul className="cal-list">
+      {items.map((item) => <Row key={item.todoId} item={item} sheet={sheet} board={boardLook(data, item.board)} drop={drop} />)}
+      {error && <li role="alert" className="cal-err">{error}</li>}
+    </ul>
   )
 }

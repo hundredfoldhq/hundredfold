@@ -2,7 +2,7 @@ import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWi
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import type { Viewer } from "@/routes/todos/util"
 import { overrideText } from "../editors/override"
-import { UNTITLED } from "../labels"
+import { busyName } from "../labels"
 import { clock, clockRange, DAY_MIN, dayMonth, weekdayShort, zoned } from "../time"
 import { countOf } from "./run-text"
 
@@ -53,10 +53,18 @@ function blockWords({ before, after }: Images, zone: string): Omit<ChangeWords, 
   return moveWords(was ? spanText(was, zone) : undefined, is ? spanText(is, zone) : undefined, rest)
 }
 
+/** What happened to the note, without saying it: it is the person's to read in the editor. An image from before notes has none. */
+function noteText(was: BusyWire, is: BusyWire): string | false {
+  const [before, after] = [was.note ?? null, is.note ?? null]
+  if (before === after) return false
+  return before === null ? "Note added" : after === null ? "Note removed" : "Note changed"
+}
+
 function busyParts(was: BusyWire, is: BusyWire): string[] {
   const buffers = ({ bufferBeforeMin, bufferAfterMin }: BusyWire) => [bufferBeforeMin, bufferAfterMin]
   return [
-    was.title !== is.title && `Was “${was.title ?? UNTITLED}”`,
+    was.title !== is.title && `Was “${busyName(was)}”`,
+    noteText(was, is),
     differs(was.repeat, is.repeat) && "Repeat changed",
     differs(buffers(was), buffers(is)) && "Buffers changed",
   ].filter((part): part is string => part !== false)
@@ -65,7 +73,7 @@ function busyParts(was: BusyWire, is: BusyWire): string[] {
 function busyWords({ before, after }: Images, zones: Zones): ChangeWords {
   const [was, is] = [before, after] as unknown as [BusyWire | null, BusyWire | null]
   const moved = moveWords(was ? busyTime(was, zones) : undefined, is ? busyTime(is, zones) : undefined, was && is ? busyParts(was, is) : [])
-  return { title: (is ?? was)!.title ?? UNTITLED, ...moved }
+  return { title: busyName((is ?? was)!), ...moved }
 }
 
 function overrideWords({ before, after }: Images): ChangeWords {

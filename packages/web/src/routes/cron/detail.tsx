@@ -18,6 +18,7 @@ import {
   actionLabel,
   displayNameOf,
   runTimestamp,
+  ToggleSwitch,
   type CronJobWire,
   type CronRunWire,
 } from "./shared"
@@ -95,6 +96,23 @@ export default function CronDetailPage() {
       const prev = qc.getQueryData(["cron-jobs"])
       qc.setQueryData(["cron-jobs"], (old: unknown) =>
         Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === id ? { ...j, enabled } : j)) : old,
+      )
+      return { prev }
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.prev !== undefined) qc.setQueryData(["cron-jobs"], ctx.prev)
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["cron-jobs"] }),
+  })
+
+  // "Keep a Todo for each run": on unless the job says `todo: false`, as every job always has.
+  const keepTodo = useMutation({
+    mutationFn: (keep: boolean) => api.updateCronJob(id, { todo: keep }),
+    onMutate: async (keep) => {
+      await qc.cancelQueries({ queryKey: ["cron-jobs"] })
+      const prev = qc.getQueryData(["cron-jobs"])
+      qc.setQueryData(["cron-jobs"], (old: unknown) =>
+        Array.isArray(old) ? old.map((j) => ((j as CronJobWire).id === id ? { ...j, todo: keep, problem: undefined } : j)) : old,
       )
       return { prev }
     },
@@ -189,6 +207,24 @@ export default function CronDetailPage() {
                   {job.timezone && <OverviewRow label="Timezone">{job.timezone}</OverviewRow>}
                   {job.enabled && next && (
                     <OverviewRow label="Next run">{formatRunTime(next.getTime(), now)}</OverviewRow>
+                  )}
+                  {!job.action && (
+                    <OverviewRow label="Todo">
+                      <ToggleSwitch
+                        checked={job.todo !== false && !job.problem}
+                        onChange={(keep) => keepTodo.mutate(keep)}
+                        label="Keep a Todo for each run"
+                      />
+                      <span data-testid="cron-keep-todo-text">Keep a Todo for each run</span>
+                      {job.problem && (
+                        <span className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]" role="alert">{job.problem}</span>
+                      )}
+                      {keepTodo.isError && (
+                        <span className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]" role="alert">
+                          {keepTodo.error instanceof Error ? keepTodo.error.message : "Couldn't change it"}
+                        </span>
+                      )}
+                    </OverviewRow>
                   )}
                   <OverviewRow label="Status">
                     <span className={job.enabled ? "text-[var(--success-soft-foreground)]" : "text-[var(--text-tertiary)]"}>

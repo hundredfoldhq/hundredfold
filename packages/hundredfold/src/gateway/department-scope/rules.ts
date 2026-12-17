@@ -119,6 +119,7 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
  */
 export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/config": "company configuration",
+  "/api/internal/held/tools-served": "held sessions",
   "/api/onboarding": "company configuration",
   "/api/instances*": "company configuration",
   "/api/engines*": "company configuration",
@@ -143,6 +144,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/work-items/:id/sprint": "sprint administration",
   "/api/work-items/:id/archive": "archiving",
   "/api/boards*": "board administration",
+  "/api/personal-employees*": "board administration",
   "/api/departments/:slug": "department administration",
   "/api/departments/:slug/archive": "department administration",
   "/api/departments/:slug/unarchive": "department administration",

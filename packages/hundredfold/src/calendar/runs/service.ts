@@ -1,3 +1,7 @@
+import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from "../../sessions/held/allowance-check.js";
+import { monthOfPerson } from "../../sessions/held/allowance-month.js";
+import { standingOf } from "../../sessions/held/standing.js";
+import { heldEngineMayRun } from "../../sessions/held/turn-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
 import type { HookActor } from "../../board-hooks/types.js";
@@ -24,6 +28,7 @@ import { buildSnapshot } from "../snapshot.js";
 import { ownerTimeZone } from "../store.js";
 import { readScheduleFields, scheduleOwnerOf } from "../todo-schedule.js";
 import type { Notify } from "../warnings.js";
+import { movedAwaySince, MOVED_AWAY } from "../bring-over-record.js";
 import { ownerSettings } from "./config.js";
 import { isCalendarRunSession, RUN_SESSION_KEY_PREFIX } from "./confine.js";
 import { runContext, runReader } from "./context.js";
@@ -58,7 +63,9 @@ const GONE = "The calendar's owner no longer has an account";
 /** Why a submit past a closed run is refused. */
 const CLOSED = "That run is closed: nothing more is taken from it";
 
-export type FireResult = { runId: string } | { skipped: SkipReason } | { followUp: true };
+/** `runs_off` is no run's skip reason: with AI runs off nothing is recorded (call C75). */
+/** `why`: the run was skipped for a reason its skip reason does not say (a member's allowance), in words for people. */
+export type FireResult = { runId: string } | { skipped: SkipReason | "runs_off"; why?: string } | { followUp: true };
 
 export interface CalendarRunsOptions {
   config: () => HundredfoldConfig;
@@ -94,7 +101,7 @@ export const staggerOf = (owner: string): number => createHash("sha256").update(
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** What kind of trigger a change set is, or null for one that asks for no run. */
-function triggerOf(set: CommittedSet): RunTrigger | null {
+export function triggerOf(set: CommittedSet): RunTrigger | null {
   if (set.source === "placer" || set.source === "run") return null;
   if (set.source === "sync") return "sync";
   for (const change of set.changes) {
@@ -112,9 +119,16 @@ function editTrigger(change: CalendarChange): RunTrigger | null {
   return touches || readScheduleFields(initDb(), change.entityId).autoSchedule ? "edit" : null;
 }
 
+function triggerOfBusy(change: CalendarChange): RunTrigger {
+  const image = change.after ?? change.before;
+  if (image?.allDay) return "time_off";
+  return [change.before, change.after].some((one) => one?.kind === "block") ? "override" : "busy";
+}
+
 function triggerOfChange(change: CalendarChange): RunTrigger | null {
   switch (change.entity) {
-    case "busy": return (change.after ?? change.before)?.allDay ? "time_off" : "busy";
+    // A Block time is a change to the day, as the override it replaces was.
+    case "busy": return triggerOfBusy(change);
     case "override": return "override";
     case "schedule": return "edit";
     case "todo_schedule": return editTrigger(change);
@@ -198,10 +212,15 @@ export class CalendarRuns {
     for (const listener of this.listeners) this.quietly("telling of a run", () => listener(owner));
   }
 
+  /** Whether this person has switched AI runs off (call C75). The placer does not ask: placing work costs nothing. */
+  private runsOff(owner: string): boolean {
+    return !ownerSettings(owner).runs.enabled;
+  }
+
   /** When this calendar's next run is due, as far as is known: a change waiting out its quiet moment, else the hour. */
   nextRunAt(owner: string): string | null {
     const db = initDb();
-    if (!this.enabled() || !isPlaced(db, owner, this.options.config())) return null;
+    if (!this.enabled() || !isPlaced(db, owner, this.options.config()) || this.runsOff(owner)) return null;
     const waiting = [this.timers, this.staggered].flatMap((timers) => timers.get(owner)?.at ?? []);
     const at = waiting.length > 0 ? Math.min(...waiting) : this.nextHourly(owner);
     return at === null ? null : new Date(at).toISOString();
@@ -215,7 +234,7 @@ export class CalendarRuns {
   /** Whose calendars a check goes over: the hourly one leaves out those that switched it off. */
   private ownersToCheck(trigger: "hourly" | "manual"): string[] {
     const db = initDb();
-    return enabledOwners(db).filter((owner) => ownerIsActive(db, owner) && (trigger === "manual" || ownerSettings(owner).runs.hourly));
+    return enabledOwners(db).filter((owner) => ownerIsActive(db, owner) && !this.runsOff(owner) && (trigger === "manual" || ownerSettings(owner).runs.hourly));
   }
 
   /** More calendars than may run at once take their places over the first minutes of the hour. */
@@ -251,7 +270,7 @@ export class CalendarRuns {
   /** Owe this calendar a run, after a quiet moment. One that is running now is followed up when it closes. `cause` is who asked. */
   request(owner: string, trigger: RunTrigger, cause?: HookActor): void {
     const db = initDb();
-    if (!isPlaced(db, owner, this.options.config())) return;
+    if (!isPlaced(db, owner, this.options.config()) || this.runsOff(owner)) return;
     this.causes.note(owner, cause);
     this.triggers.set(owner, trigger);
     setRunRequested(db, owner, this.at());
@@ -288,7 +307,19 @@ export class CalendarRuns {
     }
     const results = [];
     for (const owner of owners) results.push(describe(await this.fireQuietly(owner, trigger)));
-    return results.length > 0 ? results.join(", ") : "no calendar is turned on";
+    return results.length > 0 ? results.join(", ") : this.nothingToCheck();
+  }
+
+  /** Why a check found no calendar: none is on, or those that are have switched AI runs off (or, for the hourly one, the hour). */
+  private nothingToCheck(): string {
+    const db = initDb();
+    const on = enabledOwners(db).filter((owner) => ownerIsActive(db, owner));
+    if (on.length === 0) return "no calendar is turned on";
+    const off = on.filter((owner) => this.runsOff(owner));
+    if (off.length === 0) return "the hourly check is off for every calendar that is turned on";
+    return off.length === on.length
+      ? "AI runs are off for every calendar that is turned on"
+      : "no calendar takes part: AI runs, or the hourly check, are off for each one that is turned on";
   }
 
   private fireLater(owner: string): void {
@@ -328,9 +359,25 @@ export class CalendarRuns {
     // Every run starts here, so one for a disabled or deleted account is stopped for the timers, the hourly job, a
     // restart and Run now alike; and asked again, since the account may go while the calendar is brought up to date.
     if (!this.enabled() || !ownerIsActive(initDb(), owner)) return undefined;
+    // With AI runs off nothing starts and nothing is read for one: not the hourly tick, a change, a restart or Run now.
+    if (this.runsOff(owner)) return this.turnedAway(owner);
     this.causes.note(owner, cause);
     await this.bringUpToDate(owner);
-    return ownerIsActive(initDb(), owner) ? this.decide(owner, trigger) : undefined;
+    if (!ownerIsActive(initDb(), owner)) return undefined;
+    // Asked again: the setting may have changed while the calendar was being brought up to date.
+    return this.runsOff(owner) ? this.turnedAway(owner) : this.decide(owner, trigger);
+  }
+
+  /** What is owed a calendar whose runs are off is forgotten, and no row is made: nothing was decided. */
+  private turnedAway(owner: string): FireResult {
+    for (const timers of [this.timers, this.staggered]) {
+      clearTimeout(timers.get(owner)?.timer);
+      timers.delete(owner);
+    }
+    this.triggers.delete(owner);
+    this.causes.clear(owner);
+    setRunRequested(initDb(), owner, null);
+    return { skipped: "runs_off" };
   }
 
   /**
@@ -365,6 +412,8 @@ export class CalendarRuns {
 
   /** Why this calendar's runs are held although its config file has no problem, or null: the operator's to put right. */
   heldProblem(owner: string): string | null {
+    // With AI runs off nothing is held: no run is asked for, so the model it would use is no problem yet.
+    if (this.runsOff(owner)) return null;
     const config = this.options.config();
     return unpricedProblem(config, resolveRunner(config, checkConfig(config, owner).settings, this.options.job?.()));
   }
@@ -380,6 +429,8 @@ export class CalendarRuns {
       return this.skip(owner, trigger, "unpriced_model", fingerprint);
     }
     const cap = overCap({ db, config, owner, runner, now: this.now(), timeZone });
+    const stopped = this.stoppedByAllowance(owner, trigger, runner, cap, fingerprint);
+    if (stopped) return stopped;
     if (cap === "concurrency") {
       // It waits its turn: a run that closes takes it up.
       this.triggers.set(owner, trigger);
@@ -387,15 +438,37 @@ export class CalendarRuns {
     } else if (cap) {
       this.tellOverCap(owner, cap, timeZone);
     }
-    const reason = cap ?? (runnerRefusal(config, runner, this.now()) ? "engine_unavailable" : null);
+    // A run on a board member's calendar is held: it waits for the check of the engine's version, as it waits for an engine out of allowance.
+    const heldWait = standingOf(db, owner) === "member" && !heldEngineMayRun(runner.engine, config);
+    const reason = cap ?? (runnerRefusal(config, runner, this.now()) || heldWait ? "engine_unavailable" : null);
     return reason ? this.skip(owner, trigger, reason, fingerprint) : undefined;
   }
 
-  private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = ""): FireResult {
+  private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = "", summary?: string): FireResult {
     const at = this.at();
-    insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at });
+    insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at, ...(summary ? { summary } : {}) });
     this.tell(owner);
-    return { skipped: reason };
+    return summary ? { skipped: reason, why: summary } : { skipped: reason };
+  }
+
+  /**
+   * What the owners have allowed a board member's employees stops their scheduler runs too, judged before a run waits for its turn.
+   * The run is not started: its row says so with the day it starts again, and the owners are told once in the month. Nothing for a
+   * calendar that is not a member's, for a member who was never allowed, or for one within the limit.
+   */
+  private stoppedByAllowance(owner: string, trigger: RunTrigger, runner: Runner, cap: SkipReason | null, fingerprint: string): FireResult | undefined {
+    const db = initDb();
+    if ((cap !== null && cap !== "concurrency") || standingOf(db, owner) !== "member") return undefined;
+    const refusal = checkMemberTurn(db, this.options.config(), { person: owner, toolset: "calendar-run", engine: runner.engine, model: runner.model }, this.now());
+    return refusal.ok ? undefined : this.skipForAllowance(db, owner, trigger, refusal, fingerprint);
+  }
+
+  private skipForAllowance(db: ReturnType<typeof initDb>, owner: string, trigger: RunTrigger, refusal: TurnRefusal, fingerprint: string): FireResult {
+    const { since } = monthOfPerson(db, this.options.config(), owner, this.now());
+    const notify = this.options.notify ?? notifyOperatorChannel;
+    tellOwnersOnce(db, owner, refusal, since, (message, onResult) => notify(`⚠️ Calendar: ${message}`, onResult, "calendar"));
+    // The run table has no skip reason for these two, so they are filed under the nearest; the row's words say the real one.
+    return this.skip(owner, trigger, refusal.reason === "limit" ? "monthly_cost_cap" : "unpriced_model", fingerprint, whyRunSkipped(db, owner, refusal));
   }
 
   /** The operator hears once a day for each user of what holds their runs (FR-058). Told before the skip is recorded. */
@@ -412,7 +485,7 @@ export class CalendarRuns {
     const config = this.options.config();
     const limit = cap === "daily_cap"
       ? `its ${dailyLimit(config)} scheduler runs for today`
-      : `the month's scheduler spend limit ($${monthlyLimit(config)})`;
+      : `the month's scheduler spend limit ($${monthlyLimit(config) ?? 0})`;
     this.tellDaily(owner, cap, timeZone, (whose) => `${whose} has reached ${limit}. Further runs are skipped until it resets.`);
   }
 
@@ -577,6 +650,7 @@ export class CalendarRuns {
       throw new CalendarError(409, "calendar_run_not_latest", "Only the last applied run can be undone");
     }
     if (runningRun(db, run.owner)) throw new CalendarError(409, "calendar_run_in_progress", "A run is in progress");
+    if (movedAwaySince(db, run.owner, run.startedAt)) throw new CalendarError(409, "calendar_run_not_undoable", MOVED_AWAY);
   }
 
   private placing(): Placing {

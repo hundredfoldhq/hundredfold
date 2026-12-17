@@ -3,13 +3,14 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "../gateway/route-helpers.js";
 import { readTodoEditPrecondition } from "../gateway/todo-edit-precondition.js";
 import { calendarOn } from "../shared/calendar-config.js";
+import type { GatewayEmit } from "../shared/gateway-events.js";
 import { initDb } from "../shared/db.js";
-import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { BLOCK_ROUTES } from "./block-routes.js";
 import { BUSY_ROUTES } from "./busy-routes.js";
+import { withBoards } from "./board-hues.js";
 import type { CalendarCaller } from "./caller.js";
 import { CHANGE_ROUTES } from "./change-routes.js";
 import { EVENT_ROUTES } from "./google/event-routes.js";
@@ -19,27 +20,37 @@ import {
   googleDisconnect, googleFinish, googleSettings, googleStart, googleStatus, googleSyncNow, type GoogleCall,
 } from "./google/routes.js";
 import type { GoogleSync } from "./google/sync.js";
+import { refusesTurningOn } from "./operator-account.js";
+import type { CalendarConfigSource } from "./store.js";
+import { BRING_OVER_ROUTES } from "./bring-over-routes.js";
+import { OPERATOR_ACCOUNT_ROUTES } from "./operator-account-routes.js";
+import type { CalendarNotices } from "./notices.js";
+import { NOTICE_ROUTES } from "./notice-routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
+import { PLANNER_ROUTES } from "./planner-routes.js";
 import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
-import { CalendarError, causeOf, ownerFor, readCalendarBody, type CalendarRequest, type CalendarRoute } from "./request.js";
-import { seedConfigFile } from "./runs/config.js";
+import { CalendarError, causeOf, ownerFor, readCalendarBody, refuseSettingsWrite, type CalendarRequest, type CalendarRoute } from "./request.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
 import type { LiveWork } from "./series-live-work.js";
 import { SERIES_ROUTES } from "./series-routes.js";
 import type { CalendarRuns } from "./runs/service.js";
 import { scheduleWriteFor } from "./schedule-access.js";
-import { parseSchedulePatch, writeSchedule, type Refusal } from "./schedule-patch.js";
+import { parseSchedulePatch, writeSchedule, type Refusal, type SchedulePatch } from "./schedule-patch.js";
 import {
-  ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
+  listSchedules, ownerTimeZone, readCalendarOwner, UnknownScheduleError, updateOwnerSettings,
   type OwnerSettingsPatch,
 } from "./store.js";
 import { canonicalTimeZone } from "./time.js";
+import { plannerState, type PlannerOutcome } from "./planner.js";
+import { turnOnCalendar } from "./turn-on.js";
 import { scheduleView } from "./todo-schedule.js";
+import { nextBlocksOf } from "./planned.js";
+import { scheduleBody, undoOf } from "./schedule-reply.js";
 
 /**
  * The calendar's HTTP surface (specs/013-todo-calendar/contracts/calendar-api.md): `/api/calendar*` and
@@ -48,12 +59,28 @@ import { scheduleView } from "./todo-schedule.js";
 
 export { readCalendarBody };
 
+/**
+ * What a caller's role takes where the calendar writes a Todo's own fields, which the person's own calendar leaves to the routes
+ * of the member API: the caller is not that person but acts for them (a board member's held employee), and writes nothing the
+ * person's own route would refuse. Each is read again at the write, never at the request.
+ */
+export interface TodoWriteRules {
+  /** Why a Todo's scheduling fields, or time done on its blocks, may not be written: the role the member's own schedule route takes. */
+  fields(item: WorkItem): Refusal | undefined;
+  /** Why a Todo may not be closed by skipping it: what editing it takes. */
+  close(item: WorkItem): Refusal | undefined;
+  /** Scheduling fields only the operator sets. */
+  operatorOnly: readonly string[];
+}
+
 export interface CalendarApiDeps {
   getConfig(): HundredfoldConfig;
   /** Who is asking; undefined once the refusal is written. */
   caller(): CalendarCaller | undefined;
   /** What private boards let this caller see. */
   visibility(): Visibility;
+  /** The role rules of a caller that acts for a member, and only for one; absent for the person and for every other caller. */
+  todoWrites?: TodoWriteRules;
   /** True once a session detached from the Todo has been refused. */
   refuseDetached(todoId: string): boolean;
   /** Whether the caller may close a Todo they read. */
@@ -70,6 +97,8 @@ export interface CalendarApiDeps {
   google(): GoogleAuth;
   /** The gateway's sync of them. */
   googleSync(): GoogleSync;
+  /** The gateway's block-start and daily-plan notices, when it has started them. */
+  notices(): CalendarNotices | undefined;
   /** The instance home. */
   home: string;
   /** The gateway's scheduler runs. */
@@ -78,6 +107,10 @@ export interface CalendarApiDeps {
   provenSession(): string | undefined;
   /** A calendar was just turned on: the hourly job is switched on the first time. */
   turnedOn(): void;
+  /** The gateway's broadcast, for the department a planner is made in. Absent where nobody may have one (a member's calendar). */
+  emit?: GatewayEmit;
+  /** Read `config.yaml` again after a route wrote it, without waiting for the watcher. */
+  reloadConfig?(): void;
 }
 
 export function refuseCalendarDisabled(res: ServerResponse): void {
@@ -100,7 +133,7 @@ function readCalendar(r: CalendarRequest): void {
   const range = readRange(query.get("from"), query.get("to"), ownerTimeZone(db, owner, config));
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
-  const reply = calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config));
+  const reply = withBoards(db, calendarReply(db, r.deps.visibility(), calendarView(db, owner, range.range, config)));
   json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
@@ -113,8 +146,11 @@ function settingsBody(owner: string, deps: CalendarApiDeps) {
     enabled: row?.enabled ?? false,
     timeZone: ownerTimeZone(db, owner, config),
     defaultScheduleId: row?.defaultScheduleId ?? null,
+    schedules: listSchedules(db, owner),
     configPath: configPathOf(owner),
     configProblems: checkConfig(config, owner).problems,
+    // The scheduler's employee, and whether the app offers to make one (call C86).
+    planner: plannerState(db, owner),
     // Why runs are held though the file is not at fault (call C37).
     runsHeld: deps.runs().heldProblem(owner),
   };
@@ -147,15 +183,11 @@ function parseSettings(body: Record<string, unknown>): OwnerSettingsPatch | stri
   return Object.keys(patch).length > 0 ? patch : "Name at least one setting to change";
 }
 
-/** What a calendar gets when it is turned on: its config file and, the first time, the hourly job (FR-051, FR-052). */
-function turnOn(r: CalendarRequest, owner: string): void {
-  try {
-    seedConfigFile(owner);
-  } catch (error) {
-    // The calendar works on the defaults without the file.
-    logger.warn(`[calendar] could not seed the config file of ${owner}: ${error instanceof Error ? error.message : String(error)}`);
+/** The chosen operator account's own-name calendar is not turned on directly unless something typed is on it to go back to. */
+function refuseOperatorsOwnCalendar(r: CalendarRequest, owner: string, turningOn: boolean, config: CalendarConfigSource): void {
+  if (turningOn && refusesTurningOn(initDb(), owner, config, r.deps.home)) {
+    throw new CalendarError(409, "calendar_is_operators", "This account is the operator's, so its Todos are planned on the Operator's calendar. Use that one.");
   }
-  r.deps.turnedOn();
 }
 
 async function writeSettings(r: CalendarRequest): Promise<void> {
@@ -171,17 +203,29 @@ async function writeSettings(r: CalendarRequest): Promise<void> {
   if (patch.enabled !== undefined && caller.kind === "session") {
     throw new CalendarError(403, "calendar_owner_forbidden", "Only its owner turns a calendar on or off, in the app");
   }
+  refuseSettingsWrite(caller, owner);
   const config = r.deps.getConfig();
+  refuseOperatorsOwnCalendar(r, owner, patch.enabled === true, config);
+  const changed = changeSettings(r, owner, patch, config);
+  if ("refused" in changed) return badRequest(r.res, changed.refused);
+  // Turned on, or moved to another zone: what is placed depends on both.
+  r.deps.repair().request(owner, causeOf(caller, owner));
+  json(r.res, { ...settingsBody(owner, r.deps), ...(changed.planner ? { plannerMade: changed.planner } : {}) });
+}
+
+/**
+ * Write the settings, turning the calendar on when asked. Only a calendar that was off is given a planner, and the reply says what
+ * came of it; one that was on is offered one (call C86).
+ */
+function changeSettings(r: CalendarRequest, owner: string, patch: OwnerSettingsPatch, config: CalendarConfigSource): { planner?: PlannerOutcome } | { refused: string } {
+  const wasOn = readCalendarOwner(initDb(), owner)?.enabled === true;
   try {
     updateOwnerSettings(initDb(), owner, patch, config);
   } catch (err) {
-    if (err instanceof UnknownScheduleError) return badRequest(r.res, err.message);
+    if (err instanceof UnknownScheduleError) return { refused: err.message };
     throw err;
   }
-  if (patch.enabled === true) turnOn(r, owner);
-  // Turned on, or moved to another zone: what is placed depends on both.
-  r.deps.repair().request(owner, causeOf(caller, owner));
-  json(r.res, settingsBody(owner, r.deps));
+  return patch.enabled === true ? { planner: turnOnCalendar(r, owner, { planner: !wasOn }) } : {};
 }
 
 /** The Todo a schedule route names, else undefined once the 404 is written. */
@@ -192,20 +236,54 @@ function namedTodo(r: CalendarRequest): WorkItem | undefined {
   return item;
 }
 
+/** The most Todos one read of the next blocks answers for: what a board shows at once. */
+const NEXT_BLOCKS_MAX = 100;
+
+/** `GET /api/calendar/planned?ids=A,B`: each Todo's next block, for the cards of a board (C62). */
+function readNextBlocks(r: CalendarRequest): void {
+  const caller = r.deps.caller();
+  if (!caller) return;
+  const ids = (r.route.url.searchParams.get("ids") ?? "").split(",").map((id) => id.trim()).filter(isTodoId);
+  const items = [...new Set(ids)].slice(0, NEXT_BLOCKS_MAX).flatMap((id) => getWorkItem(id) ?? []);
+  const visibility = r.deps.visibility();
+  json(r.res, {
+    planned: nextBlocksOf({ db: initDb(), config: r.deps.getConfig(), now: Date.now(), caller, mayReadTodo: (id) => visibility.canReadTodo(id) }, items),
+  });
+}
+
 function readSchedule(r: CalendarRequest): void {
-  if (!r.deps.caller()) return;
+  const caller = r.deps.caller();
+  if (!caller) return;
   const item = namedTodo(r);
   if (!item) return;
   const db = initDb();
-  const view = scheduleView(db, item);
-  r.deps.repair().flush(view.owner);
-  json(r.res, scheduleView(db, item));
+  r.deps.repair().flush(scheduleView(db, item).owner);
+  json(r.res, scheduleBody(db, r.deps.getConfig(), caller, r.deps.visibility(), item));
 }
 
 /** An agent says what it did to whoever asked, so it is also told whether anything will come of it. */
-function scheduleReply(db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
-  const view = scheduleView(db, item);
+function scheduleReply(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, item: WorkItem) {
+  const view = scheduleBody(db, r.deps.getConfig(), caller, r.deps.visibility(), item);
   return caller.kind === "session" ? { ...view, calendarEnabled: readCalendarOwner(db, view.owner)?.enabled === true } : view;
+}
+
+/** How this caller writes a Todo's scheduling fields: the way of its kind, and the role rule of a caller that acts for a member, read inside the write. */
+function scheduleContext(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, expectedVersion: number) {
+  const base = scheduleWriteFor(db, r.deps.getConfig(), caller, expectedVersion);
+  return { ...base, refuse: (current: WorkItem) => base.refuse?.(current) ?? r.deps.todoWrites?.fields(current) };
+}
+
+/** A schedule write's body, judged: the patch and the version it was read at; undefined once the refusal is written. */
+async function schedulePatchOf(r: CalendarRequest): Promise<{ patch: SchedulePatch; expectedVersion: number } | undefined> {
+  const body = await readCalendarBody(r.req, r.res);
+  if (!body) return undefined;
+  const precondition = readTodoEditPrecondition(r.req, body);
+  if (!precondition.ok) return void json(r.res, precondition.body, precondition.status);
+  const reserved = r.deps.todoWrites?.operatorOnly.find((field) => Object.hasOwn(body, field));
+  if (reserved) return void json(r.res, { error: `${reserved} can only be set by the operator` }, 403);
+  const parsed = parseSchedulePatch(body);
+  if (!parsed.ok) return void answerRefusal(r.res, parsed);
+  return { patch: parsed.patch, expectedVersion: precondition.expectedVersion };
 }
 
 async function patchSchedule(r: CalendarRequest): Promise<void> {
@@ -213,17 +291,14 @@ async function patchSchedule(r: CalendarRequest): Promise<void> {
   if (!caller) return;
   const item = namedTodo(r);
   if (!item || r.deps.refuseDetached(item.id)) return;
-  const body = await readCalendarBody(r.req, r.res);
-  if (!body) return;
-  const precondition = readTodoEditPrecondition(r.req, body);
-  if (!precondition.ok) return json(r.res, precondition.body, precondition.status);
-  const parsed = parseSchedulePatch(body);
-  if (!parsed.ok) return answerRefusal(r.res, parsed);
+  const asked = await schedulePatchOf(r);
+  if (!asked) return;
   const db = initDb();
-  const written = writeSchedule(db, item.id, parsed.patch, scheduleWriteFor(db, r.deps.getConfig(), caller, precondition.expectedVersion));
+  const context = scheduleContext(r, db, caller, asked.expectedVersion);
+  const written = writeSchedule(db, item.id, asked.patch, context);
   if (!written.ok) return answerRefusal(r.res, written);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
-  json(r.res, scheduleReply(db, caller, written.item));
+  json(r.res, { ...scheduleReply(r, db, caller, written.item), ...undoOf(db, item.id, written.updatedFields, context.mayChooseOwner) });
 }
 
 /** The Google routes' view of a request (google/routes.ts), or undefined once the caller is refused. */
@@ -254,6 +329,7 @@ const ROUTES: readonly CalendarRoute[] = [
   { method: "PATCH", pattern: "/api/calendar/settings", run: writeSettings },
   { method: "GET", pattern: "/api/work-items/:id/schedule", run: readSchedule },
   { method: "PATCH", pattern: "/api/work-items/:id/schedule", run: patchSchedule },
+  { method: "GET", pattern: "/api/calendar/planned", run: readNextBlocks },
   { method: "GET", pattern: "/api/calendar/google/status", run: readGoogleStatus },
   { method: "POST", pattern: "/api/calendar/google/start", run: postGoogle(googleStart) },
   { method: "POST", pattern: "/api/calendar/google/finish", run: postGoogle(googleFinish) },
@@ -265,8 +341,12 @@ const ROUTES: readonly CalendarRoute[] = [
   ...BLOCK_ROUTES,
   ...PLAN_ROUTES,
   ...CHANGE_ROUTES,
+  ...NOTICE_ROUTES,
   ...RUN_ROUTES,
+  ...PLANNER_ROUTES,
   ...SERIES_ROUTES,
+  ...OPERATOR_ACCOUNT_ROUTES,
+  ...BRING_OVER_ROUTES,
 ];
 
 /** True when the request was answered. The caller hands over only calendar paths. */

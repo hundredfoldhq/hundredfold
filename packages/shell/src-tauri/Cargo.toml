@@ -59,6 +59,10 @@ tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 
+# Phone notifications the phone schedules for itself (no push service): the plugin's local, scheduled notifications.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-notification = { version = "=2.3.3", default-features = false }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
 # The web view the shell runs on; the version and feature level wry (inside tauri) pins, so this adds nothing to the build.

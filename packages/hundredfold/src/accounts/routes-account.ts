@@ -4,7 +4,9 @@ import {
 import { json } from "../gateway/route-helpers.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { requestAccountId } from "./request-account.js";
+import { refuseNoAccount } from "../gateway/no-account-refusal.js";
+import { secondOwnerRefusal } from "./operator-guard.js";
+import { requestPerson } from "./request-account.js";
 import { timeZoneBody, writeTimeZone } from "./time-zone.js";
 import { checkAttemptLimits, releaseAttempt, reserveAttempt } from "./login-attempts.js";
 import { PASSWORD_MAX_LENGTH, passwordProblem, verifyPassword } from "./passwords.js";
@@ -37,9 +39,14 @@ async function setupOwnerAccount(ctx: AccountRouteContext): Promise<void> {
   if (authSessionUserId(rt.home, deviceId)) return json(res, { error: "This browser is already signed in as an account" }, 409);
   const input = setupInput(body);
   if (typeof input === "string") return json(res, { error: input }, 400);
+  const blocked = secondOwnerRefusal(rt.getDb());
+  if (blocked) return json(res, { error: blocked.error, code: blocked.code }, blocked.status);
   const passwordHash = await hashOrBusy(ctx, input.password);
   if (passwordHash === undefined) return;
   try {
+    // Asked again where it is written: the hash took a while, and another owner may have come first. Nothing waits between this and the write.
+    const second = secondOwnerRefusal(rt.getDb());
+    if (second) return json(res, { error: second.error, code: second.code }, second.status);
     const user = createUser(rt.getDb(), { email: input.email, displayName: input.displayName, passwordHash, instanceRole: "owner", createdBy: "operator", now: rt.now() });
     // A bearer-token caller has no browser session to link; their next sign-in is by password.
     const linked = deviceId ? linkAuthSessionToUser(rt.home, deviceId, user.id) : false;
@@ -113,8 +120,10 @@ const ROUTES: readonly OperatorRoute[] = [
  */
 async function ownTimeZone(ctx: AccountRouteContext): Promise<void> {
   if (!ctx.deps.isOperator(ctx.req)) return json(ctx.res, { error: "Only the operator can set this time zone" }, 403);
-  const account = requestAccountId(ctx.req, ctx.rt.home, ctx.rt);
-  const owner = account ? memberIdentity(account) : OPERATOR_ASSIGNEE;
+  const person = requestPerson(ctx.req, ctx.rt.home, ctx.rt, ctx.deps.gatewayToken?.());
+  // A browser with no account would be changing the operator's own zone once the operator is confirmed.
+  if (refuseNoAccount(ctx.res, ctx.rt.getDb(), person)) return;
+  const owner = person.kind === "account" ? memberIdentity(person.userId) : OPERATOR_ASSIGNEE;
   if (ctx.route.method === "PATCH") {
     const body = await readObjectBody(ctx);
     if (!body) return;

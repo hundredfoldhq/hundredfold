@@ -14,6 +14,17 @@ export function daysBetween(from: string, to: string): number {
   return parseDate(to).compare(parseDate(from))
 }
 
+/** The first of the month `day` is in. */
+export const monthStart = (day: string): string => parseDate(day).set({ day: 1 }).toString()
+
+/** The first of the month `amount` months from the one `day` is in. */
+export const addMonths = (day: string, amount: number): string => parseDate(monthStart(day)).add({ months: amount }).toString()
+
+export const daysInMonth = (day: string): number => daysBetween(monthStart(day), addMonths(day, 1))
+
+/** The Monday on or before `day`. */
+export const mondayOf = (day: string): string => addDays(day, -getDayOfWeek(parseDate(day), "en-GB", "mon"))
+
 export const weekdayKey = (day: string): Weekday => WEEKDAYS[getDayOfWeek(parseDate(day), "en-GB", "mon")]!
 
 /** The day and minute of day `zone` reads at an instant. */
@@ -64,12 +75,24 @@ export const dayLong = (day: string): string => `${format(day, { weekday: "long"
 /** `13 Dec` */
 export const dayMonth = (day: string): string => format(day, { day: "numeric", month: "short" })
 
-/** `13 – 19 Dec`, or `30 Nov – 6 Dec` across a month. */
-export function spanLabel(first: string, last: string): string {
-  if (first === last) return dayMonth(first)
-  const sameMonth = first.slice(0, 7) === last.slice(0, 7)
-  return `${sameMonth ? dayNumber(first) : dayMonth(first)} – ${dayMonth(last)}`
+/** `December 2026` */
+export const monthLabel = (day: string): string => format(day, { month: "long", year: "numeric" })
+
+const month = (day: string): string => format(day, { month: "long" })
+const year = (day: string): string => day.slice(0, 4)
+
+/** A view's heading, its year apart: `13 – 19 December`, `30 November – 6 December`, one day, or with no last day a month. */
+export function spanParts(first: string, last?: string): { days: string; year: string } {
+  if (last === undefined) return { days: month(first), year: year(first) }
+  if (first === last) return { days: format(first, { weekday: "long", day: "numeric", month: "long" }).replace(",", ""), year: year(first) }
+  const from = first.slice(0, 7) === last.slice(0, 7) ? dayNumber(first) : `${dayNumber(first)} ${month(first)}`
+  return { days: `${from} – ${dayNumber(last)} ${month(last)}`, year: year(last) }
 }
+
+/** `Friday 13 December`, or with no month for a day read beside others. */
+export const dayFull = (day: string): string => `${format(day, { weekday: "long" })} ${format(day, { day: "numeric", month: "long" })}`
+export const weekdayLong = (day: string): string => format(day, { weekday: "long" })
+export const monthLong = month
 
 /** `Tue 17`, or `Tue 17, 16:00` for a deadline with a time. */
 export function dueLabel(dueAt: string, dateOnly: boolean, zone: string): string {

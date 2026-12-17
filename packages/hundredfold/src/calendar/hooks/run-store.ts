@@ -59,3 +59,15 @@ export function calendarChainOfFire(fireId: string): string[] {
   const row = initDb().prepare("SELECT chain FROM calendar_hook_runs WHERE id = ? AND action = 'spawn'").get(fireId) as { chain: string } | undefined;
   return row ? (JSON.parse(row.chain) as string[]) : [];
 }
+
+export interface CalendarRunRow {
+  id: string; hook_id: string; event: CalendarHookEvent; owner: string; action: HookRunAction; status: HookRunStatus;
+  chain: string; started_at: string; ended_at: string | null; error: string | null;
+}
+
+/** One run as stored, without its digest (which tells two runs apart and is no use to a reader). */
+export function calendarRunRowOf(id: string): CalendarRunRow | undefined {
+  return initDb().prepare(
+    "SELECT id, hook_id, event, owner, action, status, chain, started_at, ended_at, error FROM calendar_hook_runs WHERE id = ?",
+  ).get(id) as CalendarRunRow | undefined;
+}

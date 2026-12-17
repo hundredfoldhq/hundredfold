@@ -169,6 +169,7 @@ export function hardAtRisk(calendar: Calendar, pass: Pass): Set<string> {
 }
 
 function whyUnplaced(calendar: Calendar, job: Job): UnplacedWhy {
+  if (job.sprintWait) return "sprint_not_started"
   if (total(calendar.scheduleSpans(job.todo.scheduleId)) === 0) return "no_schedule"
   if (job.dueAt !== null && job.dueAt > calendar.horizonEnd) return "beyond_horizon"
   return job.todo.noChunks ? "no_single_slot" : "no_free_time"
@@ -182,7 +183,11 @@ export function unplacedWork(calendar: Calendar, pass: Pass): Unplaced[] {
 
 /** Overlapping pins and fixed times, and commitments laid over them (FR-030). */
 function conflicts(calendar: Calendar, pass: Pass): AtRiskItem[] {
-  const held = pass.blocks.filter((block) => isHeld(block) && unfinished(calendar, block)).sort((a, b) => a.start - b.start)
+  // A block of a Todo that is not auto-scheduled stays where it is, so a clash with it is listed as one with a pin (call C63).
+  const manual = new Set(pass.jobs.filter((job) => !job.todo.autoSchedule && !job.todo.closed).map((job) => job.todo.id))
+  const held = pass.blocks
+    .filter((block) => (isHeld(block) || manual.has(block.todoId)) && unfinished(calendar, block))
+    .sort((a, b) => a.start - b.start)
   const found = new Map<string, AtRiskItem>()
   held.forEach((block, index) => {
     const report = (kind: "todo" | "busy" | "external" | "override", id: string) => {
@@ -204,7 +209,8 @@ export function atRiskList(calendar: Calendar, pass: Pass, deadlines: DeadlineSt
     state === "on_track" ? [] : [{ kind: "deadline", todoId, state, shortfallMin }],
   )
   const waiting = unplaced
-    .filter((item) => item.why !== "beyond_horizon")
+    // Neither is a fault: the work is further out than the plan, or it waits for its sprint to start.
+    .filter((item) => item.why !== "beyond_horizon" && item.why !== "sprint_not_started")
     .map((item): AtRiskItem => ({ kind: "unplaced", ...item }))
   const guesses = pass.jobs.filter(needsEstimate).map((job): AtRiskItem => ({ kind: "needs_estimate", todoId: job.todo.id }))
   return [...late, ...waiting, ...guesses, ...conflicts(calendar, pass)]

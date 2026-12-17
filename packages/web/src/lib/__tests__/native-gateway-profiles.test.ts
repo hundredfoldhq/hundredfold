@@ -116,6 +116,25 @@ describe("native gateway profiles", () => {
     expect(restored.snapshot().activeId).toBe(alpha.id)
   })
 
+  it("takes the phone's notices back when the active gateway changes or is removed", async () => {
+    const { bridge: base } = bridgeFixture()
+    const cancel = vi.fn(async (_ids: number[]) => undefined)
+    const bridge = { ...base, phoneNotices: {
+      permission: async () => "granted" as const, requestPermission: async () => "granted" as const, createChannel: async () => undefined,
+      pending: async () => [{ id: 7 }], schedule: async () => undefined, cancel, removeShown: async () => undefined, onOpen: async () => () => undefined,
+    } }
+    const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })
+    const alpha = await profiles.pair("http://127.0.0.1:7779", "alpha", { activate: true })
+    const beta = await profiles.pair("http://127.0.0.1:7780", "beta")
+    expect(cancel).not.toHaveBeenCalled()
+    await profiles.select(beta.id)
+    expect(cancel).toHaveBeenCalledWith([7])
+    cancel.mockClear()
+    await profiles.remove(beta.id)
+    expect(cancel).toHaveBeenCalledWith([7])
+    expect(profiles.snapshot().activeId).toBe(alpha.id)
+  })
+
   it("quarantines a REST response and WebSocket frame delivered after a switch", async () => {
     const { bridge, requests, streams } = bridgeFixture()
     const profiles = createNativeGatewayProfiles({ bridge, storage: new MemoryStorage() })

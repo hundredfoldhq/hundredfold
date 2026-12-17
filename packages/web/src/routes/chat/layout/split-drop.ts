@@ -7,6 +7,7 @@ import {
   groupOfSession,
   groupsOf,
   moveToEnd,
+  openStandaloneTab,
   materializeLayout,
   paneSessionOf,
   paneSetFromLayout,
@@ -19,7 +20,7 @@ import {
   type SplitSide,
 } from './split-layout'
 import { splitGeometry, type Rect, type SplitDropHit, type SplitMetrics } from './split-geometry'
-import { isChatTabId } from './tab-kind'
+import { isCalendarTabId, isChatTabId } from './tab-kind'
 
 export interface SplitDropContext {
   /** Columns the auto grid is showing, so an edge drop materializes what the operator sees. */
@@ -64,12 +65,14 @@ export function applySplitDrop(layout: SplitLayout, sessionId: string, hit: Spli
  * The drag of a tab that is no chat (a document, a new chat: pane-tab-dnd.ts) released on the grid,
  * the same three ways: an edge splits it out as a pane of its own, the middle moves it into that
  * group as a tab, and the empty end moves it out to a group at the end. Such a tab not in the layout
- * is no drop: it came from a tab.
+ * is no drop: it came from a tab. The calendar's is the one that need not have, as its sidebar's View all is dragged here
+ * before its tab is open.
  */
 function applyTabDrop(layout: SplitLayout, tabId: string, hit: SplitDropHit, context: SplitDropContext): SplitLayout {
-  if (!groupOfSession(layout, tabId)) return layout
+  const fresh = !groupOfSession(layout, tabId)
+  if (fresh && !isCalendarTabId(tabId)) return layout
   const target = hit.groupId ? findGroup(layout, hit.groupId) : null
-  if (!target || hit.region === 'end') return evictToCap(appendTabPane(layout, tabId), dropCap(layout, context))
+  if (!target || hit.region === 'end') return evictToCap(fresh ? openStandaloneTab(layout, tabId) : appendTabPane(layout, tabId), dropCap(layout, context))
   // Dropped back onto the pane showing it: it only focuses, as a chat's own pane does.
   if (hit.region === 'center' && target.activeTab === tabId) return showTab(layout, tabId)
   if (hit.region === 'center') return evictToCap(placeTab(layout, target.id, tabId), dropCap(layout, context), target.tabs)
