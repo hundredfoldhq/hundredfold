@@ -232,3 +232,64 @@ describe("a skipped occurrence", () => {
     expect(block.start).toBe(today.start);
   });
 });
+
+describe("a repeat's preferred time and the Todos it made", () => {
+  const starting = { assignee: "insider", autoStart: true, estimateMin: 60 };
+  const fieldsOf = async (todoId: string) =>
+    (await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`), 200)) as { autoSchedule: boolean; preferredTime: string | null; preferredFlexMin: number | null };
+  const patchSeries = (id: string, template: Record<string, unknown>) => expectStatus(call("PATCH", `/api/calendar/series/${id}`, { template }), 200);
+
+  it("is given to each Todo made, and follows the switch that starts its employee, which takes none of the person's time and gives it back", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 120 });
+    const todo = made.occurrences[0]!.todoId;
+    expect(await fieldsOf(todo)).toMatchObject({ autoSchedule: true, preferredTime: "12:30", preferredFlexMin: 120 });
+    await patchSeries(made.id, starting);
+    expect(await fieldsOf(todo)).toMatchObject({ autoSchedule: false, preferredTime: null, preferredFlexMin: null });
+    await patchSeries(made.id, { autoStart: false });
+    expect(await fieldsOf(todo)).toMatchObject({ autoSchedule: true, preferredTime: "12:30", preferredFlexMin: 120 });
+  });
+
+  it("is not taken from a Todo whose own preferred time a person changed", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 120 });
+    const todo = made.occurrences[0]!.todoId;
+    const { version } = await fieldsOf(todo) as unknown as { version: number };
+    await expectStatus(call("PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: version, preferredTime: "15:00" }), 200);
+    await patchSeries(made.id, starting);
+    expect(await fieldsOf(todo)).toMatchObject({ autoSchedule: true, preferredTime: "15:00", preferredFlexMin: 120 });
+  });
+
+  it("is given to no Todo of a repeat that starts its employee, even when its template carries one", async () => {
+    const reply = await call("POST", "/api/calendar/series", {
+      board: "platform", template: { title: "Triage", preferredTime: "12:30", preferredFlexMin: 60, ...starting }, rule: { freq: "daily", interval: 1 },
+      kind: "must_do", startsOn: MONDAY, stackLimit: 20,
+    });
+    expect(reply.status).toBe(201);
+    const todo = reply.body.series.occurrences[0].todoId as string;
+    expect(await fieldsOf(todo)).toMatchObject({ autoSchedule: false, preferredTime: null, preferredFlexMin: null });
+    // Its previews have no time of the person's either.
+    expect((await previewsOf(MONDAY, "2027-01-06")).every((preview) => preview.start === null)).toBe(true);
+  });
+});
+
+describe("the time a made Todo keeps is for the part of its period that is left", () => {
+  const planningSnapshot = async () => {
+    const { buildPlanningSnapshot } = await import("../snapshot.js");
+    db.prepare("DELETE FROM calendar_work_blocks").run();
+    return buildPlanningSnapshot(db, "@operator", context.getConfig() as never, Date.now(), "repair").snapshot.todos;
+  };
+
+  it("is given for a period that is running, and not for one that has gone by", async () => {
+    const weekly = await make({ rule: { freq: "weekly", interval: 1, days: ["mon"] }, stackLimit: 20 });
+    const daily = await make({ startsOn: "2027-01-03", stackLimit: 20 });
+    const running = weekly.occurrences[0]!.todoId;
+    const over = daily.occurrences.map((row) => row.todoId);
+    expect(over.length).toBeGreaterThan(0);
+    vi.setSystemTime(new Date(at("2027-01-06", "10:00")));
+    const todos = await planningSnapshot();
+    // The week of Monday the 4th has until Sunday: what is left of it is where it is kept. Yesterday's, and every day before, has none.
+    const kept = todos.find((todo) => todo.id === running)?.keeps ?? [];
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.every((span) => span.start >= at("2027-01-06", "10:00") && span.end <= at("2027-01-11", "00:00"))).toBe(true);
+    for (const id of over) expect(todos.find((todo) => todo.id === id)?.keeps).toBeUndefined();
+  });
+});

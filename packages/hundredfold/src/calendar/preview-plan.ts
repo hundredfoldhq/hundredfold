@@ -82,11 +82,14 @@ function previewTodo(series: Series, date: string, input: PlanInput): PlacerTodo
   };
 }
 
-/** The Todos made from a repeat that have no block yet, for a day that has not gone by: each is placed as its preview would be. */
-function madeNotPlaced(todos: readonly PlacerTodo[], base: PlacerSnapshot, today: string): PlacerTodo[] {
+/**
+ * The Todos made from a repeat that have no block yet: each is placed as its preview would be, within its period. A period that has
+ * gone by has no time left in it, and so gives no time to keep; one that is running has what is left of it.
+ */
+function madeNotPlaced(todos: readonly PlacerTodo[], base: PlacerSnapshot): PlacerTodo[] {
   const placed = new Set(base.blocks.map((block) => block.todoId));
   return todos.filter((todo) =>
-    todo.periodStart !== undefined && todo.periodStart >= today && !todo.closed && todo.autoSchedule && !todo.fixed
+    todo.periodStart !== undefined && !todo.closed && todo.autoSchedule && !todo.fixed
     && todo.sprintWait === undefined && !placed.has(todo.id));
 }
 
@@ -109,7 +112,7 @@ export function planPreviews(input: PlanInput, todos: readonly PlacerTodo[]): Pr
   const { db, owner, config, now, zone, base, mode } = input;
   const today = localDate(now, zone);
   const targets = placedTargets({ db, owner, config, now, lastDate: addDays(today, base.settings.horizonDays - 1) });
-  const made = madeNotPlaced(todos, base, today);
+  const made = madeNotPlaced(todos, base);
   if (targets.length === 0 && made.length === 0) return NONE;
   const held = heldIn(base, todos, mode);
   const previews = targets.map(({ series, date }) => previewTodo(series, date, input));

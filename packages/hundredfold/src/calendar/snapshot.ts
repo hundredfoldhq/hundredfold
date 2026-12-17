@@ -6,6 +6,7 @@ import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
 import { handPlaced } from "./placer/pass.js";
 import type { PlaceMode, PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { planPreviews, type PreviewPlan } from "./preview-plan.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
 import { seriesPreviews, type PlannedTimes, type PreviewQuery } from "./series-preview.js";
@@ -97,7 +98,7 @@ const handsOver = (row: TodoRow, ownName: boolean): Pick<PlacerTodo, "keepsHandP
 
 /** Left out of a Todo with none, so a snapshot (and a run's fingerprint of it) reads as it did before there was one. */
 const preferredOf = (row: TodoRow): Pick<PlacerTodo, "preferred"> =>
-  (row.preferredTime && !row.fixedStart ? { preferred: { time: row.preferredTime, flexMin: row.preferredFlexMin ?? 60 } } : {});
+  (row.preferredTime && !row.fixedStart ? { preferred: { time: row.preferredTime, flexMin: row.preferredFlexMin ?? DEFAULT_FLEX_MIN } } : {});
 
 function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>, ownName: boolean): Omit<PlacerTodo, "avoid"> {
   return {

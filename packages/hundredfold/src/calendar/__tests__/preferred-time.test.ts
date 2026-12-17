@@ -66,12 +66,23 @@ describe("setting a preferred time", () => {
     ["a flex with no time", { preferredFlexMin: 60 }],
     ["a flex cleared alone", { preferredFlexMin: null }],
     ["a flex with the time cleared", { preferredTime: null, preferredFlexMin: 60 }],
-    ["both a fixed time and a preferred time", { fixedStart: "2027-01-05T09:00", fixedDurationMin: 30, preferredTime: "12:30" }],
+    ["both a fixed time and a preferred time", { fixedStart: at("2027-01-05", "09:00"), fixedDurationMin: 30, preferredTime: "12:30" }],
   ])("refuses %s", async (_, fields) => {
     const id = await walk();
     const reply = await patch(id, fields);
     expect([reply.status, reply.body.code]).toEqual([400, "todo_invalid_patch"]);
     expect(await read(id)).toMatchObject({ preferredTime: null, preferredFlexMin: null });
+  });
+
+  it.each([
+    ["with its length", { fixedStart: at("2027-01-05", "09:00"), fixedDurationMin: 30, preferredTime: "12:30" }],
+    ["without one", { fixedStart: at("2027-01-05", "09:00"), preferredTime: "12:30" }],
+  ])("says it is one or the other when a body has a fixed time %s and a preferred time, and writes neither", async (_, fields) => {
+    const id = await walk();
+    const reply = await patch(id, fields);
+    expect([reply.status, reply.body.code]).toEqual([400, "todo_invalid_patch"]);
+    expect(reply.body.error).toMatch(/fixed time or a preferred time, not both/);
+    expect(await read(id)).toMatchObject({ fixedStart: null, fixedDurationMin: null, preferredTime: null, preferredFlexMin: null });
   });
 
   it("refuses a flex alone on a Todo that has none, and takes it on one that has", async () => {
@@ -126,6 +137,14 @@ describe("where the calendar puts it", () => {
     expect(spans(await blocksOf(id))).toEqual(["04 14:10-14:40"]);
     const line = (await read(id)).planned;
     expect(line.preferredNote).toBe("No room around 12:30 on Mon; placed at 14:10");
+  });
+
+  it.each([["pinned", "pinned = 1"], ["placed by a person", "source = 'person'"]])("says nothing of a block that is %s outside its window: it is where somebody chose", async (_, set) => {
+    await busy(at(MONDAY, "11:00"), at(MONDAY, "14:00"));
+    const id = await walk({ preferredTime: "12:30", preferredFlexMin: 30 });
+    expect((await read(id)).planned.preferredNote).toBe("No room around 12:30 on Mon; placed at 14:10");
+    db.prepare(`UPDATE calendar_work_blocks SET ${set} WHERE todo_id = ?`).run(id);
+    expect((await read(id)).planned).not.toHaveProperty("preferredNote");
   });
 
   it("has no word to say when the block is in its window", async () => {

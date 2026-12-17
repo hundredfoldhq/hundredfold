@@ -52,9 +52,15 @@ describe("a preferred time", () => {
     expect(result.adds[0]!.reason).toBe("No room around 12:30 on Mon; placed at 14:10")
   })
 
-  it("is within its window at the edge of it", () => {
-    const input = snapshot({ busy: [busy("lunch", at(4, "12:00"), at(4, "12:50"))], todos: [walk("12:30")] })
-    expect(run(input).result.adds[0]!.reason).toMatch(/^Placed around 12:30/)
+  it("is within its window at the edge of it, and is not past it one step further", () => {
+    // 12:00 to 12:50 is busy and its buffer runs to 13:00: the block is 30 minutes from 12:30, which is as far as 30 minutes allows.
+    const edge = snapshot({ busy: [busy("lunch", at(4, "12:00"), at(4, "12:50"))], todos: [walk("12:30", 30)] })
+    const { result, plan } = run(edge)
+    expect(timesOf(plan, "walk")).toEqual(["4 13:00-13:30"])
+    expect(result.adds[0]!.reason).toMatch(/^Placed around 12:30/)
+    // 12:00 to 12:55: the block is 35 minutes from it, outside what 30 minutes allows.
+    const past = snapshot({ busy: [busy("lunch", at(4, "12:00"), at(4, "12:55"))], todos: [walk("12:30", 30)] })
+    expect(run(past).result.adds[0]!.reason).toBe("No room around 12:30 on Mon; placed at 13:05")
   })
 
   it("means any time that day with the whole day as its window", () => {
@@ -160,6 +166,19 @@ describe("a preferred time on a Todo that has blocks", () => {
       blocks: [block("old", "walk", at(4, "14:10"), at(4, "14:40"))],
     })
     expect(run(input, "repair").result.moves).toEqual([])
+  })
+
+  it("is not moved to a time that is only as near as the one it has", () => {
+    // 12:05 to 12:50 is busy, and its buffer runs to 13:00: a block of five minutes at 12:00 or at 13:00 is 30 minutes from 12:30. A
+    // fresh placement takes the earlier, but the block is as near where it is, and a repair does not move it for no gain.
+    const input = snapshot({
+      busy: [busy("lunch", at(4, "12:05"), at(4, "12:50"))],
+      todos: [walk("12:30", 60, { estimateMin: 5 })],
+    })
+    expect(timesOf(run(input).plan, "walk")).toEqual(["4 12:00-12:05"])
+    const later = snapshot({ ...input, blocks: [block("old", "walk", at(4, "13:00"), at(4, "13:05"))] })
+    const { result } = run(later, "repair")
+    expect([result.adds, result.moves, result.removes]).toEqual([[], [], []])
   })
 
   it("is not moved when it is a block somebody pinned", () => {
