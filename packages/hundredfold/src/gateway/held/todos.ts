@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { assertCollaborator, assertVisibleTodo, assertWritableTodo, boardOfTodo, NotMemberEditableError, NotVisibleError, RoleRefusedError, ROLE_REFUSAL, todoAccess } from "../../accounts/member-access.js";
 import { getGrant } from "../../accounts/board-members.js";
-import { keyDigest, parseCreate, parsePatch, scopedKey, type Parsed, type PatchInput } from "../../accounts/member-input.js";
+import { keyDigest, parseCreate, parsePatch, scopedKey, type CreateInput, type Parsed, type PatchInput } from "../../accounts/member-input.js";
 import { memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, memberWorkItem } from "../../accounts/member-serialise.js";
 import { personalBoardFor } from "../../calendar/privacy/boards.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, WorkItemCommentError, addComment, listComments } from "../../work-items/comments.js";
@@ -20,7 +20,7 @@ import { memberSourceRef } from "../../work-items/member-identity.js";
 import { writeTodoPerson } from "../../work-items/todo-people.js";
 import {
   WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
-  type WorkItem,
+  type CreateWorkItemInput, type WorkItem,
 } from "../../work-items/store.js";
 import { BLOCK_KINDS } from "../../work-items/blocks.js";
 import { TransitionError, transition } from "../../work-items/transitions.js";
@@ -69,6 +69,18 @@ function boardsOfMember(held: HeldContext): string[] {
   return (held.db.prepare("SELECT department FROM board_members WHERE user_id = ? ORDER BY department").pluck().all(held.userId) as string[]);
 }
 
+const newest = (a: WorkItem, b: WorkItem): number => (a.updatedAt === b.updatedAt ? (a.id < b.id ? -1 : 1) : a.updatedAt < b.updatedAt ? 1 : -1);
+
+/** The pages of each board as one: newest first, the totals added up. */
+function mergedPage(pages: ReadonlyArray<ReturnType<typeof queryWorkItems>>, offset: number, limit: number) {
+  const merged = pages.flatMap((page) => page.workItems).sort(newest);
+  const totals: Record<string, number> = {};
+  for (const page of pages) for (const [status, count] of Object.entries(page.totals)) totals[status] = (totals[status] ?? 0) + count;
+  const total = pages.reduce((sum, page) => sum + page.total, 0);
+  const slice = merged.slice(offset, offset + limit);
+  return { workItems: slice, total, totals: totals as never, limit, offset, nextOffset: offset + slice.length < total ? offset + slice.length : null };
+}
+
 /** A list or a search over every board its person is on, by the member's own rules; one board only when it names one. */
 export function listTodos(held: HeldContext): void {
   const parsed = readWorkItemQueryParams(held.route.url);
@@ -79,16 +91,9 @@ export function listTodos(held: HeldContext): void {
   const named = scoped.department ?? scoped.rootDepartment;
   if (named !== undefined && !boards.includes(named)) return json(held.res, memberPagePayload(queryWorkItems({ limit: 0, offset: 0, rootDepartment: "\0" } as never), held.viewer));
   const privacy = new Visibility(held.db, () => ({ kind: "person", slots: personSlots(held.db, held.userId) }));
-  const wanted = named !== undefined ? [named] : boards;
   const { department: _department, rootDepartment: _root, ...rest } = scoped;
-  const pages = wanted.map((board) => queryWorkItems(visibleFilter(privacy, { ...rest, rootDepartment: board, limit: offset + limit, offset: 0 })));
-  const merged = pages.flatMap((page) => page.workItems).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : 1));
-  const first = pages[0];
-  const totals = { ...(first?.totals ?? {}) } as Record<string, number>;
-  for (const page of pages.slice(1)) for (const [status, count] of Object.entries(page.totals)) totals[status] = (totals[status] ?? 0) + count;
-  const total = pages.reduce((sum, page) => sum + page.total, 0);
-  const slice = merged.slice(offset, offset + limit);
-  json(held.res, memberPagePayload({ workItems: slice, total, totals: totals as never, limit, offset, nextOffset: offset + slice.length < total ? offset + slice.length : null }, held.viewer));
+  const pages = (named !== undefined ? [named] : boards).map((board) => queryWorkItems(visibleFilter(privacy, { ...rest, rootDepartment: board, limit: offset + limit, offset: 0 })));
+  json(held.res, memberPagePayload(mergedPage(pages, offset, limit), held.viewer));
 }
 
 export function showTodo(held: HeldContext): void {
@@ -161,39 +166,57 @@ function boardMayBeWrittenOn(held: HeldContext, department: string | undefined, 
 
 const CREATE_FIELDS = new Set(["title", "body", "department", "parentId", "priority", "idempotencyKey"]);
 
+interface CreateRequest { input: CreateInput; parent: WorkItem | undefined; board: string }
+
+/** What a create asks for, judged: its body, its parent and the board it lands on. Answers the refusal itself and gives undefined. */
+function createRequest(held: HeldContext, body: Record<string, unknown>): CreateRequest | undefined {
+  const { department, ...own } = body;
+  if (department !== undefined && typeof department !== "string") return void badRequest(held.res, "department must be a string");
+  const input = parseCreate(own);
+  if (!input.ok) return void badRequest(held.res, input.error);
+  const parentId = input.value.parentId;
+  const parent = parentId && isTodoId(parentId) ? getWorkItem(parentId) : undefined;
+  if (parentId && (!parent || !todoAccess(held.db, held.userId, parent))) return void notFound(held.res);
+  const placed = boardMayBeWrittenOn(held, department, parent);
+  if ("error" in placed) return void json(held.res, { error: placed.error }, 403);
+  return { input: input.value, parent, board: placed.board };
+}
+
+/** The row a create writes: the session that wrote it is in the reference, which the label of its author is read from (held/annotation.ts). */
+function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWorkItemInput {
+  const unique = input.key ? keyDigest(input.key) : Math.random().toString(36).slice(2, 10);
+  return {
+    title: input.title, body: input.body,
+    ...(input.parentId ? {} : { department: board, createdOnBoard: board }),
+    source: "connector" as const, sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`),
+    parentId: input.parentId, ...(input.priority !== undefined ? { priority: input.priority } : {}), createdBy: actorOfHeld(held),
+  };
+}
+
+/** The write itself: the grant and the tree read again in its own transaction, and an auto-start row so the board walk can never take it up. */
+function storeCreate(held: HeldContext, db: DatabaseType, request: CreateRequest) {
+  const { input, parent, board } = request;
+  const actor = actorOfHeld(held);
+  if (parent) assertWritableTodo(db, held.userId, parent.id); else assertCollaborator(db, held.userId, board);
+  const row = createRow(held, request);
+  const result = input.key ? createWorkItemIdempotent(row, scopedKey(actor, input.key), { autoStart: false }) : { item: createWorkItem(row), replayed: false };
+  if (result.replayed) assertVisibleTodo(db, held.userId, result.item);
+  else {
+    writeAutoStartRow(db, result.item.id, false, result.item.createdAt);
+    writeTodoPerson(db, result.item.id, actor, actor, result.item.createdAt);
+  }
+  return result;
+}
+
 /** A Todo on the personal board, or on a shared one where its person may: no assignee, never auto-started, no mention, no hook. */
 export async function createTodo(held: HeldContext): Promise<void> {
   const body = await readBody(held);
   if (!body || refuseFields(held, body, CREATE_FIELDS)) return;
-  const { department, ...own } = body;
-  if (department !== undefined && typeof department !== "string") return badRequest(held.res, "department must be a string");
-  const input = parseCreate(own);
-  if (!input.ok) return badRequest(held.res, input.error);
-  const parent = input.value.parentId ? (isTodoId(input.value.parentId) ? getWorkItem(input.value.parentId) : undefined) : undefined;
-  if (input.value.parentId && (!parent || !todoAccess(held.db, held.userId, parent))) return notFound(held.res);
-  const placed = boardMayBeWrittenOn(held, department as string | undefined, parent);
-  if ("error" in placed) return json(held.res, { error: placed.error }, 403);
-  const actor = actorOfHeld(held);
+  const request = createRequest(held, body);
+  if (!request) return;
   const db = initDb();
   try {
-    const created = holdLiveSignalsUntilCommit(() => db.transaction(() => {
-      if (parent) assertWritableTodo(db, held.userId, parent.id); else assertCollaborator(db, held.userId, placed.board);
-      const row = {
-        title: input.value.title, body: input.value.body,
-        ...(input.value.parentId ? {} : { department: placed.board, createdOnBoard: placed.board }),
-        source: "connector" as const,
-        // The session that wrote it is in the reference, which the label of its author is read from (held/annotation.ts).
-        sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${input.value.key ? keyDigest(input.value.key) : Math.random().toString(36).slice(2, 10)}`),
-        parentId: input.value.parentId, ...(input.value.priority !== undefined ? { priority: input.value.priority } : {}), createdBy: actor,
-      };
-      const result = input.value.key ? createWorkItemIdempotent(row, scopedKey(actor, input.value.key), { autoStart: false }) : { item: createWorkItem(row), replayed: false };
-      if (result.replayed) assertVisibleTodo(db, held.userId, result.item);
-      else {
-        writeAutoStartRow(db, result.item.id, false, result.item.createdAt);
-        writeTodoPerson(db, result.item.id, actor, actor, result.item.createdAt);
-      }
-      return result;
-    }).immediate());
+    const created = holdLiveSignalsUntilCommit(() => db.transaction(() => storeCreate(held, db, request)).immediate());
     if (!created.replayed) emitTodoProjectionEvent(held.context, created.item.id, "created");
     json(held.res, { workItem: memberWorkItem(withDateOnly(db, getWorkItem(created.item.id)!), held.viewer), ...(created.replayed ? { replayed: true } : {}) }, created.replayed ? 200 : 201);
   } catch (err) {
@@ -203,32 +226,50 @@ export async function createTodo(held: HeldContext): Promise<void> {
 
 const EDIT_FIELDS = new Set(["title", "body", "priority", "dueAt", "startAt", "expectedVersion", "idempotencyKey"]);
 
+interface EditRequest { input: PatchInput; times: { dueAt?: string | null; startAt?: string | null }; expectedVersion: number }
+
+/** The two times an edit may carry, each an ISO 8601 time or null; undefined (answered) for any other. */
+function editTimes(held: HeldContext, body: Record<string, unknown>): EditRequest["times"] | undefined {
+  const times: EditRequest["times"] = {};
+  for (const name of ["dueAt", "startAt"] as const) {
+    const value = body[name];
+    if (value === undefined) continue;
+    if (value !== null && (typeof value !== "string" || Number.isNaN(Date.parse(value)))) return void badRequest(held.res, `${name} must be an ISO 8601 time or null`);
+    times[name] = value;
+  }
+  return times;
+}
+
+/** What an edit asks for, judged. Answers the refusal itself and gives undefined. */
+function editRequest(held: HeldContext, body: Record<string, unknown>): EditRequest | undefined {
+  const { expectedVersion, dueAt: _due, startAt: _start, ...rest } = body;
+  if (typeof expectedVersion !== "number" || !Number.isInteger(expectedVersion)) return void json(held.res, { error: "expectedVersion is required", code: "todo_precondition_required" }, 428);
+  const times = editTimes(held, body);
+  if (!times) return undefined;
+  const edits = ["title", "body", "priority"].some((name) => Object.hasOwn(rest, name));
+  const input: Parsed<PatchInput> = edits ? parsePatch(rest) : { ok: true, value: { fields: {}, editsContent: false, labels: undefined, key: typeof rest.idempotencyKey === "string" ? rest.idempotencyKey : undefined } };
+  if (!input.ok) return void json(held.res, { error: input.error, code: "todo_invalid_patch" }, 400);
+  if (!input.value.editsContent && Object.keys(times).length === 0) return void json(held.res, { error: "Todo edit request must contain at least one editable field.", code: "todo_invalid_patch" }, 400);
+  return { input: input.value, times, expectedVersion };
+}
+
 /** Title, text, priority and times, on a Todo in a tree its person may edit. */
 export async function editTodo(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
   if (!found || !body || refuseFields(held, body, EDIT_FIELDS)) return;
-  const { expectedVersion, dueAt, startAt, ...rest } = body;
-  if (typeof expectedVersion !== "number" || !Number.isInteger(expectedVersion)) return json(held.res, { error: "expectedVersion is required", code: "todo_precondition_required" }, 428);
-  const times: { dueAt?: string | null; startAt?: string | null } = {};
-  for (const [name, value] of [["dueAt", dueAt], ["startAt", startAt]] as const) {
-    if (value === undefined) continue;
-    if (value !== null && (typeof value !== "string" || Number.isNaN(Date.parse(value)))) return badRequest(held.res, `${name} must be an ISO 8601 time or null`);
-    times[name] = value;
-  }
-  const edits = ["title", "body", "priority"].some((name) => Object.hasOwn(rest, name));
-  const input: Parsed<PatchInput> = edits ? parsePatch(rest) : { ok: true, value: { fields: {}, editsContent: false, labels: undefined, key: typeof rest.idempotencyKey === "string" ? rest.idempotencyKey : undefined } };
-  if (!input.ok) return json(held.res, { error: input.error, code: "todo_invalid_patch" }, 400);
-  if (!input.value.editsContent && Object.keys(times).length === 0) return json(held.res, { error: "Todo edit request must contain at least one editable field.", code: "todo_invalid_patch" }, 400);
+  const request = editRequest(held, body);
+  if (!request) return;
+  const { input, times, expectedVersion } = request;
   const db = initDb();
   const actor = actorOfHeld(held);
   try {
     const updated = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       assertWritableTodo(db, held.userId, found.item.id);
       const zone = ownerTimeZone(db, held.person, held.context.getConfig());
-      return updateWorkItemConditional(found.item.id, { ...input.value.fields, ...times }, {
+      return updateWorkItemConditional(found.item.id, { ...input.fields, ...times }, {
         expectedVersion, actor, sessionId: held.session.id, dateZone: () => zone,
-        ...(input.value.key ? { idempotencyKey: scopedKey(actor, input.value.key) } : {}),
+        ...(input.key ? { idempotencyKey: scopedKey(actor, input.key) } : {}),
       });
     }).immediate());
     if (!updated) return notFound(held.res);
@@ -239,22 +280,27 @@ export async function editTodo(held: HeldContext): Promise<void> {
   }
 }
 
+/** The words and the comment they reply to, judged; undefined (answered) for any other. */
+function commentRequest(held: HeldContext, body: Record<string, unknown>): { text: string; parent: string | null } | undefined {
+  const text = typeof body.body === "string" ? body.body : "";
+  if (!text.trim()) return void badRequest(held.res, "body is required and must be a non-empty string");
+  const parent = body.parentCommentId ?? null;
+  if (parent !== null && (typeof parent !== "string" || !/^wic_[0-9a-f]{12}$/.test(parent))) return void badRequest(held.res, "parentCommentId must be a comment ID such as wic_0a1b2c3d4e5f");
+  return { text, parent };
+}
+
 /** A comment as the employee, for its person: stored as the member's own, so it wakes nobody, mentions nobody and fires no hook. */
 export async function commentOnTodo(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
   if (!found || !body || refuseFields(held, body, new Set(["body", "parentCommentId"]))) return;
-  const text = typeof body.body === "string" ? body.body : "";
-  if (!text.trim()) return badRequest(held.res, "body is required and must be a non-empty string");
-  const parent = body.parentCommentId;
-  if (parent !== undefined && parent !== null && (typeof parent !== "string" || !/^wic_[0-9a-f]{12}$/.test(parent))) return badRequest(held.res, "parentCommentId must be a comment ID such as wic_0a1b2c3d4e5f");
+  const request = commentRequest(held, body);
+  if (!request) return;
   const db = initDb();
   try {
     const comment = holdLiveSignalsUntilCommit(() => db.transaction(() => {
-      const access = todoAccess(db, held.userId, getWorkItem(found.item.id)!);
-      if (!access) throw new NotVisibleError();
       assertCommentRole(db, held, getWorkItem(found.item.id)!);
-      return addComment({ workItemId: found.item.id, body: text, author: actorOfHeld(held), authorKind: "system", parentCommentId: (parent as string | null | undefined) ?? null, sessionId: held.session.id });
+      return addComment({ workItemId: found.item.id, body: request.text, author: actorOfHeld(held), authorKind: "system", parentCommentId: request.parent, sessionId: held.session.id });
     }).immediate());
     emitTodoProjectionEvent(held.context, found.item.id, "commented");
     json(held.res, { comment: memberCommentPage({ comments: [comment], total: 1 }, held.viewer, found.item).comments[0] }, 201);
@@ -288,20 +334,32 @@ function belowOwn(held: HeldContext, item: WorkItem): boolean {
   return false;
 }
 
+/** Why this status may not be set on this Todo by this employee, or undefined: personal board only; held Todos move between executing, blocked, in_review and backlog; `done` is for a sub-Todo below its own. */
+function statusRefusal(held: HeldContext, item: WorkItem, to: string): string | undefined {
+  const personal = personalBoardFor(held.db, held.person);
+  if (personal === undefined || boardOfTodo(item) !== personal) return "A status is changed on its person's personal board only";
+  if (to === "done") return belowOwn(held, item) ? undefined : "done is for a sub-Todo below one you hold";
+  return holds(held, item) ? undefined : "You may change the status of a Todo you hold";
+}
+
+/** The status a request asks for, with its block kind judged; undefined (answered) for any other. */
+function statusWanted(held: HeldContext, body: Record<string, unknown>): string | undefined {
+  const to = body.status;
+  if (typeof to !== "string" || !STATUSES.has(to)) return void badRequest(held.res, "status must be backlog, executing, blocked, in_review or done");
+  if (body.blockKind !== undefined && !(BLOCK_KINDS as readonly unknown[]).includes(body.blockKind)) return void badRequest(held.res, `blockKind must be one of ${BLOCK_KINDS.join(", ")}`);
+  return to;
+}
+
 /** Status: on its person's personal board only; the Todo it holds goes between executing, blocked, in_review and back to backlog; `done` is for a sub-Todo below its own. */
 export async function setStatus(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
   if (!found || !body || refuseFields(held, body, new Set(["status", "blockKind"]))) return;
-  const to = body.status;
-  if (typeof to !== "string" || !STATUSES.has(to)) return badRequest(held.res, "status must be backlog, executing, blocked, in_review or done");
-  if (body.blockKind !== undefined && !(BLOCK_KINDS as readonly unknown[]).includes(body.blockKind)) return badRequest(held.res, `blockKind must be one of ${BLOCK_KINDS.join(", ")}`);
-  const personal = personalBoardFor(held.db, held.person);
+  const to = statusWanted(held, body);
+  if (!to) return;
   const item = found.item;
-  if (personal === undefined || boardOfTodo(item) !== personal) return json(held.res, { error: "A status is changed on its person's personal board only" }, 403);
-  if (to === "done" ? !belowOwn(held, item) : !holds(held, item)) {
-    return json(held.res, { error: to === "done" ? "done is for a sub-Todo below one you hold" : "You may change the status of a Todo you hold" }, 403);
-  }
+  const refusal = statusRefusal(held, item, to);
+  if (refusal) return json(held.res, { error: refusal }, 403);
   const db = initDb();
   try {
     const moved = holdLiveSignalsUntilCommit(() => db.transaction(() => {
@@ -326,20 +384,25 @@ function onPersonalBoard(held: HeldContext, item: WorkItem): boolean {
   return personal !== undefined && boardOfTodo(item) === personal;
 }
 
+/** Why this Todo may not be given to this employee by this session, or undefined: its own employees only, on the personal board, by the reach rule. */
+function assignRefusal(held: HeldContext, item: WorkItem, assignee: unknown): { status: number; body: Record<string, unknown> } | undefined {
+  if (typeof assignee !== "string" || !isOwnEmployeeOf(held.db, assignee, held.person)) return { status: 403, body: { error: "A Todo is given to the member's own employees only", code: "personal_employee" } };
+  if (!onPersonalBoard(held, item)) return { status: 403, body: { error: "A Todo is given to an employee on its person's personal board only" } };
+  const unreached = dispatchRefusal(held.db, item, assignee, starterOf(held));
+  return unreached ? { status: 409, body: { error: unreached.message, code: unreached.code } } : undefined;
+}
+
 export async function assignTodo(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
   if (!found || !body || refuseFields(held, body, new Set(["assignee"]))) return;
-  const assignee = body.assignee;
-  if (typeof assignee !== "string" || !isOwnEmployeeOf(held.db, assignee, held.person)) return json(held.res, { error: "A Todo is given to the member's own employees only", code: "personal_employee" }, 403);
-  if (!onPersonalBoard(held, found.item)) return json(held.res, { error: "A Todo is given to an employee on its person's personal board only" }, 403);
-  const unreached = dispatchRefusal(held.db, found.item, assignee, starterOf(held));
-  if (unreached) return json(held.res, { error: unreached.message, code: unreached.code }, 409);
+  const refusal = assignRefusal(held, found.item, body.assignee);
+  if (refusal) return json(held.res, refusal.body, refusal.status);
   const db = initDb();
   try {
     const assigned = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       assertWritableTodo(db, held.userId, found.item.id);
-      return assignWorkItem(found.item.id, assignee, boardOfTodo(found.item), actorOfHeld(held), { actorEmployee: held.employee, announcesMove: false });
+      return assignWorkItem(found.item.id, body.assignee as string, boardOfTodo(found.item), actorOfHeld(held), { actorEmployee: held.employee, announcesMove: false });
     }).immediate());
     if (!assigned) return notFound(held.res);
     emitTodoProjectionEvent(held.context, found.item.id, "assigned");
@@ -369,6 +432,51 @@ export { NOT_ON_THE_LIST };
 
 // ---- delegating ----------------------------------------------------------------------------------------
 
+interface DelegateRequest { task: string; employee: string; title: unknown; workItemId: unknown; key: unknown }
+
+/** What a delegation asks for, judged; undefined (answered) for any other. */
+function delegateRequest(held: HeldContext, body: Record<string, unknown>): DelegateRequest | undefined {
+  const { task, employee, title, workItemId, idempotencyKey } = body;
+  if (typeof task !== "string" || !task.trim() || task.length > 64 * 1024) return void badRequest(held.res, "task is required and must be a non-empty string");
+  if (typeof employee !== "string" || !isOwnEmployeeOf(held.db, employee, held.person)) {
+    return void json(held.res, { error: "Work is delegated to the member's own employees only: name one", code: "personal_employee" }, 403);
+  }
+  return { task, employee, title, workItemId, key: idempotencyKey };
+}
+
+/** The Todo a delegation names, on the personal board and readable by its person; undefined (answered) when it is not. */
+function namedTodo(held: HeldContext, workItemId: unknown): WorkItem | undefined {
+  const item = typeof workItemId === "string" && isTodoId(workItemId) ? getWorkItem(workItemId) : undefined;
+  if (!item || !todoAccess(held.db, held.userId, item)) return void notFound(held.res);
+  if (!onPersonalBoard(held, item)) return void json(held.res, { error: "A Todo is delegated on its person's personal board only" }, 403);
+  return item;
+}
+
+/** A new Todo on the personal board for the delegated work, in the member's name, never auto-started. */
+function newDelegatedTodo(held: HeldContext, request: DelegateRequest, personal: string, db: DatabaseType): WorkItem {
+  const { task, title } = request;
+  const actor = actorOfHeld(held);
+  const unique = typeof request.key === "string" && request.key.trim() ? keyDigest(request.key) : Math.random().toString(36).slice(2, 10);
+  assertCollaborator(db, held.userId, personal);
+  const made = createWorkItem({
+    title: (typeof title === "string" && title.trim() ? title : task.split("\n")[0]!).trim().slice(0, 200), body: task,
+    department: personal, createdOnBoard: personal, source: "connector",
+    sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`), createdBy: actor,
+  });
+  writeAutoStartRow(db, made.id, false, made.createdAt);
+  writeTodoPerson(db, made.id, actor, actor, made.createdAt);
+  return made;
+}
+
+/** The Todo a delegation works on (none for a new one), once the employee is judged reachable; undefined (answered) when it is not. */
+function delegatedAt(held: HeldContext, request: DelegateRequest, personal: string): { item: WorkItem | undefined } | undefined {
+  const item = request.workItemId === undefined ? undefined : namedTodo(held, request.workItemId);
+  if (request.workItemId !== undefined && !item) return undefined;
+  const unreached = dispatchRefusal(held.db, item ?? { id: "", rootId: "", department: personal }, request.employee, starterOf(held));
+  if (unreached) return void json(held.res, { error: unreached.message, code: unreached.code }, 409);
+  return { item };
+}
+
 /**
  * Work for one of its person's own employees, tracked: a Todo on the personal board (the one named, or a new one), given to that
  * employee and started. Nothing of the company's is reached: the delegate is one of the member's own, and the Todo stays on their board.
@@ -376,39 +484,21 @@ export { NOT_ON_THE_LIST };
 export async function delegateTodo(held: HeldContext): Promise<void> {
   const body = await readBody(held);
   if (!body || refuseFields(held, body, new Set(["task", "employee", "title", "workItemId", "idempotencyKey"]))) return;
-  const { task, employee, title, workItemId, idempotencyKey } = body;
-  if (typeof task !== "string" || !task.trim() || task.length > 64 * 1024) return badRequest(held.res, "task is required and must be a non-empty string");
-  if (typeof employee !== "string" || !isOwnEmployeeOf(held.db, employee, held.person)) {
-    return json(held.res, { error: "Work is delegated to the member's own employees only: name one", code: "personal_employee" }, 403);
-  }
+  const request = delegateRequest(held, body);
+  if (!request) return;
   const personal = personalBoardFor(held.db, held.person);
   if (personal === undefined) return json(held.res, { error: "its person has no personal board" }, 403);
+  const judged = delegatedAt(held, request, personal);
+  if (!judged) return;
+  const { item } = judged;
+  const { employee } = request;
   const db = initDb();
   const actor = actorOfHeld(held);
-  let item: WorkItem | undefined;
-  if (workItemId !== undefined) {
-    item = typeof workItemId === "string" && isTodoId(workItemId) ? getWorkItem(workItemId) : undefined;
-    if (!item || !todoAccess(db, held.userId, item)) return notFound(held.res);
-    if (!onPersonalBoard(held, item)) return json(held.res, { error: "A Todo is delegated on its person's personal board only" }, 403);
-  }
-  const unreached = dispatchRefusal(db, item ?? { id: "", rootId: "", department: personal }, employee, starterOf(held));
-  if (unreached) return json(held.res, { error: unreached.message, code: unreached.code }, 409);
   try {
-    const key = typeof idempotencyKey === "string" && idempotencyKey.trim() ? keyDigest(idempotencyKey) : Math.random().toString(36).slice(2, 10);
     const target = holdLiveSignalsUntilCommit(() => db.transaction(() => {
-      if (item) {
-        assertWritableTodo(db, held.userId, item.id);
-        return item.assignee === employee ? item : assignWorkItem(item.id, employee, personal, actor, { actorEmployee: held.employee, announcesMove: false }) ?? item;
-      }
-      assertCollaborator(db, held.userId, personal);
-      const made = createWorkItem({
-        title: (typeof title === "string" && title.trim() ? title : task.split("\n")[0]!).trim().slice(0, 200), body: task,
-        department: personal, createdOnBoard: personal, source: "connector",
-        sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${key}`), createdBy: actor,
-      });
-      writeAutoStartRow(db, made.id, false, made.createdAt);
-      writeTodoPerson(db, made.id, actor, actor, made.createdAt);
-      return assignWorkItem(made.id, employee, personal, actor, { actorEmployee: held.employee, announcesMove: false }) ?? made;
+      if (item) assertWritableTodo(db, held.userId, item.id);
+      const base = item ?? newDelegatedTodo(held, request, personal, db);
+      return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, announcesMove: false }) ?? base;
     }).immediate());
     const started = startTodoDispatcher(target, held.context, {
       actor, by: starterOf(held), behind: behindOf(held), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),

@@ -53,7 +53,7 @@ function personalRule(db: DatabaseType, item: TodoRef | undefined, employee: str
   const board = item ? privateBoardOfTodo(db, item) : undefined;
   // With no Todo in question, a hook was judged by the caller where its Todo is.
   const onOwnBoard = item ? board !== undefined && board.personalOwner === standing.person : by.kind === "hook";
-  const reached = reachRefusal(db, employee, standing.person, by, onOwnBoard, !standing.activeOwner);
+  const reached = reachRefusal(db, employee, standing.person, by, { onOwnBoard, member: !standing.activeOwner });
   return reached ? unreachable(reached) : undefined;
 }
 

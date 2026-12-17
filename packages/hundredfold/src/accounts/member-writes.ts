@@ -266,6 +266,21 @@ function onOwnPersonalBoard(ctx: MemberRouteContext, db: DatabaseType, granted: 
   return false;
 }
 
+/** Why this Todo may not be given to this employee by this member's hand, or undefined: their own employees only (or none), by the reach rule everybody is judged by. */
+function assignRefusal(ctx: MemberRouteContext, db: DatabaseType, item: WorkItem, assignee: unknown): { status: number; body: Record<string, unknown> } | undefined {
+  if (assignee === null) return undefined;
+  if (typeof assignee !== "string" || !isOwnEmployeeOf(db, assignee, memberIdentity(ctx.principal.userId))) {
+    return { status: 403, body: { error: "A Todo is given to your own employees only", code: "personal_employee" } };
+  }
+  const unreached = dispatchRefusal(db, item, assignee, starterOfMember(db, ctx.principal.userId));
+  return unreached ? { status: 409, body: { error: unreached.message, code: unreached.code } } : undefined;
+}
+
+function answerAssignFailure(ctx: MemberRouteContext, err: unknown): void {
+  if (err instanceof TransitionError) return void json(ctx.res, { error: err.message }, err.code === "conflict" ? 409 : 400);
+  answerOrBadRequest(ctx, err);
+}
+
 /**
  * `POST /api/member/todos/:id/assign`: give a Todo on their own personal board to one of their own employees, or take it off
  * (`null`). Only there, and only to an employee that is held for them; the same refusal of who may reach an employee applies to a
@@ -278,25 +293,18 @@ export async function assignTodo(ctx: MemberRouteContext): Promise<void> {
   if (!body || refuseUnsupported(ctx, body, new Set(["assignee"]))) return;
   const db = initDb();
   if (!onOwnPersonalBoard(ctx, db, granted, "Giving a Todo to an employee")) return;
-  const assignee = body.assignee;
-  if (assignee !== null && (typeof assignee !== "string" || !isOwnEmployeeOf(db, assignee, memberIdentity(ctx.principal.userId)))) {
-    return void json(ctx.res, { error: "A Todo is given to your own employees only", code: "personal_employee" }, 403);
-  }
-  if (assignee !== null) {
-    const unreached = dispatchRefusal(db, granted.item, assignee as string, starterOfMember(db, ctx.principal.userId));
-    if (unreached) return void json(ctx.res, { error: unreached.message, code: unreached.code }, 409);
-  }
+  const refusal = assignRefusal(ctx, db, granted.item, body.assignee);
+  if (refusal) return void json(ctx.res, refusal.body, refusal.status);
   try {
     const assigned = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       assertWritableTodo(db, ctx.principal.userId, granted.item.id);
-      return assignWorkItem(granted.item.id, assignee as string | null, granted.board, actorOf(ctx), { announcesMove: false });
+      return assignWorkItem(granted.item.id, body.assignee as string | null, granted.board, actorOf(ctx), { announcesMove: false });
     }).immediate());
     if (!assigned) return notFound(ctx.res);
     announce(ctx, assigned.id, "assigned", true);
     json(ctx.res, { workItem: memberWorkItem(withDateOnly(db, assigned), viewerOf(ctx)) });
   } catch (err) {
-    if (err instanceof TransitionError) return void json(ctx.res, { error: err.message }, err.code === "conflict" ? 409 : 400);
-    answerOrBadRequest(ctx, err);
+    answerAssignFailure(ctx, err);
   }
 }
 

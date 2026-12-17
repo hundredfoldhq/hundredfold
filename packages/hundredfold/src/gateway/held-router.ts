@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Viewer } from "../accounts/member-serialise.js";
-import { getHold } from "../sessions/held/held-sessions.js";
+import { getHold, type HeldRecord } from "../sessions/held/held-sessions.js";
 import { holdStillApplies } from "../sessions/held/standing.js";
 import { toolsServed } from "../sessions/held/handover.js";
 import { verifySessionCapability, CALLER_SESSION_HEADER } from "../mcp/identity.js";
@@ -9,7 +9,8 @@ import { initDb } from "../shared/db.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import type { ApiContext } from "./api.js";
 import { headerString, resolveCallerIdentity } from "./session-comm-guards.js";
-import { json, matchRoute } from "./route-helpers.js";
+import type { Session } from "../shared/types.js";
+import { json, matchRoute, type ParsedRoute } from "./route-helpers.js";
 import { armPrivateNotice } from "./private-notice.js";
 import { heldCalendar } from "./held/calendar.js";
 import * as chats from "./held/chats.js";
@@ -105,28 +106,39 @@ export function heldRouteFor(tools: readonly string[], method: string, pathname:
   return undefined;
 }
 
-async function answer(req: IncomingMessage, res: ServerResponse, context: ApiContext, sessionId: string): Promise<void> {
+/** What a held request is answered with before its handler runs: the refusal, or the context the handler is given. */
+type Prepared = { held: HeldContext; run: Run } | { status: number; body: unknown };
+
+function contextOf(req: IncomingMessage, res: ServerResponse, context: ApiContext, parts: { target: ParsedRoute; params: Record<string, string>; session: Session; hold: HeldRecord }): HeldContext {
+  const { target, params, session, hold } = parts;
   const db = initDb();
+  const userId = memberIdOf(hold.person) ?? "";
+  return { req, res, route: target, params, context, db, session, hold, person: hold.person, userId, employee: session.employee ?? "", viewer: new Viewer(db, userId) };
+}
+
+function prepare(req: IncomingMessage, res: ServerResponse, context: ApiContext, sessionId: string): Prepared {
   const hold = getHold(sessionId);
   const session = getSession(sessionId);
-  if (!hold || !session) return json(res, NOT_THERE, 404);
-  const standing = holdStillApplies(db, hold);
-  if (!standing.ok) return json(res, { error: standing.reason }, 403);
+  if (!hold || !session) return { status: 404, body: NOT_THERE };
+  const standing = holdStillApplies(initDb(), hold);
+  if (!standing.ok) return { status: 403, body: { error: standing.reason } };
   const target = parseTarget(req);
-  if (!target) return json(res, { error: "Invalid request target" }, 400);
+  if (!target) return { status: 400, body: { error: "Invalid request target" } };
   const found = heldRouteFor(hold.tools, target.method, target.pathname);
-  if (!found) return json(res, NOT_THERE, 404);
-  const userId = memberIdOf(hold.person);
-  if (found.route.tool !== "*" && userId === undefined) return json(res, NOT_THERE, 404);
-  const held: HeldContext = {
-    req, res, route: target, params: found.params, context, db, session, hold, person: hold.person, userId: userId ?? "",
-    employee: session.employee ?? "", viewer: new Viewer(db, userId ?? ""),
-  };
+  // A route for a tool, for a person who is no member's, is not there; the handover alone is every held session's.
+  if (!found || (found.route.tool !== "*" && memberIdOf(hold.person) === undefined)) return { status: 404, body: NOT_THERE };
+  return { held: contextOf(req, res, context, { target, params: found.params, session, hold }), run: found.route.run };
+}
+
+async function answer(req: IncomingMessage, res: ServerResponse, context: ApiContext, sessionId: string): Promise<void> {
+  const prepared = prepare(req, res, context, sessionId);
+  if (!("held" in prepared)) return json(res, prepared.body, prepared.status);
+  const { held, run } = prepared;
   // What it reads of a private board comes with the notice, as to any session: its own board's, in the words for a member's employee.
-  armPrivateNotice(res, target, session.id);
+  armPrivateNotice(res, held.route, held.session.id);
   try {
-    await found.route.run(held);
-  } catch (err) {
+    await run(held);
+  } catch {
     if (!res.headersSent) json(res, { error: "Internal error" }, 500);
     else if (!res.writableEnded) res.end();
   }
@@ -137,6 +149,7 @@ async function answer(req: IncomingMessage, res: ServerResponse, context: ApiCon
  * proving it is one, or that is for one whose hold no longer applies, is refused here too: it never reaches the general router.
  */
 export function answerHeld(req: IncomingMessage, res: ServerResponse, context: ApiContext): false | Promise<void> {
+  if (!(req.url || "/").startsWith("/api/")) return false;
   const identity = resolveCallerIdentity(req.headers, {
     sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true,
   });

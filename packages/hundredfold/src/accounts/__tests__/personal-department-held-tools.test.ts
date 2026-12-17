@@ -308,7 +308,9 @@ describe("what it may do, row by row", () => {
       const theirs = await as(id, "GET", heldUrl);
       const ours = await member(cleo, "GET", memberUrl);
       expect(theirs.status, heldUrl).toBe(200);
-      expect(pick(theirs.body), heldUrl).toEqual(pick(ours.body));
+      // The held read carries the private-board notice a session is told (the member's own page shows it in the app instead).
+      const { privateNotice: _notice, ...theirsBody } = theirs.body;
+      expect(pick(theirsBody), heldUrl).toEqual(pick(ours.body));
       expect(theirs.text, heldUrl).not.toContain(outside);
       expect(theirs.text, heldUrl).not.toMatch(/"(costUsd|cost|sessionId|sessions|transcript)"/);
     }

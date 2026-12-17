@@ -31,6 +31,9 @@ async function readBody(held: HeldContext, allowed: ReadonlySet<string>): Promis
   return body as Record<string, unknown>;
 }
 
+const validText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= MESSAGE_MAX;
+const ownEmployee = (held: HeldContext, name: unknown): name is string => typeof name === "string" && isOwnEmployeeOf(held.db, name, held.person);
+
 /** A chat of one of its person's own employees, which is held and was not stopped; any other is a chat that does not exist. */
 function ownChat(held: HeldContext, id: string | undefined): Session | undefined {
   const session = id ? getSession(id) : undefined;
@@ -44,10 +47,8 @@ export async function startChat(held: HeldContext): Promise<void> {
   const body = await readBody(held, new Set(["prompt", "employee"]));
   if (!body) return;
   const { prompt, employee } = body;
-  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > MESSAGE_MAX) return badRequest(held.res, "prompt is required and must be a non-empty string");
-  if (typeof employee !== "string" || !isOwnEmployeeOf(held.db, employee, held.person)) {
-    return json(held.res, { error: "A chat is started with the member's own employees only: name one", code: "personal_employee" }, 403);
-  }
+  if (!validText(prompt)) return badRequest(held.res, "prompt is required and must be a non-empty string");
+  if (!ownEmployee(held, employee)) return json(held.res, { error: "A chat is started with the member's own employees only: name one", code: "personal_employee" }, 403);
   const refused = reachRefusalFor(held.db, employee, starterOf(held));
   if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
   const spawned = await spawnSession(held.context, {
@@ -66,7 +67,7 @@ export async function writeInChat(held: HeldContext): Promise<void> {
   const target = ownChat(held, held.params.id);
   if (!target) return;
   const message = body.message;
-  if (typeof message !== "string" || !message.trim() || message.length > MESSAGE_MAX) return badRequest(held.res, "message is required and must be a non-empty string");
+  if (!validText(message)) return badRequest(held.res, "message is required and must be a non-empty string");
   if (target.id === held.session.id) return badRequest(held.res, "cannot message your own session — write your conclusion in your reply instead.");
   if (getHold(target.id)?.closedAt) return json(held.res, { error: "That chat was stopped", status: "not_delivered" }, 409);
   const engine = held.context.sessionManager.getEngine(target.engine);

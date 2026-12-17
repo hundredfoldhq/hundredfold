@@ -326,8 +326,7 @@ export function reachRefusal(
   employee: string,
   person: string,
   starter: Starter,
-  onOwnBoard: boolean,
-  member = false,
+  { onOwnBoard, member = false }: { onOwnBoard: boolean; member?: boolean },
 ): string | undefined {
   const refuse = member
     ? `"${employee}" is one of a board member's own employees: only that member and their other own employees reach it, and it reaches no one else. `

@@ -98,6 +98,12 @@ function answerMember(req: http.IncomingMessage, res: http.ServerResponse, deps:
   });
 }
 
+/** The auth gate; then, for a held session's request, its own router (from the gateway's own record of the session). False when neither answered. */
+function afterGate(req: http.IncomingMessage, res: http.ServerResponse, deps: GatewayRequestHandlerDependencies): void | Promise<void> | false {
+  if (rejectedUnauthenticated(req, res, deps)) return;
+  return answerHeld(req, res, deps.apiContext);
+}
+
 /** Static files for the web UI, and the two answers for a path it has nothing at. */
 function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir: string): void {
   if (serveStatic(req, res, webDir)) return;
@@ -155,13 +161,9 @@ export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependenc
     const member = answerMember(req, res, deps);
     if (member !== false) return member;
 
-    if (rejectedUnauthenticated(req, res, deps)) return;
-
-    // A held session's tools are answered by the router for held sessions and nothing else, from the gateway's own record of the session.
-    if (url.startsWith("/api/")) {
-      const held = answerHeld(req, res, deps.apiContext);
-      if (held !== false) return held;
-    }
+    // The 401 gate, and then a held session's tools, answered by the router for held sessions and nothing else.
+    const gated = afterGate(req, res, deps);
+    if (gated !== false) return gated;
 
     if (remoteMcp.serveStatus(req, res)) return;
 

@@ -28,6 +28,12 @@ function whyNotAgain(sessionId: string): string | undefined {
   return hold && !hold.closedAt ? undefined : "held: this chat was stopped";
 }
 
+/** A person's own employee of somebody who is not an owner runs held or not at all, whatever path reached this turn. */
+function unheldRefusal(sessionId: string, opts: EngineRunOpts): EngineResult | undefined {
+  const unheld = unheldTurnRefusal(initDb(), { id: sessionId, employee: getSession(sessionId)?.employee ?? null });
+  return unheld === undefined ? undefined : refused(opts, `held: ${unheld}`);
+}
+
 /** Runs `run` for a session that is held, or returns undefined when the session is not. */
 export async function runIfHeld(
   engineName: string | undefined,
@@ -36,11 +42,16 @@ export async function runIfHeld(
 ): Promise<EngineResult | undefined> {
   const sessionId = opts.sessionId;
   if (!sessionId) return undefined;
-  if (!isHeldSession(sessionId)) {
-    // A person's own employee of somebody who is not an owner runs held or not at all, whatever path reached this turn.
-    const unheld = unheldTurnRefusal(initDb(), { id: sessionId, employee: getSession(sessionId)?.employee ?? null });
-    return unheld === undefined ? undefined : refused(opts, `held: ${unheld}`);
-  }
+  if (!isHeldSession(sessionId)) return unheldRefusal(sessionId, opts);
+  return await runHeldSession(sessionId, engineName, opts, run);
+}
+
+async function runHeldSession(
+  sessionId: string,
+  engineName: string | undefined,
+  opts: EngineRunOpts,
+  run: (opts: EngineRunOpts) => Promise<EngineResult>,
+): Promise<EngineResult> {
   const session = getSession(sessionId);
   if (!session) return refused(opts, "held: the session cannot be found");
   // One engine: if it is out of allowance the chat waits, and never moves to another.

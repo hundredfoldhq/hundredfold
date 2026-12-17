@@ -29,6 +29,10 @@ function heldBehind(raw: string, sessionId: string | undefined): HookActor | und
   return member === undefined ? undefined : { raw, kind: "member", member, sessionId };
 }
 
+function employeeActor(actor: string, sessionId: string | undefined): HookActor {
+  return { raw: actor, kind: "employee", employee: actor.slice("employee:".length), ...(sessionId ? { sessionId } : {}) };
+}
+
 function sessionBehind(raw: string, sessionId: string): HookActor {
   const held = heldBehind(raw, sessionId);
   if (held) return held;
@@ -50,11 +54,7 @@ function personBehind(raw: string, slot: string): HookActor {
  * Google was done by whoever's account it is, so a member's is the member's.
  */
 export function actorOfChange(actor: string, { sessionId, owner }: Writer = {}): HookActor {
-  if (actor.startsWith("employee:")) {
-    const held = heldBehind(actor, sessionId);
-    if (held) return held;
-    return { raw: actor, kind: "employee", employee: actor.slice("employee:".length), ...(sessionId ? { sessionId } : {}) };
-  }
+  if (actor.startsWith("employee:")) return heldBehind(actor, sessionId) ?? employeeActor(actor, sessionId);
   if (actor.startsWith("session:")) return sessionBehind(actor, actor.slice("session:".length));
   if (actor === GOOGLE) return sessionId ? sessionBehind(actor, sessionId) : personBehind(actor, owner ?? OPERATOR_ASSIGNEE);
   return actor === OPERATOR_ASSIGNEE || actor.startsWith(MEMBER_PREFIX) ? personBehind(actor, actor) : { raw: actor, kind: "system" };
