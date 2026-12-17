@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { BlockWire, CalendarWire, PreviewWire, SeriesWire } from "@/lib/calendar-api"
+import type { BlockWire, CalendarWire, PreviewWire, SeriesWire, StartWire } from "@/lib/calendar-api"
 import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
@@ -508,5 +508,61 @@ describe("a repeat's days to come, before there is a Todo", () => {
     // The phone's day is the grid: the repeat with no hour is in its Any time row, and the other is on the hours.
     expect((await screen.findAllByRole("button", { name: "Stretch, Repeating, not a Todo yet, any time" })).length).toBeGreaterThan(0)
     expect((await screen.findAllByRole("button", { name: /Call, Repeating, not a Todo yet/ })).length).toBeGreaterThan(0)
+  })
+})
+
+describe("a repeat that starts its employee: a line on its day, never a block", () => {
+  const SATURDAY = "2026-03-07"
+  const start = (patch: Partial<StartWire> = {}): StartWire =>
+    ({ todoId: "TSK-30", title: "Water the plants", employee: "ada", at: `${SATURDAY}T09:30:00.000Z`, dateOnly: false, ...patch })
+  /** A repeat with no Todo open, so nothing else is on its days. */
+  const none = seriesFixture({ occurrences: [], openCount: 0, overdueCount: 0 })
+  const preview = (patch: Partial<PreviewWire> = {}): PreviewWire =>
+    ({ seriesId: "ser_1", date: SATURDAY, start: null, end: null, startsAt: `${SATURDAY}T09:30:00.000Z`, title: "Stretch", private: false, ...patch })
+
+  it("says whom it starts and when, in a row called Starts, with no block and no hour in the line", async () => {
+    show(<DesktopCalendar withLists={false} />, [none], { starts: [start()] })
+    const line = await screen.findByRole("button", { name: "Water the plants, TSK-30, repeating, starts Ada at 09:30" })
+    expect(line.getAttribute("data-testid")).toBe("any-time-line")
+    expect(line.className).toBe("cal-any")
+    expect(line.textContent).not.toMatch(/\d:\d\d/)
+    expect(screen.getByText("Starts")).toBeTruthy()
+    expect(screen.queryByText("Any time")).toBeNull()
+    // No deadline, and no block among the hours.
+    expect(screen.queryByText("Due")).toBeNull()
+    expect(document.querySelector("[data-testid^='cal-item-']")).toBeNull()
+  })
+
+  it("says it starts as the day begins when it has no hour", async () => {
+    show(<DesktopCalendar withLists={false} />, [none], { starts: [start({ dateOnly: true, at: `${SATURDAY}T00:00:00.000Z` })] })
+    expect(await screen.findByRole("button", { name: "Water the plants, TSK-30, repeating, starts Ada as the day begins" })).toBeTruthy()
+  })
+
+  it("is one line for a Todo that holds no hour already, not that and a second for the same Todo", async () => {
+    show(<DesktopCalendar withLists={false} />, [seriesFixture()], { starts: [start({ todoId: "TSK-12", at: `${TODAY}T09:30:00.000Z` })] })
+    await screen.findByRole("button", { name: /TSK-12, repeating, starts Ada at 09:30/ })
+    expect(screen.queryByRole("button", { name: /TSK-12, repeating, any time/ })).toBeNull()
+  })
+
+  it("is said by a repeat to come too: when it starts, though its Todo is not made yet", async () => {
+    show(<DesktopCalendar withLists={false} />, [none], { previews: [preview()] })
+    expect(await screen.findByRole("button", { name: "Stretch, Repeating, not a Todo yet, starts at 09:30" })).toBeTruthy()
+    expect(screen.getByText("Starts")).toBeTruthy()
+  })
+
+  it("says a repeat to come that starts as its day begins, and is only called Starts while all of its row does", async () => {
+    show(<DesktopCalendar withLists={false} />, [none], { previews: [preview({ startsAt: null }), preview({ seriesId: "ser_2", title: "Sort mail", startsAt: undefined, date: TODAY })] })
+    expect(await screen.findByRole("button", { name: "Stretch, Repeating, not a Todo yet, starts as the day begins" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Sort mail, Repeating, not a Todo yet, any time" })).toBeTruthy()
+    // One row holds both days, and not all of it starts something, so it is not called Starts.
+    expect(screen.getByText("Any time")).toBeTruthy()
+    expect(screen.queryByText("Starts")).toBeNull()
+  })
+
+  it("is in the sidebar's day and the phone's, said the same", async () => {
+    show(<SidebarDay />, [none], { starts: [start({ at: `${TODAY}T09:30:00.000Z` })] })
+    expect(await screen.findByRole("button", { name: "Water the plants, TSK-30, repeating, starts Ada at 09:30" })).toBeTruthy()
+    show(<PhoneCalendar />, [none], { starts: [start({ at: `${TODAY}T09:30:00.000Z` })] })
+    expect((await screen.findAllByRole("button", { name: "Water the plants, TSK-30, repeating, starts Ada at 09:30" })).length).toBeGreaterThan(0)
   })
 })

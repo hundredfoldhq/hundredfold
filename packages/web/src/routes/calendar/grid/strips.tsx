@@ -3,6 +3,7 @@ import { UnderStripContext } from "@/components/shell/tabs/under-strip"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { dueOrder, isLate, type DayModel } from "../model"
 import { dayLong } from "../time"
+import { useEmployeeNamer } from "../use-employee-namer"
 import { useSeries } from "../use-series"
 import { anyTimeLabel, anyTimeOf, type AnyTimeEntry } from "./day-extras"
 import { AnyTimeChip, AnyTimeFace, DueChip, DueLine } from "./strip-chips"
@@ -69,7 +70,8 @@ const keyOfEntry = (entry: AnyTimeEntry) => entry.key
 /** Due, then Any time, for the days shown. */
 export function Strips({ days, data, owner, columns, alone }: StripsProps) {
   const series = useSeries(owner).data ?? []
-  const any = days.map((day) => anyTimeOf(day, data, series))
+  const nameOf = useEmployeeNamer()
+  const any = days.map((day) => anyTimeOf(day, data, series, nameOf))
   if (!days.some((day) => day.deadlines.length > 0) && !any.some((entries) => entries.length > 0)) return null
   return (
     <div className="cal-strips" data-testid="strips">
@@ -98,7 +100,7 @@ const countWords = (day: DayModel, any: number): string => {
 
 /** On a phone both rows are one target, which opens the whole list. Under a strip of tabs Due has one row, for the height. */
 export function PhoneStrips({ day, data, owner, columns, onOpen }: { day: DayModel; data: CalendarWire; owner: string | undefined; columns: string; onOpen: () => void }) {
-  const any = anyTimeOf(day, data, useSeries(owner).data ?? [])
+  const any = anyTimeOf(day, data, useSeries(owner).data ?? [], useEmployeeNamer())
   const due = dueOrder(day.deadlines)
   const rows = useContext(UnderStripContext) ? 1 : DUE_ROWS
   if (due.length + any.length === 0) return null

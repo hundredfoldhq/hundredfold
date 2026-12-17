@@ -62,14 +62,14 @@ export const DueLine = ({ deadline }: { deadline: DeadlineWire }) => (
 const Icon = ({ entry, size }: { entry: AnyTimeEntry; size: number }) => (entry.kind === "event" ? null : <Repeat size={size} aria-hidden />)
 
 const anyProps = (entry: AnyTimeEntry) => ({
-  className: "cal-any", ...boardProps(entry.board), "data-real": entry.kind === "todo" ? "" : undefined, "data-event": entry.kind === "event" ? "" : undefined,
+  className: "cal-any", ...boardProps(entry.board), "data-real": entry.kind === "todo" || entry.kind === "start" ? "" : undefined, "data-event": entry.kind === "event" ? "" : undefined,
 })
 
 export const AnyTimeFace = ({ entry }: { entry: AnyTimeEntry }) => <span {...anyProps(entry)}><Icon entry={entry} size={14} /><span>{entry.title}</span></span>
 
 /** As a row of a phone's list, which has no hour to say. */
 function RowFace({ entry }: { entry: AnyTimeEntry }) {
-  const said = [entry.board.name, entry.kind === "event" ? "All day" : "Any time"].filter(Boolean).join(" · ")
+  const said = [entry.board.name, entry.kind === "event" ? "All day" : entry.said ?? "Any time"].filter(Boolean).join(" · ")
   return <><i /><b className="cal-dot" data-event={entry.kind === "event" ? "" : undefined} data-personal={entry.board.personal ? "" : undefined} aria-hidden /><span>{entry.title}<small>{said}</small></span></>
 }
 

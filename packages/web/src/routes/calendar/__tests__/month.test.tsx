@@ -5,7 +5,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { BlockWire, BusyWire, CalendarWire, ExternalWire, PreviewWire, SeriesWire } from "@/lib/calendar-api"
+import type { BlockWire, BusyWire, CalendarWire, ExternalWire, PreviewWire, SeriesWire, StartWire } from "@/lib/calendar-api"
 import { resetCalendarUi, setCalendarUi, useCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { monthGrid } from "../model"
@@ -204,6 +204,38 @@ describe("the month's cells", () => {
     expect(cells).toHaveLength(42)
     expect(cells.filter((one) => one.inMonth)).toHaveLength(31)
     expect(cells.find((one) => one.day === TODAY)!.isToday).toBe(true)
+  })
+})
+
+describe("a repeat that starts its employee, in the month", () => {
+  const start = (todoId: string, day: string, patch: Partial<StartWire> = {}): StartWire =>
+    ({ todoId, title: "Water the plants", employee: "ada", at: `${day}T09:30:00.000Z`, dateOnly: false, ...patch })
+  const grid = monthGrid("2026-03-15")
+  const lines = (data: CalendarWire, day: string, series: SeriesWire[] = []) =>
+    monthCells(data, grid, { zone: "UTC", today: TODAY, series, nameOf: (name) => name.toUpperCase() }).find((one) => one.day === day)!.lines
+
+  it("is one line on its day, with no hour in it, that says whom it starts and when", () => {
+    const [line] = lines(calendarFixture({ starts: [start("TSK-30", "2026-03-10")] }), "2026-03-10")
+    expect(line).toMatchObject({ kind: "work", title: "Water the plants", tone: "work" })
+    expect(line!.time).toBeUndefined()
+    expect(line!.label).toBe("Water the plants, repeating, starts ADA at 09:30")
+  })
+
+  it("says a whole-day start comes as its day begins, on the day its calendar names, whatever zone it is read in", () => {
+    const data = calendarFixture({ timeZone: "Asia/Tokyo", starts: [start("TSK-31", "2026-03-10", { dateOnly: true, at: "2026-03-09T15:00:00.000Z" })] })
+    const read = (zone: string) => monthCells(data, grid, { zone, today: TODAY, series: [] }).filter((one) => one.lines.length > 0).map((one) => one.day)
+    expect(read("UTC")).toEqual(["2026-03-10"])
+    expect(read("America/Los_Angeles")).toEqual(["2026-03-10"])
+    expect(lines(data, "2026-03-10")[0]!.label).toBe("Water the plants, repeating, starts ADA as the day begins")
+  })
+
+  it("says when a repeat to come will start, and leaves out what happens every day", () => {
+    const preview = (seriesId: string): PreviewWire => ({ seriesId, date: "2026-03-10", start: null, end: null, startsAt: "2026-03-10T08:00:00.000Z", title: "Stretch", private: false })
+    expect(lines(calendarFixture({ previews: [preview("ser_1")] }), "2026-03-10")[0]!.label).toBe("Stretch, repeating, starts at 08:00")
+    const daily = seriesFixture({ id: "ser_d", rule: { freq: "daily", interval: 1 }, occurrences: [
+      { seriesId: "ser_d", periodStart: TODAY, todoId: "TSK-40", dueAt: `${TODAY}T23:00:00.000Z`, outcome: null, closedAt: null, status: "backlog" },
+    ] })
+    expect(lines(calendarFixture({ starts: [start("TSK-40", "2026-03-10")], previews: [preview("ser_d")] }), "2026-03-10", [daily])).toEqual([])
   })
 })
 

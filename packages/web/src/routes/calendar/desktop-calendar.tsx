@@ -20,6 +20,7 @@ import { ReadFailed } from "./read-state"
 import { StatusButton } from "./runs/status-button"
 import { addDays, addMonths, spanParts } from "./time"
 import { useCalendarBetween, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
+import { useEmployeeNamer } from "./use-employee-namer"
 import { useSeries } from "./use-series"
 import { ViewSwitch } from "./view-switch"
 
@@ -104,9 +105,10 @@ function Month({ data, owner, grid, bare }: { data: CalendarWire; owner: string 
   const { zone, today } = useToday()
   const series = useSeries(owner).data ?? []
   const defaultScheduleId = useCalendarSettings(owner).data?.defaultScheduleId
+  const nameOf = useEmployeeNamer()
   const room = useRef<HTMLDivElement>(null)
   const lines = useMonthLines(room, grid.days.length / 7)
-  const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId }, lines)
+  const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId, nameOf }, lines)
   return <MonthView gridRef={room} bare={bare} month={grid.month} cells={cells} onOpen={(day) => setCalendarUi({ anchor: day, mode: "day" })} />
 }
 

@@ -3,6 +3,8 @@ import { boardLook, NO_BOARD, type BoardLook } from "../board"
 import { NO_TASKS, offName } from "../labels"
 import { cardText, type Tone } from "../grid/card-text"
 import { dayModel, dueMark, dueOrder, isDayOff, isLate, type CalendarItem, type DayModel, type DueMark, type MonthGrid } from "../model"
+import { slugTitle } from "@/lib/department-name"
+import { startWhen } from "../grid/day-extras"
 import { clock } from "../time"
 
 /* The Month view's cells (plan call C73): what a day shows of itself in a few lines, and "N more" for the rest. */
@@ -118,21 +120,29 @@ function previewItems(day: DayModel, data: CalendarWire, left: EveryDay): Ordere
 }
 
 /** What has no time to be put at, and comes before what has one: a repeat with no hour, and an event that lasts all day. */
-function untimedItems(day: DayModel, data: CalendarWire, left: EveryDay): Ordered[] {
+function untimedItems(day: DayModel, data: CalendarWire, left: EveryDay, nameOf: (employee: string) => string): Ordered[] {
   const repeats = day.anyTime.filter((preview) => !left.seriesIds.has(preview.seriesId)).map((preview): Ordered => {
     const title = preview.title || "Repeating Todo"
-    return { key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, tone: "preview", board: boardLook(data, preview.board), label: `${title}, repeating, any time`, at: -1 }
+    const when = preview.startsAt === undefined ? "any time" : `starts ${startWhen(preview.startsAt, day.zone)}`
+    return { key: `any-${preview.seriesId}-${preview.date}`, kind: "work", title, tone: "preview", board: boardLook(data, preview.board), label: `${title}, repeating, ${when}`, at: -1 }
+  })
+  // The Todos a repeat starts its employee on: a line, with no hour of the person's, and the time it starts said by its name.
+  const starts = day.starts.filter((start) => !left.todoIds.has(start.todoId)).map((start): Ordered => {
+    const title = start.title || "Repeating Todo"
+    const board = boardLook(data, start.board)
+    const said = `starts ${start.employee ? nameOf(start.employee) : "its employee"} ${startWhen(start.dateOnly ? null : start.at, day.zone)}`
+    return { key: `start-${start.todoId}`, kind: "work", title, tone: "work", board, label: [title, board.name, "repeating", said].filter(Boolean).join(", "), at: -1 }
   })
   const events = day.allDay.map((event): Ordered => {
     const title = event.title ?? "Busy"
     return { key: event.id, kind: "event", title, tone: "event", board: NO_BOARD, label: `${title}, all day`, at: -1 }
   })
-  return [...repeats, ...events]
+  return [...repeats, ...starts, ...events]
 }
 
 /** Work and events in order. */
-function workLines(day: DayModel, data: CalendarWire, left: EveryDay, everyday: ReadonlySet<string>): MonthLine[] {
-  return [...untimedItems(day, data, left), ...workItems(day, data, left), ...eventItems(day, data, everyday), ...previewItems(day, data, left)]
+function workLines(day: DayModel, data: CalendarWire, left: EveryDay, everyday: ReadonlySet<string>, nameOf: (employee: string) => string): MonthLine[] {
+  return [...untimedItems(day, data, left, nameOf), ...workItems(day, data, left), ...eventItems(day, data, everyday), ...previewItems(day, data, left)]
     .sort((a, b) => a.at - b.at)
     .map(({ at: _at, ...line }) => line)
 }
@@ -142,6 +152,8 @@ export interface MonthReading {
   today: string
   series: readonly SeriesWire[]
   defaultScheduleId?: string | null
+  /** An employee's name as the app knows it, for what a start says; by default its slug made readable. */
+  nameOf?: (employee: string) => string
 }
 
 /** What a cell draws of its lines: a few deadlines, then work and events, then whatever deadlines there is still room for. */
@@ -150,14 +162,14 @@ function fitted(due: MonthLine[], work: MonthLine[], room: number): MonthLine[] 
   return [...first, ...work].slice(0, room)
 }
 
-export function monthCells(data: CalendarWire, grid: MonthGrid, { zone, today, series, defaultScheduleId }: MonthReading, room = MONTH_LINES): MonthCell[] {
+export function monthCells(data: CalendarWire, grid: MonthGrid, { zone, today, series, defaultScheduleId, nameOf = slugTitle }: MonthReading, room = MONTH_LINES): MonthCell[] {
   const left = everyDay(series)
   const models = grid.days.map((day) => dayModel(data, day, zone, today, defaultScheduleId))
   const everyday = everydayEvents(models)
   return models.map((model) => {
     const { day } = model
     const due = deadlineLines(model, data)
-    const work = workLines(model, data, left, everyday)
+    const work = workLines(model, data, left, everyday, nameOf)
     const lines = [...due, ...work]
     const shown = fitted(due, work, room)
     return {

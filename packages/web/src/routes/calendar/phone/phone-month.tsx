@@ -10,6 +10,7 @@ import { WEEKDAYS } from "../month/month-view"
 import { ReadFailed } from "../read-state"
 import { addMonths, dayFull, dayLong, dayNumber, weekdayShort } from "../time"
 import { useCalendarBetween, useCalendarSettings, useToday } from "../use-calendar"
+import { useEmployeeNamer } from "../use-employee-namer"
 import { useSeries } from "../use-series"
 import { AgendaList } from "./agenda-list"
 import { useSwipe } from "./use-swipe"
@@ -63,10 +64,11 @@ export function PhoneMonth({ owner, selected }: { owner: string | undefined; sel
   const read = useCalendarBetween(owner, monthBounds(grid))
   const series = useSeries(owner).data ?? []
   const defaultScheduleId = useCalendarSettings(owner).data?.defaultScheduleId
+  const nameOf = useEmployeeNamer()
   const swipe = useSwipe((by) => setCalendarUi({ anchor: addMonths(selected, by) }))
   const data: CalendarWire = read.data ?? unreadCalendar(zone)
   const day = dayModel(data, selected, zone, today, defaultScheduleId)
-  const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId })
+  const cells = monthCells(data, grid, { zone, today, series, defaultScheduleId, nameOf })
   return (
     <>
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}

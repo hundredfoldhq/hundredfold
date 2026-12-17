@@ -133,6 +133,22 @@ export interface PreviewWire {
   /** Empty for a reader who may not read the repeat's board, and then `private` is true. */
   title: string
   private: boolean
+  /**
+   * Only on a repeat that starts its employee, which takes no time of the person's and so has no `start` and `end`: the instant it
+   * starts, or null when it starts as its day begins. Drawn as a line on its day.
+   */
+  startsAt?: string | null
+}
+
+/** A repeat's Todo that starts its employee at `at`, or as its day begins (`dateOnly`): a line on its day, never a block (call C89). */
+export interface StartWire {
+  board?: string
+  todoId: string
+  title: string
+  /** Whom it starts, a name. */
+  employee: string | null
+  at: string
+  dateOnly: boolean
 }
 
 export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started"
@@ -272,6 +288,8 @@ export interface CalendarWire {
   external: ExternalWire[]
   blocks: BlockWire[]
   deadlines: DeadlineWire[]
+  /** The Todos a repeat will start an employee on; absent from a gateway that does not send them. */
+  starts?: StartWire[]
   /** Each repeat's days to come that have no Todo yet; absent from a gateway that does not send them. */
   previews?: PreviewWire[]
   /** The boards of what the reply names, in the order they were made; absent from a gateway that does not send them. */

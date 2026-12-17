@@ -1,5 +1,5 @@
 import type {
-  BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, PreviewWire, ScheduleWire,
+  BlockWire, BusyWire, CalendarWire, DayLoadWire, DeadlineWire, ExternalWire, OverrideWire, PreviewWire, ScheduleWire, StartWire,
 } from "@/lib/calendar-api"
 import { offName } from "./labels"
 import { addDays, daysBetween, daysInMonth, DAY_MIN, instantAt, minuteOf, mondayOf, monthStart, weekdayKey, zoned } from "./time"
@@ -34,6 +34,10 @@ export interface DayModel {
   allDay: ExternalWire[]
   /** Repeats with no set time that have no Todo for this day yet: lines on the day, never under Due. */
   anyTime: PreviewWire[]
+  /** The Todos a repeat starts an employee on this day: lines on the day, with no block and no deadline. */
+  starts: StartWire[]
+  /** The zone the reader reads the day in, which says the hour of a start. */
+  zone: string
   override?: OverrideWire
   /** The working hours that fall on the day: the default schedule's. */
   work: Array<[number, number]>
@@ -61,6 +65,10 @@ function coversDay(busy: Pick<BusyWire, "start" | "end">, day: string, calendarZ
   const last = zoned(Date.parse(busy.end) - 1, calendarZone).day
   return first <= day && day <= last
 }
+
+/** The day a start falls on: a whole-day one is on the day its calendar names it, whatever zone it is read from; a timed one where the reader's zone puts it. */
+export const startDay = (start: Pick<StartWire, "at" | "dateOnly">, zone: string, calendarZone: string): string =>
+  zoned(start.at, start.dateOnly ? calendarZone : zone).day
 
 /** What each kind of item is drawn from on the day, clipped to it. */
 function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] {
@@ -162,6 +170,8 @@ export function dayModel(data: CalendarWire, day: string, zone: string, today: s
     allDay: data.external.filter((event) => event.allDay && coversDay(event, day, data.timeZone)),
     // A day by name: the day the repeat is for, wherever it is read from, as a whole-day deadline is.
     anyTime: (data.previews ?? []).filter((preview) => preview.start === null && preview.date === day),
+    starts: (data.starts ?? []).filter((start) => startDay(start, zone, data.timeZone) === day).sort((a, b) => a.at.localeCompare(b.at) || a.todoId.localeCompare(b.todoId)),
+    zone,
     override: overrideOn(data, day),
     work: workOn(data, day, zone, defaultScheduleId),
     closed: closedOn(data, day, zone),
