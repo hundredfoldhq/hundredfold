@@ -70,6 +70,12 @@ function coversDay(busy: Pick<BusyWire, "start" | "end">, day: string, calendarZ
 export const startDay = (start: Pick<StartWire, "at" | "dateOnly">, zone: string, calendarZone: string): string =>
   zoned(start.at, start.dateOnly ? calendarZone : zone).day
 
+/** A repeat's day can have a preview for each block of its work: they are told apart by when they start. */
+const previewKey = (preview: PreviewWire): string => `preview-${preview.seriesId}-${preview.date}-${preview.start ?? ""}`
+
+const previewSpan = (preview: PreviewWire, day: string, zone: string) =>
+  (preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
+
 /** What each kind of item is drawn from on the day, clipped to it. */
 function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] {
   const items: CalendarItem[] = []
@@ -79,9 +85,7 @@ function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] 
   for (const block of data.blocks) add({ kind: "block", key: block.id, block }, clip(block.start, block.end, day, zone))
   for (const busy of data.busy) add({ kind: "busy", key: `${busy.id}@${busy.start}`, busy }, busy.allDay ? null : clip(busy.start, busy.end, day, zone))
   for (const external of data.external) add({ kind: "external", key: external.id, external }, external.allDay ? null : clip(external.start, external.end, day, zone))
-  for (const preview of data.previews ?? []) {
-    add({ kind: "preview", key: `preview-${preview.seriesId}-${preview.date}`, preview }, preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
-  }
+  for (const preview of data.previews ?? []) add({ kind: "preview", key: previewKey(preview), preview }, previewSpan(preview, day, zone))
   return items
 }
 

@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readConnection } from "./google/connections.js";
 import { armedDispatchOf } from "../work-items/dispatch-schedule.js";
+import { plannedPreviews } from "./snapshot.js";
 import { placementView, type PlacementView } from "./read.js";
 import type { CalendarRun } from "./runs/store.js";
 import { periodEndDues } from "./series-due.js";
@@ -144,7 +145,7 @@ function syncState(db: DatabaseType, owner: string) {
  */
 function previews(query: Omit<PreviewQuery, "lastDate">, range: Range, zone: string) {
   const { first, last } = previewDays(range.from, range.to, zone);
-  return seriesPreviews({ ...query, lastDate: last }).filter((preview) => preview.date >= first);
+  return seriesPreviews({ ...query, lastDate: last, planned: () => plannedPreviews(query.db, query.owner, query.config, query.now) }).filter((preview) => preview.date >= first);
 }
 
 /** The `GET /api/calendar` body. */

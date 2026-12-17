@@ -155,6 +155,7 @@ carried to the next sprint when one closed keeps the blocks it already has, and 
 | Schedule | Which hours it may use |
 | Deadline | Soft or hard; see [Deadlines](#deadlines) |
 | Fixed time | An exact date, start and length |
+| Preferred time | A time of day to aim at, and how far it may move: see [Give a Todo a preferred time](#give-a-todo-a-preferred-time) |
 
 When there is not room for everything, time goes first to hard deadlines at risk, then to the soonest deadline, then to
 the highest priority, then to the oldest Todo. Work is planned up to 14 days ahead.
@@ -163,6 +164,26 @@ the highest priority, then to the oldest Todo. Work is planned up to 14 days ahe
 
 Choose **Fixed time**, then a date, a start and a length, in steps of 5 minutes. The block stays exactly there, and other
 work is planned around it. To move it, change the fixed time on the Todo.
+
+### Give a Todo a preferred time
+
+For a time that is a wish and not a booking, such as walking the dog around lunchtime, choose **Preferred time** under
+Schedule, then a time of day and how far it may move: **30 minutes**, **1 hour** (the default), **2 hours** or **Any time that
+day**. The Todo says it: "Preferred time: around 12:30, give or take 1 hour".
+
+- The calendar puts the block on its day as close to that time as it can, earlier or later, whichever is nearer, and the earlier
+  on a tie. With no room within how far it may move, it takes the nearest free time that day, and the Todo says so and why:
+  "No room around 12:30 on Wed; placed at 15:00". With no free time that day at all, the work goes on to the next day that has
+  some, aimed at the same time, under the usual rules (deadline, planning horizon).
+- A pinned block, a fixed time, Unavailable time and Days off always win: the block goes around them.
+- The block is not pinned. A re-plan, or any repair that finds room nearer the time, may move it, and a block you place or pin
+  yourself stays where you put it. A block that fits the time is drawn with "around 12:30" where its card has room.
+- A Todo has a preferred time **or** a fixed time, not both. Setting one clears the other, and the editor says so. Undo puts
+  back what was there.
+- It matters for a Todo the calendar places, so with Auto-schedule off it waits until it is on. A Todo with no preferred time is
+  planned exactly as before.
+- On a [repeating Todo](#make-one), turn on **Around a time** next to **At a fixed time**: every Todo it makes gets that time.
+  A change to a repeat applies to the Todos made from then on, as for any other change.
 
 ### Change the plan by hand
 
@@ -265,7 +286,9 @@ see the repeating Todo is told nothing of it.
 2. Give it a title and a board.
 3. Choose what happens [if one is missed](#when-one-is-missed): **Must-do** or **Skippable**.
 4. Set how often: every so many days, weeks or months, on the weekdays or the day of the month you choose.
-5. If it has to be at a set time, turn on **At a fixed time**. Otherwise the calendar finds the time.
+5. If it has to be at a set time, turn on **At a fixed time**. If it only needs to be near one, turn on **Around a time** and
+   choose how far it may move (see [Give a Todo a preferred time](#give-a-todo-a-preferred-time)). Otherwise the calendar
+   finds the time. A repeat has one of the two: turning on one turns off the other.
 6. Press **Save**.
 
 Each Todo appears up to 12 hours before its day starts. It is not planned before that day, and **it is due at the end of
@@ -306,13 +329,20 @@ nothing after. The calendar therefore also shows the days to come as **previews*
 - A repeat **at a fixed time** is a dashed card at that time, and the time is **kept for it**: other work is not planned
   there, so when its Todo arrives it takes the time and nothing else moves. A pinned block, a fixed time or a meeting
   already there is never moved by a preview. On the days the clocks change it keeps its local time.
-- A repeat **with no set time** reserves nothing. It is a dashed line in the **Any time** row of its day, with no hour, and
-  never under **Due**.
+- A repeat **with no set time** that takes time of yours (it is not one that only starts an employee) is planned a time for
+  each day across the planning horizon: a dashed card at the time the placer chose, with the repeat's name. A repeat with a
+  **preferred time** is placed around it, by the same rules as a Todo's; any other has the first free time in its day. The time
+  is **held back**, as a fixed time's is: other work is planned around it, and the Todo it becomes takes that time when it is
+  made, if it is still free (work due before it that was placed first, or a meeting added meanwhile, may have taken it, and
+  the Todo is then placed as any other is). Time that frees up, or is taken, moves a preview just as it moves any block that is
+  not pinned, and a **re-plan** plans previews first and the rest of the unpinned work around them. A day with no free time
+  (a weekend, a day off, a day beyond the horizon) has no hour to show: it is a dashed line in the **Any time** row of its day,
+  never under **Due**. Skipping an occurrence frees its time. An agent sees the time marked "time chosen by the calendar".
 - Select one to open its repeat. A preview is not a Todo: it has no number, cannot be dragged and has no **Done**.
 - There is none for a day that already has its Todo, one that was skipped, a day after **Ends**, or a repeat that is paused,
   has its board archived or cannot add Todos. A **must-do** shows as many days as its **Stack limit** has room for, and none
   at the limit, since it makes nothing until some are done.
-- They are worked out when you look. They are not sent to Google, to hooks or to notices, and are not in the day's counts of
+- They are worked out when you look, not stored. They are not sent to Google, to hooks or to notices, and are not in the day's counts of
   Todos or in **Recent changes**. For someone who may not read the repeat's board there is a preview with no title.
 
 An agent reads them as a section of the calendar, **Repeating Todos to come, not Todos yet**.
@@ -381,8 +411,8 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
   start is still to come. One whose time has gone by, or whose day has begun, stays open with no start and says so once on its
   activity; you can press Dispatch. A repeat just created starts the period under way as it is, and a gateway that was off starts
   what it missed when it comes back: neither is a change.
-- Its days to come take no hour of yours: the placer keeps none free for them, and in the calendar's reply a preview of one has no
-  `start` and `end` but `startsAt`.
+- Its days to come take no hour of yours: the placer keeps none free for them (and none is planned for them, as it is for other
+  repeats with no set time), and in the calendar's reply a preview of one has no `start` and `end` but `startsAt`.
 - On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
   (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
   starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.

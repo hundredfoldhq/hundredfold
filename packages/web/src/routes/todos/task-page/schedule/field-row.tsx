@@ -3,7 +3,7 @@ import { PickerPopover, PickerSheet } from "../../pickers/picker-shell"
 import { RailRow } from "../rail-rows"
 
 /** One labelled value of the Schedule group, opening its picker over itself or, on a phone, as a sheet. */
-export function FieldRow({ id, label, value, mark, readOnly, mobile, open, onOpenChange, autoFocusFirst = true, children }: {
+export function FieldRow({ id, label, value, mark, readOnly, mobile, open, onOpenChange, autoFocusFirst = true, wrap = false, children }: {
   id: string
   label: string
   value: string
@@ -13,6 +13,8 @@ export function FieldRow({ id, label, value, mark, readOnly, mobile, open, onOpe
   open: boolean
   onOpenChange: (open: boolean) => void
   autoFocusFirst?: boolean
+  /** A value too long for the row goes on a second line instead of being cut. */
+  wrap?: boolean
   children: React.ReactNode
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
@@ -27,7 +29,7 @@ export function FieldRow({ id, label, value, mark, readOnly, mobile, open, onOpe
         <span className="flex min-w-0 flex-1 items-center justify-between gap-2 max-[700px]:min-h-11">
           <span className="flex-none font-normal text-[var(--text-tertiary)]">{label}</span>
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate tabular-nums text-[var(--text-primary)]">{value}</span>
+            <span className={`${wrap ? "text-right" : "truncate"} tabular-nums text-[var(--text-primary)]`}>{value}</span>
             {mark && <span className="flex-none rounded-[6px] bg-[var(--fill-tertiary)] px-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">{mark}</span>}
           </span>
         </span>

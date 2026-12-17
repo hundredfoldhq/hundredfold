@@ -1,6 +1,7 @@
 import { Fragment } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
+import { preferredWords } from "@/lib/preferred-time"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { getTodoSchedule, type TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { useTodoPreview } from "@/lib/todo-preview"
@@ -45,7 +46,7 @@ type Row = [label: string, value: string]
 function todoRows(view: TodoScheduleWire, item: Preview | undefined, data: CalendarWire, zone: string): Row[] {
   const schedule = data.schedules.find((other) => other.id === view.scheduleId)?.name ?? ""
   return [
-    ["Due", dueText(view, item, zone)], ["Estimate", estimateText(view)], ["Progress", progressText(view)], ["Pieces", chunkText(view)], ["Schedule", schedule],
+    ["Due", dueText(view, item, zone)], ["Preferred time", view.preferredTime ? preferredWords(view.preferredTime, view.preferredFlexMin) : ""], ["Estimate", estimateText(view)], ["Progress", progressText(view)], ["Pieces", chunkText(view)], ["Schedule", schedule],
     ["Sub-task of", item?.parentId ?? ""],
   ]
 }

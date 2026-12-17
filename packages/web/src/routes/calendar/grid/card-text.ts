@@ -17,6 +17,8 @@ export interface CardText {
   sub: string
   /** The second line, after the time: how much of the Todo this is, and whose guess its length is. */
   detail: string
+  /** A Todo with a preferred time, on a block that is not its fixed time: "around 12:30", drawn where there is room for it. */
+  around?: string
   tone: Tone
   /** Done, will miss its deadline, pinned or repeats. Nothing has an icon for what it is. */
   mark?: IconComponent
@@ -74,6 +76,9 @@ const chunkText = (blocks: BlockWire[], block: BlockWire): string => {
 
 const held = (block: BlockWire): string => (block.source === "fixed" ? "Fixed time" : block.pinned ? "Pinned" : "")
 
+/** The time its Todo prefers, for a block the calendar placed: a block somebody put there is where they chose. */
+const aroundText = (block: BlockWire): string => (block.preferredTime && block.source !== "fixed" && !isDone(block) ? `around ${block.preferredTime}` : "")
+
 function toneOf(block: BlockWire, repeat: RepeatLook | undefined): Tone {
   if (repeat?.skipped) return "skipped"
   return isDone(block) ? "done" : "work"
@@ -84,7 +89,7 @@ function blockName(block: BlockWire, context: BlockContext): string {
   const { repeat, parentId, conflict, blocks } = context
   return [
     repeat?.skipped ? "Skipped" : repeat?.stack, late(block) && DEADLINE_STATE[block.deadlineState!], conflict && "Overlaps time that is taken", block.todoId,
-    parentId && `under ${parentId}`, chunkText(blocks, block), held(block), guessName(block), progressText(block),
+    parentId && `under ${parentId}`, chunkText(blocks, block), held(block), aroundText(block), guessName(block), progressText(block),
   ].filter(Boolean).join(" · ")
 }
 
@@ -95,6 +100,7 @@ function blockText(block: BlockWire, board: BoardLook, context: BlockContext): C
   return {
     title: block.title ?? "Busy", sub: blockName(block, context), tone: toneOf(block, repeat), mark: markOf(block, context), board, todoId: block.todoId,
     detail: [state, chunkText(blocks, block), isGuess(block) && `~${formatMinutes(block.estimateMin!)}`].filter(Boolean).join(" · "),
+    around: aroundText(block) || undefined,
   }
 }
 
@@ -104,6 +110,8 @@ export const eventSub = ({ todoId, ignored }: ExternalWire): string =>
 
 /** What a repeat that has no Todo yet says it is, in words, so a dash is never all that tells it from a Todo. */
 export const PREVIEW_SUB = "Repeating, not a Todo yet"
+/** Said where there is room on a repeat that has no set time: the calendar picked this time, and its Todo will take it. */
+export const PLANNED_DETAIL = "Time chosen by the calendar"
 
 /** A repeat that is private to a reader has no title to give; it is still a repeat, and says so. */
 export const previewTitle = (preview: PreviewWire): string => preview.title || "Repeating Todo"
@@ -135,5 +143,6 @@ export function cardText(item: CalendarItem, data: Pick<CalendarWire, "blocks" |
   if (item.kind === "block") return blockText(item.block, boardLook(data, item.block.board), { ...context, blocks: data.blocks })
   if (item.kind === "busy") return busyText(item.busy)
   if (item.kind === "external") return externalText(item.external)
-  return { title: previewTitle(item.preview), sub: PREVIEW_SUB, detail: "", tone: "preview", mark: Repeat, board: boardLook(data, item.preview.board) }
+  const { preview } = item
+  return { title: previewTitle(preview), sub: PREVIEW_SUB, detail: preview.planned ? PLANNED_DETAIL : "", tone: "preview", mark: Repeat, board: boardLook(data, preview.board) }
 }

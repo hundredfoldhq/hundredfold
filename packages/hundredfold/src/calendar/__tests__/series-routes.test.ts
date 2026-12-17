@@ -628,7 +628,7 @@ describe("the repeat a Todo was made by, on its page (plan call C64)", () => {
   it("says that it repeats, how and when, and which repeat", async () => {
     const made = (await expectStatus(call("POST", "/api/calendar/series", daily()), 201)).series;
     expect(await repeatOf(made.occurrences[0].todoId)).toEqual({
-      seriesId: made.id, title: "Weekly review", owner: "@operator", rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", paused: false, endsOn: null,
+      seriesId: made.id, title: "Weekly review", owner: "@operator", rule: { freq: "daily", interval: 1 }, fixedTime: "09:00", preferredTime: null, preferredFlexMin: null, paused: false, endsOn: null,
     });
   });
 
@@ -663,5 +663,74 @@ describe("the repeat a Todo was made by, on its page (plan call C64)", () => {
       [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(stranger.id),
     };
     expect(await repeatOf(made.occurrences[0].todoId, headers)).toBeNull();
+  });
+});
+
+describe("a preferred time of a series (plan call G10.5)", () => {
+  const everyDay = (extra: Record<string, unknown> = {}, template: Record<string, unknown> = {}) =>
+    body({ rule: { freq: "daily", interval: 1 }, template: { title: "Walk the dog", estimateMin: 30, ...template }, ...extra });
+  const make = async (extra: Record<string, unknown> = {}, template: Record<string, unknown> = {}) =>
+    (await expectStatus(call("POST", "/api/calendar/series", everyDay(extra, template)), 201)).series;
+  const todoOf = async (todoId: string) => expectStatus(call("GET", `/api/work-items/${todoId}/schedule`), 200);
+
+  it("is given to each Todo it makes, which the calendar places like any other", async () => {
+    const made = await make({}, { preferredTime: "12:30" });
+    expect(made.template).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 60 });
+    expect(await todoOf(made.occurrences[0].todoId)).toMatchObject({
+      preferredTime: "12:30", preferredFlexMin: 60, fixedStart: null, autoSchedule: true, seriesId: made.id,
+    });
+  });
+
+  it("takes how far it may move, and says both on the repeat a Todo was made by", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 120 });
+    const reply = await todoOf(made.occurrences[0].todoId);
+    expect(reply).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 120 });
+    expect(reply.repeat).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 120, fixedTime: null });
+  });
+
+  it("is left out of a series that has none", async () => {
+    const made = await make();
+    expect(made.template).not.toHaveProperty("preferredTime");
+    expect(await todoOf(made.occurrences[0].todoId)).toMatchObject({ preferredTime: null, preferredFlexMin: null });
+    expect((await todoOf(made.occurrences[0].todoId)).repeat).toMatchObject({ preferredTime: null, preferredFlexMin: null });
+  });
+
+  it("is never given beside a fixed time: a body that sends both is refused", async () => {
+    expect((await call("POST", "/api/calendar/series", everyDay({ fixedTime: "09:00" }, { preferredTime: "12:30" }))).status).toBe(400);
+    const made = await make();
+    expect((await call("PATCH", `/api/calendar/series/${made.id}`, { fixedTime: "09:00", template: { preferredTime: "12:30" } })).status).toBe(400);
+  });
+
+  it("clears the fixed time when it is set, and is cleared by one", async () => {
+    const fixed = await make({ fixedTime: "09:00" });
+    const around = (await expectStatus(call("PATCH", `/api/calendar/series/${fixed.id}`, { template: { preferredTime: "12:30" } }), 200)).series;
+    expect([around.fixedTime, around.template.preferredTime, around.template.preferredFlexMin]).toEqual([null, "12:30", 60]);
+    const back = (await expectStatus(call("PATCH", `/api/calendar/series/${around.id}`, { fixedTime: "10:00" }), 200)).series;
+    expect([back.fixedTime, back.template.preferredTime]).toEqual(["10:00", null]);
+    expect(back.template).not.toHaveProperty("preferredFlexMin");
+  });
+
+  it("is cleared with null, taking how far it may move with it, and a change leaves the Todos already made", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 30 });
+    const cleared = (await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { preferredTime: null } }), 200)).series;
+    expect(cleared.template).toMatchObject({ preferredTime: null });
+    expect(cleared.template).not.toHaveProperty("preferredFlexMin");
+    expect(await todoOf(made.occurrences[0].todoId)).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 30 });
+  });
+
+  it.each([
+    ["a time off the 5-minute step", { preferredTime: "12:32" }],
+    ["a time that is not a time", { preferredTime: "noon" }],
+    ["a flex that is not one of the four", { preferredTime: "12:30", preferredFlexMin: 45 }],
+    ["a flex with no time", { preferredFlexMin: 60 }],
+  ])("refuses %s", async (_, template) => {
+    const reply = await call("POST", "/api/calendar/series", everyDay({}, template));
+    expect(reply.status, JSON.stringify(reply.body)).toBe(400);
+  });
+
+  it("is left alone by a template change that does not name it", async () => {
+    const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 120 });
+    const renamed = (await expectStatus(call("PATCH", `/api/calendar/series/${made.id}`, { template: { title: "Walk Rex" } }), 200)).series;
+    expect(renamed.template).toMatchObject({ title: "Walk Rex", preferredTime: "12:30", preferredFlexMin: 120 });
   });
 });

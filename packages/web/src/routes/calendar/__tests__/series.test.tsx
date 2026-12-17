@@ -235,6 +235,26 @@ describe("the series editor", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
+  it("makes one around a time, which takes the place of a fixed time and says so", async () => {
+    calls.createSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [])
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
+    const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Walk the dog" } })
+    expect(within(dialog).getByTestId("series-one-time").textContent).toContain("not both")
+    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
+    expect(within(dialog).getByLabelText("Time")).toBeTruthy()
+    // Turning one on turns the other off.
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Around a time" }))
+    expect(within(dialog).queryByLabelText("Time")).toBeNull()
+    fireEvent.change(within(dialog).getByTestId("series-preferred-time"), { target: { value: "12:30" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
+    expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
+      fixedTime: null, template: expect.objectContaining({ title: "Walk the dog", preferredTime: "12:30", preferredFlexMin: 60 }),
+    }))
+  })
+
   it("offers a time that is later and not the same, so a second press never saves a repeat twice", () => {
     expect([laterTime("08:00"), laterTime("18:00"), laterTime("19:55"), laterTime("22:00"), laterTime("23:00"), laterTime("23:50")]).toEqual(["12:00", "22:00", "23:55", "23:55", "23:55", "23:55"])
     expect(laterTime("23:55")).toBeUndefined()

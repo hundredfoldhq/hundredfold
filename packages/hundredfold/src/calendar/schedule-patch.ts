@@ -10,6 +10,7 @@ import { commitChangeSet, type ChangeSource } from "./changes.js";
 import { followsGoogle } from "./google/events-store.js";
 import { sessionActor } from "./request.js";
 import { deleteBlock, listBlocks, type WorkBlock } from "./placement-store.js";
+import { DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { ownerSettings } from "./runs/config.js";
 import { ownsSchedule } from "./store.js";
 import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
@@ -56,6 +57,8 @@ const FIELDS: Readonly<Record<keyof SchedulePatch, readonly [(value: unknown) =>
   deadlineKind: [oneOf("soft", "hard"), "soft or hard"],
   fixedStart: [orNull(isText), "an ISO 8601 date and time, or null"],
   fixedDurationMin: [orNull(minutes(5)), "a whole number of minutes of at least 5, or null"],
+  preferredTime: [orNull(isPreferredClock), "a time of day as HH:MM on a 5-minute step, or null"],
+  preferredFlexMin: [orNull(isFlexChoice), "30, 60, 120 or 1440 (any time that day), or null"],
   dueDateOnly: [isBoolean, "a boolean"],
   startDateOnly: [isBoolean, "a boolean"],
   removeFromCalendar: [(value) => value === true, "true"],
@@ -200,6 +203,34 @@ const fixedPairRule: Rule = ({ next }) => {
   return (next.fixedDurationMin ?? 0) % GRID_MIN === 0 ? undefined : invalid(`fixedDurationMin must be a multiple of ${GRID_MIN}`);
 };
 
+/** A body that sets both a fixed time and a preferred time is refused: it is not clear which it means. */
+const preferredBothRule: Rule = ({ patch }) =>
+  typeof patch.preferredTime === "string" && typeof patch.fixedStart === "string"
+    ? invalid("A Todo has a fixed time or a preferred time, not both: send one of them")
+    : undefined;
+
+/**
+ * A Todo has a fixed time or a preferred time, never both: the one a body sets clears the other. A preferred time carries how far
+ * it may move, which is an hour unless said, and goes with it when it is cleared.
+ */
+const preferredRule: Rule = ({ patch, current, next }) => {
+  if (typeof patch.preferredTime === "string") {
+    next.fixedStart = null;
+    next.fixedDurationMin = null;
+    next.preferredFlexMin = patch.preferredFlexMin ?? current.preferredFlexMin ?? DEFAULT_FLEX_MIN;
+  } else if (patch.preferredTime === null || typeof patch.fixedStart === "string") {
+    next.preferredTime = null;
+    next.preferredFlexMin = null;
+  }
+  return undefined;
+};
+
+/** How far a preferred time may move is said of a Todo that has one, and is not cleared alone. */
+const preferredFlexRule: Rule = ({ patch, next }) => {
+  if (typeof patch.preferredFlexMin === "number" && next.preferredTime === null) return invalid("preferredFlexMin needs a preferredTime");
+  return patch.preferredFlexMin === null && patch.preferredTime === undefined ? invalid("preferredFlexMin is cleared with preferredTime") : undefined;
+};
+
 const scheduleRule: Rule = ({ db, patch, next, item }) => {
   if (next.scheduleId === null || ownsSchedule(db, scheduleOwnerOf(next, item), next.scheduleId)) return undefined;
   if (patch.scheduleId !== undefined) return invalid("scheduleId is not one of that calendar's schedules");
@@ -250,7 +281,7 @@ const linkedRule: Rule = ({ db, item, current, next, ctx }) => {
 };
 
 /** In order: the calendar is settled first, because the zone and the schedules are that calendar's. */
-const RULES: readonly Rule[] = [ownerRule, removeRule, estimateRule, fixedStartRule, fixedPairRule, linkedRule, scheduleRule, dateRule];
+const RULES: readonly Rule[] = [ownerRule, removeRule, estimateRule, preferredBothRule, preferredRule, preferredFlexRule, fixedStartRule, fixedPairRule, linkedRule, scheduleRule, dateRule];
 
 /** The date flags the body changes, as `[field, value]`. */
 function precisionChanges({ db, item, patch }: Draft): Array<[DateField, boolean, string]> {

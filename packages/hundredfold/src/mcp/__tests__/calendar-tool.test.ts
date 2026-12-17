@@ -85,6 +85,26 @@ describe("set_todo", () => {
       .toEqual({ actor: "employee:route-worker", reason: "as asked" });
   });
 
+  it("sets, reads and clears a preferred time, which a fixed time replaces", async () => {
+    const id = await createTodo({ title: "Walk the dog" });
+    const set = await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 30, autoSchedule: true, preferredTime: "12:30" } });
+    expect(set).toContain("preferred time around 12:30, give or take 1 hour");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredFlexMin: 1440 } })).toContain("preferred time around 12:30, any time that day");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
+      .toMatch(/fixed at \S+ for 30m(?!.*preferred time)/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", preferredFlexMin: 30 } }))
+      .toMatch(/preferred time around 12:30, give or take 30 minutes(?!.*fixed at)/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: null } })).not.toContain("preferred time");
+  });
+
+  it("refuses a preferred time that is not a time of day, and a fixed time sent with one", async () => {
+    const id = await createTodo({ title: "Plan" });
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:32" } })).toMatch(/rejected \(400\): preferredTime must be a time of day/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", preferredFlexMin: 45 } })).toMatch(/preferredFlexMin must be 30, 60, 120 or 1440/);
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
+      .toMatch(/fixed time or a preferred time, not both/);
+  });
+
   it("passes on what the gateway refuses, by field", async () => {
     const id = await createTodo({ title: "Plan" });
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { deadlineKind: "firm" } })).toMatch(/^Error: scheduling \S+ rejected \(400\): deadlineKind must be/);

@@ -29,6 +29,12 @@ function span(random: Random, days: number, longest: number) {
   return [toInstant(start), toInstant(start + random.int(1, longest / 5) * 5)] as const
 }
 
+/** A time of day to aim at, for about a quarter of the Todos that have no fixed time: every rule holds for them as for the rest. */
+function randomPreferred(random: Random): Pick<PlacerTodo, "preferred"> {
+  if (!random.chance(0.25)) return {}
+  return { preferred: { time: `${String(random.int(7, 21)).padStart(2, "0")}:${random.pick(["00", "30", "45"])}`, flexMin: random.pick([30, 60, 120, 1440]) } }
+}
+
 function randomTodo(random: Random, id: string): PlacerTodo {
   // Some deadlines fall past the horizon.
   const deadline = random.chance(0.6)
@@ -47,6 +53,7 @@ function randomTodo(random: Random, id: string): PlacerTodo {
     closed: random.chance(0.05),
     fixed: random.chance(0.07) ? { start: toInstant(when(random, 9)), durationMin: random.pick([30, 60, 120]) } : null,
     deadline,
+    ...randomPreferred(random),
   })
 }
 

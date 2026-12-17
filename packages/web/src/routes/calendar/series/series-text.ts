@@ -44,7 +44,7 @@ export function ruleText({ freq, interval, days, monthDay }: SeriesRuleWire): st
 /** The line under a series' title: how often, when, how long, and what becomes of a missed one. */
 export function seriesDetail(series: SeriesWire): string {
   const estimate = series.template.estimateMin ? formatMinutes(series.template.estimateMin) : ""
-  return [ruleText(series.rule), series.fixedTime && `at ${series.fixedTime}`, estimate, series.paused && "Paused", series.endsOn && `until ${dayMonth(series.endsOn)}`]
+  return [ruleText(series.rule), series.fixedTime ? `at ${series.fixedTime}` : series.template.preferredTime && `around ${series.template.preferredTime}`, estimate, series.paused && "Paused", series.endsOn && `until ${dayMonth(series.endsOn)}`]
     .filter(Boolean).join(" · ")
 }
 

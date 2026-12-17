@@ -53,6 +53,9 @@ function Blocks({ planned }: { planned: PlannedBlock }) {
         </button>
       )}
       {planned.atFixedTime && <p className="text-[12px] text-[var(--text-secondary)]">Change it under Fixed time.</p>}
+      {planned.preferredNote && (
+        <p className="text-[12px] text-[var(--text-secondary)]" data-testid="rail-planned-preferred">{planned.preferredNote}</p>
+      )}
       {planned.rest && (
         <p className="text-[12px] text-[var(--text-secondary)]" data-testid="rail-planned-rest">
           {formatMinutes(planned.rest.min)} not placed: {planned.rest.text}

@@ -22,6 +22,7 @@ import { GOOGLE_SYNC_TABLES, GOOGLE_TABLES, googleRowsAreSound } from "../calend
 import { CALENDAR_TABLES, calendarRowsAreSound } from "../calendar/schema.js";
 import { CALENDAR_HOOK_TABLES, hookRowsAreSound } from "../calendar/hooks/schema.js";
 import { CALENDAR_OPERATOR_TABLES } from "../calendar/operator-account.js";
+import { PREFERRED_TIME_TABLES, preferredTimeRowsAreSound } from "../calendar/preferred-time.js";
 import { BUSY_KIND_TABLES, PLACEMENT_TABLES, placementRowsAreSound, PRIVATE_WORDS_TABLES } from "../calendar/placement-schema.js";
 import { CALENDAR_RUN_TABLES, runRowsAreSound } from "../calendar/runs/schema.js";
 import { CALENDAR_SERIES_TABLES, SERIES_PARENT_TABLES, seriesRowsAreSound } from "../calendar/series-schema.js";
@@ -551,6 +552,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ...CALENDAR_OPERATOR_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...PRIVATE_WORDS_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...BUSY_KIND_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...PREFERRED_TIME_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...SERIES_PARENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
@@ -598,6 +600,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   CALENDAR_OPERATOR_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   PRIVATE_WORDS_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   BUSY_KIND_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  PREFERRED_TIME_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   SERIES_PARENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**
@@ -846,7 +849,7 @@ export function verifyCurrentWorkItemSchema(db: DatabaseType): void {
   if (!workItemDispatchRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemCreateReceiptRowsAreSound(db, (id) => byId.has(id))) refusal();
   if (!workItemAutoStartRowsAreSound(db, (id) => byId.has(id))) refusal();
-  if (!calendarRowsAreSound(db) || !googleRowsAreSound(db) || !placementRowsAreSound(db) || !runRowsAreSound(db) || !seriesRowsAreSound(db) || !hookRowsAreSound(db)) refusal();
+  if (!calendarRowsAreSound(db) || !googleRowsAreSound(db) || !placementRowsAreSound(db) || !runRowsAreSound(db) || !seriesRowsAreSound(db) || !hookRowsAreSound(db) || !preferredTimeRowsAreSound(db)) refusal();
   if (!privacyRowsAreSound(db)) refusal();
 }
 

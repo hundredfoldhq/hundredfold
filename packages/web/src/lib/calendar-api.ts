@@ -104,6 +104,8 @@ export interface BlockWire {
   /** The Todo's own estimate; absent, like its title, for a viewer who may not read it. */
   estimateMin?: number | null
   estimateKind?: EstimateKindWire | null
+  /** Its Todo's preferred time, `HH:MM`; absent for a Todo with none, or for a viewer who may not read the Todo. */
+  preferredTime?: string
   private: boolean
   reason: string
   reasonWithheld?: true
@@ -138,6 +140,8 @@ export interface PreviewWire {
    * starts, or null when it starts as its day begins. Drawn as a line on its day.
    */
   startsAt?: string | null
+  /** True when the calendar chose the time (`start` and `end`) for a repeat that has no fixed time: it holds that time, and its Todo takes it. */
+  planned?: true
 }
 
 /** A repeat's Todo that starts its employee at `at`, or as its day begins (`dateOnly`): a line on its day, never a block (call C89). */
@@ -374,6 +378,9 @@ export interface SeriesTemplateWire {
   assignee?: string | null
   /** Each Todo starts that employee at its time, or as its day begins (call C89). On for a series only with an assignee. */
   autoStart?: boolean
+  /** `HH:MM` each Todo is aimed at, and how far from it a block may start (30, 60, 120 or 1440, any time that day). Never with the series' fixed time. */
+  preferredTime?: string | null
+  preferredFlexMin?: number
 }
 
 export type OccurrenceOutcomeWire = "done" | "skipped" | "skipped_by_person"

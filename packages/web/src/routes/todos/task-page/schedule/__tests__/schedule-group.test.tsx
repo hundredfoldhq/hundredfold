@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { memberCapabilities, movedCapabilities, OPERATOR_CAPABILITIES, type TodoCapabilities } from "@/lib/todo-capabilities"
@@ -346,6 +346,65 @@ describe("the Planned line", () => {
   })
 })
 
+describe("the preferred time", () => {
+  it("is None for a Todo with none, and reads as the calendar aims at it for one with", async () => {
+    renderGroup()
+    expect((await screen.findByTestId("rail-schedule-preferred")).textContent).toBe("Preferred timeNone")
+  })
+
+  it("reads around the time and how far it may move", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, preferredTime: "12:30", preferredFlexMin: 60 })
+    renderGroup()
+    expect((await screen.findByTestId("rail-schedule-preferred")).textContent).toBe("Preferred timearound 12:30, give or take 1 hour")
+    cleanup()
+    getTodoSchedule.mockResolvedValue({ ...view, preferredTime: "07:00", preferredFlexMin: 1440 })
+    renderGroup()
+    expect((await screen.findByTestId("rail-schedule-preferred")).textContent).toBe("Preferred timearound 07:00, any time that day")
+  })
+
+  it("is saved with the time and how far it may move, an hour unless another is chosen", async () => {
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-schedule-preferred"))
+    expect(screen.getByTestId("schedule-preferred-save").getAttribute("aria-disabled")).toBe("true")
+    expect(screen.queryByTestId("schedule-preferred-clear")).toBeNull()
+    fireEvent.change(screen.getByTestId("schedule-preferred-time"), { target: { value: "12:30" } })
+    fireEvent.click(screen.getByTestId("schedule-preferred-save"))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { preferredTime: "12:30", preferredFlexMin: 60, expectedVersion: 3 }))
+  })
+
+  it("takes any of the four, and says what it clears", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, fixedStart: "2026-12-16T09:00:00.000Z", fixedDurationMin: 30 })
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-schedule-preferred"))
+    expect(screen.getByTestId("schedule-picker-preferred").textContent).toContain("Saving a preferred time clears the fixed time.")
+    fireEvent.change(screen.getByTestId("schedule-preferred-time"), { target: { value: "13:00" } })
+    fireEvent.click(screen.getByTestId("schedule-preferred-flex-120"))
+    fireEvent.click(screen.getByTestId("schedule-preferred-save"))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { preferredTime: "13:00", preferredFlexMin: 120, expectedVersion: 3 }))
+  })
+
+  it("is cleared, and the fixed time's picker says it clears the preferred one", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, preferredTime: "12:30", preferredFlexMin: 30 })
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-schedule-fixed"))
+    expect(screen.getByTestId("schedule-picker-fixed").textContent).toContain("Saving a fixed time clears the preferred time.")
+    fireEvent.click(screen.getByTestId("rail-schedule-fixed"))
+    fireEvent.click(await screen.findByTestId("rail-schedule-preferred"))
+    fireEvent.click(screen.getByTestId("schedule-preferred-clear"))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { preferredTime: null, expectedVersion: 3 }))
+  })
+
+  it("is read-only for a viewer, and says where a block went that was outside its window", async () => {
+    getTodoSchedule.mockResolvedValue({
+      ...view, autoSchedule: true, preferredTime: "12:30", preferredFlexMin: 60,
+      planned: planned([block("b1", "2026-12-16T15:00:00.000Z", "2026-12-16T15:30:00.000Z")], { preferredNote: "No room around 12:30 on Wed; placed at 15:00" }),
+    })
+    renderGroup(memberCapabilities("viewer", true))
+    expect((await screen.findByTestId("rail-planned-preferred")).textContent).toBe("No room around 12:30 on Wed; placed at 15:00")
+    expect(screen.queryAllByRole("button")).toEqual([])
+  })
+})
+
 describe("the repeat that made the Todo", () => {
   const repeat = { seriesId: "ser_1", owner: "@operator", rule: { freq: "daily" as const, interval: 1 }, fixedTime: "09:00", paused: false, endsOn: null }
 
@@ -368,6 +427,12 @@ describe("the repeat that made the Todo", () => {
     getTodoSchedule.mockResolvedValue({ ...view, repeat: { ...repeat, rule, fixedTime, paused } })
     renderGroup()
     expect((await screen.findByTestId("rail-repeat")).textContent).toBe(text)
+  })
+
+  it("says around a time for a repeat that has a preferred time and no fixed one", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, repeat: { ...repeat, fixedTime: null, preferredTime: "12:30", preferredFlexMin: 60 } })
+    renderGroup()
+    expect((await screen.findByTestId("rail-repeat")).textContent).toBe("Repeats every day around 12:30")
   })
 
   it.each([[false], [true]])("is shown with auto-schedule %s, and before the rows the rail scrolls below it", async (autoSchedule) => {
