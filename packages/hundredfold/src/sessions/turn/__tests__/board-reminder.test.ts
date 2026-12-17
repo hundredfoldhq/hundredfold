@@ -36,6 +36,7 @@ import { runEngineAttempt } from "../engine-run.js";
 import { runRateLimitTurn } from "../rate-limit-turn.js";
 import { compactionHookOutput, resetCompactionRemindersForTests } from "../compaction-reminder.js";
 import { spawnPrompt } from "../../../engines/claude-interactive.js";
+import { withoutPlainMarks } from "../../../shared/plain-prompt.js";
 import { buildOpencodePrompt } from "../../../engines/opencode-protocol.js";
 import { buildResumeMessage } from "../../self-compaction.js";
 import {
@@ -165,7 +166,7 @@ describe("board reminder text", () => {
 describe("board reminder in the engine prompt", () => {
   it.each([true, false])("claude: the prompt ends with the reminder exactly once (resuming: %s)", async (resuming) => {
     const opts = await engineOpts(input("claude", "please look at the Todo", { resuming }));
-    const sent = spawnPrompt(opts);
+    const sent = withoutPlainMarks(spawnPrompt(opts));
     expect(sent.endsWith(`please look at the Todo\n\n${LINE}`)).toBe(true);
     expect(count(sent, BOARD_REMINDER_LABEL)).toBe(1);
     if (resuming) expect(sent.startsWith("REFRESH\n\n")).toBe(true);
