@@ -4,6 +4,7 @@ import type { CalendarWire } from "@/lib/calendar-api"
 import "../calendar.css"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
 import { DayStrip } from "../day-strip"
+import { EditorHost } from "../editors/editor-host"
 import { DayOff } from "../grid/day-header"
 import { TimeGrid } from "../grid/time-grid"
 import { useDrop } from "../grid/use-drop"
@@ -89,7 +90,7 @@ export function PhoneCalendar() {
   const [view, setView] = useState<ViewMode>("day")
   const home = { data, owner, week, day, bare: !read.data, onDrop: drop }
   return (
-    <div className="cal cal-ph" data-tabs={useContext(UnderStripContext) ? "" : undefined} data-testid="calendar-page">
+    <EditorHost><div className="cal cal-ph" data-tabs={useContext(UnderStripContext) ? "" : undefined} data-testid="calendar-page">
       <PhoneTop view={view} onView={setView} day={day} week={week} data={read.data} owner={owner} onDrop={drop} />
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
       {error && <p role="alert" className="cal-said">{error}</p>}
@@ -98,6 +99,6 @@ export function PhoneCalendar() {
       {view === "month" && <PhoneMonth owner={owner} selected={selected} />}
       {read.data && view !== "month" && <ListBar data={read.data} owner={owner} sheet />}
       <FocusedSeries owner={owner} sheet />
-    </div>
+    </div></EditorHost>
   )
 }

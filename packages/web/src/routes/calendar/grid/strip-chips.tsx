@@ -6,7 +6,6 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { boardLook, boardProps } from "../board"
 import { Anchored } from "../detail/anchored"
 import { EventDetail } from "../detail/event-detail"
-import { EditorAnchorProvider } from "../editors/calendar-dialog"
 import { DEADLINE_STATE, deadlineHeading } from "../labels"
 import { isLate } from "../model"
 import { clock, zoned } from "../time"
@@ -90,8 +89,8 @@ interface AnyChipProps { data: CalendarWire; owner: string | undefined; sheet: b
 
 function PreviewChip({ entry, owner, sheet, row }: AnyChipProps & { entry: Extract<AnyTimeEntry, { kind: "preview" }> }) {
   const chip = useRef<HTMLButtonElement>(null)
-  const { open, disabled, editor } = useOpenRepeat(owner, sheet, entry.preview.seriesId)
-  return <EditorAnchorProvider value={chip}><Chip ref={chip} entry={entry} row={row} disabled={disabled} onClick={open} />{editor}</EditorAnchorProvider>
+  const { open, disabled } = useOpenRepeat(owner, sheet, entry.preview.seriesId, chip)
+  return <Chip ref={chip} entry={entry} row={row} disabled={disabled} onClick={open} />
 }
 
 function EventChip({ entry, data, owner, sheet, row }: AnyChipProps & { entry: Extract<AnyTimeEntry, { kind: "event" }> }) {

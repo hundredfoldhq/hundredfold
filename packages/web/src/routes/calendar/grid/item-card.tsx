@@ -9,7 +9,8 @@ import { Anchored } from "../detail/anchored"
 import { BlockDetail } from "../detail/block-detail"
 import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
-import { CalendarDialog, EditorAnchorProvider, EditorError } from "../editors/calendar-dialog"
+import { CalendarDialog, EditorError } from "../editors/calendar-dialog"
+import { useEditor } from "../editors/editor-host"
 import { Button } from "@/components/ui/button"
 import type { CalendarItem } from "../model"
 import { clockRange } from "../time"
@@ -118,24 +119,24 @@ function TodoBlockCard(props: BlockCardProps) {
  *  Delete or Backspace, and comes back by Undo in Recent changes like any other change (nothing else here repeats, so nothing
  *  else is more than one thing to delete). */
 function BusyCard({ item, busy, owner, data, sheet, room, now, className }: ItemCardProps & { busy: BusyWire }) {
-  const [editing, setEditing] = useState(false)
   const card = useRef<HTMLButtonElement>(null)
+  const editor = useEditor(card)
   const zone = useTimeZone()
   const write = useCalendarWrite()
   const text = cardText(item, data)
   const removable = busy.kind === "block" && !busy.allDay && !busy.repeat
   const remove = () => write.run(() => deleteBusy(busy.id), () => raiseNotice({ title: `Deleted ${text.title}`, description: "Undo it from Recent changes." }))
   return (
-    <EditorAnchorProvider value={card}>
+    <>
       <Face
         ref={card}
         item={item}
         text={text}
         room={room}
         now={now}
-        picked={editing}
+        picked={editor.isOpen}
         className={className}
-        onClick={() => setEditing(true)}
+        onClick={() => { if (!editor.isOpen) editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={close} />) }}
         onKeyDown={removable ? (event) => {
           if (event.key !== "Delete" && event.key !== "Backspace") return
           event.preventDefault()
@@ -143,14 +144,13 @@ function BusyCard({ item, busy, owner, data, sheet, room, now, className }: Item
         } : undefined}
         data-busy-kind={busy.kind}
       />
-      {editing && <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={() => setEditing(false)} />}
       {write.error && (
         <CalendarDialog title="Couldn't delete it" sheet={sheet} onClose={write.clear}>
           <EditorError>{write.error}</EditorError>
           <Button variant="secondary" onClick={write.clear} className="self-end">Close</Button>
         </CalendarDialog>
       )}
-    </EditorAnchorProvider>
+    </>
   )
 }
 
@@ -168,13 +168,8 @@ function ExternalCard({ item, external, owner, data, sheet, room, now, className
 /** A repeat's next occurrence at a fixed time: dashed, and it opens the repeat, not a Todo. */
 function PreviewCard({ item, preview, owner, sheet, data, room, now, className }: ItemCardProps & { preview: PreviewWire }) {
   const card = useRef<HTMLButtonElement>(null)
-  const { open, disabled, editor } = useOpenRepeat(owner, sheet, preview.seriesId)
-  return (
-    <EditorAnchorProvider value={card}>
-      <Face ref={card} item={item} text={cardText(item, data)} room={room} now={now} className={className} disabled={disabled} onClick={open} />
-      {editor}
-    </EditorAnchorProvider>
-  )
+  const { open, disabled } = useOpenRepeat(owner, sheet, preview.seriesId, card)
+  return <Face ref={card} item={item} text={cardText(item, data)} room={room} now={now} className={className} disabled={disabled} onClick={open} />
 }
 
 /** A card for anything timed, opening what it can open. */

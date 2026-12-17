@@ -158,6 +158,14 @@ Settled while it was built, on real days.
 - **The sidebar and the scheduler.** Nothing while all is well. A row at the foot when it has moved something, is at work, or
   needs somebody: a run that failed, Google access that has expired or a sync that fails, a problem in the calendar's config
   file, or a price that is not known.
+- **What does not fit whole is left out.** A time in a narrow card is there or it is not, and never "11:30–1…": the part goes
+  first, then the time. Spare time in a day's head goes the same way. A phone's hours have a wider margin than the desktop's, so
+  that "Any time" stays clear of the edge of the screen.
+- **Two at once in a narrow column** (under about 124px, as with the lists open beside a week) are laid a step over one another
+  like four or more, as half of it would break every word.
+- **Editors.** One that somebody has changed, by typing or by choosing, stays open whatever happens behind it: a press
+  elsewhere, a scroll, other days, another view. Only Escape, its × and Cancel close it. One nobody has changed goes with what it was
+  opened from. Its buttons stay in view however short the window is.
 - **Four or more at once** are dealt at shorter steps, as far as they fit, and the one under the pointer or the focus comes to
   the front. The keyboard goes through a day in the order of its times, with blocked time among the rest.
 - **Forest on a dark surface** was looked at as well as measured: as a block it stands clear of the ground (2.4:1,

@@ -131,6 +131,26 @@ export const inAnOverlay = (target: Element | Node): boolean => {
   return element !== null && element.closest(OVERLAY) !== null
 }
 
+/** Whether a close comes from somebody asking for it: Escape, or a press on something in the popover (its hidden Dismiss button). */
+function useAskedToClose(surface: React.RefObject<HTMLElement | null>): () => boolean {
+  const asking = React.useRef(false)
+  React.useEffect(() => {
+    const ask = () => {
+      asking.current = true
+      setTimeout(() => { asking.current = false })
+    }
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") ask() }
+    const onClick = (event: MouseEvent) => { if (surface.current?.contains(event.target as Node)) ask() }
+    document.addEventListener("keydown", onKeyDown, true)
+    document.addEventListener("click", onClick, true)
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true)
+      document.removeEventListener("click", onClick, true)
+    }
+  }, [surface])
+  return React.useCallback(() => asking.current, [])
+}
+
 /**
  * The same popover for something opened by other means than its trigger's press: a form beside the slot of a calendar it
  * is about. It is open for as long as it is mounted, is placed by `anchor`, and closes on Escape. `holds` keeps it open
@@ -147,6 +167,7 @@ function AnchoredPopover({ anchor, onClose, holds, side = "right", align = "star
   children?: React.ReactNode
 }) {
   const surface = React.useRef<HTMLElement | null>(null)
+  const asked = useAskedToClose(surface)
   const stays = React.useCallback((target: Element | Node) => Boolean(surface.current?.contains(target)) || inAnOverlay(target) || Boolean(holds?.()), [holds])
   useClosesOnOutsidePress({ isOpen: true, close: onClose, isInside: stays })
   return (
@@ -156,7 +177,8 @@ function AnchoredPopover({ anchor, onClose, holds, side = "right", align = "star
       isOpen
       isNonModal
       triggerRef={anchor}
-      onOpenChange={(open) => { if (!open) onClose() }}
+      // React Aria also closes it when what the anchor is in scrolls, which nobody asked for.
+      onOpenChange={(open) => { if (!open && (asked() || !holds?.())) onClose() }}
       shouldCloseOnInteractOutside={(element) => !stays(element)}
       placement={placementOf(side, align)}
       offset={8}

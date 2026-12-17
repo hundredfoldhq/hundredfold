@@ -1,11 +1,11 @@
-import { useRef, useState } from "react"
+import { useRef } from "react"
 import type { BusyWire, DayLoadWire } from "@/lib/calendar-api"
 import { Moon, TriangleAlert } from "@/components/ui/icon"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { setCalendarUi } from "../calendar-store"
 import { BusyEditor } from "../editors/busy-editor"
-import { EditorAnchorProvider } from "../editors/calendar-dialog"
 import { DayMenu } from "../editors/day-menu"
+import { useEditor } from "../editors/editor-host"
 import { DAYS_OFF, offName } from "../labels"
 import { isDayOff, type DayModel } from "../model"
 import { dayLong, dayNumber, weekdayShort } from "../time"
@@ -29,16 +29,23 @@ function Load({ load }: { load: DayLoadWire }) {
 
 /** A day off, which opens the Days off that make it one. What they are called stands over the word where all of it fits. */
 export function DayOff({ timeOff, calendarZone, owner, sheet }: { timeOff: readonly BusyWire[]; calendarZone: string; owner: string | undefined; sheet: boolean }) {
-  const [editing, setEditing] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
+  const editor = useEditor(button)
   const [busy] = timeOff
   const name = offName(timeOff)
   if (!busy) return <span className="cal-hd__load"><Moon size={12} aria-hidden /><span><span className="sr-only">Day </span>Off</span></span>
   return (
-    <EditorAnchorProvider value={button}>
-      <button ref={button} type="button" className="cal-hd__load" data-named={name === DAYS_OFF ? undefined : ""} aria-label={`Off: ${name}`} title={name} onClick={() => setEditing(true)}><Moon size={12} aria-hidden /><span>Off</span>{name !== DAYS_OFF && <span data-testid="off-name" className="cal-hd__name">{name}</span>}</button>
-      {editing && <BusyEditor busy={busy} owner={owner} zone={calendarZone} sheet={sheet} onClose={() => setEditing(false)} />}
-    </EditorAnchorProvider>
+    <button
+      ref={button}
+      type="button"
+      className="cal-hd__load"
+      data-named={name === DAYS_OFF ? undefined : ""}
+      aria-label={`Off: ${name}`}
+      title={name}
+      onClick={() => { if (!editor.isOpen) editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={calendarZone} sheet={sheet} onClose={close} />) }}
+    >
+      <Moon size={12} aria-hidden /><span>Off</span>{name !== DAYS_OFF && <span data-testid="off-name" className="cal-hd__name">{name}</span>}
+    </button>
   )
 }
 

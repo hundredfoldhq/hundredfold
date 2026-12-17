@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import type { CalendarWire, DeadlineWire } from "@/lib/calendar-api"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -25,8 +26,9 @@ function dueLine(deadline: DeadlineWire, day: DayModel, data: CalendarWire, zone
 }
 
 function RepeatRow({ entry, owner, line }: { entry: Extract<AnyTimeEntry, { kind: "preview" }>; owner: string | undefined; line: string }) {
-  const { open, disabled, editor } = useOpenRepeat(owner, true, entry.preview.seriesId)
-  return <><button type="button" className="cal-mi" disabled={disabled} onClick={open}><Repeat size={20} aria-hidden /><span><b>{entry.title}</b><small>{line}</small></span></button>{editor}</>
+  const row = useRef<HTMLButtonElement>(null)
+  const { open, disabled } = useOpenRepeat(owner, true, entry.preview.seriesId, row)
+  return <button ref={row} type="button" className="cal-mi" disabled={disabled} onClick={open}><Repeat size={20} aria-hidden /><span><b>{entry.title}</b><small>{line}</small></span></button>
 }
 
 /** An event that lasts all day, opening what can be done about it. */

@@ -1,5 +1,5 @@
 import "../calendar.css"
-import { FULL_DAY, HOUR_GUTTER_PX, type DayModel } from "../model"
+import { FULL_DAY, HOUR_GUTTER_PX, PHONE_GUTTER_PX, type DayModel } from "../model"
 import { DayColumn, type ColumnProps } from "./day-column"
 import { DayHeader } from "./day-header"
 import { HourNames, hoursStyle } from "./hours-frame"
@@ -27,8 +27,9 @@ export interface TimeGridProps extends ItemContext {
 export function TimeGrid(props: TimeGridProps) {
   const { days, header, data, owner, sheet, pxPerHour, zone, now, onDrop, onOpenDue, bare = false } = props
   const scroller = useHoursScroll({ days, now, zone, pxPerHour, bare })
-  const { api, stop, editor } = useSlots({ days, zone, calendarZone: data.timeZone, now, owner, sheet, onDrop, off: bare })
-  const columns = `${HOUR_GUTTER_PX}px repeat(${days.length}, minmax(0, 1fr))`
+  const { api, stop } = useSlots({ days, zone, calendarZone: data.timeZone, now, owner, sheet, onDrop, off: bare })
+  const gutter = sheet ? PHONE_GUTTER_PX : HOUR_GUTTER_PX
+  const columns = `${gutter}px repeat(${days.length}, minmax(0, 1fr))`
   const alone = days.length === 1
   return (
     <div className="cal-grid" aria-busy={bare} data-testid={bare ? "time-frame" : "time-grid"}>
@@ -44,13 +45,12 @@ export function TimeGrid(props: TimeGridProps) {
           : <Strips key={days[0]!.day} days={days} data={data} owner={owner} columns={columns} alone={alone} />)}
       </div>
       <div ref={scroller} data-testid={bare ? "hours-frame" : "hours-scroll"} data-cal-hours="" className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
-        <div className="cal-hours" style={hoursStyle(columns, pxPerHour, HOUR_GUTTER_PX)}>
+        <div className="cal-hours" style={hoursStyle(columns, pxPerHour, gutter)}>
           <HourNames now={now} zone={zone} today={days.some((day) => day.isToday)} />
           {days.map((day) => <DayColumn key={day.day} {...props} window={FULL_DAY} day={day} slots={api} alone={alone} />)}
         </div>
         {stop}
       </div>
-      {editor}
     </div>
   )
 }

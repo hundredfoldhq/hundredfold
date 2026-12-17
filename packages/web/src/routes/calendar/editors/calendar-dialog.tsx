@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { AnchoredPopover } from "@/components/ui/popover"
 import { X } from "@/components/ui/icon"
@@ -18,24 +18,35 @@ const TOUCH = [
 const EditorAnchor = createContext<React.RefObject<Element | null> | null>(null)
 export const EditorAnchorProvider = EditorAnchor.Provider
 
+/** Told whether what is in the editor would be lost, by whoever decides how long it lives (editor-host.tsx). */
+const HeldForm = createContext<React.RefObject<boolean> | null>(null)
+export const HeldFormProvider = HeldForm.Provider
+
 interface DialogProps {
   title: string
   sheet: boolean
   onClose: () => void
+  /** Its form is not as it was opened: however it was changed, by typing or by choosing. */
+  changed?: boolean
   children: React.ReactNode
 }
 
+/** Whether the form is changed, for what asks outside a render: a press elsewhere, or the days under it going. */
+function useHeld(changed: boolean): () => boolean {
+  const own = useRef(false)
+  const held = useContext(HeldForm) ?? own
+  useLayoutEffect(() => { held.current = changed }, [held, changed])
+  return useCallback(() => held.current, [held])
+}
+
 /** Beside its anchor. Once something in it has been changed a press elsewhere leaves it open: only Escape, its × and Cancel close it. */
-function Beside({ title, anchor, onClose, children }: Omit<DialogProps, "sheet"> & { anchor: React.RefObject<Element | null> }) {
-  const touched = useRef(false)
-  const holds = useCallback(() => touched.current, [])
-  const touch = () => { touched.current = true }
+function Beside({ title, anchor, onClose, holds, children }: Omit<DialogProps, "sheet" | "changed"> & { anchor: React.RefObject<Element | null>; holds: () => boolean }) {
   // Into the first field, as a dialog does: on the panel itself what is typed would go to the page behind, and take the focus with it.
   const fields = useRef<HTMLDivElement>(null)
   useEffect(() => { fields.current?.querySelector<HTMLElement>("input:not(:disabled), textarea, select, button:not(:disabled)")?.focus({ preventScroll: true }) }, [])
   return (
-    <AnchoredPopover anchor={anchor} onClose={onClose} holds={holds} aria-label={title} className={cn("max-h-[min(80vh,720px)] w-[348px] max-w-[calc(100vw-24px)] overflow-y-auto p-4", FIELDS)}>
-      <div className="cal cal-pop" onInput={touch} onChange={touch}>
+    <AnchoredPopover anchor={anchor} onClose={onClose} holds={holds} aria-label={title} className={cn("max-h-[inherit] w-[348px] max-w-[calc(100vw-24px)] overflow-y-auto p-4", FIELDS)}>
+      <div className="cal cal-pop">
         <header className="cal-pop__h">
           <h2>{title}</h2>
           <button type="button" aria-label="Close" onClick={onClose} className="cal-bt cal-bt--quiet cal-bt--sm cal-bt--icon"><X size={14} aria-hidden /></button>
@@ -47,11 +58,12 @@ function Beside({ title, anchor, onClose, children }: Omit<DialogProps, "sheet">
 }
 
 /** The calendar's editors: beside what they are about on a desktop, a bottom sheet on a phone, and a dialog where there is nothing to be beside. */
-export function CalendarDialog({ title, sheet, onClose, children }: DialogProps) {
+export function CalendarDialog({ title, sheet, onClose, changed = false, children }: DialogProps) {
+  const holds = useHeld(changed)
   const anchor = useContext(EditorAnchor)
   // Decided as it opens: what it is about may go while it is open (a repeat deleted from its own editor).
   const [beside] = useState(() => !sheet && Boolean(anchor?.current?.isConnected))
-  if (beside && anchor) return <Beside title={title} anchor={anchor} onClose={onClose}>{children}</Beside>
+  if (beside && anchor) return <Beside title={title} anchor={anchor} onClose={onClose} holds={holds}>{children}</Beside>
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent placement={sheet ? "sheet-bottom" : "center"} className={cn("cal", FIELDS, TOUCH)}>
@@ -61,6 +73,9 @@ export function CalendarDialog({ title, sheet, onClose, children }: DialogProps)
     </Dialog>
   )
 }
+
+/** The buttons of an editor's form, which stay in view however long it is. */
+export const EditorFoot = ({ children, className }: { children: React.ReactNode; className?: string }) => <div className={cn("cal-form__f", className)}>{children}</div>
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

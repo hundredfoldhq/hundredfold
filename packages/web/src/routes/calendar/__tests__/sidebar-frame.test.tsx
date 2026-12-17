@@ -1,13 +1,15 @@
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ApiError } from "@/lib/api"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { activePaneTabDrag, PANE_TAB_DND_MIME } from "@/routes/chat/layout/pane-tab-dnd"
 import { resetCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
+import { PhoneCalendar } from "../phone/phone-calendar"
 import { SidebarFrame } from "../sidebar-frame"
 import SidebarDay from "../sidebar-day"
 import { calendarFixture, SETTINGS } from "./fixtures"
@@ -66,6 +68,20 @@ describe("before anything has been read", () => {
     fireEvent.pointerUp(window)
     expect(screen.queryByTestId("slot-mark")).toBeNull()
     expect(screen.queryByText(/loading/i)).toBeNull()
+  })
+})
+
+describe("when the first read fails", () => {
+  it.each([["the tab", <DesktopCalendar key="t" withLists={false} />], ["the sidebar", <SidebarDay key="s" />], ["the phone", <PhoneCalendar key="p" />]])("%s says so over its hours, and tries again when asked", async (_what, view) => {
+    calls.getCalendar.mockRejectedValueOnce(new ApiError(503, "The calendar is being moved"))
+    render(inApp(view))
+    const said = await screen.findByRole("alert")
+    expect(said.textContent).toContain("Couldn't load the calendar. The calendar is being moved")
+    expect(screen.getByTestId("hours-frame")).toBeTruthy()
+    calls.getCalendar.mockResolvedValue(calendarFixture())
+    fireEvent.click(within(said).getByRole("button", { name: "Try again" }))
+    await screen.findByTestId("hours-scroll")
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 })
 

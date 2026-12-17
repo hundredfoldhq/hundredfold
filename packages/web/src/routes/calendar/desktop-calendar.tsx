@@ -4,6 +4,7 @@ import type { CalendarWire } from "@/lib/calendar-api"
 import "./calendar.css"
 import { setCalendarUi, useCalendarUi } from "./calendar-store"
 import { AddMenu } from "./editors/add-menu"
+import { EditorHost } from "./editors/editor-host"
 import { useDrop } from "./grid/use-drop"
 import { usePaneWidth } from "./grid/use-pane-width"
 import { TimeGrid } from "./grid/time-grid"
@@ -131,7 +132,7 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
   const [lists, setLists] = useState(false)
   const { mode, anchor, grid, read, data, days, title } = useShown(owner, usePaneWidth(main))
   return (
-    <div className="cal cal-page" data-testid="calendar-page">
+    <EditorHost><div className="cal cal-page" data-testid="calendar-page">
       <div ref={main} className="cal-main">
         <Bar data={read.data} days={days} mode={mode} anchor={anchor} title={title} lists={lists} onLists={() => setLists(!lists)} alone={withLists} />
         {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
@@ -139,6 +140,6 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
       </div>
       {lists && read.data && <ListPanel data={read.data} owner={owner} sheet={false} />}
       <FocusedSeries owner={owner} sheet={false} />
-    </div>
+    </div></EditorHost>
   )
 }

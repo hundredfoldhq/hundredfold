@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { Trash2 } from "@/components/ui/icon"
 import { ToggleSwitch } from "@/routes/settings/shared"
-import { CalendarDialog, EditorError, Field } from "../editors/calendar-dialog"
+import { CalendarDialog, EditorError, EditorFoot, Field } from "../editors/calendar-dialog"
 import { useCalendarWrite, useToday } from "../use-calendar"
 import { DateField } from "../../todos/pickers/date-field"
 import { TimeField } from "../../todos/pickers/time-field"
@@ -231,15 +231,22 @@ export function SeriesEditor(props: EditorProps) {
   )
 }
 
+/** The form, and whether it is as it was opened. One begun from another's settings has those to lose from the start. */
+function useSeriesForm(series: SeriesWire | undefined, day: string, seed: SeriesForm | undefined) {
+  const [opened] = useState(() => seed ?? seriesForm(series, day, ""))
+  const [form, setForm] = useState(opened)
+  const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
+  return { form, change, changed: seed !== undefined || form !== opened }
+}
+
 function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
   const boards = useSeriesBoards(owner)
-  const [form, setForm] = useState(() => seed ?? seriesForm(series, day, ""))
+  const { form, change, changed } = useSeriesForm(series, day, seed)
   const board = form.board || boards[0]?.value || ""
-  const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
   if (left > 0) return <LeftOpen left={left} sheet={sheet} onClose={onClose} />
   return (
-    <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose}>
+    <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose} changed={changed}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
         <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="Weekly review" /></Field>
         <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
@@ -249,13 +256,13 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
         {form.kind === "must_do" && <Field label="Stack limit"><Input inputMode="numeric" placeholder={series ? "As it is" : "Your default"} value={form.stackLimit} onChange={(event) => change({ stackLimit: event.target.value })} /></Field>}
         {series && <Standing series={series} form={form} change={change} />}
         <EditorError>{error}</EditorError>
-        <div className="flex flex-wrap items-start justify-between gap-2">
+        <EditorFoot className="flex-wrap items-start">
           {series ? <DeleteSeries series={series} pending={pending} remove={remove} /> : <span />}
           <div className="ml-auto flex gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={pending}>Save</Button>
           </div>
-        </div>
+        </EditorFoot>
       </form>
     </CalendarDialog>
   )

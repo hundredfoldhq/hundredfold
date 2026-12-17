@@ -71,7 +71,8 @@ function drawn(items: CalendarItem[], pxPerHour: number) {
   return items.map((item) => ({ start: item.start, end: Math.max(item.end, item.start + shortest), item }))
 }
 
-/** Two things at once share the width. More are dealt like cards, each a step over the one before, as far as the steps fit. */
+/** Two things at once share the width, or in a narrow column are dealt too (calendar.css). More are dealt like cards, each a step
+ *  over the one before, as far as the steps fit. */
 export function across(lane: number, lanes: number): React.CSSProperties {
   if (lanes === 1) return { left: 2, right: 3 }
   if (lanes === 2) return lane === 0 ? { left: 2, right: "calc(49% + 1px)" } : { left: "calc(51% + 1px)", right: 3 }
@@ -128,6 +129,7 @@ function Placed({ item, until, lane, lanes, covered, ...props }: ColumnProps & P
       data-testid={`cal-item-${item.key}`}
       data-cal-item=""
       data-tone={toneOf(item)}
+      data-second={lanes === 2 ? lane === 1 : undefined}
       data-day={day.day}
       {...(sheet && reachOf(height))}
     >

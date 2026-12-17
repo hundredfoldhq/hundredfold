@@ -94,6 +94,8 @@ async function ruleOne() {
     await page.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' })
     const top = await page.getByTestId('hours-scroll').evaluate((el) => Math.round(el.getBoundingClientRect().top))
     say('Rule 1, on a phone', top <= 200, `${top}px at 390 by 844, with the same rows`)
+    const edge = await page.locator('.cal-strip__l').evaluateAll((labels) => Math.min(...labels.map((label) => { const range = document.createRange(); range.selectNodeContents(label); return range.getBoundingClientRect().left })))
+    say('Words clear of the edge of a phone', edge >= 8, `the nearest is ${edge.toFixed(1)}px in`)
     // Off the edge of what scrolls, where a card's reach is cut with the card.
     await scrollTo(page, 8)
     const small = await page.evaluate(() => [...document.querySelectorAll('[data-testid="calendar-page"] button')].filter((el) => {
@@ -220,6 +222,51 @@ function words(root) {
   return { smallest: Math.min(...sizes), heavier }
 }
 
+/** What a card says of its times is there whole or not at all, and no word of a title is broken in the middle. */
+function whole(root) {
+  const cutIn = (meta) => {
+    const line = meta.getBoundingClientRect()
+    const isCut = (box) => box.top < line.bottom - 1 && box.right > line.right + 1
+    return [...meta.children].filter((part) => isCut(part.getBoundingClientRect())).map((part) => `${part.textContent} in ${Math.round(line.width)}px`)
+  }
+  const range = document.createRange()
+  const lines = (node, { 0: word, index }) => {
+    range.setStart(node, index)
+    range.setEnd(node, index + word.length)
+    return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size
+  }
+  const texts = [...root.querySelectorAll('.cal-ev__t')].flatMap((title) => [...title.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE))
+  return {
+    times: root.querySelectorAll('.cal-ev__meta').length,
+    words: texts.length,
+    cut: [...root.querySelectorAll('.cal-ev__meta')].flatMap(cutIn),
+    broken: texts.flatMap((node) => [...node.textContent.matchAll(/\S+/g)].filter((word) => lines(node, word) > 1).map((word) => word[0])),
+  }
+}
+
+async function fits() {
+  await withPage({}, async (page) => {
+    await openChat(page)
+    const tab = await openTab(page)
+    for (const lists of ['shut', 'open']) {
+      if (lists === 'open') await tab.getByRole('button', { name: /^At risk, unscheduled and repeating/ }).click()
+      await page.waitForTimeout(500)
+      const { cut, broken, times, words: titles } = await tab.evaluate(whole)
+      say(`Rule 8, whole words and times, lists ${lists}`, cut.length === 0 && broken.length === 0 && times > 10 && titles > 10, [...cut, ...broken.map((word) => `${word} broken`)].join('; ') || `${times} times and ${titles} titles at 1440 by 900`)
+    }
+  })
+  for (const height of [900, 600]) await withPage({ height }, async (page) => {
+    await openChat(page)
+    const tab = await openTab(page)
+    await tab.getByRole('button', { name: 'Add to the calendar' }).click()
+    await page.getByRole('menuitem', { name: /^Repeating Todo/ }).click()
+    const form = page.getByRole('dialog', { name: 'New repeating Todo' })
+    const save = await form.getByRole('button', { name: 'Save' }).boundingBox()
+    const panel = await form.boundingBox()
+    say(`An editor keeps its buttons in view, ${height}px tall`, save.y + save.height <= panel.y + panel.height && panel.y + panel.height <= height, `Save ends at ${Math.round(save.y + save.height)}px and the longest panel at ${Math.round(panel.y + panel.height)}px`)
+  })
+}
+
 /** Everything about the drawn week that can be asked of computed styles. */
 async function styles(theme) {
   await withPage({ theme, data: FULL }, async (page) => {
@@ -313,6 +360,7 @@ try {
     await stacked('quarter hours over blocked time', SHORT)
     await styles('light')
     await styles('dark')
+    await fits()
     await quiet()
     await steady()
     await picked()

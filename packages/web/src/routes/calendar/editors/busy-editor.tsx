@@ -9,7 +9,7 @@ import { useCalendarWrite, useToday } from "../use-calendar"
 import { DateField } from "../../todos/pickers/date-field"
 import { TimeField } from "../../todos/pickers/time-field"
 import { busyForm, busyInput, DEFAULT_BUFFER, editorKindOf, onDay, type BusyForm, type EditorKind, type Prefill, type RepeatChoice } from "./busy-form"
-import { CalendarDialog, EditorError, Field } from "./calendar-dialog"
+import { CalendarDialog, EditorError, EditorFoot, Field } from "./calendar-dialog"
 
 const REPEATS: Array<[RepeatChoice, string]> = [["none", "Does not repeat"], ["daily", "Every day"], ["weekly", "Every week"], ["monthly", "Every month"]]
 const BUFFERS = ["0", "5", "10", "15", "20", "30", "45", "60"]
@@ -120,12 +120,13 @@ export function BusyEditor({ busy, kind = "unavailable", day, prefill, owner, zo
   onClose: () => void
 }) {
   const shape = busy ? editorKindOf(busy) : kind
-  const [form, setForm] = useState(() => busyForm(busy, day ?? prefill?.day ?? "", zone, shape, prefill))
+  const [opened] = useState(() => busyForm(busy, day ?? prefill?.day ?? "", zone, shape, prefill))
+  const [form, setForm] = useState(opened)
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   const { save, remove, pending, error } = useBusySave(busy, owner, zone, shape, onClose)
   const words = KINDS[shape]
   return (
-    <CalendarDialog title={busy ? `Edit ${words.name.toLowerCase()}` : words.name} sheet={sheet} onClose={onClose}>
+    <CalendarDialog title={busy ? `Edit ${words.name.toLowerCase()}` : words.name} sheet={sheet} onClose={onClose} changed={form !== opened}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save(form) }}>
         {shape !== "days_off" && (
           <Field label={words.title}><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder={words.placeholder} /></Field>
@@ -140,7 +141,7 @@ export function BusyEditor({ busy, kind = "unavailable", day, prefill, owner, zo
         </Field>
         <p className="cal-said2">{words.hint}</p>
         <EditorError>{error}</EditorError>
-        <div className="flex items-center justify-between gap-2">
+        <EditorFoot className="items-center">
           {busy ? (
             <Button type="button" variant="destructive-soft" disabled={pending} onClick={remove}><Trash2 aria-hidden />Delete</Button>
           ) : <span />}
@@ -148,7 +149,7 @@ export function BusyEditor({ busy, kind = "unavailable", day, prefill, owner, zo
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={pending}>Save</Button>
           </div>
-        </div>
+        </EditorFoot>
       </form>
     </CalendarDialog>
   )

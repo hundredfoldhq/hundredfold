@@ -67,7 +67,7 @@
 .cal-heads, .cal-strip, .cal-hours { display: grid; }
 .cal-heads { flex: none; padding-right: 8px; }
 .cal-hd { container-type: inline-size; position: relative; min-width: 0; }
-.cal-hd__row { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 4px 8px 6px; white-space: nowrap; }
+.cal-hd__row { display: flex; align-items: baseline; gap: 4px; min-width: 0; padding: 4px 4px 6px 8px; white-space: nowrap; }
 .cal-hd__open { display: inline-flex; align-items: baseline; gap: 6px; border-radius: 8px; }
 .cal-hd__wd { font-size: 13px; color: var(--cal-ink2); }
 .cal-hd__n { font-size: 18px; font-weight: 600; line-height: 24px; font-variant-numeric: tabular-nums; }
@@ -76,7 +76,7 @@
 /* What does not fit beside the date falls to a second line, which is not seen: the word first, then the figure, and the mark
    last. Time that is left says nothing without its word, so it goes whole. */
 .cal-hd__row > h2 { flex: none; }
-.cal-hd__load > svg { margin-block: 2px; }
+.cal-hd__load > svg { flex: none; margin-block: 2px; }
 .cal-hd__load { display: flex; flex-wrap: wrap; align-items: center; align-self: center; justify-content: flex-end; column-gap: 3px; min-width: 0; height: 16px; margin: 4px 0 0 auto; overflow: hidden; font-size: 11px; line-height: 16px; color: var(--cal-ink2); }
 /* What a day off is called lies over the word Off, which takes no room of its own, where all of it fits. Where it does not it
    falls to the second line like the rest, and the word is seen. */
@@ -86,7 +86,7 @@
 .cal-hd__load:not([data-over])::before { content: ""; width: 1px; height: 16px; }
 .cal-hd__load[data-over] { font-weight: 600; color: var(--warning-soft-foreground); }
 @container (max-width: 134px) { .cal-hd__load[data-easy] { display: none; } }
-@container (max-width: 116px) { .cal-hd__row { gap: 4px; padding-inline: 6px 4px; } button.cal-hd__load > span { display: none; } }
+@container (max-width: 116px) { .cal-hd__row { padding-left: 6px; } button.cal-hd__load > span { display: none; } }
 /* The day's menu takes the place of its spare time, when the pointer or the keyboard is on the day. */
 .cal-hd__menu { position: absolute; top: 4px; right: 4px; border-radius: 8px; background: var(--surface); opacity: 0; }
 /* Off can be pressed, so there the menu is beside it. One with a name begins nearer the date, and stays clear of it. */
@@ -118,7 +118,7 @@
 .cal-gut { position: relative; }
 .cal-gut span { position: absolute; right: 10px; transform: translateY(-50%); font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; color: var(--cal-ink2); }
 .cal-gut .cal-nowat { right: 4px; padding: 1px 5px; border-radius: 4px; background: var(--foreground); font-weight: 600; color: var(--background); }
-.cal-col { position: relative; min-width: 0; border-left: 1px solid var(--cal-rule); user-select: none; }
+.cal-col { container-type: inline-size; position: relative; min-width: 0; border-left: 1px solid var(--cal-rule); user-select: none; }
 .cal-shut { position: absolute; left: 0; right: 0; background: color-mix(in oklab, var(--foreground) 3%, transparent); pointer-events: none; }
 /* Under the cards, so it never crosses a title; its dot stays in view beside them. */
 .cal-now { position: absolute; left: 0; right: 4px; z-index: 0; margin-top: -1px; border-top: 1.5px solid var(--foreground); pointer-events: none; }
@@ -133,7 +133,9 @@
 .cal-ev__in { display: block; width: 100%; min-width: 0; overflow: hidden; }
 .cal-ev__t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; font-weight: 600; overflow-wrap: break-word; }
 .cal-ev__t svg { display: inline-block; margin: -2px 4px 0 0; vertical-align: middle; }
-.cal-ev__meta { display: block; overflow: hidden; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.cal-ev__meta { display: flex; flex-wrap: wrap; height: 16px; overflow: hidden; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: pre; }
+/* So that the first of them falls to the second line too, which is not seen, where it does not fit. */
+.cal-ev__meta::before { content: ""; width: 1px; height: 16px; margin-right: -1px; }
 .cal-ev[data-size="tiny"], .cal-ev[data-size="thin"] { justify-content: center; padding-block: 0; }
 .cal-ev[data-size="thin"] { border-radius: 4px; font-size: 11.5px; line-height: 13px; }
 .cal-ev__one { display: flex; align-items: center; min-width: 0; font-weight: 600; white-space: nowrap; }
@@ -143,6 +145,16 @@
 /* Half a column is narrower than some words. */
 .cal-ev[data-half] { padding-inline: 6px; font-size: 12px; hyphens: auto; }
 .cal-ev[data-over] { box-shadow: 0 0 0 2px var(--surface); }
+/* Half of a narrow column breaks every word, so there the second is laid a step over the first, as three or more are. */
+@container (max-width: 124px) {
+  .cal-slot[data-second] { right: 3px !important; }
+  .cal-slot[data-second="true"] { left: calc(26% + 2px) !important; }
+  /* What can be seen of the first is a quarter of an hour of it, or more: its title, and not half a time. */
+  .cal-slot[data-second="false"] > .cal-ev { padding-top: 1px; line-height: 13px; }
+  .cal-slot[data-second="false"]:not(:hover, :focus-within) .cal-ev__meta { visibility: hidden; }
+  .cal-slot[data-second="true"] > .cal-ev:not([data-tone="event"]) { box-shadow: 0 0 0 2px var(--surface); }
+  .cal-slot[data-second="true"] > .cal-ev[data-tone="event"] { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--foreground) 34%, var(--surface)), 0 0 0 2px var(--surface); }
+}
 .cal-ev[data-tone="work"] { background: var(--b); color: #fff; }
 .cal-ev:is([data-tone="done"], [data-tone="skipped"]) { background: var(--cal-tint); color: var(--cal-tint-ink); }
 .cal-ev:is([data-tone="done"], [data-tone="skipped"], [data-tone="off"], [data-tone="preview"]) :is(.cal-ev__t, .cal-ev__one) { font-weight: 500; }
@@ -235,6 +247,8 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-whose { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
 .cal-whose b { font-weight: 600; }
 .cal-whose span:last-child { font-size: 13px; color: var(--cal-ink2); }
+.cal-form__f { display: flex; justify-content: space-between; gap: 8px; }
+.cal-pop .cal-form__f { position: sticky; z-index: 1; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--overlay); }
 .cal-pop__h > .cal-bt--icon { margin: -4px -6px -4px 0; }
 .cal-facts { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px; margin: 0; padding-top: 10px; border-top: 1px solid var(--cal-rule); font-size: 12px; line-height: 18px; }
 .cal-facts dt { color: var(--cal-ink2); }
@@ -308,7 +322,7 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ph .cal-slot[data-tone="block"] > .cal-ev { z-index: 0; }
 .cal-ph .cal-slot > .cal-ev:is(:focus-visible, [data-picked], [aria-expanded="true"]) { z-index: 3; }
 .cal-ph .cal-slot[data-short]::after { content: ""; position: absolute; z-index: -1; inset: calc(100% - 44px) 0; }
-.cal-ph .cal-ev__meta { font-size: 12px; line-height: 18px; }
+.cal-ph .cal-ev__meta { height: 18px; font-size: 12px; line-height: 18px; }
 .cal-ph .cal-ev__note { font-size: 12px; line-height: 16px; }
 .cal-pm { flex: none; padding: 0 10px; }
 .cal-pm__wd, .cal-pm__g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }

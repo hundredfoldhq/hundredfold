@@ -15,7 +15,7 @@ import { calendarFixture, SETTINGS } from "./fixtures"
 /** Click or drag on an empty stretch of the grid, and what the menu there makes (plan call C72). */
 
 const calls = vi.hoisted(() => ({
-  getCalendar: vi.fn(), createBusy: vi.fn(), createTimeOff: vi.fn(), createBlock: vi.fn(), getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(),
+  getCalendar: vi.fn(), createBusy: vi.fn(), createTimeOff: vi.fn(), createBlock: vi.fn(), getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), patchBlock: vi.fn(),
   zone: "UTC",
 }))
 
@@ -25,6 +25,7 @@ vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   createBusy: calls.createBusy,
   createTimeOff: calls.createTimeOff,
   createBlock: calls.createBlock,
+  patchBlock: calls.patchBlock,
   getCalendarSettings: async () => SETTINGS,
   getSeries: async () => ({ owner: "@operator", series: [] }),
 }))
@@ -267,6 +268,31 @@ describe("a drag held at the edge of the hours", () => {
     fireEvent.pointerUp(window, { clientX: 10, clientY: 399 })
     expect(frames).toHaveLength(0)
   })
+
+  it("scrolls them while a block is dragged, and drops it on the hour that came under the pointer", async () => {
+    calls.patchBlock.mockResolvedValue({})
+    show({ blocks: [card({ start: `${TODAY}T06:00:00.000Z`, end: `${TODAY}T07:00:00.000Z` })] })
+    const day = await column()
+    const hours = screen.getByTestId("hours-scroll")
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame))
+    vi.stubGlobal("cancelAnimationFrame", () => frames.splice(0))
+    hours.getBoundingClientRect = () => ({ top: 0, bottom: 400, height: 400 }) as DOMRect
+    hours.scrollTop = 0
+    day.getBoundingClientRect = () => ({ top: -hours.scrollTop, height: 1152 }) as DOMRect
+    const block = within(day).getByRole("button", { name: /^Write the plan/ })
+    block.getBoundingClientRect = () => ({ top: 288, height: 48 }) as DOMRect
+    document.elementFromPoint = () => day
+    press(block, 6 * 60)
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 399 })
+    for (let step = 0; step < 20; step++) tick()
+    expect(hours.scrollTop).toBeGreaterThan(200)
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 399 })
+    expect(frames).toHaveLength(0)
+    await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledOnce())
+    const [, { start }] = calls.patchBlock.mock.calls[0]!
+    // 399px down the window is past 08:15 unscrolled; what scrolled under it is hours later.
+    expect(Number(start.slice(11, 13))).toBeGreaterThanOrEqual(12)
+  })
 })
 
 describe("a Todo made on a slot", () => {
@@ -428,5 +454,85 @@ describe("a slot nobody is choosing any more", () => {
     expect(mark()).not.toBeNull()
     fireEvent.blur(stop, { relatedTarget: null })
     expect(mark()).toBeNull()
+  })
+})
+
+describe("an editor somebody has begun to fill in", () => {
+  /** Choices made without typing, each of which is something to lose. */
+  const CHOICES: Array<[string, (dialog: HTMLElement) => Promise<void>]> = [
+    ["a time", async (dialog) => {
+      await userEvent.click(within(dialog).getByLabelText("End"))
+      await userEvent.click(await screen.findByRole("option", { name: /^11:00/ }))
+    }],
+    ["a day", async (dialog) => {
+      await userEvent.click(within(dialog).getByLabelText("Day"))
+      await userEvent.click(within(await screen.findByRole("dialog", { name: "Choose a day: Day" })).getByRole("button", { name: /11/ }))
+    }],
+    ["a repeat", async (dialog) => {
+      await userEvent.click(within(dialog).getByRole("combobox", { name: "Repeat" }))
+      await userEvent.click(await screen.findByRole("option", { name: "Every week" }))
+    }],
+  ]
+  const form = () => screen.queryByRole("dialog", { name: "Unavailable" })
+  async function open(entry = "Unavailable") {
+    click(await column(), 9 * 60 + 40)
+    await userEvent.click(await screen.findByRole("menuitem", { name: entry }))
+    return screen.findByRole("dialog", { name: entry })
+  }
+  const pressElsewhere = () => fireEvent.pointerDown(screen.getByTestId("time-grid-head"), { button: 0, pointerType: "mouse" })
+
+  it.each(CHOICES)("stays open for a press elsewhere once %s has been chosen", async (_what, choose) => {
+    show()
+    await choose(await open())
+    pressElsewhere()
+    await act(async () => { await Promise.resolve() })
+    expect(form()).toBeTruthy()
+  })
+
+  it("closes for a press elsewhere, or when its days go, while nothing has been changed", async () => {
+    show()
+    await open()
+    pressElsewhere()
+    await waitFor(() => expect(form()).toBeNull())
+    await open()
+    act(() => setCalendarUi({ anchor: "2026-03-13" }))
+    await waitFor(() => expect(form()).toBeNull())
+  })
+
+  it.each([["a week is stepped", { anchor: "2026-03-13" }], ["the view is changed", { mode: "month" as const }]])("outlives its slot when %s, and saves what it was opened for", async (_what, to) => {
+    show()
+    await userEvent.type(within(await open()).getByLabelText("Title (optional)"), "School run")
+    act(() => setCalendarUi(to))
+    await waitFor(() => expect(mark()).toBeNull())
+    expect((within(form()!).getByLabelText("Title (optional)") as HTMLInputElement).value).toBe("School run")
+    await userEvent.click(within(form()!).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.createBusy).toHaveBeenCalledWith(undefined, expect.objectContaining({ title: "School run", start: `${TODAY}T09:30:00.000Z` })))
+    await waitFor(() => expect(form()).toBeNull())
+  })
+
+  it("stays when the hours it is beside are scrolled, and closes by Escape, its × and Cancel", async () => {
+    show()
+    for (const close of [() => userEvent.keyboard("{Escape}"), () => userEvent.click(within(form()!).getByRole("button", { name: "Close" })), () => userEvent.click(within(form()!).getByRole("button", { name: "Cancel" }))]) {
+      await userEvent.type(within(await open()).getByLabelText("Title (optional)"), "School run")
+      fireEvent.scroll(screen.getByTestId("hours-scroll"))
+      expect(form()).toBeTruthy()
+      await close()
+      await waitFor(() => expect(form()).toBeNull())
+    }
+    expect(calls.createBusy).not.toHaveBeenCalled()
+  })
+
+  it("outlives the card it was opened from, when its days go", async () => {
+    const busy = {
+      id: "busy_1", kind: "unavailable" as const, note: null, title: "Dentist", start: `${TODAY}T13:00:00.000Z`, end: `${TODAY}T14:00:00.000Z`, allDay: false, repeat: null,
+      bufferBeforeMin: null, bufferAfterMin: null, seriesStart: `${TODAY}T13:00:00.000Z`, seriesEnd: `${TODAY}T14:00:00.000Z`,
+    }
+    show({ busy: [busy] })
+    await userEvent.click(await screen.findByRole("button", { name: /^Dentist/ }))
+    const dialog = await screen.findByRole("dialog", { name: "Edit unavailable" })
+    await userEvent.type(within(dialog).getByLabelText("Note (optional)"), "Bring the form")
+    act(() => setCalendarUi({ anchor: "2026-03-13" }))
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Dentist/ })).toBeNull())
+    expect((screen.getByLabelText("Note (optional)") as HTMLInputElement).value).toBe("Bring the form")
   })
 })

@@ -14,7 +14,7 @@ const OWN = "[data-cal-item],[data-cal-slot]"
 const onColumn = (event: React.SyntheticEvent<HTMLElement>): boolean => event.currentTarget.contains(event.target as Node)
 
 const forTheGrid = (event: React.SyntheticEvent<HTMLElement>, state: SlotState): boolean =>
-  onColumn(event) && !state.menuOpen && !state.adding && !(event.target as HTMLElement).closest(OWN)
+  onColumn(event) && !state.menuOpen && !state.editor.isOpen && !(event.target as HTMLElement).closest(OWN)
 
 /** The minute of the day under a pointer at `y`, in a column as it is on screen now. */
 function minuteAt(column: HTMLElement, y: number): number {

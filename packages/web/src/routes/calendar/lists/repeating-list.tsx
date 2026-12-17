@@ -3,7 +3,7 @@ import { Plus, Repeat, TriangleAlert } from "@/components/ui/icon"
 import type { CalendarWire, SeriesWire } from "@/lib/calendar-api"
 import { boardLook, boardProps, type BoardLook } from "../board"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
-import { EditorAnchorProvider } from "../editors/calendar-dialog"
+import { useEditor } from "../editors/editor-host"
 import { useSeries } from "../use-series"
 import { SeriesEditor } from "../series/series-editor"
 import { KIND_LABEL, seriesDetail, seriesTitle, seriesWarning, stackText } from "../series/series-text"
@@ -63,24 +63,17 @@ function None({ onMake }: { onMake: (button: HTMLElement) => void }) {
 export function RepeatingList({ data, owner, sheet }: ListProps) {
   const { data: series, isError, refetch } = useSeries(owner)
   const day = useDay()
-  const [making, setMaking] = useState(false)
-  // Held here, not by its row: deleting a repeat takes its row away, and what is left to say of it is not over.
-  const [editing, setEditing] = useState<SeriesWire | null>(null)
+  // The list's, not its row's: deleting a repeat takes its row away, and what is left to say of it is not over.
   const anchor = useRef<HTMLElement | null>(null)
-  const open = (one: SeriesWire, row: HTMLElement) => { anchor.current = row; setEditing(one) }
-  const editors = (
-    <EditorAnchorProvider value={anchor}>
-      {making && <SeriesEditor day={day} owner={owner} sheet={sheet} onClose={() => setMaking(false)} />}
-      {editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
-    </EditorAnchorProvider>
-  )
+  const editor = useEditor(anchor)
+  const open = (from: HTMLElement, one?: SeriesWire) => {
+    anchor.current = from
+    if (!editor.isOpen) editor.open((close) => <SeriesEditor series={one} day={day} owner={owner} sheet={sheet} onClose={close} />)
+  }
   if (series === undefined) return <Unknown failed={isError} onRetry={() => void refetch()} />
-  if (series.length === 0) return <><None onMake={(button) => { anchor.current = button; setMaking(true) }} />{editors}</>
+  if (series.length === 0) return <None onMake={open} />
   return (
-    <>
-      <ul className="cal-list">{series.map((one) => <SeriesRow key={one.id} series={one} board={boardLook(data, one.board)} onOpen={(row) => open(one, row)} />)}</ul>
-      {editors}
-    </>
+    <ul className="cal-list">{series.map((one) => <SeriesRow key={one.id} series={one} board={boardLook(data, one.board)} onOpen={(row) => open(row, one)} />)}</ul>
   )
 }
 

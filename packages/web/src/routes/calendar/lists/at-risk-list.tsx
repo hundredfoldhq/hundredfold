@@ -1,4 +1,4 @@
-import { forwardRef, useState } from "react"
+import { forwardRef, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import type { AtRiskWire, CalendarWire, SeriesWire } from "@/lib/calendar-api"
 import { Repeat } from "@/components/ui/icon"
@@ -8,6 +8,7 @@ import { Anchored } from "../detail/anchored"
 import { useBlockSchedule } from "../detail/block-facts"
 import { QuickFixes } from "../detail/quick-fixes"
 import { riskLine } from "../labels"
+import { useEditor } from "../editors/editor-host"
 import { SeriesEditor } from "../series/series-editor"
 import { seriesTitle } from "../series/series-text"
 import { todayIn } from "../time"
@@ -82,21 +83,19 @@ interface ListProps {
 /** What is at risk: repeating Todos with no room for more, then one row a Todo. */
 export function AtRiskList({ data, series, owner, sheet }: ListProps) {
   const { zone, now } = useToday()
-  // Held here, not by its row: the row goes as soon as a refetch finds room in the stack, and what is typed must not.
-  const [editing, setEditing] = useState<SeriesWire | null>(null)
+  // Beside nothing, and the list's, not its row's: the row goes as soon as a refetch finds room in the stack.
+  const editor = useEditor(useRef<HTMLElement>(null))
+  const open = (one: SeriesWire) => { if (!editor.isOpen) editor.open((close) => <SeriesEditor series={one} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={close} />) }
   return (
-    <>
-      <ul className="cal-list">
-        {series.map((one) => <StackRow key={one.id} series={one} onOpen={() => setEditing(one)} />)}
-        {byTodo(data.atRisk).map((item) => (
-          <li key={item.todoId}>
-            <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={data.timeZone} board={boardLook(data, item.board)} />}>
-              {(close) => <RiskDetail item={item} calendarZone={data.timeZone} onClose={close} />}
-            </Anchored>
-          </li>
-        ))}
-      </ul>
-      {editing && <SeriesEditor series={editing} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
-    </>
+    <ul className="cal-list">
+      {series.map((one) => <StackRow key={one.id} series={one} onOpen={() => open(one)} />)}
+      {byTodo(data.atRisk).map((item) => (
+        <li key={item.todoId}>
+          <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={data.timeZone} board={boardLook(data, item.board)} />}>
+            {(close) => <RiskDetail item={item} calendarZone={data.timeZone} onClose={close} />}
+          </Anchored>
+        </li>
+      ))}
+    </ul>
   )
 }

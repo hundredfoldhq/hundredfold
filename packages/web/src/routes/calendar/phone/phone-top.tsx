@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef } from "react"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Moon, Search, SquarePen } from "@/components/ui/icon"
@@ -7,6 +7,7 @@ import { setCalendarUi } from "../calendar-store"
 import { PhoneAdd } from "../editors/add-menu"
 import { BusyEditor } from "../editors/busy-editor"
 import { useDayChanges } from "../editors/day-menu"
+import { useEditor } from "../editors/editor-host"
 import type { DragSpec, DropTarget } from "../grid/drag"
 import { busyName, DAYS_OFF, offName, offSpoken } from "../labels"
 import { isDayOff, type DayModel, type ViewMode } from "../model"
@@ -85,16 +86,17 @@ function BarItems() {
 
 /** The view, the day's own hours, whose calendar it is, and the way back to today: what the phone has no row for. */
 function ViewMenu({ view, onView, day, owner }: { view: ViewMode; onView: (view: ViewMode) => void; day: DayModel; owner: string | undefined }) {
-  const [editing, setEditing] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const editor = useEditor(button)
   const off = day.timeOff[0]
   const { options } = useCalendarOwner()
-  const { items, after } = useDayChanges(day, owner, true)
+  const { items, after } = useDayChanges(day, owner, true, button)
   const current = VIEWS.find((one) => one.id === view)!.label
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label={`View: ${current}`} className="cal-bt cal-bt--soft cal-bt--44">{current}<ChevronDown size={12} aria-hidden /></button>
+          <button ref={button} type="button" aria-label={`View: ${current}`} className="cal-bt cal-bt--soft cal-bt--44">{current}<ChevronDown size={12} aria-hidden /></button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuRadioGroup value={view} onValueChange={(next) => onView(next as ViewMode)}>
@@ -103,7 +105,7 @@ function ViewMenu({ view, onView, day, owner }: { view: ViewMode; onView: (view:
           <DropdownMenuSeparator />
           <DropdownMenuItem className="min-h-11" disabled={day.isToday} onClick={() => setCalendarUi({ anchor: undefined })}><CalendarDays aria-hidden />Go to today</DropdownMenuItem>
           <Steps view={view} day={day.day} />
-          {view === "day" && off && <DropdownMenuItem className="min-h-11" onClick={() => setEditing(true)}><Moon aria-hidden />Edit days off{busyName(off) !== DAYS_OFF && `: ${busyName(off)}`}</DropdownMenuItem>}
+          {view === "day" && off && <DropdownMenuItem className="min-h-11" onClick={() => editor.open((close) => <BusyEditor busy={off} owner={owner} zone={day.calendarZone} sheet onClose={close} />)}><Moon aria-hidden />Edit days off{busyName(off) !== DAYS_OFF && `: ${busyName(off)}`}</DropdownMenuItem>}
           {view === "day" && items}
           {options.length > 1 && <DropdownMenuSeparator />}
           {options.length > 1 && (
@@ -115,7 +117,6 @@ function ViewMenu({ view, onView, day, owner }: { view: ViewMode; onView: (view:
         </DropdownMenuContent>
       </DropdownMenu>
       {after}
-      {editing && off && <BusyEditor busy={off} owner={owner} zone={day.calendarZone} sheet onClose={() => setEditing(false)} />}
     </>
   )
 }

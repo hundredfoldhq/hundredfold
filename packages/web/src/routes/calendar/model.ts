@@ -203,6 +203,8 @@ export const WEEK_MIN_DAYS = 7
 export const WEEK_MAX_DAYS = 14
 /** The hours' labels, to the left of the first column. */
 export const HOUR_GUTTER_PX = 52
+/** A phone's reaches the edge of the screen, which its words stay clear of. */
+export const PHONE_GUTTER_PX = 60
 
 /** How many days the Week view shows in a pane `width` wide: as many as fit at about 132px, from 7 to 14. A pane that has
  *  not been measured shows 7. */

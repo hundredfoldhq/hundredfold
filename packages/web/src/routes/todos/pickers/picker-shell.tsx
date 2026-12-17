@@ -22,6 +22,10 @@ import { inAnOverlay } from "@/components/ui/popover"
 
 const ROW_H = 36
 
+/** Whether a time or a date field of this picker has its list or its month open: that is over the picker, and is still part of it. */
+const fieldOpen = (picker: HTMLElement | null): boolean =>
+  picker?.querySelector('[data-slot="time-field"] [aria-expanded="true"], [data-slot="date-field"][aria-expanded="true"]') != null
+
 /** Popover keyboard contract (§7.3): ↑↓ moves among focusable option rows
  *  (disabled rows are focusable so screen readers hear the reason — skipped by
  *  Enter, which each row enforces via aria-disabled); Esc closes and returns
@@ -34,15 +38,15 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, on
   // thing on screen is the one Escape closes.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      // A field's own list or month is over this, and closes first.
-      if (event.key !== "Escape" || document.querySelector('[data-slot="field-list"], [data-slot="popover-content"]')) return
+      // A field's own list or month closes first. One elsewhere on the page has nothing to do with this.
+      if (event.key !== "Escape" || fieldOpen(containerRef.current)) return
       event.preventDefault()
       event.stopPropagation()
       onClose()
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
-  }, [onClose])
+  }, [containerRef, onClose])
 
   usePickerArrows(containerRef)
 }
@@ -78,8 +82,9 @@ function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, on
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const container = containerRef.current
+      if (!container || container.contains(event.target as Node)) return
       // A field's own list or month is drawn on a layer of its own, and is still this picker.
-      if (container && !container.contains(event.target as Node) && !inAnOverlay(event.target as Node)) onClose()
+      if (!(fieldOpen(container) && inAnOverlay(event.target as Node))) onClose()
     }
     // Capture phase so a click that also toggles the anchor row still closes.
     document.addEventListener("pointerdown", onPointerDown, true)

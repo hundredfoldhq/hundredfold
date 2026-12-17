@@ -5,6 +5,7 @@ import type { CalendarWire } from "@/lib/calendar-api"
 import { MonthGrid } from "../todos/pickers/month-grid"
 import { DayStrip } from "./day-strip"
 import { AddMenu } from "./editors/add-menu"
+import { EditorHost } from "./editors/editor-host"
 import { DayOff } from "./grid/day-header"
 import { TimeGrid } from "./grid/time-grid"
 import { useDrop } from "./grid/use-drop"
@@ -83,11 +84,11 @@ export default function SidebarDay() {
   const { day, days, shown, data, select } = week
   if (week.off) return <><SideTop /><TurnOn owner={owner} /></>
   return (
-    <>
+    <EditorHost>
       <SideTop add={<AddMenu day={day < today ? today : day} owner={owner} zone={zone} quiet />} />
       <SideDay day={day} onSelect={select} pick={<PickDay day={day} today={today} onSelect={select} />} off={isDayOff(shown) && <DayOff timeOff={shown.timeOff} calendarZone={data.timeZone} owner={owner} sheet={false} />} />
       <DayStrip days={days.map(stripDay)} selected={day} onSelect={select} />
       <Day owner={owner} week={week} />
-    </>
+    </EditorHost>
   )
 }
