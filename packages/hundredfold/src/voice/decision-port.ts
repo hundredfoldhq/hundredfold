@@ -42,9 +42,9 @@ export function decisionPort(): VoiceDecisionPort {
       const row = getDecision(initDb(), decisionId);
       return row !== undefined && seenBy(reader)(row);
     },
-    answer(decisionId, body, reader) {
+    answer(decisionId, body, reader, behind) {
       try {
-        answerDecision(decisionId, { kind: "operator", sees: seenBy(reader), by: starterOfReader(reader) }, { ...body, surface: "voice" });
+        answerDecision(decisionId, { kind: "operator", sees: seenBy(reader), by: starterOfReader(reader), behind }, { ...body, surface: "voice" });
         return { ok: true };
       } catch (error) {
         if (error instanceof DecisionError) return { ok: false, code: error.code, resolved: resolutionOf(error.row) };

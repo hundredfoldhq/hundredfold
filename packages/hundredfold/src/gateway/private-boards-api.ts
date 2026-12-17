@@ -4,6 +4,7 @@ import { refuseNoAccount } from "./no-account-refusal.js";
 import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { readJsonBody } from "./http-helpers.js";
+import { handlePersonalEmployeesApi, isPersonalEmployeesRoute } from "./personal-employees-api.js";
 import { createBoard, listEmployeesOn, operatorActor, personalBoard, setEmployeeOn, type BoardHost } from "./private-boards.js";
 import { badRequest, json, matchRoute, type ParsedRoute } from "./route-helpers.js";
 import type { BoardActor, BoardAnswer } from "../calendar/privacy/boards.js";
@@ -18,6 +19,7 @@ import type { ApiContext } from "./api.js";
  *   GET    /api/boards/:department/employees         the employees granted on a private board
  *   PUT    /api/boards/:department/employees/:employee
  *   DELETE /api/boards/:department/employees/:employee
+ *   GET, POST /api/boards/personal/employees, PATCH, DELETE …/:name   their own employees (personal-employees-api.ts)
  */
 
 type Answer = (result: BoardAnswer) => true;
@@ -50,6 +52,8 @@ export async function handlePrivateBoardsApi(req: HttpRequest, res: ServerRespon
   if (refuseNoAccount(res, initDb(), person)) return true;
 
   if (method === "GET" && pathname === "/api/boards/personal") return answer(personalBoard(host, actor()));
+  // A person's own employees: `/api/boards/personal/employees` is theirs, not a grant on a board of that name.
+  if (isPersonalEmployeesRoute(route) && await handlePersonalEmployeesApi(req, res, route, context)) return true;
   if (method === "POST" && pathname === "/api/boards") return createFromRequest(req, res, (name) => createBoard(host, actor(), name), answer);
   return handleGrantRoutes(route, host, actor, answer);
 }

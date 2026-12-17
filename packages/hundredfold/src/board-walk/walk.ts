@@ -1,3 +1,4 @@
+import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import type { CronJob, EngineLimitEngineSnapshot, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { collectClaudeLimits } from "../shared/engine-limits-claude.js";
@@ -198,6 +199,7 @@ interface Walker {
 function defaultDispatch(deps: BoardWalkDeps): Walker["dispatch"] {
   return (item, decision) => startTodoDispatcher(item, deps.context, {
     actor: BOARD_WALK_STARTED_BY,
+    behind: NOBODY_BEHIND,
     promptSuffix: dispatcherSuffix(decision, exhaustedAdvice(deps.getConfig())),
     transportMeta: { startedBy: BOARD_WALK_STARTED_BY },
     ...(deps.emitProjectionEvent ? { emitProjectionEvent: deps.emitProjectionEvent } : {}),

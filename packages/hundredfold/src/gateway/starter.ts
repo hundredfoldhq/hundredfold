@@ -5,6 +5,7 @@ import type { Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
+import { behindRequest, behindSession, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
 import type { WorkItemComment } from "../work-items/comments.js";
 import { memberIdOf } from "../work-items/member-identity.js";
@@ -34,7 +35,7 @@ export function starterOfSession(db: DatabaseType, session: Pick<Session, "id" |
     const requester = requesterOf(db, session.id);
     return { kind: "person", slots: requester ? personSlots(db, memberIdOf(requester.person)) : [] };
   }
-  return { kind: "session", employee: session.employee ?? null };
+  return { kind: "session", employee: session.employee ?? null, sessionId: session.id };
 }
 
 /** The caller of a Todo route as a start: a session by its employee, anybody else by the person behind the request. */
@@ -61,6 +62,22 @@ export function starterOfComment(db: DatabaseType, comment: WorkItemComment): St
 }
 
 /**
+ * Who is behind a comment, for `session_people` (call C85): the same person as `starterOfComment`, whom it is judged as when it
+ * wakes somebody. A session that wrote it carries everybody behind that session; a comment written in the app, the account
+ * behind its request; one with no account is `unknown` (the operator's own door only while nobody is confirmed); a board
+ * member, their account; anything else cannot be told, and is `unknown`.
+ */
+export function behindOfComment(db: DatabaseType, comment: WorkItemComment): Behind {
+  const session = comment.sessionId ? getSession(comment.sessionId) : undefined;
+  if (session) return behindSession(db, session.id);
+  const account = commentAccountId(db, comment.id);
+  if (account) return [`user:${account}`];
+  if (comment.authorKind === "operator") return UNKNOWN_BEHIND;
+  const member = memberIdOf(comment.author);
+  return member ? [comment.author] : UNKNOWN_BEHIND;
+}
+
+/**
  * Who wrote a comment, as the reader whose view decides what it may name (call C78): a session that wrote it reads as that
  * session unless it is the remote connector, which is its person's own door; any other comment reads as the person behind it.
  * The same person as `starterOfComment`, judged for reading and not for reaching.
@@ -70,4 +87,17 @@ export function readerOfComment(db: DatabaseType, comment: WorkItemComment): Rea
   if (session && !isRemoteMcpSession(session)) return { kind: "session", sessionId: session.id, employee: session.employee ?? null };
   const by = starterOfComment(db, comment);
   return by.kind === "person" ? { kind: "person", slots: by.slots } : { kind: "nobody" };
+}
+
+/** Who is behind a web or tool request that is made by a person: their account, the gateway's own token, or an unknown. */
+export function behindRequestOf(req: HttpRequest, context: ApiContext): Behind {
+  return behindRequest(requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken));
+}
+
+/** Who is behind the caller of a route: everybody behind a session that calls, and the person behind a request that is not one. */
+export function behindCaller(
+  db: DatabaseType, req: HttpRequest, context: ApiContext,
+  caller: { kind: "operator" } | { kind: "session"; session: Pick<Session, "id"> },
+): Behind {
+  return caller.kind === "session" ? behindSession(db, caller.session.id) : behindRequestOf(req, context);
 }

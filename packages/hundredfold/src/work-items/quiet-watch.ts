@@ -1,3 +1,4 @@
+import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { Session, SessionDeliveryPayload } from "../shared/types.js";
@@ -128,6 +129,8 @@ function claim(target: Session, quiet: QuietTodo, step: "nudge" | "escalation", 
     sourceOutcome: "quiet",
     sourceVersion: 1,
     deliveryKind: `todo-quiet-${step}`,
+    // The gateway's own words about a Todo, said to its owner.
+    behind: NOBODY_BEHIND,
     payload,
   });
   if (isTodoDetachedRefusal(delivery)) return { refused: true };
