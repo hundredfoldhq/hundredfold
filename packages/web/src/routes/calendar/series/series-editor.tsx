@@ -288,13 +288,13 @@ function useSeriesForm(series: SeriesWire | undefined, day: string, seed: Series
 }
 
 /** Where its Todos are made: under a Todo, which gives them its board, or on a board. */
-function Placement({ form, change, board, boards, parent }: { form: SeriesForm; change: Change; board: string; boards: BoardOption[]; parent: ParentTodo | undefined }) {
+function Placement({ form, change, board, boards, parent, own }: { form: SeriesForm; change: Change; board: string; boards: BoardOption[]; parent: ParentTodo | undefined; own: ReadonlySet<string> }) {
   // What the field says of the Todo it was opened with or was just given; one the repeat already had is read by the field.
   const [title, setTitle] = useState(parent?.title)
   return (
     <>
       <ParentField
-        parentId={form.parentId} title={title}
+        parentId={form.parentId} title={title} own={own}
         onChoose={(todo) => { setTitle(todo?.title); change({ parentId: todo?.id ?? "", ...(todo ? { board: todo.board } : {}) }) }}
       />
       <Choice
@@ -304,6 +304,10 @@ function Placement({ form, change, board, boards, parent }: { form: SeriesForm; 
     </>
   )
 }
+
+const NO_TODOS: ReadonlySet<string> = new Set()
+/** The Todos a repeat has made. */
+const ownTodos = (series: SeriesWire | undefined): ReadonlySet<string> => (series ? new Set(series.occurrences.map((occurrence) => occurrence.todoId)) : NO_TODOS)
 
 /** The board the form is for: its own, or the first on offer unless it is under a Todo, whose board it is. */
 const boardOf = (form: SeriesForm, boards: BoardOption[]): string => form.board || (form.parentId ? "" : boards[0]?.value) || ""
@@ -319,7 +323,7 @@ function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }:
     <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose} changed={changed}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
         <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="Weekly review" /></Field>
-        <Placement form={form} change={change} board={board} boards={boards} parent={parent} />
+        <Placement form={form} change={change} board={board} boards={boards} parent={parent} own={ownTodos(series)} />
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
         <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />

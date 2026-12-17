@@ -63,12 +63,24 @@ function boardOfParent(parentId: string): string | null | undefined {
   return parent && boardOfTodo(parent);
 }
 
+/** Whether a Todo is one a series made, or is under one: its Todos under that would be made under themselves. */
+function isOwnTodo(db: DatabaseType, seriesId: string, todo: WorkItem): boolean {
+  for (let item: WorkItem | undefined = todo; item; item = item.parentId ? getWorkItem(item.parentId) : undefined) {
+    if (occurrenceOfTodo(db, item.id)?.seriesId === seriesId) return true;
+  }
+  return false;
+}
+
 /**
  * Why a Todo cannot be what a repeat makes its Todos under, or undefined: it is closed, or too deep for an occurrence to go under
  * it (sub-Todos nest at most `MAX_SUBTASK_DEPTH` levels), or on a board that takes no new Todos or its calendar's owner may not read
  * or add to, which is not for whoever saves it to decide.
  */
-function parentRefusal(db: DatabaseType, owner: string, parent: WorkItem, board: string): CalendarError | undefined {
+function parentRefusal(db: DatabaseType, series: Series, parent: WorkItem, board: string): CalendarError | undefined {
+  const { owner } = series;
+  if (isOwnTodo(db, series.id, parent)) {
+    return new CalendarError(409, "calendar_parent_own_todo", `${parent.id} is, or is under, a Todo this repeating Todo made, and it cannot make its Todos under them`);
+  }
   if (parent.status === "done" || parent.status === "cancelled") {
     return new CalendarError(409, "calendar_parent_closed", `${parent.id} is ${parent.status}, and a closed Todo takes no sub-Todos`);
   }
@@ -96,7 +108,7 @@ function readParent(write: Write, series: Series, value: unknown): Partial<Serie
   if (!parent || !write.r.deps.visibility().canReadTodo(parent.id)) throw missing("parent Todo");
   const board = boardOfTodo(parent);
   if (board === null) throw invalid("parentId must name a Todo on a board: a repeat makes its Todos on one");
-  const refused = parentRefusal(write.db, series.owner, parent, board);
+  const refused = parentRefusal(write.db, series, parent, board);
   if (refused) throw refused;
   return { parentId: parent.id, board };
 }

@@ -146,6 +146,19 @@ describe("what saving one refuses", () => {
     expect(store.getWorkItem(shallower.series.occurrences[0].todoId)?.depth).toBe(store.MAX_SUBTASK_DEPTH);
   });
 
+  it("one of the Todos the repeat made, or one under it, which would be made under themselves", async () => {
+    const parent = await parentOn("platform");
+    const { series: made } = await expectStatus(make({ parentId: parent }), 201);
+    const own = made.occurrences[0].todoId as string;
+    const under = (await expectStatus(call("POST", "/api/work-items", { title: "Under one", parentId: own }), 201)).workItem.id as string;
+    for (const todo of [own, under]) {
+      const refused = await call("PATCH", `/api/calendar/series/${made.id}`, { parentId: todo });
+      expect([refused.status, refused.body.code]).toEqual([409, "calendar_parent_own_todo"]);
+    }
+    // Another repeat's Todos are a parent like any other.
+    expect((await call("POST", "/api/calendar/series", daily({ parentId: own }))).status).toBe(201);
+  });
+
   it("a Todo on an archived board", async () => {
     const parent = await parentOn("ops");
     db.prepare("INSERT INTO department_archives (slug, archived_at) VALUES ('ops', '2027-01-04T08:00:00.000Z')").run();

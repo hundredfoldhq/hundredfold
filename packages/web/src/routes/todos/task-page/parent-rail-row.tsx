@@ -130,7 +130,7 @@ function useParentSearch(itemId: string, query: string): Search {
 export function ParentPicker({ itemId, parentId, below, pending, error, sheet, onChoose, detachLabel = "Move to top level", depthCap }: {
   itemId: string
   parentId: string | null
-  below: Set<string>
+  below: ReadonlySet<string>
   pending: boolean
   error: string | null
   sheet: boolean
@@ -167,7 +167,7 @@ export function ParentPicker({ itemId, parentId, below, pending, error, sheet, o
         />
       ))}
       {failed && <PickerNote>Couldn't search Todos. Try again.</PickerNote>}
-      {below.size > 0 && <PickerNote>Its sub-tasks move with it.</PickerNote>}
+      {itemId !== "" && below.size > 0 && <PickerNote>Its sub-tasks move with it.</PickerNote>}
       {error && (
         <div role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
           {error}

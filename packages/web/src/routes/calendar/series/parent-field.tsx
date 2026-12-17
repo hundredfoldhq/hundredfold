@@ -8,12 +8,12 @@ import { useTodoById } from "../../todos/use-todos"
 /** Sub-Todos nest this many levels below a root, so a Todo at this depth can take none. */
 const DEPTH_CAP = 3
 
-const NO_TODOS = new Set<string>()
 
-/** The field itself: the Todo it names, or none. */
-function ParentButton({ parentId, shown }: { parentId: string; shown: string | undefined }) {
+/** The field itself: the Todo it names, or none. The popover's trigger hands it its props and ref, which go to the button. */
+function ParentButton({ parentId, shown, ...trigger }: React.ComponentProps<"button"> & { parentId: string; shown: string | undefined }) {
   return (
     <button
+      {...trigger}
       type="button"
       data-slot="parent-field"
       aria-label={parentId ? `Sub-Todo of ${parentId}${shown ? ` ${shown}` : ""}` : "Sub-Todo of: none"}
@@ -37,8 +37,10 @@ function ParentButton({ parentId, shown }: { parentId: string; shown: string | u
  * "Sub-Todo of": the Todo each occurrence is made under, chosen with the same search the Todo page's Parent row uses. With one
  * chosen the repeat is on that Todo's board. `onChoose` is told the Todo, or null when it is taken off.
  */
-export function ParentField({ parentId, title, onChoose }: {
+export function ParentField({ parentId, title, own, onChoose }: {
   parentId: string
+  /** The Todos the repeat has made: it cannot make its Todos under them, and the list says they are its own. */
+  own: ReadonlySet<string>
   /** Its title when the editor already has it (a Todo's page opened the editor, or one was just picked). */
   title?: string
   onChoose: (parent: { id: string; title: string; board: string } | null) => void
@@ -57,7 +59,7 @@ export function ParentField({ parentId, title, onChoose }: {
         <PopoverContent aria-label="Choose the Todo it is a sub-Todo of" className="w-[320px] max-w-[calc(100vw-32px)] p-2">
           <div role="menu" aria-label="Todos">
             <ParentPicker
-              itemId="" parentId={parentId || null} below={NO_TODOS} pending={false} error={null} sheet={false}
+              itemId="" parentId={parentId || null} below={own} pending={false} error={null} sheet={false}
               detachLabel="None: make them on a board" depthCap={DEPTH_CAP} onChoose={pick}
             />
           </div>
