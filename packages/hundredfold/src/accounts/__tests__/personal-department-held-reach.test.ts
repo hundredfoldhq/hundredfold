@@ -260,6 +260,38 @@ describe("others try to reach a held session, by every way there is", () => {
   it.todo("a repeating Todo that names a member's employee starts it for its person alone, judged each time it fires (with repeating work)");
 });
 
+describe("what it is told", () => {
+  it("says its member's employee works with them and their other own employees alone, and not that it may pass things to colleagues", async () => {
+    const { personalEmployeeBrief } = await import("../../calendar/privacy/notice.js");
+    const brief = personalEmployeeBrief(h.db, PLANNER)!;
+    expect(brief).toContain("## Whose employee you are");
+    expect(brief).toContain("their other own employees only");
+    expect(brief).toMatch(/cannot message, hand work to, assign, start, tag or answer anybody else's employee/);
+    expect(brief).not.toMatch(/pass it on|pass on|hand work to a colleague|to a colleague who needs it/);
+    // The employee of an owner is told what it always was.
+    expect(personalEmployeeBrief(h.db, s.planner)).toMatch(/pass it on in your own words to a colleague/);
+    // And it is what the held session's own instructions carry.
+    const { heldSystemPrompt } = await import("../../sessions/held/context.js");
+    const prompt = heldSystemPrompt({ displayName: PLANNER, persona: "plans" }, ["held_check"], brief);
+    expect(prompt).toContain("their other own employees only");
+  });
+
+  it("is given the notice of a private board in the member's words when it reads its own, and an owner's employee in the old ones", async () => {
+    const held = heldChat(cleo, PLANNER);
+    const mine = await personalTodo("A private word");
+    const read = await tool(held, "GET", `/api/work-items/${mine}`);
+    expect(read.status).toBe(200);
+    const notice = String(read.body.privateNotice ?? "");
+    expect(notice).toContain("you may speak of it to them and to their other own employees only");
+    expect(notice).not.toContain("You may pass on what you read of it");
+    // The employee of an owner, on the owner's own board, is told as before.
+    const planner = plainChat(s.planner);
+    const made = await op("POST", "/api/work-items", { title: "An owner's word", department: s.opBoard });
+    const ownerRead = await tool(planner, "GET", `/api/work-items/${made.body.workItem.id}`);
+    expect(String(ownerRead.body.privateNotice ?? "")).toContain("You may pass on what you read of it");
+  });
+});
+
 describe("what it writes sets nothing off", () => {
   const hooksConfig = (): unknown[] => ["todo.created", "todo.commented", "todo.status_changed", "todo.assigned", "todo.delegated", "todo.dispatched", "todo.session_detached", "todo.scheduling_changed"].map((event) => ({
     name: `all-${event.replace(".", "-")}`, event, action: { spawn: { employee: COMPANY, prompt: "{{todo.id}} saw an event" } },

@@ -10,6 +10,7 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import type { ApiContext } from "./api.js";
 import { headerString, resolveCallerIdentity } from "./session-comm-guards.js";
 import { json, matchRoute } from "./route-helpers.js";
+import { armPrivateNotice } from "./private-notice.js";
 import { heldCalendar } from "./held/calendar.js";
 import * as chats from "./held/chats.js";
 import type { HeldContext } from "./held/context.js";
@@ -121,6 +122,8 @@ async function answer(req: IncomingMessage, res: ServerResponse, context: ApiCon
     req, res, route: target, params: found.params, context, db, session, hold, person: hold.person, userId: userId ?? "",
     employee: session.employee ?? "", viewer: new Viewer(db, userId ?? ""),
   };
+  // What it reads of a private board comes with the notice, as to any session: its own board's, in the words for a member's employee.
+  armPrivateNotice(res, target, session.id);
   try {
     await found.route.run(held);
   } catch (err) {
