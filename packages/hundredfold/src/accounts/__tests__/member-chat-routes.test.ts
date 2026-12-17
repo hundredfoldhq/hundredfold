@@ -232,6 +232,31 @@ describe("a member's own chats", () => {
     expect(registry.getMessages(id)).toEqual([]);
   });
 
+  it("cost what they cost even when archived while a turn runs: the member has no way to delete a chat, and the turn's cost is theirs", async () => {
+    const { spendOfPerson } = await import("../../calendar/runs/spend.js");
+    const { recordTurnUsage } = await import("../../sessions/usage-ledger.js");
+    const person = `user:${cleo.userId}`;
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const started = await mine("POST", "/api/member/chats", { employee: PLANNER, prompt: "Plan my month" });
+    expect(started.status, started.text).toBe(201);
+    const id = started.body.chat.id as string;
+    const before = spendOfPerson(h.db, person, since).costUsd;
+    running(id);
+    // The route puts nothing away that is running, and there is no route that deletes a chat.
+    expect((await mine("POST", `/api/member/chats/${id}/archive`, {})).status).toBe(409);
+    expect(registry.getSession(id)?.archivedAt).toBeNull();
+    const refused = await mine("DELETE", `/api/member/chats/${id}`);
+    expect(answer(refused)).toEqual(answer(await mine("DELETE", `/api/member/chats/${MADE_UP}`)));
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect((await mine("DELETE", `/api/sessions/${id}`)).status).toBe(403);
+    expect(registry.getSession(id)).toBeDefined();
+    // Even if it were put away under the turn, the turn that ends is recorded against the member.
+    registry.archiveSession(id);
+    recordTurnUsage(h.db, id, Date.now(), { engine: "claude", model: "sonnet" }, { turns: 1, cost: 0.75 });
+    expect(spendOfPerson(h.db, person, since).costUsd).toBeCloseTo(before + 0.75, 9);
+    expect(spendOfPerson(h.db, person, since).chats).toBeGreaterThanOrEqual(1);
+  });
+
   it("take only the fields they are asked for, and words that are words", async () => {
     const id = heldChat(cleo, PLANNER);
     expect((await mine("POST", `/api/member/chats/${id}/message`, { message: "Hi", engine: "opencode" })).status).toBe(400);
