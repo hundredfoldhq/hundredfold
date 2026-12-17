@@ -1,0 +1,141 @@
+// A board member's own employees: their screens (the list, a chat, the limit) and the owner's page for them in People. Every
+// request the gateway would answer from a member's employees is answered here with made-up people and Todos, since a sandbox
+// cannot make an employee for a member (no route does yet). The page itself, its boot and its routes are the real ones.
+import { asMember } from './screens-admin.mjs'
+
+const NOW = Date.now()
+const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString()
+
+const PLANNER = { name: 'sams-planner', displayName: "Sam's planner", engine: 'claude', model: 'sonnet' }
+const RESEARCHER = { name: 'sams-researcher', displayName: "Sam's researcher", engine: 'opencode', model: 'gpt-5.5' }
+
+const chat = (id, over) => ({
+  id, employee: PLANNER.name, employeeName: PLANNER.displayName, engine: 'claude', model: 'sonnet', createdAt: ago(600), title: null,
+  status: 'idle', lastActivity: ago(30), archived: false, stopped: null, closed: false, kind: 'chat', ...over,
+})
+
+const CHATS = [
+  chat('chat-week', { title: 'Plan my week', status: 'running', lastActivity: ago(1) }),
+  chat('chat-trip', { title: 'Trip to the coast', employee: RESEARCHER.name, employeeName: RESEARCHER.displayName, engine: 'opencode', model: 'gpt-5.5', lastActivity: ago(190), stopped: { by: 'owner', reason: 'stopped', at: ago(190) } }),
+  chat('chat-old', { title: 'Reading list', lastActivity: ago(60 * 30), stopped: { by: 'owner', reason: 'turned-off', at: ago(60 * 30) } }),
+  chat('work-1', { kind: 'todo-work', todo: { id: 'DEMO-7', title: 'Book the dentist' }, lastActivity: ago(95) }),
+  chat('work-2', { kind: 'todo-work', todo: { id: 'DEMO-9', title: null }, lastActivity: ago(60 * 5) }),
+]
+
+const listing = (over = {}) => ({ chats: CHATS, hasMore: false, next: null, employees: [PLANNER, RESEARCHER], mayMakeEmployees: false, ...over })
+
+const message = (id, role, content, extra = {}) => ({ id, role, content, timestamp: NOW - 60_000, ...extra })
+
+const opened = (over = {}, messages) => ({
+  chat: chat('chat-week', { title: 'Plan my week', ...over }),
+  messages: messages ?? [
+    message('m1', 'user', 'What is on this week, and where is there room for a long run?'),
+    message('m2', 'assistant', 'You have three meetings, Tuesday to Thursday.\n\n- **Tuesday** 10:00 design review\n- **Wednesday** 14:00 supplier call\n- **Thursday** 09:30 planning\n\nFriday morning and Sunday are clear, so a long run fits on either.'),
+    message('m3', 'user', 'Friday, then. Put it in.'),
+  ],
+  hasOlder: false,
+})
+
+const member = async (page) => {
+  await asMember(page)
+  // Their own employees' chats, from the member routes (call C95).
+  await page.route('**/api/member/chats?*', (route) => route.fulfill({ json: listing() }))
+  await page.route('**/api/member/chats', (route) => route.fulfill({ json: listing() }))
+}
+
+const onlyChat = (body) => async (page) => {
+  await asMember(page)
+  await page.route('**/api/member/chats/chat-week*', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: body }) : route.fallback()))
+}
+
+const SAM = { id: 'usr_sam', email: 'sam@example.com', displayName: 'Sam Member', initials: 'SM', instanceRole: 'member', status: 'active', boards: [{ department: 'design', role: 'collaborator' }], passwordSet: true, lastSeenAt: ago(12) }
+const OLIVE = { id: 'usr_olive', email: 'olive@example.com', displayName: 'Olive Owner', initials: 'OO', instanceRole: 'owner', status: 'active', boards: [], passwordSet: true, lastSeenAt: ago(2) }
+
+const CHOICES = { engines: ['claude', 'opencode'], models: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'gpt-5.5', 'gpt-5.4'], accounts: ['personal'] }
+const MONTH = { hold: null, since: ago(60 * 24 * 12), startsAgain: new Date(NOW + 60 * 24 * 60_000 * 19).toISOString(), timeZone: 'UTC', costUsd: 0, runsCostUsd: 0, chatsCostUsd: 0, chats: 0, runs: 0, costUnknownTurns: 0 }
+const ALLOWED = { limitUsd: 40, engines: ['claude', 'opencode'], models: ['claude-sonnet-5-5', 'gpt-5.5'], account: null, on: true, allowedAt: ago(60 * 24 * 12), turnedOffAt: null }
+const USE = {
+  person: 'user:usr_sam', since: MONTH.since, startsAgain: MONTH.startsAgain,
+  employees: [
+    { name: PLANNER.name, displayName: PLANNER.displayName, engine: 'claude', model: 'sonnet', removed: false, chats: 4, todoWork: 2, lastUsed: ago(1), running: true, costUsd: 18.4, holdFailures: 0 },
+    { name: RESEARCHER.name, displayName: RESEARCHER.displayName, engine: 'opencode', model: 'gpt-5.5', removed: false, chats: 1, todoWork: 0, lastUsed: ago(190), running: false, costUsd: 9.35, holdFailures: 1 },
+  ],
+  chats: [
+    { id: 'u1', kind: 'chat', employee: PLANNER.name, lastUsed: ago(1), createdAt: ago(600), running: true, archived: false, costUsd: 6.1, hold: null, stopped: null },
+    { id: 'u2', kind: 'todo-work', employee: PLANNER.name, lastUsed: ago(95), createdAt: ago(200), running: false, archived: false, costUsd: 4.2, hold: null, stopped: null },
+    { id: 'u3', kind: 'chat', employee: RESEARCHER.name, lastUsed: ago(190), createdAt: ago(400), running: false, archived: false, costUsd: 9.35, hold: null, stopped: { by: 'owner', reason: 'stopped', at: ago(190) } },
+    { id: 'u4', kind: 'chat', employee: RESEARCHER.name, lastUsed: ago(60 * 30), createdAt: ago(60 * 31), running: false, archived: true, costUsd: 0, hold: { failed: true, reason: 'the tool list was not the one it was held to', at: ago(60 * 30) }, stopped: null },
+  ],
+}
+
+const owner = (allowance, month, use) => async (page) => {
+  // The sandbox has gateway auth off; People is for an instance that has accounts, so the state says it does.
+  await page.route('**/api/auth/state', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), accountsEnabled: true, hasAccounts: true } })
+  })
+  await page.route('**/api/people', (route) => route.fulfill({ json: { people: [OLIVE, SAM] } }))
+  await page.route('**/api/people/invites', (route) => route.fulfill({ json: { invites: [] } }))
+  await page.route('**/api/people/usr_sam/employee-allowance', (route) => route.fulfill({ json: { person: 'user:usr_sam', allowance, month, choices: CHOICES } }))
+  await page.route('**/api/people/usr_sam/employee-chats', (route) => route.fulfill({ json: use }))
+}
+
+const openEmployees = async (page) => {
+  await page.getByRole('button', { name: 'Employees of Sam Member' }).click()
+  await page.locator('[data-testid="employees-usr_sam"]').waitFor()
+  await page.waitForTimeout(500)
+  await page.locator('[data-testid="employees-usr_sam"]').scrollIntoViewIfNeeded()
+}
+
+const PEOPLE = { serviceWorkers: 'block', url: () => '/settings/people', readyLocator: (page) => page.locator('[data-testid="people-section"]') }
+const BLOCK_SW = { serviceWorkers: 'block' }
+
+export const MEMBER_EMPLOYEE_SCREENS = [
+  {
+    name: 'member-employees-none', title: "Member, their employees before an owner has allowed any", url: () => '/employees', ready: 'An owner has to allow them first',
+    setup: async (page) => {
+      await asMember(page)
+      await page.route('**/api/member/chats*', (route) => route.fulfill({ json: listing({ chats: [], employees: [] }) }))
+    },
+    ...BLOCK_SW,
+  },
+  { name: 'member-employees', title: 'Member, their employees, chats and Todo work', url: () => '/employees', ready: 'Plan my week', setup: member, ...BLOCK_SW },
+  {
+    name: 'member-employee-chat', title: 'Member, a chat that an owner stopped', url: () => '/employees/chat-week', ready: 'Friday, then. Put it in.',
+    setup: onlyChat(opened({ status: 'idle', stopped: { by: 'owner', reason: 'turned-off', at: ago(3) } })), ...BLOCK_SW,
+  },
+  {
+    name: 'member-employee-chat-limit', title: 'Member, a message refused at the limit', url: () => '/employees/chat-week', ready: 'Friday, then. Put it in.',
+    setup: async (page) => {
+      await onlyChat(opened())(page)
+      await page.route('**/api/member/chats/chat-week/message', (route) => route.fulfill({
+        status: 409, json: { error: "Your employees have reached this month's limit of $40. They start again on 1 January. Only an owner can raise it.", code: 'limit', status: 'not_delivered' },
+      }))
+    },
+    prepare: async (page) => {
+      await page.getByPlaceholder("Write to Sam's planner").fill('And Sunday as well?')
+      await page.getByRole('button', { name: 'Send' }).click()
+      await page.getByTestId('chat-refusal').waitFor()
+    },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employee-chat-checking', title: 'Member, a chat that waits for the engine check', url: () => '/employees/chat-week', ready: 'is being checked',
+    setup: onlyChat(opened({ status: 'idle' }, [
+      message('m1', 'user', 'Good morning. What is on today?'),
+      message('m2', 'assistant', 'This assistant is being checked and cannot answer yet. Try again in a few minutes.'),
+    ])),
+    ...BLOCK_SW,
+  },
+  { name: 'people-employees-off', title: 'People, a member whose employees were never allowed', ...PEOPLE, setup: owner(null, MONTH, { ...USE, employees: [], chats: [] }), prepare: openEmployees },
+  { name: 'people-employees', title: 'People, a member whose employees are allowed and in use', ...PEOPLE, setup: owner(ALLOWED, { ...MONTH, costUsd: 27.75, chatsCostUsd: 24.2, runsCostUsd: 3.55, chats: 5, runs: 12 }, USE), prepare: openEmployees },
+  {
+    name: 'people-employees-limit', title: 'People, a member at the limit', ...PEOPLE,
+    setup: owner(ALLOWED, { ...MONTH, costUsd: 40.2, chatsCostUsd: 36.1, runsCostUsd: 4.1, chats: 7, runs: 15, hold: { reason: 'limit', message: "Their employees have reached this month's limit of $40. Only an owner can raise it." } }, { ...USE, chats: USE.chats.map((one) => ({ ...one, running: false })), employees: USE.employees.map((one) => ({ ...one, running: false })) }),
+    prepare: openEmployees,
+  },
+  // What the same addresses give on a build without these screens, for the before half of the sheets: a member's /employees goes to their
+  // boards, and a member's row in People has no Employees button.
+  { name: 'member-employees-before', title: 'Member, /employees before the screens', url: () => '/employees', ready: 'Your boards', setup: member, ...BLOCK_SW },
+  { name: 'people-employees-before', title: 'People, a member row before the panel', ...PEOPLE, setup: owner(ALLOWED, MONTH, USE), prepare: async (page) => { await page.waitForTimeout(500) } },
+]

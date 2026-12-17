@@ -45,6 +45,8 @@ export type PlannedWire =
 /** The repeating Todo that made this one, as its reader may be told of it (plan call C64). */
 export interface RepeatWire {
   seriesId: string
+  /** What the repeat is called, which the Todo's title bar names it by. */
+  title: string
   /** The calendar the repeat is on, which opens it. */
   owner: string
   rule: SeriesRuleWire

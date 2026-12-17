@@ -313,15 +313,20 @@ export function openingTop(days: DayModel[], nowMinute: number | null): { minute
   return { minute: Math.max(0, first - OPENING_LEAD_MIN), third: false }
 }
 
-export type Laned<T> = T & { lane: number; lanes: number }
+export type Laned<T> = T & { lane: number; lanes: number; tied: boolean }
 
-/** Items that overlap share their column side by side. */
+/** Items that overlap share their column side by side. When some of them start the same minute, `tied` is set on all of the
+ *  cluster: none of them is laid over another, and the width is shared equally. */
 export function layoutLanes<T extends { start: number; end: number }>(items: readonly T[]): Laned<T>[] {
   const out: Laned<T>[] = []
   let cluster: Laned<T>[] = []
   let ends: number[] = []
   const flush = () => {
-    for (const item of cluster) item.lanes = ends.length
+    const tied = new Set(cluster.map((item) => item.start)).size < cluster.length
+    for (const item of cluster) {
+      item.lanes = ends.length
+      item.tied = tied
+    }
     out.push(...cluster)
     cluster = []
     ends = []
@@ -331,7 +336,7 @@ export function layoutLanes<T extends { start: number; end: number }>(items: rea
     let lane = ends.findIndex((end) => end <= item.start)
     if (lane === -1) lane = ends.length
     ends[lane] = item.end
-    cluster.push({ ...item, lane, lanes: 1 })
+    cluster.push({ ...item, lane, lanes: 1, tied: false })
   }
   flush()
   return out

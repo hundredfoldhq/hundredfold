@@ -1,6 +1,7 @@
 import { behindRequest, behindSession } from "../calendar/privacy/session-people.js";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { boardsHeldBack } from "../calendar/privacy/marks.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_MARK, personRecorded, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { initDb } from "../shared/db.js";
@@ -91,7 +92,9 @@ function privacyRefusal(session: Session, item: WorkItem, employees: () => Itera
   const db = initDb();
   const reader = { kind: "session" as const, sessionId: session.id, employee: session.employee ?? null };
   if (!new Visibility(db, reader).canReadTodo(item.id)) return OFF_BOARD;
-  const marks = boardsHeldBack(db, session.id);
+  // Only a held session (a scheduler run, a member's chat) is held to what it carries; an ordinary session that has read something
+  // private writes as it could before, so its press is judged by who it is and what it may read, not by what it has read.
+  const marks = isHeldSession(session.id) ? boardsHeldBack(db, session.id) : [];
   if (marks.length === 0 || new MarkedSession(db, session.id, marks, employees).mayWrite(boardOfTodo(item))) return undefined;
   return `the session that armed it (${session.id}) may no longer write to this Todo's board`;
 }

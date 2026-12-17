@@ -11,12 +11,13 @@ import { CalendarDialog, EditorError, EditorFoot, Field } from "../editors/calen
 import { useOrg } from "@/hooks/use-employees"
 import { useMember } from "@/hooks/use-principal"
 import { offeredEmployees } from "../../todos/own-employees"
+import { ParentField } from "./parent-field"
 import { useCalendarWrite, useToday } from "../use-calendar"
 import { DateField } from "../../todos/pickers/date-field"
 import { TimeField } from "../../todos/pickers/time-field"
 import { laterTime, seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
 import { kindHint, KIND_LABEL, WEEKDAYS } from "./series-text"
-import { useSeriesBoards } from "./use-series-boards"
+import { useSeriesBoards, type BoardOption } from "./use-series-boards"
 
 type Change = (patch: Partial<SeriesForm>) => void
 
@@ -25,10 +26,10 @@ const UNITS: Array<[RepeatFreq, string]> = [["daily", "day"], ["weekly", "week"]
 const unitsFor = (interval: string): Array<[string, string]> => UNITS.map(([freq, unit]) => [freq, interval.trim() === "1" ? unit : `${unit}s`])
 const DAY_LABEL: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" }
 
-function Choice({ label, value, options, onChange }: { label: string; value: string; options: Array<[string, string]>; onChange: (value: string) => void }) {
+function Choice({ label, value, options, onChange, disabled }: { label: string; value: string; options: Array<[string, string]>; onChange: (value: string) => void; disabled?: boolean }) {
   return (
     <Field label={label}>
-      <Select value={value} onValueChange={onChange}>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger aria-label={label} className="w-full"><SelectValue /></SelectTrigger>
         <SelectContent>
           {options.map(([option, text]) => <SelectItem key={option} value={option}>{text}</SelectItem>)}
@@ -282,8 +283,13 @@ function Standing({ series, form, change }: { series: SeriesWire; form: SeriesFo
   )
 }
 
+/** A Todo a repeat is made under, as the editor is opened with one filled in: from that Todo's page. */
+export interface ParentTodo { id: string; title: string; board: string }
+
 interface EditorProps {
   series?: SeriesWire
+  /** The Todo a new repeat is a sub-Todo of, filled in when the editor is opened from that Todo. */
+  parent?: ParentTodo
   day: string
   owner: string | undefined
   sheet: boolean
@@ -308,17 +314,42 @@ export function SeriesEditor(props: EditorProps) {
 }
 
 /** The form, and whether it is as it was opened. One begun from another's settings has those to lose from the start. */
-function useSeriesForm(series: SeriesWire | undefined, day: string, seed: SeriesForm | undefined) {
-  const [opened] = useState(() => seed ?? seriesForm(series, day, ""))
+function useSeriesForm(series: SeriesWire | undefined, day: string, seed: SeriesForm | undefined, parent: ParentTodo | undefined) {
+  const [opened] = useState(() => seed ?? seriesForm(series, day, parent?.board ?? "", parent?.id ?? ""))
   const [form, setForm] = useState(opened)
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   return { form, change, changed: seed !== undefined || form !== opened }
 }
 
-function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
+/** Where its Todos are made: under a Todo, which gives them its board, or on a board. */
+function Placement({ form, change, board, boards, parent, own, sheet }: { form: SeriesForm; change: Change; board: string; boards: BoardOption[]; parent: ParentTodo | undefined; own: ReadonlySet<string>; sheet: boolean }) {
+  // What the field says of the Todo it was opened with or was just given; one the repeat already had is read by the field.
+  const [title, setTitle] = useState(parent?.title)
+  return (
+    <>
+      <ParentField
+        parentId={form.parentId} title={title} own={own} sheet={sheet}
+        onChoose={(todo) => { setTitle(todo?.title); change({ parentId: todo?.id ?? "", ...(todo ? { board: todo.board } : {}) }) }}
+      />
+      <Choice
+        label={form.parentId ? "Board (its parent's)" : "Board"} value={board} options={boards.map((option) => [option.value, option.label])}
+        onChange={(next) => change({ board: next })} disabled={form.parentId !== ""}
+      />
+    </>
+  )
+}
+
+const NO_TODOS: ReadonlySet<string> = new Set()
+/** The Todos a repeat has made. */
+const ownTodos = (series: SeriesWire | undefined): ReadonlySet<string> => (series ? new Set(series.occurrences.map((occurrence) => occurrence.todoId)) : NO_TODOS)
+
+/** The board the form is for: its own, or the first on offer unless it is under a Todo, whose board it is. */
+const boardOf = (form: SeriesForm, boards: BoardOption[]): string => form.board || (form.parentId ? "" : boards[0]?.value) || ""
+
+function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
   const boards = useSeriesBoards(owner)
-  const { form, change, changed } = useSeriesForm(series, day, seed)
-  const board = form.board || boards[0]?.value || ""
+  const { form, change, changed } = useSeriesForm(series, day, seed, parent)
+  const board = boardOf(form, boards)
   const personal = boards.some((option) => option.value === board && option.personal)
   const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
   if (left > 0) return <LeftOpen left={left} sheet={sheet} onClose={onClose} />
@@ -326,7 +357,7 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
     <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose} changed={changed}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
         <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="Weekly review" /></Field>
-        <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
+        <Placement form={form} change={change} board={board} boards={boards} parent={parent} own={ownTodos(series)} sheet={sheet} />
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
         <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />

@@ -454,22 +454,22 @@ describe("a private board's Todo", () => {
     expect(await outsider.calendar({ op: "work_block", owner: "@operator", todoId: id, args: { start: "2027-01-05T14:00", end: "2027-01-05T15:00" } })).toContain("failed (404)");
   });
 
-  it("holds the reader to the write gate afterwards, and keeps what it says of busy time as private words", async () => {
+  it("writes afterwards as it could before, and what it says of busy time is shown as written", async () => {
     makePrivate(h.db, "home");
     await planned("zebrafish deed", { estimateMin: 60 }, { department: "home" });
     const open = await planned("open deed", { estimateMin: 60 });
-    // A reason on a Todo's own block goes to whoever reads that Todo, and is refused once private content has been read.
     const write = (hour: string) => ({
       op: "work_block", owner: "@operator", todoId: open, reason: "zebrafish", args: { start: `2027-01-05T${hour}:00`, end: `2027-01-05T${hour}:30` },
     });
     expect(await agent.calendar(write("07"))).toMatch(/^Placed/);
     await read();
-    expect(await agent.calendar(write("08"))).toMatch(/refused \(403\): This session has received content from a private board/);
-    // The calendar's own words are kept as private words.
+    expect(await agent.calendar(write("08"))).toMatch(/^Placed/);
+    // Its words on the calendar are the row's own, and everyone who reads the calendar reads them.
     const busy = await agent.calendar({ op: "busy", args: { title: "zebrafish", start: "2027-01-05T10:00", end: "2027-01-05T11:00" } });
     expect(busy).toMatch(/Added Unavailable \w+: zebrafish,/);
-    expect(h.db.prepare("SELECT title FROM calendar_busy_blocks WHERE owner = '@operator' ORDER BY rowid DESC").pluck().get()).toBeNull();
-    expect(await read((await session()).client, { owner: "@operator" })).not.toContain("zebrafish");
+    expect(h.db.prepare("SELECT title FROM calendar_busy_blocks WHERE owner = '@operator' ORDER BY rowid DESC").pluck().get()).toBe("zebrafish");
+    expect(await read((await session()).client, { owner: "@operator" })).toContain("zebrafish");
+    expect(h.db.prepare("SELECT COUNT(*) FROM calendar_private_words").pluck().get()).toBe(0);
   });
 });
 
@@ -490,19 +490,18 @@ describe("the remote connector", () => {
     expect(await read(theirs, { owner: "@operator" })).toContain("refused (403)");
   });
 
-  it("may not write words for an hour after it read private content, and may again after", async () => {
+  it("writes words at any hour after it read private content, inside the connector's window or after it", async () => {
     makePrivate(h.db, "home");
     await planned("zebrafish deed", { estimateMin: 60 }, { department: "home" });
     const remote = await connector("nobody@example.test");
     const open = await planned("open deed", { estimateMin: 60 });
-    const write = { op: "work_block", owner: "@operator", todoId: open, reason: "Roofer", args: { start: "2027-01-05T07:00", end: "2027-01-05T07:30" } };
+    const write = (hour: string) => ({ op: "work_block", owner: "@operator", todoId: open, reason: "Roofer", args: { start: `2027-01-05T${hour}:00`, end: `2027-01-05T${hour}:30` } });
     expect(await read(remote)).toMatch(/^PRIVATE BOARD "home":/);
     vi.setSystemTime(new Date(at(MONDAY, "08:59")));
-    expect(await remote.calendar(write)).toContain(`Writing opens again at ${at(MONDAY, "09:00")}`);
-    // What carries no words goes through all the same.
+    expect(await remote.calendar(write("07"))).toMatch(/^Placed/);
     expect(await remote.calendar({ op: "override", args: { day: TUESDAY, kind: "off" } })).toBe(`${TUESDAY} is a day off.`);
     vi.setSystemTime(new Date(at(MONDAY, "09:01")));
-    expect(await remote.calendar(write)).toMatch(/^Placed/);
+    expect(await remote.calendar(write("08"))).toMatch(/^Placed/);
   });
 });
 

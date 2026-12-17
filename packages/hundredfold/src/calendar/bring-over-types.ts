@@ -129,6 +129,7 @@ export const TABLE_RULES: Readonly<Record<string, { rule: TableRule; note: strin
   calendar_work_blocks: { rule: "moved", note: "Those set by hand and those with work done, with their ids; the reason becomes the calendar's own sentence and the old one stays behind" },
   calendar_deadline_states: { rule: "deleted", note: "Deleted: the next placement writes them" },
   calendar_series: { rule: "moved", note: "Changes owner and keeps its id, so no Todo is made twice" },
+  calendar_series_parents: { rule: "follows", note: "Follows its series, by the same id. The new owner may not read the parent Todo, and the repeat then makes none until it has another parent or none" },
   calendar_occurrences: { rule: "follows", note: "Follows its series, which it names by id" },
   calendar_connections: { rule: "moved", note: "With the token file, when `@operator` has none connected; else the other is disconnected" },
   calendar_external_events: { rule: "moved", note: "With the connection" },

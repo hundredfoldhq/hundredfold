@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { logger } from "../shared/logger.js";
+import { releaseEmployee } from "../calendar/planner.js";
 import { personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
 import { chatSessionsOf } from "../sessions/held/member-chats.js";
 import type { StopReason } from "../sessions/held/member-chat-stops.js";
@@ -9,6 +10,8 @@ import type { Session } from "../shared/types.js";
 import type { ApiContext } from "./api.js";
 import { memberChats } from "./member-chats.js";
 import { unmakeOwnEmployee } from "./personal-employee-make.js";
+import { ACCOUNT_REMOVAL_ACTOR } from "../work-items/event-log.js";
+import { standDown, takeOffTodos } from "./personal-employee-todos.js";
 import { stopSession } from "./session-stop.js";
 
 /**
@@ -18,7 +21,8 @@ import { stopSession } from "./session-stop.js";
  *
  *   turned-off   their employees' chats and Todo work. The scheduler goes on without an employee, within its limit.
  *   disabled     everything of theirs, scheduler runs included. Switched on again they find what was kept.
- *   removed      the same, and a member's employees are taken away (an owner's stay). Their chats stay stored, and nobody can open them.
+ *   removed      the same, and a member's employees are taken away (an owner's stay): their sessions stop, their Todos come off them and their
+ *                calendars release them first. Their chats stay stored, and nobody can open them.
  *   role-changed an owner made a member, or a member made an owner: their chats stop, and so does whatever of theirs runs unheld.
  */
 export type EndReason = Extract<StopReason, "turned-off" | "disabled" | "removed" | "role-changed">;
@@ -62,13 +66,39 @@ export function endMemberChatsOf(context: ApiContext, person: string, reason: En
   }
 }
 
+/** Every session of this employee, held or not, the work on a Todo first so that nothing is working on one when it comes off. */
+function sessionsOfEmployee(db: DatabaseType, employee: string): Session[] {
+  const ids = db.prepare("SELECT id FROM sessions WHERE employee = ? ORDER BY work_item_id IS NULL, id").pluck().all(employee) as string[];
+  return sessionsOf(ids);
+}
+
 /**
- * A member's account is gone: their employees go with it, and their chats stay as they are. An owner's own employees stay, as they
- * did before members had any: taking one away must also take it off its Todos and stop its work (call C88), which this does not do.
+ * A member's account is gone: their employees go with it (call C88), and their chats stay as they are. For each employee, in this order:
+ * every session of it stops, held or not, the work on a Todo first; a Todo it was working on goes back to backlog; it comes off the Todos
+ * it holds in backlog or blocked, through the assignment the own-employee delete route uses; a calendar that names it names none; then it
+ * is removed. A Todo in review, done or cancelled keeps it as its history. An employee that cannot be taken off a Todo stays, whole:
+ * nothing is left pointing at one that is gone, and with its person gone it starts nowhere.
+ *
+ * An owner's own employees stay as they were: this is a member's account alone.
  */
 function removeEmployeesOf(context: ApiContext, db: DatabaseType, person: string): void {
   const role = db.prepare("SELECT instance_role FROM users WHERE id = ?").pluck().get(person.slice("user:".length));
   if (role !== "member") return;
   const rows = db.prepare("SELECT employee, department FROM personal_employees WHERE person = ?").all(person) as Array<{ employee: string; department: string }>;
-  for (const { employee, department } of rows) unmakeOwnEmployee({ getConfig: context.getConfig, emit: context.emit }, employee, department);
+  for (const { employee, department } of rows) {
+    try {
+      for (const session of sessionsOfEmployee(db, employee)) stopSession(context, session, session.status);
+      // Their Todos are taken off by the removal itself, not by the member whose account it is: the history reads as the system's move.
+      const stood = standDown(employee);
+      const released = stood ?? takeOffTodos(employee, ACCOUNT_REMOVAL_ACTOR);
+      if ("failed" in released) {
+        logger.warn(`[members] ${employee} of ${person} stays: it could not be taken off ${released.failed}`);
+        continue;
+      }
+      releaseEmployee(db, person, employee);
+      unmakeOwnEmployee({ getConfig: context.getConfig, emit: context.emit }, employee, department);
+    } catch (error) {
+      logger.warn(`[members] could not remove ${employee} of ${person}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }

@@ -29,7 +29,7 @@ vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => null }))
 vi.mock("@/hooks/use-departments", () => ({ useDepartments: () => ({ data: [] }) }))
-vi.mock("@/routes/todos/use-todos", () => ({ useOrg: () => ({ data: { employees: [] } }) }))
+vi.mock("@/routes/todos/use-todos", () => ({ useOrg: () => ({ data: { employees: [] } }), useTodoById: () => ({ data: null }) }))
 vi.mock("@/routes/todos/new-todo-dialog-lazy", () => ({
   NEW_TODO_PRELOAD: {},
   LazyNewTodoDialog: ({ onClose }: { onClose: () => void }) => (

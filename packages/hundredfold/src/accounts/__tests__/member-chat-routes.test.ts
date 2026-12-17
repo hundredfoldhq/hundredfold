@@ -156,6 +156,8 @@ describe("a member's own chats", () => {
     expect(read.status, read.text).toBe(200);
     expect(read.body.chats.map((chat: { id: string }) => chat.id)).toContain(mel);
     expect(read.body.employees.map((employee: { name: string }) => employee.name).sort()).toEqual([PLANNER, SCRIBE]);
+    // Members cannot make an employee yet, and the list is where the screen is told so.
+    expect(read.body.mayMakeEmployees).toBe(false);
     for (const chat of read.body.chats) expect([PLANNER, SCRIBE]).toContain(chat.employee);
     const ids = new Set(read.body.chats.map((chat: { id: string }) => chat.id));
     for (const other of others()) expect(ids.has(other.id), other.label).toBe(false);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Plus } from "@/components/ui/icon"
+import { Plus, X } from "@/components/ui/icon"
 import { DateField } from "../../todos/pickers/date-field"
 import { TimeField } from "../../todos/pickers/time-field"
 import { clickSlot, slotPrefill, type Slot } from "../grid/slot"
@@ -68,6 +68,7 @@ function AddSheet({ slot, today, setSlot, onPick, onClose }: { slot: Slot; today
         <DialogTitle className="cal-sheet__h">
           <span className="min-w-0 flex-1">{slot.day === today ? "Today" : dayLong(slot.day)}, {clockRange(slot.start, slot.end)}</span>
           <button type="button" aria-expanded={changing} onClick={() => setChanging(!changing)} className="cal-bt cal-bt--soft cal-bt--44">{changing ? "Done" : "Change"}</button>
+          <button type="button" aria-label="Close" onClick={onClose} className="cal-bt cal-bt--quiet cal-bt--44 cal-bt--icon"><X size={16} aria-hidden /></button>
         </DialogTitle>
         {changing && <ChangeSlot slot={slot} today={today} onChange={setSlot} />}
         <EntryList place="plus" day={slot.day} timed onPick={onPick} />

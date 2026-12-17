@@ -2,19 +2,16 @@ import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../../accounts/users.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
-import type { CalendarCaller } from "../caller.js";
-import { boardOfCalendarWords } from "./boards.js";
-import { boardsOfSession, recordMarks } from "./marks.js";
+import { recordMarks } from "./marks.js";
 import { privateBoards, type Visibility } from "./readable.js";
 
 /**
- * Private words (plan calls C56 and C57): what a session carrying private content gave as a title or a reason on a
- * calendar that people off its boards read. They are kept in `calendar_private_words`, never in the row they belong to
- * or in the change log, so every reader that does not ask here finds null and shows "Busy" or no reason. A reader that
- * does ask is given them only when it may read every board they came from.
- *
- * A new kind of words is one entry in `PRIVATE_FIELDS` and a patch on the write that makes it (`WordPatch`); the change
- * set (`changes.ts`) then keeps its before and after beside the record, and undo puts them back.
+ * Private words (plan calls C56 and C57): what was once given as a title, a note or a reason on a calendar that people off
+ * its boards read, and kept in `calendar_private_words`, never in the row it belongs to or in the change log, so every reader
+ * that does not ask here finds null and shows "Busy" or no reason. A reader that does ask is given them only when it may read
+ * every board they came from. No write makes new ones from a session's marks any more: a title, note or reason written
+ * now goes on the row as written, replacing the private words it had, and undo still puts back what a change held.
+ * The bring-over of another calendar (`bring-over-apply.ts`) is the one thing that still keeps words this way.
  */
 
 /** The fields of each thing that can hold private words. */
@@ -81,18 +78,6 @@ const newId = (): string => `pw_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
 /* ── Writing ────────────────────────────────────────────────────────────────── */
 
-/**
- * The private boards the words of a write go under, or undefined when they are ordinary words: a person's, an
- * unmarked session's, and a marked one's on a member's calendar whose only readers are on the board it carries (C44.2).
- */
-export function wordsBoards(db: DatabaseType, caller: CalendarCaller, owner: string): string[] | undefined {
-  if (caller.kind !== "session") return undefined;
-  const marks = boardsOfSession(db, caller.sessionId);
-  if (marks.length === 0) return undefined;
-  const calendar = boardOfCalendarWords(db, owner);
-  return calendar !== undefined && marks.every((mark) => mark === calendar) ? undefined : marks;
-}
-
 export const liveWords = (db: DatabaseType, entity: string, id: string): WordSet =>
   asSet(db.prepare(`SELECT ${COLUMNS} FROM calendar_private_words WHERE side = 'live' AND entity = ? AND entity_id = ?`).all(entity, id) as Row[]);
 
@@ -141,9 +126,6 @@ export function keepSides(db: DatabaseType, change: RecordedChange, held: Held):
   for (const [field, given] of held.before) keep(db, change, "before", field, given);
   for (const [field, given] of held.after) keep(db, change, "after", field, given);
 }
-
-/** Keep the words the change was given as its reason. */
-export const keepReason = (db: DatabaseType, change: RecordedChange, given: Words): void => keep(db, change, "reason", "reason", given);
 
 /**
  * Held words are read with `side <> 'live'` so that the partial index on them (placement-schema.ts) is the one used.

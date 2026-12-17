@@ -275,7 +275,9 @@ The **At risk** list also holds work that found no time, Todos that need an esti
 ## Repeating Todos
 
 A repeating Todo makes an ordinary Todo each time it is due, and the calendar plans it like any other. The page of one it made
-says once, under Schedule, that it repeats ("Repeats every day at 09:00"), and opens the repeating Todo. A reader who may not
+says once, under Schedule, that it repeats ("Repeats every day at 09:00"), and opens the repeating Todo. Its title bar names the
+repeat too, between the board (and the parent, if it is a [sub-Todo of one](#make-each-one-a-sub-todo-of-a-todo)) and the
+Todo's own number: "Personal › Walk the dog" then the number. Select the repeat's name to open it. A reader who may not
 see the repeating Todo is told nothing of it.
 
 ### Make one
@@ -297,6 +299,26 @@ Your repeating Todos are in the **Repeating** list, at the foot of the calendar'
 tab bar on a phone. It is always there: with none, it says what a repeating Todo is and has a button, **New repeating Todo**, that
 opens the same editor as **+**. While the list loads, or cannot be read, it says so and does not say you have none. Select
 one to change it. A change applies to the Todos made from then on, never to ones already there.
+
+### Make each one a sub-Todo of a Todo
+
+A repeating Todo can make each Todo as a **sub-Todo** of one Todo, such as "Weekly report" under "Q1 reporting". Without
+this, its Todos are made on the board itself, as they always were.
+
+- In the editor, **Sub-Todo of** opens the same search as a Todo's **Parent** row. Choose a Todo, or **None**. With one chosen
+  the repeat is on that Todo's board, and **Board** shows it and cannot be changed.
+- On the parent's page, **Add a repeating sub-Todo** (the repeat icon beside **+** in **Sub-tasks**) opens the editor with the
+  parent filled in. The same section lists each repeating Todo under it once, with its rule, and opens it. The Todos it has made are
+  listed there like any other sub-Todos, and each one's page still says that it repeats.
+- The parent must be open (not done or cancelled), one you can read and add Todos to, and no deeper than sub-Todos may go (the
+  same three levels as any sub-Todo). Saving is refused otherwise, saying why, not when a Todo is made later.
+- **If the parent is closed, its owner can no longer read it, or it is moved so deep that it takes no sub-Todos,** the repeat is
+  **Paused** ("its parent Todo is closed", and so on, in words), and makes nothing more. Its open Todos close with the parent, as any sub-Todo does. A closed Todo cannot be reopened, so give the
+  repeat another parent, or choose **None**, to start it again; it then owes none of the days it was stopped. If you can no
+  longer see the parent at all, choosing a board for the repeat takes it off the parent and puts it there.
+- **If the parent is moved to another board,** the repeat goes with it: the Todos made from then on are on the new board. The
+  ones already made follow the usual rules for moving a Todo's sub-Todos.
+- A parent on a private board can only be chosen by someone who can read that board, and the Todos made under it are on it.
 
 ### The days to come
 
@@ -363,7 +385,7 @@ Select it in the **Repeating** list:
   many stayed open. A deleted one cannot be brought back: make it again.
 
 A repeating Todo makes nothing while its board is archived, or while you may not add to that board. The list says so. Move
-it to another board to start it again.
+it to another board to start it again. One under a Todo [stops with it](#make-each-one-a-sub-todo-of-a-todo).
 
 ### Start an employee on each one
 
@@ -468,7 +490,7 @@ view's menu).
 
 Every kind has a **Note** field, for why the time is blocked. Clear it and save to remove it. A note belongs to the block,
 and is not the reason you give for a change, which only the record of changes keeps. Employees can write a note too, and
-what an agent writes after reading something private is kept as [private words](#private-words).
+what an agent writes is the block's own, as written; only private words kept before that changed are held apart ([private words](#private-words)).
 
 ### Change one day
 
@@ -706,38 +728,42 @@ in it, is behind it, and with somebody else behind it a session reaches none of 
 
 ### After an agent has read something private
 
-Google events count as private, and so do Todos on a private board. Once an agent has read either, the gateway limits
-what it may write, so that nothing private reaches people who may not see it:
+Google events count as private, and so do Todos on a private board. Once an agent has read either, **the gateway holds
+back nothing it writes**. It changes a shared Todo's title, notes, person and priority, comments, makes Todos, and puts titles,
+notes and reasons on the calendar exactly as it could before it read. What it writes is what everyone who reads that place
+reads, as written. The instructions an agent is given still ask it to keep what it read private; the gateway does not enforce that on
+its writes.
 
-| What it writes to | What it can still do |
-|---|---|
-| The operator's calendar | Move and place blocks, add blocked time and days off, change a day's hours and skip a repeating Todo, with a title, a note or a reason if it has one. Those words are kept as [private words](#private-words): only people and agents who can read every private board the agent had read are shown them, and everyone else sees **Busy** and no reason. It can also ignore or unlink an event (without a reason), re-plan, and start a run |
-| A member's calendar | The same. Words go on the calendar as they are if that member's calendar and personal board are the only private things it has read, and are kept as private words if it has read others |
-| A Todo on a board that others can read | Change how it is scheduled, such as its estimate, its fixed time, its preferred time or a hard deadline, but without a reason. Change its due or start date, as long as the edit is only the date. Nothing else about it: not its title, notes, person or priority, and no date with any of those beside it |
+What the read does change is who may read the agent. It is marked with the private boards it has read, for the rest of its life
+(a remote connector's mark is handed on to what it messages only for [an hour after its last private read](private-boards.md#what-the-gateway-enforces)):
 
-So ask for new Todos and comments before the agent reads the calendar, or start a new chat for them. A
-remote connector is free again [an hour after its last private read](private-boards.md#what-the-gateway-enforces).
+- Its transcript, files and the sockets that stream it are read by those boards' members alone, and it is left out of lists and
+  searches for everyone else.
+- What it messages, delegates to or spawns carries the marks on, so those sessions are read by the same people.
+- A scheduled dispatch starts nothing once the held session (a scheduler run, a member's chat) that armed it could no longer write to the Todo's board. One an ordinary session armed starts as scheduled, whatever it has read since.
+- Who may read a Todo, a Google event, a private board or a member's calendar is as it was.
 
 #### Private words
 
-A title or a note an agent gives after reading something private, or a reason for a change, is kept apart from the calendar: the blocked time,
-the day's change and the record of the change hold none of it. Who is shown it is worked out each time, from the boards
-the agent had read when it wrote it:
+Before this changed, the title or note an agent gave on the operator's calendar after reading something private, or a reason for a change,
+was kept apart from the calendar as **private words**. No write makes new ones now: a title, a note or a reason goes on the
+blocked time, the day's change and the record of the change as written. Private words made earlier stay, and are read as they
+always were:
 
-- A person or agent who can read **every** one of those boards sees the words, in the calendar, in Recent changes and
-  in the answer to a write. An agent shown them is marked with those boards, as for an event's title, and is then held to
-  the same limits as above.
+- A person or agent who can read **every** board they came from sees the words, in the calendar, in Recent changes and
+  in the answer to a write. An agent shown them is marked with those boards, as for an event's title.
 - Everyone else sees **Busy**, or no note, and nothing says there is more. Google, board hooks and their run history,
   notices, quick fixes, search and the scheduler's runs never have the words.
-- Someone who cannot see the words can still move, change or delete the block. The words stay with it. Writing the
-  title or the note again, by anyone, replaces them, and clearing the field clears them. A title or note sent back
-  exactly as it was read changes nothing, and someone who is shown none cannot clear the words by sending none, so saving
-  only a new time keeps the words private. A Fixed event whose title is private still counts as having one, so someone
-  who sees **Busy** can change its time, and is told nothing of a title.
+- Someone who cannot see the words can still move, change or delete the block. The words stay with it until somebody writes
+  the title or the note again, which replaces them, or clears the field, which clears them. A title or note sent back
+  exactly as it was read changes nothing, and someone who is shown none cannot clear the words by sending none. A Fixed
+  event whose title is private still counts as having one, so someone who sees **Busy** can change its time.
 - Deleting busy time takes the words out of view at once and holds them with the change, so that the delete can still be
   undone. Undoing it gives them back as private words, whoever undoes it, and the answer to the undo does not carry them.
   They are let go once the delete has been undone.
 - If a board they came from stops being private, or is a person's board whose account is gone, nobody is shown them.
+
+Words that come over from another calendar with [Bring over](#bring-over) are kept this way too.
 
 ### Hooks
 
@@ -822,7 +848,8 @@ typed would reach them). It shows first exactly what it will do, and does exactl
   connection move to the operator's calendar, with their ids. The Google connection moves with its token file if the
   operator's has none; if it has, the operator's stays and the other is disconnected. Scheduler runs never move.
   Working hours nobody changed (the two every calendar starts with) do not move: whatever used them uses the operator's of
-  the same name instead.
+  the same name instead. A repeating Todo under a Todo keeps it; if the operator's calendar cannot read that Todo, the repeat
+  makes none until it has another parent, or none.
 - Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
   and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
   sentence of the calendar's own, and the reason you typed for it is lost: copy it first if you want it. If you have no personal board the move is refused, and none is made.
@@ -905,15 +932,14 @@ Who may do what through the tool:
 
 - Anyone who may use a calendar may **read** its settings.
 - Only a **session acting for the calendar's owner** may **change** them. An employee the owner granted, a session that
-  acts for nobody, and a scheduler run may not. A session that has read private content may not set `effort`, which is free
-  text.
+  acts for nobody, and a scheduler run may not. 
 - The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them. A call changes
   settings or limits, not both. A change that is refused says why, each problem with its line, and whether the value was at
   fault or the file already had a mistake.
 - The time zone, the default schedule and the work-hour schedules are written under the same rule, over the routes the app uses, so a session that may use a calendar and does not act for its owner reads them and cannot change them. Each is one kind of change to a call.
 - Turning a calendar on, and choosing which account is the operator, are a person's to do in the app, never a session's.
 
-An employee also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
+An employee also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. `args: { parentId }` makes each one a sub-Todo of that Todo (and, with no `board`, on its board); `parentId: null` takes it off; and `{ op: "repeat", args: { parentId } }` lists the ones under a Todo. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
 
 ### Your rules
 
@@ -1170,7 +1196,7 @@ client. Some parts also depend on their role on a board:
 
 - **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of
   the board can change them; a viewer can only read them. The start and due dates are the operator's to set.
-- **Repeating Todos** need a board where they are a collaborator or owner. Their personal board always works.
+- **Repeating Todos** need a board where they are a collaborator or owner. Their personal board always works. One that is a sub-Todo of a Todo needs them to read that Todo and be able to add to its board, and stops if they lose either.
 - **Reopening a skipped Todo.** **Reopen** is on the page of a Todo that was skipped on their own calendar. It is not there
   once the operator has assigned the Todo to an agent, or for one that was cancelled by hand or closed with its repeating
   Todo.
@@ -1217,7 +1243,7 @@ not reach it, and nobody else messages it. An owner can stop one, and sees only 
 record (which blocks it moved, and its reasons) is read as before, by whoever may open the calendar and is on every board the
 run carried. If it read a Todo on a private board, sessions that are not on that board cannot read it.
 
-**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from words an agent gave after reading something private (see [private words](#private-words)). Keep private
+**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from private words an agent gave before no write made them (see [private words](#private-words)). Keep private
 appointments in Google, or give the block a neutral title such as "Appointment".
 
 **Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule

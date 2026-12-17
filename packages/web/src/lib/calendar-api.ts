@@ -401,6 +401,8 @@ export interface SeriesWire {
   id: string
   owner: string
   board: string
+  /** The Todo each occurrence is made under, on its board; null for one whose Todos are made on the board itself. */
+  parentId: string | null
   template: SeriesTemplateWire
   rule: SeriesRuleWire
   /** `HH:MM` in the owner's zone; null for an auto-scheduled series. */
@@ -416,7 +418,7 @@ export interface SeriesWire {
   overdueCount: number
   /** A must-do series with periods owed and no room for them (FR-044). */
   atRisk: { kind: "stack_full"; open: number; limit: number; waiting: number } | null
-  problem: { code: "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused"; message: string } | null
+  problem: { code: "parent_closed" | "parent_unreadable" | "parent_too_deep" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused"; message: string } | null
   /** Its owner lost its board: the title is empty and no occurrence is named. */
   private: boolean
   nextPeriod: string | null
@@ -426,7 +428,10 @@ export interface SeriesWire {
 }
 
 export interface SeriesInput {
-  board: string
+  /** Left out for a repeat under a Todo, which is on that Todo's board. */
+  board?: string
+  /** The Todo to make each occurrence under; null takes the repeat off the one it is under. Left out, it is as it was. */
+  parentId?: string | null
   template: SeriesTemplateWire
   rule: SeriesRuleWire
   fixedTime: string | null
@@ -637,7 +642,8 @@ export function applyDeadlineFix(todoId: string, fix: FixWire): Promise<FixesWir
 /** A board a repeating Todo may be made on: one its owner may add Todos to, whether or not it has held one yet. */
 export interface SeriesBoardWire { slug: string; displayName: string | null; personal?: true }
 
-export const getSeries = (owner?: string) => get<{ owner: string; series: SeriesWire[]; boards?: SeriesBoardWire[] }>(`/api/calendar/series${query({ owner })}`)
+export const getSeries = (owner?: string, parentId?: string) =>
+  get<{ owner: string; series: SeriesWire[]; boards?: SeriesBoardWire[] }>(`/api/calendar/series${query({ owner, parentId })}`)
 export const createSeries = (owner: string | undefined, input: SeriesInput) => post<{ series: SeriesWire }>("/api/calendar/series", owned(owner, input))
 /** A change to a series. One that takes it off a private board is refused until `confirm` is sent with it. */
 export const patchSeries = (id: string, input: Partial<SeriesInput>, confirm = false) =>

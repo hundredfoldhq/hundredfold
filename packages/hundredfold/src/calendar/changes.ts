@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { HookActor } from "../board-hooks/types.js";
 import { logger } from "../shared/logger.js";
-import { keepReason, keepSides, type Held, type Words } from "./privacy/words.js";
+import { keepSides, type Held } from "./privacy/words.js";
 
 /**
  * Every write to a calendar is a change set (FR-072): the writes and their `calendar_changes` rows commit together,
@@ -19,11 +19,6 @@ export interface ChangeAuthor {
   reason?: string | null;
   /** The session that made it, which `actor` does not say when it names the session's employee. */
   sessionId?: string;
-  /**
-   * The reason, when it is private words (plan call C56): the record holds none, and keeps them beside it for the readers
-   * who may have them. `reason` is then left out.
-   */
-  privateReason?: Words;
 }
 
 export interface CalendarChange {
@@ -145,12 +140,10 @@ function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, cha
         owner, at, actor: author.actor, source: author.source, entity, entityId,
         before: before as Record<string, unknown> | null,
         after: after as Record<string, unknown> | null,
-        // Private words are never in the record: a reader that is not asked for them says no reason.
-        reason: (author.privateReason ? why : author.reason ?? why) ?? null,
+        reason: (author.reason ?? why) ?? null,
       };
       insertChange(db, change);
       changes.push(change);
-      if (author.privateReason) keepReason(db, change, author.privateReason);
       if (held) keepSides(db, change, held);
       return changeVersion(db, entity, entityId);
     },

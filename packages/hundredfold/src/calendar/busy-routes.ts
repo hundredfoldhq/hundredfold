@@ -11,9 +11,9 @@ import {
 } from "./placement-store.js";
 import type { OverrideKind, PlacerRepeat } from "./placer/types.js";
 import { busyReply, overrideReply } from "./privacy/calendar-replies.js";
-import { liveWords, mayReadWords, wordsBoards, type WordPatch } from "./privacy/words.js";
+import { liveWords, mayReadWords, type WordPatch } from "./privacy/words.js";
 import {
-  authorOf, authorWithWords, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, refuseSettingsWrite, type CalendarRequest, type CalendarRoute,
+  authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, refuseSettingsWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { refuseTakenName, refuseUsedSchedule } from "./schedule-rules.js";
 import { ownerTimeZone } from "./store.js";
@@ -79,11 +79,9 @@ function busyTimes(body: Body, block: BusyBlock, zone: string): Pick<BusyBlock, 
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString(), allDay };
 }
 
-/** What a write does with the words of a thing's private fields (plan call C56), as it places them one by one. */
+/** What a write does with the private words a thing already has (plan call C56), as it places the words it is given one by one. */
 interface Placing {
   patch: WordPatch;
-  /** The boards this caller's words go under; undefined when they are ordinary words. */
-  boards: string[] | undefined;
   /** The fields whose words the caller sent back as they read them: left as they are. */
   kept: Set<string>;
   /** The private words of a field that this caller may read. */
@@ -93,11 +91,11 @@ interface Placing {
 }
 
 /** The thing is `entity`/`id`, or new when there is none yet. */
-function placing(write: Write, owner: string, thing?: { entity: string; id: string }): Placing {
+function placing(write: Write, thing?: { entity: string; id: string }): Placing {
   const live = thing ? liveWords(write.db, thing.entity, thing.id) : new Map();
   const visibility = write.r.deps.visibility();
   return {
-    patch: new Map(), boards: wordsBoards(write.db, write.caller, owner), kept: new Set(),
+    patch: new Map(), kept: new Set(),
     holds: (field) => live.has(field),
     readable: (field) => {
       const given = live.get(field);
@@ -107,11 +105,10 @@ function placing(write: Write, owner: string, thing?: { entity: string; id: stri
 }
 
 /**
- * Where a field's words go; undefined when the write leaves the field as it is. A caller who carries private content
- * that the calendar's other readers may not read gives them as private words (the row holds null, plan call C56);
- * anyone else's go on the row and replace any private ones. What a client sends back untouched changes nothing: the
- * private words the caller reads, or, for a caller who may not read them, none (it cannot clear what it cannot see, and
- * what the reply shows is the same either way).
+ * Where a field's words go; undefined when the write leaves the field as it is. Words go on the row as written, and
+ * replace any private ones the field held. What a client sends back untouched changes nothing: the private words the
+ * caller reads, or, for a caller who may not read them, none (it cannot clear what it cannot see, and what the reply shows
+ * is the same either way).
  */
 function placeWords(p: Placing, field: string, words: string | null | undefined): { value: string | null } | undefined {
   if (words === undefined) return undefined;
@@ -120,9 +117,8 @@ function placeWords(p: Placing, field: string, words: string | null | undefined)
     return undefined;
   }
   if (words === null && p.holds(field) && p.readable(field) === undefined) return undefined;
-  const private_ = p.boards !== undefined && words !== null;
-  p.patch.set(field, private_ ? { words, boards: p.boards! } : null);
-  return { value: private_ ? null : words };
+  p.patch.set(field, null);
+  return { value: words };
 }
 
 /** The buffers a body names; one it leaves out is left as it is. */
@@ -199,7 +195,7 @@ function applyBusy(body: Body, block: BusyBlock, zone: string, p: Placing, store
 
 function commitBusy(write: Write, block: BusyBlock, status: number, p: Placing): void {
   // `reason` is the change's own and goes to the change log only: the note is the block's (C69).
-  const author = authorWithWords(write.db, write.caller, block.owner, readReason(write.body.reason));
+  const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
   const version = commitChangeSet(write.db, block.owner, author, (set) => writeBusy(write.db, set, block, p.patch));
   json(write.r.res, busyReply(write.db, write.r.deps.visibility(), block, version), status);
 }
@@ -219,7 +215,7 @@ async function createBusy(r: CalendarRequest): Promise<void> {
   for (const field of ["start", "end"]) {
     if (write.body[field] === undefined) throw invalid(`${field} is required`);
   }
-  const p = placing(write, owner);
+  const p = placing(write);
   commitBusy(write, applyBusy(write.body, emptyBusy(write, owner), zoneOfOwner(write, owner), p, undefined), 201, p);
 }
 
@@ -235,7 +231,7 @@ async function patchBusy(r: CalendarRequest): Promise<void> {
   const block = write && namedBusy(write);
   if (!write || !block) return;
   if (write.body.owner !== undefined && write.body.owner !== block.owner) throw invalid("A busy block stays on its calendar: leave owner out");
-  const p = placing(write, block.owner, { entity: "busy", id: block.id });
+  const p = placing(write, { entity: "busy", id: block.id });
   commitBusy(write, applyBusy(write.body, block, zoneOfOwner(write, block.owner), p, block), 200, p);
 }
 
@@ -244,7 +240,7 @@ async function removeBusy(r: CalendarRequest): Promise<void> {
   const block = write && namedBusy(write);
   if (!write || !block) return;
   const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
-  const version = commitChangeSet(write.db, block.owner, authorWithWords(write.db, write.caller, block.owner, reason), (set) => deleteBusy(write.db, set, block));
+  const version = commitChangeSet(write.db, block.owner, authorOf(write.caller, block.owner, reason), (set) => deleteBusy(write.db, set, block));
   json(r.res, { deleted: true, version });
 }
 
@@ -258,7 +254,7 @@ async function createTimeOff(r: CalendarRequest): Promise<void> {
   const to = readDay(write.body.to, "to");
   if (to < from || to > addDays(from, MAX_BUSY_DAYS - 1)) throw invalid(`to must be on or after from, at most ${MAX_BUSY_DAYS} days`);
   const zone = zoneOfOwner(write, owner);
-  const p = placing(write, owner);
+  const p = placing(write);
   const block: BusyBlock = {
     ...emptyBusy(write, owner), title: DAYS_OFF, allDay: true,
     note: placeWords(p, "note", readNote(write.body.note))?.value ?? null,
@@ -298,9 +294,9 @@ async function putOverride(r: CalendarRequest): Promise<void> {
   const date = readDay(r.params.date, "date");
   const reason = readReason(write.body.reason);
   // Replacing a day's change replaces its reason, so a private one goes unless this write gives one.
-  const p = placing(write, owner, { entity: "override", id: overrideId(owner, date) });
+  const p = placing(write, { entity: "override", id: overrideId(owner, date) });
   const given = placeWords(p, "reason", reason ?? null);
-  const author = authorWithWords(write.db, write.caller, owner, p.kept.has("reason") ? undefined : reason);
+  const author = authorOf(write.caller, owner, p.kept.has("reason") ? undefined : reason);
   const override: DayOverride = { owner, date, ...readOverrideBody(write.body), reason: given?.value ?? null, createdBy: author.actor };
   const version = commitChangeSet(write.db, owner, author, (set) => writeOverride(write.db, set, override, p.patch));
   json(r.res, overrideReply(write.db, r.deps.visibility(), override, version));
@@ -313,7 +309,7 @@ async function resetDay(r: CalendarRequest): Promise<void> {
   const override = readOverride(write.db, owner, readDay(r.params.date, "date"));
   if (!override) throw missing("override on that date");
   const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
-  const version = commitChangeSet(write.db, owner, authorWithWords(write.db, write.caller, owner, reason), (set) => deleteOverride(write.db, set, override));
+  const version = commitChangeSet(write.db, owner, authorOf(write.caller, owner, reason), (set) => deleteOverride(write.db, set, override));
   json(r.res, { deleted: true, version });
 }
 

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal } from "@/components/ui/icon"
+import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Repeat } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -25,6 +25,12 @@ export interface CrumbAncestor {
   title: string
 }
 
+/** The repeating Todo that made this Todo, named in the bar between the board (and the parent) and the Todo; it opens the repeat. */
+export interface CrumbRepeat {
+  title: string
+  onOpen: (event: React.MouseEvent<HTMLElement>) => void
+}
+
 function Csep() {
   return (
     <ChevronRight
@@ -39,6 +45,7 @@ export function CrumbBar({
   boardLabel,
   onBack,
   ancestors,
+  repeat,
   id,
   title,
   onOpenAncestor,
@@ -52,6 +59,8 @@ export function CrumbBar({
   boardLabel: string
   onBack: () => void
   ancestors: CrumbAncestor[]
+  /** Present for a Todo a repeating Todo made, when this reader may see the repeat. */
+  repeat?: CrumbRepeat | null
   id: string
   title: string
   onOpenAncestor: OpenTodoFromClick
@@ -114,6 +123,21 @@ export function CrumbBar({
               <Csep />
             </span>
           ))}
+          {repeat && (
+            <span className="flex min-w-0 flex-none items-center gap-2">
+              <button
+                type="button"
+                data-testid="task-crumb-repeat"
+                aria-label={`${repeat.title}, repeating. Open the repeating Todo`}
+                onClick={repeat.onOpen}
+                className="focus-outline -mx-1 flex max-w-[220px] items-center gap-1 rounded-md px-1 text-[13px] font-medium text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-primary)]"
+              >
+                <Repeat size={12} aria-hidden className="flex-none text-[var(--text-tertiary)]" />
+                <span className="min-w-0 truncate">{repeat.title}</span>
+              </button>
+              <Csep />
+            </span>
+          )}
           <button
             type="button"
             data-testid="task-copy-id"

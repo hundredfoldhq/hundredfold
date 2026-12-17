@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { context } from "../../gateway/__tests__/todo-route-harness.js";
 import {
-  at, busyBy, call, expectStatus, leaks, MONDAY, REASON, resetCast, send, startCast, TITLE, WORD, type Cast,
+  at, busyBy, call, expectStatus, hold, leaks, MONDAY, REASON, resetCast, send, startCast, TITLE, WORD, type Cast,
 } from "./private-words-harness.js";
 import { planned, settle, stopCalendar } from "./placement-harness.js";
 
 /**
  * Plan call C56.4: board hooks, their stored runs, Google, scheduler runs, quick fixes and notices read the row, which holds
- * none of a session's private words, so each tells busy time whoever asks. The words are written by the real routes.
+ * none of the private words kept apart, so each tells busy time whoever asks. No write makes private words now, so the words are
+ * written by the real routes and then held (`hold`), and what is read or fired afterwards is what the tests look at.
  */
 
 const spawnMock = vi.fn();
@@ -55,8 +56,16 @@ afterEach(() => stop?.());
 
 describe("board hooks", () => {
   it("are told busy time and time off with no title and no reason, and so are their stored runs", async () => {
-    await busyBy(cast.marked);
-    await expectStatus(call("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", reason: REASON, }, cast.marked), 201);
+    const busy = (await busyBy(cast.marked)).id;
+    const off = (await expectStatus(call("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", reason: REASON, note: REASON }, cast.marked), 201)).busy.id as string;
+    await flush();
+    hold(cast);
+    spawnMock.mockClear();
+    sent.length = 0;
+    cast.db.prepare("DELETE FROM calendar_hook_runs").run();
+    // The changes made once the words are kept apart are the ones the hooks are told of.
+    await expectStatus(call("PATCH", `/api/calendar/busy/${busy}`, { start: at(MONDAY, "12:00"), end: at(MONDAY, "13:00") }, cast.outsider), 200);
+    await expectStatus(call("PATCH", `/api/calendar/busy/${off}`, { to: undefined, note: undefined, start: "2027-01-06", end: "2027-01-08" }, cast.outsider), 200);
     await flush();
     // Both hooks fired, so a clean payload is not for want of one.
     expect(spawnMock.mock.calls.length).toBeGreaterThan(0);
@@ -78,6 +87,7 @@ describe("Google", () => {
   it("is pushed none of them: its wanted events are work, fixed times and deadlines", async () => {
     await busyBy(cast.marked);
     await expectStatus(call("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", reason: REASON }, cast.marked), 201);
+    hold(cast);
     await planned("Write the report", { estimateMin: 60 }, { dueAt: at("2027-01-08", "17:00") });
     await settle();
     const { wantedEvents } = await import("../google/wanted.js");
@@ -93,6 +103,7 @@ describe("the scheduler's run", () => {
     await busyBy(cast.marked);
     await expectStatus(call("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", reason: REASON }, cast.marked), 201);
     await expectStatus(call("PUT", "/api/calendar/overrides/2027-01-08", { owner: "@operator", kind: "off", reason: REASON }, cast.marked), 200);
+    hold(cast);
     const { runContext } = await import("../runs/context.js");
     const run = cast.registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: "route-worker" } as never);
     const input = runContext({ db: cast.db, owner: "@operator", runId: "run_words", sessionId: run.id, config: context.getConfig(), now: Date.parse(at(MONDAY, "08:00")) });
@@ -110,6 +121,7 @@ describe("quick fixes", () => {
     // Eight hours due by the end of the working day, with the working day taken by busy time.
     const todo = await planned("Write the report", { estimateMin: 480, noChunks: true, deadlineKind: "hard" }, { dueAt: at(MONDAY, "17:00") });
     await busyBy(cast.marked, { start: at(MONDAY, "09:00"), end: at(MONDAY, "17:00") });
+    hold(cast);
     await settle();
     for (const who of [undefined, cast.outsider, cast.unmarked]) {
       const reply = (await call("GET", `/api/work-items/${todo}/deadline-fixes`, undefined, who)).body;
@@ -130,6 +142,7 @@ describe("the whole database", () => {
     await busyBy(cast.marked);
     await send("POST", "/api/calendar/replan-from-now", { owner: "@operator", reason: REASON }, cast.marked);
     await expectStatus(call("PUT", "/api/calendar/overrides/2027-01-08", { owner: "@operator", kind: "off", reason: REASON }, cast.marked), 200);
+    hold(cast);
     const tables = cast.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'calendar_private_words'").pluck().all() as string[];
     const holding = tables.filter((name) => {
       try {

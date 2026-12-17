@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { openTabFromLink } from "@/components/nav-surface"
 import { ChevronRight, Repeat } from "@/components/ui/icon"
@@ -16,18 +17,24 @@ export function repeatText({ rule, fixedTime, preferredTime, paused }: Pick<Repe
   return `Repeats ${every.charAt(0).toLowerCase()}${every.slice(1)}${when}${paused ? " (paused)" : ""}`
 }
 
-export function RepeatLine({ repeat }: { repeat: RepeatWire }) {
+/** What opens a repeat from a Todo's page: the calendar, which opens the repeat it is told to once it is there. */
+export function useOpenRepeat(): (repeat: Pick<RepeatWire, "owner" | "seriesId">, event: MouseEvent<HTMLElement>) => void {
   const navigate = useNavigate()
+  return (repeat, event) => {
+    setCalendarUi({ owner: repeat.owner === "@operator" ? undefined : repeat.owner, focusSeries: repeat.seriesId })
+    openTabFromLink(event, () => void navigate("/calendar"))
+  }
+}
+
+export function RepeatLine({ repeat }: { repeat: RepeatWire }) {
+  const open = useOpenRepeat()
   const text = repeatText(repeat)
   return (
     <Link
       to={CALENDAR_TAB_HREF}
       data-testid="rail-repeat"
       aria-label={`${text}. Open the repeating Todo`}
-      onClick={(event) => {
-        setCalendarUi({ owner: repeat.owner === "@operator" ? undefined : repeat.owner, focusSeries: repeat.seriesId })
-        openTabFromLink(event, () => void navigate("/calendar"))
-      }}
+      onClick={(event) => open(repeat, event)}
       className="focus-outline group/repeat -mx-2 my-0.5 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-subheadline)] text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-quaternary)] max-[700px]:min-h-11"
     >
       <Repeat size={13} aria-hidden className="flex-none text-[var(--text-tertiary)]" />
