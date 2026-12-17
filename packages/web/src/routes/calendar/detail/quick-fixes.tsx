@@ -63,7 +63,7 @@ export function QuickFixes({ todoId, allow = () => true }: { todoId: string; all
   const { read, apply, result } = useFixes(todoId)
   const fixes = (read.data?.fixes ?? []).filter(allow)
   const quickest = fixes.findIndex((fix) => fix.state === "on_track")
-  if (read.isError) return <p role="alert" className="text-[12px] text-[var(--system-red)]">Couldn&apos;t load the quick fixes</p>
+  if (read.isError) return <p role="alert" className="text-[12px] text-[var(--warning-soft-foreground)]">Couldn&apos;t load the quick fixes</p>
   return (
     <div className="flex flex-col gap-1.5" data-testid="quick-fixes">
       {fixes.length > 0 && <p className="text-[11.5px] font-semibold text-[var(--text-secondary)]">Quick fixes</p>}

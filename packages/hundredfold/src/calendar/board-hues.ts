@@ -1,0 +1,95 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { departmentRecord } from "../gateway/department-registry.js";
+import { isPersonalBoard } from "./privacy/private-board.js";
+
+/**
+ * Which colour is which board (plan call C98). Nothing is stored: a personal board is violet, and the others take a hue
+ * in the order they were made, so adding a board never recolours another. It is worked out over every board there is, so
+ * that two people see one board in one colour whatever else each may read, and it is told only of what the reply already
+ * names: this runs on the narrowed reply (privacy/calendar-replies.ts), and a thing with no Todo or title there gets none.
+ */
+
+/** The personal hue. The others are 1 to `SHARED_HUES`, and then begin again (`--board-N` in the app's globals.css). */
+export const PERSONAL_HUE = 0;
+export const SHARED_HUES = 5;
+
+export interface BoardHue {
+  slug: string;
+  displayName: string | null;
+  hue: number;
+  personal?: true;
+}
+
+/** Every shared board in the order it was made. An archived one keeps its row, and so its place. */
+const SHARED_BOARDS_SQL = `
+  SELECT slug FROM departments
+   WHERE slug NOT IN (SELECT department FROM board_privacy WHERE personal_owner IS NOT NULL)
+   ORDER BY created_at, slug`;
+
+/** The hue of each board, as everyone sees it. A board that has held no Todo yet is the next one made. */
+export function boardHues(db: DatabaseType): (slug: string) => number {
+  const made = db.prepare(SHARED_BOARDS_SQL).pluck().all() as string[];
+  const place = new Map(made.map((slug, index) => [slug, index]));
+  return (slug) => (isPersonalBoard(db, slug) ? PERSONAL_HUE : 1 + (place.get(slug) ?? made.length) % SHARED_HUES);
+}
+
+/** The board of each of these Todos. A sub-Todo is on its root's. */
+const BOARD_OF_TODOS_SQL = `
+  SELECT item.id AS id, root.department AS board FROM work_items item JOIN work_items root ON root.id = item.root_id
+   WHERE root.department IS NOT NULL AND item.id IN (SELECT value FROM json_each(?))`;
+
+const BOARD_OF_SERIES_SQL = "SELECT id, board FROM calendar_series WHERE id IN (SELECT value FROM json_each(?))";
+
+const boardsBy = (db: DatabaseType, sql: string, ids: Iterable<string>): Map<string, string> =>
+  new Map((db.prepare(sql).all(JSON.stringify([...new Set(ids)])) as Array<{ id: string; board: string }>).map(({ id, board }) => [id, board]));
+
+interface Preview { seriesId: string; private: boolean }
+
+interface Reply {
+  blocks: object[];
+  deadlines: object[];
+  starts: object[];
+  unscheduled: object[];
+  atRisk: object[];
+  changedSinceSeen: object[];
+  previews: Preview[];
+}
+
+/** The Todo a row is about; none on one whose reader may not read it. */
+const todoOf = (row: object): string | undefined => (row as { todoId?: string }).todoId;
+
+/** The reply, with the board of each thing it names, and once for each of those boards what it is called and its hue. */
+export function withBoards<T extends Reply>(db: DatabaseType, reply: T) {
+  const lists = [reply.blocks, reply.deadlines, reply.starts, reply.unscheduled, reply.atRisk, reply.changedSinceSeen];
+  const ofTodo = boardsBy(db, BOARD_OF_TODOS_SQL, lists.flat().flatMap((row) => todoOf(row) ?? []));
+  const ofSeries = boardsBy(db, BOARD_OF_SERIES_SQL, reply.previews.flatMap((preview) => (preview.private ? [] : preview.seriesId)));
+  const named = new Set<string>();
+  const onBoard = (row: object, board: string | undefined): object => {
+    if (board === undefined) return row;
+    named.add(board);
+    return { ...row, board };
+  };
+  const todos = (rows: object[]) => rows.map((row) => onBoard(row, ofTodo.get(todoOf(row) ?? "")));
+  const hued = {
+    blocks: todos(reply.blocks), deadlines: todos(reply.deadlines), starts: todos(reply.starts), unscheduled: todos(reply.unscheduled), atRisk: todos(reply.atRisk),
+    changedSinceSeen: todos(reply.changedSinceSeen), previews: reply.previews.map((preview) => onBoard(preview, ofSeries.get(preview.seriesId))),
+  };
+  return { ...reply, ...hued, boards: describe(db, [...named]) };
+}
+
+/** The board a Todo is on and its hue, or null for one on none. */
+export function boardOfTodo(db: DatabaseType, todoId: string): BoardHue | null {
+  const board = boardsBy(db, BOARD_OF_TODOS_SQL, [todoId]).get(todoId);
+  return board === undefined ? null : describe(db, [board])[0]!;
+}
+
+/** The boards, in the order they were made, the personal one last, as the key lists them. */
+function describe(db: DatabaseType, slugs: string[]): BoardHue[] {
+  const hueOf = boardHues(db);
+  const made = new Map((db.prepare(SHARED_BOARDS_SQL).pluck().all() as string[]).map((slug, index) => [slug, index]));
+  const rank = (slug: string) => (hueOf(slug) === PERSONAL_HUE ? Infinity : made.get(slug) ?? made.size);
+  return slugs.sort((a, b) => (rank(a) === rank(b) ? a.localeCompare(b) : rank(a) - rank(b))).map((slug) => ({
+    slug, displayName: departmentRecord(slug).definition?.displayName ?? null, hue: hueOf(slug),
+    ...(hueOf(slug) === PERSONAL_HUE ? { personal: true as const } : {}),
+  }));
+}

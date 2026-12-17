@@ -1,65 +1,39 @@
-import type { BlockWire, BusyWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
+import type { BlockWire, BusyWire, CalendarWire, ExternalWire, PreviewWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { Ban, Check, Clock, Globe, Pin, Repeat, Sparkles, TriangleAlert, type IconComponent } from "@/components/ui/icon"
+import { Check, Pin, Repeat, TriangleAlert, type IconComponent } from "@/components/ui/icon"
+import { boardLook, NO_BOARD, type BoardLook } from "../board"
 import { busyKindName, busyName, DEADLINE_STATE } from "../labels"
 import { chunkOf, isDone, type CalendarItem } from "../model"
 
-/* What a card says and how it is tinted. The tint never says anything the words and the icon do not. */
+/* What a card says and how it is drawn (CALENDAR-LOOK.md, rules 4, 6 and 9). The fill says what a thing is and the colour
+ * whose board it is on, and neither says anything the words of its name do not. */
 
-export type Tone = "work" | "pinned" | "done" | "busy" | "block" | "event" | "warning" | "danger" | "skipped" | "preview"
+/** What a thing is: solid, tinted, outlined, flat grey, hatched or dashed (calendar.css). */
+export type Tone = "work" | "done" | "skipped" | "event" | "off" | "block" | "preview"
 
 export interface CardText {
   title: string
+  /** Everything else its name says, whatever the card has room for. */
   sub: string
-  icon: IconComponent
+  /** The second line, after the time: how much of the Todo this is, and whose guess its length is. */
+  detail: string
   tone: Tone
-  struck?: boolean
-  /** The second line is a note: wrapped as far as the card has room, then cut, and said whole in the card's name. */
-  wrapSub?: boolean
-  /** What the card's accessible name says before its second line and its time, where that is not the title. */
-  name?: string
-  /** Its length is a guess until a person confirms it: drawn dashed, and said in words. */
-  guess?: boolean
+  /** Done, will miss its deadline, pinned or repeats. Nothing has an icon for what it is. */
+  mark?: IconComponent
+  board: BoardLook
+  /** A Todo's number, for a card with the column to itself. */
+  todoId?: string
+  /** Why the time is blocked, set inside the hatching as far as it has room. */
+  note?: string
+  /** It takes no time from the plan: ignored, or free in Google. */
+  faint?: boolean
 }
 
-/** Opaque, as the mock-ups draw them: hour lines and closed hours pass behind a card, not through its words. */
-export const TONE_CLASS: Record<Tone, string> = {
-  work: "bg-[color-mix(in_oklab,var(--accent)_15%,var(--bg))] border-[color-mix(in_oklab,var(--accent)_32%,transparent)]",
-  pinned: "bg-[color-mix(in_oklab,var(--system-purple)_13%,var(--bg))] border-[color-mix(in_oklab,var(--system-purple)_36%,transparent)]",
-  done: "bg-[var(--bg)] border-[var(--separator)]",
-  busy: "bg-[var(--default)] border-[color-mix(in_oklab,var(--foreground)_10%,transparent)]",
-  // Hatching is blocked time, and nothing else: a note sits inside it, over a plain ground so it reads.
-  block: "border-transparent bg-[var(--bg)] bg-[repeating-linear-gradient(135deg,transparent,transparent_5px,var(--fill-secondary)_5px,var(--fill-secondary)_7px)]",
-  // A fixed event is outlined, as every event is, and keeps work out of its time.
-  event: "bg-[var(--bg)] border-[var(--text-primary)]",
-  warning: "bg-[color-mix(in_oklab,var(--accent)_15%,var(--bg))] border-[var(--warning)]",
-  danger: "bg-[color-mix(in_oklab,var(--danger)_15%,var(--bg))] border-[var(--danger)]",
-  // A skipped occurrence stays on its day, faded and dashed, and says so in words.
-  skipped: "border-dashed border-[var(--separator)] bg-[var(--bg)] opacity-60",
-  // A repeat that is not a Todo yet: dashed, as the look rules say, and never filled as work is.
-  preview: "border-dashed border-[color-mix(in_oklab,var(--accent)_55%,transparent)] bg-[var(--bg)]",
-}
+/** `~45m`: an estimate nobody has confirmed. The name says whose guess it is (FR-013). */
+const isGuess = (block: BlockWire): boolean => Boolean(block.estimateMin && block.estimateKind && block.estimateKind !== "confirmed" && !isDone(block))
 
-function riskTone(block: BlockWire): Tone | undefined {
-  if (block.deadlineState === "will_miss" || block.deadlineState === "missed") return "danger"
-  return block.deadlineState === "at_risk" ? "warning" : undefined
-}
-
-function blockLook(block: BlockWire): Pick<CardText, "icon" | "tone" | "struck" | "guess"> {
-  if (!block.todoId) return { icon: Ban, tone: "busy" }
-  if (isDone(block)) return { icon: Check, tone: "done", struck: true }
-  const pinned = block.pinned || block.source === "fixed"
-  const risk = riskTone(block)
-  if (risk) return { icon: TriangleAlert, tone: risk }
-  if (pinned) return { icon: block.source === "fixed" ? Clock : Pin, tone: "pinned" }
-  return { icon: Sparkles, tone: "work", guess: guessText(block) !== "" }
-}
-
-/** `Suggested ~45m`: an estimate nobody has confirmed, marked with whose guess it is (FR-013). */
-function guessText(block: BlockWire): string {
-  if (!block.estimateMin || !block.estimateKind || block.estimateKind === "confirmed" || isDone(block)) return ""
-  return `${block.estimateKind === "suggested" ? "Suggested" : "Default"} ~${formatMinutes(block.estimateMin)}`
-}
+const guessName = (block: BlockWire): string =>
+  (isGuess(block) ? `${block.estimateKind === "suggested" ? "Suggested" : "Default"} ~${formatMinutes(block.estimateMin!)}` : "")
 
 function progressText(block: BlockWire): string {
   if (isDone(block)) return "Done"
@@ -73,17 +47,55 @@ export interface RepeatLook {
   stack: string
 }
 
-const repeatNote = (repeat?: RepeatLook): string => (repeat?.skipped ? "Skipped" : repeat?.stack ?? "")
+/** What is known of a block beyond itself. */
+export interface BlockContext {
+  blocks: BlockWire[]
+  parentId?: string
+  repeat?: RepeatLook
+  /** It overlaps time that is taken (a meeting, blocked time), and is kept there. */
+  conflict?: boolean
+}
 
-/** The second line of a block: the Todo, which chunk this is, and every state its tint stands for. */
-function blockSub(block: BlockWire, blocks: BlockWire[], parentId: string | undefined, repeat?: RepeatLook): string {
-  if (!block.todoId) return "Busy"
+const late = (block: BlockWire): boolean => Boolean(block.deadlineState && block.deadlineState !== "on_track") && !isDone(block)
+
+/** The one icon a block may have, the most pressing of what is true of it. */
+function markOf(block: BlockWire, { repeat, conflict }: BlockContext): IconComponent | undefined {
+  if (repeat?.skipped) return undefined
+  if (isDone(block)) return Check
+  if (late(block) || conflict) return TriangleAlert
+  if (block.pinned || block.source === "fixed") return Pin
+  return repeat ? Repeat : undefined
+}
+
+const chunkText = (blocks: BlockWire[], block: BlockWire): string => {
   const chunk = chunkOf(blocks, block)
-  const state = block.deadlineState && block.deadlineState !== "on_track" && !isDone(block) ? DEADLINE_STATE[block.deadlineState] : ""
-  const kind = block.source === "fixed" ? "Fixed time" : block.pinned ? "Pinned" : ""
+  return chunk ? `${chunk.index} of ${chunk.of}` : ""
+}
+
+const held = (block: BlockWire): string => (block.source === "fixed" ? "Fixed time" : block.pinned ? "Pinned" : "")
+
+function toneOf(block: BlockWire, repeat: RepeatLook | undefined): Tone {
+  if (repeat?.skipped) return "skipped"
+  return isDone(block) ? "done" : "work"
+}
+
+/** The Todo, which chunk of it this is, and every state its look stands for, in words. */
+function blockName(block: BlockWire, context: BlockContext): string {
+  const { repeat, parentId, conflict, blocks } = context
   return [
-    repeatNote(repeat), state, block.todoId, parentId && `under ${parentId}`, chunk && `${chunk.index} of ${chunk.of}`, kind, guessText(block), progressText(block),
+    repeat?.skipped ? "Skipped" : repeat?.stack, late(block) && DEADLINE_STATE[block.deadlineState!], conflict && "Overlaps time that is taken", block.todoId,
+    parentId && `under ${parentId}`, chunkText(blocks, block), held(block), guessName(block), progressText(block),
   ].filter(Boolean).join(" · ")
+}
+
+function blockText(block: BlockWire, board: BoardLook, context: BlockContext): CardText {
+  if (!block.todoId) return { title: block.title ?? "Busy", sub: "", detail: "", tone: "off", board: NO_BOARD }
+  const { repeat, blocks } = context
+  const state = repeat?.skipped ? "Skipped" : repeat?.stack
+  return {
+    title: block.title ?? "Busy", sub: blockName(block, context), tone: toneOf(block, repeat), mark: markOf(block, context), board, todoId: block.todoId,
+    detail: [state, chunkText(blocks, block), isGuess(block) && `~${formatMinutes(block.estimateMin!)}`].filter(Boolean).join(" · "),
+  }
 }
 
 /** Where an event came from, the Todo made of it, and whether work may be placed over it. */
@@ -96,22 +108,32 @@ export const PREVIEW_SUB = "Repeating, not a Todo yet"
 /** A repeat that is private to a reader has no title to give; it is still a repeat, and says so. */
 export const previewTitle = (preview: PreviewWire): string => preview.title || "Repeating Todo"
 
-const previewText = (preview: PreviewWire): CardText => ({ title: previewTitle(preview), sub: PREVIEW_SUB, icon: Repeat, tone: "preview" })
-
-/** A Block time says its note, which is why it was blocked; the others say what kind of time they are. */
+/** Blocked time says its note in the hatching; an event is outlined; the rest is flat grey. */
 function busyText(busy: BusyWire): CardText {
   const kind = busyKindName(busy)
-  if (busy.kind === "block" && !busy.allDay) return { title: busyName(busy), sub: busy.note ?? "", icon: Ban, tone: "block", wrapSub: true, name: busy.title ? kind : "" }
-  return { title: busyName(busy), sub: busy.repeat ? `${kind} · Repeats` : kind, icon: busy.repeat ? Repeat : Ban, tone: busy.kind === "event" && !busy.allDay ? "event" : "busy" }
+  const title = busyName(busy)
+  const sub = [title !== kind && kind, busy.repeat && "Repeats", busy.note].filter(Boolean).join(" · ")
+  if (busy.kind === "block" && !busy.allDay) return { title, sub, detail: "", tone: "block", board: NO_BOARD, note: [busy.title, busy.note].filter(Boolean).join(": ") || "Blocked" }
+  const event = busy.kind === "event" && !busy.allDay
+  return { title, sub, detail: "", tone: event ? "event" : "off", mark: event && busy.repeat ? Repeat : undefined, board: NO_BOARD }
 }
 
-const externalText = (external: ExternalWire): CardText => ({ title: external.title ?? "Busy", sub: eventSub(external), icon: Globe, tone: "busy" })
+const externalText = (external: ExternalWire): CardText => ({
+  title: external.title ?? "Busy", sub: [eventSub(external), external.todoId && (external.doneMin ?? 0) > 0 && "Done"].filter(Boolean).join(" · "), detail: "", tone: "event",
+  board: NO_BOARD, faint: external.ignored || external.busy === false, mark: doneEvent(external) ? Check : undefined,
+})
 
-export function cardText(item: CalendarItem, blocks: BlockWire[], parentId?: string, repeat?: RepeatLook): CardText {
-  if (item.kind === "block") {
-    const look: Pick<CardText, "icon" | "tone" | "struck"> = repeat?.skipped ? { icon: Ban, tone: "skipped", struck: true } : blockLook(item.block)
-    return { title: item.block.title ?? "Busy", sub: blockSub(item.block, blocks, parentId, repeat), ...look }
-  }
+/** The Todo an event was made into has had the whole of its time counted. */
+const doneEvent = (event: ExternalWire): boolean =>
+  Boolean(event.todoId) && (event.doneMin ?? 0) * 60_000 >= Date.parse(event.end) - Date.parse(event.start)
+
+/** The blocks that lie over time that is taken, which carry the At risk icon (the placer lists them as conflicts). */
+export const conflictsIn = (data: Pick<CalendarWire, "atRisk">): ReadonlySet<string> =>
+  new Set(data.atRisk.flatMap((item) => (item.kind === "conflict" && item.blockId ? [item.blockId] : [])))
+
+export function cardText(item: CalendarItem, data: Pick<CalendarWire, "blocks" | "boards">, context: Omit<BlockContext, "blocks"> = {}): CardText {
+  if (item.kind === "block") return blockText(item.block, boardLook(data, item.block.board), { ...context, blocks: data.blocks })
   if (item.kind === "busy") return busyText(item.busy)
-  return item.kind === "preview" ? previewText(item.preview) : externalText(item.external)
+  if (item.kind === "external") return externalText(item.external)
+  return { title: previewTitle(item.preview), sub: PREVIEW_SUB, detail: "", tone: "preview", mark: Repeat, board: boardLook(data, item.preview.board) }
 }

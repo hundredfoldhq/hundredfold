@@ -1,5 +1,7 @@
 # The calendar's look: two directions
 
+**Boards was chosen, and is built.** Daylight stays here as the one that was not.
+
 The shipped calendar works and looks generic. These mock-ups redraw it twice, over the same invented
 fortnight, so that the only thing to compare is the design. They are pictures, not product code.
 
@@ -44,7 +46,7 @@ A calendar change that breaks one of these goes back. Each can be checked on a s
 
 | # | Rule | How to check | Shipped |
 |---|---|---|---|
-| 1 | The calendar comes first. The hours start within 200px of the top of the window at 1440 by 900, in the tab and in the sidebar. On a phone, the same 200px. That is with two rows of Due and one of Any time, the most there are before someone asks for more | Measure the top of the scrolling hours | About 620px |
+| 1 | The calendar comes first. The hours start within 200px of the top of the window at 1440 by 900, in the tab and in the sidebar. On a phone, the same 200px, with other tabs open or not. That is with two rows of Due and one of Any time, the most there are before someone asks for more. A phone with other tabs open has one row of Due | Measure the top of the scrolling hours | About 620px |
 | 2 | One ground. The grid sits on `--surface` and runs to the edges of the pane | No background or radius on anything that holds the grid | Grey well, 16px radius |
 | 3 | No bands. Nothing full-width and tinted stands above the grid. Scheduler status is one 32px text button that opens the rest | Look for a tinted row | Two |
 | 4 | Say it once. A deadline that will be missed is red on the deadline. Its work carries the icon and no red | Count the red things for one deadline | One for the deadline and one for every block |
@@ -110,10 +112,11 @@ all of them (`cal-lists`). On a phone the same details open in a sheet, and the 
 
 ## For whoever builds it
 
-- **Board colours.** Boards store no colour today. Give the personal board violet and the others a hue
+- **Board colours.** Boards store no colour. The personal board is violet and the others take a hue
   each in the order they were made, so that adding a board never recolours another. After the last one
-  they repeat. Choosing a colour by hand can come later. There is no red, orange or yellow among them, because
-  those mean late and at risk.
+  they repeat. The gateway works it out (`calendar/board-hues.ts`) and the app draws `--board-0` to `--board-5`
+  (`globals.css`). Choosing a colour by hand can come later. There is no red, orange or yellow among them, because
+  those mean late and at risk. A Todo on no board is grey.
 
   | Token | Light | Dark |
   |---|---|---|
@@ -121,24 +124,60 @@ all of them (`cal-lists`). On a phone the same details open in a sheet, and the 
   | Green | `oklch(52% .095 178)` | `oklch(52% .095 178)` |
   | Plum | `oklch(41% .17 340)` | `oklch(42% .17 338)` |
   | Violet, personal | `oklch(55% .2 302)` | `oklch(56% .2 302)` |
+  | Moss | `oklch(55% .14 128)` | `oklch(55% .14 128)` |
+  | Forest | `oklch(41% .11 148)` | `oklch(44% .12 150)` |
 
-  These four pass `node build/hues.mjs`, which is rule 15. They differ in lightness as well as hue, because
+  These six pass `node build/hues.mjs`, which is rule 15. They differ in lightness as well as hue, because
   hue alone does not survive colour blindness: an earlier blue and violet were one colour to some people. There
-  is no plain blue, because the accent is one. Two more have to be picked when it is built, and pass
-  the same script. A deep forest green (28%, hue 138) is far enough from all four, but is hard to see on the
-  dark surface.
+  is no plain blue, because the accent is one. A slate was tried and is too near plum for colour-blind eyes, and a
+  brown is too near the ink of "at risk".
 - **Board colours as dots.** The values above are made to sit behind white text, so a small dot of one is
   under 3:1 on a dark surface. There, mix 30% white into it (3.8:1 or better). The picked day in a phone's
   month is the other way round: dark in the light theme, white in the dark one.
-- **The date picker needs a time field too.** `date-picker-content.tsx` draws its own month but still uses
-  the browser's `<input type="time">`. `cal-block` draws the replacement: a field that opens a list of
-  quarter hours, with the length beside each end time.
-- **Short blocks on a phone.** A 15 minute block is 22px tall at 88px an hour. Its touch area reaches up
-  to 44px. Where another block ends right above it, the two areas overlap and the later one wins.
-- **`AGENTS.md` section 7 is out of date.** It describes glass stylesheets that have been removed. These
-  mock-ups follow what ships: HeroUI's default theme with the changes in `globals.css`, and no blur.
+- **Dates and times are the app's own.** `time-field.tsx` is the field `cal-block` draws: typed into, or opened on a
+  list of quarter hours, with the length beside each end time, and 24:00 as an end. `date-field.tsx` opens the app's month.
+  No calendar screen uses the browser's (`look-rules.test.ts`).
+- **Short blocks on a phone.** A 15 minute block is 22px tall at 88px an hour. Its touch area reaches 44px up and 44px
+  down, but only over empty time: it lies under every block, so a tap on any part of a block that can be seen opens that
+  block. One with others right above and right below it has only its own 22px; the phone's Week lists it in a full row.
+
+## What the mock-ups do not draw
+
+Settled while it was built, on real days.
+
+- **The phone's top.** The app's own 48px bar stands down while the calendar is in front, and for no other tab. The strip of
+  tabs stays when other tabs are open, as it is the way to them. To keep rule 1 under it, the day's name is smaller and Due has
+  one row, then its count: the hours start at 198px with the strip and at 196px without. What the bar offered is still there.
+  Back to the chats is Chat in the bar at the foot, and New chat and Search are at the end of the view's menu. The bar's
+  Chat or CLI switch and Open beside say nothing about a calendar, and are with the chats. The phone's own back is as it was.
+- **All-day events** share the Any time row, outlined, under the same limit of one. When the row holds nothing else it is
+  called All day.
+- **A day off's name** takes the place of the word Off in the day's head where all of it fits, and is always in its spoken name
+  and its tooltip. It is also said by the date in the row of days and in both months, and on a phone under the day while it
+  fits, over the lists of Week and Month, and in the view's menu. Off opens the Days off it is from.
+- **The sidebar and the scheduler.** Nothing while all is well. A row at the foot when it has moved something, is at work, or
+  needs somebody: a run that failed, Google access that has expired or a sync that fails, a problem in the calendar's config
+  file, or a price that is not known.
+- **What does not fit whole is left out.** A time in a narrow card is there or it is not, and never "11:30–1…": the part goes
+  first, then the time. Spare time in a day's head goes the same way. A phone's hours have a wider margin than the desktop's, so
+  that "Any time" stays clear of the edge of the screen.
+- **Two at once in a narrow column** (under about 124px, as with the lists open beside a week) are laid a step over one another
+  like four or more, as half of it would break every word.
+- **Editors.** One that somebody has changed, by typing or by choosing, stays open whatever happens behind it: a press
+  elsewhere, a scroll, other days, another view. Only Escape, its × and Cancel close it. One nobody has changed goes with what it was
+  opened from. There is never a second, in the tab or in the sidebar: one that has been changed keeps the focus and nothing opens
+  over it, and one that has not gives way. Its buttons stay in view however short the window is.
+- **Four or more at once** are dealt at shorter steps, as far as they fit, and the one under the pointer or the focus comes to
+  the front. The keyboard goes through a day in the order of its times, with blocked time among the rest.
+- **Forest on a dark surface** was looked at as well as measured: as a block it stands clear of the ground (2.4:1,
+  where indigo is 2.1:1), and as a dot it is lifted like the others, to 4.8:1. Its dot and the green's are the nearest of any two
+  (6.9 apart), so the list under a phone's month names each board.
 
 ## Checks
+
+What shipped is held to the rules by `look-rules.test.ts` (2, 5, 6, 7, 14, 15, 16, from the sources) and by
+`e2e/ui-capture/calendar-look/measure.mjs` (1 to 5 and 7 to 16, in the page). The `look-*` screens of `scripts/capture-ui.sh` draw
+the app over the same fortnight as these mock-ups, so that the two can be laid side by side.
 
 `node build/check.mjs calendar-boards` and `calendar-daylight` render all 24 screens in both themes:
 no errors, no page scroll, no contrast failure. The checker used to skip text on a gradient. It now

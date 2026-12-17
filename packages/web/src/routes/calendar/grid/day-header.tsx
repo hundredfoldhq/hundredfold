@@ -1,59 +1,71 @@
-import type { DayLoadWire } from "@/lib/calendar-api"
+import { useRef } from "react"
+import type { BusyWire, DayLoadWire } from "@/lib/calendar-api"
 import { Moon, TriangleAlert } from "@/components/ui/icon"
-import { cn } from "@/lib/utils"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { setCalendarUi } from "../calendar-store"
+import { BusyEditor } from "../editors/busy-editor"
 import { DayMenu } from "../editors/day-menu"
+import { useEditor } from "../editors/editor-host"
+import { DAYS_OFF, offName } from "../labels"
 import { isDayOff, type DayModel } from "../model"
 import { dayLong, dayNumber, weekdayShort } from "../time"
 
-/** Planned work against the free time of the day, in words and as a bar (FR-035). */
-export function loadWords(load: DayLoadWire): { planned: string; rest: string; over: boolean } {
-  const planned = formatMinutes(load.plannedMin)
+/** The time left in the working day, or how far work runs past it (FR-035): `2h free`, `15m over`. */
+export function loadWords(load: DayLoadWire): { length: string; word: "over" | "free"; over: boolean; easy: boolean } {
   const spare = load.freeMin - load.plannedMin
-  if (load.level === "over") return { planned, rest: `Over ${formatMinutes(Math.max(0, -spare))}`, over: true }
-  const free = `${formatMinutes(Math.max(0, spare))} free`
-  return { planned, rest: load.level === "near" ? `Near capacity · ${free}` : free, over: false }
+  const over = load.level === "over"
+  return { length: formatMinutes(Math.abs(spare)), word: over ? "over" : "free", over, easy: !over && spare >= 60 }
 }
 
-const BAR: Record<DayLoadWire["level"], string> = { ok: "bg-[var(--accent)]", near: "bg-[var(--warning)]", over: "bg-[var(--danger)]" }
-
 function Load({ load }: { load: DayLoadWire }) {
-  const words = loadWords(load)
-  const percent = Math.min(100, load.loadPercent ?? (load.plannedMin > 0 ? 100 : 0))
+  const { length, word, over, easy } = loadWords(load)
   return (
-    <div data-testid="day-load">
-      <span role="meter" aria-label="Day load" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`${words.planned} planned, ${words.rest}`} className="block h-1.5 overflow-hidden rounded-full bg-[var(--fill-secondary)]">
-        <span className={cn("block h-full rounded-full", BAR[load.level])} style={{ width: `${percent}%` }} />
-      </span>
-      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums text-[var(--text-secondary)]">
-        <span className="font-semibold text-[var(--text-primary)]">{words.planned}</span>
-        <span className="inline-flex items-center gap-0.5">
-          {words.over && <TriangleAlert size={11} aria-hidden />}
-          {words.rest}
-        </span>
-      </span>
-    </div>
+    <span data-testid="day-load" className="cal-hd__load" data-over={over ? "" : undefined} data-easy={easy ? "" : undefined} title={`${length} ${word}, ${formatMinutes(load.plannedMin)} planned`}>
+      {over && <TriangleAlert size={12} aria-hidden />}
+      {over ? <><span>{length}</span> <span>{word}</span></> : <span>{length} {word}</span>}
+    </span>
   )
 }
 
+/** A day off, which opens the Days off that make it one. What they are called stands over the word where all of it fits. */
+export function DayOff({ timeOff, calendarZone, owner, sheet }: { timeOff: readonly BusyWire[]; calendarZone: string; owner: string | undefined; sheet: boolean }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const editor = useEditor(button)
+  const [busy] = timeOff
+  const name = offName(timeOff)
+  if (!busy) return <span className="cal-hd__load"><Moon size={12} aria-hidden /><span><span className="sr-only">Day </span>Off</span></span>
+  return (
+    <button
+      ref={button}
+      type="button"
+      className="cal-hd__load"
+      data-named={name === DAYS_OFF ? undefined : ""}
+      aria-label={`Off: ${name}`}
+      title={name}
+      onClick={() => editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={calendarZone} sheet={sheet} onClose={close} />)}
+    >
+      <Moon size={12} aria-hidden /><span>Off</span>{name !== DAYS_OFF && <span data-testid="off-name" className="cal-hd__name">{name}</span>}
+    </button>
+  )
+}
+
+/** A day's name, which opens the day, what is left of it, and its menu. */
 export function DayHeader({ day, owner, sheet }: { day: DayModel; owner: string | undefined; sheet: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 border-l border-[var(--separator)] px-1.5 py-1" data-testid={`day-header-${day.day}`}>
-      <div className="flex items-center justify-between gap-1">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <h3 aria-label={dayLong(day.day)} className={cn("min-w-0 truncate text-[12px] font-semibold text-[var(--text-secondary)]", day.isToday && "text-[var(--accent-soft-foreground)]")}>
-            {weekdayShort(day.day)} <span className="text-[17px] text-[var(--text-primary)]">{dayNumber(day.day)}</span>
-          </h3>
-          {day.isToday && <span className="flex-none rounded-full bg-[var(--accent)] px-1.5 text-[11px] font-semibold text-[var(--accent-foreground)]">Today</span>}
-        </div>
-        <DayMenu day={day} owner={owner} sheet={sheet} />
+    <div className="cal-hd" data-today={day.isToday ? "" : undefined} data-testid={`day-header-${day.day}`}>
+      <div className="cal-hd__row">
+        <h2 className="flex">
+          <button type="button" className="cal-hd__open" aria-label={`${dayLong(day.day)}${day.isToday ? ", today" : ""}. Open the day`} onClick={() => setCalendarUi({ anchor: day.day, mode: "day" })}>
+            <span className="cal-hd__wd">{weekdayShort(day.day)}</span>
+            <span className="cal-hd__n">{dayNumber(day.day)}</span>
+          </button>
+        </h2>
+        {isDayOff(day)
+          ? <DayOff timeOff={day.timeOff} calendarZone={day.calendarZone} owner={owner} sheet={sheet} />
+          // A day with no working hours and nothing planned has no load to speak of.
+          : day.load && day.load.freeMin + day.load.plannedMin > 0 && <Load load={day.load} />}
       </div>
-      {isDayOff(day) ? (
-        <p className="flex items-center gap-1 text-[11.5px] text-[var(--text-secondary)]"><Moon size={12} aria-hidden />Day off</p>
-      ) : (
-        // A day with no working hours and nothing planned has no load to speak of.
-        day.load && day.load.freeMin + day.load.plannedMin > 0 && <Load load={day.load} />
-      )}
+      <div className="cal-hd__menu"><DayMenu day={day} owner={owner} sheet={sheet} /></div>
     </div>
   )
 }

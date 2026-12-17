@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { lineDiff } from '@/lib/tool-summary'
 import { nearChanges } from '../calendar/plan/file-changes'
 import { withCurrent } from '../calendar/plan/rows'
-import { endFromField, hoursLike, hoursLines, hoursProblem, tidyHours } from '../calendar/plan/schedule-form'
+import { hoursLike, hoursLines, hoursProblem, tidyHours } from '../calendar/plan/schedule-form'
 import { zoneNames } from '../calendar/plan/time-zones'
 
 describe('a schedule’s hours', () => {
@@ -17,14 +17,14 @@ describe('a schedule’s hours', () => {
     [{ mon: [['09:00', '09:00']] }, 'Monday: an end must be after its start'],
     [{ tue: [['13:00', '15:00'], ['09:00', '13:30']] }, 'Tuesday: two times overlap'],
     [{ wed: [['', '10:00']] }, 'Wednesday: give every time'],
+    [{ wed: [['9 o', '10:00']] }, 'Wednesday: give every time'],
     [{ wed: [['22:00', '24:00'], ['20:00', '22:00']] }, null],
   ])('checks %j', (weekly, problem) => {
     expect(hoursProblem(weekly as never)).toBe(problem)
   })
 
-  it('is sent sorted and without its days off, midnight as 24:00', () => {
+  it('is sent sorted and without its days off', () => {
     expect(tidyHours({ mon: [['13:00', '15:00'], ['09:00', '12:00']], sat: [] })).toEqual({ mon: [['09:00', '12:00'], ['13:00', '15:00']] })
-    expect(endFromField('00:00')).toBe('24:00')
   })
 
   it('starts a day turned on from the working day nearest it', () => {

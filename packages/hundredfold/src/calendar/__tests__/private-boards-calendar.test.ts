@@ -132,7 +132,7 @@ describe("GET /api/calendar", () => {
 
     const conflicts = (await asOperatorCalendar(outsider)).atRisk.filter((item: { kind: string }) => item.kind === "conflict");
     // Once, however many hidden blocks lie over it, under the reader's own Todo and block.
-    expect(conflicts).toEqual([{ kind: "conflict", todoId: open, title: "release", blockId: mine, with: { kind: "busy" } }]);
+    expect(conflicts).toEqual([{ kind: "conflict", todoId: open, title: "release", board: "platform", blockId: mine, with: { kind: "busy" } }]);
     expect(leaks(conflicts, pinned, second)).toBe(false);
   });
 

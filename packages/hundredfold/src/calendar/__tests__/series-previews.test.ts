@@ -74,7 +74,7 @@ describe("which days have a preview", () => {
     expect(made.occurrences.map((row) => row.periodStart)).toEqual([MONDAY]);
     const previews = await previewsOf();
     expect(days(previews)).toEqual(["2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-09", "2027-01-10", "2027-01-11"]);
-    expect(previews[0]).toEqual({ seriesId: made.id, date: "2027-01-05", start: null, end: null, title: "Stretch", private: false });
+    expect(previews[0]).toEqual({ seriesId: made.id, date: "2027-01-05", start: null, end: null, title: "Stretch", private: false, board: "platform" });
   });
 
   it("is a fixed time's own start and end, kept as the local time on the days the clocks change", async () => {

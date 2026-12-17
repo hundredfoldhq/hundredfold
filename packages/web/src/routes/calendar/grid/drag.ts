@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import { DAY_MIN } from "../time"
+import { edgeScroll, hoursOf } from "./edge-scroll"
 
 /* Desktop drag on the grid: move a block, pull its end, or place a Todo from the side list. The list and the
  * grid are different trees (sidebar and tab), so the columns are found in the document by their data
@@ -93,12 +94,18 @@ export function startDrag(event: React.PointerEvent, spec: DragSpec, onDrop: (ta
   if (event.button !== 0 || event.pointerType === "touch") return
   const { clientX: startX, clientY: startY } = event
   const home = event.currentTarget.closest<HTMLElement>("[data-cal-column]")
+  const follow = (x: number, y: number) => set({ ...spec, x, y, target: targetAt(spec, home, x, y) })
+  const edge = edgeScroll(() => { if (state) follow(state.x, state.y) })
   const onMove = (move: PointerEvent) => {
-    if (!state && Math.hypot(move.clientX - startX, move.clientY - startY) < LIFT_PX) return
+    const { clientX, clientY } = move
+    if (!state && Math.hypot(clientX - startX, clientY - startY) < LIFT_PX) return
     move.preventDefault()
-    set({ ...spec, x: move.clientX, y: move.clientY, target: targetAt(spec, home, move.clientX, move.clientY) })
+    follow(clientX, clientY)
+    // Out past the hours there is no area under the pointer: they are still those of the column it was taken from.
+    edge.at(hoursOf(document.elementFromPoint?.(clientX, clientY)) ?? hoursOf(home), clientY)
   }
   const finish = (commit: boolean) => {
+    edge.stop()
     window.removeEventListener("pointermove", onMove)
     window.removeEventListener("pointerup", onUp)
     window.removeEventListener("pointercancel", onCancel)

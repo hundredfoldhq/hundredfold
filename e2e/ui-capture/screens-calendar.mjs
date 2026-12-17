@@ -10,7 +10,7 @@ const PLAN_READY = 'Add a step for the changelog'
 
 /** The day, inside `place`. The person's own calendar starts off, and the first of these captures turns it on. */
 async function showDay(place) {
-  const day = place.getByTestId('scheduler-bar').first()
+  const day = place.getByTestId('time-grid').first()
   const enable = place.getByRole('button', { name: 'Turn on calendar' })
   await day.or(enable).waitFor({ timeout: 10_000 })
   if (await enable.isVisible()) await enable.click()
@@ -172,10 +172,14 @@ async function openTab(page) {
   return tab
 }
 
-/** A view of the tab: a build before the Month view has no such radio and is left on its week. */
+/** A view of the tab, or of a phone, which has a menu of them: a build before the Month view has no such radio and is left on its week. */
 async function chooseView(page, place, name) {
   const radio = place.getByRole('radio', { name, exact: true })
-  if (await radio.count()) await radio.check({ force: true })
+  const menu = place.getByRole('button', { name: /^View: / })
+  if (await menu.count()) {
+    await menu.click()
+    await page.getByRole('menuitemradio', { name, exact: true }).click()
+  } else if (await radio.count()) await radio.check({ force: true })
   await page.waitForTimeout(800)
 }
 
@@ -288,7 +292,7 @@ export const GRID_SCREENS = [
     viewports: ['narrow'],
     title: 'Phone: the day as the grid, at 88px an hour',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     setup: midMorning,
     prepare: async (page) => {
       await showDay(page)
@@ -301,7 +305,7 @@ export const GRID_SCREENS = [
     viewports: ['narrow'],
     title: 'Phone: a small month, a mark on the days that hold something, and the picked day under it',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     setup: midMorning,
     prepare: async (page) => {
       await showDay(page)
@@ -314,7 +318,7 @@ export const GRID_SCREENS = [
     viewports: ['narrow'],
     title: 'Phone: a tap on an empty hour opens the menu as a bottom sheet',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     setup: midMorning,
     prepare: async (page) => {
       await showDay(page)
@@ -367,11 +371,10 @@ export const CALENDAR_SCREENS = [
     viewports: ['narrow'],
     title: 'Phone: a day with repeats to come',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     prepare: async (page) => {
       await showDay(page)
-      await page.getByRole('button', { name: 'Next week' }).first().waitFor({ timeout: 10_000 })
-      await page.getByRole('button', { name: /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/ }).nth(2).click().catch(() => {})
+      await page.getByRole('group', { name: 'Day' }).getByRole('button').nth(2).click()
       await page.waitForTimeout(800)
     },
   },
@@ -417,7 +420,7 @@ export const CALENDAR_SCREENS = [
     viewports: ['narrow'],
     title: 'Phone: the calendar, over the bottom bar',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     prepare: async (page) => {
       await showDay(page)
       await page.waitForTimeout(600)
@@ -534,7 +537,7 @@ export const CALENDAR_SCREENS = [
     calendar: true,
     title: 'The calendar of the owner account that is the operator: no switch between Operator and their name',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     prepare: async (page) => {
       await showDay(page)
       await page.waitForTimeout(600)
@@ -547,7 +550,7 @@ export const CALENDAR_SCREENS = [
     calendar: true,
     title: 'The same, while typed rows keep the own-name calendar on: the switch stays',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     prepare: async (page) => {
       await showDay(page)
       await page.waitForTimeout(600)
@@ -604,6 +607,31 @@ export const CALENDAR_SCREENS = [
     serviceWorkers: 'block',
   },
   {
+    name: 'calendar-settings-bring-over-unfinished',
+    calendar: true,
+    title: 'Settings, calendar: Bring over, when everything but the calendar file could be moved',
+    url: () => '/settings/calendar',
+    ready: 'Bring over what you typed on your other calendar',
+    setup: async (page) => {
+      await asOwnerAccount(KEPT)(page)
+      const rest = { ...BRING_OVER_PREVIEW, moves: {}, privateWords: 0, replacedReasons: 0 }
+      let moved = false
+      await page.route('**/api/calendar/bring-over', (route) => {
+        const { preview } = route.request().postDataJSON()
+        if (preview) return route.fulfill({ json: moved ? rest : { ...BRING_OVER_PREVIEW, replacedReasons: 2 } })
+        moved = true
+        return route.fulfill({ json: { ...BRING_OVER_PREVIEW, moved: true, unfinished: ['calendar file'] } })
+      })
+    },
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Bring over…' }).click()
+      await page.getByRole('button', { name: 'Bring over', exact: true }).click()
+      await page.getByText('Everything else has moved').waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+    serviceWorkers: 'block',
+  },
+  {
     name: 'calendar-settings-operator-confirmed',
     calendar: true,
     title: 'Settings, calendar: the operator is confirmed, as the other owner account reads it',
@@ -617,7 +645,7 @@ export const CALENDAR_SCREENS = [
     calendar: true,
     title: 'The calendar of another owner account once the operator is confirmed: their own, with no switch to the Operator\'s',
     url: () => '/calendar',
-    readyLocator: (page) => page.getByTestId('scheduler-bar').or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+    readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
     prepare: async (page) => {
       await showDay(page)
       await page.waitForTimeout(600)

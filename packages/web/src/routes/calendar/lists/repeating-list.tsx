@@ -1,98 +1,89 @@
-import { useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Repeat, TriangleAlert } from "@/components/ui/icon"
-import type { SeriesWire } from "@/lib/calendar-api"
+import { useEffect, useRef, useState } from "react"
+import { Plus, Repeat, TriangleAlert } from "@/components/ui/icon"
+import type { CalendarWire, SeriesWire } from "@/lib/calendar-api"
+import { boardLook, boardProps, type BoardLook } from "../board"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
+import { useEditor } from "../editors/editor-host"
 import { useSeries } from "../use-series"
 import { SeriesEditor } from "../series/series-editor"
 import { KIND_LABEL, seriesDetail, seriesTitle, seriesWarning, stackText } from "../series/series-text"
 import { todayIn } from "../time"
 import { useToday } from "../use-calendar"
-import { Section } from "./section"
 
-function SeriesRow({ series, onOpen }: { series: SeriesWire; onOpen: () => void }) {
+interface ListProps { data?: Pick<CalendarWire, "boards">; owner: string | undefined; sheet: boolean }
+
+const useDay = (): string => {
+  const { zone, now } = useToday()
+  return todayIn(zone, now)
+}
+
+function SeriesRow({ series, board, onOpen }: { series: SeriesWire; board: BoardLook; onOpen: (row: HTMLElement) => void }) {
   const stack = stackText(series.overdueCount)
   const warning = seriesWarning(series)
   return (
     <li className="min-w-0">
-      <button type="button" onClick={onOpen} aria-label={`${seriesTitle(series)}, repeating. ${seriesDetail(series)}. Edit`} className="focus-outline block w-full min-w-0 rounded-[var(--radius-sm)] bg-[var(--bg)] px-2 py-1 text-left outline-none">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[12.5px] text-[var(--text-primary)]">{seriesTitle(series)}</span>
-          <span className="flex-none rounded-full bg-[var(--fill-tertiary)] px-1.5 text-[11px] font-semibold text-[var(--text-primary)]">{KIND_LABEL[series.kind]}</span>
-          {stack && <span className="flex-none rounded-full bg-[var(--danger-soft)] px-1.5 text-[11px] font-semibold text-[var(--text-primary)]">{stack}</span>}
+      <button type="button" onClick={(event) => onOpen(event.currentTarget)} aria-label={`${seriesTitle(series)}, repeating. ${seriesDetail(series)}. Edit`} className="cal-li">
+        <b className="cal-dot" {...boardProps(board)} aria-hidden />
+        <span className="cal-li__t">
+          {seriesTitle(series)}
+          <small>{[seriesDetail(series), KIND_LABEL[series.kind], stack].filter(Boolean).join(" · ")}</small>
+          {warning && <small className="!text-[var(--warning-soft-foreground)]"><TriangleAlert size={12} aria-hidden className="mr-1 inline-block align-[-2px]" />{warning}</small>}
         </span>
-        <span className="block break-words text-[11.5px] text-[var(--text-secondary)]">{seriesDetail(series)}</span>
-        {warning && (
-          <span className="flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--text-primary)]">
-            <TriangleAlert size={12} aria-hidden className="flex-none text-[var(--warning)]" />
-            <span className="min-w-0 break-words">{warning}</span>
-          </span>
-        )}
       </button>
     </li>
   )
 }
 
-/** What a repeating Todo is, said once, where there is none yet. */
-const WHAT_IT_IS = "A repeating Todo makes a Todo for you every day, week or month, like a weekly review. It shows its days to come here and on the calendar before they arrive."
-
 /** While the list loads or fails it does not say there are none: there may be. */
 function Unknown({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+  if (!failed) return <p role="status" className="cal-said2">Reading your repeating Todos…</p>
   return (
-    <li className="px-1 py-0.5 text-[12px] text-[var(--text-secondary)]" role={failed ? "alert" : "status"}>
-      {failed ? "Couldn't load your repeating Todos." : "Loading your repeating Todos…"}
-      {failed && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={onRetry}>Try again</Button>}
-    </li>
+    <p role="alert" className="cal-said2">
+      Couldn&apos;t load your repeating Todos.
+      <button type="button" className="cal-bt cal-bt--soft cal-bt--sm ml-2 max-[700px]:!h-11" onClick={onRetry}>Try again</button>
+    </p>
   )
 }
 
 /** With none yet: what one is, and the way to make the first, which is the editor the + menu opens. */
-function None({ onMake }: { onMake: () => void }) {
+function None({ onMake }: { onMake: (button: HTMLElement) => void }) {
   return (
-    <li className="flex flex-col items-start gap-1.5 px-1 py-0.5" data-testid="repeating-empty">
-      <p className="text-[12px] text-[var(--text-secondary)]">{WHAT_IT_IS}</p>
-      <Button type="button" variant="secondary" size="sm" className="max-[700px]:!h-11" onClick={onMake}>
-        <Repeat aria-hidden />
-        Make a repeating Todo
-      </Button>
-    </li>
+    <div className="cal-none" data-testid="repeating-empty">
+      <Repeat size={22} aria-hidden />
+      <p><b>Nothing repeats yet</b>A repeating Todo makes itself again each day, week or month and finds its own time here.</p>
+      <button type="button" className="cal-bt cal-bt--soft max-[700px]:!h-11" onClick={(event) => onMake(event.currentTarget)}><Plus size={14} aria-hidden />New repeating Todo</button>
+    </div>
   )
-}
-
-/** The rows: what the list holds, or why it holds none that can be told yet, or what to do with none. */
-function Rows({ query, onOpen, onMake }: { query: ReturnType<typeof useSeries>; onOpen: (series: SeriesWire) => void; onMake: () => void }) {
-  const { data, isError, isPending, refetch } = query
-  if (data === undefined) return isPending || isError ? <Unknown failed={isError} onRetry={() => void refetch()} /> : null
-  if (data.length === 0) return <None onMake={onMake} />
-  return data.map((series) => <SeriesRow key={series.id} series={series} onOpen={() => onOpen(series)} />)
 }
 
 /**
- * The owner's repeating Todos (T084), live. The section is always there, so people can find where they are made: with none
- * it says what one is and offers to make the first; while the list loads or cannot be read it says so and not that there
- * are none.
+ * The owner's repeating Todos (T084), live. With none it says what one is and offers to make the first; while the list loads
+ * or cannot be read it says so and not that there are none.
  */
-export function RepeatingList({ owner, sheet }: { owner: string | undefined; sheet: boolean }) {
-  const query = useSeries(owner)
-  const { zone, now } = useToday()
+export function RepeatingList({ data, owner, sheet }: ListProps) {
+  const { data: series, isError, refetch } = useSeries(owner)
+  const day = useDay()
+  // The list's, not its row's: deleting a repeat takes its row away, and what is left to say of it is not over.
+  const editor = useEditor(useRef<HTMLElement>(null))
+  const open = (beside: HTMLElement, one?: SeriesWire) => editor.open((close) => <SeriesEditor series={one} day={day} owner={owner} sheet={sheet} onClose={close} />, { beside })
+  if (series === undefined) return <Unknown failed={isError} onRetry={() => void refetch()} />
+  if (series.length === 0) return <None onMake={open} />
+  return (
+    <ul className="cal-list">{series.map((one) => <SeriesRow key={one.id} series={one} board={boardLook(data, one.board)} onOpen={(row) => open(row, one)} />)}</ul>
+  )
+}
+
+/** A Todo's page opened the repeat that made it, once. The view answers, whether or not its lists are open. */
+export function FocusedSeries({ owner, sheet }: Omit<ListProps, "data">) {
   const [editing, setEditing] = useState<SeriesWire | null>(null)
-  const [making, setMaking] = useState(false)
-  const day = todayIn(zone, now)
-  // A Todo's page opened the repeat that made it, once.
   const { focusSeries } = useCalendarUi()
+  const { data } = useSeries(owner)
+  const day = useDay()
   useEffect(() => {
-    const wanted = focusSeries && query.data?.find((series) => series.id === focusSeries)
+    const wanted = focusSeries && data?.find((series) => series.id === focusSeries)
     if (!wanted) return
     setEditing(wanted)
     setCalendarUi({ focusSeries: undefined })
-  }, [focusSeries, query.data])
-  return (
-    <>
-      <Section icon={Repeat} title="Repeating" count={query.data?.length || undefined}>
-        <Rows query={query} onOpen={setEditing} onMake={() => setMaking(true)} />
-      </Section>
-      {editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
-      {making && <SeriesEditor day={day} owner={owner} sheet={sheet} onClose={() => setMaking(false)} />}
-    </>
-  )
+  }, [focusSeries, data])
+  return editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />
 }

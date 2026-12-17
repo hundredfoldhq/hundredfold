@@ -19,21 +19,21 @@ const plural = (count: number, one: string, many: string): string => `${count} $
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
-      <h3 className="text-[length:var(--text-caption1)] font-[var(--weight-semibold)] text-[var(--text-tertiary)]">{title}</h3>
+    <section className="flex flex-col gap-1 border-t border-[var(--cal-rule)] pt-2.5">
+      <h3 className="font-semibold leading-[18px]">{title}</h3>
       {children}
-    </div>
+    </section>
   )
 }
 
 const Lines = ({ items }: { items: string[] }) => (
-  <ul className="flex list-disc flex-col gap-0.5 pl-[var(--space-4)] text-[length:var(--text-footnote)] text-[var(--text-primary)]">
+  <ul className="flex list-disc flex-col gap-0.5 pl-4 leading-[18px]">
     {items.map((item) => <li key={item}>{item}</li>)}
   </ul>
 )
 
 const Note = ({ children }: { children: React.ReactNode }) => (
-  <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{children}</p>
+  <p className="cal-said2">{children}</p>
 )
 
 function movesOf(plan: BringOverWire): string[] {
@@ -53,7 +53,9 @@ function Words({ plan }: { plan: BringOverWire }) {
         </Note>
       )}
       {plan.replacedReasons > 0 && (
-        <Note>{`${plural(plan.replacedReasons, "block you placed has a reason", "blocks you placed have a reason")} you typed. A block says one sentence of the calendar's own instead, so ${plan.replacedReasons === 1 ? "it is" : "they are"} not kept: they stay on this calendar, which is turned off.`}</Note>
+        <Note>{plan.replacedReasons === 1
+          ? "The reason you wrote on 1 block is not kept: the block says it was brought over."
+          : `The reasons you wrote on ${plan.replacedReasons} blocks are not kept: each block says it was brought over.`}</Note>
       )}
     </Group>
   )
@@ -74,7 +76,7 @@ function Named({ plan }: { plan: BringOverWire }) {
       {file && (
         <>
           <Note>{file.replaces ? "This is the calendar file, which replaces the Operator's. It is not private words:" : "This is the other calendar's file, shown here to copy from. The Operator's stays as it is:"}</Note>
-          <pre className="max-h-40 overflow-auto rounded-[var(--radius-sm)] bg-[var(--fill-quaternary)] p-2 text-[length:var(--text-caption1)] whitespace-pre-wrap" tabIndex={0} aria-label="The calendar file" data-testid="bring-over-file">{file.text}</pre>
+          <pre className="max-h-40 overflow-auto rounded-[8px] bg-[var(--cal-wash)] p-2.5 text-[12px] leading-[17px] whitespace-pre-wrap" tabIndex={0} aria-label="The calendar file" data-testid="bring-over-file">{file.text}</pre>
         </>
       )}
     </Group>
@@ -97,13 +99,19 @@ function Zones({ plan }: { plan: BringOverWire }) {
   )
 }
 
+/** What is said where nothing of the calendar's own rows moves. */
+function nothingOf(plan: BringOverWire): string {
+  if (plan.closesOnly) return "Nothing is carried. This calendar is only turned off; what keeps it on is listed below, and stays."
+  return plan.named.file ? "Only the calendar file, shown below." : "Nothing."
+}
+
 /** Everything the button will do, and what it leaves, in the words of the plan it was worked out from. */
 export function BringOverPlan({ plan }: { plan: BringOverWire }) {
   const moves = movesOf(plan)
   return (
-    <div className="flex max-h-[60vh] flex-col gap-[var(--space-3)] overflow-y-auto pr-1" role="region" aria-label="What bringing over will do" tabIndex={0} data-testid="bring-over-plan">
+    <div className="flex max-h-[60vh] flex-col gap-3 overflow-y-auto pr-1 text-[13px]" role="region" aria-label="What bringing over will do" tabIndex={0} data-testid="bring-over-plan">
       <Group title="Moves to the Operator's calendar">
-        {moves.length > 0 ? <Lines items={moves} /> : <Note>{plan.closesOnly ? "Nothing is carried. This calendar is only turned off; what keeps it on is listed below, and stays." : "Nothing."}</Note>}
+        {moves.length > 0 ? <Lines items={moves} /> : <Note>{nothingOf(plan)}</Note>}
       </Group>
       <Words plan={plan} />
       <Named plan={plan} />
@@ -122,35 +130,57 @@ const SAYS: Partial<Record<BringOverAnswer["kind"], string>> = {
   nothing: "Nothing is left to carry, and that calendar is already turned off. What keeps it listed stays where it is.",
 }
 
+interface DialogProps {
+  onClose: () => void
+  /** What was read of either calendar is out of date, though the dialog may stay open for what is left. */
+  onMoved: () => void
+}
+
+/** What is shown, and the button that does it. What could not be moved keeps the dialog open, over what is left to do. */
+function useBringOver({ onClose, onMoved }: DialogProps) {
+  const [shown, setShown] = useState<BringOverAnswer | null>(null)
+  const [unfinished, setUnfinished] = useState<string[]>([])
+  const read = useQuery({ queryKey: ["bring-over-preview"], queryFn: previewBringOver, gcTime: 0, staleTime: 0, retry: false })
+  const move = useMutation({
+    mutationFn: (fingerprint: string) => bringOver(fingerprint),
+    onSuccess: async (next) => {
+      if (next.kind !== "moved") return setShown(next)
+      onMoved()
+      if (next.unfinished.length === 0) return onClose()
+      setUnfinished(next.unfinished)
+      setShown(null)
+      // The button does what is read, and what is left is not what was read before it.
+      await read.refetch()
+    },
+  })
+  const answer = shown ?? read.data ?? null
+  const failed = [read.error, move.error].find((error) => error instanceof Error)
+  const ready = answer !== null && answer.kind !== "nothing" && !move.isPending && !read.isFetching
+  return { answer, unfinished, failed: failed?.message ?? null, reading: read.isPending, ready, press: () => answer && move.mutate(answer.preview.fingerprint) }
+}
+
+const Unfinished = ({ what }: { what: string[] }) => (
+  <EditorError>{`Everything else has moved, but the ${what.join(" and the ")} could not be moved and is still where it was. Press Bring over again to finish. If that fails too, the gateway cannot write to its calendar folder.`}</EditorError>
+)
+
 /**
  * Bring over (call C80): what was typed on the operator account's other calendar, moved to the Operator's after this says exactly
  * what it will do. The button sends the fingerprint of what is shown, so what is done is what was read.
  */
-export function BringOverDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [shown, setShown] = useState<BringOverAnswer | null>(null)
-  const read = useQuery({ queryKey: ["bring-over-preview"], queryFn: previewBringOver, gcTime: 0, staleTime: 0, retry: false })
-  const answer = shown ?? read.data ?? null
-  const move = useMutation({
-    mutationFn: (fingerprint: string) => bringOver(fingerprint),
-    onSuccess: (next) => (next.kind === "moved" ? onDone() : setShown(next)),
-  })
-  const failed = [read.error, move.error].find((error) => error instanceof Error)
+export function BringOverDialog(props: DialogProps) {
+  const { answer, unfinished, failed, reading, ready, press } = useBringOver(props)
+  const partly = unfinished.length > 0
   return (
-    <CalendarDialog title="Bring over what you typed on your other calendar" sheet={isPhone()} onClose={onClose}>
-      <p className="text-[13px] text-[var(--text-secondary)]">This moves what you typed on your own calendar to the Operator's, once. Nothing moves until you press the button.</p>
-      {read.isPending && <Note>Reading what it would do…</Note>}
+    <CalendarDialog title="Bring over what you typed on your other calendar" sheet={isPhone()} onClose={props.onClose}>
+      <p className="cal-said2">This moves what you typed on your own calendar to the Operator's, once. Nothing moves until you press the button.</p>
+      {partly && <Unfinished what={unfinished} />}
+      {reading && <Note>Reading what it would do…</Note>}
       {answer && SAYS[answer.kind] && <Note>{SAYS[answer.kind]!}</Note>}
       {answer && <BringOverPlan plan={answer.preview} />}
-      <EditorError>{failed instanceof Error ? failed.message : null}</EditorError>
+      <EditorError>{failed}</EditorError>
       <div className="flex justify-end gap-2 max-[700px]:flex-col-reverse">
-        <Button variant="secondary" onClick={onClose} className="max-[700px]:w-full">Cancel</Button>
-        <Button
-          disabled={move.isPending || !answer || answer.kind === "nothing"}
-          onClick={() => answer && move.mutate(answer.preview.fingerprint)}
-          className="max-[700px]:w-full"
-        >
-          Bring over
-        </Button>
+        <Button variant="secondary" onClick={props.onClose} className="max-[700px]:w-full">{partly ? "Finish later" : "Cancel"}</Button>
+        <Button disabled={!ready} onClick={press} className="max-[700px]:w-full">Bring over</Button>
       </div>
     </CalendarDialog>
   )

@@ -90,7 +90,7 @@ describe("when each one starts", () => {
     expect(calendar.blocks.filter((block: { todoId?: string }) => block.todoId === todo)).toEqual([]);
     expect(calendar.unscheduled.filter((item: { todoId: string }) => item.todoId === todo)).toEqual([]);
     expect(calendar.deadlines.filter((item: { todoId: string }) => item.todoId === todo)).toEqual([]);
-    expect(calendar.starts).toEqual([{ todoId: todo, title: "Standup", employee: "alice", at: at(MONDAY, "00:00"), dateOnly: true }]);
+    expect(calendar.starts).toEqual([{ todoId: todo, title: "Standup", employee: "alice", at: at(MONDAY, "00:00"), dateOnly: true, board: "ops" }]);
     expect(pass(at(MONDAY, "08:00")).fired).toBe(1);
     expect(startedIds()).toEqual([todo]);
     expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook" }, behind: ["nobody"], actor: `series:${created.id}` });

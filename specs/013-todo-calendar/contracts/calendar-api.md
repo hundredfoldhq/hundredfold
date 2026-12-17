@@ -17,7 +17,7 @@ QA diffs each route below, live, for status and response keys (department rule).
 
 | Method and path | Query / body | 200 response keys |
 |---|---|---|
-| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, previews, starts, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, enabled, nextRunAt` |
+| `GET /api/calendar` | `owner?`, `from`, `to` (instants or dates; at most 42 days) | `owner, timeZone, from, to, schedules, overrides, busy, external, blocks, deadlines, previews, starts, boards, unscheduled, atRisk, days, lastRun, sync, changedSinceSeen, enabled, nextRunAt` |
 | `GET /api/calendar/settings` | `owner?` | `owner, enabled, timeZone, defaultScheduleId, schedules` (each `id, name, timeZone, weekly`), `configPath, configProblems` (the file's problems), `runsHeld` (as below) |
 | `GET /api/calendar/config` | `owner?` | `owner, text, version, problems, issues, warnings, settings, caps, spend, file, may, instance, runsHeld` (the owner's config file, contracts/config-file.md; FR-051), and `allowed` for the operator only (call C35). `runsHeld` is why runs are held although the file has no problem (call C37), or null. `caps.monthlyUsd.limit` is `null` for no limit (C74); `spend` is each person's cost this month and runs started, with `costUnknownRuns`: everyone's for the operator, the calendar owner's own for anyone else (C74); `file` is where the settings are kept, `may` is what the caller may change, and `instance.limits` the limits that are not a calendar's own (C75) |
 | `GET /api/calendar/changes` | `owner?`, `limit?` (50, at most 200), `since?`, `source?` | `owner, changes[]` (`id, at, actor, source, entity, entityId, before, after, reason, undoable`, `runId` for a run's change, and `todoId, title` for a change about a Todo, a skip of a repeating one included): what anyone but the owner changed, newest first (FR-072) |
@@ -66,6 +66,10 @@ routes for that Todo or its blocks, no quick fix that names its blocks, and none
 day-defer reply; deadline warnings to the operator name only what the operator may read. `external[]` carries
 `title`, `calendarId`, `eventId`, `calendarIgnored` and `todoId` only for the owner and granted employees (a calendar id can be an
 email address); for a linked Todo the viewer cannot read, `title` and `todoId` are absent.
+`boards[]`: `slug, displayName, hue, personal?`, once for each board the reply names, in the order they were made and the personal one
+last. `hue` is 0 for a personal board and 1 to 5 for the others, the same for every reader (C98). `blocks`, `deadlines`, `previews`, `starts`,
+`unscheduled`, `atRisk` and `changedSinceSeen` carry `board`, its slug; it is absent with the rest of what the viewer may not
+read, and for a Todo on no board.
 `deadlines[]`: `todoId, title, dueAt, dateOnly, kind, state`. `starts[]`: `todoId, title, employee, at, dateOnly`, the Todos a repeating Todo has armed to start its employee in the range, each at the instant it starts or, with `dateOnly`, as its day begins; a line on the day, no block and no deadline. `unscheduled[]`: auto-scheduled
 Todos with remaining work and no block, with `reason`.
 

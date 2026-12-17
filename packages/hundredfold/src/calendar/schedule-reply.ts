@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { HundredfoldConfig } from "../shared/types.js";
 import type { WorkItem } from "../work-items/store.js";
+import { boardOfTodo } from "./board-hues.js";
 import type { CalendarCaller } from "./caller.js";
 import { mayReadCalendar, plannedOf } from "./planned.js";
 import type { Visibility } from "./privacy/readable.js";
@@ -20,6 +21,8 @@ export function scheduleBody(db: DatabaseType, config: HundredfoldConfig, caller
     seriesId: repeat ? view.seriesId : null,
     planned: plannedOf({ db, config, now: Date.now(), readsCalendar: mayReadCalendar(db, caller, view.owner) }, item),
     repeat,
+    // Its colour on the Planned line, for whoever may read the Todo, and so knows its board.
+    board: boardOfTodo(db, item.id),
   };
 }
 

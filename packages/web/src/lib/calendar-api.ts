@@ -79,8 +79,19 @@ export interface ExternalWire {
 export type EstimateKindWire = "confirmed" | "suggested" | "default"
 export type BlockSourceWire = "placer" | "run" | "person" | "fixed" | "google"
 
+/** A board the reply names, and its colour's number: 0 is the personal one, and the others are 1 to 5 in the order the
+ *  boards were made, then again from 1. Everybody is sent the same number for a board. */
+export interface BoardHueWire {
+  slug: string
+  displayName: string | null
+  hue: number
+  personal?: true
+}
+
 export interface BlockWire {
   id: string
+  /** Its Todo's board, by slug; absent where the Todo is not told, or is on none. */
+  board?: string
   /** Absent for a viewer who may not read the Todo: the block then reads as busy time. */
   todoId?: string
   title?: string | null
@@ -99,6 +110,7 @@ export interface BlockWire {
 }
 
 export interface DeadlineWire {
+  board?: string
   todoId: string
   title: string
   dueAt: string
@@ -113,6 +125,7 @@ export interface DeadlineWire {
  * and both null for a repeat with no set time, which is a line on its day and not at an hour.
  */
 export interface PreviewWire {
+  board?: string
   seriesId: string
   date: string
   start: string | null
@@ -125,6 +138,7 @@ export interface PreviewWire {
 export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started"
 
 export interface UnscheduledWire {
+  board?: string
   todoId: string
   title: string
   dueAt: string | null
@@ -133,7 +147,9 @@ export interface UnscheduledWire {
   reason: UnplacedWhy | null
 }
 
-export type AtRiskWire =
+export type AtRiskWire = { board?: string } & AtRiskKind
+
+type AtRiskKind =
   | { kind: "deadline"; todoId: string; title: string | null; state: Exclude<DeadlineStateWire, "on_track">; shortfallMin: number; dueAt?: string; reason?: string | null }
   | { kind: "unplaced"; todoId: string; title: string | null; min: number; why: UnplacedWhy }
   | { kind: "needs_estimate"; todoId: string; title: string | null }
@@ -207,6 +223,7 @@ export interface SyncWire {
 
 export interface BlockChangeWire {
   kind: "added" | "moved" | "removed"
+  board?: string
   blockId: string
   todoId: string
   title: string | null
@@ -257,6 +274,8 @@ export interface CalendarWire {
   deadlines: DeadlineWire[]
   /** Each repeat's days to come that have no Todo yet; absent from a gateway that does not send them. */
   previews?: PreviewWire[]
+  /** The boards of what the reply names, in the order they were made; absent from a gateway that does not send them. */
+  boards?: BoardHueWire[]
   unscheduled: UnscheduledWire[]
   atRisk: AtRiskWire[]
   days: DayLoadWire[]
@@ -473,14 +492,16 @@ export type BringOverAnswer =
   | { kind: "nothing"; preview: BringOverWire }
   /** What would be done is no longer what was read: nothing moved, and this is what it is now. */
   | { kind: "changed"; preview: BringOverWire }
-  | { kind: "moved"; preview: BringOverWire }
+  /** `unfinished` is what could not be moved although the rest was (the calendar file): pressing again finishes it. */
+  | { kind: "moved"; preview: BringOverWire; unfinished: string[] }
 
 async function bringOverCall(body: Record<string, unknown>): Promise<BringOverAnswer> {
   const res = await authFetch("/api/calendar/bring-over", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   })
-  const answer = (await res.json().catch(() => ({}))) as Partial<BringOverWire> & { error?: string; code?: string; preview?: BringOverWire; moved?: boolean }
-  if (res.ok) return { kind: answer.moved ? "moved" : "ready", preview: answer as BringOverWire }
+  const answer = (await res.json().catch(() => ({}))) as Partial<BringOverWire> & { error?: string; code?: string; preview?: BringOverWire; moved?: boolean; unfinished?: string[] }
+  if (res.ok && answer.moved) return { kind: "moved", preview: answer as BringOverWire, unfinished: answer.unfinished ?? [] }
+  if (res.ok) return { kind: "ready", preview: answer as BringOverWire }
   if (answer.preview && answer.code === "nothing_to_bring") return { kind: "nothing", preview: answer.preview }
   if (answer.preview && answer.code === "bring_over_changed") return { kind: "changed", preview: answer.preview }
   throw new ApiError(res.status, answer.error ?? `API error: ${res.status}`, answer.code)

@@ -119,6 +119,21 @@ scripts/check-calendar-ui.sh shots/calendar 'tab-*' settings-file
   one, and on a phone a control smaller than 44px (40px in Settings, which draws its rows so). Text that is cut short with
   an ellipsis is listed in `report.json` to be compared with the mock-up, and fails nothing.
 
+A card's last lines, and a day's spare time, are left out whole when there is no room for them, and all of it is in their
+names. That passes; half a line does not.
+
+The calendar's look has its own captures, in `calendar-look/`. They need no seed: `wire.mjs` is the fortnight the mock-ups
+draw, as the gateway would send it, and it is answered in the browser, so the app can be laid beside them.
+
+```sh
+scripts/capture-ui.sh shots/look look-week look-month look-phone-day        # screens-calendar-look.mjs, look-*
+HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_TOOL=calendar-look/measure.mjs scripts/capture-ui.sh shots/look
+```
+
+- `measure.mjs` holds the drawn page to the rules of `docs/design/hero-theme/CALENDAR-LOOK.md` and times how long the calendar
+  takes to appear on a slow line. `HUNDREDFOLD_MEASURE=times` takes only the times, for a build from before the look.
+- `keyboard.mjs` walks it with the keyboard alone, and `drag-video.mjs` records View all being dragged into the tabs.
+
 `HUNDREDFOLD_CHECK_THEMES`, `HUNDREDFOLD_CHECK_VIEWPORTS`, `HUNDREDFOLD_CHECK_BROWSER` and `HUNDREDFOLD_CHECK_REPO`
 narrow it or point it at another build; `HUNDREDFOLD_CHECK_HOLD=1` leaves the sandbox up afterwards to look around in.
 
