@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyRuns, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
+import { emptyRuns, settings, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
 import { at, call, emptyCalendar, expectStatus, MONDAY, planned, settle } from "./placement-harness.js";
 import { clearPrivacy } from "./private-boards-fixture.js";
 import { home } from "../../gateway/__tests__/todo-route-harness.js";
@@ -127,5 +127,63 @@ describe("a scheduler run on a board member's calendar", () => {
   it("leaves the operator's own calendar to the operator's limits: a member's limit is theirs alone", async () => {
     await allow(0);
     expect(await h.runs.fire(OPERATOR_ASSIGNEE, "manual")).not.toEqual({ skipped: "monthly_cost_cap" });
+  });
+});
+
+describe("a scheduler run for an owner who was made a member, whose file still names the planner", () => {
+  let file: string;
+  let text: string;
+
+  /** As it was when they were an owner: their own employee, in their own personal department, named in their calendar file. */
+  beforeEach(async () => {
+    const { ownerPersonalBoard } = await import("../../gateway/private-boards.js");
+    const { fingerprintOf, recordPersonalEmployee } = await import("../privacy/personal-employees.js");
+    const { refreshOrg } = await import("../../gateway/org-registry.js");
+    const { configPathOf } = await import("../config-path.js");
+    const department = ownerPersonalBoard({ getConfig: h.context.getConfig, emit: () => undefined } as never, member);
+    fs.mkdirSync(path.join(home, "org", department), { recursive: true });
+    fs.writeFileSync(path.join(home, "org", department, "planner.yaml"), `name: planner\ndisplayName: Planner\ndepartment: ${department}\nrank: employee\nengine: claude\nmodel: sonnet\npersona: the planner\n`);
+    recordPersonalEmployee(h.db, { employee: "planner", department, person: member, fingerprint: fingerprintOf({ persona: "the planner", engine: "claude", model: "sonnet" }) });
+    refreshOrg(h.context.getConfig());
+    file = path.join(home, configPathOf(member));
+    text = fs.readFileSync(new URL("../../../template/calendar.md", import.meta.url), "utf-8").replace("employee: null", "employee: planner");
+    fs.writeFileSync(file, text);
+    h.db.prepare("DELETE FROM calendar_runs").run();
+  });
+
+  it("goes without the employee when they were never allowed: it is no config problem, and the file is left alone", async () => {
+    const { checkConfig } = await import("../runs/gates.js");
+    const check = checkConfig(h.context.getConfig(), member);
+    expect(check.problems).toEqual([]);
+    expect(check.warnings).toEqual([expect.stringMatching(/employee planner is not used.*without one/)]);
+    expect(check.settings.employee).toBeNull();
+    await h.runs.fire(member, "manual");
+    expect(h.spawned).toHaveLength(1);
+    expect(h.spawned[0]!.input.employee).toBeNull();
+    expect(rows().map((row) => row.reason)).not.toContain("config_problem");
+    expect(fs.readFileSync(file, "utf-8")).toBe(text);
+  });
+
+  it("goes without it once their employees are turned off, within their limit, and not at all at 0", async () => {
+    await allow(5, true);
+    await h.runs.fire(member, "manual");
+    expect(h.spawned).toHaveLength(1);
+    expect(h.spawned[0]!.input.employee).toBeNull();
+    emptyRuns(h);
+    await allow(0, true);
+    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap" });
+    expect(h.spawned).toHaveLength(0);
+    expect(fs.readFileSync(file, "utf-8")).toBe(text);
+  });
+
+  it("is held to the runs a day like every member's: at a limit of 0 a day it does not start", async () => {
+    settings.calendar = { ...settings.calendar, maxRunsPerUserPerDay: 0 };
+    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "daily_cap" });
+    expect(h.spawned).toHaveLength(0);
+  });
+
+  it("is still a config problem for an owner whose own employee is not theirs: only a member's scheduler goes without", async () => {
+    const { checkConfigText } = await import("../runs/gates.js");
+    expect(checkConfigText(h.context.getConfig(), text, OPERATOR_ASSIGNEE).problems).toEqual([expect.stringMatching(/employee planner is not one of this calendar's person's own/)]);
   });
 });

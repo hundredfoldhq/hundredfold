@@ -4,6 +4,7 @@ import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
 import { priceFor } from "../../shared/model-pricing.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { HELD_ENGINES, isHeldEngine, type HeldEngine } from "./flags.js";
+import { standingOf } from "./standing.js";
 
 /**
  * What an owner has allowed a board member's own employees (call C96). A member whose employees were never allowed has no row and
@@ -141,4 +142,12 @@ export function sameModel(a: string, b: string): boolean {
   if (a === b) return true;
   const [pa, pb] = [priceFor(a), priceFor(b)];
   return pa !== undefined && pa === pb;
+}
+
+/**
+ * Whether this calendar's person is a board member whose employees are not on: never allowed, or turned off. Their scheduler goes
+ * on without an employee, within its limits, whatever their calendar file names (an owner made a member keeps the planner it names).
+ */
+export function memberEmployeesAreOff(db: DatabaseType, person: string): boolean {
+  return standingOf(db, person) === "member" && !readAllowance(db, person)?.on;
 }
