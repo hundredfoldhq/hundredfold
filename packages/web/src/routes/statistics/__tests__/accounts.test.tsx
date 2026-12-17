@@ -74,7 +74,7 @@ const openAccountFilter = async () => {
 const group = (name: string) => within(screen.getByRole("group", { name }))
 
 describe("the account filter", () => {
-  it("lists the logins under their engine, named as Limits names them", async () => {
+  it("lists the logins under their engine, named as Engines names them", async () => {
     renderAt("")
     await ready()
     const popover = await openAccountFilter()

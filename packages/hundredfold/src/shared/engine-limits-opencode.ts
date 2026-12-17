@@ -207,7 +207,7 @@ function unmeteredNote(available: boolean, defaultModel: string | undefined, def
  * per provider (`opencode/<provider>`), written from every bucket by
  * `recordMeteredExhaustion`. Every metered model, the default included, is a
  * bucket, so a pinned model's allowance is visible in `hundredfold limits` and the API.
- * (The Limits page renders top-level windows only.)
+ * (The Engines page renders top-level windows only.)
  */
 export function collectOpencodeLimits(config: HundredfoldConfig, deps: OpencodeLimitsDeps = {}): EngineLimitEngineSnapshot | undefined {
   if (!meteringConfigured(config)) return undefined;
@@ -238,7 +238,7 @@ function meteredSnapshot(
   return {
     ...snap,
     // No default-model bucket means nothing here can speak for the engine: say
-    // so as `unsupported`, which the Limits page shows the reason for, rather
+    // so as `unsupported`, which the Engines page shows the reason for, rather
     // than as a snapshot with no windows that reads as healthy.
     status: snap.available ? (defaultBucket ? "snapshot" : "unsupported") : "unavailable",
     source: "hundredfold turn ledger (opencode-reported cost)",

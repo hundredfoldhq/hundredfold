@@ -9,7 +9,7 @@ import type { ApiContext } from "./api.js";
 import { resumePendingQueueItem } from "./callback-queue-recovery.js";
 import { orgRegistry } from "./org-registry.js";
 
-/** A session a signed-out login stopped, as the Limits page lists it. */
+/** A session a signed-out login stopped, as the Engines page lists it. */
 export interface StoppedSession {
   id: string;
   title: string;

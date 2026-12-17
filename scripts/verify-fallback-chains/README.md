@@ -162,7 +162,7 @@ instance `main`, to confirm scenario e passes there too), set `HUNDREDFOLD_VERIF
 
 ### Sign-outs
 
-`login-scenarios.mjs` signs logins out (the fakes refuse a turn as the real CLIs do) and drives the Limits page's "I've logged
+`login-scenarios.mjs` signs logins out (the fakes refuse a turn as the real CLIs do) and drives the Engines page's "I've logged
 in, try again" through its API ([`docs/engine-logins.md`](../../docs/engine-logins.md), "Signing in again").
 
 | id | |

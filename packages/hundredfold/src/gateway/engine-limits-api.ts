@@ -12,7 +12,7 @@ import { orgRegistry } from "./org-registry.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
 
 /**
- * The Limits page (docs/engine-logins.md).
+ * The Engines page (docs/engine-logins.md).
  *
  *   GET  /api/engine-limits               usage windows and logins, from what the limits feed holds; never waits for a
  *                                         CLI or an SSH host. `?engine=` asks for one engine, configured or not.

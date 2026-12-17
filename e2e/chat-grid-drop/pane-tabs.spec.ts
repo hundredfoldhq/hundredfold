@@ -219,7 +219,7 @@ test('a page tab drags like a chat tab: it splits out from the strip, joins a pa
   const rail = (label: string) => page.locator('nav[aria-label="Primary"]').getByRole('link', { name: label, exact: true })
   const LIMITS = 'app:limits'
   const CRON = 'app:cron'
-  await rail('Limits').click()
+  await rail('Engines').click()
   await rail('Cron').click()
   await expect.poll(() => tabIds(strip(page))).toEqual([LIMITS, CRON, a])
   await expect(cell(page, CRON)).toHaveAttribute('draggable', 'true')

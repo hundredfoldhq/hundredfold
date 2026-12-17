@@ -2,7 +2,7 @@
  * When an engine's rate-limit window reopens.
  *
  * The limits collector next door answers a different question — what to draw on
- * the Limits screen — and answers it for a person who is waiting on a render.
+ * the Engines screen — and answers it for a person who is waiting on a render.
  * This asks for one number on behalf of a turn that has just failed, so it is
  * best effort by construction: an unreachable source resolves to `undefined`
  * rather than throwing or stalling, and the caller falls back to its own backoff.
@@ -78,7 +78,7 @@ export async function claudeResetsAtSeconds(nowMs: number = Date.now(), source: 
 }
 
 /** The live usage API's five-hour reset for the profile's account, if it answers.
- *  A five-hour bucket the account does not have is no reset: the Limits page
+ *  A five-hour bucket the account does not have is no reset: the Engines page
  *  leaves it out, and so does the backoff. */
 async function liveSessionResetsAt(profile: ClaudeProfile): Promise<number | undefined> {
   try {

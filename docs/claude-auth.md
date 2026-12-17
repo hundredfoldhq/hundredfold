@@ -72,7 +72,7 @@ Two consequences shape everything below:
    naming the profile and host, and one message if it has already passed. A new
    login moves the expiry, which re-arms the warning for the next one. This is
    part of the all-engines login watch: see [`engine-logins.md`](engine-logins.md).
-6. **Read each account's limits without touching its login.** The Limits page
+6. **Read each account's limits without touching its login.** The Engines page
    reads every Claude account with its own access token: the default account's
    as before, a named profile's from its own Keychain item or
    `.credentials.json` (never `$CLAUDE_CODE_OAUTH_TOKEN`), and a remote login's

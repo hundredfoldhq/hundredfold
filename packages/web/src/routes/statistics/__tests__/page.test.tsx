@@ -16,8 +16,8 @@ describe("the Statistics page", () => {
     expect(screen.getByTestId("usage-section")).toBeTruthy()
   })
 
-  it("links to Limits for the allowance", () => {
+  it("links to Engines for the allowance", () => {
     render(<MemoryRouter><StatisticsPage /></MemoryRouter>)
-    expect(screen.getByRole("link", { name: "Limits" }).getAttribute("href")).toBe("/limits")
+    expect(screen.getByRole("link", { name: "Engines" }).getAttribute("href")).toBe("/limits")
   })
 })

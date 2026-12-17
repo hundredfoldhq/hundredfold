@@ -2,7 +2,7 @@
 
 Several subscriptions to the same opencode provider (for example two OpenCode
 Go workspaces, each with its own API key), declared as named accounts. Chains
-name each account's models, the Limits page shows each account, and an
+name each account's models, the Engines page shows each account, and an
 exhausted account is routed around. This is the opencode counterpart of
 `engines.claude.accounts`.
 
@@ -313,7 +313,7 @@ as written, `keyEnv` included (it is a variable name, not a secret).
   problems.
 - **Chain editor:** an opencode link's model select offers account models.
   They come from the registry, grouped or badged by account label.
-- **Limits page:** one card per opencode account, with a window row per
+- **Engines page:** one card per opencode account, with a window row per
   metered model, the last failure class with its time, and "next try" when
   held.
 

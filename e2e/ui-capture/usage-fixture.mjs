@@ -88,7 +88,7 @@ const spendOf = (totals, share) => {
 }
 const perBucketOf = (buckets, share, rank) => (rank >= MAX_SERIES ? null : buckets.map((row) => kinds(...['input', 'output', 'cacheRead', 'cacheWrite'].map((kind) => Math.round(row.tokens[kind] * share)))))
 
-/** Every login: engine, key, share of everything, what Limits calls it (name, host) and the models it ran. Ten, so the split has an Other. */
+/** Every login: engine, key, share of everything, what Engines calls it (name, host) and the models it ran. Ten, so the split has an Other. */
 const LONG_NAME = 'Analytics team shared workstation login with an unreasonably long display name'
 const LONG_HOST = 'analyst@build-runner-number-seven.internal.example.invalid'
 /** @typedef {[engine: string, key: string, share: number, name: string | null, host: string | null, models: [string, number][]]} Login */
