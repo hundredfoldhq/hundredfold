@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useQueries, type UseQueryResult } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Unlink } from '@/components/ui/icon'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useOrg } from '@/hooks/use-employees'
@@ -70,17 +70,18 @@ function useLoadedSessions(sessionId: string, current: Session | undefined): Ses
   }, [data, current, sessionId])
 }
 
-const readSoFar = (reads: UseQueryResult<Record<string, unknown>>[]): Session[] => reads.flatMap((read) => (read.data ? [read.data as unknown as Session] : []))
+const NO_STRAYS: Session[] = []
 
 /** The sessions the chat detached from that are in no list read so far, each read by itself. There is rarely one. */
 function useStrays(sessionId: string, ids: readonly string[]): Session[] {
-  return useQueries({
-    queries: ids.map((id) => ({
-      queryKey: [...queryKeys.sessionDetach(sessionId), 'stray', id],
-      queryFn: () => api.getSession(id, { messages: false }),
-    })),
-    combine: readSoFar,
+  const { data } = useQuery({
+    queryKey: [...queryKeys.sessionDetach(sessionId), 'strays', ids],
+    // One that cannot be read is left out, rather than taking the others with it.
+    queryFn: async () => (await Promise.allSettled(ids.map((id) => api.getSession(id, { messages: false }))))
+      .flatMap((read) => (read.status === 'fulfilled' ? [read.value as unknown as Session] : [])),
+    enabled: ids.length > 0,
   })
+  return ids.length > 0 ? data ?? NO_STRAYS : NO_STRAYS
 }
 
 /** What the tree is cut from: the loaded list, with every child of the chat in it and each one's detach state as last read. */

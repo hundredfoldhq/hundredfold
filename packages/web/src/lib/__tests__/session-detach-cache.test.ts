@@ -2,7 +2,8 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { SessionsResponse } from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
-import { detachReadsNaming, dropFromChildren, patchDetachment } from '../session-detach-cache'
+import { detachReadsNaming, dropFromChildren } from '../session-detach-cache'
+import { patchDetachment } from '../session-detach-patch'
 
 const AT = '2026-01-02T03:04:05Z'
 let qc: QueryClient
