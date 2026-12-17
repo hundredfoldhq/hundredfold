@@ -79,17 +79,16 @@ describe('pure helpers', () => {
 })
 
 describe('PaneTabStrip', () => {
-  it('holds nothing but tabs: a tab nests nothing interactive, and its pin and close buttons beside it are for the pointer alone', () => {
+  it('holds nothing but tabs: a tab nests nothing interactive, and its close button beside it is for the pointer alone', () => {
     const { tab, onClose } = setup({ onPin: vi.fn(), onUnpin: vi.fn() })
     for (const id of ['a', 'b', 'c']) {
       expect(tab(id).querySelectorAll('button, a[href], input, select, textarea, [tabindex]')).toHaveLength(0)
       const cell = cellOf(tab(id))
       expect(cell.getAttribute('role')).toBe('presentation')
-      for (const name of [/^Close tab /, /^Pin tab /]) {
-        const button = tabButton(name, cell)
-        expect(button.getAttribute('aria-hidden')).toBe('true')
-        expect(button.tabIndex).toBe(-1)
-      }
+      expect(cell.querySelector('[data-pane-tab-pin]')).toBeNull()
+      const button = tabButton(/^Close tab /, cell)
+      expect(button.getAttribute('aria-hidden')).toBe('true')
+      expect(button.tabIndex).toBe(-1)
     }
     // A tablist may own tabs alone: nothing else in it is exposed.
     const tablist = screen.getByRole('tablist')
