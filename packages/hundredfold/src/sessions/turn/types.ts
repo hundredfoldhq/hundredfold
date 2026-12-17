@@ -60,6 +60,8 @@ export interface TurnInput {
   session: Session;
   attemptToken: string;
   prompt: string;
+  /** The words of `prompt` the operator typed. Absent when nobody did: the engine reads all of it as plain text. */
+  typedText?: string;
   /** The queue row this turn runs for. A connector's turn has none. */
   queueItemId?: string;
   attachments: string[];

@@ -145,6 +145,22 @@ describe("syncExternalTurn", () => {
     expect(events).toEqual([{ event: "session:external-turn", payload: { sessionId: id } }]);
   });
 
+  it("knows a stored message again in the transcript, though the engine was sent it as plain text", () => {
+    const id = makeSession();
+    const notice = "You were tagged on TSK-1: ask @ann about \\@bob";
+    reg.insertMessage(id, "user", notice);
+    reg.insertMessage(id, "assistant", "asked \\@bob");
+    const file = writeTranscript([
+      { type: "user", text: "You were tagged on TSK-1: ask \\@ann about \\\\@bob", ts: iso(10_000) },
+      { type: "assistant", text: "asked \\@bob", ts: iso(5_000) },
+    ]);
+    reg.updateSession(id, { transportMeta: { [ext.TRANSCRIPT_SYNC_META_KEY]: iso(20_000) } as never });
+
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", session_id: "eng-plain", transcript_path: file, last_assistant_message: "asked \\@bob" });
+
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual([notice, "asked \\@bob"]);
+  });
+
   it("collapses a usage-limit retry storm — N identical adjacent user turns become one row, anchor still advances to the newest entry", () => {
     const id = makeSession();
     const now = Date.now();

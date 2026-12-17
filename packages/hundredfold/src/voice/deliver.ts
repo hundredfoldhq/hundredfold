@@ -92,7 +92,7 @@ function acceptMessage(session: Session, delivery: VoiceDelivery, mode: VoiceDel
   endStopOnDeliberateSend(session);
   const queueItemId = enqueueQueueItem(session.id, sessionKey, delivery.text, {
     messageId: claim.messageId,
-    dispatch: { attachments: [], speechDerived: false, ...(delivery.envelope ? { voiceEnvelope: delivery.envelope } : {}) },
+    dispatch: { attachments: [], speechDerived: false, typed: delivery.operator, ...(delivery.envelope ? { voiceEnvelope: delivery.envelope } : {}) },
   });
   if (mode === "interrupt") mergePendingQueueItems(sessionKey, queueItemId);
   return { messageId: claim.messageId, queueItemId };

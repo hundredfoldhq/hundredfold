@@ -317,6 +317,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
       try {
         retryResult = await timedEngine(engine).run({
           prompt: retryPrompt,
+          typedText: opts.typedText,
           resumeSessionId: currentSession.engineSessionId ?? undefined,
           systemPrompt,
           platformContextRefresh,

@@ -158,6 +158,8 @@ export interface RateLimitHandlerOpts extends RemoteTarget {
   prompt: string;
   /** The prompt a retry after the wait sends, asked for when the retry fires (and again on each later retry, so it should settle on one answer); `prompt` when absent. */
   retryPrompt?: () => string;
+  /** The words of `prompt` the operator typed, as `TurnInput.typedText`. */
+  typedText?: string;
   systemPrompt?: string;
   /** Explicit refresh for retries on the same resumed native transcript. Never
    *  forwarded to a different fallback engine. */

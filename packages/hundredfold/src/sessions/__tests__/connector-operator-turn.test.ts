@@ -36,4 +36,17 @@ describe("a turn a connector message starts", () => {
     // Once the turn is over the chat is no longer on the operator's word.
     expect(registry.isOperatorCoordinatorTurn(registry.getSession(routed!.sessionId)!)).toBe(false);
   });
+
+  it("carries the message as typed only when the caller says a person wrote it", async () => {
+    const engine = scriptedEngine("claude", [engineResult({ result: "ok", sessionId: "t1" }), engineResult({ result: "ok", sessionId: "t2" })]);
+    const manager = new SessionManager(testConfig(), new Map([["claude", engine as never]]), "connector-typed-boot");
+    const typed: Array<string | undefined> = [];
+    const run = engine.run;
+    engine.run = async (opts) => { typed.push((opts as { typedText?: string }).typedText); return run(opts); };
+
+    await manager.route(connectorMessage("stub:typed", "look at this"), connectorStub(), { typed: true });
+    await manager.route(connectorMessage("stub:made", "a prompt the gateway made"), connectorStub());
+
+    expect(typed).toEqual(["look at this", undefined]);
+  });
 });

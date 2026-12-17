@@ -63,6 +63,7 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
   const engine = timedEngine(plan.engine);
   const result = await engine.run({
     prompt: promptForEngine(sessionId, plan),
+    typedText: input.typedText,
     resumeSessionId: plan.resumeSessionId,
     systemPrompt: prepared.systemPrompt,
     platformContextRefresh: prepared.refresh,

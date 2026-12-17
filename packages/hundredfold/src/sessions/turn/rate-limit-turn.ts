@@ -352,6 +352,7 @@ export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session
     attemptToken: input.attemptToken,
     prompt: withBoardReminder(withPauseNotice(input.prompt, plan.pauseNotice), plan.boardReminder),
     retryPrompt: usageLimitRetryPrompt(input, plan),
+    typedText: input.typedText,
     systemPrompt: args.systemPrompt,
     platformContextRefresh: args.platformContextRefresh,
     engineConfig: plan.engineConfig,

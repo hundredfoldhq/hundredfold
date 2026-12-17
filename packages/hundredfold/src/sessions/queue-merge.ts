@@ -68,6 +68,7 @@ export function mergePendingQueueItems(sessionKey: string, intoId: string): stri
     const dispatch: QueueDispatch = {
       attachments: [...new Set(dispatches.flatMap((parsed) => parsed.attachments))],
       speechDerived: dispatches.every((parsed) => parsed.speechDerived),
+      typed: dispatches.every((parsed) => parsed.typed === true),
       // The first spoken row's instructions stay with the merged text, so a send-now never drops them.
       ...firstVoiceEnvelope(dispatches),
       foldedMessageIds: folded.flatMap((row) => (row.message_id ? [row.message_id] : [])),
