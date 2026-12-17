@@ -160,12 +160,12 @@ function CardHeader({ engine, account, title, tone }: {
   )
 }
 
-function Windows({ engine, now, emptyNote }: { engine: EngineLimitEngineSnapshot; now: number; emptyNote?: string }) {
+function Windows({ engine, now }: { engine: EngineLimitEngineSnapshot; now: number }) {
   const windows = engine.windows || []
   if (windows.length === 0) {
     return (
       <div className="mt-[var(--space-6)] text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-        {emptyNote ?? "No quota windows observed yet."}
+        No quota windows observed yet.
       </div>
     )
   }
@@ -193,7 +193,7 @@ function hasBucketWindows(engine: EngineLimitEngineSnapshot): boolean {
 }
 
 /** An opencode account's figures and facts, an opencode engine's own buckets or provider reading, or any other engine's windows. */
-function CardBody({ engine, account, now, emptyNote }: { engine: EngineLimitEngineSnapshot; account?: EngineLimitAccountSnapshot; now: number; emptyNote?: string }) {
+function CardBody({ engine, account, now }: { engine: EngineLimitEngineSnapshot; account?: EngineLimitAccountSnapshot; now: number }) {
   if (engine.pending) return <PendingBody />
   if (isOpencodeAccount(account)) {
     return (
@@ -206,7 +206,7 @@ function CardBody({ engine, account, now, emptyNote }: { engine: EngineLimitEngi
   if (engine.name === "opencode" && (engine.providerUsage || hasBucketWindows(engine))) {
     return <OpencodeUsageBody usage={engine.providerUsage} buckets={engine.buckets} covered={engine.providerUsage?.provider} now={now} />
   }
-  return <Windows engine={engine} now={now} emptyNote={emptyNote} />
+  return <Windows engine={engine} now={now} />
 }
 
 /** One configured agent: an engine, or an account (engine + profile) when the
@@ -217,11 +217,9 @@ export interface EngineCardProps {
   now: number
   account?: EngineLimitAccountSnapshot
   title?: string
-  /** What a card with no windows of its own says instead of "No quota windows observed yet." */
-  emptyNote?: string
 }
 
-export function EngineCard({ engine, now, account, title, emptyNote }: EngineCardProps) {
+export function EngineCard({ engine, now, account, title }: EngineCardProps) {
   const { tone, note } = toneAndNote(engine, account, now)
   const creditLabel = creditLabelFor(engine)
 
@@ -240,7 +238,7 @@ export function EngineCard({ engine, now, account, title, emptyNote }: EngineCar
       )}
 
       <div className="flex-1">
-        <CardBody engine={engine} account={account} now={now} emptyNote={emptyNote} />
+        <CardBody engine={engine} account={account} now={now} />
       </div>
 
       {creditLabel && (

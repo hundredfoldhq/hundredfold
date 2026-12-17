@@ -6,18 +6,27 @@ interface CardItem {
   engine: EngineLimitEngineSnapshot
   account?: EngineLimitAccountSnapshot
   title?: string
-  /** Said instead of "No quota windows observed yet." when the card has no figures of its own. */
-  emptyNote?: string
 }
 
-/** The engine card's line when every metered bucket belongs to an account's card. */
-export const ALL_COVERED_NOTE = "Nothing metered outside the accounts."
+/** The provider's reading of a provider no account covers. */
+function hasUncoveredReading(engine: EngineLimitEngineSnapshot, covered: Set<string>): boolean {
+  const provider = engine.providerUsage?.provider
+  return engine.providerUsage !== undefined && (provider === undefined || !covered.has(provider))
+}
 
-/** The engine's own card when accounts exist: buckets of providers an account covers belong to that
- *  account's card, so only the rest (an `openrouter/*` bucket, say) stay here. */
-function uncoveredEngine(engine: EngineLimitEngineSnapshot, accounts: EngineLimitAccountSnapshot[]): { engine: EngineLimitEngineSnapshot; emptyNote?: string } {
-  if (!engine.buckets?.length) return { engine }
+/** Whether the engine itself says anything of its own once the accounts' providers are taken out: a first reading
+ *  still being taken, a window of its own, credits, or the provider's reading of a provider no account covers. */
+function hasOwnReading(engine: EngineLimitEngineSnapshot, covered: Set<string>): boolean {
+  if (engine.pending || (engine.windows?.length ?? 0) > 0) return true
+  return engine.credits?.unlimited === true || Boolean(engine.credits?.balance) || hasUncoveredReading(engine, covered)
+}
+
+/** The engine's own card when accounts exist: buckets of providers an account covers belong to that account's card,
+ *  so only the rest (an `openrouter/*` bucket, say) stay here. Null when nothing is left: a card that only says
+ *  "No quota windows observed yet." beside the accounts' cards is not worth its place. */
+function uncoveredEngine(engine: EngineLimitEngineSnapshot, accounts: EngineLimitAccountSnapshot[]): EngineLimitEngineSnapshot | null {
   const covered = new Set(accounts.flatMap((a) => (a.provider === undefined ? [] : [a.provider])))
+  if (!engine.buckets?.length) return hasOwnReading(engine, covered) ? engine : null
   const buckets = engine.buckets.filter((b) => !covered.has(b.id.split("/")[0] ?? ""))
   // The engine's top-level windows and plan are the DEFAULT model's bucket (not the most spent one). When that
   // model's provider has an account, they repeat that account's spend under the engine's name, whatever else is left.
@@ -25,9 +34,20 @@ function uncoveredEngine(engine: EngineLimitEngineSnapshot, accounts: EngineLimi
   const planModel = accountPlan?.split(" · ")[0]
   const planIsCovered = planModel !== undefined && covered.has(planModel.split("/")[0] ?? "")
   if (buckets.length > 0) {
-    return planIsCovered ? { engine: { ...rest, buckets, windows: [] } } : { engine: { ...engine, buckets } }
+    return planIsCovered ? { ...rest, buckets, windows: [] } : { ...engine, buckets }
   }
-  return { engine: { ...rest, buckets: [], windows: [] }, emptyNote: ALL_COVERED_NOTE }
+  const left = { ...rest, buckets: [], windows: [] }
+  return hasOwnReading(left, covered) ? left : null
+}
+
+/** One engine's cards when the gateway reports accounts for it: claude's first account is the engine's own reading;
+ *  opencode's accounts cover only the providers they name, so its own card stays only while something outside them is metered. */
+function accountCardsOf(engine: EngineLimitEngineSnapshot, accounts: EngineLimitAccountSnapshot[]): CardItem[] {
+  const own = engine.name === "opencode" ? uncoveredEngine(engine, accounts) : null
+  return [
+    ...(own ? [{ key: engine.name, engine: own }] : []),
+    ...accounts.map((account) => ({ key: account.account, engine: account, account, title: account.label })),
+  ]
 }
 
 /**
@@ -36,19 +56,11 @@ function uncoveredEngine(engine: EngineLimitEngineSnapshot, accounts: EngineLimi
  * The gateway has already dropped the engines this instance does not use, so
  * this file only lays the cards out — no group headings, no nested sections.
  */
-function cardsOf(data: EngineLimitsResponse | null): CardItem[] {
-  const cards: CardItem[] = []
-  for (const engine of Object.values(data?.engines ?? {})) {
+export function cardsOf(data: EngineLimitsResponse | null): CardItem[] {
+  return Object.values(data?.engines ?? {}).flatMap((engine) => {
     const accounts = data?.accounts?.[engine.name]
-    if (!accounts?.length) {
-      cards.push({ key: engine.name, engine })
-      continue
-    }
-    // Claude's first account is the engine's own reading; opencode's accounts cover only the providers they name.
-    if (engine.name === "opencode") cards.push({ key: engine.name, ...uncoveredEngine(engine, accounts) })
-    for (const account of accounts) cards.push({ key: account.account, engine: account, account, title: account.label })
-  }
-  return cards
+    return accounts?.length ? accountCardsOf(engine, accounts) : [{ key: engine.name, engine }]
+  })
 }
 
 export function EngineCards({ data, now }: { data: EngineLimitsResponse | null; now: number }) {
@@ -64,8 +76,8 @@ export function EngineCards({ data, now }: { data: EngineLimitsResponse | null; 
 
   return (
     <div className="grid auto-rows-fr items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="limits-grid">
-      {cards.map(({ key, engine, account, title, emptyNote }) => (
-        <EngineCard key={key} engine={engine} now={now} account={account} title={title} emptyNote={emptyNote} />
+      {cards.map(({ key, engine, account, title }) => (
+        <EngineCard key={key} engine={engine} now={now} account={account} title={title} />
       ))}
     </div>
   )
