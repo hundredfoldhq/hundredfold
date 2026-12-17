@@ -1,3 +1,4 @@
+import { useMemo } from "react"
 import { memberIdentity } from "@/lib/accounts-api"
 import { usePersonChoices, type PersonChoice } from "@/hooks/use-person-choices"
 import { SHARED_OPERATOR_LABEL, useOperatorSelf } from "@/hooks/use-operator-self"
@@ -50,14 +51,19 @@ export function personFilterLabel(person: string | undefined, choices: PersonFil
 }
 
 /**
- * What the list is asked for when the Person filter names `person`. With one owner account, the operator's "Me" (`@operator`)
- * also takes the Todos that name that account (`user:<id>`): both are the operator, the account is not listed beside "Me", and a
- * member can name the owner by account. Any other value, and any other reading, is asked for as it is.
+ * The values the list is asked for when the Person filter names `values`. With one owner account, the operator's "Me"
+ * (`@operator`) also takes the Todos that name that account (`user:<id>`): both are the operator, the account is not listed
+ * beside "Me", and a member can name the owner by account. It holds for "is" and "is not" alike: the person is both names.
+ * Any other value, and any other reading, is asked for as it is.
  */
-export function usePersonMatch(person: string | undefined): string | undefined {
+export function usePersonValues(values: readonly string[] | undefined): string[] | undefined {
   const auth = useAuthOptional()
   const operator = auth?.principal?.kind !== "member"
-  const self = useOperatorSelf(operator && person === OPERATOR_ASSIGNEE)
-  if (person !== OPERATOR_ASSIGNEE || !operator || self.mode !== "single" || !self.you) return person
-  return `${OPERATOR_ASSIGNEE},${memberIdentity(self.you.id)}`
+  const named = values?.includes(OPERATOR_ASSIGNEE) ?? false
+  const self = useOperatorSelf(operator && named)
+  const you = operator && named && self.mode === "single" && self.you ? memberIdentity(self.you.id) : null
+  return useMemo(() => {
+    if (!values) return undefined
+    return you && !values.includes(you) ? [...values, you] : [...values]
+  }, [values, you])
 }

@@ -138,7 +138,7 @@ describe("the Todos tab's board location", () => {
 
     await screen.findByTestId("board-card-TSK-1")
     expect(screen.getByTestId("board-switcher").textContent).toContain("Everything")
-    expect(lastParams().assignee).toBe("builder")
+    expect(lastParams().match).toEqual([{ field: "assignee", values: ["builder"] }])
     expect(screen.getByTestId("location-probe").textContent).toBe("/chat")
   })
 
@@ -149,7 +149,7 @@ describe("the Todos tab's board location", () => {
 
     await screen.findByTestId("board-card-TSK-1")
     expect(screen.getByTestId("board-switcher").textContent).toContain("Platform")
-    expect(lastParams()).toMatchObject({ department: "platform", assignee: "builder" })
+    expect(lastParams()).toMatchObject({ department: "platform", match: [{ field: "assignee", values: ["builder"] }] })
   })
 
   it("falls back to the default for a record it cannot read", async () => {
@@ -181,7 +181,7 @@ describe("the Todos tab's board location", () => {
     expect(stored()).toEqual({ version: 1, board: "platform", search: "assignee=builder" })
     renderTab()
     await waitFor(() => expect(screen.getByTestId("board-switcher").textContent).toContain("Platform"))
-    expect(lastParams().assignee).toBe("builder")
+    expect(lastParams().match).toEqual([{ field: "assignee", values: ["builder"] }])
 
     act(() => seedTodosTabLocation({ kind: "attention" }, ""))
     await waitFor(() => expect(screen.getByTestId("board-switcher").textContent).toContain("Attention"))

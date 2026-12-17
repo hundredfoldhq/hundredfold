@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useMemo } from "react"
 import { LoadBoundary } from "@/components/ui/lazy-overlay"
-import type { TodoFilters } from "@/lib/todos"
+import { fieldOf, withField, type TodoFilters } from "@/lib/todos"
 import { SprintStrip } from "./sprint-strip"
 import type { CardSprints } from "./sprint-card-menu"
 import { usePlannerState } from "./use-planner-state"
@@ -37,8 +37,9 @@ export function useBoardSprints({ filters, setFilters, mobile, announce }: {
   const openPlanner = useCallback(() => setPlanner({}), [setPlanner])
   const closePlanner = useCallback(() => setPlanner(null), [setPlanner])
 
-  // The strip summarises one sprint; with several chosen there is no single one to describe.
-  const stripFilter = filters.sprints?.length === 1 ? filters.sprints[0] : undefined
+  // The strip summarises one sprint; with several chosen, or "is not", there is no single one to describe.
+  const sprintFilter = fieldOf(filters, "sprint")
+  const stripFilter = sprintFilter && !sprintFilter.not && sprintFilter.values.length === 1 ? sprintFilter.values[0] : undefined
   const strip = stripFilter
     ? <SprintStrip filter={stripFilter} onManage={openPlanner} onComplete={(id) => setPlanner({ completing: id })} />
     : null
@@ -52,7 +53,7 @@ export function useBoardSprints({ filters, setFilters, mobile, announce }: {
           onClose={closePlanner}
           onShowOnBoard={(sprintId) => {
             closePlanner()
-            setFilters({ ...filters, sprints: [sprintId] })
+            setFilters(withField(filters, "sprint", { values: [sprintId] }))
           }}
         />
       </Suspense>

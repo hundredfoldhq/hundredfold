@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render as rtlRender, renderHook, screen, waitFor } from "@testing-library/react"
+import { fireEvent, renderHook, screen, waitFor } from "@testing-library/react"
+import "@/test/preload-dialogs"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Employee } from "@/lib/api"
-import { activeFilterCount, filtersFromSearchParams, filtersToSearchParams } from "@/lib/todos"
-import { FilterBar } from "../filter-bar"
-import { personFilterLabel, usePersonMatch } from "../person-filter"
+import { activeFilterCount, filtersFromSearchParams, filtersToSearchParams, type TodoFilters } from "@/lib/todos"
+import { mountFilterBar, mountFilterSheet } from "@/test/filter-harness"
+import { personFilterLabel, usePersonValues } from "../person-filter"
 import { agentFilterLabel, OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from "../util"
 
 /* The board filters by the person and by the agent as two independent filters, ANDed. Each has its own chip, its own rows
@@ -20,39 +21,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { ...actual.api, listLabels: vi.fn().mockResolvedValue({ labels: [] }) } }
 })
 
-function render(ui: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const wrap = (node: React.ReactElement) => <QueryClientProvider client={client}>{node}</QueryClientProvider>
-  const result = rtlRender(wrap(ui))
-  return { ...result, rerender: (next: React.ReactElement) => result.rerender(wrap(next)) }
-}
-
-const originalMatchMedia = window.matchMedia
-function setMobile(matches: boolean) {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: query === "(max-width: 767px)" ? matches : false,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  })
-}
-
 beforeEach(() => {
   auth.value = null
   listPeople.mockResolvedValue([])
 })
 
-afterEach(() => {
-  vi.clearAllMocks()
-  Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia })
-})
+afterEach(() => vi.clearAllMocks())
 
 const employee = { name: "some-employee", displayName: "Some Employee", department: "platform" } as Employee
 const byName = new Map([[employee.name, employee]])
@@ -61,17 +35,17 @@ function person(id: string, displayName: string, over: Record<string, unknown> =
   return { id, email: `${id}@example.test`, displayName, initials: displayName.split(" ").map((word) => word[0]).join(""), instanceRole: "member", status: "active", boards: [], ...over }
 }
 
-function bar(filters: Parameters<typeof FilterBar>[0]["filters"], onChange = vi.fn(), extra: Partial<Parameters<typeof FilterBar>[0]> = {}) {
-  return <FilterBar filters={filters} onChange={onChange} employees={[employee]} departments={[]} byName={byName} hideStatus board {...extra} />
+function bar(filters: TodoFilters = { status: "open" }, extra: Parameters<typeof mountFilterBar>[1] = {}) {
+  return mountFilterBar(filters, { employees: [employee], byName, ...extra })
 }
 
-function open(testId: string) {
-  const chip = screen.getByTestId(testId)
-  fireEvent.pointerDown(chip, { button: 0, pointerType: "mouse" })
-  fireEvent.click(chip)
+async function open(testId: string) {
+  fireEvent.click(screen.getByTestId(testId))
+  await screen.findByRole("dialog")
 }
 
-const rows = async () => (await screen.findAllByRole("menuitem")).map((item) => item.textContent)
+/** The rows of the open panel, by name (an avatar's initials are not part of a row's name). */
+const rows = async () => (await screen.findAllByRole("checkbox")).map((box) => box.closest("label")!.textContent)
 
 describe("labels", () => {
   const me = { me: OPERATOR_ASSIGNEE, people: [{ id: "u1", displayName: "Pat Doe", initials: "PD" }], offerOperator: false }
@@ -99,29 +73,26 @@ describe("labels", () => {
 
 describe("the board row has a Person chip and an Agent chip, and no Assignee chip", () => {
   it("shows both, unset", () => {
-    setMobile(false)
-    render(bar({ status: "open" }))
+    bar()
     expect(screen.getByTestId("filter-chip-person").textContent).toContain("Person")
     expect(screen.getByTestId("filter-chip-agent").textContent).toContain("Agent")
     expect(screen.queryByTestId("filter-chip-assignee")).toBeNull()
   })
 
-  it("Person on an instance with no accounts offers Anyone, Me and No person, and asks for no people", async () => {
-    setMobile(false)
-    render(bar({ status: "open" }))
-    open("filter-chip-person")
-    expect(await rows()).toEqual(["Anyone", "Me", "No person"])
+  it("Person on an instance with no accounts offers Me and No person, and asks for no people", async () => {
+    bar()
+    await open("filter-chip-person")
+    expect(await rows()).toEqual(["Me", "No person"])
     expect(listPeople).not.toHaveBeenCalled()
   })
 
-  it("Agent offers Anyone, No agent, then each employee", async () => {
-    setMobile(false)
-    render(bar({ status: "open" }))
-    open("filter-chip-agent")
+  it("Agent offers No agent, then each employee", async () => {
+    bar()
+    await open("filter-chip-agent")
     const labels = await rows()
-    expect(labels.slice(0, 2)).toEqual(["Anyone", "No agent"])
-    expect(labels).toHaveLength(3)
-    expect(labels[2]).toContain("Some Employee")
+    expect(labels).toHaveLength(2)
+    expect(labels[0]).toBe("No agent")
+    expect(labels[1]).toContain("Some Employee")
   })
 })
 
@@ -138,24 +109,21 @@ describe("on an instance with accounts", () => {
 
   // The one owner is the operator: "Me" already filters on it, so its account is not listed again.
   it("a department board offers its own people, not the others, the disabled or the operator's own owner account", async () => {
-    setMobile(false)
-    render(bar({ status: "open" }, vi.fn(), { personBoard: "platform" }))
+    bar({ status: "open" }, { personBoard: "platform" })
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
-    open("filter-chip-person")
-    await waitFor(async () => expect(await rows()).toEqual(["Anyone", "Me", "No person", "PDPat Doe"]))
+    await open("filter-chip-person")
+    await waitFor(async () => expect(await rows()).toEqual(["Me", "No person", "PDPat Doe"]))
   })
 
   it("Everything offers every active person but the operator's own owner account", async () => {
-    setMobile(false)
-    render(bar({ status: "open" }, vi.fn(), { personBoard: null }))
+    bar({ status: "open" }, { personBoard: null })
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
-    open("filter-chip-person")
-    await waitFor(async () => expect(await rows()).toEqual(["Anyone", "Me", "No person", "PDPat Doe", "SRSam Roe"]))
+    await open("filter-chip-person")
+    await waitFor(async () => expect(await rows()).toEqual(["Me", "No person", "PDPat Doe", "SRSam Roe"]))
   })
 
   it("an old link filtering on the owner's own account still reads its name", async () => {
-    setMobile(false)
-    render(bar({ status: "open", person: "user:u3" }, vi.fn(), { personBoard: null }))
+    bar({ status: "open", fields: { person: { values: ["user:u3"] } } }, { personBoard: null })
     await waitFor(() => expect(screen.getByTestId("filter-chip-person").textContent).toContain("Owen Poe"))
   })
 
@@ -163,59 +131,49 @@ describe("on an instance with accounts", () => {
   it("with several owners, the desk reads Operator (shared) and every owner is listed, the signed-in one too", async () => {
     auth.value = { principal: { kind: "operator", user: { id: "u3", displayName: "Owen Poe" } }, authState: { hasAccounts: true } }
     listPeople.mockResolvedValue([person("u1", "Pat Doe"), person("u3", "Owen Poe", { instanceRole: "owner" }), person("u5", "Ola Toe", { instanceRole: "owner" })])
-    setMobile(false)
-    const onChange = vi.fn()
-    const { rerender } = render(bar({ status: "open" }, onChange, { personBoard: null }))
+    const harness = bar({ status: "open" }, { personBoard: null })
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
-    open("filter-chip-person")
-    await waitFor(async () => expect(await rows()).toEqual(["Anyone", "Operator (shared)", "No person", "PDPat Doe", "OPOwen Poe", "OTOla Toe"]))
-    fireEvent.click(screen.getByText("Operator (shared)"))
-    expect(onChange).toHaveBeenCalledWith({ status: "open", person: OPERATOR_ASSIGNEE, q: undefined })
-    rerender(bar({ status: "open", person: OPERATOR_ASSIGNEE }, onChange, { personBoard: null }))
+    await open("filter-chip-person")
+    await waitFor(async () => expect(await rows()).toEqual(["Operator (shared)", "No person", "PDPat Doe", "OPOwen Poe", "OTOla Toe"]))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Operator (shared)" }))
+    expect(harness.latest().fields?.person).toEqual({ values: [OPERATOR_ASSIGNEE] })
     await waitFor(() => expect(screen.getByTestId("filter-chip-person").textContent).toContain("Operator (shared)"))
   })
 
   it("with several owners and none of them this browser, the desk reads Operator (shared) and every owner is listed", async () => {
     listPeople.mockResolvedValue([person("u3", "Owen Poe", { instanceRole: "owner" }), person("u5", "Ola Toe", { instanceRole: "owner" })])
-    setMobile(false)
-    render(bar({ status: "open" }, vi.fn(), { personBoard: null }))
+    bar({ status: "open" }, { personBoard: null })
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
-    open("filter-chip-person")
-    await waitFor(async () => expect(await rows()).toEqual(["Anyone", "Operator (shared)", "No person", "OPOwen Poe", "OTOla Toe"]))
+    await open("filter-chip-person")
+    await waitFor(async () => expect(await rows()).toEqual(["Operator (shared)", "No person", "OPOwen Poe", "OTOla Toe"]))
   })
 
-  it("the mobile filter sheet reads the shared desk the same way", async () => {
+  it("the phone sheet reads the shared desk the same way", async () => {
     listPeople.mockResolvedValue([person("u3", "Owen Poe", { instanceRole: "owner" }), person("u5", "Ola Toe", { instanceRole: "owner" })])
-    setMobile(true)
-    const onChange = vi.fn()
-    render(<FilterBar filters={{ status: "open" }} onChange={onChange} employees={[employee]} departments={[]} byName={byName} personBoard={null} />)
+    const sheet = mountFilterSheet({ status: "open" }, { employees: [employee], byName, personBoard: null })
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
-    fireEvent.click(screen.getByRole("button", { name: "Filter todos" }))
     fireEvent.click(await screen.findByRole("button", { name: "Person" }))
-    expect(screen.queryByRole("button", { name: /^Me/ })).toBeNull()
-    fireEvent.click(await screen.findByRole("button", { name: /^Operator \(shared\)/ }))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", person: OPERATOR_ASSIGNEE, q: undefined })
+    expect(screen.queryByRole("checkbox", { name: /^Me$/ })).toBeNull()
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Operator (shared)" }))
+    expect(sheet.latest().fields?.person).toEqual({ values: [OPERATOR_ASSIGNEE] })
   })
 
   it("lists nobody by name while the People read is pending, so the owner never shows beside Me", async () => {
     listPeople.mockReturnValue(new Promise(() => {}))
-    setMobile(false)
-    render(bar({ status: "open" }, vi.fn(), { personBoard: null }))
+    bar({ status: "open" }, { personBoard: null })
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
-    open("filter-chip-person")
-    expect(await rows()).toEqual(["Anyone", "Me", "No person"])
+    await open("filter-chip-person")
+    expect(await rows()).toEqual(["Me", "No person"])
   })
 
-  it("picking a person sets that user's identity, and the chip reads their name", async () => {
-    setMobile(false)
-    const onChange = vi.fn()
-    const { rerender } = render(bar({ status: "open" }, onChange, { personBoard: "platform" }))
+  it("ticking people picks several, and the chip reads the first and a count", async () => {
+    const harness = bar({ status: "open" }, { personBoard: "platform" })
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
-    open("filter-chip-person")
-    fireEvent.click(await screen.findByText("Pat Doe"))
-    expect(onChange).toHaveBeenCalledWith({ status: "open", person: "user:u1", q: undefined })
-    rerender(bar({ status: "open", person: "user:u1" }, onChange, { personBoard: "platform" }))
-    await waitFor(() => expect(screen.getByTestId("filter-chip-person").textContent).toContain("Pat Doe"))
+    await open("filter-chip-person")
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Pat Doe/ }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Me" }))
+    expect(harness.latest().fields?.person).toEqual({ values: ["user:u1", OPERATOR_ASSIGNEE] })
+    await waitFor(() => expect(screen.getByTestId("filter-chip-person").textContent).toBe("Person: Pat Doe +1"))
   })
 })
 
@@ -224,154 +182,94 @@ describe("a member's Person filter", () => {
     auth.value = { principal: { kind: "member", user: { id: "u1" }, boards: [] }, authState: { hasAccounts: true } }
   })
   it("Me is the signed-in member, and the operator is offered as a person to read", async () => {
-    setMobile(false)
-    const onChange = vi.fn()
     getMemberPeople.mockResolvedValue({ people: [{ id: "u2", displayName: "Sam Roe", initials: "SR" }] })
-    render(bar({ status: "open" }, onChange))
-    open("filter-chip-person")
-    await waitFor(async () => expect(await rows()).toEqual(["Anyone", "Me", "No person", "Operator", "SRSam Roe"]))
-    fireEvent.click(screen.getByText("Me"))
-    expect(onChange).toHaveBeenCalledWith({ status: "open", person: "user:u1", q: undefined })
+    const harness = bar()
+    await open("filter-chip-person")
+    await waitFor(async () => expect(await rows()).toEqual(["Me", "No person", "Operator", "SRSam Roe"]))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Me" }))
+    expect(harness.latest().fields?.person).toEqual({ values: ["user:u1"] })
   })
 })
 
 describe("the two filters are independent and combine", () => {
-  it("choosing Me keeps the agent, and choosing an agent keeps the person", () => {
-    setMobile(false)
-    const onChange = vi.fn()
-    const { rerender } = render(bar({ status: "open", agent: "some-employee" }, onChange))
-    open("filter-chip-person")
-    fireEvent.click(screen.getByText("Me"))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", agent: "some-employee", person: OPERATOR_ASSIGNEE, q: undefined })
+  it("choosing Me keeps the agent, and choosing an agent keeps the person", async () => {
+    const harness = bar({ status: "open", fields: { agent: { values: ["some-employee"] } } })
+    await open("filter-chip-person")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Me" }))
+    expect(harness.latest().fields).toEqual({ agent: { values: ["some-employee"] }, person: { values: [OPERATOR_ASSIGNEE] } })
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 
-    rerender(bar({ status: "open", person: OPERATOR_ASSIGNEE }, onChange))
-    open("filter-chip-agent")
-    fireEvent.click(screen.getByText("No agent"))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", person: OPERATOR_ASSIGNEE, agent: UNASSIGNED_FILTER, q: undefined })
+    await open("filter-chip-agent")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "No agent" }))
+    expect(harness.latest().fields).toEqual({ agent: { values: ["some-employee", UNASSIGNED_FILTER] }, person: { values: [OPERATOR_ASSIGNEE] } })
   })
 
   it("both chips read their own value at once", () => {
-    setMobile(false)
-    render(bar({ status: "open", person: OPERATOR_ASSIGNEE, agent: "some-employee" }))
-    expect(screen.getByTestId("filter-chip-person").textContent).toContain("Me")
-    expect(screen.getByTestId("filter-chip-agent").textContent).toContain("Some Employee")
-  })
-
-  it.each([
-    ["Person", "Me", { person: OPERATOR_ASSIGNEE }],
-    ["Person", "No person", { person: UNASSIGNED_FILTER }],
-    ["Agent", "No agent", { agent: UNASSIGNED_FILTER }],
-    ["Agent", "Some Employee", { agent: "some-employee" }],
-  ])("%s: %s clears back to Anyone without touching the other slot", (slot, _label, value) => {
-    setMobile(false)
-    const onChange = vi.fn()
-    const other = slot === "Person" ? { agent: "some-employee" } : { person: OPERATOR_ASSIGNEE }
-    render(bar({ status: "open", ...value, ...other }, onChange))
-    open(slot === "Person" ? "filter-chip-person" : "filter-chip-agent")
-    fireEvent.click(screen.getAllByText("Anyone")[0])
-    expect(onChange).toHaveBeenCalledWith({ status: "open", ...other, [slot === "Person" ? "person" : "agent"]: undefined, q: undefined })
-  })
-
-  it("the active-filter chips are separate and each removes only itself", () => {
-    setMobile(false)
-    const onChange = vi.fn()
-    render(<FilterBar filters={{ status: "open", person: UNASSIGNED_FILTER, agent: "some-employee" }} onChange={onChange} employees={[employee]} departments={[]} byName={byName} />)
-    const active = screen.getByLabelText("Active filters").textContent
-    expect(active).toContain("Person: No person")
-    expect(active).toContain("Agent: Some Employee")
-    fireEvent.click(screen.getByRole("button", { name: "Remove Person: No person" }))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", agent: "some-employee", person: undefined, q: undefined })
-    fireEvent.click(screen.getByRole("button", { name: "Remove Agent: Some Employee" }))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", person: UNASSIGNED_FILTER, agent: undefined, q: undefined })
+    bar({ status: "open", fields: { person: { values: [OPERATOR_ASSIGNEE] }, agent: { values: ["some-employee"], not: true } } })
+    expect(screen.getByTestId("filter-chip-person").textContent).toBe("Person: Me")
+    expect(screen.getByTestId("filter-chip-agent").textContent).toBe("Agent is not Some Employee")
   })
 
   it("each counts as its own active filter and survives the URL round trip", () => {
     for (const filters of [
-      { status: "open" as const, person: OPERATOR_ASSIGNEE },
-      { status: "open" as const, agent: UNASSIGNED_FILTER },
-      { status: "open" as const, person: "user:u1", agent: "some-employee" },
+      { status: "open" as const, fields: { person: { values: [OPERATOR_ASSIGNEE] } } },
+      { status: "open" as const, fields: { agent: { values: [UNASSIGNED_FILTER], not: true } } },
+      { status: "open" as const, fields: { person: { values: ["user:u1"] }, agent: { values: ["some-employee"] } } },
     ]) {
-      expect(activeFilterCount(filters)).toBe(Object.keys(filters).length - 1)
+      expect(activeFilterCount(filters)).toBe(Object.keys(filters.fields).length)
       expect(filtersFromSearchParams(filtersToSearchParams(filters))).toEqual(filters)
     }
   })
 })
 
-describe("the refine menu of the list view", () => {
-  it("offers Person and Agent as two submenus", () => {
-    setMobile(false)
-    render(<FilterBar filters={{ status: "open" }} onChange={vi.fn()} employees={[employee]} departments={[]} byName={byName} />)
-    const trigger = screen.getByRole("button", { name: "Filter todos" })
-    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
-    fireEvent.click(trigger)
-    const triggers = screen.getAllByRole("menuitem").map((item) => item.textContent)
-    expect(triggers).toContain("Person")
-    expect(triggers).toContain("Agent")
-  })
-})
-
-describe("the mobile sheet", () => {
-  it("has a Person panel and an Agent panel, each reading its own value", async () => {
-    setMobile(true)
-    const onChange = vi.fn()
-    const { rerender } = render(<FilterBar filters={{ status: "open" }} onChange={onChange} employees={[employee]} departments={[]} byName={byName} />)
-    fireEvent.click(screen.getByRole("button", { name: "Filter todos" }))
-    fireEvent.click(await screen.findByRole("button", { name: "Person" }))
-    fireEvent.click(screen.getByRole("button", { name: /^Me/ }))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", person: OPERATOR_ASSIGNEE, q: undefined })
-
-    rerender(<FilterBar filters={{ status: "open", person: OPERATOR_ASSIGNEE }} onChange={onChange} employees={[employee]} departments={[]} byName={byName} />)
-    expect(screen.getByRole("button", { name: "Person" }).textContent).toContain("Me")
-    expect(screen.getByRole("button", { name: "Agent" }).textContent).toContain("Anyone")
-    fireEvent.click(screen.getByRole("button", { name: "Agent" }))
-    fireEvent.click(screen.getByRole("button", { name: /^No agent/ }))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", person: OPERATOR_ASSIGNEE, agent: UNASSIGNED_FILTER, q: undefined })
-
-    rerender(<FilterBar filters={{ status: "open", person: OPERATOR_ASSIGNEE, agent: UNASSIGNED_FILTER }} onChange={onChange} employees={[employee]} departments={[]} byName={byName} />)
-    fireEvent.click(screen.getByRole("button", { name: "Person" }))
-    fireEvent.click(screen.getByRole("button", { name: /^Anyone/ }))
-    expect(onChange).toHaveBeenLastCalledWith({ status: "open", agent: UNASSIGNED_FILTER, person: undefined, q: undefined })
-  })
-})
-
 describe("what the board asks the list for", () => {
-  const match = (person: string | undefined) => {
+  const values = (list: string[] | undefined) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    return renderHook(() => usePersonMatch(person), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+    return renderHook(() => usePersonValues(list), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
   }
 
-  it("with one owner, Me also takes the Todos that name that owner's account", async () => {
+  it("with one owner, Me also takes the Todos that name that owner's account, whichever others are named", async () => {
     auth.value = { principal: { kind: "operator" }, authState: { hasAccounts: true } }
     listPeople.mockResolvedValue([person("u1", "Pat Doe"), person("u3", "Owen Poe", { instanceRole: "owner" })])
-    const { result } = match(OPERATOR_ASSIGNEE)
-    await waitFor(() => expect(result.current).toBe("@operator,user:u3"))
+    const { result } = values([OPERATOR_ASSIGNEE, "user:u1"])
+    await waitFor(() => expect(result.current).toEqual([OPERATOR_ASSIGNEE, "user:u1", "user:u3"]))
   })
 
   it("asks for Me as it is until the People read lands, then widens", async () => {
     auth.value = { principal: { kind: "operator" }, authState: { hasAccounts: true } }
     let land!: (people: unknown) => void
     listPeople.mockReturnValue(new Promise((resolve) => { land = resolve }))
-    const { result } = match(OPERATOR_ASSIGNEE)
-    expect(result.current).toBe(OPERATOR_ASSIGNEE)
+    const { result } = values([OPERATOR_ASSIGNEE])
+    expect(result.current).toEqual([OPERATOR_ASSIGNEE])
     land([person("u3", "Owen Poe", { instanceRole: "owner" })])
-    await waitFor(() => expect(result.current).toBe("@operator,user:u3"))
+    await waitFor(() => expect(result.current).toEqual([OPERATOR_ASSIGNEE, "user:u3"]))
+  })
+
+  it("does not name the account twice when it is already chosen", async () => {
+    auth.value = { principal: { kind: "operator" }, authState: { hasAccounts: true } }
+    listPeople.mockResolvedValue([person("u3", "Owen Poe", { instanceRole: "owner" })])
+    const { result } = values([OPERATOR_ASSIGNEE, "user:u3"])
+    await waitFor(() => expect(listPeople).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(result.current).toEqual([OPERATOR_ASSIGNEE, "user:u3"])
   })
 
   it("with several owners the shared desk is only the desk, and a named person is only that person", async () => {
     auth.value = { principal: { kind: "operator", user: { id: "u3", displayName: "Owen Poe" } }, authState: { hasAccounts: true } }
     listPeople.mockResolvedValue([person("u3", "Owen Poe", { instanceRole: "owner" }), person("u5", "Ola Toe", { instanceRole: "owner" })])
-    const desk = match(OPERATOR_ASSIGNEE)
+    const desk = values([OPERATOR_ASSIGNEE])
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(desk.result.current).toBe(OPERATOR_ASSIGNEE)
-    expect(match("user:u3").result.current).toBe("user:u3")
+    expect(desk.result.current).toEqual([OPERATOR_ASSIGNEE])
+    expect(values(["user:u3"]).result.current).toEqual(["user:u3"])
   })
 
   it("leaves every value alone with no accounts, and for a member, and asks for no people", () => {
-    expect(match(OPERATOR_ASSIGNEE).result.current).toBe(OPERATOR_ASSIGNEE)
+    expect(values([OPERATOR_ASSIGNEE]).result.current).toEqual([OPERATOR_ASSIGNEE])
     auth.value = { principal: { kind: "member", user: { id: "u1" }, boards: [] }, authState: { hasAccounts: true } }
-    expect(match(OPERATOR_ASSIGNEE).result.current).toBe(OPERATOR_ASSIGNEE)
-    expect(match(undefined).result.current).toBeUndefined()
+    expect(values([OPERATOR_ASSIGNEE]).result.current).toEqual([OPERATOR_ASSIGNEE])
+    expect(values(undefined).result.current).toBeUndefined()
     expect(listPeople).not.toHaveBeenCalled()
   })
 })

@@ -12,7 +12,16 @@ import type {
 } from "./api"
 import { ApiError } from "./api"
 import { isParked } from "./parked"
-import { isOverdue, todoDateOf, wallClockIn, type DatedTodo } from "./todo-dates"
+import {
+  FILTER_FIELD_PARAMS,
+  FILTER_FIELDS,
+  readDateValue,
+  readFieldFilters,
+  writeFieldFilters,
+  type FieldFilter,
+  type FieldFilters,
+  type FilterField,
+} from "./todo-filter-params"
 export { isPositiveTodoVersion } from "./api"
 
 /** Human label for a raw status (sheet, people queue, sub-lines). */
@@ -176,45 +185,55 @@ export function priorityLabel(priority: number): string {
 }
 
 // ── Filters (design-todos §4.3) ─────────────────────────────────────────────
-// The chips choose WHAT; the grouping adapts. Filters map 1:1 to server query
-// params and persist in the URL. `status: "open"` is the default lens (the 6
-// open statuses + the recent-done window); a closed status regroups by date.
+// The chips choose WHAT; the grouping adapts. Filters map to server query
+// params and persist in the URL and the stored copy. `status: "open"` is the
+// default lens (the 6 open statuses + the recent-done window); a closed status
+// regroups by date.
 
 export type StatusFilter = "open" | "all" | WorkItemStatusWire
 export type DateFilter = "today" | "week" | "month"
-/** Due-WINDOW filter (slice 6, board filter row). Deliberately client-side
- *  over the loaded columns — the wire has no due param and must not grow one
- *  (stage-A review F1 disposition). */
-export type DueFilter = "overdue" | "today" | "week" | "month"
 
 export interface TodoFilters {
   status: StatusFilter
-  /** The agent slot: an employee name, or `@unassigned` for Todos with no agent. */
-  agent?: string
-  /** The person slot: `@operator`, `user:<id>`, or `@unassigned` for Todos with no person. Independent of `agent`;
-   *  both set means both must match. */
-  person?: string
-  department?: string
-  source?: WorkItemSourceWire
+  /** The list fields, each any-of (`is`) or none-of (`not`) its values. Person holds `@operator`, `user:<id>` or `@unassigned`;
+   *  Agent an employee or `@unassigned`; Label a name or id; Sprint an id, `active` or `none`; Priority 0 to 3. A Todo shows
+   *  when it passes every field; the values of one field are alternatives. */
+  fields?: FieldFilters
+  /** When a Todo may start, as the list's `start` takes it: a word (`today`, `week`, `month`, `none`, `ready`, `later`) or a
+   *  `<from>..<to>` range of days. The gateway reads the clock at each request. */
+  start?: string
+  /** When a Todo is due: a word (`today`, `week`, `month`, `none`, `overdue`) or a range, as `start`. */
+  due?: string
+  /** The Updated filter: Todos last changed today, this week or this month. */
   date?: DateFilter
-  /** Label name (or id) — the gateway's `label` list param accepts either. */
-  label?: string
-  /** Sprints to show: each an id, `active` (the running sprint) or `none` (in no sprint). A Todo shows when it is in
-   *  any of them. Absent or empty is no sprint filter. */
-  sprints?: string[]
-  /** Hide Todos whose start date is still ahead. The gateway reads it at each request, so a Todo comes back once its
-   *  start has passed. Absent is no filter. */
-  startable?: boolean
-  due?: DueFilter
   q?: string
 }
 
+/** The filters with `field` set to `next` (or cleared, when it holds nothing). */
+export function withField(f: TodoFilters, field: FilterField, next: FieldFilter | undefined): TodoFilters {
+  const fields: FieldFilters = { ...f.fields }
+  if (next && next.values.length > 0) fields[field] = next.not ? { values: next.values, not: true } : { values: next.values }
+  else delete fields[field]
+  const { fields: _old, ...rest } = f
+  return Object.keys(fields).length > 0 ? { ...rest, fields } : rest
+}
 
-/** Where the single Assignee filter's value lands now. It always matched the agent slot (`assignee`, including the operator
- *  and the none sentinel), so it lands on Agent: an old link or saved view keeps its exact Todos. Person = Me is a different
- *  question (the person slot) and is not what an old "Assigned to me" asked. */
-export function legacyAssigneeFilter(assignee: string | null | undefined): Pick<TodoFilters, "person" | "agent"> {
-  return assignee ? { agent: assignee } : {}
+/** The three date filters: when a Todo may start, when it is due, and when it last changed. */
+export type DateName = "start" | "due" | "updated"
+
+/** The filters with one date set to `value` (or cleared). */
+export function withDate(f: TodoFilters, name: DateName, value: string | undefined): TodoFilters {
+  const key = name === "updated" ? "date" : name
+  const { [key]: _old, ...rest } = f
+  return value === undefined ? rest : ({ ...rest, [key]: value } as TodoFilters)
+}
+
+export const dateOf = (f: TodoFilters, name: DateName): string | undefined => (name === "updated" ? f.date : f[name])
+
+/** A field's choice, when it has one. */
+export function fieldOf(f: TodoFilters, field: FilterField): FieldFilter | undefined {
+  const entry = f.fields?.[field]
+  return entry && entry.values.length > 0 ? entry : undefined
 }
 
 /** Transport-only work-item ids must never cross into user-facing metadata. */
@@ -224,18 +243,14 @@ export function publicWorkItemReference(value: string | null | undefined): strin
   return reference
 }
 
-/** How many filter chips are set away from their default. Search is separate. */
-export function activeFilterCount(f: TodoFilters): number {
+/** How many filter chips are set away from their default. Search is separate. `hideDepartment` is a board that is its own
+ *  department (or a sub-board): a department filter held there is not applied, so it is not counted. */
+export function activeFilterCount(f: TodoFilters, opts?: { hideDepartment?: boolean }): number {
   let n = 0
   if (f.status !== "open") n++
-  if (f.agent) n++
-  if (f.person) n++
-  if (f.department) n++
-  if (f.source) n++
+  for (const field of FILTER_FIELDS) if (fieldOf(f, field) && !(opts?.hideDepartment && field === "department")) n++
   if (f.date) n++
-  if (f.label) n++
-  if (f.sprints?.length) n++
-  if (f.startable) n++
+  if (f.start) n++
   if (f.due) n++
   return n
 }
@@ -258,46 +273,18 @@ export function dateBounds(date: DateFilter | undefined, now: number): { since?:
   return { since: d.toISOString(), until: new Date(now).toISOString() }
 }
 
-// NOTE: there is deliberately NO client-side re-filter of server results for
-// dimensions the gateway owns. The gateway owns `q` (escaped-LIKE over
-// title+body), `since`/`until`, `label` and `sprint` and `startable` — a title-only client pass would
-// silently discard body-only matches (shipped bug, QA 2026-07-10). The ONE
-// sanctioned client-side dimension is the due WINDOW below: the wire has no
-// due param and must not grow one (stage-A review F1 disposition), so it
-// filters the loaded columns.
-
-/** The end of a due window, as the day after its last: tomorrow, a week on, or a month on. */
-function dueWindowEnd(today: string, due: "today" | "week" | "month"): string {
-  const end = new Date(`${today}T00:00:00.000Z`)
-  if (due === "month") end.setUTCMonth(end.getUTCMonth() + 1)
-  else end.setUTCDate(end.getUTCDate() + (due === "today" ? 1 : 7))
-  return end.toISOString().slice(0, 10)
-}
-
-/** Client-side due-window predicate. Windows run forward from today in the user's zone (a due date is a promise
- *  about the future); Overdue is strictly the past. An item without a due date never matches a due filter. */
-export function matchesDueFilter(item: DatedTodo, due: DueFilter | undefined, now: number, zone: string): boolean {
-  if (!due) return true
-  if (!item.dueAt) return false
-  if (due === "overdue") return isOverdue(item.dueAt, item.dueDateOnly === true, zone, now)
-  const value = todoDateOf(item, "dueAt", zone)
-  if (!value) return false
-  const today = wallClockIn(now, zone).day
-  return value.day >= today && value.day < dueWindowEnd(today, due)
-}
+// NOTE: there is deliberately NO client-side re-filter of server results. The gateway owns every filter (`q`
+// escaped-LIKE over title+body, `since`/`until`, the list fields, `start` and `due`), so column counts, totals and
+// paging follow what is shown; a client-side pass would silently discard matches the server counts (shipped bug,
+// QA 2026-07-10).
 
 /** URL ⇄ filter mapping, so a filtered view is shareable and survives refresh. */
 export function filtersToSearchParams(f: TodoFilters): URLSearchParams {
   const p = new URLSearchParams()
   if (f.status !== "open") p.set("status", f.status)
-  if (f.person) p.set("person", f.person)
-  if (f.agent) p.set("agent", f.agent)
-  if (f.department) p.set("department", f.department)
-  if (f.source) p.set("source", f.source)
+  writeFieldFilters(f.fields, p)
   if (f.date) p.set("date", f.date)
-  if (f.label) p.set("label", f.label)
-  for (const sprint of f.sprints ?? []) p.append("sprint", sprint)
-  if (f.startable) p.set("startable", "true")
+  if (f.start) p.set("start", f.start)
   if (f.due) p.set("due", f.due)
   const safeQuery = publicWorkItemReference(f.q)
   if (safeQuery) p.set("q", safeQuery)
@@ -307,45 +294,22 @@ export function filtersToSearchParams(f: TodoFilters): URLSearchParams {
 const STATUS_FILTER_VALUES: ReadonlySet<string> = new Set([
   "all", "backlog", "executing", "blocked", "in_review", "done", "cancelled",
 ])
-const SOURCE_VALUES: ReadonlySet<string> = new Set(["human", "delegation", "cron", "workflow", "session", "connector", "goal"])
 const DATE_VALUES: ReadonlySet<string> = new Set(["today", "week", "month"])
-const DUE_VALUES: ReadonlySet<string> = new Set(["overdue", "today", "week", "month"])
-
-/** The gateway refuses a longer list, or an entry past this length, so a hand-built link cannot make every board request fail. */
-export const MAX_SPRINT_FILTERS = 20
-export const MAX_SPRINT_FILTER_LENGTH = 200
 
 export function filtersFromSearchParams(p: URLSearchParams): TodoFilters {
   const f: TodoFilters = { status: "open" }
   const status = p.get("status")
   if (status && STATUS_FILTER_VALUES.has(status)) f.status = status as StatusFilter
-  // The single Assignee filter this replaced: links and stored views written before the split still open the same
-  // Todos. New params win when a URL carries both.
-  const legacy = legacyAssigneeFilter(p.get("assignee")?.trim())
-  const person = p.get("person")?.trim() || legacy.person
-  if (person) f.person = person
-  const agent = p.get("agent")?.trim() || legacy.agent
-  if (agent) f.agent = agent
-  const department = p.get("department")?.trim()
-  if (department) f.department = department
-  const source = p.get("source")
-  if (source && SOURCE_VALUES.has(source)) f.source = source as WorkItemSourceWire
+  const fields = readFieldFilters(p)
+  if (Object.keys(fields).length > 0) f.fields = fields
   const date = p.get("date")
   if (date && DATE_VALUES.has(date)) f.date = date as DateFilter
-  const label = p.get("label")?.trim()
-  if (label) f.label = label
-  // One `sprint` param per entry; a link written when the filter held a single sprint reads as a list of one.
-  // `active` and `none` are the gateway's words in any case; the menu ticks them by their lower-case form.
-  const sprints = [...new Set(
-    p.getAll("sprint")
-      .map((sprint) => sprint.trim())
-      .filter((sprint) => sprint && sprint.length <= MAX_SPRINT_FILTER_LENGTH)
-      .map((sprint) => (/^(active|none)$/i.test(sprint) ? sprint.toLowerCase() : sprint)),
-  )].slice(0, MAX_SPRINT_FILTERS)
-  if (sprints.length > 0) f.sprints = sprints
-  if (p.get("startable") === "true") f.startable = true
-  const due = p.get("due")
-  if (due && DUE_VALUES.has(due)) f.due = due as DueFilter
+  // `startable=true` is the on/off Start option this replaced; it is the "Can start now" choice.
+  const start = readDateValue("start", p.get("start")) ?? (p.get("startable") === "true" ? "ready" : undefined)
+  if (start) f.start = start
+  // The words a link carried when Due was a window on the page (`overdue`, `today`, `week`, `month`) are the gateway's words.
+  const due = readDateValue("due", p.get("due"))
+  if (due) f.due = due
   const q = publicWorkItemReference(p.get("q"))
   if (q) f.q = q
   return f
@@ -364,7 +328,7 @@ export const BOARD_FILTERS_STORAGE_KEY = "hundredfold-board-filters"
 /** The dimensions the board filters on — the params a filtered URL carries.
  *  Key-based on purpose: `?status=open` is an explicit request for the default
  *  and must not read as an empty, unfiltered URL. */
-const FILTER_PARAM_KEYS = ["status", "person", "agent", "assignee", "department", "source", "date", "label", "sprint", "startable", "due", "q"] as const
+const FILTER_PARAM_KEYS: readonly string[] = ["status", ...FILTER_FIELD_PARAMS, "assignee", "date", "start", "startable", "due", "q"]
 
 export function hasFilterParams(p: URLSearchParams): boolean {
   return FILTER_PARAM_KEYS.some((key) => p.has(key))
