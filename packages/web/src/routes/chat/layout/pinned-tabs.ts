@@ -68,7 +68,7 @@ export function canCloseTab(layout: SplitLayout, tabId: string): boolean {
 }
 
 /**
- * Where the close shortcut goes instead of closing a pinned tab, as in VS Code: the tab after it in its
+ * Where the close shortcut goes instead of closing a pinned tab: the tab after it in its
  * strip, or the one before when it is the last. Null when the pane has no other tab, which leaves a
  * lone pinned tab where it is. Pinned tabs lead a strip, so the next tab is another pinned one only when
  * the run goes on, and the shortcut then asks again of that one.
