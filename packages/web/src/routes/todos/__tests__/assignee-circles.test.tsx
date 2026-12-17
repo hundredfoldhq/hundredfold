@@ -125,3 +125,37 @@ describe.each(surfaces)("on the %s of an instance with no accounts", (_name, dra
     expect(screen.getByTestId("person-circle-empty")).toBeTruthy()
   })
 })
+
+/** A circle: the full-radius round the employee avatar and the dashed empty slot are drawn with. */
+const isCircle = (el: Element | null) => !!el && ((el as HTMLElement).style.borderRadius === "50%" || /(^|\s)rounded-full(\s|$)/.test(el.getAttribute("class") ?? ""))
+/** The visible badge of a slot: the avatar or dashed outline itself, not the wrapper around it. */
+const slotBadge = (slot: Element) => slot.matches('[data-testid$="-circle-empty"]') ? slot : (slot.querySelector<HTMLElement>('[data-testid="human-avatar"], [data-testid="human-avatar-pending"]') ?? slot.firstElementChild)
+
+describe.each(surfaces)("on the %s, both slots are circles", (_name, draw) => {
+  const states: Array<[string, Partial<WorkItemCompactWire>]> = [
+    ["empty", {}],
+    ["an employee only", { assignee: "mason" }],
+    ["a person only (initials)", { humanAssignee: "user:ada1" }],
+    ["a former member (initials)", { humanAssignee: "member" }],
+    ["the operator (emoji) only", { humanAssignee: "@operator" }],
+    ["a person and an employee", { assignee: "mason", humanAssignee: "user:ada1" }],
+    ["an employee and the operator", { assignee: "mason", humanAssignee: "@operator" }],
+    ["the operator waiting behind someone else", { assignee: "@operator", humanAssignee: "user:ada1" }],
+  ]
+  it.each(states)("%s", async (_state, over) => {
+    draw(compact(over))
+    const pair = screen.getByTestId("assignee-circles")
+    expect(pair.children).toHaveLength(2)
+    if (over.humanAssignee === "user:ada1") await waitFor(() => expect(within(pair).getByTestId("human-avatar").getAttribute("aria-label")).toBe("Ada Lovelace"))
+    for (const slot of pair.children) {
+      const badge = slotBadge(slot)
+      expect(isCircle(badge), badge?.outerHTML).toBe(true)
+    }
+  })
+
+  it("draws a person's initials in a circle, never a rounded square, while the directory is still answering too", () => {
+    draw(compact({ humanAssignee: "user:ada1" }))
+    const badge = within(screen.getByTestId("assignee-circles")).getByTestId("person-circle").firstElementChild as HTMLElement
+    expect(badge.style.borderRadius).toBe("50%")
+  })
+})
