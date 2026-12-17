@@ -229,8 +229,14 @@ export const configVersion = (text: string): string => createHash("sha256").upda
 function writeAtomic(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, text, { encoding: "utf-8", mode: 0o600 });
-  fs.renameSync(tmp, file);
+  try {
+    fs.writeFileSync(tmp, text, { encoding: "utf-8", mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    // Nothing of a write that did not finish is left beside the file.
+    fs.rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 export function writeConfigText(owner: string, text: string, home?: string): void {

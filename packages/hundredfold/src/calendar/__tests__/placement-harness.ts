@@ -1,7 +1,9 @@
 import { vi } from "vitest";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { CalendarRepair } from "../repair-service.js";
-import { call, config, context, startRouteHarness, stopRouteHarness } from "../../gateway/__tests__/todo-route-harness.js";
+import fs from "node:fs";
+import path from "node:path";
+import { call, config, context, home, startRouteHarness, stopRouteHarness } from "../../gateway/__tests__/todo-route-harness.js";
 
 /**
  * A gateway with the calendar on, on a clock the test sets: Monday 4 January 2027, 08:00 in London (UTC in winter).
@@ -44,7 +46,24 @@ export async function startCalendar(): Promise<Harness & { db: DatabaseType; rep
   });
   context.calendarRepair = repair;
   await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+  dropPlanner(db);
   return { ...harness, db, repair, context };
+}
+
+/**
+ * Turning a calendar on makes its planner (call C86), which these tests are not about: they run the scheduler as no employee. What
+ * was made is taken away again, and the file is as it was seeded, so the privacy fixtures they reset leave nothing standing for it.
+ */
+export function dropPlanner(db: DatabaseType): void {
+  const made = db.prepare("SELECT employee, department FROM personal_employees").all() as Array<{ employee: string; department: string }>;
+  for (const { employee, department } of made) fs.rmSync(path.join(home, "org", department, `${employee}.yaml`), { force: true });
+  db.prepare("DELETE FROM personal_employees").run();
+  const dir = path.join(home, "calendar");
+  for (const file of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const text = fs.readFileSync(path.join(dir, file), "utf-8");
+    const bare = text.replace(/^employee: planner(-\d+)?$/m, "employee: null");
+    if (bare !== text) fs.writeFileSync(path.join(dir, file), bare);
+  }
 }
 
 export async function stopCalendar(): Promise<void> {

@@ -1,0 +1,530 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { BoardHarness, Member } from "./board-harness.js";
+import type { Owner, Seeded } from "./operator-world.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-planner-"));
+
+vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
+// From source the template is not where `TEMPLATE_DIR` looks for it, which is for the built tree.
+vi.mock("../../shared/paths.js", async (original) => ({
+  ...(await original<typeof import("../../shared/paths.js")>()),
+  TEMPLATE_DIR: fileURLToPath(new URL("../../../template", import.meta.url)),
+}));
+vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+
+/**
+ * T108 (calls C86 and C88): the scheduler as the person's own employee. Turning a calendar on makes one planner in the person's
+ * personal department and names it in the calendar file, through the write that makes any employee of theirs; a calendar that was
+ * on before is offered one, by a route only the person calls; where no employee of their own may be made, none is, and nothing
+ * fails. Driven over the routes beside two owner accounts, a board member and the gateway's own token.
+ */
+
+let h: BoardHarness;
+let world: typeof import("./operator-world.js");
+let s: Seeded;
+let member: Member;
+
+beforeAll(async () => {
+  world = await import("./operator-world.js");
+  h = await world.startWorld();
+  s = await world.seedWorld(h);
+  member = await h.join("mel@example.test", "viewer", "ops", "Mel");
+  (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();
+}, 120_000);
+afterAll(async () => { await h?.close(); });
+
+const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
+const sam = (method: string, url: string, body?: unknown) => world.asOwner(h, s.other, method, url, body);
+const mel = (method: string, url: string, body?: unknown) => h.as(member, method, url, body);
+const home = (...parts: string[]): string => path.join(process.env.HUNDREDFOLD_HOME!, ...parts);
+const calendarFile = (owner: Pick<Owner, "slot"> | "@operator"): string => home("calendar", owner === "@operator" ? "operator.md" : `user-${owner.slot.slice("user:".length)}.md`);
+const fileOf = (department: string, name: string): string => home("org", department, `${name}.yaml`);
+const rowOf = (name: string) => h.db.prepare("SELECT employee, department, person FROM personal_employees WHERE employee = ?").get(name) as
+  { employee: string; department: string; person: string } | undefined;
+const template = (): string => fs.readFileSync(fileURLToPath(new URL("../../../template/calendar.md", import.meta.url)), "utf-8");
+const SETTINGS = "/api/calendar/settings";
+
+/** Everything a planner leaves: its row, its file, and what the calendar file says. */
+const employeeFiles = (): string[] => fs.readdirSync(home("org"), { recursive: true }).map(String).filter((file) => file.endsWith(".yaml")).sort();
+const rows = (): number => h.db.prepare("SELECT COUNT(*) FROM personal_employees").pluck().get() as number;
+
+describe("turning a calendar on", () => {
+  it("makes the planner in the person's own department and names it in the calendar file", async () => {
+    const reply = await op("PATCH", SETTINGS, { enabled: true });
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.plannerMade).toEqual({ made: true, employee: "planner" });
+    expect(reply.body.planner).toEqual({ employee: "planner", offer: false, unavailable: null });
+    expect(rowOf("planner")).toEqual({ employee: "planner", department: s.opBoard, person: "@operator" });
+    expect(fs.existsSync(fileOf(s.opBoard, "planner"))).toBe(true);
+    // It is made as any employee of theirs is: it is listed on their board, and it is theirs.
+    const listed = (await op("GET", "/api/boards/personal/employees")).body.employees as Array<{ name: string; displayName: string; engine: string }>;
+    expect(listed.map((employee) => employee.name)).toContain("planner");
+    expect(listed.find((employee) => employee.name === "planner")).toMatchObject({ displayName: "Planner" });
+    expect((await import("../../calendar/privacy/personal-employees.js")).employeeStanding(h.db, "planner")).toMatchObject({ kind: "personal", person: "@operator", activeOwner: true });
+    // The file is the template, and only the line that names the employee is different.
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template().replace("employee: null", "employee: planner"));
+  });
+
+  it("makes no second planner while the first is there, however often it is turned off and on", async () => {
+    for (let turns = 0; turns < 2; turns += 1) {
+      expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+      const again = await op("PATCH", SETTINGS, { enabled: true });
+      expect(again.body.plannerMade).toEqual({ made: false, reason: "named", employee: "planner" });
+    }
+    expect(rows()).toBe(1);
+    expect(employeeFiles().filter((file) => file.endsWith("planner.yaml") || file.includes("planner-"))).toEqual([`${s.opBoard}/planner.yaml`]);
+    // Turning on a calendar that is on already makes none either.
+    expect((await op("PATCH", SETTINGS, { enabled: true })).body.plannerMade).toBeUndefined();
+    expect(rows()).toBe(1);
+  });
+});
+
+describe("another owner turning on their own calendar", () => {
+  it("makes theirs, in their own department, and names it in their file", async () => {
+    const reply = await sam("PATCH", SETTINGS, { enabled: true });
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.owner).toBe(s.other.slot);
+    expect(reply.body.plannerMade).toMatchObject({ made: true, employee: "planner-2" });
+    expect(rowOf("planner-2")).toEqual({ employee: "planner-2", department: s.otherBoard, person: s.other.slot });
+    expect(fs.readFileSync(calendarFile(s.other), "utf-8")).toBe(template().replace("employee: null", "employee: planner-2"));
+    // The operator's own is as it was.
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toContain("employee: planner\n");
+    // A name a company employee holds is not taken either, though it has had no chat.
+    expect(Object.keys((await import("../../gateway/org-registry.js")).orgRegistry(h.context.getConfig()))).not.toContain("planner-2");
+  });
+});
+
+describe("where none may be made", () => {
+  it("is a board member's own calendar: it is turned on, no employee is made, and the reply says why", async () => {
+    const before = [rows(), employeeFiles()];
+    const reply = await mel("PATCH", SETTINGS, { enabled: true });
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.enabled).toBe(true);
+    expect(reply.body.plannerMade).toEqual({ made: false, reason: "board_member", employee: null });
+    expect(reply.body.planner).toEqual({ employee: null, offer: false, unavailable: "board_member" });
+    expect([rows(), employeeFiles()]).toEqual(before);
+    expect(fs.readFileSync(calendarFile({ slot: `user:${member.userId}` }), "utf-8")).toBe(template());
+    // Nor is one offered, or made by asking: the member's own come later.
+    expect([(await mel("POST", "/api/calendar/planner", {})).status >= 400, rows()]).toEqual([true, before[0]]);
+  });
+
+  it("is an instance where several owner accounts still share the operator: the calendar is on, none is made, and one is offered once it is settled", async () => {
+    // Taking the planner away puts the calendar file back as it was seeded, and nothing is made while the operator is not settled.
+    const removed = await op("DELETE", "/api/boards/personal/employees/planner");
+    expect([removed.status, removed.body]).toEqual([200, { deleted: "planner", calendars: { cleared: ["@operator"], left: [] } }]);
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
+    expect([rowOf("planner"), fs.existsSync(fileOf(s.opBoard, "planner"))]).toEqual([undefined, false]);
+    world.forgetChoice(h);
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+    const owned = await op("PATCH", SETTINGS, { enabled: true });
+    expect(owned.status, owned.text).toBe(200);
+    expect(owned.body.enabled).toBe(true);
+    expect(owned.body.plannerMade).toEqual({ made: false, reason: "operator_account_unset", employee: null });
+    expect(owned.body.planner).toEqual({ employee: null, offer: false, unavailable: "operator_account_unset" });
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
+    // Asking for one is answered as the route that makes an employee answers: say which account is the operator first.
+    const asked = await op("POST", "/api/calendar/planner", {});
+    expect([asked.status, asked.body.code]).toEqual([409, "operator_account_unset"]);
+    expect(rowOf("planner")).toBeUndefined();
+    // Once the operator's account is confirmed, the owner who has none is offered one.
+    expect((await world.confirm(h, s.op)).status).toBe(200);
+    expect((await op("GET", SETTINGS)).body.planner).toEqual({ employee: null, offer: true, unavailable: null });
+  });
+});
+
+/** A session of an employee, speaking to the gateway as a tool does. */
+async function asSession(id: string): Promise<Record<string, string>> {
+  const identity = await import("../../mcp/identity.js");
+  return {
+    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+    [identity.CALLER_SESSION_HEADER]: id,
+    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+  };
+}
+const tool = async (id: string, method: string, url: string, body?: unknown) =>
+  h.request(method, url, { bearer: true, headers: await asSession(id), ...(body === undefined ? {} : { body }) });
+
+/** Every file the calendar and the organisation keep, with its bytes, and every row that names an employee of somebody's own. */
+function snapshot(): Record<string, string> {
+  const walk = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name)) : []);
+  const files = Object.fromEntries([...walk(home("calendar")), ...walk(home("org"))].sort().map((file) => [path.relative(home(), file), fs.readFileSync(file, "utf-8")]));
+  return { ...files, "personal_employees rows": JSON.stringify(h.db.prepare("SELECT * FROM personal_employees ORDER BY employee").all()) };
+}
+
+describe("a calendar that was on before", () => {
+  it("is changed by no upgrade: not its file, not the organisation's, and no employee is made, with past runs there", async () => {
+    expect(h.db.prepare("SELECT COUNT(*) FROM calendar_runs WHERE owner = '@operator'").pluck().get()).toBeGreaterThan(0);
+    const before = snapshot();
+    // What an upgrade does to a home: its database is migrated again, its hourly job is looked at, and its organisation is read.
+    const { migrateWorkItemsSchema } = await import("../../work-items/migrate.js");
+    migrateWorkItemsSchema(h.db, "current");
+    migrateWorkItemsSchema(h.db, "current");
+    (await import("../../calendar/runs/job.js")).ensureCalendarJob({ turnedOn: false, home: home() });
+    (await import("../../gateway/org-registry.js")).refreshOrg(h.context.getConfig());
+    expect(snapshot()).toEqual(before);
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
+    // Nothing but turning a calendar on, and the person's own asking, makes a planner.
+    const { execFileSync } = await import("node:child_process");
+    const callers = execFileSync("grep", ["-rln", "makePlanner(", path.dirname(fileURLToPath(new URL("../../calendar/planner.ts", import.meta.url))), "--include=*.ts", "--exclude-dir=__tests__"], { encoding: "utf-8" })
+      .trim().split("\n").map((file) => path.basename(file)).sort();
+    expect(callers).toEqual(["planner-routes.ts", "planner.ts", "turn-on.ts"]);
+  });
+
+  it("is offered a planner, and its person alone asks for it", async () => {
+    expect((await op("GET", SETTINGS)).body.planner).toEqual({ employee: null, offer: true, unavailable: null });
+    const before = snapshot();
+    // Not an agent, whoever it acts for; not another owner; not a browser with no account.
+    const alice = (await import("../../sessions/registry.js")).createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice", people: ["@operator"] } as never).id;
+    const byAgent = await tool(alice, "POST", "/api/calendar/planner", { owner: "@operator" });
+    expect(byAgent.status, byAgent.text).toBeGreaterThanOrEqual(400);
+    const byOther = await sam("POST", "/api/calendar/planner", { owner: "@operator" });
+    expect(byOther.status, byOther.text).toBeGreaterThanOrEqual(400);
+    const bare = await h.request("POST", "/api/calendar/planner", { body: {} });
+    expect(bare.status).toBeGreaterThanOrEqual(400);
+    expect(snapshot()).toEqual(before);
+    // The person asks: one is made, named, and the file's bytes are the template's but for the one line.
+    const asked = await op("POST", "/api/calendar/planner", {});
+    expect([asked.status, asked.body.made, asked.body.employee]).toEqual([201, true, "planner"]);
+    expect(asked.body.planner).toEqual({ employee: "planner", offer: false, unavailable: null });
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template().replace("employee: null", "employee: planner"));
+    expect(rowOf("planner")).toEqual({ employee: "planner", department: s.opBoard, person: "@operator" });
+    // Once it is named there is nothing to offer, and asking again makes none.
+    const again = await op("POST", "/api/calendar/planner", {});
+    expect([again.status, again.body.code]).toEqual([409, "planner_not_needed"]);
+    expect(rows()).toBe(2);
+  });
+
+  it("is not offered one while the calendar is off: turning it on makes it", async () => {
+    expect((await sam("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+    const refused = await sam("POST", "/api/calendar/planner", {});
+    expect([refused.status, refused.body.code]).toEqual([409, "calendar_off"]);
+    expect((await sam("PATCH", SETTINGS, { enabled: true })).status).toBe(200);
+  });
+});
+
+describe("a failure to make the planner", () => {
+  const withoutPlanner = async (): Promise<void> => {
+    if (rowOf("planner")) expect((await op("DELETE", "/api/boards/personal/employees/planner")).status).toBe(200);
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+  };
+  /** Turn the calendar on while `fail` is in the way: it is on, nothing is made, and nothing is left of an attempt. */
+  async function turnedOnDespite(fail: () => () => void): Promise<void> {
+    await withoutPlanner();
+    const before = snapshot();
+    const restore = fail();
+    let reply;
+    try {
+      reply = await op("PATCH", SETTINGS, { enabled: true });
+    } finally {
+      restore();
+    }
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.enabled).toBe(true);
+    expect(reply.body.plannerMade).toEqual({ made: false, reason: "failed", employee: null });
+    expect(reply.body.planner).toEqual({ employee: null, offer: true, unavailable: null });
+    // No file without its row, no row without its file, and no name in the calendar file for one that is not there.
+    expect(snapshot()).toEqual(before);
+    expect(rowOf("planner")).toBeUndefined();
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
+  }
+
+  it("never stops the calendar being turned on, whether its own file cannot be written", async () => {
+    await turnedOnDespite(() => {
+      const real = fs.writeFileSync;
+      const spy = vi.spyOn(fs, "writeFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+        if (String(file).endsWith("planner.yaml")) throw new Error("disk full");
+        return (real as (...args: unknown[]) => void)(file, ...rest);
+      }) as never);
+      return () => spy.mockRestore();
+    });
+  });
+
+  it("or its row cannot be written, which takes its file back", async () => {
+    await turnedOnDespite(() => {
+      h.db.exec("CREATE TRIGGER no_planner_row BEFORE INSERT ON personal_employees BEGIN SELECT RAISE(ABORT, 'no row'); END");
+      return () => h.db.exec("DROP TRIGGER no_planner_row");
+    });
+  });
+
+  it("or the calendar file cannot take its name, which takes both back", async () => {
+    await turnedOnDespite(() => {
+      const real = fs.renameSync;
+      const spy = vi.spyOn(fs, "renameSync").mockImplementation(((from: fs.PathLike, to: fs.PathLike) => {
+        if (String(to) === calendarFile("@operator")) throw new Error("read-only");
+        return real(from, to);
+      }) as never);
+      return () => spy.mockRestore();
+    });
+  });
+
+  it("is made again, and no name was kept, once what was in the way is gone", async () => {
+    const offered = await op("POST", "/api/calendar/planner", {});
+    expect([offered.status, offered.body.employee]).toEqual([201, "planner"]);
+    expect(rowOf("planner")?.department).toBe(s.opBoard);
+  });
+
+  it("leaves a calendar file it cannot edit as it is, and says so", async () => {
+    await withoutPlanner();
+    const bytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    // A setting named by an alias cannot be changed without touching what else points at it.
+    const aliased = bytes.replace("employee: null", "employee: &none null\nengine: *none");
+    fs.writeFileSync(calendarFile("@operator"), aliased);
+    const before = snapshot();
+    const reply = await op("PATCH", SETTINGS, { enabled: true });
+    expect(reply.body.plannerMade).toMatchObject({ made: false });
+    expect(snapshot()).toEqual(before);
+    fs.writeFileSync(calendarFile("@operator"), bytes);
+    expect((await op("POST", "/api/calendar/planner", {})).status).toBe(201);
+  });
+});
+
+const CONFIG = "/api/calendar/config";
+
+/** Save the whole calendar file as its person, over the version they read. */
+async function save(who: typeof op, text: string) {
+  const read = await who("GET", CONFIG);
+  return who("PUT", CONFIG, { text, expectedVersion: read.body.version });
+}
+const seeded = (employee: string, extra = ""): string => template().replace("employee: null", `employee: ${employee}`).replace("engine: null", `engine: ${extra || "null"}`);
+const issuesOf = (reply: { body: { issues?: Array<{ key: string; message: string }> } }): string[] => (reply.body.issues ?? []).map((issue) => `${issue.key}: ${issue.message}`);
+
+describe("what a calendar file may name", () => {
+  it("is one of its own person's employees without a place in the operator's list, and no other person's, listed or not", async () => {
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    try {
+      config.calendar!.runs = { allowed: { employees: ["alice", "planner-2", "found-in-the-folder"] } };
+      // The operator's own, which is on no list, is accepted.
+      const own = await save(op, seeded("planner"));
+      expect([own.status, issuesOf(own)]).toEqual([200, []]);
+      // Another person's is refused for the person it is not: whether or not the operator listed it.
+      const others = await save(op, seeded("planner-2"));
+      expect([others.status, others.body.code]).toEqual([422, "calendar_config_invalid"]);
+      expect(issuesOf(others)).toEqual([expect.stringMatching(/^employee: employee planner-2 is not one of this calendar's person's own employees/)]);
+      // So is a file in a personal department that no row backs, listed or not.
+      const { writeEmployee, reloadOrg } = await import("./personal-world.js");
+      writeEmployee(s.opBoard, "found-in-the-folder");
+      await reloadOrg(h);
+      expect(issuesOf(await save(op, seeded("found-in-the-folder")))).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
+      // An ordinary employee still needs the list, and is let by it.
+      expect((await save(op, seeded("alice"))).status).toBe(200);
+      config.calendar!.runs = { allowed: { employees: [] } };
+      expect(issuesOf(await save(op, seeded("alice")))).toEqual([expect.stringMatching(/not one the operator allows/)]);
+      // The other owner's own is theirs, and not the operator's.
+      expect((await save(sam, seeded("planner-2"))).status).toBe(200);
+      expect(issuesOf(await save(sam, seeded("planner")))).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
+      expect(rowOf("found-in-the-folder")).toBeUndefined();
+    } finally {
+      config.calendar!.runs = original;
+      fs.rmSync(fileOf(s.opBoard, "found-in-the-folder"), { force: true });
+      await (await import("./personal-world.js")).reloadOrg(h);
+    }
+  });
+
+  it("is refused for the same reasons when the setting form changes it, and by an agent acting for the person", async () => {
+    const patch = (who: typeof op, employee: string) => who("PATCH", CONFIG, { set: { employee }, expectedVersion: "" });
+    void patch;
+    const read = await op("GET", CONFIG);
+    const set = await op("PATCH", CONFIG, { set: { employee: "planner-2" }, expectedVersion: read.body.version });
+    expect([set.status, set.body.code]).toEqual([422, "calendar_config_invalid"]);
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(seeded("alice"));
+  });
+
+  it("still has its engine and model on the operator's list: the person's own employee is theirs, the machine is not", async () => {
+    const made = await op("POST", "/api/boards/personal/employees", { displayName: "Scribe", persona: "I write the notes.", engine: "opencode", model: "some-model" });
+    expect(made.status, made.text).toBe(201);
+    const refused = await save(op, seeded("scribe"));
+    expect([refused.status, issuesOf(refused)]).toEqual([422, [
+      expect.stringMatching(/employee scribe runs on opencode, which the operator does not allow \(calendar\.runs\.allowed\.engines\)/),
+      expect.stringMatching(/the model some-model, which the operator does not allow/),
+    ]]);
+    const config = h.context.getConfig();
+    const original = config.calendar!.runs;
+    try {
+      config.calendar!.runs = { allowed: { engines: ["claude", "opencode"], models: ["some-model"] } };
+      expect((await save(op, seeded("scribe"))).status).toBe(200);
+    } finally {
+      config.calendar!.runs = original;
+    }
+    // Taking it away names none in the file, and the planner is named again by hand.
+    const removed = await op("DELETE", "/api/boards/personal/employees/scribe");
+    expect(removed.body.calendars).toEqual({ cleared: ["@operator"], left: [] });
+    expect((await save(op, seeded("planner"))).status).toBe(200);
+  });
+});
+
+/** Something for a run to plan, on the operator's calendar. */
+async function plannableTodo(title: string): Promise<string> {
+  const made = await op("POST", "/api/work-items", { title, department: "ops" });
+  expect(made.status, made.text).toBe(201);
+  const id = made.body.workItem.id as string;
+  const read = await op("GET", `/api/work-items/${id}/schedule`);
+  const set = await op("PATCH", `/api/work-items/${id}/schedule`, { expectedVersion: read.body.version, autoSchedule: true, estimateMin: 60 });
+  expect(set.status, set.text).toBe(200);
+  return id;
+}
+const runsOf = (owner: string) => h.db.prepare("SELECT id, status, skip_reason AS skip, session_id AS sessionId, employee FROM calendar_runs WHERE owner = ? ORDER BY started_at, rowid").all(owner) as
+  Array<{ id: string; status: string; skip: string | null; sessionId: string | null; employee: string | null }>;
+
+describe("a run by the planner", () => {
+  it("is started by the gateway for its person, as the planner, with the tools of a run and no more", async () => {
+    // The run the world was seeded with is over.
+    h.db.prepare("UPDATE calendar_runs SET status = 'applied', ended_at = ? WHERE id = 'run_op'").run(new Date().toISOString());
+    await plannableTodo("Draft the quarterly note");
+    const before = runsOf("@operator").length;
+    const fired = await op("POST", "/api/calendar/runs", {});
+    expect([fired.status, typeof fired.body.runId], fired.text).toEqual([202, "string"]);
+    const run = runsOf("@operator").at(-1)!;
+    expect(runsOf("@operator")).toHaveLength(before + 1);
+    expect([run.id, run.status, run.employee]).toEqual([fired.body.runId, "running", "planner"]);
+    const session = (await import("../../sessions/registry.js")).getSession(run.sessionId!)!;
+    expect(session.employee).toBe("planner");
+    const { isCalendarRunSession, confineRunEmployee } = await import("../../calendar/runs/confine.js");
+    expect(isCalendarRunSession(session)).toBe(true);
+    // Whoever it is, a turn of it is clamped to the run's tools: no Hundredfold tools, no MCP, no CLI beyond the walk's.
+    const roster = (await import("../../gateway/org-registry.js")).orgRegistry(h.context.getConfig()).get("planner")!;
+    expect(confineRunEmployee(session, roster)).toMatchObject({ name: "planner", mcp: false, hundredfoldMcp: false, toolset: "calendar-run" });
+    // It is one of its person's own employees' sessions, with its own board's mark, and acts for the calendar's person.
+    expect(h.db.prepare("SELECT employee, department, person FROM personal_employee_sessions WHERE session_id = ?").get(run.sessionId)).toEqual({ employee: "planner", department: s.opBoard, person: "@operator" });
+    expect(h.db.prepare("SELECT person, source FROM session_requesters WHERE session_id = ?").get(run.sessionId)).toEqual({ person: "@operator", source: "calendar_run" });
+    expect(h.db.prepare("SELECT person FROM session_people WHERE session_id = ?").pluck().all(run.sessionId)).toEqual(["nobody"]);
+  });
+});
+
+describe("who reads the planner's run, and who answers for it", () => {
+  let runSession: string;
+  let chatOf: (employee: string) => Promise<string>;
+
+  beforeAll(async () => {
+    runSession = runsOf("@operator").at(-1)!.sessionId!;
+    chatOf = async (employee) => {
+      const started = await op("POST", "/api/sessions", { prompt: "why did my block move?", employee });
+      expect(started.status, started.text).toBeLessThan(300);
+      return started.body.id as string;
+    };
+  });
+
+  it("is read by its person alone: not by the planner's own chat, another of their employees, an outside employee or the other owner", async () => {
+    const { createSession } = await import("../../sessions/registry.js");
+    const made = await op("POST", "/api/boards/personal/employees", { displayName: "Scribe", persona: "I write the notes." });
+    expect(made.status, made.text).toBe(201);
+    const plannerChat = await chatOf("planner");
+    const scribeChat = await chatOf(made.body.name);
+    const alice = createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice", people: ["@operator"] } as never).id;
+    // Its own chat is read by the person, and by the department's other employees, as every chat of theirs is; a run's is not.
+    expect((await op("GET", `/api/sessions/${plannerChat}`)).status).toBe(200);
+    expect((await op("GET", `/api/sessions/${runSession}`)).status).toBe(200);
+    for (const [who, id] of [["the planner's own chat", plannerChat], ["another of their employees", scribeChat], ["an outside employee", alice]] as const) {
+      const closed = await tool(id, "GET", `/api/sessions/${runSession}`);
+      const unknown = await tool(id, "GET", "/api/sessions/11111111-1111-4111-8111-111111111111");
+      expect([who, closed.status, closed.body]).toEqual([who, unknown.status, unknown.body]);
+      const listed = await tool(id, "GET", "/api/sessions?limit=0");
+      expect([who, JSON.stringify(listed.body).includes(runSession)]).toEqual([who, false]);
+      for (const suffix of ["/messages", "/message", "/stop"]) {
+        const reply = await tool(id, suffix === "/messages" ? "GET" : "POST", `/api/sessions/${runSession}${suffix}`, suffix === "/messages" ? undefined : { message: "hi" });
+        expect.soft([who, suffix, reply.status, JSON.stringify(reply.body)]).toEqual([who, suffix, 404, JSON.stringify({ error: "Not found" })]);
+      }
+    }
+    expect((await sam("GET", `/api/sessions/${runSession}`)).status).toBe(404);
+    expect(JSON.stringify((await op("GET", "/api/sessions?limit=0")).body)).toContain(runSession);
+    expect((await op("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
+  });
+
+  it("is answered for from its record: the planner's chat reads the runs of its person's calendar, and their reasons", async () => {
+    const plannerChat = await chatOf("planner");
+    const record = await tool(plannerChat, "GET", "/api/calendar/runs?owner=%40operator");
+    expect(record.status, record.text).toBe(200);
+    expect((record.body.runs as Array<{ sessionId: string }>).map((run) => run.sessionId)).toContain(runSession);
+    // It is not a way to the other owner's calendar.
+    const theirs = await tool(plannerChat, "GET", `/api/calendar/runs?owner=${encodeURIComponent(s.other.slot)}`);
+    expect(theirs.status, theirs.text).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("what starts a run as an employee", () => {
+  const finish = (): void => {
+    h.db.prepare("UPDATE calendar_runs SET status = 'applied', ended_at = ? WHERE status = 'running'").run(new Date().toISOString());
+  };
+  const sessions = (): number => h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get() as number;
+
+  it("is the gateway, for the calendar's own person, and only their own employees: judged as it starts, and `nobody` still starts none", async () => {
+    const { reachRefusalFor } = await import("../../calendar/privacy/dispatch-refusal.js");
+    const { NOBODY } = await import("../../calendar/privacy/personal-employees.js");
+    const { ownerSlots } = await import("../../calendar/google/boards.js");
+    const slots = (owner: string) => ({ kind: "run", slots: ownerSlots(h.db, owner) }) as const;
+    expect(reachRefusalFor(h.db, "planner", slots("@operator"))).toBeUndefined();
+    expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))).toBeUndefined();
+    // Not another person's employee, whoever's calendar the run is on; not nobody, and not anybody's but the person's.
+    expect(reachRefusalFor(h.db, "planner-2", slots("@operator"))?.code).toBe("personal_employee");
+    expect(reachRefusalFor(h.db, "planner", slots(s.other.slot))?.code).toBe("personal_employee");
+    expect(reachRefusalFor(h.db, "planner", NOBODY)?.code).toBe("personal_employee");
+    expect(reachRefusalFor(h.db, "planner", { kind: "run", slots: [] })?.code).toBe("personal_employee");
+    // A file in the department that no row backs is started by no run.
+    const personal = await import("./personal-world.js");
+    personal.writeEmployee(s.opBoard, "found-in-the-folder");
+    await personal.reloadOrg(h);
+    expect(reachRefusalFor(h.db, "found-in-the-folder", slots("@operator"))?.message).toMatch(/started by nothing/);
+    fs.rmSync(fileOf(s.opBoard, "found-in-the-folder"), { force: true });
+    await personal.reloadOrg(h);
+    // A person who is no longer an active owner has none started.
+    h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
+    try {
+      expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))?.message).toMatch(/not an active owner account, and is started by nothing/);
+    } finally {
+      h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
+    }
+    // And through the spawn itself, which asks the same.
+    const { spawnSession } = await import("../../gateway/spawn-session.js");
+    const refused = await spawnSession(h.context, { prompt: "plan", employee: "planner-2", starter: slots("@operator") });
+    expect(refused).toMatchObject({ ok: false, status: 403 });
+    const unsaid = await spawnSession(h.context, { prompt: "plan", employee: "planner" });
+    expect(unsaid).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("is refused for a file that names another person's employee, saved by hand past the form: the run is held, and none starts as anybody", async () => {
+    finish();
+    const before = [sessions(), runsOf("@operator").length];
+    fs.writeFileSync(calendarFile("@operator"), seeded("planner-2"));
+    const fired = await op("POST", "/api/calendar/runs", {});
+    expect([fired.status, fired.body]).toEqual([200, { skipped: "config_problem" }]);
+    expect([sessions(), runsOf("@operator").length]).toEqual([before[0], before[1]! + 1]);
+    expect(runsOf("@operator").at(-1)).toMatchObject({ status: "skipped", skip: "config_problem", sessionId: null });
+    fs.writeFileSync(calendarFile("@operator"), seeded("planner"));
+  });
+
+  it("is refused for a planner that has gone another way, a file deleted by hand: the config problem it is today, no run as somebody else", async () => {
+    finish();
+    fs.renameSync(fileOf(s.opBoard, "planner"), `${fileOf(s.opBoard, "planner")}.away`);
+    await (await import("./personal-world.js")).reloadOrg(h);
+    const before = sessions();
+    const read = await op("GET", CONFIG);
+    expect(read.body.problems).toEqual([expect.stringMatching(/employee planner is not one of this calendar's person's own employees/)]);
+    const fired = await op("POST", "/api/calendar/runs", {});
+    expect([fired.status, fired.body]).toEqual([200, { skipped: "config_problem" }]);
+    expect(sessions()).toBe(before);
+    // Put back, it is theirs again and runs: nothing was lost with it.
+    fs.renameSync(`${fileOf(s.opBoard, "planner")}.away`, fileOf(s.opBoard, "planner"));
+    await (await import("./personal-world.js")).reloadOrg(h);
+    expect((await op("GET", CONFIG)).body.problems).toEqual([]);
+  });
+
+  it("is a planner made again under a fresh name once the first is removed, which brings none of its chats", async () => {
+    finish();
+    const removed = await op("DELETE", "/api/boards/personal/employees/planner");
+    expect(removed.body.calendars).toEqual({ cleared: ["@operator"], left: [] });
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template());
+    // The old chats stay, with their own marks, and belong to no employee of theirs now.
+    const old = runsOf("@operator").flatMap((run) => (run.employee === "planner" && run.sessionId ? [run.sessionId] : []));
+    expect(old.length).toBeGreaterThan(0);
+    expect((await op("GET", `/api/sessions/${old[0]}`)).status).toBe(200);
+    expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
+    const again = await op("PATCH", SETTINGS, { enabled: true });
+    expect(again.body.plannerMade).toEqual({ made: true, employee: "planner-3" });
+    expect(rowOf("planner")).toBeUndefined();
+    expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(template().replace("employee: null", "employee: planner-3"));
+  });
+});

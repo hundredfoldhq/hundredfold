@@ -6,9 +6,12 @@ import { orgRegistry } from "../../gateway/org-registry.js";
 import { accountForEmployee } from "../../shared/engine-account.js";
 import { readEngineHealth } from "../../shared/engine-health.js";
 import { priceFor } from "../../shared/model-pricing.js";
+import { initDb } from "../../shared/db.js";
 import { engineAvailable, isKnownEngine } from "../../shared/models.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 import { scopedDepartmentOf } from "../../work-items/department-scope.js";
+import { employeeStanding } from "../privacy/personal-employees.js";
+import { declaredModelOf, isOwnEmployee } from "../own-employee.js";
 import { addDays, localDate, startOfDay } from "../time.js";
 import { fillSettings, inspectConfig, readConfigText, rulesOf, type ConfigIssue, type RunSettings } from "./config.js";
 import { costSince, runningRuns, startedCount, type SkipReason } from "./store.js";
@@ -43,14 +46,40 @@ export function allowList(config: HundredfoldConfig): Required<Allowed> {
 const unconfinable = (engine: string): string =>
   `a run can only be on ${WALK_ENGINES.join(" or ")}, so that its session has only the calendar's tools; "${engine}" cannot be confined to them`;
 
-function employeeProblems(config: HundredfoldConfig, settings: RunSettings): string[] {
+/**
+ * What a calendar file may name as the scheduler's employee (call C86). One of the calendar's own person's employees needs no place
+ * in the operator's list, though its engine and model still do. One of anybody else's, and one in a personal department that no row
+ * backs, is refused whatever the list says, and any other employee must be on it.
+ */
+function employeeProblems(config: HundredfoldConfig, settings: RunSettings, owner: string): string[] {
   const name = settings.employee;
   if (name === null) return [];
-  if (!allowList(config).employees.includes(name)) return [`employee ${name} is not one the operator allows (calendar.runs.allowed.employees)`];
+  const db = initDb();
+  const ordinary = employeeStanding(db, name).kind === "ordinary";
+  const own = !ordinary && isOwnEmployee(db, owner, name);
+  if (!ordinary && !own) return [`employee ${name} is not one of this calendar's person's own employees, and a calendar names no other person's`];
+  if (ordinary && !allowList(config).employees.includes(name)) return [`employee ${name} is not one the operator allows (calendar.runs.allowed.employees)`];
+  return employeeFileProblems(config, settings, name, own);
+}
+
+/** What is wrong with an employee that may be named: it must be there, outside a scoped department, and on an engine a run can be confined on. */
+function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, name: string, own: boolean): string[] {
   const employee = orgRegistry(config).get(name);
   if (!employee) return [`employee ${name} does not exist`];
   if (scopedDepartmentOf(name)) return [`employee ${name} belongs to a department-scoped department, which the calendar is closed to`];
-  return settings.engine === null && !isWalkEngine(employee.engine) ? [`employee ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
+  const confined = settings.engine === null && !isWalkEngine(employee.engine) ? [`employee ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
+  return [...(own ? ownEmployeeProblems(config, settings, employee) : []), ...confined];
+}
+
+/** The engine and model of a person's own employee are the person's to choose, and the operator's list still says which a run may use. */
+function ownEmployeeProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee): string[] {
+  const allowed = allowList(config);
+  const engine = settings.engine ?? employee.engine;
+  const model = settings.model ?? declaredModelOf(employee.name);
+  return [
+    ...(allowed.engines.includes(engine) ? [] : [`employee ${employee.name} runs on ${engine}, which the operator does not allow (calendar.runs.allowed.engines)`]),
+    ...(model && !allowed.models.includes(model) ? [`employee ${employee.name} runs on the model ${model}, which the operator does not allow (calendar.runs.allowed.models)`] : []),
+  ];
 }
 
 function engineProblems(config: HundredfoldConfig, settings: RunSettings): string[] {
@@ -107,10 +136,10 @@ export interface ConfigCheck {
 const about = (key: string, messages: string[]): ConfigIssue[] => messages.map((message) => ({ message, key, line: null }));
 
 /** A config file's text against what the instance allows. */
-export function checkConfigText(config: HundredfoldConfig, text: string): ConfigCheck {
+export function checkConfigText(config: HundredfoldConfig, text: string, owner: string): ConfigCheck {
   const read = inspectConfig(text);
   const settings = fillSettings(read.set);
-  const policy = [...about("employee", employeeProblems(config, settings)), ...about("engine", engineProblems(config, settings))];
+  const policy = [...about("employee", employeeProblems(config, settings, owner)), ...about("engine", engineProblems(config, settings))];
   const issues = [...read.issues, ...policy, ...(policy.length > 0 ? [] : about("model", modelProblems(config, settings)))];
   const { engine } = resolveRunner(config, settings);
   const missing = issues.length === 0 && isKnownEngine(engine) && !engineAvailable(config, engine);
@@ -124,7 +153,7 @@ export function checkConfigText(config: HundredfoldConfig, text: string): Config
 }
 
 export function checkConfig(config: HundredfoldConfig, owner: string): ConfigCheck {
-  return checkConfigText(config, readConfigText(owner) ?? "");
+  return checkConfigText(config, readConfigText(owner) ?? "", owner);
 }
 
 /** Engines that say what each turn cost. The rest have it worked out from the model's price. */

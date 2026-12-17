@@ -765,6 +765,7 @@ function calendarDeps(req: HttpRequest, res: ServerResponse, context: ApiContext
       return identity.kind === "session" ? identity.callerId : undefined;
     },
     turnedOn: () => turnCalendarJobOn(),
+    emit: context.emit,
     reloadConfig: () => context.reloadConfig?.(),
     visibility: () => requestVisibility(req, context),
     ...calendarServices(context),

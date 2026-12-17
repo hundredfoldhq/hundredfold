@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ApiContext } from "../../gateway/api.js";
 import { spawnSession, type SpawnSessionInput, type SpawnSessionOutcome } from "../../gateway/spawn-session.js";
+import { initDb } from "../../shared/db.js";
+import { ownerSlots } from "../google/boards.js";
 import { NOBODY_BEHIND } from "../privacy/session-people.js";
 import { SKILLS_DIR, TEMPLATE_DIR } from "../../shared/paths.js";
 import { RUN_SESSION_KEY_PREFIX } from "./confine.js";
@@ -61,6 +63,8 @@ export function spawnInput(prompt: RunPrompt, runner: Runner, onCreated: (sessio
     ...(runner.effort ? { effortLevel: runner.effort } : {}),
     // The gateway starts it by itself, for the owner's own settings.
     behind: NOBODY_BEHIND,
+    // Which reaches the owner's own employees, and no other person's, as it starts (call C86).
+    starter: { kind: "run", slots: ownerSlots(initDb(), owner) },
     // It acts for the calendar's owner and nobody else (FR-073).
     requester: { person: owner, source: "calendar_run", scopeBoard: null },
     // A limited engine is waited for, never swapped for one the run cannot be confined on.

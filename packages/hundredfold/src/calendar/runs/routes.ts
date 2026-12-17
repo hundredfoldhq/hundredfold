@@ -70,7 +70,7 @@ function readConfig(r: CalendarRequest): void {
   if (!owner) return;
   const config = r.deps.getConfig();
   const text = readConfigText(owner) ?? "";
-  const { problems, issues, warnings } = checkConfigText(config, text);
+  const { problems, issues, warnings } = checkConfigText(config, text, owner);
   json(r.res, {
     owner, text, version: configVersion(text), problems, issues: locateIssues(text, issues), warnings,
     // What the calendar works with now: with problems in the file, the last good values.
@@ -127,7 +127,7 @@ function answerProblems(r: CalendarRequest, text: string, issues: ConfigIssue[],
 
 /** Write the whole file, unless it has problems that would hold runs. */
 function saveConfig({ r, caller, owner, version: before }: ConfigWrite, text: string): void {
-  const { issues, warnings } = checkConfigText(r.deps.getConfig(), text);
+  const { issues, warnings } = checkConfigText(r.deps.getConfig(), text, owner);
   if (issues.length > 0) return answerProblems(r, text, issues);
   const version = configVersion(text);
   if (version !== before) {
@@ -152,7 +152,7 @@ async function patchConfig(r: CalendarRequest): Promise<void> {
   if (!write) return;
   const set = readConfigSet(write.body.set);
   refuseStale(write);
-  const { issues } = checkConfigText(r.deps.getConfig(), write.text);
+  const { issues } = checkConfigText(r.deps.getConfig(), write.text, write.owner);
   if (issues.length > 0) return answerProblems(r, write.text, issues, "file");
   const edited = readsExactly(write.owner) ? editConfigText(write.text, set) : undefined;
   if (edited === undefined || edited.length > MAX_CONFIG_CHARS) {

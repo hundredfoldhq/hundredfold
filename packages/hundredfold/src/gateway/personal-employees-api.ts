@@ -1,21 +1,15 @@
-import fs from "node:fs";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
-import path from "node:path";
-import yaml from "js-yaml";
 import { requestPerson } from "../accounts/request-account.js";
+import { releaseEmployee } from "../calendar/planner.js";
 import { personOf, type BoardActor } from "../calendar/privacy/boards.js";
-import {
-  acceptPersonalEmployeeChange, changedOutside, employeeStanding, fingerprintOf, freshPersonalEmployeeName, personalEmployeesOf,
-  recordPersonalEmployee, removePersonalEmployee,
-} from "../calendar/privacy/personal-employees.js";
-import { operatorMode } from "../calendar/operator-mode.js";
+import { acceptPersonalEmployeeChange, changedOutside, employeeStanding, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
 import { initDb } from "../shared/db.js";
-import { logger } from "../shared/logger.js";
-import { HUNDREDFOLD_HOME, resolveHundredfoldHome } from "../shared/paths.js";
+import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { Employee } from "../shared/types.js";
 import { readJsonBody } from "./http-helpers.js";
 import { operatorActor, personalBoard, type BoardHost } from "./private-boards.js";
-import { employeeYamlPaths, updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
+import { updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
+import { checkedNewEmployee, makeOwnEmployee, OPERATOR_ACCOUNT_UNSET, operatorIsShared, unmakeOwnEmployee, type NewFields } from "./personal-employee-make.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
 import { validateEmployeeUpdate } from "./org.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
@@ -57,18 +51,6 @@ function view(db: ReturnType<typeof initDb>, employee: Employee, createdAt: stri
 const rowCreatedAt = (db: ReturnType<typeof initDb>, name: string): string | undefined =>
   db.prepare("SELECT created_at FROM personal_employees WHERE employee = ?").pluck().get(name) as string | undefined;
 
-/** The slug a display name makes for a file: lower case, letters and digits, at most 40 characters. */
-function slugOf(displayName: string): string {
-  return displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "assistant";
-}
-
-/** Whether several owner accounts still share `@operator`: whose employee a new one would be is not settled. */
-function operatorIsShared(db: ReturnType<typeof initDb>): boolean {
-  if (operatorMode(db).closed) return false;
-  const owners = db.prepare("SELECT COUNT(*) FROM users WHERE status = 'active' AND instance_role = 'owner'").pluck().get() as number;
-  return owners > 1;
-}
-
 async function readFields(req: HttpRequest, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
   const parsed = await readJsonBody(req, res);
   if (!parsed.ok) return undefined;
@@ -102,8 +84,6 @@ interface Ask {
   person: string;
 }
 
-const rosterNames = (context: ApiContext): Set<string> => new Set([...orgRegistry(context.getConfig()).keys()].map((name) => name.toLowerCase()));
-
 /** The employee of this person's called `name`, or undefined: a file in the department that no row backs is nobody's. */
 function theirs(ask: Ask, name: string): Employee | undefined {
   const employee = orgRegistry(ask.context.getConfig()).get(name);
@@ -119,76 +99,23 @@ function list(ask: Ask): true {
   return true;
 }
 
-type NewFields = { displayName: string; persona: string; engine: string; model?: string };
-
-/** What a new employee is made of once the body is checked against the engines, or why it is not good. */
-function checkedNew(ask: Ask, department: string, body: Record<string, unknown>): NewFields | string {
-  const text = body as { displayName: string; persona: string };
-  const config = ask.context.getConfig();
-  const stub: Employee = { name: "new", displayName: text.displayName, department, rank: "employee", engine: config.engines.default, persona: text.persona };
-  const checked = validateEmployeeUpdate(config, stub, { ...body, displayName: text.displayName.trim() });
-  if (!checked.ok || !checked.updates) return checked.error ?? "invalid employee";
-  const { updates } = checked;
-  return { displayName: updates.displayName ?? text.displayName.trim(), persona: updates.persona ?? text.persona, engine: updates.engine ?? stub.engine, model: updates.model };
-}
-
 /** What a new employee is made of, from the body, or undefined once a 400 has been written. */
 async function newFields(ask: Ask, department: string): Promise<NewFields | undefined> {
   const body = await readFields(ask.req, ask.res);
   if (!body) return undefined;
   const refusal = textTooLong(body) ?? missingText(body);
-  const fields = refusal ? refusal : checkedNew(ask, department, body);
+  const fields = refusal ? refusal : checkedNewEmployee(ask.context.getConfig(), department, body);
   if (typeof fields === "string") return badRequest(ask.res, fields), undefined;
   return fields;
-}
-
-/**
- * Write the file of a new employee under a name nothing holds. A file that is broken is not in the roster, so its name looks free:
- * the file is made with `wx`, which fails where one is there, and the next name is taken. Nothing already saved is written over.
- */
-function writeNewFile(db: ReturnType<typeof initDb>, ask: Ask, department: string, fields: NewFields): { name: string; file: string } {
-  const orgDir = path.join(resolveHundredfoldHome(), "org");
-  const roster = rosterNames(ask.context);
-  const named = employeeYamlPaths(orgDir);
-  const dir = path.join(orgDir, department);
-  fs.mkdirSync(dir, { recursive: true });
-  const held = new Set<string>();
-  for (;;) {
-    const name = freshPersonalEmployeeName(db, slugOf(fields.displayName), (taken) => roster.has(taken.toLowerCase()) || named.has(taken) || held.has(taken));
-    const file = path.join(dir, `${name}.yaml`);
-    try {
-      fs.writeFileSync(file, yaml.dump({
-        name, displayName: fields.displayName, department, rank: "employee", engine: fields.engine,
-        ...(fields.model ? { model: fields.model } : {}), persona: fields.persona,
-      }, { lineWidth: -1 }), { encoding: "utf-8", flag: "wx" });
-      return { name, file };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      held.add(name);
-    }
-  }
 }
 
 async function make(ask: Ask): Promise<true> {
   const department = personalBoard(ask.host, ask.actor).body.department as string;
   const fields = await newFields(ask, department);
   if (!fields) return true;
-  const db = initDb();
-  const { name, file } = writeNewFile(db, ask, department, fields);
-  // What it is saved as is what the roster reads of the file, defaults and all, so a fresh one is not "changed outside the app".
-  const config = ask.context.getConfig();
-  refreshOrg(config);
-  const made = orgRegistry(config).get(name);
-  try {
-    if (!made) throw new Error("the employee could not be loaded from what was saved");
-    recordPersonalEmployee(db, { employee: name, department, person: ask.person, fingerprint: fingerprintOf(made) });
-  } catch (error) {
-    fs.rmSync(file, { force: true });
-    refreshOrg(config);
-    return json(ask.res, { error: error instanceof Error ? error.message : String(error) }, 500), true;
-  }
-  ask.context.emit("company:changed", { entity: "department", action: "updated", id: department });
-  json(ask.res, view(db, made, rowCreatedAt(db, name)), 201);
+  const made = makeOwnEmployee(ask.host, ask.person, department, fields);
+  if (!made.ok) return json(ask.res, { error: made.error }, 500), true;
+  json(ask.res, view(initDb(), made.employee, rowCreatedAt(initDb(), made.name)), 201);
   return true;
 }
 
@@ -222,22 +149,12 @@ async function change(ask: Ask, name: string): Promise<true> {
 }
 
 function remove(ask: Ask, name: string): true {
-  if (!theirs(ask, name)) return notFound(ask.res), true;
-  const db = initDb();
-  const department = theirs(ask, name)!.department;
-  // The row first: from then on it is no employee of theirs, whatever its file says, so a chat of it reads nothing.
-  removePersonalEmployee(db, name);
-  const file = employeeYamlPaths(path.join(resolveHundredfoldHome(), "org")).get(name);
-  if (file) {
-    try {
-      fs.rmSync(file, { force: true });
-    } catch (error) {
-      logger.warn(`personal employee ${name}: its file could not be removed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  refreshOrg(ask.context.getConfig());
-  ask.context.emit("company:changed", { entity: "department", action: "updated", id: department });
-  json(ask.res, { deleted: name });
+  const current = theirs(ask, name);
+  if (!current) return notFound(ask.res), true;
+  // A calendar that named it as the scheduler's employee names none from now on, in the same action: they asked for it to go.
+  const calendars = releaseEmployee(initDb(), ask.person, name);
+  unmakeOwnEmployee(ask.host, name, current.department);
+  json(ask.res, { deleted: name, calendars });
   return true;
 }
 
@@ -255,7 +172,7 @@ export async function handlePersonalEmployeesApi(req: HttpRequest, res: ServerRe
   const db = initDb();
   const request = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
   if (operatorIsShared(db)) {
-    json(res, { error: "Several owner accounts still share the operator: say which one is the operator before anyone makes an employee of their own", code: "operator_account_unset" }, 409);
+    json(res, { error: OPERATOR_ACCOUNT_UNSET.message, code: OPERATOR_ACCOUNT_UNSET.code }, 409);
     return true;
   }
   const actor = operatorActor(request);
