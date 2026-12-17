@@ -5,7 +5,7 @@ import { ChevronDownIcon, ChevronRightIcon, Info } from "@/components/ui/icon"
 import { engineDisplayName } from "@/lib/engine-names"
 import { emptyTokensText, kindValues, shownTotal, statusOf, type Frame } from "./chart-frame"
 import { ChartCard, ChartTable, type Series } from "./chart-parts"
-import { formatCost, formatExact } from "./format"
+import { formatCost, formatExact, formatKind } from "./format"
 import { accountIndex, accountName, accountWithEngine, ACCOUNT_NOT_RECORDED } from "./names"
 import { RowBar, totalOf, useElementWidth, type RankedRow } from "./ranked-bars"
 import { TOKEN_KINDS, type TokenKind } from "./usage-view"
@@ -56,7 +56,7 @@ function sumLogins(logins: UsageAccountGroup[]): UsageGroup {
 
 function AccountsTable({ data, blocks }: { data: UsageAnalytics; blocks: EngineBlock[] }) {
   const index = accountIndex(data.accounts)
-  const cells = (spend: UsageSpend) => [...TOKEN_KINDS.map((kind) => formatExact(spend.tokens[kind])), formatExact(spend.tokens.total), formatCost(spend.cost), formatExact(spend.turns)]
+  const cells = (spend: UsageSpend) => [...TOKEN_KINDS.map((kind) => formatKind(spend.tokens, kind)), formatExact(spend.tokens.total), formatCost(spend.cost), formatExact(spend.turns)]
   const rows = blocks.flatMap((block) => [
     ...(block.logins.length > 1 ? [[`${engineDisplayName(block.engine)}, all accounts`, ...cells(block.total)]] : []),
     ...block.logins.map((login) => [accountWithEngine(index.get(login.key), login.key, login.engine), ...cells(login)]),

@@ -13,6 +13,19 @@ export function formatExact(value: number): string {
   return whole.format(value)
 }
 
+/** The text for a cache-write figure that was never reported, which is not the same as none written. */
+export const NOT_REPORTED = "n/a"
+
+/**
+ * One kind's figure for a table cell. A provider with an automatic cache, such as DeepSeek's, reports what it served from
+ * the cache and never what it wrote, so a count with cache reads and no cache writes is "n/a" rather than a 0 that says
+ * nothing was written.
+ */
+export function formatKind(tokens: { cacheRead: number; cacheWrite: number }, kind: "input" | "output" | "cacheRead" | "cacheWrite" | "total"): string {
+  const value = (tokens as Record<string, number>)[kind] ?? 0
+  return kind === "cacheWrite" && value === 0 && tokens.cacheRead > 0 ? NOT_REPORTED : formatExact(value)
+}
+
 /** The tick on an axis: whole numbers under ten thousand, compact above. */
 export function formatTick(value: number): string {
   return formatCount(value)

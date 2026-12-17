@@ -242,6 +242,16 @@ describe("engines that report no cache writes", () => {
     expect(notes).toContain(`${usageFixture().byEngine[0]!.key} reported cache reads but no cache writes`)
     expect(notes).toContain("counts as input")
   })
+
+  it("shows its cache writes as n/a in the tile and the tables, not 0", async () => {
+    getMock.mockImplementation(async (path: string) => {
+      const data = answerFor(path, {})
+      return { ...data, totals: { ...data.totals, tokens: { ...data.totals.tokens, cacheRead: 500, cacheWrite: 0 } } }
+    })
+    renderAt("")
+    await ready()
+    expect(within(screen.getByTestId("tile-tokens")).getByText("Cache write").parentElement!.textContent).toBe("Cache writen/a")
+  })
 })
 
 describe("what it shows", () => {

@@ -1,7 +1,7 @@
 import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
-import { formatCost, formatCount, formatDuration, formatExact } from "./format"
+import { formatCost, formatCount, formatDuration, formatExact, formatKind, NOT_REPORTED } from "./format"
 
 function Tile({ label, value, testId, wide = false, children }: { label: string; value: string; testId: string; wide?: boolean; children?: React.ReactNode }) {
   return (
@@ -75,11 +75,11 @@ export function StatTiles({ totals, loading, stale }: { totals: UsageAnalytics["
     )
   }
   const { tokens } = totals
-  const kinds: [string, number][] = [
-    ["Input", tokens.input],
-    ["Output", tokens.output],
-    ["Cache read", tokens.cacheRead],
-    ["Cache write", tokens.cacheWrite],
+  const kinds: [string, string, string][] = [
+    ["Input", formatCount(tokens.input), formatExact(tokens.input)],
+    ["Output", formatCount(tokens.output), formatExact(tokens.output)],
+    ["Cache read", formatCount(tokens.cacheRead), formatExact(tokens.cacheRead)],
+    ["Cache write", tokens.cacheWrite === 0 && tokens.cacheRead > 0 ? NOT_REPORTED : formatCount(tokens.cacheWrite), formatKind(tokens, "cacheWrite")],
   ]
   return (
     <dl
@@ -89,10 +89,10 @@ export function StatTiles({ totals, loading, stale }: { totals: UsageAnalytics["
     >
       <Tile label="Total tokens" value={formatCount(tokens.total)} testId="tile-tokens" wide>
         <span className="mt-2 grid grid-cols-2 gap-x-[var(--space-3)] gap-y-0.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)] [font-variant-numeric:tabular-nums]">
-          {kinds.map(([name, value]) => (
-            <span key={name} className="flex justify-between gap-2" title={`${formatExact(value)} ${name.toLowerCase()} tokens`}>
+          {kinds.map(([name, shown, exact]) => (
+            <span key={name} className="flex justify-between gap-2" title={exact === NOT_REPORTED ? `${name} not reported by the provider` : `${exact} ${name.toLowerCase()} tokens`}>
               <span>{name}</span>
-              <span className="text-[var(--text-primary)]">{formatCount(value)}</span>
+              <span className="text-[var(--text-primary)]">{shown}</span>
             </span>
           ))}
         </span>
