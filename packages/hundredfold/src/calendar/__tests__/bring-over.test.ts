@@ -116,14 +116,14 @@ describe("schedules (calendar_schedules, todo_schedule)", () => {
     const added = schedule(rig, ana, "Mornings", MORNINGS);
     const [clash] = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Any time'", ana).map((row) => row.id);
     rig.db.prepare("UPDATE calendar_schedules SET weekly = ? WHERE id = ?").run(JSON.stringify({ tue: [["10:00", "11:00"]] }), clash);
-    rig.db.prepare("INSERT INTO todo_schedule (todo_id, schedule_id, updated_at) VALUES ('GEN-1', ?, ?)").run(work!.id, when("08:00"));
+    rig.db.prepare("INSERT INTO todo_schedule (todo_id, schedule_id, updated_at) VALUES ('TST-1', ?, ?)").run(work!.id, when("08:00"));
     const seen = await preview();
     expect([...seen.named.schedules].sort()).toEqual(["Any time (2)", "Mornings"]);
     await expectStatus(rig.press({ fingerprint: seen.fingerprint }), 200);
     expect(rowsOf("SELECT id, owner, name FROM calendar_schedules WHERE id IN (?, ?) ORDER BY name", added, clash)).toEqual([
       { id: clash, owner: OPERATOR, name: "Any time (2)" }, { id: added, owner: OPERATOR, name: "Mornings" },
     ]);
-    expect(rig.db.prepare("SELECT schedule_id FROM todo_schedule WHERE todo_id = 'GEN-1'").pluck().get()).toBe(theirs!.id);
+    expect(rig.db.prepare("SELECT schedule_id FROM todo_schedule WHERE todo_id = 'TST-1'").pluck().get()).toBe(theirs!.id);
     expect(count("calendar_schedules", ana)).toBe(0);
   });
 
@@ -132,14 +132,14 @@ describe("schedules (calendar_schedules, todo_schedule)", () => {
       turnOnOwn(rig, zone);
       const [ours] = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Any time'", ana);
       const [theirs] = rowsOf<{ id: string }>("SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Any time'", OPERATOR);
-      rig.db.prepare("INSERT OR REPLACE INTO todo_schedule (todo_id, schedule_id, updated_at) VALUES ('GEN-1', ?, ?)").run(ours!.id, when("08:00"));
+      rig.db.prepare("INSERT OR REPLACE INTO todo_schedule (todo_id, schedule_id, updated_at) VALUES ('TST-1', ?, ?)").run(ours!.id, when("08:00"));
       schedule(rig, ana, "Mornings", MORNINGS);
       const seen = await preview();
       expect(seen.named.schedules).toEqual(["Mornings"]);
       expect(seen.keepsClockTime.workHours).toEqual(zone ? ["Mornings"] : []);
       await expectStatus(rig.press({ fingerprint: seen.fingerprint }), 200);
       expect(rowsOf("SELECT name FROM calendar_schedules WHERE owner = ? ORDER BY name", OPERATOR)).toEqual([{ name: "Any time" }, { name: "Mornings" }, { name: "Work hours" }]);
-      expect(rig.db.prepare("SELECT schedule_id FROM todo_schedule WHERE todo_id = 'GEN-1'").pluck().get()).toBe(theirs!.id);
+      expect(rig.db.prepare("SELECT schedule_id FROM todo_schedule WHERE todo_id = 'TST-1'").pluck().get()).toBe(theirs!.id);
       expect(count("calendar_schedules", ana)).toBe(0);
     });
 
@@ -216,12 +216,12 @@ describe("repeating Todos (calendar_series, calendar_occurrences) and what the p
   it("changes the series' owner and keeps its id and its occurrences, so no Todo is made twice", async () => {
     const id = series(rig, ana);
     rig.db.prepare("INSERT INTO calendar_causes (scope, owner, cause, noted_at) VALUES ('repair', ?, '{\"kind\":\"person\"}', ?), ('run:r1', ?, '{\"kind\":\"person\"}', ?)").run(ana, when("08:00"), ana, when("08:00"));
-    rig.db.prepare("INSERT INTO calendar_deadline_states (todo_id, owner, state, shortfall_min, since) VALUES ('GEN-2', ?, 'at_risk', 10, ?)").run(ana, when("08:00"));
+    rig.db.prepare("INSERT INTO calendar_deadline_states (todo_id, owner, state, shortfall_min, since) VALUES ('TST-2', ?, 'at_risk', 10, ?)").run(ana, when("08:00"));
     const seen = await preview();
     expect(seen.deleted).toEqual({ calendar_deadline_states: 1, calendar_causes: 1 });
     await expectStatus(rig.press({ fingerprint: seen.fingerprint }), 200);
     expect(rowsOf("SELECT id, owner FROM calendar_series")).toEqual([{ id, owner: OPERATOR }]);
-    expect(rowsOf("SELECT series_id, todo_id FROM calendar_occurrences")).toEqual([{ series_id: id, todo_id: "GEN-9" }]);
+    expect(rowsOf("SELECT series_id, todo_id FROM calendar_occurrences")).toEqual([{ series_id: id, todo_id: "TST-9" }]);
     expect(rowsOf("SELECT scope, owner FROM calendar_causes WHERE owner = ? OR scope <> 'repair' ORDER BY scope", ana)).toEqual([{ scope: "run:r1", owner: ana }, { scope: `series:${id}`, owner: OPERATOR }]);
     expect(count("calendar_deadline_states", ana)).toBe(0);
   });
