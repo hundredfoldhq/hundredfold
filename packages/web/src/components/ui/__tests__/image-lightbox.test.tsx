@@ -40,6 +40,11 @@ async function readyImage(): Promise<HTMLImageElement> {
   return image
 }
 const stage = () => screen.getByRole("group", { name: /zoom with \+ and -/ })
+/** jsdom has no layout: say where the picture is drawn, so a press can be on it or beside it. */
+const drawn = (image: HTMLImageElement) => {
+  image.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: 300, width: 400, height: 300, x: 0, y: 0, toJSON: () => ({}) })
+  return image
+}
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 describe("ImageLightbox zoom", () => {
@@ -105,7 +110,7 @@ describe("ImageLightbox zoom", () => {
 
   it("zooms to 2x on one click on the picture, and back to fit on the next", async () => {
     render(<LightboxHarness />)
-    const image = await previewImage()
+    const image = drawn(await previewImage())
     click(image)
     await waitFor(() => expect(image.dataset.zoom).toBe("2"))
     click(image)
@@ -114,15 +119,15 @@ describe("ImageLightbox zoom", () => {
 
   it("does not zoom on a click on the empty frame around the picture", async () => {
     render(<LightboxHarness />)
-    const image = await previewImage()
-    click(stage())
+    const image = drawn(await previewImage())
+    click(stage(), { x: 700, y: 500 })
     await pause(200)
     expect(image.dataset.zoom).toBe("1")
   })
 
   it("pans a zoomed picture on a drag without toggling the zoom", async () => {
     render(<LightboxHarness />)
-    const image = await readyImage()
+    const image = drawn(await readyImage())
     click(image)
     await waitFor(() => expect(image.dataset.zoom).toBe("2"))
     fireEvent.pointerDown(image, { pointerId: 1, clientX: 200, clientY: 200 })
@@ -134,7 +139,7 @@ describe("ImageLightbox zoom", () => {
 
   it("turns the quick second click of a double click into no second toggle: the picture stays zoomed in", async () => {
     render(<LightboxHarness />)
-    const image = await previewImage()
+    const image = drawn(await previewImage())
     click(image)
     click(image)
     await pause(300)
@@ -190,7 +195,7 @@ describe("ImageLightbox gestures", () => {
 
   it("settles on fit, not part way, when a second tap follows the first closely", async () => {
     render(<LightboxHarness />)
-    const image = await previewImage()
+    const image = drawn(await previewImage())
     // The second tap lands just after the first one's zoom has started (it starts a moment after the tap).
     for (const gap of [70, 0]) {
       fireEvent.pointerDown(image, { pointerId: 1, clientX: 60, clientY: 60 })
@@ -207,7 +212,7 @@ describe("ImageLightbox gestures", () => {
     const timers = vi.spyOn(window, "setTimeout")
     const clear = vi.spyOn(window, "clearTimeout")
     const { unmount } = render(<LightboxHarness />)
-    const image = await previewImage()
+    const image = drawn(await previewImage())
     fireEvent.pointerDown(image, { pointerId: 1, clientX: 60, clientY: 60 })
     fireEvent.pointerUp(image, { pointerId: 1, clientX: 60, clientY: 60 })
     const pending = timers.mock.results.filter((_result, index) => timers.mock.calls[index][1] === 60).map((result) => result.value)

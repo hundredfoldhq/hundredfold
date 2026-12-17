@@ -132,6 +132,12 @@ function useWindowKeys(keys: "element" | "window", api: Api, handle: Handle, sca
   }, [keys, api, handle, scaleRef])
 }
 
+/** Whether a screen point is on the picture as drawn. The library gives its picture `pointer-events: none`, so a press never names the `<img>` itself. */
+function pointIsOn(element: HTMLElement | null, x: number, y: number): boolean {
+  const box = element?.getBoundingClientRect()
+  return box !== undefined && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+}
+
 type Press = { id: number; x: number; y: number; zoomed: boolean; multi: boolean; onImage: boolean }
 type StageEvent = ReactPointerEvent<HTMLDivElement>
 
@@ -142,7 +148,7 @@ type StageEvent = ReactPointerEvent<HTMLDivElement>
  * library's own double tap is off: the mouse events a browser sends after a tap reach it just as its zoom animation
  * starts, and cancel it.
  */
-function usePointerGestures(scaleRef: RefObject<number>, handle: Handle, onSwipe: ((swipe: Swipe) => void) | undefined) {
+function usePointerGestures(scaleRef: RefObject<number>, handle: Handle, image: RefObject<HTMLImageElement | null>, onSwipe: ((swipe: Swipe) => void) | undefined) {
   const press = useRef<Press | null>(null)
   const pointers = useRef(new Set<number>())
   const timer = useRef<number | undefined>(undefined)
@@ -168,7 +174,7 @@ function usePointerGestures(scaleRef: RefObject<number>, handle: Handle, onSwipe
       if (press.current) press.current.multi = true
       return
     }
-    const onImage = event.target instanceof HTMLImageElement
+    const onImage = pointIsOn(image.current, event.clientX, event.clientY)
     press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, zoomed: isZoomed(scaleRef.current), multi: false, onImage }
   }
   const onPointerUp = (event: StageEvent) => {
@@ -242,7 +248,7 @@ export default function ImageViewerStage({ src, alt, keys, label, stageTestId, i
   usePublishedHandle(handleRef, handle)
   useWindowKeys(keys, api, handle, scaleRef)
   const onLoad = useImageLoad(actualScale, setMaxScale, onActualScaleChange)
-  const gestures = { ...usePointerGestures(scaleRef, handle, onSwipe), onKeyDown: escapeToFit(scaleRef, handle) }
+  const gestures = { ...usePointerGestures(scaleRef, handle, image, onSwipe), onKeyDown: escapeToFit(scaleRef, handle) }
 
   return (
     <div ref={frame} className="absolute inset-0">

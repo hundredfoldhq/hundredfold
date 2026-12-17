@@ -63,6 +63,8 @@ describe('the gateway file viewer zooms a picture', () => {
     respond = () => served('png', 'image/png')
     render(<GatewayFileView file={file('shot.png')} embedded />)
     const image = (await screen.findByTestId('gateway-file-image')) as HTMLImageElement
+    // jsdom has no layout: say where the picture is drawn, so a press can be on it or beside it.
+    image.getBoundingClientRect = () => ({ left: 0, right: 400, top: 0, bottom: 300, width: 400, height: 300, x: 0, y: 0, toJSON: () => ({}) })
     if (natural) {
       Object.defineProperty(image, 'naturalWidth', { configurable: true, value: natural.natural })
       Object.defineProperty(image, 'offsetWidth', { configurable: true, value: natural.drawn })
@@ -174,8 +176,8 @@ describe('the gateway file viewer zooms a picture', () => {
   it('does not take a drag, or a click on the frame beside the picture, for a click on the picture', async () => {
     const image = await picture()
     const stage = screen.getByTestId('gateway-file-image-stage')
-    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 50, clientY: 50 })
-    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 50, clientY: 50 })
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 700, clientY: 500 })
+    fireEvent.pointerUp(stage, { pointerId: 1, clientX: 700, clientY: 500 })
     fireEvent.pointerDown(image, { pointerId: 3, clientX: 20, clientY: 20 })
     fireEvent.pointerUp(image, { pointerId: 3, clientX: 120, clientY: 20 })
     await new Promise((resolve) => setTimeout(resolve, 300))
