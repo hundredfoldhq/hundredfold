@@ -1,5 +1,7 @@
 import { accountOfPerson } from "../calendar/privacy/request-person.js";
+import { chatTurnsWithoutCost, spendOfPerson } from "../calendar/runs/spend.js";
 import { json } from "../gateway/route-helpers.js";
+import { monthOfPerson } from "../sessions/held/allowance-month.js";
 import { allowanceChoices, allowMember, checkedAllowance, readAllowance, turnOffMember } from "../sessions/held/member-allowance.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
@@ -11,7 +13,7 @@ import { getUserById } from "./users.js";
 /**
  * What an owner has allowed a board member's own employees (call C96), on the member's page in People:
  *
- *   GET    /api/people/:id/employee-allowance    what is allowed, and what can be ticked
+ *   GET    /api/people/:id/employee-allowance    what is allowed, the month's figure, and what can be ticked
  *   PUT    /api/people/:id/employee-allowance    {limitUsd, engines, models, account?}: allow them, or change it, and turn them on
  *   DELETE /api/people/:id/employee-allowance    turn them off; the limit is kept
  *
@@ -30,9 +32,21 @@ function whoWrites(ctx: AccountRouteContext): string {
   return userId === undefined ? OPERATOR_ASSIGNEE : memberIdentity(userId);
 }
 
+/** What the month has cost them so far, as the one count says it, and the day it starts again. */
+function monthView(ctx: AccountRouteContext, person: string): Record<string, unknown> {
+  const db = ctx.rt.getDb();
+  const month = monthOfPerson(db, configOf(ctx), person, ctx.rt.now());
+  const spend = spendOfPerson(db, person, month.since);
+  return {
+    since: month.since, startsAgain: month.startsAgain, timeZone: month.zone,
+    costUsd: spend.costUsd, runsCostUsd: spend.runsCostUsd, chatsCostUsd: spend.chatsCostUsd, chats: spend.chats, runs: spend.runs,
+    costUnknownTurns: spend.costUnknownRuns + chatTurnsWithoutCost(db, person, month.since),
+  };
+}
+
 function view(ctx: AccountRouteContext, userId: string): Record<string, unknown> {
   const person = memberIdentity(userId);
-  return { person, allowance: readAllowance(ctx.rt.getDb(), person) ?? null, choices: allowanceChoices(configOf(ctx)) };
+  return { person, allowance: readAllowance(ctx.rt.getDb(), person) ?? null, month: monthView(ctx, person), choices: allowanceChoices(configOf(ctx)) };
 }
 
 export function showAllowance(ctx: AccountRouteContext, params: Record<string, string>): void {

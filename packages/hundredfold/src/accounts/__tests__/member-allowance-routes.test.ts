@@ -42,7 +42,7 @@ describe("what an owner has allowed a member's employees", () => {
   it("is off until an owner allows it: no row, no limit shown, and nothing to fill in", async () => {
     const read = await op("GET", MEL());
     expect(read.status, read.text).toBe(200);
-    expect(read.body).toMatchObject({ person: `user:${member.userId}`, allowance: null });
+    expect(read.body).toMatchObject({ person: `user:${member.userId}`, allowance: null, month: { costUsd: 0, costUnknownTurns: 0 } });
     expect(read.body.choices.engines).toEqual(["claude", "opencode"]);
     expect(rowOf(member.userId)).toBeUndefined();
   });
@@ -116,5 +116,17 @@ describe("what an owner has allowed a member's employees", () => {
       expect([method, theirs.status >= 400]).toEqual([method, true]);
     }
     expect(rowOf(member.userId)).toEqual(before);
+  });
+
+  it("shows the month's figure, what it is made of and the day it starts again, in the member's calendar's time zone", async () => {
+    const person = `user:${member.userId}`;
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:allowance-month", sessionKey: "web:allowance-month", employee: "their-employee" } as never).id;
+    h.db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'their-employee', 'their-board', ?, ?)").run(session, person, new Date().toISOString());
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES ('allowance-1', ?, 'claude', 'sonnet', 'web', ?, 1, 1.5)").run(session, Date.now());
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost) VALUES ('allowance-2', ?, 'claude', 'sonnet', 'web', ?, 1, NULL)").run(session, Date.now());
+    const read = await op("GET", MEL());
+    expect(read.body.month).toMatchObject({ timeZone: "Europe/London", costUsd: 1.5, chatsCostUsd: 1.5, chats: 1, costUnknownTurns: 1 });
+    expect(read.body.month.startsAgain).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(Date.parse(read.body.month.since)).toBeLessThanOrEqual(Date.now());
   });
 });
