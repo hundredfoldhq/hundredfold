@@ -27,6 +27,11 @@ import {
 import { memberWorkItem, viewerOf } from "./member-serialise.js";
 import { withDateOnly } from "../calendar/precision.js";
 import { isOwnSkipped } from "../calendar/series-reopen.js";
+import { personalBoardFor } from "../calendar/privacy/boards.js";
+import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { isOwnEmployeeOf, type Starter } from "../calendar/privacy/personal-employees.js";
+import { personSlots } from "../calendar/privacy/readable.js";
+import { assignWorkItem } from "../work-items/assignment.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
 
@@ -243,4 +248,81 @@ export async function setStatus(ctx: MemberRouteContext): Promise<void> {
   } catch (err) {
     if (!answerWriteError(ctx, err)) throw err;
   }
+}
+
+// ---- assign and start, on their own personal board, to their own employees ----------------------------------------------
+
+/**
+ * Who a start by this member is, as the rules for reaching an employee judge it: the person, with their own slots. The one
+ * thing a member's hand has that a board walk or a hook has not.
+ */
+const starterOfMember = (db: DatabaseType, userId: string): Starter => ({ kind: "person", slots: personSlots(db, userId) });
+
+/** The Todo is on the member's own personal board, where assigning and starting are theirs. Answers 403 itself when it is not. */
+function onOwnPersonalBoard(ctx: MemberRouteContext, db: DatabaseType, granted: GrantedTodo, what: string): boolean {
+  const personal = personalBoardFor(db, memberIdentity(ctx.principal.userId));
+  if (personal !== undefined && granted.board === personal) return true;
+  json(ctx.res, { error: `${what} is done on your personal board only`, code: "todo_not_member_editable" }, 403);
+  return false;
+}
+
+/**
+ * `POST /api/member/todos/:id/assign`: give a Todo on their own personal board to one of their own employees, or take it off
+ * (`null`). Only there, and only to an employee that is held for them; the same refusal of who may reach an employee applies to a
+ * member's hand as to anyone's. Assigning starts nothing.
+ */
+export async function assignTodo(ctx: MemberRouteContext): Promise<void> {
+  const granted = grantedTodo(ctx, ctx.params.id);
+  if (!granted || !requireBoardRole(ctx, granted, "collaborator")) return;
+  const body = await readObject(ctx, { strict: true });
+  if (!body || refuseUnsupported(ctx, body, new Set(["assignee"]))) return;
+  const db = initDb();
+  if (!onOwnPersonalBoard(ctx, db, granted, "Giving a Todo to an employee")) return;
+  const assignee = body.assignee;
+  if (assignee !== null && (typeof assignee !== "string" || !isOwnEmployeeOf(db, assignee, memberIdentity(ctx.principal.userId)))) {
+    return void json(ctx.res, { error: "A Todo is given to your own employees only", code: "personal_employee" }, 403);
+  }
+  if (assignee !== null) {
+    const unreached = dispatchRefusal(db, granted.item, assignee as string, starterOfMember(db, ctx.principal.userId));
+    if (unreached) return void json(ctx.res, { error: unreached.message, code: unreached.code }, 409);
+  }
+  try {
+    const assigned = holdLiveSignalsUntilCommit(() => db.transaction(() => {
+      assertWritableTodo(db, ctx.principal.userId, granted.item.id);
+      return assignWorkItem(granted.item.id, assignee as string | null, granted.board, actorOf(ctx), { announcesMove: false });
+    }).immediate());
+    if (!assigned) return notFound(ctx.res);
+    announce(ctx, assigned.id, "assigned", true);
+    json(ctx.res, { workItem: memberWorkItem(withDateOnly(db, assigned), viewerOf(ctx)) });
+  } catch (err) {
+    if (err instanceof TransitionError) return void json(ctx.res, { error: err.message }, err.code === "conflict" ? 409 : 400);
+    answerOrBadRequest(ctx, err);
+  }
+}
+
+/**
+ * `POST /api/member/todos/:id/start`: start the employee a Todo on their own personal board is given to. The Todo Dispatcher is
+ * never the one asked: it does not start a member's employee. Nothing is started for an employee that is not held for them.
+ */
+export async function startTodo(ctx: MemberRouteContext): Promise<void> {
+  const granted = grantedTodo(ctx, ctx.params.id);
+  if (!granted || !requireBoardRole(ctx, granted, "collaborator")) return;
+  const body = await readObject(ctx, { strict: true });
+  if (!body || refuseUnsupported(ctx, body, new Set())) return;
+  const db = initDb();
+  if (!onOwnPersonalBoard(ctx, db, granted, "Starting an employee")) return;
+  const start = ctx.deps.startTodo;
+  if (!start) return void json(ctx.res, { error: "Starting is not available here" }, 503);
+  const item = granted.item;
+  if (!item.assignee || !isOwnEmployeeOf(db, item.assignee, memberIdentity(ctx.principal.userId))) {
+    return void json(ctx.res, { error: "Give the Todo to one of your own employees first", code: "personal_employee" }, 409);
+  }
+  const by = starterOfMember(db, ctx.principal.userId);
+  const refused = dispatchRefusal(db, item, item.assignee, by);
+  if (refused) return void json(ctx.res, { error: refused.message, code: refused.code }, 409);
+  const started = start(item, {
+    actor: actorOf(ctx), userId: ctx.principal.userId, by,
+    emitProjectionEvent: (id, action) => announce(ctx, id, action),
+  });
+  json(ctx.res, started.body, started.status);
 }
