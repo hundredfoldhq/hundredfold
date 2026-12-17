@@ -297,6 +297,13 @@ describe("engines that report no cache writes", () => {
     expect(engines[0]!.getAttribute("aria-label")).toContain("Cache write n/a")
     expect(engines[1]!.getAttribute("aria-label")).toContain("Cache write 7")
     expect(within(screen.getByTestId("chart-accounts")).getAllByText(/Cache write n\/a/).length).toBeGreaterThan(0)
+    // The tooltips, which are what a pointer reads.
+    act(() => marks[0]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("n/aCache write")
+    act(() => engines[0]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("n/aCache write")
+    act(() => engines[1]!.focus())
+    expect(screen.getByTestId("chart-tooltip").textContent).toContain("7Cache write")
   })
 })
 
