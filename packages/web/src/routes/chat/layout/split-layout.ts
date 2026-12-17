@@ -1,5 +1,5 @@
 import type { ChatWorkingSet } from '../working-set'
-import { isCalendarTabId, isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
+import { NEW_CHAT_DRAG_TAB_ID, isCalendarTabId, isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
 import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 import { isSubagentTabId } from './subagent-tab'
@@ -458,6 +458,18 @@ export function openNewChatTab(layout: SplitLayout, employee: string | null = nu
   return placeTab(numbered, target.id, tabId)
 }
 
+/**
+ * The tab a drag stands for, with the layout it is to be dropped into: a drag of a new chat (NEW_CHAT_DRAG_TAB_ID) is
+ * the blank chat the layout already holds, which moves, else a tab minted here, which is where the layout hands out
+ * its serials. Any other id is itself. Pure: the same layout resolves the same way for the preview and the drop.
+ */
+export function resolveDragTab(layout: SplitLayout, tabId: string): { layout: SplitLayout; tabId: string } {
+  if (tabId !== NEW_CHAT_DRAG_TAB_ID) return { layout, tabId }
+  const existing = newChatTabFor(layout, null)
+  if (existing) return { layout, tabId: existing }
+  return { layout: { ...layout, nextId: layout.nextId + 1 }, tabId: newChatTabId({ serial: layout.nextId, employee: null }) }
+}
+
 /** Whether the layout has a pane to open a new chat's tab in (else the shell's own composer is the new chat). */
 export function canOpenNewChatTab(layout: SplitLayout): boolean {
   return layout.root !== null
@@ -475,7 +487,11 @@ function newChatTabFor(layout: SplitLayout, employee: string | null): string | n
  * file tabs with it rather than strand them.
  */
 export function placeTab(layout: SplitLayout, groupId: string, rawSessionId: string, index?: number): SplitLayout {
-  const sessionId = rawSessionId.trim()
+  const dragged = resolveDragTab(layout, rawSessionId.trim())
+  return placeResolvedTab(dragged.layout, groupId, dragged.tabId, index)
+}
+
+function placeResolvedTab(layout: SplitLayout, groupId: string, sessionId: string, index?: number): SplitLayout {
   const source = groupOfSession(layout, sessionId)
   if (source?.id === groupId && strandedFiles(layout, sessionId).length > 0) return reorderLoneChat(layout, source, sessionId, index)
   return keepingFiles(layout, sessionId, (current) => placeOnly(current, groupId, sessionId, index))

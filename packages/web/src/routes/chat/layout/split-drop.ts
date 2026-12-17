@@ -8,6 +8,7 @@ import {
   groupsOf,
   moveToEnd,
   openStandaloneTab,
+  resolveDragTab,
   materializeLayout,
   paneSessionOf,
   paneSetFromLayout,
@@ -20,7 +21,7 @@ import {
   type SplitSide,
 } from './split-layout'
 import { splitGeometry, type Rect, type SplitDropHit, type SplitMetrics } from './split-geometry'
-import { isCalendarTabId, isChatTabId } from './tab-kind'
+import { isChatTabId, opensFromOutside } from './tab-kind'
 
 export interface SplitDropContext {
   /** Columns the auto grid is showing, so an edge drop materializes what the operator sees. */
@@ -65,12 +66,17 @@ export function applySplitDrop(layout: SplitLayout, sessionId: string, hit: Spli
  * The drag of a tab that is no chat (a document, a new chat: pane-tab-dnd.ts) released on the grid,
  * the same three ways: an edge splits it out as a pane of its own, the middle moves it into that
  * group as a tab, and the empty end moves it out to a group at the end. Such a tab not in the layout
- * is no drop: it came from a tab. The calendar's is the one that need not have, as its sidebar's View all is dragged here
- * before its tab is open.
+ * is no drop: it came from a tab. The tabs that need not have are those a drag can open (tab-kind.ts opensFromOutside): a
+ * rail item, the calendar's View all, a New chat button, dragged here before their tab is open.
  */
-function applyTabDrop(layout: SplitLayout, tabId: string, hit: SplitDropHit, context: SplitDropContext): SplitLayout {
+function applyTabDrop(layout: SplitLayout, draggedId: string, hit: SplitDropHit, context: SplitDropContext): SplitLayout {
+  const { layout: resolved, tabId } = resolveDragTab(layout, draggedId)
+  return dropTab(resolved, tabId, hit, context)
+}
+
+function dropTab(layout: SplitLayout, tabId: string, hit: SplitDropHit, context: SplitDropContext): SplitLayout {
   const fresh = !groupOfSession(layout, tabId)
-  if (fresh && !isCalendarTabId(tabId)) return layout
+  if (fresh && !opensFromOutside(tabId)) return layout
   const target = hit.groupId ? findGroup(layout, hit.groupId) : null
   if (!target || hit.region === 'end') return evictToCap(fresh ? openStandaloneTab(layout, tabId) : appendTabPane(layout, tabId), dropCap(layout, context))
   // Dropped back onto the pane showing it: it only focuses, as a chat's own pane does.
@@ -109,7 +115,9 @@ export interface SplitDropPreviewInput {
  * reserved trailing slot, as in chat-grid-drop.tsx simulateChatGridDrop.
  */
 export function previewSplitDrop(input: SplitDropPreviewInput): { layout: SplitLayout; rect: Rect } | null {
-  const next = applySplitDrop(input.layout, input.sessionId, input.hit, input.context)
+  // A new chat's drag names no tab yet: preview the drop of the one it becomes, which the release makes the same.
+  const { layout: base, tabId: sessionId } = resolveDragTab(input.layout, input.sessionId)
+  const next = applySplitDrop(base, sessionId, input.hit, input.context)
   const visible = overflowForViewport(
     paneSetFromLayout(next),
     input.viewport.width,
@@ -126,8 +134,8 @@ export function previewSplitDrop(input: SplitDropPreviewInput): { layout: SplitL
     metrics: input.metrics,
   })
   // A document dropped on the middle of a chat's pane joins that group, whose pane is keyed by its chat.
-  const holder = groupOfSession(next, input.sessionId)
-  const pane = geometry.panes.find((entry) => entry.key === input.sessionId)
+  const holder = groupOfSession(next, sessionId)
+  const pane = geometry.panes.find((entry) => entry.key === sessionId)
     ?? geometry.panes.find((entry) => holder !== null && entry.groupId === holder.id)
   return pane ? { layout: next, rect: pane.rect } : null
 }
