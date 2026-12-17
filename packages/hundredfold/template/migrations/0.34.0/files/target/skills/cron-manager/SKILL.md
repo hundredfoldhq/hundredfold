@@ -31,7 +31,7 @@ Use `list_cron_jobs` for current definitions and `get_cron_run_history` for exec
 - `engine` is one of claude, codex, antigravity, grok, pi, hermes, opencode, musecode.
 - `model` is optional and must be supported by the selected engine.
 - `employee` and `delivery` are optional; `prompt` is required, except on an `action` job.
-- `todo` is optional. A job with a prompt makes a Todo for each run; `"todo": false` makes none (the run history and the chat remain), which suits a chore nobody needs on the board. Only `true` or `false` are valid. Never name a person's own employee on a job: it is refused (`409 personal_employee`); use a repeating Todo on their personal board.
+- `todo` is optional. A job with a prompt makes a Todo for each run; `"todo": false` makes none (the run history and the chat remain), which suits a chore nobody needs a Todo for. Only `true` or `false` are valid. Never name a person's own employee on a job: it is refused (`409 personal_employee`); use a repeating Todo in their personal department.
 
 ## Built-in action jobs
 
