@@ -1,0 +1,31 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getHold } from "../sessions/held/held-sessions.js";
+import { chatStopOf } from "../sessions/held/member-chat-stops.js";
+import type { Session } from "../shared/types.js";
+
+/**
+ * What a member is told of one of their chats, by a route and by a socket frame alike (call C95): about the chat, and nothing of how it
+ * runs. The parts that change while the chat is used are here, so that the two say the same thing.
+ */
+
+/** A path that names a place on this machine says nothing a member needs and tells them where things are kept. */
+export const withoutPaths = (text: string): string => text.replace(/(?:\/[\w.@~+-]+){2,}/g, "…");
+
+/** What a chat that ended in an error says of it, as words. */
+const errorOf = (session: Session): { error?: string } =>
+  session.status === "error" && session.lastError ? { error: withoutPaths(session.lastError).slice(0, 500) } : {};
+
+/** The changing part of a chat: its status, when it was last used, whether it is put away, who ended it, and whether it is closed for good. */
+export function chatState(db: DatabaseType, session: Session): Record<string, unknown> {
+  const stop = chatStopOf(db, session.id);
+  return {
+    title: session.title ?? null,
+    status: session.status,
+    lastActivity: session.lastActivity,
+    archived: !!session.archivedAt,
+    // "you", or "owner" when an owner ended it: they are never told which owner.
+    stopped: stop ? { by: stop.by === "owner" ? "owner" : "you", reason: stop.reason, at: stop.at } : null,
+    closed: getHold(session.id)?.closedAt != null,
+    ...errorOf(session),
+  };
+}

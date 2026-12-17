@@ -4,8 +4,6 @@ import { isOwnEmployeeOf, personalEmployeesOf } from "../calendar/privacy/person
 import { orgRegistry } from "../gateway/org-registry.js";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { badRequest, json, notFound } from "../gateway/route-helpers.js";
-import { getHold } from "../sessions/held/held-sessions.js";
-import { chatStopOf } from "../sessions/held/member-chat-stops.js";
 import { listChatsOf } from "../sessions/held/member-chats.js";
 import { archiveSession, getMessagePage, getSession } from "../sessions/registry.js";
 import { pendingTurnMessageIds } from "../sessions/queue-item-registry.js";
@@ -13,6 +11,7 @@ import { messageBodyError } from "../shared/message-body.js";
 import type { Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
+import { chatState } from "./member-chat-view.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
 
 /**
@@ -29,35 +28,19 @@ const PAGE_DEFAULT = 50;
 const PAGE_MAX = 200;
 const SHOWN_ROLES = new Set(["user", "assistant", "notification"]);
 
-/** A path that names a place on this machine says nothing a member needs and tells them where things are kept. */
-const withoutPaths = (text: string): string => text.replace(/(?:\/[\w.@~+-]+){2,}/g, "…");
-
-/** What a member is told of a chat: nothing of how it runs, and nothing of the engine's session. */
+/** What a member is told of a chat: who it is with, what it runs on, and how it stands. */
 function chatView(ctx: MemberRouteContext, session: Session): Record<string, unknown> {
-  const db = ctx.deps.accounts.getDb();
   const employee = session.employee ? orgRegistry(ctx.deps.getConfig() as never).get(session.employee) : undefined;
-  const stop = chatStopOf(db, session.id);
   return {
     id: session.id,
     employee: session.employee,
     employeeName: employee?.displayName ?? session.employee,
-    title: session.title ?? null,
     engine: session.engine,
     model: session.model ?? null,
-    status: session.status,
     createdAt: session.createdAt,
-    lastActivity: session.lastActivity,
-    archived: !!session.archivedAt,
-    // Why the chat ended when it did not end by itself: "you", or "owner" when an owner ended it (they are never told which).
-    stopped: stop ? { by: stop.by === "owner" ? "owner" : "you", reason: stop.reason, at: stop.at } : null,
-    closed: getHold(session.id)?.closedAt != null,
-    ...errorOf(session),
+    ...chatState(ctx.deps.accounts.getDb(), session),
   };
 }
-
-/** What a chat that ended in an error says of it, as words with no place on this machine in them. */
-const errorOf = (session: Session): { error?: string } =>
-  session.status === "error" && session.lastError ? { error: withoutPaths(session.lastError).slice(0, 500) } : {};
 
 /** The member's own employees, as a chat can be started with them. */
 function employeesOf(ctx: MemberRouteContext, db: DatabaseType, person: string): Array<Record<string, unknown>> {
