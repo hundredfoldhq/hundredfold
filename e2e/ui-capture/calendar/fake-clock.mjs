@@ -6,12 +6,15 @@ if (!Number.isNaN(at)) {
   const Real = Date
   const offset = at - Real.now()
   const Pinned = class extends Real {
+    /** @param {[] | [string | number | Date] | [number, number, number?, number?, number?, number?, number?]} args */
     constructor(...args) {
       if (args.length === 0) super(Real.now() + offset)
+      // @ts-expect-error Date takes one value or the parts of a date; the union above is either.
       else super(...args)
     }
+    /** @override */
     static now() { return Real.now() + offset }
   }
   // Called as a function, as `Date()` is for a string, it still answers: a class would throw.
-  globalThis.Date = new Proxy(Pinned, { apply: () => new Pinned().toString() })
+  globalThis.Date = /** @type {DateConstructor} */ (/** @type {unknown} */ (new Proxy(Pinned, { apply: () => new Pinned().toString() })))
 }
