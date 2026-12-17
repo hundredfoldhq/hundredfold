@@ -1,5 +1,6 @@
 import { actingMemberIdOf } from "../calendar/privacy/readable.js";
 import { getSession } from "../sessions/registry.js";
+import { heldMemberIdOf, heldSessionOfRef } from "../sessions/held/author.js";
 import { initDb } from "../shared/db.js";
 import type { WorkItemComment } from "../work-items/comments.js";
 import type { WorkItem, WorkItemEvent } from "../work-items/store.js";
@@ -43,7 +44,8 @@ function isOperator(event: WorkItemEvent, comment: WorkItemComment | undefined):
  */
 function memberBehind(event: WorkItemEvent, raw: string | null | undefined, sessionId: string | undefined): string | undefined {
   const db = initDb();
-  return actingMemberIdOf(db, raw) ?? (sessionId ? undefined : actingMemberIdOf(db, stringDetail(event, "onBehalfOf")));
+  // A board member's employee counts as the member (call C93): whatever the row names, a held session behind it is not the company's.
+  return actingMemberIdOf(db, raw) ?? heldMemberIdOf(sessionId) ?? (sessionId ? undefined : actingMemberIdOf(db, stringDetail(event, "onBehalfOf")));
 }
 
 /**
@@ -76,6 +78,8 @@ const EMPLOYEE_CREATED_SOURCES: ReadonlySet<string> = new Set(["session", "deleg
 const CREATING_SESSION_REF = /^(?:session|delegate):([^:]+):/;
 
 function creatingSessionId(item: WorkItem): string | undefined {
+  const held = heldSessionOfRef(item.sourceRef);
+  if (held) return held;
   const fromRef = item.sourceRef ? CREATING_SESSION_REF.exec(item.sourceRef)?.[1] : undefined;
   if (fromRef && fromRef !== HUMAN_CREATOR) return fromRef;
   return item.createdBy.startsWith(SESSION_ACTOR) ? item.createdBy.slice(SESSION_ACTOR.length) : undefined;
@@ -91,7 +95,7 @@ export function creatorOf(event: WorkItemEvent, item: WorkItem): HookActor {
   const sessionId = creatingSessionId(item);
   const base = { raw: event.actor, ...(sessionId ? { sessionId } : {}) };
   // A member's create records the source as its actor; the member is on the Todo's `created_by`.
-  const member = actingMemberIdOf(initDb(), item.createdBy);
+  const member = actingMemberIdOf(initDb(), item.createdBy) ?? heldMemberIdOf(sessionId);
   if (member) return { ...base, kind: "member", member };
   if (item.createdBy === HUMAN_CREATOR || item.source === "human" || memberIdOf(item.createdBy)) return { ...base, kind: "operator" };
   const employee = creatingEmployee(item, sessionId);

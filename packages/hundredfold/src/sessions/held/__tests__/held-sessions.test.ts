@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { ensureHeldFolder, ensureHeldOpencodeDirs, heldFolderPath } from "../folder.js";
 import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
 import { holdDecision, holdStillApplies, standingOf } from "../standing.js";
+import { heldToolNames } from "../tools.js";
 
 const db = () => initDb();
 const person = (role: "member" | "owner", email: string) => memberIdentity(createUser(db(), { email, displayName: email, passwordHash: null, instanceRole: role, createdBy: "test" }).id);
@@ -45,10 +46,11 @@ describe("which sessions are held", () => {
   it("writes the hold in the write that makes the session, with the list of tools", () => {
     const member = person("member", "member-c@example.test");
     const grant = (holdDecision(db(), member, "held-chat") as { grant: { person: string; toolset: "held-chat"; tools: string[] } }).grant;
-    expect(grant.tools).toEqual(["held_check"]);
+    expect(grant.tools).toEqual(heldToolNames("held-chat"));
+    expect(grant.tools).toContain("held_check");
     const held = session({ held: grant });
     expect(isHeldSession(held.id)).toBe(true);
-    expect(getHold(held.id)).toMatchObject({ person: member, toolset: "held-chat", tools: ["held_check"], closedAt: null });
+    expect(getHold(held.id)).toMatchObject({ person: member, toolset: "held-chat", tools: grant.tools, closedAt: null });
     expect(isHeldSession(session().id)).toBe(false);
   });
 

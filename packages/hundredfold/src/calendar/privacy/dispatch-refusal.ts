@@ -5,7 +5,7 @@ import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import type { WorkItem } from "../../work-items/store.js";
 import { isPrivateBoard } from "./private-board.js";
 import {
-  employeeStanding, NOBODY, reachRefusal, type EmployeeStanding, type Starter,
+  employeeStanding, heldStarterPerson, isOwnEmployeeOf, NOBODY, reachRefusal, type EmployeeStanding, type Starter,
 } from "./personal-employees.js";
 import { employeeIsMember, privateBoardOfTodo, Visibility, type PrivateBoard } from "./readable.js";
 
@@ -35,7 +35,7 @@ const personalBoard = (id: string): DispatchRefusal => ({
 
 const employeeIsMemberOfPersonal = (db: DatabaseType, employee: string): boolean => {
   const standing = employeeStanding(db, employee);
-  return standing.kind === "personal" && standing.activeOwner;
+  return standing.kind === "personal" && (standing.activeOwner || standing.activeMember);
 };
 
 const unreachable = (message: string): DispatchRefusal => ({ code: PERSONAL_EMPLOYEE_CODE, message });
@@ -49,12 +49,22 @@ const unreachable = (message: string): DispatchRefusal => ({ code: PERSONAL_EMPL
 function personalRule(db: DatabaseType, item: TodoRef | undefined, employee: string, standing: EmployeeStanding, by: Starter): DispatchRefusal | undefined {
   if (standing.kind === "stray") return unreachable(`"${employee}" is in a personal department without being one of its person's employees, and is started by nothing`);
   if (standing.kind !== "personal") return undefined;
-  if (!standing.activeOwner) return unreachable(`"${employee}" belongs to a person who is not an active owner account, and is started by nothing`);
+  if (!standing.activeOwner && !standing.activeMember) return unreachable(`"${employee}" belongs to a person who is not an active owner account, and is started by nothing`);
   const board = item ? privateBoardOfTodo(db, item) : undefined;
   // With no Todo in question, a hook was judged by the caller where its Todo is.
   const onOwnBoard = item ? board !== undefined && board.personalOwner === standing.person : by.kind === "hook";
-  const reached = reachRefusal(db, employee, standing.person, by, onOwnBoard);
+  const reached = reachRefusal(db, employee, standing.person, by, { onOwnBoard, member: !standing.activeOwner });
   return reached ? unreachable(reached) : undefined;
+}
+
+/**
+ * What a board member's employee may name (call C94): an own employee of its member, and nobody else. Where an owner's or the
+ * company's employee, another member's, or no employee at all, would be reached, a turn that is not held would be handed its words.
+ */
+function heldSenderRule(db: DatabaseType, employee: string | null | undefined, by: Starter): DispatchRefusal | undefined {
+  const person = heldStarterPerson(db, by);
+  if (person === undefined || isOwnEmployeeOf(db, employee, person)) return undefined;
+  return unreachable("a board member's employee reaches its member and the member's own employees, and no one else: no message, delegation, start, assignment, tag or answer to a company employee or anybody else's");
 }
 
 /**
@@ -75,6 +85,8 @@ export function personalMintBoard(db: DatabaseType, employee: string | undefined
  * personal department with no row, or an employee whose person is not an active owner, is reached by none.
  */
 export function reachRefusalFor(db: DatabaseType, employee: string | null | undefined, by: Starter): DispatchRefusal | undefined {
+  const held = heldSenderRule(db, employee, by);
+  if (held) return held;
   if (!employee) return undefined;
   return personalRule(db, undefined, employee, employeeStanding(db, employee), by);
 }
@@ -85,6 +97,8 @@ export function reachRefusalFor(db: DatabaseType, employee: string | null | unde
  * nobody reaches none. A Todo on a personal board starts only that department's employees; no outside employee, by any route.
  */
 export function dispatchRefusal(db: DatabaseType, item: TodoRef, employee: string | null, by: Starter = NOBODY): DispatchRefusal | undefined {
+  const held = heldSenderRule(db, employee, by);
+  if (held) return held;
   const standing = employee === null ? undefined : employeeStanding(db, employee);
   const personal = employee !== null && standing ? personalRule(db, item, employee, standing, by) : undefined;
   if (personal) return personal;

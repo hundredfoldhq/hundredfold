@@ -11,6 +11,8 @@ import { isCalendarRunSession } from "../../calendar/runs/confine.js";
 import { heldTurnGate } from "../held/turn-gate.js";
 import { heldMessage } from "../held/line.js";
 import { heldPlan } from "../held/plan.js";
+import { personalEmployeeBrief } from "../../calendar/privacy/notice.js";
+import { initDb } from "../../shared/db.js";
 import { isWalkEngine } from "../../board-walk/settings.js";
 import { logger } from "../../shared/logger.js";
 import { effortLevelsForModel, engineSupportsRemote, engineUnavailableMessage, isKnownEngine } from "../../shared/models.js";
@@ -176,7 +178,7 @@ export function preflightTurn(input: TurnInput): TurnPreflight {
   const held = heldTurnGate(input.session, input.employee, input.config);
   if (!held.held || !held.ok) return preflightPlan(input);
   const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });
-  return plan.ok ? heldPlan(plan, input.employee, held.turn.tools) : plan;
+  return plan.ok ? heldPlan(plan, input.employee, held.turn.tools, input.employee ? personalEmployeeBrief(initDb(), input.employee.name) : undefined) : plan;
 }
 
 function preflightPlan(input: TurnInput): TurnPreflight {

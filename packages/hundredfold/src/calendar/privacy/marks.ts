@@ -73,13 +73,13 @@ export function writesReopenAt(db: DatabaseType, sessionId: string): string | un
 
 /**
  * The personal board a person's own employee's session carries as its own (call C84): the department its employee is in, while
- * that employee is still the person's and the person an active owner. Undefined for any other session, one of a stray, and one
+ * that employee is still the person's and the person an active owner or an active board member. Undefined for any other session, one of a stray, and one
  * whose employee has since gone: those carry their marks as today.
  */
 export function ownPersonalBoardOf(db: DatabaseType, sessionId: string): string | undefined {
   const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined;
   const standing = sessionStanding(db, sessionId, employee);
-  return standing.kind === "personal" && standing.activeOwner ? standing.department : undefined;
+  return standing.kind === "personal" && (standing.activeOwner || standing.activeMember) ? standing.department : undefined;
 }
 
 /**

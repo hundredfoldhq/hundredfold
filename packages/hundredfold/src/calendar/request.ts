@@ -12,6 +12,7 @@ import { ownerIsActive } from "./owner-active.js";
 import { wordsBoards } from "./privacy/words.js";
 import type { CalendarApiDeps } from "./routes.js";
 import { readCalendarOwner } from "./store.js";
+import { getWorkItem } from "../work-items/store.js";
 
 /** What every calendar route does with a request: its body, its caller, the calendar it names, and its refusals. */
 
@@ -122,4 +123,11 @@ export function authorWithWords(db: DatabaseType, caller: CalendarCaller, owner:
 export function causeOf(caller: CalendarCaller, owner: string): HookActor {
   const { actor, sessionId } = authorOf(caller, owner);
   return actorOfChange(actor, { sessionId });
+}
+
+/** Stop a write of a Todo's own fields, or of its close, that the caller's role does not take: thrown as the refusal's own answer. */
+export function requireTodoWrite(r: CalendarRequest, item: { id: string }, what: "fields" | "close"): void {
+  const current = getWorkItem(item.id);
+  const refusal = current && r.deps.todoWrites?.[what](current);
+  if (refusal) throw new CalendarError(refusal.status, refusal.code, refusal.error);
 }

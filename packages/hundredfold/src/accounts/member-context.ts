@@ -6,6 +6,7 @@ import type { CalendarRepair } from "../calendar/repair-service.js";
 import type { CalendarRuns } from "../calendar/runs/service.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { HundredfoldConfig } from "../shared/types.js";
+import type { MemberStart } from "../gateway/member-start.js";
 import type { ParsedRoute } from "../gateway/route-helpers.js";
 import type { AccountsRuntime, MemberPrincipal } from "./runtime.js";
 import type { AccountRouteContext } from "./routes-common.js";
@@ -27,6 +28,8 @@ export interface MemberRouterDeps {
   calendarGoogleSync?: () => GoogleSync;
   /** The gateway's block-start and daily-plan notices, whose next ones a member's phone holds. */
   calendarNotices?: () => CalendarNotices | undefined;
+  /** Starts the employee a Todo on a member's personal board is given to (the gateway's own start; the member route judges who may). */
+  startTodo?: MemberStart;
 }
 
 /** What a member route is given: the request, who is asking, and the path's parameters. */
