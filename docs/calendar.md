@@ -330,6 +330,7 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
 - On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
   (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
   starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.
+- If the Todo has been moved to a board its person may not write on, or given to another person's own employee, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own employee cannot make a repeat that starts it either (`409 personal_employee`).
 - It acts for nobody, as every start by a schedule does.
 
 For now the switch is set through the API (`template.autoStart` beside `template.assignee`) or by an agent with the calendar's `repeat` tool; the series editor has no switch yet, and saving a repeat there leaves the switch and the employee as they were.
