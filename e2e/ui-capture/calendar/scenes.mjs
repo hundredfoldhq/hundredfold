@@ -335,7 +335,11 @@ const SCHEDULER = [
   over('bar-not-run', 'Nothing on the calendar yet', openBar, { who: 'vic', shows: 'Not run yet' }),
   over('bar-failed', 'The last run failed', openBar, { setup: lastRun({ status: 'failed', failReason: 'no_submit' }), shows: 'Ended without a plan' }),
   over('bar-interrupted', 'The last run was cut off by a restart', openBar, { setup: lastRun({ status: 'interrupted', failReason: null }), shows: 'The gateway restarted during it' }),
-  over('runs-none', 'Calendar history with no runs', async (page) => { await openBar(page); await bar(page).getByRole('button', { name: 'Calendar history' }).click(); await inDialog(page).getByText('has not run yet').waitFor() }, { who: 'vic' }),
+  over('runs-none', 'Calendar history with no runs', async (page) => { await openBar(page); await bar(page).getByRole('button', { name: 'Calendar history' }).click(); await inDialog(page).getByText('has not run yet').waitFor() }, {
+    who: 'vic',
+    // The sandbox's own scheduler ticks on the hour and files a skip, which would end the empty state at 08:00, 09:00 and so on.
+    setup: answering(/\/api\/calendar\/runs\?/, () => ({ runs: [] })),
+  }),
 ]
 
 /* ── Off, empty and failing ─────────────────────────────────────────────────── */
