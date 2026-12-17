@@ -5,7 +5,7 @@ import { OptionPills } from "@/components/ui/option-pills"
 import { AccountsCard } from "./accounts-chart"
 import { BUCKET_COLUMN, emptyTokensText, kindValues, periodOf, shownTotal, statusOf, visibleKinds, type Frame } from "./chart-frame"
 import { ChartCard, ChartTable, KIND_META, KindLegend, type Series } from "./chart-parts"
-import { formatCost, formatExact, formatPercent } from "./format"
+import { formatCost, formatExact, formatKind, formatPercent } from "./format"
 import { RankedBars, type RankedRow } from "./ranked-bars"
 import { splitChart } from "./split-series"
 import { TimeChart } from "./time-chart"
@@ -35,7 +35,7 @@ function GroupTable({ groups, nameOf, kind, heading }: { groups: Group[]; nameOf
       head={[heading, "Input", "Output", "Cache read", "Cache write", "Total", "Cost", "Turns"]}
       rows={groups.map((group) => [
         nameOf(kind, group.key),
-        ...TOKEN_KINDS.map((tokenKind) => formatExact(group.tokens[tokenKind])),
+        ...TOKEN_KINDS.map((tokenKind) => formatKind(group.tokens, tokenKind)),
         formatExact(group.tokens.total),
         formatCost(group.cost),
         formatExact(group.turns),
@@ -76,7 +76,7 @@ function OverTimeTable({ frame, chart, series, valueOf }: { frame: Frame; chart:
   const cells = (index: number) =>
     chart
       ? [...series.map((item) => formatExact(valueOf(index, item.key))), formatExact(chart.totalOf(index))]
-      : [...TOKEN_KINDS.map((kind) => formatExact(buckets[index]!.tokens[kind])), formatExact(buckets[index]!.tokens.total)]
+      : [...TOKEN_KINDS.map((kind) => formatKind(buckets[index]!.tokens, kind)), formatExact(buckets[index]!.tokens.total)]
   return <ChartTable caption="Tokens over time" head={[BUCKET_COLUMN[frame.bucket], ...head]} rows={buckets.map((entry, index) => [period(entry), ...cells(index)])} />
 }
 

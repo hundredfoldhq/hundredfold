@@ -91,6 +91,22 @@ export const USAGE_SCREENS = [
     },
   },
   {
+    // The engine and account tables: opencode (on DeepSeek) reports cache reads and no writes, which reads "n/a".
+    name: 'statistics-cache-write-tables',
+    title: 'Statistics, tokens by engine and by account as tables',
+    url: () => '/statistics',
+    ready: 'Tokens by account',
+    serviceWorkers: 'block',
+    heights: TALL,
+    setup: answering('data'),
+    prepare: async (page) => {
+      for (const region of ['Tokens by engine', 'Tokens by account']) {
+        await page.getByTestId(region === 'Tokens by engine' ? 'chart-engines' : 'chart-accounts').getByRole('button', { name: 'Show as table' }).click()
+      }
+      await page.getByRole('region', { name: 'Tokens by engine, table' }).scrollIntoViewIfNeeded()
+    },
+  },
+  {
     // Long account names and hosts must wrap, not push the page sideways.
     name: 'statistics-accounts-long-names',
     title: 'Statistics, long account names and hosts',

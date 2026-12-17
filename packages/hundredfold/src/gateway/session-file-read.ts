@@ -1,5 +1,8 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import path from "node:path";
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import { behindSession } from "../calendar/privacy/session-people.js";
+import { initDb } from "../shared/db.js";
 import { getSession } from "../sessions/registry.js";
 import { orgRegistry } from "./org-registry.js";
 import { isRemoteTarget } from "../shared/remote-target.js";
@@ -16,6 +19,7 @@ import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
+import { behindRequestOf } from "./starter.js";
 
 /**
  * GET /api/sessions/:id/files/read?path=  — preview one file a session named.
@@ -193,7 +197,12 @@ export async function handleSessionFileRoutes(
   const attachment = matchRoute("/api/sessions/:id/attachments", pathname);
   if (method === "POST" && attachment) {
     if (!getSession(attachment.id)) notFound(res);
-    else await handleSessionAttachment(req, res, attachment.id, context);
+    else {
+      // What is pushed into a chat is written into it: whoever pushed it is behind it from now on (call C85).
+      const by = caller();
+      recordWriters(initDb(), attachment.id, by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context));
+      await handleSessionAttachment(req, res, attachment.id, context);
+    }
     return true;
   }
   const read = matchRoute("/api/sessions/:id/files/:mode", pathname);

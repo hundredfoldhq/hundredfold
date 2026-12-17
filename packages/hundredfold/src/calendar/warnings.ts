@@ -55,7 +55,7 @@ const operatorReader = (db: DatabaseType): Visibility =>
 /** A line of quick fixes for each of the Todos named, on the calendar as it stands. */
 function fixLines(context: WarnContext, rows: readonly UntoldRow[]): Map<string, string> {
   const { db, config } = context;
-  const { snapshot } = buildSnapshot(db, OPERATOR_ASSIGNEE, config);
+  const { snapshot } = buildSnapshot(db, OPERATOR_ASSIGNEE, config, undefined, context.now);
   const now = new Date(context.now).toISOString();
   const busyTitles = listBusy(db, OPERATOR_ASSIGNEE);
   const operator = operatorReader(db);

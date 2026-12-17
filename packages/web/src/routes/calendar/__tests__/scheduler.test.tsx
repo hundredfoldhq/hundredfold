@@ -9,6 +9,7 @@ import { useQueryInvalidation } from "@/hooks/use-query-invalidation"
 import { resetCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
+import SidebarDay from "../sidebar-day"
 import { calendarFixture, lastRun, recentChange, run, SETTINGS } from "./fixtures"
 
 /** T046b and T063: the scheduler's line, its history, Run now and Undo, each as the API says it is. */
@@ -45,6 +46,12 @@ async function show(data: Partial<CalendarWire> = {}, phone = false) {
       <MemoryRouter><App phone={phone} /></MemoryRouter>
     </QueryClientProvider>,
   )
+  return openStatus()
+}
+
+/** Everything about the scheduler is behind its one button. */
+async function openStatus() {
+  fireEvent.click(await screen.findByTestId("scheduler-status"))
   return screen.findByTestId("scheduler-bar")
 }
 
@@ -113,20 +120,23 @@ describe("the sync's status", () => {
 
   it("follows the gateway from synced to failing and back, and says what puts it right", async () => {
     await show(sync({}))
-    expect(screen.getByText(/Google Calendar · Synced 11:45/)).toBeTruthy()
+    expect(screen.getByText("Synced 11:45")).toBeTruthy()
     frame("sync", sync({ status: "error", lastError: "Google is unavailable" }))
-    const alert = await screen.findByText(/isn't syncing/)
+    const alert = await screen.findByText(/Google Calendar isn't syncing/)
+    // The button says it too, without being opened.
+    expect(screen.getByTestId("scheduler-status").textContent).toBe("Google isn't syncing")
     expect(alert.parentElement!.textContent).toBe("Google Calendar isn't syncing: Google is unavailable. It is tried again by itself. If it goes on failing, see Settings → Calendar. Last synced 11:45.")
     frame("sync", sync({ status: "auth_expired", lastError: "Google access has expired or was removed. Connect Google again in the calendar's settings." }))
-    await waitFor(() => expect(screen.getByText(/isn't syncing/).parentElement!.textContent).toBe("Google Calendar isn't syncing: Google access has expired or was removed. Reconnect it in Settings → Calendar. Last synced 11:45."))
+    await waitFor(() => expect(screen.getByText(/Google Calendar isn't syncing/).parentElement!.textContent).toBe("Google Calendar isn't syncing: Google access has expired or was removed. Reconnect it in Settings → Calendar. Last synced 11:45."))
     frame("sync", sync({ lastSyncAt: `${TODAY}T11:58:00.000Z` }))
     await screen.findByText(/Synced 11:58/)
-    expect(screen.queryByText(/isn't syncing/)).toBeNull()
+    expect(screen.getByTestId("scheduler-status").textContent).toBe("Not run yet")
+    expect(screen.queryByText(/Google Calendar isn't syncing/)).toBeNull()
   })
 
   it("is not there when nothing is connected", async () => {
     await show()
-    expect(screen.queryByText(/Google Calendar/)).toBeNull()
+    expect(screen.queryByText("Google")).toBeNull()
   })
 })
 
@@ -189,17 +199,15 @@ const PREVIEW: UndoWire = {
 }
 
 describe("what moved", () => {
-  it("is listed with its reasons and the run, and marked reviewed", async () => {
+  it("is listed with its reasons, said on the button, and marked reviewed", async () => {
     calls.markChangesSeen.mockResolvedValue({})
     const bar = await show({ lastRun: lastRun({ changeCount: 1 }), changedSinceSeen: [CHANGE, { ...CHANGE, blockId: "wb_3", todoId: "TSK-3", title: "Plan the trip", reason: null, reasonWithheld: true }] })
-    expect(bar.textContent).toContain("Scheduler moved 2 blocks")
-    fireEvent.click(within(bar).getByRole("button", { name: "Review" }))
-    const review = await screen.findByTestId("changes-review")
-    expect(review.textContent).toContain("A meeting landed")
-    expect(review.textContent).toContain("Why Private. The scheduler was shown a board you are not on.")
-    await waitFor(() => expect(review.textContent).toContain("Triggered byThe hourly check"))
-    expect(review.textContent).toContain("11:02 – 11:03 · claude · model-x · $0.04")
-    fireEvent.click(within(review).getByRole("button", { name: "Mark reviewed" }))
+    expect(screen.getByTestId("scheduler-status").textContent).toBe("2 moved")
+    expect(within(bar).getByRole("heading", { name: "2 blocks moved at 11:02" })).toBeTruthy()
+    const [moved, hidden] = within(await screen.findByTestId("changes-review")).getAllByRole("listitem")
+    expect(moved!.textContent).toBe("Write the planFri 6 · 08:00 to Fri 6 · 10:00. A meeting landed")
+    expect(hidden!.textContent).toContain("Private. The scheduler was shown a board you are not on.")
+    fireEvent.click(within(bar).getByRole("button", { name: "Mark reviewed" }))
     await waitFor(() => expect(calls.markChangesSeen).toHaveBeenCalledWith(undefined))
   })
 
@@ -254,7 +262,7 @@ describe("undoing a run", () => {
     fireEvent.click(within(preview).getByRole("button", { name: "Keep it" }))
     await waitFor(() => expect(screen.queryByTestId("undo-preview")).toBeNull())
     calls.previewUndoRun.mockRejectedValue(new ApiError(409, "A run is in progress"))
-    fireEvent.click(within(bar).getByRole("button", { name: "Undo the last run" }))
+    fireEvent.click(within(await openStatus()).getByRole("button", { name: "Undo the last run" }))
     expect((await screen.findByText(/can't be undone/)).textContent).toContain("A run is in progress")
   })
 })
@@ -304,11 +312,13 @@ describe("the scheduler's history", () => {
   })
 
   it("says why a run failed and why one was skipped", async () => {
-    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable" }), run({ id: "c", status: "skipped", skipReason: "unpriced_model" })] })
+    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable", summary: null }), run({ id: "c", status: "skipped", skipReason: "unpriced_model", summary: null }), run({ id: "d", status: "skipped", skipReason: "monthly_cost_cap", summary: "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it." })] })
     await open()
     const rows = within(await screen.findByTestId("runs-list")).getAllByRole("listitem")
     expect(rows.map((row) => row.textContent)).toEqual([
       "11:02FailedIts session failed · The hourly check", "Skipped 11:02 · Its engine could not be used", "Skipped 11:02 · The model's price is not known",
+      // A run a board member's allowance stopped says its own reason, not the skip reason it is filed under.
+      "Skipped 11:02 · This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it.",
     ])
   })
 })
@@ -462,5 +472,32 @@ describe("what others changed", () => {
     frame("block", {})
     await waitFor(async () => expect(await rows()).toHaveLength(2))
     expect(within((await rows())[1]!).getByRole("button", { name: "Undo" })).toBeTruthy()
+  })
+})
+
+describe("the sidebar's row", () => {
+  const EXPIRED = { connected: true, lastSyncAt: null, status: "auth_expired", lastError: "Google access has expired or was removed." } as const
+
+  async function row(data: Partial<CalendarWire>, patch: Partial<CalendarSettingsWire> = {}) {
+    held = { lastRun: lastRun(), ...data }
+    settings = { ...SETTINGS, ...patch }
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><SidebarDay /></MemoryRouter></QueryClientProvider>)
+    await screen.findByTestId("hours-scroll")
+    await act(async () => { await Promise.resolve() })
+    return screen.queryByRole("button", { name: /^Scheduler/ })
+  }
+
+  it("is not there when all is well", async () => {
+    expect(await row({})).toBeNull()
+  })
+
+  it.each([
+    ["Google access that has expired", { sync: EXPIRED }, {}, "SchedulerGoogle isn't syncing"],
+    ["a config file with a problem", {}, { configProblems: ["engine x is not one the operator allows"] }, "SchedulerOn hold"],
+    ["a price that is not known", {}, { runsHeld: "The price of the model x is not known." }, "SchedulerOn hold"],
+  ])("is there, as a warning, for %s", async (_what, data, patch, words) => {
+    const found = await row(data, patch)
+    expect(found?.textContent).toBe(words)
+    expect(found?.dataset.warn).toBe("")
   })
 })

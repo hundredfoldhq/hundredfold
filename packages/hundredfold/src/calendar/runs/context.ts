@@ -29,11 +29,18 @@ function todoEntry(todo: PlacerTodo, title: string) {
 
 /** Busy time from the run's start to the end of the horizon, one entry per occurrence. */
 function busyAhead(db: DatabaseType, owner: string, snapshot: PlacerSnapshot, now: number) {
-  const titles = new Map(listBusy(db, owner).map((block) => [block.id, block.title]));
+  const rows = new Map(listBusy(db, owner).map((block) => [block.id, block]));
   const window = { start: Math.floor(now / MINUTE_MS), end: Math.ceil(now / MINUTE_MS) + snapshot.settings.horizonDays * 24 * 60 };
   return expandBusy(snapshot.busy, zoneOf(snapshot.timeZone), window)
     .sort((a, b) => a.start - b.start)
-    .map(({ block, start, end }) => ({ title: titles.get(block.id) ?? "Busy", start: toInstant(start), end: toInstant(end), allDay: block.allDay }));
+    .map(({ block, start, end }) => {
+      const row = rows.get(block.id);
+      // The words a run is given are the row's: private ones are held beside it, and are "Busy" here whoever the owner is.
+      return {
+        title: row?.title ?? (row?.kind === "block" ? "Block time" : "Busy"), kind: row?.kind ?? "unavailable",
+        ...(row?.note ? { note: row.note } : {}), start: toInstant(start), end: toInstant(end), allDay: block.allDay,
+      };
+    });
 }
 
 /** Meetings that take time, as times alone: the words of an invitation are somebody else's, and no run needs them. */
@@ -65,7 +72,7 @@ function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
 
 const RULES = [
   "Only auto-scheduled Todos; never a pinned block, a fixed time, a block with work done or one that has started.",
-  "Blocks sit on 5-minute steps, inside the Todo's schedule and after its start date, clear of busy time, time off, buffers and other blocks.",
+  "Blocks sit on 5-minute steps, inside the Todo's schedule and after its start date, clear of busy time, days off, buffers and other blocks.",
   "Only a hard deadline may use buffer time or hours outside its schedule, and only up to the deadline.",
   "A block is at least the minimum chunk unless it is the last remainder; a no-chunks Todo is one block; daily caps hold.",
   "A block that starts within the freeze window moves only if something now lies over it.",

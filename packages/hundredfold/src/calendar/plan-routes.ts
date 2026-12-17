@@ -14,7 +14,7 @@ import { deleteBusy, listBusy, readBlock, readBusy, updateBlock } from "./placem
 import { readDateOnly } from "./precision.js";
 import { deferReply } from "./privacy/calendar-replies.js";
 import {
-  authorOf, CalendarError, causeOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
+  authorOf, authorWithWords, CalendarError, causeOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -50,7 +50,7 @@ async function replanFromNow(r: CalendarRequest): Promise<void> {
   if (!write) return;
   const { db, owner, body } = write;
   onlyFields(body, ["owner", "reason"]);
-  const author = authorOf(write.caller, owner, readReason(body.reason));
+  const author = authorWithWords(db, write.caller, owner, readReason(body.reason));
   const released = commitChangeSet(db, owner, author, (set) => releaseUnfinished(db, set, Date.now()));
   const applied = r.deps.repair().run(owner);
   r.deps.runs().request(owner, "manual", causeOf(write.caller, owner));
@@ -64,7 +64,7 @@ async function deferLoad(r: CalendarRequest): Promise<void> {
   onlyFields(body, ["owner", "reason"]);
   const date = readDay(r.params.date, "date");
   r.deps.repair().flush(owner);
-  const author = authorOf(write.caller, owner, readReason(body.reason));
+  const author = authorWithWords(db, write.caller, owner, readReason(body.reason));
   const done = commitChangeSet(db, owner, author, (set) => deferDay(db, set, { date, config: r.deps.getConfig(), now: Date.now() }));
   json(r.res, deferReply(r.deps.visibility(), done));
 }
@@ -152,6 +152,8 @@ function unpinBlock({ db, body, owner, caller, r }: FixWrite): void {
 function removeBusyTime({ db, body, owner, caller }: FixWrite): void {
   const busy = readBusy(db, readText(body.busyId, "busyId", 64));
   if (!busy || busy.owner !== owner) throw missing("busy block on this calendar");
+  // A fixed event is never offered, so one named here is a request for what no fix does.
+  if (busy.kind === "event") throw new CalendarError(409, "calendar_fix_not_offered", "A fixed event is not freed by a quick fix: delete it from the calendar if it is not wanted");
   commitChangeSet(db, owner, authorOf(caller, owner, "Quick fix"), (set) => deleteBusy(db, set, busy));
 }
 

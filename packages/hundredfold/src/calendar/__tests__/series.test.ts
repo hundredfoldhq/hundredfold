@@ -84,8 +84,9 @@ describe("making occurrences", () => {
         expect(row.dueAt).toBe(timeZone === "Asia/Tokyo" ? at(lastDay, ends) : at(after, ends));
         const { workItem } = await expectStatus(call("GET", `/api/work-items/${row.todoId}`), 200);
         expect(workItem).toMatchObject({ dueAt: at(lastDay, "00:00"), dueDateOnly: true, startAt: at(row.period, "00:00"), startDateOnly: true });
+        // The period's end is the date it is made with and no deadline anybody set: it is not listed as one.
         const { deadlines } = await expectStatus(call("GET", "/api/calendar?from=2027-01-04&to=2027-01-11"), 200);
-        expect(deadlines.find((one: { todoId: string }) => one.todoId === row.todoId)).toMatchObject({ dateOnly: true, dueAt: at(lastDay, "00:00") });
+        expect(deadlines.find((one: { todoId: string }) => one.todoId === row.todoId)).toBeUndefined();
       }
     }
     await expectStatus(call("PATCH", "/api/calendar/settings", { timeZone: null }), 200);
@@ -137,8 +138,10 @@ describe("making occurrences", () => {
     const fixed = rows((await make({ leadMin: 0, fixedTime: "11:00", template: { title: "Stretch", estimateMin: 30 } })).id)[0]!.todoId;
     const calendar = await readCalendar();
     await settle();
-    const states = Object.fromEntries(calendar.deadlines.map((row: { todoId: string; state: string }) => [row.todoId, row.state]));
-    expect(states).toMatchObject({ [auto]: "on_track", [fixed]: "on_track" });
+    // On time for the end of its period, which is no deadline anybody set: neither is listed or marked, and none is at risk.
+    expect(calendar.deadlines).toEqual([]);
+    expect((calendar.blocks as Array<{ todoId: string; deadlineState: string | null }>).filter((block) => [auto, fixed].includes(block.todoId))).toHaveLength(2);
+    expect((calendar.blocks as Array<{ deadlineState: string | null }>).map((block) => block.deadlineState)).toEqual([null, null]);
     expect(calendar.atRisk).toEqual([]);
     expect(sent).toEqual([]);
   });

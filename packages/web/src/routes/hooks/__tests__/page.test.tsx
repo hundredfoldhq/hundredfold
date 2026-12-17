@@ -49,6 +49,8 @@ const hook: BoardHook = {
 
 const run: HookRun = {
   id: "bhr_1",
+  kind: "todo",
+  owner: null,
   fireId: "bhf_1",
   hook: "review-merge",
   event: "todo.status_changed",
@@ -104,24 +106,18 @@ describe("the Hooks page", () => {
     expect(log.textContent).toContain("ok")
   })
 
-  it("says that runs on calendar events are not in the history of a hook that hears them", async () => {
-    const note = "Runs on calendar events aren’t listed here."
+  it("lists a calendar run among the others, saying whose calendar it was for", async () => {
     const planner = { ...hook, name: "planner", events: ["calendar.busy_changed"] }
+    const calendarRun: HookRun = {
+      ...run, id: "chf_1", kind: "calendar", owner: "user:u1", hook: "planner", event: "calendar.busy_changed",
+      todoId: "", sessionId: null, action: "command",
+    }
     reads.listHooks.mockResolvedValue({ hooks: [hook, planner], problems: [] })
-    reads.listHookRuns.mockResolvedValue({ runs: [], nextBefore: null })
-    const { unmount } = renderPage("/hooks?hook=planner")
-    expect((await screen.findByTestId("hook-row-planner")).textContent).toContain("fired 2m ago")
-    expect(screen.getByText(note)).toBeTruthy()
-    expect((await screen.findByTestId("run-log-empty")).textContent).toBe("No runs on Todos yet.")
-    unmount()
-
-    const all = renderPage("/hooks")
-    expect(await screen.findByText(note)).toBeTruthy()
-    all.unmount()
-
-    renderPage("/hooks?hook=review-merge")
-    expect((await screen.findByTestId("run-log-empty")).textContent).toBe("No runs yet.")
-    expect(screen.queryByText(note)).toBeNull()
+    reads.listHookRuns.mockResolvedValue({ runs: [calendarRun, run], nextBefore: null })
+    renderPage("/hooks")
+    expect((await screen.findByTestId("run-kind-chf_1")).textContent).toContain("calendar of user:u1")
+    expect(screen.queryByTestId("run-kind-bhr_1")).toBeNull()
+    expect(screen.queryByText("Runs on calendar events aren’t listed here.")).toBeNull()
   })
 
   it("links a spawned session and a Todo to their routes", async () => {

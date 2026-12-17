@@ -1,5 +1,6 @@
 import type { Engine, EngineResult, EngineRunOpts } from "../shared/types.js";
 import { runAccountOf } from "./run-account.js";
+import { runIfHeld } from "./held/central.js";
 
 /** An engine to call, with its name when it has one: the name is what the login the run is on is worked out from. */
 type TimedEngine = Pick<Engine, "run"> & Partial<Pick<Engine, "name">>;
@@ -16,7 +17,8 @@ type TimedEngine = Pick<Engine, "run"> & Partial<Pick<Engine, "name">>;
 export async function runTimed(engine: TimedEngine, opts: EngineRunOpts): Promise<EngineResult> {
   const login = engine.name ? runAccountOf(engine.name, opts) : undefined;
   const startedAt = Date.now();
-  const result = await engine.run(opts);
+  // A held session's turn is held to the gateway's own tools however it is reached (sessions/held/central.ts).
+  const result = (await runIfHeld(engine.name, opts, (held) => engine.run(held))) ?? (await engine.run(opts));
   result.runMs = Math.max(0, Date.now() - startedAt);
   if (login) result.login = login;
   return result;

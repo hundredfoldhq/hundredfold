@@ -154,22 +154,70 @@ describe('pinned tabs on the chat page', () => {
     await waitFor(() => expect(storedLayout().pinned).toEqual([]))
   })
 
-  it('Cmd+W closes the shown tab unless it is pinned', async () => {
-    seedLayout([{ tabs: ['a', 'b'], activeTab: 'a' }], ['a'])
+  it('Cmd+W on a pinned tab selects the next tab, and the next press closes that one', async () => {
+    seedLayout([{ tabs: ['a', 'b', 'c'], activeTab: 'a' }], ['a'])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(tabIds()).toEqual(['a', 'b', 'c']))
+    const selected = (id: string) => strip().querySelector<HTMLElement>(`[data-pane-tab-id="${id}"]`)!.getAttribute('aria-selected')
+
+    cmdW()
+    await waitFor(() => expect(selected('b')).toBe('true'))
+    expect(tabIds()).toEqual(['a', 'b', 'c'])
+    expect(storedLayout().pinned).toEqual(['a'])
+
+    cmdW()
+    await waitFor(() => expect(tabIds()).toEqual(['a', 'c']))
+    expect(storedLayout().pinned).toEqual(['a'])
+  })
+
+  it('Cmd+W on a pinned tab whose next tab is pinned too selects it, and its own press selects the one after', async () => {
+    seedLayout([{ tabs: ['a', 'b', 'c'], activeTab: 'a' }], ['a', 'b'])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(tabIds()).toEqual(['a', 'b', 'c']))
+    const selected = (id: string) => strip().querySelector<HTMLElement>(`[data-pane-tab-id="${id}"]`)!.getAttribute('aria-selected')
+
+    cmdW()
+    await waitFor(() => expect(selected('b')).toBe('true'))
+    cmdW()
+    await waitFor(() => expect(selected('c')).toBe('true'))
+    expect(tabIds()).toEqual(['a', 'b', 'c'])
+  })
+
+  it('Cmd+W on the last tab of a pane, when it is pinned, selects the one before it', async () => {
+    seedLayout([{ tabs: ['a', 'b'], activeTab: 'a' }], ['a', 'b'])
     renderRoute('/?session=a')
     await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
+    const tab = (id: string) => strip().querySelector<HTMLElement>(`[data-pane-tab-id="${id}"]`)!
+    fireEvent.click(tab('b'))
+    await waitFor(() => expect(tab('b').getAttribute('aria-selected')).toBe('true'))
+
+    cmdW()
+    await waitFor(() => expect(tab('a').getAttribute('aria-selected')).toBe('true'))
+    expect(tabIds()).toEqual(['a', 'b'])
+  })
+
+  it('Cmd+W leaves the only tab of a pane alone when it is pinned', async () => {
+    seedLayout([{ tabs: ['a'] }], ['a'])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(document.querySelector('[data-chat-textarea]')).not.toBeNull())
 
     cmdW()
     await new Promise((resolve) => setTimeout(resolve, 60))
-    expect(tabIds()).toEqual(['a', 'b'])
+    expect(document.querySelector('[data-chat-textarea]')).not.toBeNull()
+    expect(JSON.stringify(storedLayout().root)).toContain('"tabs":["a"]')
+    expect(storedLayout().pinned).toEqual(['a'])
+  })
 
+  it('Cmd+W closes an unpinned shown tab at once', async () => {
+    seedLayout([{ tabs: ['a', 'b'], activeTab: 'a' }], ['a'])
+    renderRoute('/?session=a')
+    await waitFor(() => expect(tabIds()).toEqual(['a', 'b']))
     const tabB = () => strip().querySelector<HTMLElement>('[data-pane-tab-id="b"]')!
     fireEvent.click(tabB())
     await waitFor(() => expect(tabB().getAttribute('aria-selected')).toBe('true'))
+
     cmdW()
-    // Only the pinned tab is left, and its group keeps its strip with that one tab.
     await waitFor(() => expect(tabIds()).toEqual(['a']))
-    expect(storedLayout().pinned).toEqual(['a'])
   })
 
   it('Cmd+W closes a lone tab in its own pane beside another, unless it is pinned', async () => {

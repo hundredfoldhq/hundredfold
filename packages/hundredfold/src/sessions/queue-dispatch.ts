@@ -5,6 +5,8 @@
 export interface QueueDispatch {
   attachments: string[];
   speechDerived: boolean;
+  /** The operator typed the row's text. Absent on a row that did not record it: the dispatch closure decides. */
+  typed?: boolean;
   /** Voice instructions that ride the engine's prompt only (voice/envelope.ts); never the stored message. */
   voiceEnvelope?: string;
   /** The other operator messages a send-now folded into this row (queue-merge.ts). */
@@ -24,7 +26,8 @@ export function parseDispatchPayload(raw: string | null): QueueDispatch | null {
   const parsed = JSON.parse(raw) as Partial<QueueDispatch>;
   const folded = parsed.foldedMessageIds?.length ? { foldedMessageIds: parsed.foldedMessageIds } : {};
   const voice = typeof parsed.voiceEnvelope === "string" && parsed.voiceEnvelope ? { voiceEnvelope: parsed.voiceEnvelope } : {};
-  return { attachments: parsed.attachments ?? [], speechDerived: parsed.speechDerived === true, ...voice, ...folded };
+  const typed = typeof parsed.typed === "boolean" ? { typed: parsed.typed } : {};
+  return { attachments: parsed.attachments ?? [], speechDerived: parsed.speechDerived === true, ...typed, ...voice, ...folded };
 }
 
 export function serializeDispatchPayload(dispatch: QueueDispatch | null): string | null {

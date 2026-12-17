@@ -13,6 +13,7 @@ import {
 } from './composer-parts'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
+import { refuseOversizeAttachments } from '@/lib/native-attachment-limit'
 import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -278,10 +279,11 @@ export function ChatInput({
     consumedRef.current = droppedFiles
     ;(async () => {
       const newAttachments: MediaAttachment[] = []
-      for (const file of droppedFiles) {
+      const { accepted, error } = refuseOversizeAttachments(droppedFiles)
+      for (const file of accepted) {
         newAttachments.push(await fileToAttachment(file))
       }
-      setAttachError(null)
+      setAttachError(error)
       setPendingAttachments((prev) => [...prev, ...newAttachments])
       onDroppedFilesConsumed?.()
     })()
@@ -569,10 +571,11 @@ export function ChatInput({
     if (!files || files.length === 0) return
 
     const newAttachments: MediaAttachment[] = []
-    for (let i = 0; i < files.length; i++) {
-      newAttachments.push(await fileToAttachment(files[i]))
+    const { accepted, error } = refuseOversizeAttachments(Array.from(files))
+    for (const file of accepted) {
+      newAttachments.push(await fileToAttachment(file))
     }
-    setAttachError(null)
+    setAttachError(error)
     setPendingAttachments((prev) => [...prev, ...newAttachments])
     e.target.value = ''
   }
@@ -592,8 +595,9 @@ export function ChatInput({
       if (images.length === 0) return
       // A file the browser says is an image but cannot decode is refused as a whole, never half attached.
       const attachments: MediaAttachment[] = []
-      for (const image of images) attachments.push(await fileToAttachment(image))
-      setAttachError(null)
+      const { accepted, error } = refuseOversizeAttachments(images)
+      for (const image of accepted) attachments.push(await fileToAttachment(image))
+      setAttachError(error)
       setPendingAttachments((prev) => [...prev, ...attachments])
     } catch {
       setAttachError('An image could not be attached. Try the attach button instead.')

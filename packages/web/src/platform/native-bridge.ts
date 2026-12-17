@@ -73,6 +73,40 @@ export interface NativeWindowControls {
   onState(onChange: () => void): Promise<() => void>
 }
 
+/** The phone's answer to "may this app show notifications". */
+export type NativeNoticePermission = "granted" | "denied" | "prompt"
+
+/** One notification the phone is asked to show later, as the shell's notification plugin takes it. */
+export interface NativePhoneNotice {
+  id: number
+  channelId: string
+  title: string
+  body: string
+  /** Shown at `date` (an ISO time), also while the phone idles; never repeating. */
+  schedule: { at: { date: string; repeating: false; allowWhileIdle: true } }
+  /** Comes back when the notification is tapped. */
+  extra: Record<string, string>
+  autoCancel: boolean
+}
+
+/**
+ * Phone notifications the phone holds for itself (mobile shell only; absent elsewhere, and on a shell built before it).
+ * Nothing is sent to any service: the app sets each one ahead, from what it has read of the calendar, and the phone shows it.
+ */
+export interface NativePhoneNotices {
+  permission(): Promise<NativeNoticePermission>
+  /** Asks the phone to allow notifications. Resolves `prompt` if the person closed the question without answering. */
+  requestPermission(): Promise<NativeNoticePermission>
+  createChannel(channel: { id: string; name: string; description: string; importance: number; visibility: number }): Promise<void>
+  pending(): Promise<Array<{ id: number }>>
+  schedule(options: NativePhoneNotice): Promise<void>
+  cancel(ids: number[]): Promise<void>
+  /** Takes down notifications already on the phone's screen. */
+  removeShown(ids: number[]): Promise<void>
+  /** Calls back when one is tapped, with what it was scheduled with; resolves to the function that stops listening. */
+  onOpen(onTap: (event: unknown) => void): Promise<() => void>
+}
+
 export interface HundredfoldNativeBridge {
   readonly runtime: "tauri"
   /** The OS the shell runs on, as the shell knows it. Absent on a shell that predates it (the page then reads the browser's own signals). */
@@ -113,6 +147,8 @@ export interface HundredfoldNativeBridge {
   voicePause?(): Promise<{ ok: boolean }>
   voiceResume?(): Promise<{ ok: boolean }>
   voiceStatus?(): Promise<{ running: boolean; state: string }>
+  /** Calendar notices the phone shows by itself (mobile only; absent on a shell that predates them, which shows them on the page while it is open). */
+  readonly phoneNotices?: NativePhoneNotices
   /** The desktop shell's window controls (absent on mobile, and on a shell that predates them, which keeps the OS title bar). */
   readonly windowControls?: NativeWindowControls
 }
@@ -127,6 +163,14 @@ declare global {
  * file past this fails in the shell, so a viewer must not try one.
  */
 export const NATIVE_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+
+/**
+ * The largest file the desktop and mobile app can upload. The shell reads a request body into memory as base64 in one
+ * message and refuses one larger, so a bigger attachment would only fail to send with no reason shown. It is
+ * `MAX_UPLOAD_BYTES` in the shell's `commands.rs` (a test keeps the two equal). The gateway itself takes 50 MB, so a
+ * browser has no limit of its own here; only a native shell is held to this.
+ */
+export const NATIVE_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 
 export function nativeBridge(): HundredfoldNativeBridge | undefined {
   return typeof window === "undefined" ? undefined : window.__HUNDREDFOLD_NATIVE__

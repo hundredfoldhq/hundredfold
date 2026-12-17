@@ -1,4 +1,6 @@
-import { dispatcherRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
+import { startRefusal } from "./todo-dispatch.js";
+import { recordedPerson, type RequestPerson } from "../calendar/privacy/request-person.js";
 import { readDateOnly, writeDateOnly } from "../calendar/precision.js";
 import { startName, wholeDayStart } from "../calendar/start-instant.js";
 import { isDate } from "../calendar/time.js";
@@ -88,7 +90,7 @@ function readDispatchStart(item: WorkItem, raw: string): DispatchStart | undefin
 
 /** What a request's `at` means for this Todo: start now, schedule for an instant, or refuse. `zone` is the writer's, which
  *  a time is read as a day in where the due date is a whole day. */
-export function judgeDispatchAt(item: WorkItem, at: string, zone: () => string, now = Date.now()): DispatchAtVerdict {
+export function judgeDispatchAt(item: WorkItem, at: string, zone: () => string, by: Starter = NOBODY, now = Date.now()): DispatchAtVerdict {
   const start = readDispatchStart(item, at);
   if (!start) {
     return refused(400, "at must be an ISO 8601 timestamp with a time zone offset, such as 2026-03-02T09:00:00Z or 2026-03-02T09:00:00+01:00");
@@ -102,7 +104,7 @@ export function judgeDispatchAt(item: WorkItem, at: string, zone: () => string, 
   }
   if (item.status !== "backlog") return refused(409, `Todo ${item.id} is ${item.status}, not backlog: only a backlog Todo can have its dispatch scheduled`);
   // Refused now as a press would be (FR-070). It is asked again when the time comes: the board may have changed by then.
-  const barred = dispatcherRefusal(initDb(), item);
+  const barred = startRefusal(item, by);
   if (barred) return refused(409, barred.message, barred.code);
   return { kind: "later", ...start };
 }
@@ -116,13 +118,13 @@ function writeStart(db: DatabaseType, id: string, startAt: string | null, dateOn
 }
 
 /** Arm the dispatch for a start date: the date and the arm in one transaction, with the event. A repeat reschedules. */
-export function scheduleDispatch(item: WorkItem, start: DispatchStart, armedBy: string, userId: string | undefined): { scheduled: true; workItemId: string; at: string } {
+export function scheduleDispatch(item: WorkItem, start: DispatchStart, armedBy: string, userId: string | undefined, person?: RequestPerson): { scheduled: true; workItemId: string; at: string } {
   const db = initDb();
   const { named: at } = start;
   db.transaction(() => {
     const previous = scheduledDispatchOf(db, item.id);
     const startMoved = writeStart(db, item.id, start.startAt, start.dateOnly);
-    armDispatchSchedule(db, item.id, armedBy, userId ?? null);
+    armDispatchSchedule(db, item.id, armedBy, (person ? recordedPerson(person) : userId) ?? null);
     appendWorkItemEvent({
       workItemId: item.id,
       kind: "dispatch_scheduled",

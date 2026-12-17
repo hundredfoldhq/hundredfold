@@ -18,21 +18,21 @@ export const NOT_AVAILABLE_TO_MEMBERS = "Not available to board members";
 
 const BODY_MAX_BYTES = 16 * 1024;
 
-/** What decides a member's voice socket: who they are, and whether they may message that session. */
+/** What decides a member's voice socket: who they are, and whether they may use voice on that session (none today). */
 export interface MemberVoiceAccess {
   principal: MemberPrincipal;
-  maySendMessages: MemberMessagePredicate;
+  mayUseVoice: MemberMessagePredicate;
 }
 
 /**
- * Whether a member may open this socket path. Exactly `/ws`, and `/ws/voice/:id` on a session they may send
- * messages to (none today: see `member-chat-access.ts`). Not `/ws/pty/*`, not a plugin's event stream, not
- * anything else.
+ * Whether a member may open this socket path. Exactly `/ws`, and `/ws/voice/:id` on a session they may use voice on
+ * (none: voice has a question of its own, `memberMayUseVoice`). Not `/ws/pty/*` (the terminal), not a plugin's event stream,
+ * not anything else.
  */
 export function memberMayUpgrade(requestUrl: string, voice?: MemberVoiceAccess): boolean {
   if (requestUrl === "/ws") return true;
   const sessionId = voice ? voiceSessionId(requestUrl) : null;
-  return voice !== undefined && sessionId !== null && voice.maySendMessages(voice.principal, sessionId);
+  return voice !== undefined && sessionId !== null && voice.mayUseVoice(voice.principal, sessionId);
 }
 
 /** True when this request line is one the general dispatcher would take (the one place that rule lives). */

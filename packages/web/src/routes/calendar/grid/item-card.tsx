@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import { forwardRef, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import type { BlockWire, BusyWire, CalendarWire, ExternalWire } from "@/lib/calendar-api"
+import { deleteBusy, type BlockWire, type BusyWire, type CalendarWire, type ExternalWire, type PreviewWire } from "@/lib/calendar-api"
+import { raiseNotice } from "@/lib/notices"
 import { useTodoPreview } from "@/lib/todo-preview"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
@@ -8,13 +9,19 @@ import { Anchored } from "../detail/anchored"
 import { BlockDetail } from "../detail/block-detail"
 import { EventDetail } from "../detail/event-detail"
 import { BusyEditor } from "../editors/busy-editor"
+import { CalendarDialog, EditorError } from "../editors/calendar-dialog"
+import { useEditor } from "../editors/editor-host"
+import { Button } from "@/components/ui/button"
 import type { CalendarItem } from "../model"
 import { clockRange } from "../time"
 import { stackText } from "../series/series-text"
+import { useCalendarWrite } from "../use-calendar"
 import { useOccurrences } from "../use-series"
-import { cardText, type RepeatLook } from "./card-text"
+import { cardText, conflictsIn, type CardText, type RepeatLook } from "./card-text"
 import { justDragged } from "./drag"
-import { EventCard } from "./event-card"
+import { EventCard, type CardRoom } from "./event-card"
+import { RowCard } from "./row-card"
+import { useOpenRepeat } from "./preview-card"
 
 export interface ItemContext {
   data: CalendarWire
@@ -27,11 +34,21 @@ export interface ItemContext {
 
 export interface ItemCardProps extends ItemContext {
   item: CalendarItem
-  time?: boolean
-  compact?: boolean
+  /** How much room it has on the grid. Without it, it is a row of a list (a phone's week and month). */
+  room?: CardRoom
+  /** A row of what is going on now, which shows the time it is in place of its start. */
+  now?: string
   className?: string
   onPointerDown?: React.PointerEventHandler<HTMLButtonElement>
 }
+
+type FaceProps = React.ComponentProps<"button"> & Pick<ItemCardProps, "item" | "room" | "now"> & { text: CardText; picked?: boolean }
+
+/** A thing as the grid draws it, or as a list does. */
+const Face = forwardRef<HTMLButtonElement, FaceProps>(function Face({ item, room, now, text, ...props }, ref) {
+  const time = clockRange(item.start, item.end)
+  return room ? <EventCard ref={ref} text={text} time={time} room={room} {...props} /> : <RowCard ref={ref} text={text} time={time} now={now} {...props} />
+})
 
 const SCROLL_SETTLE_MS = 200
 
@@ -55,24 +72,30 @@ function useFocused(blockId: string, focusable: boolean | undefined, open: () =>
 
 type BlockCardProps = ItemCardProps & { block: BlockWire }
 
-function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, time, compact, className, onPointerDown }: BlockCardProps & { parentId?: string }) {
+/** What the block's repeat says of it, when a repeating Todo made its Todo. */
+function useRepeatLook(owner: string | undefined, block: BlockWire): RepeatLook | undefined {
+  const occurrence = useOccurrences(owner).get(block.todoId ?? "")
+  return occurrence && {
+    skipped: occurrence.occurrence.outcome === "skipped" || occurrence.occurrence.outcome === "skipped_by_person",
+    stack: occurrence.head && occurrence.series.overdueCount >= 2 ? stackText(occurrence.series.overdueCount) : "",
+  }
+}
+
+function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, room, now, className, onPointerDown }: BlockCardProps & { parentId?: string }) {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const show = useRef(() => setOpen(true)).current
   const ref = useFocused(block.id, focusable, show)
-  const occurrence = useOccurrences(owner).get(block.todoId ?? "")
-  const repeat: RepeatLook | undefined = occurrence && {
-    skipped: occurrence.occurrence.outcome === "skipped" || occurrence.occurrence.outcome === "skipped_by_person",
-    stack: occurrence.head && occurrence.series.overdueCount >= 2 ? stackText(occurrence.series.overdueCount) : "",
-  }
-  const text = cardText(item, data.blocks, parentId, repeat)
+  const repeat = useRepeatLook(owner, block)
+  const text = cardText(item, data, { parentId, repeat, conflict: conflictsIn(data).has(block.id) })
   const card = (
-    <EventCard
+    <Face
       ref={ref}
+      item={item}
       text={text}
-      time={time ? clockRange(item.start, item.end) : undefined}
-      selected={open}
-      compact={compact}
+      room={room}
+      now={now}
+      picked={open}
       data-block-id={block.id}
       className={className}
       onPointerDown={onPointerDown}
@@ -92,26 +115,61 @@ function TodoBlockCard(props: BlockCardProps) {
   return <BlockCardBody {...props} parentId={parentId ?? undefined} />
 }
 
-function BusyCard({ item, busy, owner, data, sheet, time, compact, className }: ItemCardProps & { busy: BusyWire }) {
-  const [editing, setEditing] = useState(false)
+/** Blocked time: one button, which opens its editor, where it can be deleted. A Block time is also deleted from where it is, by
+ *  Delete or Backspace, and comes back by Undo in Recent changes like any other change (nothing else here repeats, so nothing
+ *  else is more than one thing to delete). */
+function BusyCard({ item, busy, owner, data, sheet, room, now, className }: ItemCardProps & { busy: BusyWire }) {
+  const card = useRef<HTMLButtonElement>(null)
+  const editor = useEditor(card)
   const zone = useTimeZone()
+  const write = useCalendarWrite()
+  const text = cardText(item, data)
+  const removable = busy.kind === "block" && !busy.allDay && !busy.repeat
+  const remove = () => write.run(() => deleteBusy(busy.id), () => raiseNotice({ title: `Deleted ${text.title}`, description: "Undo it from Recent changes." }))
   return (
     <>
-      <EventCard text={cardText(item, data.blocks)} time={time ? clockRange(item.start, item.end) : undefined} compact={compact} className={className} onClick={() => setEditing(true)} />
-      {editing && <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={() => setEditing(false)} />}
+      <Face
+        ref={card}
+        item={item}
+        text={text}
+        room={room}
+        now={now}
+        picked={editor.isOpen}
+        className={className}
+        onClick={() => editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={close} />)}
+        onKeyDown={removable ? (event) => {
+          if (event.key !== "Delete" && event.key !== "Backspace") return
+          event.preventDefault()
+          remove()
+        } : undefined}
+        data-busy-kind={busy.kind}
+      />
+      {write.error && (
+        <CalendarDialog title="Couldn't delete it" sheet={sheet} onClose={write.clear}>
+          <EditorError>{write.error}</EditorError>
+          <Button variant="secondary" onClick={write.clear} className="self-end">Close</Button>
+        </CalendarDialog>
+      )}
     </>
   )
 }
 
-function ExternalCard({ item, external, owner, data, sheet, time, compact, className }: ItemCardProps & { external: ExternalWire }) {
+function ExternalCard({ item, external, owner, data, sheet, room, now, className }: ItemCardProps & { external: ExternalWire }) {
   const [open, setOpen] = useState(false)
-  const text = cardText(item, data.blocks)
-  const card = <EventCard text={text} time={time ? clockRange(item.start, item.end) : undefined} selected={open} compact={compact} className={className} />
+  const text = cardText(item, data)
+  const card = <Face item={item} text={text} room={room} now={now} picked={open} className={className} />
   return (
     <Anchored sheet={sheet} label={text.title} trigger={card} open={open} onOpenChange={setOpen}>
       {(close) => <EventDetail event={external} owner={owner} calendarZone={data.timeZone} sheet={sheet} onClose={close} />}
     </Anchored>
   )
+}
+
+/** A repeat's next occurrence at a fixed time: dashed, and it opens the repeat, not a Todo. */
+function PreviewCard({ item, preview, owner, sheet, data, room, now, className }: ItemCardProps & { preview: PreviewWire }) {
+  const card = useRef<HTMLButtonElement>(null)
+  const { open, disabled } = useOpenRepeat(owner, sheet, preview.seriesId, card)
+  return <Face ref={card} item={item} text={cardText(item, data)} room={room} now={now} className={className} disabled={disabled} onClick={open} />
 }
 
 /** A card for anything timed, opening what it can open. */
@@ -121,5 +179,6 @@ export function ItemCard(props: ItemCardProps) {
     return item.block.todoId ? <TodoBlockCard {...props} block={item.block} /> : <BlockCardBody {...props} block={item.block} />
   }
   if (item.kind === "busy") return <BusyCard {...props} busy={item.busy} />
+  if (item.kind === "preview") return <PreviewCard {...props} preview={item.preview} />
   return <ExternalCard {...props} external={item.external} />
 }

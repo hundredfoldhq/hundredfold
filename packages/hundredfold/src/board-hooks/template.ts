@@ -1,3 +1,4 @@
+import { plainOpening } from "../shared/plain-prompt.js";
 import type { HookPayload } from "./types.js";
 
 /** Anything a hook is sent: a Todo's payload or a calendar's. */
@@ -35,7 +36,7 @@ export function fenceFor(body: string): string {
 /** The spawn prompt: the rendered template (or a default), then the whole payload in a fenced `json` block. */
 export function renderSpawnPrompt(template: string | undefined, payload: HookPayload): string {
   const head = template && template.trim()
-    ? renderTemplate(template, payload)
+    ? plainOpening(template, renderTemplate(template, payload))
     : `Board hook "${payload.hook}" fired on ${payload.event} for ${payload.todo.id}: ${payload.todo.title}.`;
   const body = JSON.stringify(payload, null, 2);
   const fence = fenceFor(body);

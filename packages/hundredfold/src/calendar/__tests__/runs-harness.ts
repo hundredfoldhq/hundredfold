@@ -31,12 +31,15 @@ export const settings = {
   spawn: "started" as "started" | "refused" | "undispatched",
   /** The model claude is configured with. */
   model: "opus",
+  /** What happens while a calendar is brought up to date before a run: where a test changes a setting under a run that has begun. */
+  beforeRun: undefined as ((owner: string) => void | Promise<void>) | undefined,
 };
 
 export function resetSettings(): void {
   settings.calendar = { ...calendar };
   settings.spawn = "started";
   settings.model = "opus";
+  settings.beforeRun = undefined;
 }
 resetSettings();
 
@@ -78,6 +81,7 @@ export async function startRuns(options: Partial<CalendarRunsOptions> = {}): Pro
     stopSession: (sessionId) => void stopped.push(sessionId),
     announce: (todoId) => void announced.push(todoId),
     notify: (message) => void told.push(message),
+    beforeRun: async (owner) => { await settings.beforeRun?.(owner); },
     now: () => Date.now(),
     // Long enough that no test sees a run it did not ask for.
     quietMs: 60_000,

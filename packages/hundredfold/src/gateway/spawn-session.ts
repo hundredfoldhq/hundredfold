@@ -1,4 +1,8 @@
+import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
+import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
+import type { HeldGrant } from "../sessions/held/held-sessions.js";
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
+import { behindStart, type Behind } from "../calendar/privacy/session-people.js";
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
 import { detach } from "../sessions/detachments.js";
@@ -63,6 +67,16 @@ export interface SpawnSessionInput {
   /** The engine and model this session falls back to at a usage limit (`{ engine, model }`); default: the parent's when it passes its fallback on, else the config's chain. */
   fallbackTarget?: unknown;
   parentSessionId?: string;
+  /**
+   * Who is behind the start, which only a person's own employee asks about: it is reached only by its person and their other
+   * personal employees (call C83). A spawn that says nothing (a plugin) reaches none; a calendar run says it is one (call C86).
+   */
+  starter?: Starter;
+  /**
+   * Everybody behind the start (call C85), kept with the row as it is made, with everybody behind its parent. A spawn that says
+   * nothing leaves no row, which reaches no personal employee and is reached by none.
+   */
+  behind?: Behind;
   /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
@@ -92,6 +106,8 @@ export interface SpawnSessionInput {
   detachedFromParent?: boolean;
   /** Called in the transaction that writes the row, before the first message is stored or anything is told of the session. */
   onCreated?(sessionId: string): void;
+  /** The session is held (sessions/held), written in the write that makes it. A session of a member's employee is held whether or not this is said. */
+  held?: HeldGrant;
 }
 
 /**
@@ -169,8 +185,8 @@ function engineChoice(
 
 /** The employee a spawn is for and the defaults it brings, or why there is none. */
 async function resolveSpawnEmployee(
-  config: HundredfoldConfig, employeeName: string | null,
-): Promise<{ ok: false; error: string } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
+  config: HundredfoldConfig, employeeName: string | null, by: Starter = NOBODY,
+): Promise<{ ok: false; error: string; status?: 403 } | { ok: true; employee?: Employee; defaults?: { engine: string; model?: string; effortLevel?: string; employee?: string } }> {
   if (!employeeName) return { ok: true };
   const { orgRegistry } = await import("./org-registry.js");
   const emp = orgRegistry(config).get(employeeName);
@@ -178,6 +194,9 @@ async function resolveSpawnEmployee(
   // employee spawn into a gateway-default session. Resolve the employee
   // first or fail closed, matching the delegation route.
   if (!emp) return { ok: false, error: `unknown employee "${employeeName}" — GET /api/org lists valid employees` };
+  // A person's own employee is started only by that person and their other personal employees (call C83).
+  const unreached = reachRefusalFor(initDb(), employeeName, by);
+  if (unreached) return { ok: false, error: unreached.message, status: 403 };
   // GRS-017f: carry the employee slug so an unregistered configured
   // model produces the same actionable, employee-named error the
   // delegation route surfaces (not a cryptic bare-engine string).
@@ -305,7 +324,7 @@ export async function spawnSession(
   const employeeName = input.employee ?? null;
   const fallbackMode = resolveFallbackMode(config, input);
   if (!fallbackMode.ok) return fallbackMode;
-  const who = await resolveSpawnEmployee(config, employeeName);
+  const who = await resolveSpawnEmployee(config, employeeName, input.starter);
   if (!who.ok) return who;
   // Everything that awaits is done: from the pick to the charge below runs in one synchronous stretch.
   const selection = resolveSelection(config, input, who, fallbackMode.mode);
@@ -338,12 +357,14 @@ function createSpawnedSession(
     sessionKey: provenance.sourceRef,
     replyContext: { source: "web" },
     userId: input.userId,
+    ...(input.held ? { held: input.held } : {}),
     // A session tagged with the portal name is a direct/COO session, not a
     // pseudo-employee (there is no org employee by the portal's name).
     // Coerce it to null so it buckets into the direct group rather than
     // spawning a phantom group that renders with the portal's own title.
     employee: employeeName,
     parentSessionId: input.parentSessionId,
+    ...(input.behind ? { people: behindStart(initDb(), input.behind, input.parentSessionId) } : {}),
     effortLevel: selection.effortLevel,
     ...stored,
     claudeConfigDir: selection.claudeConfigDir,

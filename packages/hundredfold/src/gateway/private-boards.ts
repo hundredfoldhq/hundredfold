@@ -5,7 +5,9 @@ import {
   type BoardActor, type BoardAnswer,
 } from "../calendar/privacy/boards.js";
 import { ownerSlots } from "../calendar/google/boards.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
+import { accountOfPerson, slotsOfPerson, type PersonInput } from "../calendar/privacy/request-person.js";
 import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { resolveHundredfoldHome } from "../shared/paths.js";
@@ -28,8 +30,10 @@ export interface BoardHost {
   emit?: GatewayEmit;
 }
 
-export function operatorActor(userId: string | undefined): BoardActor {
-  return { by: userId ? `user:${userId}` : OPERATOR_ASSIGNEE, userId, slots: personSlots(initDb(), userId) };
+/** Who an operator-side request acts as on a board: the signed-in account, or the operator for the gateway's own token and, until the operator's account is confirmed, for a browser with none. */
+export function operatorActor(person: PersonInput): BoardActor {
+  const userId = accountOfPerson(person);
+  return { by: userId ? `user:${userId}` : OPERATOR_ASSIGNEE, userId, slots: slotsOfPerson(initDb(), person) };
 }
 
 export function memberActor(userId: string): BoardActor {
@@ -78,7 +82,7 @@ function makeBoard(actor: BoardActor, slug: string, personalOwner: string | null
 export function personalBoard(host: BoardHost, actor: BoardActor): BoardAnswer {
   const person = personOf(actor);
   const existing = personalBoardFor(initDb(), person);
-  const department = existing ?? freeSlug(host, "personal");
+  const department = existing ?? freeSlug(host, PERSONAL_SLUG);
   if (!existing) {
     makeBoard(actor, department, person);
     announce(host, "created", department);
@@ -94,6 +98,7 @@ export function ownerPersonalBoard(host: BoardHost, owner: string): string {
 }
 
 const NAME_MAX = 80;
+const PERSONAL_SLUG = "personal";
 
 /** A board of the asker's own, private until they say otherwise (FR-076, C16). */
 export function createBoard(host: BoardHost, actor: BoardActor, name: unknown): BoardAnswer {
@@ -126,18 +131,22 @@ export function setBoardPrivacy(host: BoardHost, actor: BoardActor, department: 
 
 export function listEmployeesOn(actor: BoardActor, department: string): BoardAnswer {
   const db = initDb();
-  return grantRefusal(db, actor, department) ?? { status: 200, body: { employees: boardEmployees(db, department) } };
+  return grantRefusal(db, actor, department, "revoke") ?? { status: 200, body: { employees: boardEmployees(db, department) } };
 }
 
 export function setEmployeeOn(host: BoardHost, actor: BoardActor, department: string, employee: string, granted: boolean): BoardAnswer {
   const db = initDb();
-  const refused = grantRefusal(db, actor, department);
+  const refused = grantRefusal(db, actor, department, granted ? "grant" : "revoke");
   if (refused) return refused;
   if (granted) {
     const known = orgRegistry(host.getConfig()).get(employee);
     if (!known) return { status: 404, body: { error: `There is no employee "${employee}"` } };
     if (known.system) {
       return { status: 409, body: { error: `"${employee}" is one of the gateway's own employees and cannot be added to a board`, code: "system_employee" } };
+    }
+    // A person's own employee works for that person and is lent to no board: it would be listed there and read nothing.
+    if (employeeStanding(db, employee).kind !== "ordinary") {
+      return { status: 409, body: { error: `"${employee}" is one of a person's own employees and cannot be added to a board`, code: "personal_employee" } };
     }
     grantEmployeeOn(db, actor, department, employee);
   } else {

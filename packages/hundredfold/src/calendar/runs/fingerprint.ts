@@ -17,7 +17,9 @@ export interface Plannable {
 
 export function fingerprintOf(db: DatabaseType, owner: string, config: CalendarConfigSource): Plannable {
   const { snapshot } = buildSnapshot(db, owner, config);
-  const inputs = JSON.stringify({ snapshot, file: readConfigText(owner) ?? null });
+  // The time kept for repeats' next Todos slides on with each day and changes no plan by itself: what it moves is in the blocks.
+  const { reserved: _reserved, ...planned } = snapshot;
+  const inputs = JSON.stringify({ snapshot: planned, file: readConfigText(owner) ?? null });
   return {
     fingerprint: createHash("sha256").update(inputs).digest("hex").slice(0, 32),
     hasWork: snapshot.todos.some((todo) => todo.autoSchedule && !todo.closed && !todo.fixed),

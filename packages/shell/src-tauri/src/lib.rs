@@ -7,6 +7,7 @@ mod credentials;
 mod deep_link;
 #[cfg(desktop)]
 mod display;
+mod external_link;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_os = "linux")]
@@ -32,7 +33,6 @@ use tauri::{
     utils::config::WebviewUrl,
     webview::{NewWindowResponse, WebviewWindowBuilder},
 };
-use tauri_plugin_opener::OpenerExt;
 
 const MAIN_WINDOW: &str = "main";
 
@@ -85,6 +85,7 @@ const BRIDGE_SCRIPT: &str = r#"
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
       /*voice*/
+      /*notices*/
       /*window*/
     }),
   });
@@ -107,6 +108,38 @@ const VOICE_METHODS: &str = r#"voiceStart: (input, onFrame) => {
       voiceStatus: () => internals.invoke('voice_status', {}),"#;
 #[cfg(not(mobile))]
 const VOICE_METHODS: &str = "";
+
+/// Phone notifications the phone holds for itself, set ahead from what the app has read of the calendar (no push
+/// service: nothing outside the phone is told anything). Mobile only, through the notification plugin's own commands,
+/// of which the main window's mobile capability (capabilities/phone-notices.json) grants exactly the ones used here.
+/// `permission` is `granted`, `denied` or `prompt`; `pending` lists what is scheduled, so a refresh can take it back;
+/// `onOpen` calls back when a notification is tapped, with the `extra` it was scheduled with, and resolves to the
+/// function that stops listening.
+#[cfg(mobile)]
+const NOTICE_METHODS: &str = r#"phoneNotices: Object.freeze({
+        permission: async () => {
+          const granted = await internals.invoke('plugin:notification|is_permission_granted', {});
+          return granted === true ? 'granted' : granted === false ? 'denied' : 'prompt';
+        },
+        requestPermission: async () => {
+          const state = await internals.invoke('plugin:notification|request_permission', {});
+          return state === 'granted' ? 'granted' : state === 'denied' ? 'denied' : 'prompt';
+        },
+        createChannel: (channel) => internals.invoke('plugin:notification|create_channel', channel),
+        pending: () => internals.invoke('plugin:notification|get_pending', {}),
+        schedule: (options) => internals.invoke('plugin:notification|notify', { options }),
+        cancel: (ids) => ids.length === 0 ? Promise.resolve() : internals.invoke('plugin:notification|cancel', { notifications: ids }),
+        removeShown: (ids) => ids.length === 0 ? Promise.resolve() : internals.invoke('plugin:notification|remove_active', { notifications: ids.map((id) => ({ id })) }),
+        onOpen: async (onTap) => {
+          // The plugin keeps a listener until the page goes; stopping is the page not acting on it.
+          let listening = true;
+          const channel = new Channel((event) => { if (listening) onTap(event); });
+          await internals.invoke('plugin:notification|register_listener', { event: 'actionPerformed', handler: channel });
+          return () => { listening = false; };
+        },
+      }),"#;
+#[cfg(not(mobile))]
+const NOTICE_METHODS: &str = "";
 
 /// The main window's controls and state, which the page needs where it draws its own title bar
 /// (window_chrome.rs). Desktop only, and through the window plugin's own commands: the main
@@ -150,6 +183,7 @@ fn bridge_script() -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
         .replace("/*voice*/", VOICE_METHODS)
+        .replace("/*notices*/", NOTICE_METHODS)
         .replace("/*window*/", WINDOW_METHODS)
 }
 
@@ -161,6 +195,9 @@ pub fn run() {
         .manage(native_state)
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init());
+
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_notification::init());
 
     #[cfg(desktop)]
     let builder = builder.plugin(
@@ -241,16 +278,14 @@ pub fn run() {
                 .on_navigation(move |url| match navigation::decide(url) {
                     navigation::NavigationDecision::Local => true,
                     navigation::NavigationDecision::External => {
-                        let _ = navigation_handle
-                            .opener()
-                            .open_url(url.as_str(), None::<&str>);
+                        external_link::open(&navigation_handle, url);
                         false
                     }
                     navigation::NavigationDecision::Deny => false,
                 })
                 .on_new_window(move |url, _| {
                     if navigation::decide(&url) == navigation::NavigationDecision::External {
-                        let _ = popup_handle.opener().open_url(url.as_str(), None::<&str>);
+                        external_link::open(&popup_handle, &url);
                     }
                     NewWindowResponse::Deny
                 })
@@ -289,6 +324,7 @@ mod tests {
         assert_eq!(script.contains("voiceStatus"), cfg!(mobile));
         assert_eq!(script.contains("voicePause"), cfg!(mobile));
         assert_eq!(script.contains("voiceResume"), cfg!(mobile));
+        assert_eq!(script.contains("phoneNotices"), cfg!(mobile));
         assert!(!script.contains("/*voice*/"));
     }
 

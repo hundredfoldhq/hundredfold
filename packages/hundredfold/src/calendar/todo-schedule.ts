@@ -3,8 +3,11 @@ import { notifyDispatchScheduleChanged } from "../work-items/dispatch-schedule-c
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
 import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
+import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { dateOnlyFields, readDateOnly } from "./precision.js";
-import { ownsSchedule } from "./store.js";
+import { hasPeriodEndDue } from "./series-due.js";
+import { zoneConfig } from "./start-instant.js";
+import { ownerTimeZone, ownsSchedule } from "./store.js";
 
 /** `todo_schedule`: a Todo's scheduling fields, held beside it. */
 
@@ -64,15 +67,35 @@ export function writeScheduleFields(db: DatabaseType, todoId: string, fields: Sc
   notifyDispatchScheduleChanged();
 }
 
-/** `scheduleOwnerOf` as SQL, for a query on `work_items` left-joined to `todo_schedule` as `ts`. */
-export const CALENDAR_OF_TODO_SQL = `COALESCE(ts.owner, ${HUMAN_ASSIGNEE_EXPR_SQL}, '${OPERATOR_ASSIGNEE}')`;
+/**
+ * Whose calendar a Todo is on, before the operator's own account is folded into `@operator` (call C60). It is the
+ * same order in both `scheduleOwnerOf` and its SQL twin, so each reads it from here.
+ */
+const CHOSEN_CALENDAR_SQL = `COALESCE(ts.owner, ${HUMAN_ASSIGNEE_EXPR_SQL}, '${OPERATOR_ASSIGNEE}')`;
 
 /**
- * Whose calendar a Todo is on: the one chosen for it, else its person's, else the operator's. A personal
- * board's owner joins this order once boards can be personal.
+ * `scheduleOwnerOf` as SQL, for a query on `work_items` left-joined to `todo_schedule` as `ts`. The two are one rule
+ * and are held together by `todo-schedule-owner.test.ts`: a change to one that the other lacks puts a Todo's blocks on
+ * a calendar its reads do not look at.
+ */
+export const CALENDAR_OF_TODO_SQL =
+  `(CASE WHEN ${CHOSEN_CALENDAR_SQL} = ${OPERATOR_SLOT_SQL} THEN '${OPERATOR_ASSIGNEE}' ELSE ${CHOSEN_CALENDAR_SQL} END)`;
+
+/** Whether a person slot stands for the operator. The gateway sets it at boot, as `readZoneConfig` does its zone. */
+let standsForOperator: (slot: string) => boolean = () => false;
+
+export function readOperatorAccount(stands: (slot: string) => boolean): void {
+  standsForOperator = stands;
+}
+
+/**
+ * Whose calendar a Todo is on: the one chosen for it, else its person's, else the operator's. The operator's own
+ * account is `@operator` in the answer, whichever of the three named it, so a calendar chosen on the Todo itself folds
+ * in too. A personal board's owner joins this order once boards can be personal.
  */
 export function scheduleOwnerOf(fields: Pick<ScheduleFields, "owner">, item: Pick<WorkItem, "humanAssignee">): string {
-  return fields.owner ?? item.humanAssignee ?? OPERATOR_ASSIGNEE;
+  const owner = fields.owner ?? item.humanAssignee ?? OPERATOR_ASSIGNEE;
+  return standsForOperator(owner) ? OPERATOR_ASSIGNEE : owner;
 }
 
 /** Null when the Todo has no estimate. Progress past the estimate leaves nothing, not less than nothing. */
@@ -91,6 +114,9 @@ function deadlineOf(db: DatabaseType, todoId: string): { deadlineState: string |
 export function scheduleView(db: DatabaseType, item: WorkItem) {
   const fields = readScheduleFields(db, item.id);
   const owner = scheduleOwnerOf(fields, item);
+  // A repeat's period end is no deadline of anybody's (C66): the Todo made with it is on track for nothing a person set.
+  const dueFromRepeat = hasPeriodEndDue(db, item.id, ownerTimeZone(db, owner, zoneConfig()));
+  const state = deadlineOf(db, item.id);
   return {
     todoId: item.id,
     owner,
@@ -109,7 +135,9 @@ export function scheduleView(db: DatabaseType, item: WorkItem) {
     fixedDurationMin: fields.fixedDurationMin,
     seriesId: fields.seriesId,
     ...dateOnlyFields(item, readDateOnly(db, item.id)),
-    ...deadlineOf(db, item.id),
+    ...(dueFromRepeat && state.deadlineState === "on_track" ? { ...state, deadlineState: null } : state),
+    /** Its due date is the end of its repeat's period, and nobody changed it. */
+    dueFromRepeat,
     version: item.version,
   };
 }

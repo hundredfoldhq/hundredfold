@@ -30,8 +30,11 @@ warnMarginDays:
 stackLimit: 5
 # Whether new Todos on your personal board are scheduled for you.
 autoScheduleNewPersonalTodos: false
-# Whether the hourly run includes your calendar.
+# AI runs: whether the scheduler's AI runs happen for you at all. false stops every one (the hourly run, a run a
+# change asks for, Run now) and so spends nothing; your blocks are still placed by the settings above. Missing means true.
+# hourly: whether the hourly run includes your calendar.
 runs:
+  enabled: true
   hourly: true
 # A day this full (percent) is marked.
 dayLoadWarnPercent: 85
@@ -42,7 +45,7 @@ notify:
 ---
 <!--
 Your rules, in your own words, one per line. The scheduler session reads them as judgement calls
-within the hard rules (pins, fixed times, busy time and time off always win). For example:
+within the hard rules (pins, fixed times, unavailable time and days off always win). For example:
 
 - Nothing before 10:00 on Mondays.
 - Deep work in the morning; admin after 15:00.

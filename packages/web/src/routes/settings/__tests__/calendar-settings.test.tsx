@@ -14,6 +14,8 @@ const calls = vi.hoisted(() => ({
   syncGoogle: vi.fn(),
   disconnectGoogle: vi.fn(),
 }))
+// Which account is the operator has its own suite (operator-account.test.tsx) and a query client of its own.
+vi.mock('../calendar/operator-account', () => ({ OperatorAccountSection: () => null }))
 vi.mock('@/lib/google-calendar-api', () => calls)
 vi.mock('@/lib/api', () => ({ api: { getDepartments: vi.fn().mockResolvedValue({ departments: [{ slug: 'home', selectable: true }] }) } }))
 

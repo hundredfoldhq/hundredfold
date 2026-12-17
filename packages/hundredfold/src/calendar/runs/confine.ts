@@ -1,5 +1,6 @@
 import { CLAUDE_WALK_FLAGS, OPENCODE_WALK_FLAGS } from "../../board-walk/confinement-flags.js";
 import { isBoardWalkTurn } from "../../board-walk/started-sessions.js";
+import { heldEmployeeFor } from "../../sessions/held/employee.js";
 import type { Employee, Session } from "../../shared/types.js";
 
 /**
@@ -30,8 +31,13 @@ const SCHEDULER: Omit<Employee, "engine"> = {
   persona: "You plan one person's calendar, with the calendar tools only.",
 };
 
-/** The employee a turn of `session` runs as: clamped for a run's session, else the one given. */
-export function confineRunEmployee(session: Keyed & Pick<Session, "engine" | "model">, employee: Employee | undefined): Employee | undefined {
+/**
+ * The employee a turn of `session` runs as: a held session's (sessions/held), whatever started it, else clamped for a
+ * run's session, else the one given.
+ */
+export function confineRunEmployee(session: Keyed & Pick<Session, "engine" | "model"> & { id?: string }, employee: Employee | undefined): Employee | undefined {
+  const held = heldEmployeeFor(session, employee ?? (isCalendarRunSession(session) ? { ...SCHEDULER, engine: session.engine } : undefined));
+  if (held) return held;
   if (!isCalendarRunSession(session)) return employee;
   const { remoteHost: _host, remoteUser: _user, remoteCwd: _cwd, ...local } = employee ?? { ...SCHEDULER, engine: session.engine };
   return {

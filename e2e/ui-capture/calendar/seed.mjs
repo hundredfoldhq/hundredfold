@@ -35,7 +35,8 @@ function writeConfig() {
     // One each, which the seed uses up: no run starts by itself while the screens are being looked at.
     maxRunsPerUserPerDay: 1,
     google: { clientId: 'sandbox-client', clientSecret: 'sandbox-secret' },
-    runs: { concurrency: 10, deadlineMin: 600, allowed: { engines: ['claude'], models: ['opus', UNPRICED], employees: [] } },
+    // With no monthly limit nothing is held for want of a price, so the held screens need one; none is near it.
+    runs: { concurrency: 10, deadlineMin: 600, monthlyUsdPerUser: 1000, allowed: { engines: ['claude'], models: ['opus', UNPRICED], employees: [] } },
   }
   // What an employee does to a Todo's scheduling starts a session, whose own edit may not start another.
   config.hooks = [
@@ -116,10 +117,15 @@ async function operatorTime(call) {
   // With no title, which both show as Busy: a stretch of a day, and a whole one.
   await call('POST', '/api/calendar/busy', { title: null, ...span(workday(2), '17:00', '17:45') })
   await call('POST', '/api/calendar/busy', { title: null, ...span(saturday(), '00:00', '00:00'), end: `${dayAfter(saturday())}T00:00`, allDay: true })
-  await call('POST', '/api/calendar/time-off', { from: workday(4), to: workday(4), reason: 'Away' })
+  await call('POST', '/api/calendar/time-off', { from: workday(4), to: workday(4), note: 'Away', reason: 'Away' })
+  // A Block time with a note, and a Fixed event, which each have an editor of their own.
+  await call('POST', '/api/calendar/busy', { kind: 'block', ...span(workday(1), '14:00', '15:30'), note: 'Deep work on the report' })
+  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Team standup', ...span(workday(3), '09:30', '09:45'), repeat: { freq: 'weekly', interval: 1, days: [['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${workday(3)}T12:00:00Z`).getUTCDay()]] }, note: 'Same room every week' })
   await call('PUT', `/api/calendar/overrides/${workday(3)}`, { kind: 'stop_early', ranges: [['00:00', '15:00']] })
 }
 
+/** Not every day: a month leaves out what happens every day. */
+const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri']
 const EVERY_DAY = ['mon', 'wed', 'fri', 'sat', 'sun', 'tue', 'thu']
 
 /** Repeating Todos: one with a stack, one with its stack full, one skipped when missed, a paused one and a monthly one. */
@@ -289,8 +295,9 @@ async function changesByOthers(call, account) {
   await call('PATCH', `/api/calendar/series/${news.id}`, { template: { title: 'Read the industry news' } })
   await employee('POST', '/api/calendar/busy', { owner: '@operator', title: 'Interview preparation', ...span(workday(2), '15:00', '15:30'), reason: 'The candidate asked for an earlier start.' })
   const event = (id) => `/api/calendar/events/${encodeURIComponent(account)}/${id}`
-  await employee('PATCH', event('standup2'), { owner: '@operator', ignored: true, reason: 'It is cancelled this week.' })
-  await employee('POST', `${event('venue')}/todo`, { owner: '@operator', board: 'studio', reason: 'It needs somebody to prepare for it.' })
+  // By the owner: an employee who is not one of their own may not read their Google events.
+  await call('PATCH', event('standup2'), { ignored: true })
+  await call('POST', `${event('venue')}/todo`, { board: 'studio' })
 }
 
 /* ── Members ────────────────────────────────────────────────────────────────── */
@@ -371,9 +378,34 @@ async function privateBoards(call) {
   return { personal, hiring: slug, hiringTodo: hiring }
 }
 
-/** Who is on them: an employee on the operator's two and on one a member made, and a person on each of those who does not own it. */
+/**
+ * Employees of the operator's own, on their personal board: one made here, beside the planner the calendar made when it was
+ * turned on, and one lent to the board before it had employees of its own, which only the database can say now (the route
+ * refuses to lend to a personal board). Two Todos of the personal board go to the first, and a repeat on it starts it.
+ */
+async function ownEmployees(call, boards) {
+  const ada = (await call('POST', '/api/personal-employees', { displayName: 'Reading helper', persona: 'You keep my reading list and say what to read next.' })).name
+  const Database = requireFrom('better-sqlite3')
+  const db = new Database(path.join(home, 'sessions', 'registry.db'))
+  db.prepare('INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, ?, ?)').run(boards.personal, 'illustrator', 'seed', new Date().toISOString())
+  db.close()
+  const given = await todo(call, 'Book the dentist', { department: boards.personal })
+  await call('POST', `/api/work-items/${given}/assign`, { assignee: ada })
+  await call('POST', '/api/calendar/series', {
+    board: boards.personal, kind: 'skippable', startsOn: dayFrom(0), rule: { freq: 'weekly', interval: 1, days: WEEKDAYS }, fixedTime: '09:30',
+    template: { title: 'Tidy the reading list', assignee: ada, autoStart: true },
+  })
+  await call('POST', '/api/calendar/series', {
+    board: boards.personal, kind: 'must_do', startsOn: dayFrom(1), rule: { freq: 'weekly', interval: 1, days: WEEKDAYS },
+    template: { title: 'Sort the post', assignee: ada, autoStart: true },
+  })
+  return { ada, given }
+}
+
+/** Who is on them: an employee on the operator's private board and on one a member made, and a person on it who does not own it.
+ *  A personal board is lent nobody's employees. */
 async function onPrivateBoards(call, boards, people) {
-  for (const board of [boards.personal, boards.hiring]) await call('PUT', `/api/boards/${board}/employees/assistant`)
+  await call('PUT', `/api/boards/${boards.hiring}/employees/assistant`)
   await call('POST', `/api/boards/${boards.hiring}/invites`, { email: 'ned@example.com', role: 'collaborator' })
   const { department } = await people.mia.as('POST', '/api/member/boards', { name: 'Photo shoots' })
   const shoots = typeof department === 'string' ? department : department.slug
@@ -389,6 +421,8 @@ async function seedWorld() {
   const ids = await operatorTodos(call)
   const boards = await privateBoards(call)
   ids.errand = await todo(call, 'Collect the parcel', { department: boards.personal })
+  const own = await ownEmployees(call, boards)
+  ids.given = own.given
   const { department: board } = (await call('GET', `/api/work-items/${ids.release}`)).workItem
   const made = await series(call, board ?? boards.personal)
   await letStacksBuild(call, made)
@@ -399,13 +433,12 @@ async function seedWorld() {
   const runs = { ...pastRuns(ids), applied: await appliedRun(call, ids) }
   const people = await members(call, baseUrl)
   const shared = await memberStates(call, baseUrl, people)
-  // First, since being on a personal board is what lets an employee read its owner's Google events.
   const all = await onPrivateBoards(call, boards, people)
   await changesByOthers(call, account)
   await hookRuns(call)
   const cookies = Object.fromEntries(Object.entries(people).map(([key, { cookie, id }]) => [key, { cookie, id }]))
   breakConfig(`user-${people.priya.id}`)
-  const world = { ids, boards: { ...all, studio: 'studio' }, series: made, blocks, runs, people: cookies, shared, account }
+  const world = { ids, own: own.ada, boards: { ...all, studio: 'studio' }, series: made, blocks, runs, people: cookies, shared, account }
   fs.writeFileSync(path.join(home, WORLD_FILE), JSON.stringify(world, null, 2))
   console.log('calendar seeded')
 }

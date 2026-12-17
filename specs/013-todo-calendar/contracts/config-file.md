@@ -21,6 +21,16 @@ line that is `---` alone; dashes anywhere else in it, as in a comment, close not
 `employee`, `engine` and `model` must be in the operator's `calendar.runs.allowed` list; a
 value outside it is a config problem and holds runs (plan §3, call C15).
 
+*(Built, call C86.)* `employee` may also name one of the calendar owner's own personal employees,
+which needs no place in that list (its engine and model still do: a run on an engine the operator has not allowed is a config
+problem, and so is one on a model that is not on a list the operator wrote; the model judged is the one the run will really use,
+the employee's own or else the engine's configured one, and is never swapped). A name that is another person's personal employee, or a file in a
+personal department with no row behind it, is a problem whatever the list says, when the file is saved and
+when a run starts. Turning a calendar on makes the planner and writes its name here, where its person may
+have one and the file names none; turning it off and on again makes no second. An upgrade writes nothing:
+for a calendar already on, the settings page offers it, by `POST /api/calendar/planner`. Removing that
+employee in the app sets `null`, in the same action.
+
 | key | type | default | meaning |
 |---|---|---|---|
 | `defaultEstimateMin` | int | 30 | fallback estimate (Q3) |
@@ -34,7 +44,7 @@ value outside it is a config problem and holds runs (plan §3, call C15).
 | `warnMarginDays` | `{soft: n, hard: n}` | `{soft: 1, hard: 2}` | FR-032, in working days |
 | `stackLimit` | int | 5 | FR-044 default for new series |
 | `autoScheduleNewPersonalTodos` | bool | false | FR-020 |
-| `runs` | `{hourly: bool}` | `{hourly: true}` | whether this user takes part in the hourly run |
+| `runs` | `{enabled: bool, hourly: bool}` | `{enabled: true, hourly: true}` | `enabled`: whether any AI run happens for this user (false stops the hourly run, a change's run, a quick fix's and Run now, and nothing is recorded or spent; placement goes on; call C75). `hourly`: whether this user takes part in the hourly run |
 | `dayLoadWarnPercent` | int | 85 | FR-035 |
 | `notify` | `{blockStart: bool, leadMin: n, dailyPlan: bool}` | `{blockStart: false, leadMin: 5, dailyPlan: false}` | FR-037 |
 

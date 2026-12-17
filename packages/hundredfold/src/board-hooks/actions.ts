@@ -1,4 +1,5 @@
 import { carrying } from "../calendar/privacy/notice.js";
+import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import { spawnSession } from "../gateway/spawn-session.js";
 import type { ApiContext } from "../gateway/api.js";
 import type { BoardHookNotify, BoardHookSpawn } from "../shared/board-hooks-config.js";
@@ -16,6 +17,10 @@ export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn,
   const outcome = await spawnSession(context, {
     ...carrying(initDb(), [payload.todo.id], renderSpawnPrompt(spawn.prompt, payload)),
     employee: spawn.employee,
+    // Judged where the Todo is before it came here: a person's own employee only on its person's personal board (call C83).
+    starter: { kind: "hook" },
+    // Started by the gateway by itself: what another owner wrote in a hook is not behind it (the documentation says so).
+    behind: NOBODY_BEHIND,
     ...(spawn.engine ? { engine: spawn.engine } : {}),
     ...(spawn.model ? { model: spawn.model } : {}),
     ...(spawn.effortLevel ? { effortLevel: spawn.effortLevel } : {}),

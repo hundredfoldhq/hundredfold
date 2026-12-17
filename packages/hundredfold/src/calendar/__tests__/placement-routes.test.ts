@@ -52,7 +52,7 @@ describe("repair with no session", () => {
     expect(block!.reason).toContain("Work hours");
   });
 
-  it("clears a day marked as time off, without anybody reading the calendar (SC-002)", async () => {
+  it("clears days marked off, without anybody reading the calendar (SC-002)", async () => {
     await planned("first", { estimateMin: 120 });
     await planned("second", { estimateMin: 90 });
     await settle();
@@ -61,7 +61,7 @@ describe("repair with no session", () => {
     vi.setSystemTime(new Date(at(MONDAY, "08:01")));
 
     const reply = await expectStatus(call("POST", "/api/calendar/time-off", { from: MONDAY, to: MONDAY, reason: "ill" }), 201);
-    expect(reply.busy).toMatchObject({ title: "Time off", allDay: true, start: at(MONDAY, "00:00"), end: at("2027-01-05", "00:00") });
+    expect(reply.busy).toMatchObject({ title: "Days off", allDay: true, start: at(MONDAY, "00:00"), end: at("2027-01-05", "00:00") });
     await settle();
     expect(stored().filter((block) => block.start.startsWith(MONDAY))).toEqual([]);
     expect(spans(stored())).toEqual(["05 09:00-11:00", "05 11:00-12:30"]);
@@ -292,7 +292,7 @@ describe("what moved since seen", () => {
     await expectStatus(call("PUT", `/api/calendar/overrides/${MONDAY}`, { kind: "off" }), 200);
     expect((await readCalendar()).changedSinceSeen).toEqual([expect.objectContaining({
       kind: "moved", from: { start: at(MONDAY, "11:00"), end: at(MONDAY, "12:00") }, start: at("2027-01-05", "09:00"), actor: "placer",
-      reason: expect.stringContaining("time off"),
+      reason: expect.stringContaining("days off"),
     })]);
     expect((await call("POST", "/api/calendar/changes/seen", { owner: "@operator" }, await toolCaller())).status).toBe(403);
   });

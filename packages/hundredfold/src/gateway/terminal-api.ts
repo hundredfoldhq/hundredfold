@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { behindStart, type Behind } from "../calendar/privacy/session-people.js";
 import { createSession, getSession } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { findTerminalHost, listTerminalHosts, type TerminalHostList } from "../terminals/hosts.js";
 import { isTerminalSession, TERMINAL_SESSION_ENGINE, TERMINAL_SESSION_SOURCE } from "../terminals/session.js";
@@ -14,6 +16,8 @@ export interface TerminalApiOptions {
   /** True for a session the caller may not open, which is as unknown to them here as everywhere (call C38). */
   isClosed: (sessionId: string) => boolean;
   serialize: (session: Session) => unknown;
+  /** Who opens it (call C85): the person behind the request, recorded with the console as it is made. */
+  behind: () => Behind;
   onCreated: (session: Session) => void;
 }
 
@@ -72,6 +76,7 @@ async function createTerminal(req: IncomingMessage, res: ServerResponse, options
     sessionKey: `terminal:${host.id}:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     employee: null,
     title: host.label,
+    people: behindStart(initDb(), options.behind(), parentSessionId),
     ...(parentSessionId ? { parentSessionId } : {}),
   });
   options.onCreated(session);

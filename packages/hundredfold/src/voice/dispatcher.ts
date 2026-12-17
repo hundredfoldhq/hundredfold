@@ -4,6 +4,7 @@
  * voice envelope (FR-019). This is where the hard rule lives: nothing here ends
  * a turn that is running long foreground work by killing it.
  */
+import type { Behind } from "../calendar/privacy/session-people.js";
 import type { VoiceServerFrame } from "../shared/gateway-events.js";
 import { isSoftInterruptibleEngine, isSteerableEngine, type BackgroundedWork, type Engine } from "../shared/types.js";
 import type { BargeInState } from "./barge-in.js";
@@ -33,6 +34,8 @@ export interface DispatcherOptions {
   sttProvider: string;
   /** The person speaking is the operator. */
   operator: boolean;
+  /** Who is behind what is said, asked each time: an attachment can be taken over by a later socket of the same principal (call C85). */
+  behind?(): Behind;
   /** The attachment is still there: a message for one that has ended, or been stopped, is dropped, not delivered. */
   live(): boolean;
   send(frame: VoiceServerFrame): void;
@@ -189,7 +192,7 @@ export class Dispatcher {
     });
     try {
       const result = await deps.deliver({
-        sessionId, text: input.words, envelope, mode: delivery.mode, operator: this.options.operator,
+        sessionId, text: input.words, envelope, mode: delivery.mode, operator: this.options.operator, behind: this.options.behind?.(),
         meta: { voice: { utteranceId: input.utterance.id, sttProvider: this.options.sttProvider, audioMs: input.utterance.audioMs } },
       });
       this.trace.info("dispatch_delivered", { utterance: input.utterance.id, message: result.messageId, deliver_ms: deps.clock.now() - deliveredAt });

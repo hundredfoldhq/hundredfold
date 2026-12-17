@@ -1,0 +1,173 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { calendarOn } from "../shared/calendar-config.js";
+import { isPlaced } from "./apply.js";
+import { ownerIsActive } from "./owner-active.js";
+import { ownerSettings } from "./runs/config.js";
+import { seriesProblem } from "./series-access.js";
+import { periodStarts, runningPeriodStart } from "./series-rule.js";
+import { startsEmployee } from "./series-start.js";
+import { grid, listSeries, periodEnd, type Series } from "./series.js";
+import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
+import { localDate, MINUTE_MS, zonedInstant } from "./time.js";
+
+/**
+ * What a repeating Todo's days to come look like before its Todo is made (call C65). Each occurrence becomes a Todo at
+ * most `leadMin` before its period, so a daily repeat has its Todo for today and perhaps tomorrow and nothing after. A
+ * preview is the occurrence the calendar expects to make: worked out when read from the series and its rows, never
+ * stored, and not a Todo (no number, no block, no Done). The rules for which days are owed are the materialiser's own
+ * (`series-rule.ts`, `series.ts`), so a preview and the Todo that replaces it agree on the day and the time.
+ */
+
+export interface SeriesPreview {
+  seriesId: string;
+  /** The period's first day, in the owner's zone. */
+  date: string;
+  /** A fixed time's instants, or null for one with no set time: it is a line on its day, not at an hour. */
+  start: string | null;
+  end: string | null;
+  /**
+   * Only on a repeat that starts its employee, which takes no time of the person's and so has no `start` and `end`: the instant
+   * it starts, or null when it starts as its day begins. A view draws it as a line on its day.
+   */
+  startsAt?: string | null;
+  title: string;
+  /** For the reply to decide who may be told the title. Never sent as it is. */
+  board: string;
+}
+
+interface Known {
+  /** The period starts that already have a Todo, skipped and closed ones included. */
+  periods: Map<string, Set<string>>;
+  /** Open occurrences by series. */
+  open: Map<string, number>;
+}
+
+function knownOf(db: DatabaseType, owner: string): Known {
+  const rows = db.prepare(
+    // Open as its Todo is, which the row follows only once it is reconciled: a Todo just done leaves room at once.
+    `SELECT o.series_id AS seriesId, o.period_start AS periodStart,
+            COALESCE(w.status NOT IN ('done', 'cancelled'), 0) AS open
+       FROM calendar_occurrences o JOIN calendar_series s ON s.id = o.series_id LEFT JOIN work_items w ON w.id = o.todo_id
+      WHERE s.owner = ? AND s.ended_at IS NULL`,
+  ).all(owner) as Array<{ seriesId: string; periodStart: string; open: number }>;
+  const periods = new Map<string, Set<string>>();
+  const open = new Map<string, number>();
+  for (const row of rows) {
+    const seen = periods.get(row.seriesId) ?? new Set<string>();
+    seen.add(row.periodStart);
+    periods.set(row.seriesId, seen);
+    if (row.open === 1) open.set(row.seriesId, (open.get(row.seriesId) ?? 0) + 1);
+  }
+  return { periods, open };
+}
+
+interface Reading {
+  db: DatabaseType;
+  zone: string;
+  now: number;
+  today: string;
+  lastDate: string;
+  estimateMin: number;
+  known: Known;
+}
+
+/** The first period start that may still be owed: a skippable one is owed only while it is running or to come. */
+function firstOwed(series: Series, today: string): string {
+  const first = series.kind === "skippable" ? runningPeriodStart(series.rule, series.startsOn, today) : series.owedFrom;
+  return first < series.owedFrom ? series.owedFrom : first;
+}
+
+/**
+ * The periods of a series that are owed and have no Todo, oldest first, the end of each given for those that could be over.
+ * A must-do's open occurrences are held to its stack limit (FR-044): the periods it will make fill the room it has,
+ * oldest first, and one that is over takes its place in the line without being a day to show.
+ */
+function unmade(series: Series, reading: Reading): Array<{ date: string; over: boolean }> {
+  const { known, today, zone, now } = reading;
+  const made = known.periods.get(series.id);
+  const dates = periodStarts(series.rule, series.startsOn, firstOwed(series, today), reading.lastDate, series.endsOn).filter((date) => !made?.has(date));
+  const room = series.kind === "must_do" ? series.stackLimit - (known.open.get(series.id) ?? 0) : Infinity;
+  const owed: Array<{ date: string; over: boolean }> = [];
+  for (const date of dates) {
+    if (owed.length >= room) break;
+    // A period that begins after today cannot be over.
+    const over = date <= today && periodEnd(series, zone, date).end <= now;
+    // A skippable one that is over is skipped when its successor is due: it is never made (FR-045).
+    if (over && series.kind === "skippable") continue;
+    owed.push({ date, over });
+  }
+  return owed;
+}
+
+function previewOf(series: Series, date: string, reading: Reading): SeriesPreview | undefined {
+  const base = { seriesId: series.id, date, title: series.template.title, board: series.board };
+  if (startsEmployee(series.template)) {
+    const startsAt = series.fixedTime === null ? null : new Date(zonedInstant(date, series.fixedTime, reading.zone)).toISOString();
+    // A start that has gone by is not one to come.
+    return startsAt !== null && Date.parse(startsAt) <= reading.now ? undefined : { ...base, start: null, end: null, startsAt };
+  }
+  if (series.fixedTime === null) return { ...base, start: null, end: null };
+  const start = zonedInstant(date, series.fixedTime, reading.zone);
+  const end = start + grid(series.template.estimateMin ?? reading.estimateMin) * MINUTE_MS;
+  // Time that has gone by is not one to come.
+  return end > reading.now ? { ...base, start: new Date(start).toISOString(), end: new Date(end).toISOString() } : undefined;
+}
+
+/**
+ * Whether a series makes Todos at all now: the sweep's own tests, so a preview is never shown for what it would not make.
+ * What decides it is the owner, the board and whom the Todos go to, so repeats alike in those are asked once.
+ */
+function makesOf(db: DatabaseType): (series: Series) => boolean {
+  const asked = new Map<string, boolean>();
+  return (series) => {
+    if (series.paused || series.endedAt !== null) return false;
+    const key = `${series.board}\n${series.template.assignee ?? ""}`;
+    let makes = asked.get(key);
+    if (makes === undefined) asked.set(key, makes = seriesProblem(db, series) === undefined);
+    return makes;
+  };
+}
+
+export interface PreviewQuery {
+  db: DatabaseType;
+  owner: string;
+  config: CalendarConfigSource;
+  now: number;
+  /** The last day to show, in the owner's zone. */
+  lastDate: string;
+  /** Only those with a fixed time: what the placer reserves. */
+  fixedOnly?: boolean;
+}
+
+/** The repeats that could have a preview: a calendar that is off, or whose owner cannot be worked for, has none. */
+function candidates({ db, owner, config, fixedOnly }: PreviewQuery): Series[] {
+  if (!calendarOn(config) || !isPlaced(db, owner, config) || !ownerIsActive(db, owner)) return [];
+  // What the placer keeps free is the time a repeat will take: one that starts its employee takes none.
+  const holdsTime = (series: Series): boolean => series.fixedTime !== null && !startsEmployee(series.template);
+  const live = listSeries(db, owner).filter((series) => !series.paused && (!fixedOnly || holdsTime(series)));
+  return live.filter(makesOf(db));
+}
+
+/**
+ * The previews of `owner`'s repeats from today to `lastDate`, in the order a view lists them: by day, then time, then series.
+ */
+export function seriesPreviews(query: PreviewQuery): SeriesPreview[] {
+  const { db, owner, config, now, lastDate } = query;
+  const series = candidates(query);
+  if (series.length === 0) return [];
+  const zone = ownerTimeZone(db, owner, config);
+  const reading: Reading = {
+    db, zone, now, today: localDate(now, zone), lastDate, estimateMin: ownerSettings(owner).defaultEstimateMin, known: knownOf(db, owner),
+  };
+  const found = series.flatMap((one) => unmade(one, reading).flatMap(({ date, over }) => {
+    const preview = !over && date >= reading.today ? previewOf(one, date, reading) : undefined;
+    return preview ? [preview] : [];
+  }));
+  return found.sort((a, b) =>
+    a.date.localeCompare(b.date) || (a.startsAt ?? a.start ?? "").localeCompare(b.startsAt ?? b.start ?? "") || a.seriesId.localeCompare(b.seriesId));
+}
+
+/** The days a read of `from` to `to` (instants, the end not included) covers in the owner's zone. */
+export function previewDays(from: number, to: number, zone: string): { first: string; last: string } {
+  return { first: localDate(from, zone), last: localDate(to - 1, zone) };
+}

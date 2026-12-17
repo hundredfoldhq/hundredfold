@@ -354,6 +354,32 @@
   --viz-series-7: #9887ef;
   --viz-other: #b8b8bd;
 }
+/* Board colours on the calendar (docs/design/hero-theme/CALENDAR-LOOK.md, rule 15). --board-0 is the personal one; the
+   others go to boards in the order they were made, by the number the gateway sends (calendar/board-hues.ts). White text
+   sits on each at 4.5:1 or better, and any two are told apart in normal sight and in both kinds of red-green colour
+   blindness: they differ in lightness as well as hue. board-hues.test.ts holds them to it. --board-none is a Todo on no
+   board. --board-lift is what a small dot of one is mixed with to show on the surface. */
+[data-theme="light"] {
+  --board-0: oklch(55% 0.2 302);
+  --board-1: oklch(38% 0.17 270);
+  --board-2: oklch(52% 0.095 178);
+  --board-3: oklch(41% 0.17 340);
+  --board-4: oklch(55% 0.14 128);
+  --board-5: oklch(41% 0.11 148);
+  --board-none: oklch(46% 0.01 286);
+  --board-lift: 0%;
+}
+[data-theme="dark"] {
+  --board-0: oklch(56% 0.2 302);
+  --board-1: oklch(43% 0.17 270);
+  --board-2: oklch(52% 0.095 178);
+  --board-3: oklch(42% 0.17 338);
+  --board-4: oklch(55% 0.14 128);
+  --board-5: oklch(44% 0.12 150);
+  --board-none: oklch(46% 0.01 286);
+  --board-lift: 30%;
+}
+
 /* A picked accent swatch is written inline on <html> under the product's names
    (hooks/use-root-css-variables.ts); HeroUI's controls read its own name for
    the text on it. Its hover is darker in both themes: a swatch light enough for

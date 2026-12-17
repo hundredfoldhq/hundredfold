@@ -9,7 +9,7 @@ import { matchRoute } from "./route-helpers.js";
  * match wins, in the order the original chain tested them. A route ending in
  * `*` is a prefix.
  */
-const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: string, action: string]> = [
+export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: string, action: string]> = [
   ["PUT", "/api/config", "config update"],
   ["PATCH", "/api/config", "config update"],
   ["POST", "/api/onboarding", "onboarding config update"],
@@ -17,6 +17,7 @@ const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: strin
   ["POST", "/api/instances/:id/start", "workspace start"],
   ["DELETE", "/api/auth/devices/*", "auth device revoke"],
   ["POST", "/api/engines/refresh", "engine registry refresh"],
+  ["POST", "/api/engines/held-check/retry", "retry of a failed hold check"],
   ["POST", "/api/engine-limits/refresh", "engine limits refresh"],
   ["POST", "/api/engine-limits/logins/retry", "retry after signing in"],
   ["POST", "/api/board-walk/tick", "board walk manual tick"],
@@ -53,6 +54,10 @@ const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route: strin
   ["POST", "/api/departments/:slug/unarchive", "department unarchive"],
   ["GET", "/api/boards/personal", "personal board"],
   ["POST", "/api/boards", "board creation"],
+  ["GET", "/api/personal-employees", "personal employees"],
+  ["POST", "/api/personal-employees", "personal employee creation"],
+  ["PATCH", "/api/personal-employees/:name", "personal employee update"],
+  ["DELETE", "/api/personal-employees/:name", "personal employee removal"],
   ["GET", "/api/boards/:department/employees", "board employee grants"],
   ["PUT", "/api/boards/:department/employees/:employee", "board employee grants"],
   ["DELETE", "/api/boards/:department/employees/:employee", "board employee grants"],

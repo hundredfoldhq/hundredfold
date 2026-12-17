@@ -21,7 +21,7 @@ export interface PlanSettings {
   warnMarginDays: { soft: number; hard: number }
   stackLimit: number
   autoScheduleNewPersonalTodos: boolean
-  runs: { hourly: boolean }
+  runs: { enabled: boolean; hourly: boolean }
   dayLoadWarnPercent: number
   notify: { blockStart: boolean; leadMin: number; dailyPlan: boolean }
 }
@@ -38,7 +38,27 @@ export interface ConfigIssueWire {
   line: number | null
 }
 
-export interface CapWire { used: number; limit: number }
+/**
+ * What has been used of a limit. `limit: null` is **no limit** (only the monthly cost can be): it is not 0, which stops every run,
+ * and not a full bar, so a reader that divides by it checks for null first.
+ */
+export interface CapWire { used: number; limit: number | null }
+
+/** What one person has cost this month: their scheduler runs and their own employees' chats. The operator is sent everyone's, anyone else their own. */
+export interface SpendWire {
+  owner: string
+  name: string
+  runs: number
+  /** Runs and chats together. */
+  costUsd: number
+  /** The runs' part of it, and the chats'. Absent from a gateway that did not count chats. */
+  runsCostUsd?: number
+  chatsCostUsd?: number
+  /** Chats begun as one of their own employees', that took a turn this month. */
+  chats?: number
+  /** Started runs whose cost cannot be told, which the cost above leaves out. */
+  costUnknownRuns: number
+}
 
 export interface CalendarConfigWire {
   owner: string
@@ -51,6 +71,11 @@ export interface CalendarConfigWire {
   /** What the calendar works with now: the last good values while the file has problems. */
   settings: PlanSettings
   caps: { runsPerDay: CapWire; monthlyUsd: CapWire }
+  /** This month's cost for each person: everyone's for the operator, one's own otherwise. */
+  spend: SpendWire[]
+  /** Where the settings are kept, and who may change them. */
+  file: string
+  may: { changeSettings: boolean; changeLimits: boolean }
   /** Why this calendar's runs wait although its file is sound; absent from a gateway that does not hold them for this. */
   runsHeld?: string | null
   /** What users' files may name. The operator's alone to see. */

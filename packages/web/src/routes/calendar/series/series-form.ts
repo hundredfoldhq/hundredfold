@@ -21,6 +21,12 @@ export interface SeriesForm {
   paused: boolean
   /** Stop handing its Todos to the employee they go to. */
   unassign: boolean
+  /** Start the employee on each one (call C89). */
+  start: boolean
+  /** It did when the editor was opened, so that turning it off says so. */
+  startWas: boolean
+  /** Whom to start, a name; "" for nobody chosen. */
+  employee: string
 }
 
 export function seriesForm(series: SeriesWire | undefined, today: string, board: string): SeriesForm {
@@ -29,6 +35,7 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
       title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
       // Left blank, both are the owner's configured defaults.
       estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false, unassign: false,
+      start: false, startWas: false, employee: "",
     }
   }
   return {
@@ -47,6 +54,9 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     stackLimit: String(series.stackLimit),
     paused: series.paused,
     unassign: false,
+    start: series.template.autoStart === true,
+    startWas: series.template.autoStart === true,
+    employee: series.template.assignee ?? "",
   }
 }
 
@@ -75,13 +85,30 @@ function estimateOf(text: string): number | null | string {
   return inRange(minutes, 1, 1440) ? minutes : "The estimate is minutes, from 1 to 1440"
 }
 
+/** Its first day, its last and its time of day. */
+function problemWithDates({ startsOn, endsOn, fixedTime }: SeriesForm): string | undefined {
+  if (!startsOn) return "Choose the first day"
+  if (fixedTime && !/^\d{2}:\d{2}$/.test(fixedTime)) return "Give the time like 07:30"
+  return endsOn && endsOn < startsOn ? "It cannot end before it starts" : undefined
+}
+
 /** What is wrong with the form outside its rule and estimate, if anything. */
 function problemWith(form: SeriesForm): string | undefined {
   if (!form.title.trim()) return "Give it a title"
   if (!form.board) return "Choose a board"
   if (form.kind === "must_do" && form.stackLimit.trim() !== "" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
-  if (!form.startsOn) return "Choose the first day"
-  return form.endsOn && form.endsOn < form.startsOn ? "It cannot end before it starts" : undefined
+  if (form.start && !form.employee) return "Choose the employee to start"
+  return problemWithDates(form)
+}
+
+/**
+ * What the template says of whom its Todos go to and whether they start them. Switched on, it names the employee. Otherwise
+ * the assignee is only ever taken off here, so it is sent only as nobody, and a save that leaves it alone keeps whoever it goes
+ * to; a switch that was on and is now off says so.
+ */
+function templateStart(form: SeriesForm): Pick<SeriesInput["template"], "assignee" | "autoStart"> {
+  if (form.start) return { assignee: form.employee, autoStart: true }
+  return { ...(form.unassign ? { assignee: null } : {}), ...(form.startWas ? { autoStart: false } : {}) }
 }
 
 /** The body for the gateway, or what is wrong with the form. */
@@ -95,8 +122,7 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
   const stack = whole(form.stackLimit)
   return {
     board: form.board,
-    // Only ever taken off here, so it is sent only as nobody; a save that leaves it alone keeps whoever it goes to.
-    template: { title: form.title.trim(), estimateMin: estimate, ...(form.unassign ? { assignee: null } : {}) },
+    template: { title: form.title.trim(), estimateMin: estimate, ...templateStart(form) },
     rule,
     fixedTime: form.fixedTime || null,
     kind: form.kind,
@@ -105,4 +131,19 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
     endsOn: form.endsOn || null,
     paused: form.paused,
   }
+}
+
+/** The last time of day a repeat can be set to, on the editor's five-minute steps. */
+const LAST_TIME = 23 * 60 + 55
+
+/**
+ * Four hours on, as far as the day allows: where a second time of day is likely to be, which the person then sets. It is
+ * always later than `time`, never the same: with no time left in the day there is none, and the editor offers no second
+ * press that would only save the same repeat again.
+ */
+export function laterTime(time: string): string | undefined {
+  const at = Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+  const later = Math.min(at + 240, LAST_TIME)
+  if (later <= at) return undefined
+  return `${String(Math.floor(later / 60)).padStart(2, "0")}:${String(later % 60).padStart(2, "0")}`
 }

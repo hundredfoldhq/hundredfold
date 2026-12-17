@@ -1,70 +1,94 @@
 import { useState } from "react"
-import { Button } from "@/components/ui/button"
-import { ChevronLeft, ChevronRight } from "@/components/ui/icon"
-import { dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
+import { ChevronDown } from "@/components/ui/icon"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { CalendarWire } from "@/lib/calendar-api"
+import { MonthGrid } from "../todos/pickers/month-grid"
+import { DayStrip } from "./day-strip"
+import { AddMenu } from "./editors/add-menu"
+import { EditorHost } from "./editors/editor-host"
+import { DayOff } from "./grid/day-header"
 import { TimeGrid } from "./grid/time-grid"
 import { useDrop } from "./grid/use-drop"
-import { CalendarLists } from "./lists/lists"
-import { dayModel, gridWindow, type DayModel } from "./model"
-import { DeadlineCard } from "./phone/deadline-card"
-import { ReadState } from "./read-state"
-import { SchedulerBar } from "./runs/scheduler-bar"
-import { OverCapacity } from "./status"
+import { ListRowsFrame } from "./lists/list-names"
+import { ListRows } from "./lists/lists"
+import { dayModel, isDayOff, stripDay, unreadCalendar, weekOf, type DayModel } from "./model"
+import { ReadFailed } from "./read-state"
+import { StatusButton } from "./runs/status-button"
+import { SideDay, SIDEBAR_PX_PER_HOUR, SideTop } from "./sidebar-frame"
+import { dayFull } from "./time"
 import { TurnOn } from "./turn-on"
-import { addDays, dayLong, dayMonth, weekdayShort } from "./time"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
 
-const PX_PER_HOUR = 52
-
-function Heading({ day, today, onSelect }: { day: string; today: string; onSelect: (day: string | undefined) => void }) {
+/** The day's name, which opens the app's own month to choose another. */
+function PickDay({ day, today, onSelect }: { day: string; today: string; onSelect: (day: string) => void }) {
+  const [open, setOpen] = useState(false)
   return (
-    // The sidebar's top row, so on the desktop shell it steps over the macOS window buttons (the notch is 0 elsewhere,
-    // window-chrome.css) as the chat and console lists' headers do, and its empty space moves the window.
-    <header {...dragRegionProps()} data-window-top-row="" className="flex items-center gap-1 px-2 pb-2 pl-[calc(0.5rem+var(--window-controls-notch))]">
-      <div {...dragRegionProps()} className="min-w-0 flex-1">
-        <h2 {...dragRegionProps()} className="truncate text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{day === today ? "Today" : dayLong(day)}</h2>
-        {day === today && <p {...dragRegionProps()} className="text-[length:var(--text-footnote)] tabular-nums text-[var(--text-secondary)]">{`${weekdayShort(day)} ${dayMonth(day)}`}</p>}
-      </div>
-      {day !== today && <Button variant="secondary" size="sm" onClick={() => onSelect(undefined)}>Today</Button>}
-      <Button variant="ghost" size="icon-sm" aria-label="Previous day" onClick={() => onSelect(addDays(day, -1))}><ChevronLeft aria-hidden /></Button>
-      <Button variant="ghost" size="icon-sm" aria-label="Next day" onClick={() => onSelect(addDays(day, 1))}><ChevronRight aria-hidden /></Button>
-    </header>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label={`${dayFull(day)}. Choose a day`}>{dayFull(day)}<ChevronDown size={12} aria-hidden /></button>
+      </PopoverTrigger>
+      <PopoverContent aria-label="Choose a day" className="w-[252px] p-2.5">
+        <MonthGrid selected={day} today={today} testPrefix="side" onPick={(next) => { onSelect(next); setOpen(false) }} />
+      </PopoverContent>
+    </Popover>
   )
 }
 
-function Day({ data, day, owner }: { data: CalendarWire; day: DayModel; owner: string | undefined }) {
+/** The scheduler, at the foot, and only when it has something to say: what it moved, or that it needs somebody. */
+function Scheduler({ data, owner, day }: { data: CalendarWire; owner: string | undefined; day: DayModel }) {
+  return (
+    <StatusButton
+      data={data} owner={owner} days={[day]} sheet={false}
+      face={({ label, tone }) => (tone === "quiet"
+        ? <button type="button" hidden />
+        : <button type="button" className="cal-row" data-warn={tone === "warn" ? "" : undefined}><ChevronDown size={12} aria-hidden className="-rotate-90" /><span>Scheduler</span><span className="cal-grow" /><b>{label}</b></button>)}
+    />
+  )
+}
+
+/** The week the day shown is in, as read: today's unless stepped away from (FR-002). */
+function useSideWeek(owner: string | undefined) {
+  const { zone, today } = useToday()
+  const settings = useCalendarSettings(owner).data
+  const [stepped, setStepped] = useState<string>()
+  const day = stepped ?? today
+  const week = weekOf(day, today)
+  const read = useCalendar(owner, week[0]!, settings?.enabled !== false)
+  const data = read.data ?? unreadCalendar(zone)
+  const days = week.map((date) => dayModel(data, date, zone, today, settings?.defaultScheduleId))
+  const select = (next: string) => setStepped(next === today ? undefined : next)
+  return { off: settings?.enabled === false, read, data, day, days, shown: days.find((other) => other.day === day)!, select }
+}
+
+type SideWeek = ReturnType<typeof useSideWeek>
+
+/** The day's hours, and the lists under them. */
+function Day({ owner, week }: { owner: string | undefined; week: SideWeek }) {
   const { zone, now } = useToday()
   const { drop, error } = useDrop(owner, zone)
+  const { read, data, shown } = week
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <SchedulerBar data={data} owner={owner} sheet={false} />
-      <OverCapacity days={[day]} owner={owner} />
-      <DeadlineCard day={day} upcoming={data.deadlines} calendarZone={data.timeZone} owner={owner} sheet={false} />
-      {error && <p role="alert" className="text-[12px] text-[var(--system-red)]">{error}</p>}
-      <div className="min-w-0 rounded-[var(--radius-lg)] bg-surface-secondary py-2 pr-1">
-        <TimeGrid days={[day]} window={gridWindow([day])} pxPerHour={PX_PER_HOUR} zone={zone} now={now} data={data} owner={owner} sheet={false} onDrop={drop} />
-      </div>
-      <CalendarLists data={data} owner={owner} sheet={false} />
-    </div>
+    <>
+      {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
+      {error && <p role="alert" className="cal-said">{error}</p>}
+      <TimeGrid days={[shown]} pxPerHour={SIDEBAR_PX_PER_HOUR} zone={zone} now={now} bare={!read.data} data={data} owner={owner} sheet={false} onDrop={drop} />
+      {read.data ? <ListRows data={read.data} owner={owner} sheet={false} first={<Scheduler data={read.data} owner={owner} day={shown} />} /> : <ListRowsFrame />}
+    </>
   )
 }
 
-/** The sidebar's day: today's unless stepped away from (FR-002). */
 export default function SidebarDay() {
   const { zone, today } = useToday()
   const { owner } = useCalendarOwner()
-  const settings = useCalendarSettings(owner)
-  const [stepped, setStepped] = useState<string>()
-  const day = stepped ?? today
-  const read = useCalendar(owner, day, settings.data?.enabled !== false)
-  if (settings.data?.enabled === false) return <TurnOn owner={owner} />
+  const week = useSideWeek(owner)
+  const { day, days, shown, data, select } = week
+  if (week.off) return <><SideTop /><TurnOn owner={owner} /></>
   return (
-    <>
-      <Heading day={day} today={today} onSelect={setStepped} />
-      {read.data
-        ? <Day data={read.data} day={dayModel(read.data, day, zone, today, settings.data?.defaultScheduleId)} owner={owner} />
-        : <ReadState failed={read.isError} error={read.error} onRetry={() => void read.refetch()} />}
-    </>
+    <EditorHost>
+      <SideTop add={<AddMenu day={day < today ? today : day} owner={owner} zone={zone} quiet />} />
+      <SideDay day={day} onSelect={select} pick={<PickDay day={day} today={today} onSelect={select} />} off={isDayOff(shown) && <DayOff timeOff={shown.timeOff} calendarZone={data.timeZone} owner={owner} sheet={false} />} />
+      <DayStrip days={days.map(stripDay)} selected={day} onSelect={select} />
+      <Day owner={owner} week={week} />
+    </EditorHost>
   )
 }

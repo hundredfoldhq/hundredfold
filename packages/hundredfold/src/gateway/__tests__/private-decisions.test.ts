@@ -241,7 +241,7 @@ describe("an answer that reaches nobody at once", () => {
     const second = newSession("insider");
     workItems.linkSession(todo, second, null);
     db.prepare("INSERT INTO work_item_session_detachments (id, work_item_id, session_id, role, created_at, created_by) VALUES (?, ?, ?, 'execute', '', 'operator')").run(`cut-${second}`, todo, second);
-    expect(service.deliverAnswerToOwner(context as never, row)).toBeUndefined();
+    expect(service.deliverAnswerToOwner(context as never, row, { kind: "nobody" })).toBeUndefined();
     expect(transcript(second)).not.toContain("Ask for more");
     expect(db.prepare("SELECT delivered_to FROM decisions WHERE id = ?").pluck().get(id)).toBeNull();
   });

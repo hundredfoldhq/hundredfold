@@ -3,7 +3,7 @@ import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import { privateBoardsCarried, sessionsCarrying } from "./detect.js";
 import type { Visibility } from "./readable.js";
-import { closedRunSessions, opensRunsOf, runOwner } from "./run-sessions.js";
+import { closedOwnerOf, closedRunSessions, opensClosed } from "./run-sessions.js";
 
 /**
  * Who may read a session (FR-073, FR-078): one carrying private content, by being linked to a private Todo or by
@@ -25,10 +25,10 @@ function carriesOnlyReadable(visibility: Visibility, session: SessionRef): boole
   return (!session.workItemId || visibility.canReadTodo(session.workItemId)) && visibility.canReadContent({ sessions: [{ id: session.id }] });
 }
 
-/** Whether the session is a scheduler run's that this reader may not open (call C38). */
+/** Whether the session is a scheduler run's, or a board member's chat, that this reader may not open (calls C38 and C97). */
 export function isClosedRun(visibility: Visibility, sessionId: string): boolean {
-  const owner = runOwner(initDb(), sessionId);
-  return owner !== undefined && sessionId !== ownId(visibility) && !opensRunsOf(initDb(), visibility.reader, owner);
+  const owner = closedOwnerOf(initDb(), sessionId);
+  return owner !== undefined && sessionId !== ownId(visibility) && !opensClosed(visibility.reader, owner);
 }
 
 export function canReadSession(visibility: Visibility, session: SessionRef): boolean {

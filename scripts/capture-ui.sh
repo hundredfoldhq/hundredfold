@@ -78,13 +78,33 @@ fi
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && { [[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -Eq '^(skills|skill-detail|cron|cron-detail|notes|notes-editor|hooks)$'; }; then
   export HUNDREDFOLD_CAPTURE_SEED_PAGES=1
 fi
+# The Cron page's repeating Todos that start an employee need the calendar on, the seeded org (whom they start), the cron fixtures and the series (seed.mjs).
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^cron-series$'; then
+  export HUNDREDFOLD_CAPTURE_SEED_PAGES=1 HUNDREDFOLD_CAPTURE_SEED_ORG=1 HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_CRON_SERIES=1
+fi
+# The personal-board screens read the operator's personal board, made and filled through the API (seed.mjs).
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^personal-'; then
+  export HUNDREDFOLD_CAPTURE_SEED_PERSONAL=1
+fi
 # The calendar screens read a sandbox with the calendar on (seed-calendar.mjs), every other screen one with it switched off.
-if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-(side|tab|phone|more|settings|member-settings)$'; then
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-(side|side-narrow|tab|phone|more|settings|member-settings|owner|owner-kept|settings-operator|settings-operator-confirm|settings-operator-confirmed|settings-bring-over|settings-bring-over-dialog|settings-bring-over-unfinished|other-owner|settings-limits|settings-no-limit|settings-limit-reached|settings-runs-off|member-limits|member-settings-spend|repeating-empty)$|^calendar-grid-|^look-'; then
   if printf '%s\n' "$@" | grep -qx 'calendar-off'; then
     echo "capture-ui: calendar-off needs the calendar switched off; name it in a run of its own" >&2
     exit 2
   fi
   export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1
+fi
+# The grid screens add a fortnight of planned work and each kind of blocked time to that sandbox (seed.mjs).
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-grid-'; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_GRID=1
+fi
+# The repeat screens add repeating Todos, and the day's work the planner fits around them, to that sandbox (seed.mjs).
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-repeat-(week|day|phone)$'; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_REPEATS=1
+fi
+# The Planned line's screens read a Todo planned over three days, one with no plan and one a repeating Todo made (seed.mjs).
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "planned-live.mjs" ]] || { [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^todo-planned-'; }; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_PLANNED=1
 fi
 "$NODE_BIN" "$CAPTURE_DIR/seed.mjs" db "$SANDBOX_HOME" "$REPO"
 STARTED=1

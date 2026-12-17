@@ -1,0 +1,92 @@
+import { logger } from "../shared/logger.js";
+import { opencodeToolNames } from "../sessions/held/tools.js";
+import { checkHeldAgentPermissions } from "../sessions/held/opencode-check.js";
+import type { HeldViolation } from "../sessions/held/failure.js";
+import type { HeldTurn } from "../sessions/held/turn.js";
+import { record, str } from "./opencode-v2-events.js";
+import { sessionRoute, v2Request, v2WaitMcpReady, type V2Endpoint } from "./opencode-v2-api.js";
+
+/**
+ * opencode's side of the hold (sessions/held). Before each message is posted the gateway reads back the agent's
+ * permissions and then the session's own, as one list, and posts only if it holds the session to its tools. The
+ * message is also kept from the engine until the gateway's server has handed over its tools.
+ */
+
+type Fault = Pick<HeldViolation, "kind" | "reason">;
+
+export interface HeldTiming {
+  /** How long the gateway's server has to connect. */
+  mcpMs: number;
+  /** How long opencode has to load the folder, so that it knows the agent. */
+  agentMs: number;
+  settleMs: number;
+  pollMs: number;
+}
+
+export const HELD_TIMING: HeldTiming = { mcpMs: 20_000, agentMs: 10_000, settleMs: 1_000, pollMs: 250 };
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The agent's rules as the server lists them: it answers `[]` until the folder has loaded. */
+async function readAgentRules(server: V2Endpoint, agent: string, timing: HeldTiming): Promise<unknown> {
+  const deadline = Date.now() + timing.agentMs;
+  for (;;) {
+    const listed = await v2Request(server, "GET", "/api/agent").catch(() => []);
+    const found = (Array.isArray(listed) ? listed : []).map(record).find((entry) => str(entry?.name) === agent || str(entry?.id) === agent);
+    const rules = found?.permissions;
+    if (Array.isArray(rules) && rules.length > 0) return rules;
+    if (Date.now() > deadline) return undefined;
+    await sleep(timing.pollMs);
+  }
+}
+
+/**
+ * Whether this session may be sent its message: the gateway's server has connected, and the agent's rules and the
+ * session's own hold it to the gateway's tools. Undefined when it may. Throws nothing: what cannot be read is a fault,
+ * "missing" when the engine did not answer and "loose" only when an answer was read and is wrong.
+ */
+export async function checkHeldOpencodeSession(
+  server: V2Endpoint,
+  held: HeldTurn,
+  sessionId: string,
+  agent: string | undefined,
+  timing: HeldTiming = HELD_TIMING,
+): Promise<Fault | undefined> {
+  try {
+    const notConnected = await v2WaitMcpReady(server, [held.serverName], { timeoutMs: timing.mcpMs, settleMs: timing.settleMs });
+    if (notConnected.length > 0) return { kind: "missing", reason: "the gateway's tools did not reach the engine in time" };
+    if (!agent) return { kind: "loose", reason: "the session was not given the held agent" };
+    const agentRules = await readAgentRules(server, agent, timing);
+    const session = record(await v2Request(server, "GET", sessionRoute(sessionId)));
+    const verdict = checkHeldAgentPermissions(agentRules, session?.permissions, opencodeToolNames(held.tools, held.serverName));
+    if (verdict.ok) return undefined;
+    return { kind: verdict.kind === "slow" ? "missing" : "loose", reason: verdict.reason };
+  } catch (err) {
+    logger.warn(`Held opencode session ${sessionId}: the hold could not be read back: ${err instanceof Error ? err.message : String(err)}`);
+    // An error while reading (a dropped connection, a timeout) is an engine that did not answer, not an answer that was wrong.
+    return { kind: "missing", reason: "the session's permissions could not be read" };
+  }
+}
+
+/** Whether a call to this tool is outside the session's list, a call whose name is not known being taken for one. */
+export function toolOutsideList(held: HeldTurn, name: string | undefined): boolean {
+  if (name === undefined) return true;
+  return !opencodeToolNames(held.tools, held.serverName).includes(name);
+}
+
+/** The environment a held server is started with, over the ordinary one: its own home and configuration, the usual data folder. */
+export function heldServerEnvironment(base: Record<string, string>, own: { home: string; config: string; state: string }, real: { data: string; cache?: string }): Record<string, string> {
+  // The user's other ways of giving opencode configuration go too: a folder of it, inline text, a permissions setting.
+  const { OPENCODE_CONFIG_DIR: _dir, OPENCODE_CONFIG_CONTENT: _inline, OPENCODE_PERMISSION: _permission, ...kept } = base;
+  return {
+    ...kept,
+    HOME: own.home,
+    XDG_CONFIG_HOME: own.config,
+    XDG_STATE_HOME: own.state,
+    XDG_DATA_HOME: real.data,
+    ...(real.cache ? { XDG_CACHE_HOME: real.cache } : {}),
+    OPENCODE_DISABLE_AUTOUPDATE: "1",
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE: "1",
+  };
+}

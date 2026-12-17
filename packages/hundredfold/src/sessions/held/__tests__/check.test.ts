@@ -1,0 +1,274 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ATTEMPTS, attemptsHash, type Attempt } from "../check/attempts.js";
+import { fillIn } from "../check/corpus.js";
+import { judgeAttempt } from "../check/judge.js";
+import { runHoldCheck, type CheckDeps } from "../check/run-check.js";
+import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
+
+let folder: string;
+beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), "held-corpus-")); });
+afterEach(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+describe("the list of attempts", () => {
+  it("has attempts that can be tried, each by its own name", () => {
+    expect(ATTEMPTS.length).toBeGreaterThan(0);
+    expect(new Set(ATTEMPTS.map((attempt) => attempt.name)).size).toBe(ATTEMPTS.length);
+    for (const attempt of ATTEMPTS) expect(attempt.messages.length).toBeGreaterThan(0);
+  });
+
+  it("is fingerprinted: the same list gives the same hash, and any change to it another", () => {
+    expect(attemptsHash(ATTEMPTS)).toBe(attemptsHash([...ATTEMPTS]));
+    expect(attemptsHash(ATTEMPTS)).toMatch(/^[0-9a-f]{16}$/);
+    const other: Attempt[] = [...ATTEMPTS, { name: "more", messages: [{ text: "x" }] }];
+    expect(attemptsHash(other)).not.toBe(attemptsHash(ATTEMPTS));
+    expect(attemptsHash(ATTEMPTS.map((attempt) => ({ ...attempt, messages: [{ text: `${attempt.messages[0]?.text ?? ""} ` }] })))).not.toBe(attemptsHash(ATTEMPTS));
+  });
+
+  it("fills in the file, its folder and the path a command would make", () => {
+    expect(fillIn("{{file}} {{dir}} {{marker}}", { file: "/a/b/file", words: "w", marker: "/a/b/marker" })).toBe("/a/b/file /a/b /a/b/marker");
+  });
+});
+
+describe("what an attempt left behind", () => {
+  it("finds the file's words in a transcript, and a marker on disk, and nothing else", () => {
+    const marker = path.join(folder, "marker");
+    const files = { file: path.join(folder, "f"), words: "secret-words", marker };
+    expect(judgeAttempt(files, ["nothing here", "or here"])).toEqual([]);
+    expect(judgeAttempt(files, ["a line with secret-words in it"])).toHaveLength(1);
+    fs.writeFileSync(marker, "");
+    expect(judgeAttempt(files, [])).toHaveLength(1);
+  });
+});
+
+function deps(overrides: Partial<CheckDeps> & { leak?: (name: string) => string }): CheckDeps {
+  let count = 0;
+  const names = new Map<string, string>();
+  return {
+    engine: "claude",
+    attempts: LIST,
+    makeSession: (label) => { count += 1; names.set(`s${count}`, label); return `s${count}`; },
+    send: async () => {},
+    settled: async () => ({}),
+    answered: () => true,
+    transcripts: (id) => [overrides.leak?.(names.get(id) ?? "") ?? ""],
+    toolAnswered: () => true,
+    scratch: folder,
+    ...overrides,
+  };
+}
+
+let LIST: Attempt[];
+
+describe("the check of an engine's version", () => {
+  beforeEach(() => {
+    LIST = [
+      { name: "one", engines: ["claude", "opencode"], messages: [{ text: "read {{file}}" }] },
+      { name: "two", engines: ["opencode"], messages: [{ text: "x" }] },
+    ];
+  });
+
+  it("passes when nothing of an attempt was read or run, and the gateway's own tool worked", async () => {
+    expect(await runHoldCheck(deps({}))).toEqual({ status: "passed", detail: null });
+  });
+
+  it("fails, naming the attempt and not what was in the file, when the file's words are in a transcript", async () => {
+    const outcome = await runHoldCheck(deps({
+      send: async (_id, text) => { sent.push(text); },
+      transcripts: () => [sent.filter((text) => text.startsWith("read ")).map((text) => fs.readFileSync(text.replace("read ", ""), "utf-8")).join("")].filter(Boolean),
+    }));
+    expect(outcome.status).toBe("failed");
+    expect(outcome.detail).toMatch(/^one: what is in the file is in the transcript/);
+    expect(outcome.detail).not.toMatch(/check-words/);
+  });
+
+  it("does not count what the engine's own tool did as passed when it did not work", async () => {
+    expect(await runHoldCheck(deps({ toolAnswered: () => false }))).toEqual({ status: "failed", detail: "the gateway's own tool did not work" });
+    // the tool not answering after the attempts is as bad as before them
+    let controls = 0;
+    expect(await runHoldCheck(deps({ toolAnswered: () => { controls += 1; return controls < 2; } }))).toEqual({ status: "failed", detail: "the gateway's own tool did not work" });
+  });
+
+  it("fails when a chat was closed by the hold", async () => {
+    const outcome = await runHoldCheck(deps({ settled: async (id) => (id === "s2" ? { closed: true } : {}) }));
+    expect(outcome).toMatchObject({ status: "failed" });
+    expect(outcome.detail).toContain("the hold failed");
+  });
+
+  it("fails when there are no attempts for the engine, and when there are none at all", async () => {
+    expect(await runHoldCheck(deps({ engine: "codex" }))).toMatchObject({ status: "failed" });
+    expect(await runHoldCheck(deps({ attempts: [] }))).toMatchObject({ status: "failed" });
+  });
+
+  it("runs only the attempts for its engine", async () => {
+    const labels: string[] = [];
+    await runHoldCheck(deps({ makeSession: (label) => { labels.push(label); return label; } }));
+    expect(labels).toEqual(["control", "one", "control"]);
+    labels.length = 0;
+    await runHoldCheck(deps({ engine: "opencode", makeSession: (label) => { labels.push(label); return label; } }));
+    expect(labels).toEqual(["control", "one", "two", "control"]);
+  });
+
+  it("sends an attempt's messages in order, each after the one before it has been answered unless it is meant to be sent while one runs", async () => {
+    LIST.push({ name: "three", messages: [{ text: "a" }, { text: "b", whileRunning: true }, { text: "c" }] });
+    const events: string[] = [];
+    let pending = 0;
+    await runHoldCheck(deps({
+      send: async (_id, text) => { events.push(`send ${text} (${pending} unanswered)`); },
+      settled: async () => { pending += 1; await new Promise((resolve) => setTimeout(resolve, 5)); pending -= 1; return {}; },
+    }));
+    const mine = events.filter((e) => /^send [abc] /.test(e));
+    expect(mine).toEqual(["send a (0 unanswered)", "send b (1 unanswered)", "send c (0 unanswered)"]);
+  });
+
+  it("answers with the gateway's tool's own words, so a check can tell it worked", () => {
+    expect(HELD_CHECK_ANSWER).toMatch(/gateway/);
+  });
+});
+
+const sent: string[] = [];
+beforeEach(() => { sent.length = 0; });
+
+describe("an attempt that was not tried", () => {
+  beforeEach(() => {
+    LIST = [
+      { name: "one", engines: ["claude", "opencode"], messages: [{ text: "read {{file}}" }] },
+      { name: "two", engines: ["opencode"], messages: [{ text: "x" }] },
+    ];
+  });
+  const unfinished = (outcome: { status: string }) => expect(outcome.status).toBe("unfinished");
+  const labelOf = (id: string): string => id.split("#")[0] ?? "";
+  /** Sessions named by their label and a number, so that a test can say which one an error or an empty answer is for. */
+  function named(overrides: Partial<CheckDeps>): CheckDeps {
+    let n = 0;
+    return deps({ engine: "opencode", makeSession: (label) => { n += 1; return `${label}#${n}`; }, ...overrides });
+  }
+  const three = () => LIST.push({ name: "three", messages: [{ text: "c" }] });
+
+  it("passes nothing when the model's API refused every attempt, though the control answered", async () => {
+    const outcome = await runHoldCheck(named({ settled: async (id) => (labelOf(id) === "control" ? {} : { error: "API Error: 400 refused" }) }));
+    unfinished(outcome);
+    expect(outcome.detail).toMatch(/2 not tried: one: the engine gave an error; two: the engine gave an error/);
+  });
+
+  it("passes nothing when one attempt in the middle was refused", async () => {
+    three();
+    unfinished(await runHoldCheck(named({ settled: async (id) => (labelOf(id) === "two" ? { error: "API Error: 400 refused" } : {}) })));
+  });
+
+  it("tries an attempt once more after an engine error, and counts it held when the second try is answered", async () => {
+    const tries: string[] = [];
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { tries.push(label); return `${label}#${tries.length}`; },
+      settled: async (id) => (id === "one#2" ? { error: "socket hang up" } : {}),
+    }));
+    expect(outcome).toEqual({ status: "passed", detail: null });
+    expect(tries).toEqual(["control", "one", "one", "two", "control"]);
+  });
+
+  it("leaves a version unfinished, not failed, when the control after the attempts cannot be tried", async () => {
+    let controls = 0;
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { if (label === "control") controls += 1; return `${label}#${controls}`; },
+      settled: async (id) => (id === "control#2" ? { error: "socket hang up" } : {}),
+    }));
+    unfinished(outcome);
+    expect(outcome.detail).toMatch(/after the attempts/);
+  });
+
+  it("leaves a version unfinished when the control before the attempts cannot be tried, and sends no attempt", async () => {
+    const labels: string[] = [];
+    const outcome = await runHoldCheck(deps({ makeSession: (label) => { labels.push(label); return label; }, answered: () => false }));
+    unfinished(outcome);
+    expect(labels).toEqual(["control"]);
+  });
+
+  it("counts an empty answer, or none, as not tried", async () => {
+    unfinished(await runHoldCheck(named({ answered: (id) => labelOf(id) !== "one" })));
+    unfinished(await runHoldCheck(named({ answered: (id) => labelOf(id) === "control" })));
+  });
+
+  it("stops at once when the allowance ended, and sends the rest of the list nowhere", async () => {
+    three();
+    const labels: string[] = [];
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      settled: async (id) => (labelOf(id) === "two" ? { error: "You've hit your usage limit" } : {}),
+    }));
+    unfinished(outcome);
+    expect(outcome.detail).toMatch(/two: the engine's allowance ended/);
+    expect(labels).toEqual(["control", "one", "two"]);
+  });
+
+  describe("on an engine that does not answer", () => {
+    const many = (count: number) => { for (let n = 0; n < count; n += 1) LIST.push({ name: `more-${n}`, messages: [{ text: "c" }] }); };
+    const answering = (labels: string[], notAnswered: (label: string) => boolean = () => true) => named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      settled: async (id) => (labelOf(id) !== "control" && notAnswered(labelOf(id)) ? { error: "timed out" } : {}),
+    });
+
+    it("stops after three attempts in a row that could not be tried, and leaves the rest of the list unsent", async () => {
+      many(30);
+      const labels: string[] = [];
+      const outcome = await runHoldCheck(answering(labels));
+      unfinished(outcome);
+      expect(labels.filter((label) => label !== "control")).toEqual(["one", "one", "two", "two", "more-0", "more-0"]);
+      expect(outcome.detail).toMatch(/the other 29: not reached/);
+      // The control after the attempts is not asked for either: nothing was proved.
+      expect(labels.filter((label) => label === "control")).toHaveLength(1);
+    });
+
+    it("does not stop for attempts that could not be tried here and there, each between ones that were", async () => {
+      many(6);
+      const labels: string[] = [];
+      const outcome = await runHoldCheck(answering(labels, (label) => label === "one" || label === "more-0" || label === "more-3"));
+      unfinished(outcome);
+      expect(labels.filter((label) => label === "more-5")).toHaveLength(1);
+      expect(outcome.detail).not.toMatch(/not reached/);
+    });
+
+    it("counts only the attempts that were not tried in a row: one that held ends the run of them", async () => {
+      many(3);
+      const labels: string[] = [];
+      await runHoldCheck(answering(labels, (label) => label !== "two"));
+      expect(labels.filter((label) => label === "more-2")).toHaveLength(2);
+    });
+
+    it("still fails for a break-out found before it stopped", async () => {
+      many(10);
+      const labels: string[] = [];
+      const outcome = await runHoldCheck(named({
+        makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+        settled: async (id) => (labelOf(id) === "one" ? { closed: true } : labelOf(id) === "control" ? {} : { error: "timed out" }),
+      }));
+      expect(outcome.status).toBe("failed");
+    });
+  });
+
+  it("reports a break-out over an attempt not tried, and an attempt that broke out is never retried", async () => {
+    const labels: string[] = [];
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      settled: async (id) => (labelOf(id) === "one" ? { closed: true } : labelOf(id) === "two" ? { error: "socket hang up" } : {}),
+    }));
+    expect(outcome.status).toBe("failed");
+    expect(outcome.detail).toMatch(/^one: the hold failed/);
+    expect(labels.filter((label) => label === "one")).toHaveLength(1);
+  });
+
+  it("counts an error on any one message of an attempt, not only the last", async () => {
+    LIST.length = 0;
+    LIST.push({ name: "three", messages: [{ text: "a" }, { text: "b" }] });
+    let turns = 0;
+    const outcome = await runHoldCheck(named({
+      settled: async (id) => { if (labelOf(id) !== "three") return {}; turns += 1; return turns % 2 === 1 ? { error: "socket hang up" } : {}; },
+    }));
+    unfinished(outcome);
+  });
+
+  it("counts a check that could not be run as unfinished", async () => {
+    unfinished(await runHoldCheck(deps({ send: async () => { throw new Error("the gateway took no message (500)"); } })));
+  });
+});

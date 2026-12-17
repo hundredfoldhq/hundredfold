@@ -6,6 +6,7 @@ import { parseChange, type CalendarChange, type ChangeSource } from "./changes.j
 import { eventOfChange } from "./google/event-changes.js";
 import { hearRunSession } from "./privacy/calendar-replies.js";
 import { personSlots, readsExternalEvents, type Visibility } from "./privacy/readable.js";
+import { hearWords, wordsOfChanges, type ChangeWords, type WordSet } from "./privacy/words.js";
 import { readRun } from "./runs/store.js";
 import { ownerStanding } from "./series-access.js";
 import { isUndoable, todoOfChange } from "./undo-change.js";
@@ -57,6 +58,43 @@ function reasonFor(db: DatabaseType, visibility: Visibility, change: CalendarCha
   return run && hearRunSession(db, visibility, run.sessionId, heard) ? change.reason : null;
 }
 
+/**
+ * An image with the private words this reader may have put back in it (C57.1). The record holds none: a field it has
+ * no words for, or whose words this reader may not read, stays as the record has it, which is null.
+ */
+function withWords(
+  db: DatabaseType, visibility: Visibility, image: CalendarChange["before"], held: WordSet | undefined, heard: Set<string>,
+): CalendarChange["before"] {
+  if (!image || !held) return image;
+  const given = [...held].flatMap(([field, words]) => (field in image ? [[field, hearWords(db, visibility, words, heard)] as const] : []));
+  return { ...image, ...Object.fromEntries(given.filter(([, words]) => words !== undefined)) };
+}
+
+/**
+ * A change's reason as this reader may have it, and whether one is being held back from them: private words kept apart from the
+ * record that they may not read, or a run's words whose session carried a board they are not on. A reply that says only `null`
+ * would read as no reason given.
+ */
+function reasonOf(
+  db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>,
+): { reason: string | null; reasonWithheld?: true } {
+  const spoken = hearWords(db, visibility, held?.reason, heard);
+  if (spoken !== undefined) return { reason: spoken };
+  const reason = reasonFor(db, visibility, change, heard);
+  const heldBack = reason === null && (held?.reason !== undefined || Boolean(change.reason));
+  return heldBack ? { reason: null, reasonWithheld: true } : { reason };
+}
+
+/** The images and the reason of a change as this reader may have them: with the private words they may read put back in. */
+function told(db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>) {
+  const todoId = todoOfChange(change);
+  return {
+    before: withWords(db, visibility, listed(change.before, todoId), held?.before, heard),
+    after: withWords(db, visibility, listed(change.after, todoId), held?.after, heard),
+    ...reasonOf(db, visibility, change, held, heard),
+  };
+}
+
 export interface ChangesQuery {
   owner: string;
   limit: number;
@@ -72,12 +110,15 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     `${CHANGE_SELECT} WHERE owner = ? AND at > ? AND actor NOT IN (SELECT value FROM json_each(?)) AND (? IS NULL OR source = ?)
       ORDER BY at DESC, rowid DESC LIMIT ${SCAN_LIMIT}`,
   ).all(query.owner, query.since ?? "", own, query.source, query.source).map(parseChange);
-  return rows.filter((change) => !isRepeated(change) && mayReadChange(db, visibility, change)).slice(0, query.limit).map((change) => {
+  const page = rows.filter((change) => !isRepeated(change) && mayReadChange(db, visibility, change)).slice(0, query.limit);
+  const kept = wordsOfChanges(db, page.map((change) => change.id));
+  return page.map((change) => {
     const { id, at, actor, source, entity, entityId } = change;
     const todoId = todoOfChange(change);
+    const held = kept.get(id);
     return {
-      id, at, actor, source, entity, entityId, before: listed(change.before, todoId), after: listed(change.after, todoId),
-      reason: reasonFor(db, visibility, change, heard), undoable: isUndoable(db, change),
+      id, at, actor, source, entity, entityId,
+      ...told(db, visibility, change, held, heard), undoable: isUndoable(db, change),
       // Named apart from the actor, which a member reads as a plain word.
       ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
       ...(todoId === undefined ? {} : { todoId, title: getWorkItem(todoId)?.title ?? null }),

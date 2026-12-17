@@ -23,9 +23,9 @@ export function NewChatModelSection({ modelControl, fallbackControl }: NewChatCo
   )
 }
 
-export function NewChatInspector({ layout, onClose, topInset, ...controls }: NewChatControls & Pick<ChatInspectorProps, 'layout' | 'onClose' | 'topInset'>) {
+export function NewChatInspector({ layout, topInset, ...controls }: NewChatControls & Pick<ChatInspectorProps, 'layout' | 'topInset'>) {
   return (
-    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset}>
+    <InspectorFrame layout={layout} topInset={topInset}>
       <NewChatModelSection {...controls} />
     </InspectorFrame>
   )

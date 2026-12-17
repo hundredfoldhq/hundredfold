@@ -81,7 +81,7 @@ function stopKeyOf(employee: string): string {
 
 /** Which logins the provider accepts. */
 const accepts = { default: true, work: true, remote: true, acme: true, other: true, grok: true, codex: true };
-const runs: Array<{ engine: string; sessionId: string; prompt: string; attachments: string[]; operatorTurn: boolean; at: number }> = [];
+const runs: Array<{ engine: string; sessionId: string; prompt: string; attachments: string[]; operatorTurn: boolean; typedText: string | undefined; at: number }> = [];
 let failAnyway: Record<string, string> = {};
 /** Logins at their usage limit: accepted, and not answered. */
 let limited: Partial<typeof accepts> = {};
@@ -105,7 +105,7 @@ function engine(name: string): Engine {
     name,
     run: async (opts: EngineRunOpts): Promise<EngineResult> => {
       const sessionId = opts.sessionId!;
-      runs.push({ engine: name, sessionId, prompt: opts.prompt, attachments: opts.attachments ?? [], operatorTurn: registry.getSession(sessionId)?.attemptOperatorTurn === true, at: Date.now() });
+      runs.push({ engine: name, sessionId, prompt: opts.prompt, attachments: opts.attachments ?? [], operatorTurn: registry.getSession(sessionId)?.attemptOperatorTurn === true, typedText: opts.typedText, at: Date.now() });
       if (runs.length > diesAfter) accepts.default = false;
       if (!accepts[loginOf(name, opts)]) opts.onStream?.({ type: "text", content: REFUSAL[name]! }); // as the CLIs do
       if (!accepts[loginOf(name, opts)]) return { sessionId: "", result: "", error: REFUSAL[name]!, ...(name === "claude" ? { numTurns: 1 } : {}) };
@@ -686,6 +686,16 @@ describe("a turn with no queue row", () => {
     expect(ids((await press(context, CLAUDE)).restarted)).toEqual([session.id]);
     await idle(session);
     expect(runs.map((entry) => entry.prompt)).toEqual(["from a phone"]);
+  });
+
+  it("claims none of its words as typed, since what was kept does not say which were", async () => {
+    const context = gateway();
+    const session = chat(undefined, { source: "slack", connector: "slack" });
+    refusedTurn(session, "[Thread context: somebody's words]\n\na reply", [], true);
+    await press(context, CLAUDE);
+    await idle(session);
+    expect(runs).toMatchObject([{ operatorTurn: true, prompt: "[Thread context: somebody's words]\n\na reply" }]);
+    expect(runs[0]!.typedText).toBeUndefined();
   });
 
   for (const source of ["telegram", "cron"]) {

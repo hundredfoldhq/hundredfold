@@ -41,6 +41,8 @@ export function releaseUnfinished(db: DatabaseType, set: ChangeSet, now: number)
 }
 
 export interface Span { start: string; end: string }
+/** Why a block moved to a later day: what the calendar did on a person's behalf, and not a time they set. */
+export const LIGHTENED = "Moved to a later day to lighten this one";
 export interface DeferredMove { blockId: string; todoId: string; from: Span; to: Span }
 export interface Deferred { date: string; moved: DeferredMove[]; added: Array<{ blockId: string; todoId: string } & Span> }
 
@@ -153,7 +155,7 @@ function replacementFor(day: Day, trial: PlacerResult, taken: readonly PlacerBlo
 function applyReplacement(db: DatabaseType, set: ChangeSet, { from, to }: Replacement, done: Deferred): void {
   const blocks: WorkBlock[] = from.map((id) => readBlock(db, id)!);
   const { todoId } = blocks[0]!;
-  const why = "Moved to a later day to lighten this one";
+  const why = LIGHTENED;
   to.forEach(({ start, end }, index) => {
     const block = blocks[index];
     if (!block) {
@@ -174,7 +176,7 @@ export interface DeferRequest { date: string; config: CalendarConfigSource; now:
  * deadline stays where it is, and the next candidate is tried in its place.
  */
 export function deferDay(db: DatabaseType, set: ChangeSet, { date, config, now }: DeferRequest): Deferred {
-  const day = dayOf(buildSnapshot(db, set.owner, config).snapshot, date, now);
+  const day = dayOf(buildSnapshot(db, set.owner, config, undefined, now).snapshot, date, now);
   const done: Deferred = { date, moved: [], added: [] };
   const excess = excessOf(day);
   if (excess <= 0) return done;

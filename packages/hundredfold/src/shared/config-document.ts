@@ -40,22 +40,40 @@ export function patchConfigFile(configPath: string, entries: ConfigPatchEntry[])
     const code = (err as NodeJS.ErrnoException).code;
     throw new ConfigDocumentError(`cannot read ${configPath}: ${(err as Error).message}`, code);
   }
+  const { text, changed } = patchedConfigText(raw, entries, configPath);
+  if (changed) writeConfigAtomic(configPath, text);
+  return changed;
+}
 
+/**
+ * What `raw` becomes with `entries` applied, and whether that differs, without writing anything, so a caller can check
+ * the result before it replaces the file. A key whose parent is present but empty (`calendar:` with nothing under it) is
+ * given a mapping to hold it, as an absent parent is.
+ */
+export function patchedConfigText(raw: string, entries: ConfigPatchEntry[], label = "config.yaml"): { text: string; changed: boolean } {
   const document = YAML.parseDocument(raw);
   if (document.errors.length) {
-    throw new ConfigDocumentError(`${configPath} is not valid YAML: ${document.errors[0].message}`);
+    throw new ConfigDocumentError(`${label} is not valid YAML: ${document.errors[0].message}`);
   }
 
   let changed = false;
   for (const { path, value } of entries) {
     if (value === undefined) continue;
     if (document.getIn(path) === value) continue;
+    fillEmptyParents(document, path);
     document.setIn(path, value);
     changed = true;
   }
+  return { text: changed ? document.toString({ lineWidth: 0 }) : raw, changed };
+}
 
-  if (changed) writeConfigAtomic(configPath, document.toString({ lineWidth: 0 }));
-  return changed;
+/** `setIn` cannot step through a key that is there with no value; a mapping takes its place. */
+function fillEmptyParents(document: YAML.Document, path: (string | number)[]): void {
+  for (let depth = 1; depth < path.length; depth++) {
+    const parent = path.slice(0, depth);
+    const node = document.getIn(parent, true);
+    if (YAML.isScalar(node) && node.value === null) document.setIn(parent, document.createNode({}));
+  }
 }
 
 function writeConfigAtomic(configPath: string, contents: string): void {

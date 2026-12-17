@@ -20,7 +20,7 @@ import { SprintRailRow } from "../sprints/sprint-rail-row"
 import { ParentRailRow } from "./parent-rail-row"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
-import { agentOf, agentRowFor, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { Button } from "@/components/ui/button"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { formatDispatch } from "@/lib/schedule-time"
@@ -110,7 +110,9 @@ export function PropsRail({
 
   const statusPick = pick("status")
   const prioPick = pick("priority")
-  const { shown: showAgent, pick: assigneePick } = agentRowFor(pick, item)
+  const assigneePick = pick("assignee")
+  // A board member has no employee of their own to give a personal Todo to yet, so the row is theirs only while one holds it.
+  const showAgent = !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
@@ -300,7 +302,7 @@ export function PropsRail({
         {offersAutoStart && <AutoStartRow detail={detail} />}
       </div>
 
-      <ScheduleGroup key={item.id} detail={detail}>
+      <ScheduleGroup key={`schedule-${item.id}`} detail={detail}>
         <div className="relative">
           <RailRow quiet testId="rail-start" label="Start date" onOpen={startPick?.onOpen} open={startPick?.open}>
             <CalendarClock size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
@@ -333,7 +335,7 @@ export function PropsRail({
         </RailRow>
         {deptPick?.picker}
       </div>
-      {operatorControls && <ParentRailRow key={item.id} detail={detail} />}
+      {operatorControls && <ParentRailRow key={`parent-${item.id}`} detail={detail} />}
       {operatorControls && <SprintRailRow detail={detail} editable={!!rowFor} />}
       <CreatedByRow detail={detail} byName={byName} />
       {operatorControls && detail.spendUsd !== null && <RailRow quiet testId="rail-spend">

@@ -79,7 +79,7 @@ describe('the phone context line and sheet', () => {
     expect(sheet.className).toContain('overflow-hidden')
     const aside = within(sheet).getByRole('complementary', { name: 'Context inspector' })
     expect(aside.getAttribute('data-chat-inspector')).toBe('sheet')
-    // The sheet has its own close; the column's hide button is not drawn in it.
+    // The sheet has its own close; no hide button is drawn in its header.
     expect(within(sheet).queryByRole('button', { name: 'Hide Context' })).toBeNull()
     expect(await within(sheet).findByRole('region', { name: 'Model' })).toBeTruthy()
     expect(within(sheet).getByRole('button', { name: 'Opus · High' })).toBeTruthy()

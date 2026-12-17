@@ -24,7 +24,7 @@ export function Anchored({ sheet, label, side = "right", trigger, open: given, o
       <>
         {cloneElement(trigger, { onClick: () => set(true) })}
         <Dialog open={open} onOpenChange={set}>
-          <DialogContent placement="sheet-bottom" showCloseButton={false}>
+          <DialogContent placement="sheet-bottom" showCloseButton={false} className="cal !gap-3">
             <DialogTitle className="sr-only">{label}</DialogTitle>
             {children(close)}
           </DialogContent>
@@ -35,7 +35,7 @@ export function Anchored({ sheet, label, side = "right", trigger, open: given, o
   return (
     <Popover open={open} onOpenChange={set}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent side={side} aria-label={label} className="max-h-[min(70vh,600px)] w-[320px] overflow-y-auto p-3">
+      <PopoverContent side={side} aria-label={label} className="max-h-[min(76vh,640px)] w-[340px] max-w-[calc(100vw-24px)] overflow-y-auto p-4">
         {children(close)}
       </PopoverContent>
     </Popover>

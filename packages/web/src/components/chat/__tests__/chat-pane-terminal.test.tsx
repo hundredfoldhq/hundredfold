@@ -31,8 +31,8 @@ vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActiv
 vi.mock('@/components/chat/cli-keybar', () => ({ CliKeybar: () => null }))
 // A console's context inspector holds its details; it reads its own queries, so here it only says whose it is.
 vi.mock('@/components/consoles/console-inspector', () => ({
-  ConsoleInspector: ({ sessionId, layout, onClose }: { sessionId: string; layout: string; onClose: () => void }) => (
-    <aside aria-label="Console context" data-session={sessionId} data-layout={layout}><button type="button" onClick={onClose}>Hide the console context</button></aside>
+  ConsoleInspector: ({ sessionId, layout }: { sessionId: string; layout: string }) => (
+    <aside aria-label="Console context" data-session={sessionId} data-layout={layout} />
   ),
 }))
 vi.mock('@/components/chat/terminal-pane-body', () => ({
@@ -84,17 +84,21 @@ describe('ChatPane for a terminal session', () => {
     expect(screen.queryByRole('complementary', { name: 'Context inspector' })).toBeNull()
   })
 
-  it('folds the console\'s inspector to the chat\'s toggle and opens it again, and remembers it for that console', () => {
+  it('folds the console\'s inspector to the rail toggle and opens it again, and remembers it for that console', () => {
     live.session = { id: 's1', status: 'idle', engine: 'terminal', source: 'terminal' }
     live.hydrating = false
     const { unmount } = renderPane()
-    fireEvent.click(screen.getByRole('button', { name: 'Hide the console context' }))
+    const context = () => screen.getByRole('button', { name: 'Context' })
+    expect(context().getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(context())
     expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
+    expect(context().getAttribute('aria-pressed')).toBe('false')
     unmount()
     renderPane()
     expect(screen.queryByRole('complementary', { name: 'Console context' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    fireEvent.click(context())
     expect(screen.getByRole('complementary', { name: 'Console context' })).toBeTruthy()
+    expect(context().getAttribute('aria-pressed')).toBe('true')
   })
   it('has only Context on the rail, and its icon hides the bar even when Sessions was what was last asked for', () => {
     live.session = { id: 's1', status: 'idle', engine: 'terminal', source: 'terminal' }

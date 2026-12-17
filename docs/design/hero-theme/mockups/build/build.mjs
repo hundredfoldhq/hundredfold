@@ -10,7 +10,10 @@ export const SCREENS = ["chat", "chat-solo", "viewer", "console", "board", "todo
   "m-chat", "m-board", "m-todo", "m-calendar", "m-viewer", "m-console",
   // calendar states (spec 013) the first 18 screens do not draw
   "cal-side", "cal-risk", "cal-moved", "cal-google", "cal-series", "cal-dayoff", "board-private", "m-cal-home", "m-cal-sheet", "m-cal-risk"];
-export const MOBILE = new Set(SCREENS.filter(s => s.startsWith("m-")));
+// A concept may draw its own set of screens (`screenLabels`) at its own sizes (`sizes`); the rest draw the ones above.
+export const screensOf = c => c.meta.screenLabels ? Object.keys(c.meta.screenLabels) : SCREENS;
+const isMobile = s => s.startsWith("m-");
+export const sizeOf = (c, s) => c.meta.sizes?.[s] || (isMobile(s) ? { width: 390, height: 844 } : { width: 1440, height: 900 });
 
 const RESET = `*,*::before,*::after{box-sizing:border-box}html,body{height:100%;margin:0}body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 button,input,select,textarea{font:inherit;color:inherit}a{color:inherit;text-decoration:none}svg.ic{flex:none;display:inline-block;vertical-align:middle}
@@ -35,14 +38,15 @@ export async function buildConcept(id) {
   const out = path.join(root, "site", id);
   fs.mkdirSync(out, { recursive: true });
   const ctx = { data, icon, href: s => `${s}.html`, id };
-  const missing = SCREENS.filter(s => typeof c.screens[s] !== "function");
+  const screens = screensOf(c);
+  const missing = screens.filter(s => typeof c.screens[s] !== "function");
   if (missing.length) throw new Error(`${id}: missing screens ${missing.join(", ")}`);
-  for (const s of SCREENS) {
+  for (const s of screens) {
     const body = c.screens[s](ctx);
     const html = `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8">
-<meta name="viewport" content="${MOBILE.has(s) ? "width=device-width,initial-scale=1,viewport-fit=cover" : "width=1440"}"><title>${c.meta.name} · ${s}</title>
+<meta name="viewport" content="${isMobile(s) ? "width=device-width,initial-scale=1,viewport-fit=cover" : `width=${sizeOf(c, s).width}`}"><title>${c.meta.name} · ${s}</title>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="../fonts/fonts.css">${(c.meta.stylesheets || []).map(h => `<link rel="stylesheet" href="${h}">`).join("")}<style>${RESET}\n${c.css}</style><script>${BOOT}</script></head>
-<body class="screen-${s}${MOBILE.has(s) ? " is-mobile" : " is-desktop"}">${body}</body></html>`;
+<body class="screen-${s}${isMobile(s) ? " is-mobile" : " is-desktop"}">${body}</body></html>`;
     fs.writeFileSync(path.join(out, `${s}.html`), html);
   }
   // concept metadata for the index / overview pages

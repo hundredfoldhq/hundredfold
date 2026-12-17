@@ -102,7 +102,8 @@ export function useTodoSessions(id: string | null | undefined, item?: { status: 
     staleTime: 10_000,
   })
   const { data: tree } = useQuery({
-    queryKey: sessionTreeQueryKey(id ?? ""),
+    // Whom the Todo is given to changes whether Dispatch starts anything (a personal Todo starts its own employee, and with none starts nobody), so it is read again.
+    queryKey: [...sessionTreeQueryKey(id ?? ""), item?.assignee ?? ""],
     queryFn: () => getWorkItemSessionTree(id!),
     enabled: !!id,
     staleTime: 10_000,

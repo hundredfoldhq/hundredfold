@@ -313,7 +313,7 @@ const idOf = (session) => session?.id ?? null
 
 // The capture reads ids from here so screens can be addressed without printing them anywhere a
 // screenshot could show.
-function writeFixtures(repo, list, todos) {
+function writeFixtures(repo, list, todos, extra = {}) {
   const chat = sandboxSession(list, 1, 'Chat layout QA')
   const delegation = sandboxSession(list, 2, 'Delegation flow')
   if (chat && todos[0]) mentionTodo(repo, chat.id, todos[0])
@@ -323,8 +323,22 @@ function writeFixtures(repo, list, todos) {
     delegationSession: idOf(delegation),
     sessionMessagesSession: idOf(sandboxSession(list, 4, 'Session messages')),
     sessionTreeSession: idOf(sandboxSession(list, 9, 'Build the export endpoint')),
+    ...extra,
   }
   fs.writeFileSync(path.join(sandboxHome, 'ui-capture-fixtures.json'), JSON.stringify(ids, null, 2))
+}
+
+// The operator's personal board with two Todos on it and a sub-Todo under the first, for the screens that show the person
+// there (the Todo's page, its board card, the new-Todo form).
+async function seedPersonalBoard(call) {
+  const { department } = await call('GET', '/api/boards/personal')
+  const ids = []
+  for (const title of ['Sort the shopping list', 'Book the dentist']) {
+    const { workItem } = await call('POST', '/api/work-items', { title, department, body: 'Neutral fixture used for interface captures.' })
+    ids.push(workItem.id)
+  }
+  await call('POST', '/api/work-items', { title: 'Check the pantry', parentId: ids[0], body: 'Neutral fixture used for interface captures.' })
+  return { personalBoard: department, personalTodos: ids }
 }
 
 async function seedApi(baseUrl, repo) {
@@ -363,7 +377,113 @@ async function seedApi(baseUrl, repo) {
   await seedSprints(call, created).catch((err) => console.warn(`sprints skipped: ${err.message}`))
   const sessions = await call('GET', '/api/sessions')
   const list = Array.isArray(sessions) ? sessions : sessions.sessions ?? []
-  writeFixtures(repo, list, created)
+  const personal = process.env.HUNDREDFOLD_CAPTURE_SEED_PERSONAL ? await seedPersonalBoard(call) : {}
+  writeFixtures(repo, list, created, { ...personal, ...await seedCalendarScreens(repo, call) })
+}
+
+// What only some calendar screens need, each asked for by its own variable.
+async function seedCalendarScreens(repo, call) {
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_PAGES) seedCalendarHookRuns(repo)
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_REPEATS) await seedRepeats(call)
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_CRON_SERIES) await seedCronSeries(call)
+  if (process.env.HUNDREDFOLD_CAPTURE_SEED_GRID) await seedGrid(call)
+  return process.env.HUNDREDFOLD_CAPTURE_SEED_PLANNED ? seedPlanned(call) : {}
+}
+
+// A fortnight for the grid screens (the 24-hour grid, Week, Month, blocked time): planned work, deadlines, and each kind of
+// blocked time, with a day an earlier release changed. Days are counted from today in the calendar's zone.
+async function seedGrid(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const day = (offset) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(Date.now() + offset * 86_400_000))
+  const span = (offset, from, to) => ({ start: `${day(offset)}T${from}`, end: `${day(offset)}T${to}` })
+  const work = [['Write the quarterly summary', 150, 1], ['Review the design notes', 90, 2], ['Prepare the demo', 120, 2], ['Reply to the survey', 45, 3], ['Plan the offsite', 60, 2]]
+  for (const [index, [title, estimateMin, priority]] of work.entries()) {
+    const { workItem } = await call('POST', '/api/work-items', { title, priority, dueAt: day(2 + index), body: 'Neutral fixture used for interface captures.' })
+    const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
+    await call('PATCH', `/api/work-items/${workItem.id}/schedule`, { expectedVersion: version, autoSchedule: true, estimateMin, estimateKind: 'confirmed', minChunkMin: 30 })
+  }
+  // One under way at the 10:30 the grid's screens are photographed at, so that the time now is seen beside a card.
+  const { workItem: going } = await call('POST', '/api/work-items', { title: 'Answer the open questions', priority: 2, body: 'Neutral fixture used for interface captures.' })
+  await call('POST', '/api/calendar/blocks', { todoId: going.id, ...span(0, '10:00', '11:15') })
+  await call('POST', '/api/calendar/busy', { kind: 'block', ...span(1, '13:00', '14:30'), title: 'Writing', note: 'Deep work on the summary, no meetings please' })
+  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Team standup', ...span(1, '09:30', '09:45') })
+  await call('POST', '/api/calendar/busy', { kind: 'event', title: 'Planning meeting', ...span(2, '11:00', '12:00') })
+  await call('POST', '/api/calendar/busy', { kind: 'unavailable', title: 'School run', ...span(1, '15:00', '15:45') })
+  await call('POST', '/api/calendar/busy', { kind: 'unavailable', title: 'School run', ...span(2, '15:00', '15:45') })
+  await call('POST', '/api/calendar/time-off', { from: day(5), to: day(5), note: 'Away' })
+  await call('PUT', `/api/calendar/overrides/${day(3)}`, { kind: 'stop_early', ranges: [['00:00', '15:00']] })
+}
+
+// The Todos the Planned line is photographed on: one planned over three days, one with no plan, one made by a repeating
+// Todo (whose page says it repeats, and whose Activity says who made it), and the board that holds them.
+async function seedPlanned(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const body = 'Neutral fixture used for interface captures.'
+  const make = async (title) => (await call('POST', '/api/work-items', { title, body })).workItem
+  const schedule = async (id, patch) => {
+    const { version } = await call('GET', `/api/work-items/${id}/schedule`)
+    await call('PATCH', `/api/work-items/${id}/schedule`, { expectedVersion: version, ...patch })
+  }
+  const scheduled = await make('Prepare the quarterly summary')
+  await schedule(scheduled.id, { autoSchedule: true, estimateMin: 180, estimateKind: 'confirmed', minChunkMin: 30, dailyCapMin: 60 })
+  const none = await make('Book the venue')
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? 'general'
+  const { series } = await call('POST', '/api/calendar/series', {
+    board, kind: 'must_do', rule: { freq: 'daily', interval: 1 }, startsOn: today, fixedTime: '09:00', stackLimit: 5, template: { title: 'Stretch break', estimateMin: 15 },
+  })
+  return { plannedTodos: { scheduled: scheduled.id, none: none.id, occurrence: series.occurrences[0].todoId } }
+}
+
+// Repeats for the calendar-repeat screens: one habit three times a day (three repeats, as the editor makes them), one
+// with no set time, and two Todos the planner fits around them. Today and the next day's Todos are made at once, as the
+// gateway makes them; the days after are previews on the build that has them.
+// The Cron page's repeating Todos that start an employee: one at a set time, one as its day begins, and a paused one.
+async function seedCronSeries(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? 'general'
+  const base = { board, kind: 'skippable', startsOn: today, leadMin: 24 * 60 }
+  await call('POST', '/api/calendar/series', { ...base, rule: { freq: 'daily', interval: 1 }, fixedTime: '09:30', template: { title: 'Morning triage', assignee: 'eng-web', autoStart: true } })
+  await call('POST', '/api/calendar/series', { ...base, rule: { freq: 'weekly', interval: 1, days: ['mon', 'thu'] }, template: { title: 'Check the dependencies', assignee: 'eng-platform', autoStart: true } })
+  const { series } = await call('POST', '/api/calendar/series', { ...base, rule: { freq: 'monthly', interval: 1, monthDay: 1 }, template: { title: 'Quarterly review', assignee: 'eng-lead', autoStart: true } })
+  await call('PATCH', `/api/calendar/series/${series.id}`, { paused: true })
+}
+
+async function seedRepeats(call) {
+  await call('PATCH', '/api/calendar/settings', { enabled: true })
+  const { timeZone } = await call('GET', '/api/calendar/settings')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date())
+  const board = (await call('GET', '/api/calendar/series')).boards?.[0]?.value ?? 'general'
+  const base = { board, kind: 'must_do', rule: { freq: 'daily', interval: 1 }, startsOn: today, stackLimit: 20 }
+  for (const fixedTime of ['09:00', '13:00', '17:00']) {
+    await call('POST', '/api/calendar/series', { ...base, fixedTime, template: { title: 'Stretch break', estimateMin: 15 } })
+  }
+  await call('POST', '/api/calendar/series', { ...base, template: { title: 'Water the plants', estimateMin: 10 } })
+  for (const [title, estimateMin] of [['Write the quarterly summary', 150], ['Review the design notes', 90]]) {
+    const { workItem } = await call('POST', '/api/work-items', { title, priority: 2, body: 'Neutral fixture used for interface captures.' })
+    const { version } = await call('GET', `/api/work-items/${workItem.id}/schedule`)
+    await call('PATCH', `/api/work-items/${workItem.id}/schedule`, { expectedVersion: version, autoSchedule: true, estimateMin, estimateKind: 'confirmed', minChunkMin: 30 })
+  }
+}
+
+// Runs of a hook on calendar events, beside the Todo runs the Hooks page already lists: one on the operator's calendar
+// and one on a member's (which says whose it is and nothing of what failed). Written at the api step, once the gateway has
+// made the table. Times are between the Todo runs the seed has just made, so the two kinds are seen in order.
+function seedCalendarHookRuns(repo) {
+  const db = openDb(repo)
+  try {
+    const insert = db.prepare(`INSERT INTO calendar_hook_runs (id, hook_id, event, owner, payload_digest, action, status, chain, started_at, ended_at, error)
+      VALUES (?, 'calendar-watch', ?, ?, 'fixture', 'command', ?, '[]', ?, ?, ?)`)
+    const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString()
+    insert.run('chf_fixture00001', 'calendar.busy_changed', '@operator', 'ok', ago(0), ago(0), null)
+    insert.run('chf_fixture00002', 'calendar.block_changed', 'user:member-fixture', 'error', ago(0), ago(0), 'the action failed (its message is not shown for a member\'s calendar)')
+  } finally {
+    db.close()
+  }
 }
 
 if (mode === 'db') seedDb(third)

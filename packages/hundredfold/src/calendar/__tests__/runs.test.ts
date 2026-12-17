@@ -5,11 +5,13 @@ import {
   asSession, contextOf, emptyRuns, fireRun, home, proposedChanges, readRuns, runConfig, settings, sized, startRuns, stopRuns, submitAs, type RunsHarness,
 } from "./runs-harness.js";
 import {
-  at, blocksOf, call, readCalendar, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
+  at, blocksOf, call, dropPlanner, readCalendar, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
 } from "./placement-harness.js";
 import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// A run on a member's calendar waits for the check of its engine's version (sessions/held); these runs are about everything else.
+vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true }));
 
 /** A run from its trigger to its record: what starts one, what holds it, what its session may do, and undoing it. */
 
@@ -88,6 +90,44 @@ describe("a run", () => {
     expect(record).toMatchObject({ id: run.runId, status: "applied", trigger: "manual", sessionId: run.sessionId, engine: "claude" });
     expect(record!.summary).toBe("Planned the day.\n\nDecided against:\n- Tuesday");
     await submitAs(run.sessionId, report(), 409);
+  });
+
+  it("is the planner's when the calendar names one, from its trigger to its submitted changes: the same run, as the person's own employee", async () => {
+    const todo = await placedTodo("write the report");
+    // The calendar file the instance seeds, which names no employee, and the offer the person accepts.
+    fs.mkdirSync(path.join(home, "calendar"), { recursive: true });
+    fs.copyFileSync(new URL("../../../template/calendar.md", import.meta.url), path.join(home, "calendar", "operator.md"));
+    try {
+      const made = await expectStatus(call("POST", "/api/calendar/planner", {}), 201);
+      expect(made.employee).toBe("planner");
+      expect(fs.readFileSync(path.join(home, "calendar", "operator.md"), "utf-8")).toContain("employee: planner\n");
+      // The instance's default model is opus: the planner's file names none, and its run passes the session that model in so many words.
+      const handOut = h.context.getConfig;
+      h.context.getConfig = () => { const given = handOut(); return { ...given, engines: { ...given.engines, [given.engines.default]: { model: "opus" } } } as typeof given; };
+      let run: Awaited<ReturnType<typeof fireRun>>;
+      try {
+        expect(fs.readFileSync(path.join(home, "calendar", "operator.md"), "utf-8")).not.toMatch(/^model: (?!null)\S/m);
+        run = await fireRun(h);
+      } finally {
+        h.context.getConfig = handOut;
+      }
+      const { input, session } = h.spawned[0]!;
+      expect(input).toMatchObject({ employee: "planner", engine: "claude", model: "opus", starter: { kind: "run" } });
+      expect(input.requester).toEqual({ person: "@operator", source: "calendar_run", scopeBoard: null });
+      expect(session.employee).toBe("planner");
+      // Its session is told the same calendar and applies its changes by the same one submit.
+      expect((await contextOf(run.sessionId)).todos.map((entry: { todoId: string }) => entry.todoId)).toEqual([todo]);
+      const [block] = await blocksOf(todo);
+      const reply = await submitAs(run.sessionId, { ...report([move(todo, block!.id, "14:00", "15:00")]), decidedAgainst: ["Tuesday"] });
+      expect([reply.rejected, reply.applied.length]).toEqual([[], 1]);
+      expect(spans(await blocksOf(todo))).toEqual(["04 14:00-15:00"]);
+      const [record] = await readRuns();
+      expect(record).toMatchObject({ id: run.runId, status: "applied", employee: "planner", sessionId: run.sessionId });
+      expect(record!.changes).toEqual([expect.objectContaining({ op: "move", todoId: todo, blockId: block!.id })]);
+      await submitAs(run.sessionId, report(), 409);
+    } finally {
+      dropPlanner(h.db);
+    }
   });
 
   it("applies what passes as one change set and says why the rest did not", async () => {
@@ -297,7 +337,7 @@ describe("what starts one", () => {
   it("runs every calendar that wants the hourly tick", async () => {
     await placedTodo("x");
     writeConfigFile("---\nruns:\n  hourly: false\n---\n");
-    expect(await h.runs.tick("hourly")).toBe("no calendar is turned on");
+    expect(await h.runs.tick("hourly")).toBe("the hourly check is off for every calendar that is turned on");
     expect(await h.runs.tick("manual")).toBe("a run started");
     expect(rows()[0]).toMatchObject({ trigger: "manual" });
   });
@@ -368,8 +408,9 @@ describe("what holds one", () => {
     expect(await h.runs.fire("@operator", "hourly")).toHaveProperty("runId");
   });
 
-  it("is a model whose price is not known, named to the owner and, once a day, to the operator", async () => {
+  it("is a model whose price is not known, with a monthly limit to apply, named to the owner and, once a day, to the operator", async () => {
     settings.model = "claude-mystery";
+    settings.calendar.runs = { monthlyUsdPerUser: 10 };
     await placedTodo("x");
     expect(await h.runs.fire("@operator", "hourly")).toEqual({ skipped: "unpriced_model" });
     expect(await h.runs.fire("@operator", "manual")).toEqual({ skipped: "unpriced_model" });
@@ -408,6 +449,7 @@ describe("what holds one", () => {
   ])("counts the cost of %j, or names what it cannot", async (runner, named) => {
     const { unpricedProblem } = await import("../runs/gates.js");
     settings.model = "claude-mystery";
+    settings.calendar.runs = { monthlyUsdPerUser: 10 };
     const problem = unpricedProblem(runConfig(), { employee: undefined, effort: undefined, ...runner });
     if (named) expect(problem).toContain(`the model ${named} is not known`);
     else expect(problem).toBeNull();
@@ -557,6 +599,17 @@ describe("private boards (FR-073)", () => {
     const text = JSON.stringify(body);
     return text.includes("zebrafish") || new RegExp(`${id}(?!\\d)`).test(text);
   };
+
+  it("tells a run the kind of each blocked time and the note that is the row's own", async () => {
+    await placedTodo("open work");
+    const make = (fields: Record<string, unknown>) => expectStatus(call("POST", "/api/calendar/busy", fields), 201);
+    await make({ kind: "block", note: "deep work", start: at(MONDAY, "13:00"), end: at(MONDAY, "14:00") });
+    await make({ kind: "event", title: "Standup", start: at(MONDAY, "15:00"), end: at(MONDAY, "15:30") });
+    await make({ title: "Dentist", start: at(MONDAY, "16:00"), end: at(MONDAY, "16:30") });
+    const told = await contextOf((await fireRun(h)).sessionId);
+    const rows = told.busy.map((entry: { kind: string; note?: string }) => [entry.kind, entry.note ?? null]);
+    expect(rows).toEqual(expect.arrayContaining([["block", "deep work"], ["event", null], ["unavailable", null]]));
+  });
 
   it("tells a run only that the time is busy", async () => {
     const open = await placedTodo("open work");

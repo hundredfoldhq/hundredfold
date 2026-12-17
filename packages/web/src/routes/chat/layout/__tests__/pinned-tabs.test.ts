@@ -23,7 +23,7 @@ import {
   workingSetFromLayout,
   type SplitLayout,
 } from '../split-layout'
-import { canCloseTab, closeAllUnpinned, closeOtherUnpinned, closeUserTab, hasOtherUnpinnedTabs, isPinned, pinTab, pinnedChats, unpinTab } from '../pinned-tabs'
+import { canCloseTab, closeAllUnpinned, closeOtherUnpinned, closeUserTab, hasOtherUnpinnedTabs, isPinned, pinTab, pinnedChats, tabBesidePinned, unpinTab } from '../pinned-tabs'
 
 const docA = todoTabId('T-1')
 const docB = todoTabId('T-2')
@@ -327,5 +327,15 @@ describe('closeOtherUnpinned: close others', () => {
     expect(hasOtherUnpinnedTabs(createSplitLayout(['a'], 'a'))).toBe(false)
     const pinnedRest = pinTab(pinTab(createSplitLayout(['a', 'b'], 'a'), 'b'), 'a')
     expect(hasOtherUnpinnedTabs(pinnedRest)).toBe(false)
+  })
+})
+
+describe('tabBesidePinned', () => {
+  it('is the tab after the pinned one, the one before when it is last, and none when it is alone', () => {
+    expect(tabBesidePinned(['p', 'x', 'y'], 'p')).toBe('x')
+    expect(tabBesidePinned(['p', 'q', 'x'], 'p')).toBe('q')
+    expect(tabBesidePinned(['p', 'q'], 'q')).toBe('p')
+    expect(tabBesidePinned(['p'], 'p')).toBeNull()
+    expect(tabBesidePinned(['x'], 'p')).toBeNull()
   })
 })

@@ -1,0 +1,379 @@
+/* The calendar's look, Boards (docs/design/hero-theme/CALENDAR-LOOK.md, whose 16 rules these classes keep). The fill says
+   what a thing is and its colour whose board it is on: solid is work, an outline is an event, flat grey is Unavailable,
+   hatching is blocked time, dashes are a repeat that is not a Todo yet. `--b` is the board's hue (globals.css). Loaded with
+   the calendar's own chunks, and unlayered, so nothing here needs to win against a utility. */
+
+.cal {
+  --cal-ink2: var(--text-secondary);
+  --cal-rule: color-mix(in oklab, var(--foreground) 8%, transparent);
+  --cal-rule2: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --cal-wash: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --cal-tint: color-mix(in oklab, var(--b) 13%, var(--surface));
+  --cal-tint-ink: color-mix(in oklab, var(--b) 62%, var(--foreground));
+}
+/* Set where the board is set too, so that the tints follow it. */
+.cal [data-board] {
+  --cal-tint: color-mix(in oklab, var(--b) 13%, var(--surface));
+  --cal-tint-ink: color-mix(in oklab, var(--b) 62%, var(--foreground));
+}
+/* A field draws its own ring, and the dialogs of Settings are in here too, whose buttons are not the calendar's. */
+.cal :is(button, a, [tabindex], [type="radio"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cal button { cursor: pointer; }
+.cal button[class*="cal-"] { text-align: start; }
+
+/* ── Buttons: one height (32px), one radius, one filled button a screen ─────── */
+.cal-bt { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--foreground); }
+.cal-bt:disabled { opacity: 0.5; cursor: default; }
+.cal-bt--soft { background: var(--cal-wash); }
+.cal-bt--main { background: var(--accent); color: var(--accent-foreground); }
+.cal-bt--main:hover { background: var(--accent-hover); }
+.cal-bt--quiet { color: var(--cal-ink2); padding: 0 8px; }
+.cal-bt--warn { color: var(--warning-soft-foreground); font-weight: 600; }
+.cal-bt--icon { width: 32px; padding: 0; }
+.cal-bt--sm { height: 28px; padding: 0 10px; font-size: 12px; }
+.cal-bt--sm.cal-bt--icon { width: 28px; padding: 0; }
+.cal-bt--44 { height: 44px; border-radius: 22px; padding: 0 16px; font-size: 14px; }
+.cal-bt--44.cal-bt--icon { width: 44px; padding: 0; }
+.cal-bt--soft:hover, .cal-bt--quiet:hover:not(:disabled), .cal-bt[aria-expanded="true"]:not(.cal-bt--main), .cal-bt[aria-pressed="true"] { background: color-mix(in oklab, var(--foreground) 9%, transparent); color: var(--foreground); }
+.cal-bt[data-dragged] { color: var(--cal-ink2); background: none; outline: 1.5px dashed var(--accent); }
+.cal-seg { display: flex; flex: none; padding: 2px; border-radius: 16px; background: var(--cal-wash); }
+.cal-seg label { display: grid; place-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; color: var(--cal-ink2); cursor: pointer; }
+.cal-seg label[data-selected="true"] { background: var(--segment); color: var(--segment-foreground); box-shadow: var(--surface-shadow); }
+.cal-seg label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ── The tab: one row of controls, then the grid to the edges of the pane ───── */
+.cal-page { container: cal-page / inline-size; display: flex; flex: 1; min-height: 0; height: 100%; background: var(--surface); color: var(--foreground); }
+.cal-main { container: cal-main / inline-size; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.cal-bar { display: flex; flex: none; align-items: center; gap: 8px; min-height: 52px; padding: 0 16px 0 20px; }
+.cal-bar h1 { overflow: hidden; text-overflow: ellipsis; font-size: 22px; font-weight: 600; line-height: 28px; letter-spacing: -0.015em; white-space: nowrap; }
+.cal-bar h1 span { font-weight: 400; color: var(--cal-ink2); }
+.cal-bar__nav { display: flex; flex: none; margin-left: 8px; }
+.cal-grow { flex: 1; }
+.cal-side__day > .cal-grow { display: flex; min-width: 0; padding-right: 2px; }
+.cal-said { flex: none; padding: 0 20px 8px; font-size: 12.5px; color: var(--warning-soft-foreground); }
+/* A pane split beside another gives up words before it gives up controls. */
+@container cal-main (max-width: 860px) {
+  .cal-bar h1 { font-size: 18px; }
+  .cal-bar h1 span { display: none; }
+}
+@container cal-page (max-width: 860px) { .cal-bar__word { display: none; } }
+@container cal-main (max-width: 700px) {
+  .cal-bar { flex-wrap: wrap; padding: 8px 12px; row-gap: 4px; }
+  .cal-bar h1 { flex: 1 0 60%; }
+}
+
+/* ── The grid ───────────────────────────────────────────────────────────────── */
+.cal-grid { position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.cal-heads, .cal-strip, .cal-hours { display: grid; }
+.cal-heads { flex: none; padding-right: 8px; }
+.cal-hd { container-type: inline-size; position: relative; min-width: 0; }
+.cal-hd__row { display: flex; align-items: baseline; gap: 4px; min-width: 0; padding: 4px 4px 6px 8px; white-space: nowrap; }
+.cal-hd__open { display: inline-flex; align-items: baseline; gap: 6px; border-radius: 8px; }
+.cal-hd__wd { font-size: 13px; color: var(--cal-ink2); }
+.cal-hd__n { font-size: 18px; font-weight: 600; line-height: 24px; font-variant-numeric: tabular-nums; }
+.cal-hd[data-today] .cal-hd__wd { font-weight: 600; color: var(--foreground); }
+.cal-hd[data-today] .cal-hd__n { padding: 0 7px; border-radius: 8px; background: var(--foreground); color: var(--background); }
+/* What does not fit beside the date falls to a second line, which is not seen: the word first, then the figure, and the mark
+   last. Time that is left says nothing without its word, so it goes whole. */
+.cal-hd__row > h2 { flex: none; }
+.cal-hd__load > svg { flex: none; margin-block: 2px; }
+.cal-hd__load { display: flex; flex-wrap: wrap; align-items: center; align-self: center; justify-content: flex-end; column-gap: 3px; min-width: 0; height: 16px; margin: 4px 0 0 auto; overflow: hidden; font-size: 11px; line-height: 16px; color: var(--cal-ink2); }
+/* What a day off is called lies over the word Off, which takes no room of its own, where all of it fits. Where it does not it
+   falls to the second line like the rest, and the word is seen. */
+.cal-hd__load[data-named] { justify-content: flex-start; }
+.cal-hd__load[data-named] > span:not(.cal-hd__name) { width: 18px; margin-right: -21px; }
+.cal-hd__name { min-width: 18px; background: var(--surface); }
+.cal-hd__load:not([data-over])::before { content: ""; width: 1px; height: 16px; }
+.cal-hd__load[data-over] { font-weight: 600; color: var(--warning-soft-foreground); }
+@container (max-width: 134px) { .cal-hd__load[data-easy] { display: none; } }
+@container (max-width: 116px) { .cal-hd__row { padding-left: 6px; } button.cal-hd__load > span { display: none; } }
+/* The day's menu takes the place of its spare time, when the pointer or the keyboard is on the day. */
+.cal-hd__menu { position: absolute; top: 4px; right: 4px; border-radius: 8px; background: var(--surface); opacity: 0; }
+/* Off can be pressed, so there the menu is beside it. One with a name begins nearer the date, and stays clear of it. */
+.cal-hd:has(button.cal-hd__load:not([data-named])) .cal-hd__menu { right: 46px; }
+@container (max-width: 116px) { .cal-hd .cal-hd__row:has(button.cal-hd__load) + .cal-hd__menu { right: 20px; } }
+.cal-hd:hover .cal-hd__menu, .cal-hd__menu:focus-within, .cal-hd__menu:has([aria-expanded="true"]) { opacity: 1; }
+@media (pointer: coarse) { .cal-hd__menu { position: static; opacity: 1; } }
+
+.cal-strips { display: flex; flex: none; flex-direction: column; gap: 2px; width: 100%; padding: 0 8px 2px 0; }
+.cal-strip__l { padding-right: 4px; font-size: 11px; line-height: 20px; letter-spacing: -0.01em; text-align: right; white-space: nowrap; color: var(--cal-ink2); }
+.cal-strip__c { display: flex; flex-direction: column; min-width: 0; padding: 0 3px 0 2px; }
+.cal-strip__r { display: flex; align-items: center; min-width: 0; }
+.cal-strip__r > :first-child { flex: 1; width: auto; }
+.cal-more { display: flex; flex: none; align-items: center; height: 20px; padding: 0 2px; border-radius: 5px; font-size: 11px; white-space: nowrap; color: var(--cal-ink2); }
+.cal-due, .cal-any { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 12px; }
+.cal-due { font-weight: 500; }
+.cal-due > span, .cal-any > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.cal-due svg, .cal-any svg { flex: none; }
+.cal-due em { flex: none; margin-left: 2px; font-size: 11px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cal-due[data-late], button.cal-due[data-late]:hover { background: color-mix(in oklab, var(--danger) 14%, var(--surface)); color: var(--danger-soft-foreground); }
+.cal-any { border: 1px dashed color-mix(in oklab, var(--b) 70%, var(--surface)); color: var(--cal-tint-ink); }
+.cal-any[data-real] { border: 0; background: var(--b); font-weight: 500; color: #fff; }
+.cal-any[data-event] { border: 1px solid color-mix(in oklab, var(--foreground) 34%, var(--surface)); color: var(--foreground); }
+
+.cal-scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overflow-anchor: none; border-top: 1px solid var(--cal-rule2); scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--cal-rule2) transparent; }
+.cal-scroll::-webkit-scrollbar { width: 8px; }
+.cal-heads, .cal-strips { scrollbar-gutter: stable; }
+.cal-hours { position: relative; background-image: repeating-linear-gradient(to bottom, var(--cal-rule) 0 1px, transparent 1px var(--pph)); background-position: var(--gut) 0; background-repeat: no-repeat; }
+.cal-gut { position: relative; }
+.cal-gut span { position: absolute; right: 10px; transform: translateY(-50%); font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; color: var(--cal-ink2); }
+.cal-gut .cal-nowat { right: 4px; padding: 1px 5px; border-radius: 4px; background: var(--foreground); font-weight: 600; color: var(--background); }
+.cal-col { container-type: inline-size; position: relative; min-width: 0; border-left: 1px solid var(--cal-rule); user-select: none; }
+.cal-shut { position: absolute; left: 0; right: 0; background: color-mix(in oklab, var(--foreground) 3%, transparent); pointer-events: none; }
+/* Under the cards, so it never crosses a title; its dot stays in view beside them. */
+.cal-now { position: absolute; left: 0; right: 4px; z-index: 0; margin-top: -1px; border-top: 1.5px solid var(--foreground); pointer-events: none; }
+.cal-now::before { content: ""; position: absolute; top: -5px; left: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--foreground); box-shadow: 0 0 0 1.5px var(--surface); }
+
+/* ── One thing on the grid ──────────────────────────────────────────────────── */
+.cal-slot { position: absolute; z-index: 1; min-width: 0; }
+.cal-slot:hover, .cal-slot:focus-within { z-index: 3; }
+.cal-slot[data-ground] { z-index: 0; }
+.cal-ev { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; overflow: hidden; padding: 3px 7px; border-radius: 6px; font-size: 12.5px; line-height: 16px; color: var(--foreground); }
+/* Whole lines only: the title wraps first, and the time has a line when one is left. */
+.cal-ev__in { display: block; width: 100%; min-width: 0; overflow: hidden; }
+.cal-ev__t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; font-weight: 600; overflow-wrap: break-word; }
+.cal-ev__t svg { display: inline-block; margin: -2px 4px 0 0; vertical-align: middle; }
+.cal-ev__meta { display: flex; flex-wrap: wrap; height: 16px; overflow: hidden; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: pre; }
+/* So that the first of them falls to the second line too, which is not seen, where it does not fit. */
+.cal-ev__meta::before { content: ""; width: 1px; height: 16px; margin-right: -1px; }
+.cal-ev[data-size="tiny"], .cal-ev[data-size="thin"] { justify-content: center; padding-block: 0; }
+.cal-ev[data-size="thin"] { border-radius: 4px; font-size: 11.5px; line-height: 13px; }
+.cal-ev__one { display: flex; align-items: center; min-width: 0; font-weight: 600; white-space: nowrap; }
+.cal-ev__one svg { flex: none; margin-right: 4px; }
+.cal-ev__one > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.cal-ev__one > em { flex: none; margin-left: 6px; font-size: 11px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
+/* Half a column is narrower than some words. */
+.cal-ev[data-half] { padding-inline: 6px; font-size: 12px; hyphens: auto; }
+.cal-ev[data-over] { box-shadow: 0 0 0 2px var(--surface); }
+/* Half of a narrow column breaks every word, so there the second is laid a step over the first, as three or more are. */
+@container (max-width: 124px) {
+  .cal-slot[data-second] { right: 3px !important; }
+  .cal-slot[data-second="true"] { left: calc(26% + 2px) !important; }
+  /* What can be seen of the first is a quarter of an hour of it, or more: its title, and not half a time. */
+  .cal-slot[data-second="false"] > .cal-ev { padding-top: 1px; line-height: 13px; }
+  .cal-slot[data-second="false"]:not(:hover, :focus-within) .cal-ev__meta { visibility: hidden; }
+  .cal-slot[data-second="true"] > .cal-ev:not([data-tone="event"]) { box-shadow: 0 0 0 2px var(--surface); }
+  .cal-slot[data-second="true"] > .cal-ev[data-tone="event"] { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--foreground) 34%, var(--surface)), 0 0 0 2px var(--surface); }
+}
+.cal-ev[data-tone="work"] { background: var(--b); color: #fff; }
+.cal-ev:is([data-tone="done"], [data-tone="skipped"]) { background: var(--cal-tint); color: var(--cal-tint-ink); }
+.cal-ev:is([data-tone="done"], [data-tone="skipped"], [data-tone="off"], [data-tone="preview"]) :is(.cal-ev__t, .cal-ev__one) { font-weight: 500; }
+.cal-ev[data-tone="skipped"] :is(.cal-ev__t, .cal-ev__one > span) { text-decoration: line-through; }
+.cal-ev[data-tone="event"] { background: var(--surface); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--foreground) 34%, var(--surface)); }
+.cal-ev[data-tone="event"] .cal-ev__meta { color: var(--cal-ink2); }
+.cal-ev[data-tone="event"]:is([data-past], [data-faint]) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 16%, var(--surface)); color: var(--cal-ink2); }
+.cal-ev[data-tone="off"] { background: color-mix(in oklab, var(--foreground) 7%, var(--surface)); color: var(--cal-ink2); }
+.cal-ev[data-tone="preview"] { border: 1px dashed color-mix(in oklab, var(--b) 70%, var(--surface)); background: var(--surface); color: var(--cal-tint-ink); }
+/* Hatched, and nothing else is. Its words sit on plain ground, so no stripe runs through a letter. */
+.cal-ev[data-tone="block"], .cal-closed { border-radius: 0; background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 13%, var(--surface)) 0 1.5px, var(--surface) 1.5px 7px); }
+.cal-ev[data-tone="block"] { display: block; padding: 5px 7px; }
+.cal-ev[data-tone="block"]:is([data-size="tiny"], [data-size="thin"]) { display: flex; padding-block: 0; }
+.cal-ev__note { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; width: fit-content; max-width: 100%; padding: 0 4px; border-radius: 3px; background: var(--surface); font-size: 11px; font-weight: 500; line-height: 14px; overflow-wrap: break-word; color: var(--cal-ink2); }
+.cal-closed { position: absolute; left: 0; right: 0; }
+/* Picked: an ink ring with a gap, never the accent, which is too close to a block's own colour. */
+.cal-ev[data-picked], .cal-ev[aria-expanded="true"] { outline: 2px solid var(--foreground); outline-offset: 1.5px; }
+.cal-ev[data-tone="block"]:is([data-picked], [aria-expanded="true"]), .cal-closed[aria-expanded="true"] { outline: 2px solid var(--foreground); outline-offset: -2px; }
+.cal-slot:has([data-picked], [aria-expanded="true"]) { z-index: 3; }
+.cal-ghost { position: absolute; left: 2px; right: 3px; z-index: 4; overflow: hidden; padding: 2px 7px; border-radius: 6px; background: color-mix(in oklab, var(--accent) 16%, var(--surface)); box-shadow: inset 0 0 0 1.5px var(--accent); font-size: 12px; font-weight: 600; line-height: 16px; color: var(--foreground); }
+button.cal-ghost { display: flex; align-items: flex-start; }
+
+/* Personal work has a folded corner, so it is told from shared work without seeing colour. Its dot is square. */
+.cal [data-personal] { --fold: 10px; }
+.cal :is(.cal-any, .cal-ml)[data-personal] { --fold: 8px; }
+.cal .cal-sw[data-personal] { --fold: 7px; }
+.cal :is(.cal-ev, .cal-any, .cal-ml, .cal-sw)[data-personal] { position: relative; border-top-right-radius: 0; }
+.cal :is(.cal-ev, .cal-any, .cal-ml, .cal-sw)[data-personal]::before { content: ""; position: absolute; top: 0; right: 0; width: var(--fold); height: var(--fold); background: linear-gradient(to bottom left, var(--surface) 50%, color-mix(in oklab, var(--b) 45%, white) 50%); }
+.cal :is(.cal-ev[data-tone="preview"], .cal-any:not([data-real]))[data-personal]::before { top: -1px; right: -1px; }
+.cal-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: color-mix(in oklab, white var(--board-lift), var(--b, var(--cal-ink2))); }
+.cal-dot[data-personal] { border-radius: 1.5px; }
+.cal-dot[data-event] { background: none; box-shadow: inset 0 0 0 1.5px var(--cal-ink2); }
+.cal-sw { position: relative; flex: none; width: 14px; height: 14px; overflow: hidden; border-radius: 4px; background: var(--b); }
+
+/* ── The sidebar ────────────────────────────────────────────────────────────── */
+.cal-side { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; color: var(--foreground); }
+.cal-side__top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 12px 5px calc(16px + var(--window-controls-notch, 0px)); }
+.cal-side__top h2 { flex: 1 1 max-content; min-width: max-content; font-size: 16px; font-weight: 600; line-height: 23px; }
+/* The title keeps its full width; View all and Add wrap together to a second line when the sidebar is narrow. */
+.cal-side__actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; margin-left: auto; }
+.cal-side__day { display: flex; flex: none; align-items: center; padding: 4px 8px 2px 10px; font-size: 13px; }
+.cal-side__day > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px; border-radius: 8px; font-weight: 600; }
+.cal-days { display: grid; flex: none; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 0 8px 6px; }
+.cal-days button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; height: 40px; border-radius: 10px; }
+.cal-days small { font-size: 11px; line-height: 14px; color: var(--cal-ink2); }
+.cal-days b { position: relative; font-size: 14px; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
+.cal-days button[data-closed] b { font-weight: 400; color: var(--cal-ink2); }
+.cal-days button[data-today]:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--foreground) 34%, var(--surface)); }
+.cal-days button[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
+.cal-days button[aria-pressed="true"] :is(small, b) { color: inherit; }
+/* Beside a date: a flag for due, a triangle for will be missed. A dot is never a deadline. */
+.cal-mark { position: absolute; top: 50%; left: calc(100% + 2px); width: 9px; height: 9px; margin-top: -5px; fill: var(--cal-ink2); }
+.cal-mark[data-late] { fill: var(--danger); }
+[aria-pressed="true"] .cal-mark:not([data-late]) { fill: currentColor; }
+.cal-rows { flex: none; max-height: 45%; overflow-y: auto; border-top: 1px solid var(--cal-rule2); padding: 4px; }
+.cal-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border-radius: 10px; font-size: 13px; color: var(--cal-ink2); }
+.cal-row b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--foreground); }
+.cal-row[data-warn] b { color: var(--warning-soft-foreground); }
+.cal-row svg { flex: none; }
+.cal-row[aria-expanded="true"] > svg:first-child { transform: rotate(90deg); }
+.cal-rows__in { padding: 2px 10px 10px 12px; }
+
+/* ── Lists ──────────────────────────────────────────────────────────────────── */
+.cal-lists { display: flex; flex: none; flex-direction: column; gap: 24px; width: 288px; overflow: auto; border-left: 1px solid var(--cal-rule2); padding: 16px; }
+.cal-lists section:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+.cal-lists h2 { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; font-weight: 600; }
+.cal-lists h2 em { font-size: 12px; font-style: normal; font-weight: 400; color: var(--cal-ink2); }
+@container cal-page (max-width: 860px) { .cal-lists { position: absolute; inset: 0 0 0 auto; z-index: 20; background: var(--surface); box-shadow: var(--overlay-shadow); } }
+.cal-list { display: flex; flex-direction: column; gap: 4px; }
+.cal-li { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-width: 0; margin-inline: -6px; padding: 4px 6px; border-radius: 8px; font-size: 13px; font-weight: 500; line-height: 18px; }
+.cal-li[data-drag] { position: relative; cursor: grab; user-select: none; }
+/* Dragging is the way; the button that does the same without it comes with the pointer or the keyboard. */
+@media (hover: hover) {
+  .cal-li[data-drag] > button { position: absolute; top: 2px; right: 2px; background: var(--surface); opacity: 0; }
+  .cal-li[data-drag]:hover > button, .cal-li[data-drag] > button:focus-visible, .cal-li[data-drag] > button[aria-expanded="true"] { opacity: 1; }
+}
+.cal-li > .cal-dot { margin-top: 5px; }
+.cal-li > svg { flex: none; margin-top: 2px; color: var(--cal-ink2); }
+.cal-li__t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cal-li small { display: block; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--cal-ink2); }
+.cal-none { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--cal-rule2); font-size: 13px; line-height: 18px; color: var(--cal-ink2); }
+.cal-none b { display: block; font-weight: 600; color: var(--foreground); }
+.cal-key { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; font-size: 13px; }
+.cal-key li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cal-key span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── What opens over the grid ───────────────────────────────────────────────── */
+.cal-pop { display: flex; flex-direction: column; gap: 12px; min-width: 0; font-size: 13px; color: var(--foreground); }
+.cal-pop__h { display: flex; align-items: flex-start; gap: 8px; }
+.cal-pop__h :is(h2, h3) { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.cal-pop__f { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cal-whose { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+.cal-whose b { font-weight: 600; }
+.cal-whose span:last-child { font-size: 13px; color: var(--cal-ink2); }
+.cal-form__f { display: flex; justify-content: space-between; gap: 8px; }
+.cal-pop .cal-form__f { position: sticky; z-index: 1; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--overlay); }
+.cal-pop__h > .cal-bt--icon { margin: -4px -6px -4px 0; }
+.cal-facts { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px; margin: 0; padding-top: 10px; border-top: 1px solid var(--cal-rule); font-size: 12px; line-height: 18px; }
+.cal-facts dt { color: var(--cal-ink2); }
+.cal-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cal-said2 { font-size: 12px; line-height: 17px; color: var(--cal-ink2); }
+.cal-err { font-size: 12.5px; line-height: 17px; color: var(--warning-soft-foreground); }
+
+/* ── Month ──────────────────────────────────────────────────────────────────── */
+.cal-month { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.cal-month__wd { display: grid; flex: none; grid-template-columns: repeat(7, minmax(0, 1fr)); padding-bottom: 6px; font-size: 12px; color: var(--cal-ink2); }
+.cal-month__wd > * { padding-left: 10px; }
+.cal-month__g { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; border-top: 1px solid var(--cal-rule2); }
+.cal-month__w { display: grid; flex: 1 0 96px; grid-template-columns: repeat(7, minmax(0, 1fr)); min-height: 0; }
+.cal-mc { display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: 0; overflow: hidden; padding: 6px 5px; border-right: 1px solid var(--cal-rule); border-bottom: 1px solid var(--cal-rule); cursor: pointer; }
+.cal-mc:last-child { border-right: 0; }
+.cal-mc[data-off] { background: color-mix(in oklab, var(--foreground) 2.5%, transparent); }
+.cal-mc__h { display: flex; flex: none; align-items: center; gap: 6px; height: 26px; padding: 0 4px 2px; }
+.cal-mc__n { border-radius: 8px; padding: 2px 4px; margin-left: -4px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cal-mc[data-in-month="false"] .cal-mc__n { font-weight: 400; color: var(--cal-ink2); }
+.cal-mc[data-today] .cal-mc__n { padding: 2px 7px; background: var(--foreground); color: var(--background); }
+.cal-mc__more { margin-left: auto; border-radius: 5px; font-size: 11px; white-space: nowrap; color: var(--cal-ink2); }
+.cal-mc__off { margin-left: auto; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; color: var(--cal-ink2); }
+.cal-mc__off + .cal-mc__more { margin-left: 0; }
+.cal-ml { display: flex; flex: none; align-items: center; gap: 5px; min-width: 0; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 12px; }
+.cal-ml > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.cal-ml > i { flex: none; font-size: 11px; font-style: normal; font-variant-numeric: tabular-nums; }
+.cal-ml > svg { flex: none; }
+.cal-ml[data-tone="work"] { background: var(--b); font-weight: 500; color: #fff; }
+.cal-ml:is([data-tone="done"], [data-tone="skipped"]) { background: var(--cal-tint); color: var(--cal-tint-ink); }
+.cal-ml[data-tone="event"] { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 30%, var(--surface)); }
+.cal-ml[data-tone="off"] { background: color-mix(in oklab, var(--foreground) 7%, var(--surface)); color: var(--cal-ink2); }
+.cal-ml[data-tone="preview"] { border: 1px dashed color-mix(in oklab, var(--b) 70%, var(--surface)); color: var(--cal-tint-ink); }
+
+/* ── A phone ────────────────────────────────────────────────────────────────── */
+.cal-ph { display: flex; flex: 1; flex-direction: column; min-height: 0; height: 100%; background: var(--surface); color: var(--foreground); }
+.cal-ph__top { display: flex; flex: none; align-items: center; gap: 8px; padding: max(var(--safe-top, 0px), 8px) 16px 6px; }
+.cal-ph__top > div { flex: 1; min-width: 0; }
+.cal-ph__top h1 { overflow: hidden; font-size: 28px; font-weight: 600; line-height: 32px; letter-spacing: -0.02em; text-overflow: ellipsis; white-space: nowrap; }
+.cal-ph__sub { display: block; max-width: 100%; overflow: hidden; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; color: var(--cal-ink2); }
+/* A thumb's height, of which the words are the middle. */
+.cal-ph__state { display: flex; align-items: center; max-width: 100%; height: 44px; margin-block: -12px; }
+.cal-ph__state[data-warn] > span { font-weight: 600; color: var(--warning-soft-foreground); }
+.cal-ph .cal-days { padding: 0 10px 6px; }
+/* Under the strip of tabs the same two lines take less height, so that the hours still start within 200px. */
+.cal-ph[data-tabs] .cal-ph__top { padding-block: 2px; }
+.cal-ph[data-tabs] .cal-ph__top h1 { font-size: 22px; line-height: 26px; }
+.cal-ph[data-tabs] .cal-ph__sub { font-size: 13px; line-height: 18px; }
+.cal-ph[data-tabs] .cal-days { padding-bottom: 2px; }
+.cal-ph .cal-days button { height: 54px; border-radius: 14px; }
+.cal-ph .cal-days b { font-size: 17px; line-height: 22px; }
+.cal-ph__lists { display: flex; flex: none; justify-content: space-between; padding: 0 6px; border-top: 1px solid var(--cal-rule2); }
+.cal-ph__lists button { height: 44px; padding: 0 12px; font-size: 13px; color: var(--cal-ink2); }
+.cal-ph__lists b { font-weight: 600; color: var(--foreground); }
+.cal-ph__lists [data-warn] b { color: var(--warning-soft-foreground); }
+.cal-ph .cal-strips { min-height: 44px; }
+.cal-ph .cal-strip__l { line-height: 22px; }
+.cal-ph .cal-strip__c { padding-right: 6px; }
+.cal-ph .cal-strip :is(.cal-due, .cal-any) { height: 22px; border-radius: 6px; font-size: 14px; }
+.cal-ph .cal-strip :is(.cal-due em, .cal-more) { font-size: 12px; }
+.cal-ph .cal-more { height: 22px; }
+.cal-ph .cal-ev { padding: 6px 10px; border-radius: 8px; font-size: 14px; line-height: 18px; }
+.cal-ph .cal-ev[data-tone="block"] { border-radius: 0; }
+.cal-ph .cal-ev:is([data-size="tiny"], [data-size="thin"]) { padding-block: 0; }
+/* A short card is pressed further out, 44px either up or down, but only over empty time: its reach lies under
+   every card of the day, so a tap on any part of a card that can be seen is that card's. For that the cards are stacked by
+   themselves and not with the place that holds them. */
+.cal-ph .cal-col { isolation: isolate; }
+.cal-ph .cal-slot { z-index: auto; pointer-events: none; }
+.cal-ph .cal-slot > .cal-ev, .cal-ph .cal-slot[data-short]::after { pointer-events: auto; }
+.cal-ph .cal-slot > .cal-ev { z-index: 1; }
+.cal-ph .cal-slot[data-ground] > .cal-ev { z-index: 0; }
+.cal-ph .cal-slot > .cal-ev:is(:focus-visible, [data-picked], [aria-expanded="true"]) { z-index: 3; }
+.cal-ph .cal-slot[data-short]::after { content: ""; position: absolute; z-index: -1; inset: calc(100% - 44px) 0; }
+.cal-ph .cal-ev__meta { height: 18px; font-size: 12px; line-height: 18px; }
+.cal-ph .cal-ev__note { font-size: 12px; line-height: 16px; }
+.cal-pm { flex: none; padding: 0 10px; }
+.cal-pm__wd, .cal-pm__g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-pm__wd > * { padding: 4px 0; font-size: 11px; text-align: center; color: var(--cal-ink2); }
+.cal-pm__g button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; height: 52px; border-radius: 12px; }
+.cal-pm__g b { position: relative; font-size: 16px; font-weight: 500; line-height: 20px; font-variant-numeric: tabular-nums; }
+.cal-pm__g [data-in-month="false"] b { font-weight: 400; color: var(--cal-ink2); }
+.cal-pm__g [data-today] b { font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.cal-pm__g [aria-pressed="true"] { background: var(--foreground); color: var(--background); }
+.cal-pm__g [aria-pressed="true"] b { color: inherit; }
+.cal-pm__d { display: flex; gap: 3px; height: 6px; }
+.cal-pm__d .cal-dot { width: 6px; height: 6px; }
+/* The picked day is dark in the light theme and white in the dark one, so its dots are mixed the other way round. */
+[data-theme="light"] .cal-pm__g [aria-pressed="true"] .cal-dot { --board-lift: 30%; }
+[data-theme="dark"] .cal-pm__g [aria-pressed="true"] .cal-dot { --board-lift: 0%; }
+.cal-pm__g [aria-pressed="true"] .cal-dot[data-event] { box-shadow: inset 0 0 0 1.5px currentColor; }
+.cal-pl { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; margin-top: 8px; padding: 14px 16px; border-top: 1px solid var(--cal-rule2); }
+.cal-pl h2 { display: flex; align-items: center; min-height: 24px; margin-bottom: 6px; font-size: 16px; font-weight: 600; }
+.cal-pl section + section { margin-top: 18px; }
+.cal-pl .cal-due { height: auto; min-height: 44px; padding: 0 10px; border-radius: 8px; font-size: 14px; }
+.cal-pl .cal-due em { margin-left: auto; font-size: 12px; }
+.cal-pl__r { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 48px; border-radius: 8px; font-size: 15px; font-weight: 500; line-height: 20px; }
+.cal-pl__r i { flex: none; width: 44px; font-size: 13px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--cal-ink2); }
+.cal-pl__r[data-now] i { width: auto; min-width: 44px; padding: 1px 5px; border-radius: 4px; background: var(--foreground); font-weight: 600; text-align: center; color: var(--background); }
+.cal-pl__r > span:last-of-type { flex: 1; min-width: 0; overflow: hidden; }
+.cal-pl__r small { display: block; overflow: hidden; font-size: 12px; font-weight: 400; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; color: var(--cal-ink2); }
+
+/* A list of things to choose: the menus, and the sheets that stand in for them on a phone. */
+.cal-mi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 7px 10px; border-radius: 10px; }
+.cal-mi svg { flex: none; color: var(--cal-ink2); }
+.cal-mi b { display: block; font-size: 14px; font-weight: 500; line-height: 19px; }
+.cal-mi small { display: block; font-size: 12px; line-height: 16px; color: var(--cal-ink2); }
+.cal-mi[data-late] :is(b, small, svg) { color: var(--danger-soft-foreground); }
+.cal-sheet .cal-mi { min-height: 56px; }
+@media (max-width: 700px) { button.cal-li { min-height: 44px; } }
+.cal-sheet .cal-mi b { font-size: 16px; line-height: 22px; }
+.cal-sheet__h { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 6px 10px 4px; font-size: 14px; font-weight: 600; }
+
+@media (prefers-contrast: more) { .cal-ev[data-tone="work"], .cal-ev[data-tone="off"] { box-shadow: inset 0 0 0 1px currentColor; } }
+
+/* What follows the pointer while View all is dragged to the tabs. */
+.cal-dragged { position: fixed; top: -100px; left: 0; padding: 6px 12px; border-radius: 9px; background: var(--overlay); box-shadow: var(--overlay-shadow), 0 0 0 1px var(--border); font-size: 12px; font-weight: 500; color: var(--foreground); }
+
+@media (hover: hover) {
+  button.cal-more:hover { color: var(--foreground); }
+  button.cal-due:hover { background: var(--cal-wash); }
+  .cal-days button[aria-pressed="false"]:hover { background: var(--cal-wash); }
+  .cal-row:hover { background: var(--cal-wash); }
+  :is(button.cal-li, .cal-li[data-drag]):hover { background: var(--cal-wash); }
+  .cal-mc:hover { background: color-mix(in oklab, var(--foreground) 2%, transparent); }
+  .cal-mi:hover { background: var(--cal-wash); }
+}

@@ -187,6 +187,7 @@ export class SlackConnector implements Connector {
         user: (event as any).user,
         userId: (event as any).user,
         text: parentContext + ((event as any).text || ""),
+        typedText: (event as any).text || "",
         attachments,
         raw: event,
         transportMeta: {
@@ -265,6 +266,7 @@ export class SlackConnector implements Connector {
         user: userId,
         userId,
         text: mentionText,
+        typedText: mentionText,
         attachments,
         raw: event,
         transportMeta: {

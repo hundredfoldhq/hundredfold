@@ -25,6 +25,19 @@ describe("durations", () => {
   })
 })
 
+describe("the deadline's kind", () => {
+  const keys = (over: Partial<TodoScheduleWire>, hasDueDate = true) =>
+    scheduleFields(view(over), undefined, hasDueDate).map((entry) => entry.key)
+
+  it("is offered for a due date somebody set, and not for the end of a repeat's period, which nobody set", () => {
+    expect(keys({})).toContain("deadline")
+    expect(keys({ dueFromRepeat: false })).toContain("deadline")
+    // "Soft" would say a deadline was chosen: it was only the day the period ends.
+    expect(keys({ dueFromRepeat: true })).not.toContain("deadline")
+    expect(keys({}, false)).not.toContain("deadline")
+  })
+})
+
 describe("scheduling fields", () => {
   it("marks an estimate nobody confirmed, and offers to confirm it", () => {
     for (const [estimateKind, mark] of [["suggested", "Suggested"], ["default", "Default"]] as const) {

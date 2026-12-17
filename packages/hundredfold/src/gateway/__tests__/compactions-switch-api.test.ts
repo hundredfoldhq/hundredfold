@@ -189,7 +189,8 @@ describe("scheduled (202)", () => {
     expect(stored.claimedAt).toBe(registry.getSession(me)!.transportMeta?.selfCompactionAt);
     // Scheduling moves nothing: the session still runs where it was until its resume turn starts.
     expect(registry.getSession(me)!.claudeConfigDir).toBeNull();
-    expect(deliveries(me)).toEqual([{ status: "accepted" }]);
+    // The /compact turn and the resume turn are each a claimed delivery, both accepted.
+    expect(deliveries(me)).toEqual([{ status: "accepted" }, { status: "accepted" }]);
   });
 
   it("stamps a compaction pause at the claim for a switch, and none when the switch is refused", async () => {

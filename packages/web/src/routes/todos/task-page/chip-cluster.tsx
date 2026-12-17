@@ -5,7 +5,7 @@ import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee
 import { StatusCircle } from "../state-glyph"
 import { displayNameOf } from "../util"
 import { useViewer } from "../attribution"
-import { agentOf, agentRowFor, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
+import { agentOf, PersonCircle, PersonName, personRowFor, removePersonLabel, waitsOnOperator } from "../assignee-circles"
 import { ReviewForChip } from "../review-for-chip"
 import { type RailPickers } from "./props-rail"
 import { SESSION_WAITING_COLOR, SESSION_WAITING_LABEL } from "@/lib/session-waiting"
@@ -67,6 +67,25 @@ function AgentChipBody({ item, byName, viewer }: { item: WorkItemDetailWire["wor
   )
 }
 
+/** Whether the Agent row is theirs: a board member has no employee of their own to give a personal Todo to yet, so it is theirs only while one holds it. */
+const agentShown = (item: OwnerChipProps["item"], viewer: ReturnType<typeof useViewer>): boolean =>
+  !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null
+
+/** The agent chip, where the one assignee chip always sat, with its own clear control. */
+function AgentChip({ item, byName, rowFor, mobile, viewer, clearClass }: OwnerChipProps & { viewer: ReturnType<typeof useViewer>; clearClass: string }) {
+  const pick = rowFor("assignee")
+  const onClear = pick?.onClear
+  return (
+    <div className="relative flex-none">
+      <Chip mobile={mobile} label="Agent" testId="chip-assignee" clearSlot={!!onClear} onOpen={pick?.onOpen}>
+        <AgentChipBody item={item} byName={byName} viewer={viewer} />
+      </Chip>
+      {/* Sibling of the pill, laid over the room `clearSlot` reserved: the chip itself is a button, so the × cannot live inside it. */}
+      {onClear && <RemoveButton label="Remove agent" testId="chip-assignee-clear" onClick={onClear} className={clearClass} />}
+    </div>
+  )
+}
+
 /** The two chips that say who holds a Todo: the agent, where the one assignee chip always sat, then the person responsible,
  *  each with its own clear control. */
 function OwnerChips({ item, byName, rowFor, mobile }: OwnerChipProps) {
@@ -74,18 +93,10 @@ function OwnerChips({ item, byName, rowFor, mobile }: OwnerChipProps) {
   const personPick = personRowFor(rowFor, item, viewer)
   const onClearPerson = personPick?.onClear
   const removeLabel = removePersonLabel(item, viewer)
-  const { shown: showAgent, pick: agentPick } = agentRowFor(rowFor, item)
-  const onClearAssignee = agentPick?.onClear
   const clearClass = `absolute right-0 top-0 ${mobile ? "size-[34px]" : "size-7"}`
   return (
     <>
-      {showAgent && <div className="relative flex-none">
-        <Chip mobile={mobile} label="Agent" testId="chip-assignee" clearSlot={!!onClearAssignee} onOpen={agentPick?.onOpen}>
-          <AgentChipBody item={item} byName={byName} viewer={viewer} />
-        </Chip>
-        {/* Sibling of the pill, laid over the room `clearSlot` reserved: the chip itself is a button, so the × cannot live inside it. */}
-        {onClearAssignee && <RemoveButton label="Remove agent" testId="chip-assignee-clear" onClick={onClearAssignee} className={clearClass} />}
-      </div>}
+      {agentShown(item, viewer) && <AgentChip item={item} byName={byName} rowFor={rowFor} mobile={mobile} viewer={viewer} clearClass={clearClass} />}
       <div className="relative flex-none">
         <Chip mobile={mobile} label="Person" testId="chip-person" clearSlot={!!onClearPerson} onOpen={personPick?.onOpen}>
           <PersonCircle person={item.humanAssignee} size={20} />

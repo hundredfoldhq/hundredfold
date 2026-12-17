@@ -12,15 +12,14 @@ import { ConsoleStatus } from "./consoles-sidebar"
  * phone's sheet) holding the console's details, so a console's tab keeps the whole pane for its terminal and its
  * details sit where a chat's context does. The chat pane opens, folds and narrows it exactly as it does a chat's.
  */
-export function ConsoleInspector({ sessionId, layout, onClose, topInset }: {
+export function ConsoleInspector({ sessionId, layout, topInset }: {
   sessionId: string
   layout: InspectorLayout
-  onClose: () => void
   topInset?: string
 }) {
   const reveal = useInspectorReveal(sessionId)
   return (
-    <InspectorFrame layout={layout} onClose={onClose} topInset={topInset}>
+    <InspectorFrame layout={layout} topInset={topInset}>
       <InspectorSectionBlock id="console" title="Console" icon={<SquareTerminal aria-hidden />} defaultOpen sessionId={sessionId} reveal={reveal}>
         <ConsoleDetails sessionId={sessionId} />
       </InspectorSectionBlock>
@@ -45,7 +44,7 @@ export function PhoneConsoleInspector({ sessionId }: { sessionId: string }) {
         <ConsoleStatus live={live} className="shrink-0" />
       </InspectorLineButton>
       <InspectorSheet open={open} onOpenChange={setOpen}>
-        <ConsoleInspector sessionId={sessionId} layout="sheet" onClose={() => setOpen(false)} />
+        <ConsoleInspector sessionId={sessionId} layout="sheet" />
       </InspectorSheet>
     </>
   )

@@ -1,3 +1,5 @@
+import { whyText } from "../calendar/not-scheduled.js";
+
 /** A calendar as an agent reads it: one line per item, in the calendar's own time zone (contracts/mcp-calendar.md). */
 
 type Row = Record<string, unknown>;
@@ -15,6 +17,8 @@ export interface CalendarReply {
   external: Row[];
   blocks: Row[];
   deadlines: Row[];
+  /** The occurrences of repeating Todos still to come, which are not Todos yet. */
+  previews?: Row[];
   unscheduled: Row[];
   atRisk: Row[];
   sync: Row;
@@ -75,7 +79,18 @@ function blockText(block: Row): string {
   )}`;
 }
 
-const busyText = (busy: Row): string => `${oneLine(busy.title, "Busy")} ${tags(`busy ${busy.id}`, !!busy.repeat && "repeats")}`;
+/** What an untitled busy row is called, which is also what a reader who may not see its title is shown. */
+const busyName = (busy: Row): string => (busy.kind === "block" ? "Block time" : "Busy");
+
+/** Whole days are "Days off", whatever an older row's title says. */
+export const busyTitle = (busy: Row): string => (busy.allDay === true && (busy.title === "Time off" || !busy.title) ? "Days off" : oneLine(busy.title, busyName(busy)));
+
+function busyText(busy: Row): string {
+  const note = typeof busy.note === "string" && busy.note.trim() ? ` (${oneLine(busy.note)})` : "";
+  return `${busyTitle(busy)} ${tags(
+    `busy ${busy.id}`, busy.kind === "event" && "fixed event", busy.kind === "block" && "block time", !!busy.repeat && "repeats",
+  )}${note}`;
+}
 
 function eventText(event: Row): string {
   return `${oneLine(event.title, "Busy")} ${tags(
@@ -114,14 +129,18 @@ function deadlineText(clock: Clock, deadline: Row): string {
   return `${when} ${oneLine(deadline.title)} ${tags(String(deadline.todoId), String(deadline.kind), !!deadline.state && stateText(deadline.state))}`;
 }
 
-const UNPLACED: Readonly<Record<string, string>> = {
-  no_free_time: "no free time before the plan ends", beyond_horizon: "not planned yet: it is due after the plan ends",
-  no_schedule: "its schedule has no hours", no_single_slot: "no single slot is long enough",
-};
+/** A repeat's occurrence that is not a Todo yet: its day, its time if it has one, and that it has no number to act on. */
+function previewText(clock: Clock, preview: Row): string {
+  const title = preview.private === true ? "(a repeating Todo you may not read)" : oneLine(preview.title);
+  const when = preview.start
+    ? `${dayText(clock(preview.start))} ${clock(preview.start).time}–${clock(preview.end).time}`
+    : `${String(preview.date)} any time`;
+  return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet")}`;
+}
 
 function riskText(item: Row): string {
   if (item.kind === "deadline") return `${stateText(item.state)}, ${minutesText(item.shortfallMin)} short${item.reason ? `: ${oneLine(item.reason)}` : ""}`;
-  if (item.kind === "unplaced") return `${minutesText(item.min)} not placed: ${UNPLACED[String(item.why)] ?? stateText(item.why)}`;
+  if (item.kind === "unplaced") return `${minutesText(item.min)} not placed: ${whyText(item.why)}`;
   if (item.kind === "needs_estimate") return "needs an estimate";
   return `its block overlaps ${((item.with ?? {}) as Row).kind === "todo" ? `the block of ${((item.with ?? {}) as Row).id}` : "time that is taken"}`;
 }
@@ -152,9 +171,10 @@ export function calendarText(view: CalendarReply): string {
     ...(items.length > 0 ? items.map(([row, text]) => `${whenText(clock, row)} ${text}`) : ["Nothing on it in this range."]),
     ...section("Changed hours:", view.overrides.map(overrideText)),
     ...section("Deadlines:", view.deadlines.map((row) => deadlineText(clock, row))),
+    ...section("Repeating Todos to come, not Todos yet:", (view.previews ?? []).map((row) => previewText(clock, row))),
     ...section("At risk:", view.atRisk.map((row) => `${oneLine(row.title)} ${tags(String(row.todoId))} ${riskText(row)}`)),
     ...section("Not scheduled:", view.unscheduled.map((row) =>
-      `${oneLine(row.title)} ${tags(String(row.todoId))}${row.remainingMin === null ? "" : ` ${minutesText(row.remainingMin)} left`}`)),
+      `${oneLine(row.title)} ${tags(String(row.todoId))}${row.remainingMin === null ? "" : ` ${minutesText(row.remainingMin)} left`}${row.reason ? `: ${whyText(row.reason)}` : ""}`)),
     ...section("Schedules:", view.schedules.map((row) => `${oneLine(row.name)} ${tags(String(row.id))}`)),
     ...syncText(clock, view.sync),
   ].join("\n");
@@ -168,8 +188,30 @@ function effortText(view: Row): Array<string | false> {
   ];
 }
 
+/** One block of a Todo's Planned line, in the zone of the calendar it is on. */
+function plannedBlockText(clock: Clock, block: Row): string {
+  const start = clock(block.start);
+  const end = clock(block.end);
+  return `${dayText(start)} ${start.time}–${end.day === start.day ? end.time : `${end.time} ${dayText(end)}`}`;
+}
+
+/** Where a Todo is on the calendar, or why it is not: the Planned line of its page, as words (plan call C62). */
+export function plannedText(planned: Row | null | undefined): string | undefined {
+  if (!planned) return undefined;
+  if (planned.state === "not_scheduled") return `Not scheduled: ${String(planned.text)}`;
+  const clock = clockOf(String(planned.timeZone));
+  const blocks = (planned.blocks as Row[]).map((block) => plannedBlockText(clock, block));
+  const [next, ...more] = blocks;
+  const rest = planned.rest as Row | undefined;
+  return [
+    `${planned.atFixedTime ? "At its fixed time" : "Planned"}: ${next}${more.length > 0 ? ` and ${more.length} more (${more.join(", ")})` : ""}`,
+    rest ? `${minutesText(rest.min)} not placed: ${String(rest.text)}` : undefined,
+  ].filter(Boolean).join(". ");
+}
+
 /** A Todo's scheduling fields in one line. */
 export function scheduleText(view: Row): string {
+  const planned = plannedText(view.planned as Row | null | undefined);
   return `${view.todoId} on the calendar of ${view.owner}: ${[
     ...effortText(view),
     view.autoSchedule ? "auto-scheduled" : "not auto-scheduled",
@@ -179,5 +221,5 @@ export function scheduleText(view: Row): string {
     !!view.scheduleId && `schedule ${view.scheduleId}`,
     `${view.deadlineKind} deadline`,
     !!view.deadlineState && stateText(view.deadlineState),
-  ].filter(Boolean).join(", ")}${view.calendarEnabled === false ? `. ${NOT_ON}` : ""}`;
+  ].filter(Boolean).join(", ")}${planned ? `. ${planned}` : ""}${view.calendarEnabled === false ? `. ${NOT_ON}` : ""}`;
 }

@@ -344,6 +344,9 @@ export interface SessionRemoteTarget extends RemoteTarget {
 
 export interface EngineRunOpts extends SessionRemoteTarget {
   prompt: string;
+  /** The part of `prompt` the operator typed, word for word. The rest is plain text to the engine (shared/plain-prompt.ts);
+   *  absent means all of it is. */
+  typedText?: string;
   claudeProfile?: import("./claude-profile.js").ClaudeProfile; // local only; null/unset = the gateway's own
   resumeSessionId?: string;
   systemPrompt?: string;
@@ -380,6 +383,8 @@ export interface EngineRunOpts extends SessionRemoteTarget {
    *  `result` as a follow-up assistant message and restore idle status.
    *  `sessionId` is the engine-native session id ("" if unknown). */
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
+  /** A held session's turn (sessions/held): the engine holds it to the gateway's own tools, on every turn. */
+  held?: import("../sessions/held/turn.js").HeldTurn;
 }
 
 /**
@@ -425,6 +430,8 @@ export interface EngineResult {
    *  engine doesn't surface usage. */
   contextTokens?: number;
   error?: string;
+  /** The hold refused the turn (sessions/held/failure.ts); `error` and `result` are then the runner's to say. */
+  held?: import("../sessions/held/failure.js").HeldViolation;
   /** Set by a `/compact` turn that compacted: the context size either side of
    *  it, as far as the engine reports them. */
   compaction?: import("./compaction-stats.js").CompactionStats;
@@ -507,6 +514,8 @@ export interface IncomingMessage {
   user: string;
   userId: string;
   text: string;
+  /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
+  typedText?: string;
   attachments: Attachment[];
   raw: unknown;
   transportMeta?: JsonObject;
@@ -682,6 +691,8 @@ export interface SessionDeliveryPayload {
    *  otherwise it runs next, ahead of anything queued earlier, without cutting
    *  the turn off. Set only by the gateway's own writers. */
   reachRunningTurn?: true;
+  /** Everybody behind what it says, as `session_people` keeps them, set when the delivery is claimed (call C85). */
+  behind?: string[];
 }
 
 export interface SessionDelivery extends SessionDeliveryIdentity {
@@ -716,6 +727,9 @@ export interface CronJob {
   model?: string;
   effortLevel?: string;
   employee?: string;
+  /** Whether each run keeps a Todo on the company board (cron/job-todo.ts). Left out, or `true`, it does, as every job always has;
+   *  `false` keeps none: the run history and the chat are all a run leaves. */
+  todo?: boolean;
   /** The prompt a fire routes to an engine session. Not used by an `action`
    *  job, whose prompt is empty. */
   prompt: string;
@@ -1132,4 +1146,4 @@ export type { HundredfoldConfig, OperatorAlertEvent, OperatorAlertEvents, Portal
 
 /** A purpose-built hundredfold MCP toolset served instead of the company belt
  *  (mcp/server.ts). */
-export type HundredfoldToolset = "board-walk" | "calendar-run";
+export type HundredfoldToolset = "board-walk" | "calendar-run" | "held-chat";

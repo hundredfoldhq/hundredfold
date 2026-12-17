@@ -4,6 +4,7 @@
  * gateway supplies the real ones in one place (`runtime.ts`).
  */
 import type { Reader } from "../calendar/privacy/readable.js";
+import { UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import type { Engine, JsonObject } from "../shared/types.js";
 import type { VoiceDecisionView } from "./decision-voice.js";
 import type { SttProvider, TtsProvider, VadStream } from "./provider.js";
@@ -29,12 +30,18 @@ export const systemClock: VoiceClock = {
 /** Who opened an attachment. Another principal never takes one over. */
 export type VoicePrincipal =
   /** `reader`: who is behind the socket, under private boards; nobody when it is not said. */
-  | { kind: "operator"; reader?: () => Reader }
+  | { kind: "operator"; reader?: () => Reader; /** Who is behind it, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: () => Behind }
   | { kind: "member"; userId: string; userSessionId: string };
 
 /** Who a call's decisions are read and answered as, asked again each time: boards and accounts change during a call. */
 export function readerOfPrincipal(principal: VoicePrincipal): Reader {
   return (principal.kind === "operator" ? principal.reader?.() : undefined) ?? { kind: "nobody" };
+}
+
+/** Who is behind what a principal says: the account of a member, and for the operator's socket whoever its upgrade names. */
+export function behindOfPrincipal(principal: VoicePrincipal): Behind {
+  if (principal.kind === "member") return [`user:${principal.userId}`];
+  return principal.behind?.() ?? UNKNOWN_BEHIND;
 }
 
 export function samePrincipal(a: VoicePrincipal, b: VoicePrincipal): boolean {
@@ -79,6 +86,8 @@ export interface VoiceDelivery {
   mode: VoiceDeliveryMode;
   /** The operator sent it themselves (as opposed to a member). */
   operator: boolean;
+  /** Who is behind the words, recorded with the chat they go into (call C85). Absent is `unknown`. */
+  behind?: Behind;
 }
 
 export interface VoiceDeliveryResult {
@@ -108,7 +117,7 @@ export type DecisionAnswerResult =
 /** Answering the decisions the attached session asked, for the operator on the call. */
 export interface VoiceDecisionPort {
   /** Record the operator's spoken answer (surface `voice`) exactly as a click is. Never throws. */
-  answer(decisionId: string, body: { option: number } | { text: string }, reader: Reader): DecisionAnswerResult;
+  answer(decisionId: string, body: { option: number } | { text: string }, reader: Reader, behind?: Behind): DecisionAnswerResult;
   /** The decision the session already has open, as the call reads it; null when there is none this reader may hear. Never throws. */
   openFor(sessionId: string, reader: Reader): VoiceDecisionView | null;
   /** Whether this reader may hear of the decision now: asked of one that arrives, or that a call holds, each time. */

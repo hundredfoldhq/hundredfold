@@ -29,10 +29,6 @@ export function eventsSummary(events: readonly string[]): string {
   return `${events.length} events`
 }
 
-/** Whether a history of these hooks leaves runs out: the log holds runs on Todos, and none on calendar events. */
-export const hearsCalendar = (hooks: readonly BoardHook[]): boolean =>
-  hooks.some((hook) => hook.events.some((event) => event.startsWith("calendar.")))
-
 export function actionSummary(action: HookActionSummary): string {
   switch (action.kind) {
     case "spawn":

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { LastRunWire, RunWire } from "@/lib/calendar-api"
-import { answerBeside, changeSpan, historyRows, schedulerState, startedText, undoableRun, undoText } from "../runs/run-text"
+import { answerBeside, changeSpan, historyRows, outcomeText, schedulerState, skipText, startedText, undoableRun, undoText } from "../runs/run-text"
 import { lastRun, run } from "./fixtures"
 
 const NOW = { zone: "UTC", now: Date.parse("2026-03-06T12:00:00.000Z") }
@@ -58,6 +58,29 @@ describe("the answer to Run now", () => {
     expect(answerBeside(held, false)).toBe(held)
     expect(answerBeside(startedText({ skipped: "daily_cap" }), true)).toContain("used its runs for today")
     expect(answerBeside(null, true)).toBeNull()
+  })
+})
+
+describe("a run a board member's allowance stopped", () => {
+  const words = "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it."
+  const stopped = (id: string, hour: string, summary: string | null): RunWire =>
+    run({ id, status: "skipped", skipReason: "monthly_cost_cap", summary, startedAt: `2026-03-06T${hour}:00:00.000Z` })
+
+  it("names the real reason, not the skip reason it is filed under, in the run, the history and Run now", () => {
+    const mine = stopped("a", "11", words)
+    expect(outcomeText(mine, 0)).toBe(words)
+    expect(outcomeText(stopped("b", "10", null), 0)).toBe("The spending limit was reached")
+    const [row] = historyRows([mine])
+    expect(row).toMatchObject({ kind: "skips", words })
+    expect(skipText("monthly_cost_cap", 1, words)).toBe(words)
+    expect(skipText("monthly_cost_cap", 3, words)).toBe(`${words} (3 checks)`)
+    expect(startedText({ skipped: "monthly_cost_cap", why: words })).toBe(`Not started: ${words}`)
+    expect(startedText({ skipped: "monthly_cost_cap" })).toBe("Not started: the scheduler's spending limit has been reached.")
+  })
+
+  it("is not folded with a run stopped by the scheduler's own limit, which says something else", () => {
+    const rows = historyRows([stopped("a", "11", words), stopped("b", "10", null), stopped("c", "09", null)])
+    expect(rows.map((row) => (row.kind === "skips" ? [row.words, row.count] : row.kind))).toEqual([[words, 1], [null, 2]])
   })
 })
 

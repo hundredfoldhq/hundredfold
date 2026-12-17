@@ -67,3 +67,26 @@ describe("WhatsAppConnector identity", () => {
     expect(fs.existsSync(path.join(authRoot, "whatsapp-operations"))).toBe(true);
   });
 });
+
+describe("WhatsAppConnector messages", () => {
+  it.each([
+    ["written in the chat", { conversation: "Hello" }, "Hello"],
+    ["written as a reply", { extendedTextMessage: { text: "Hello", contextInfo: {} } }, "Hello"],
+    ["forwarded", { extendedTextMessage: { text: "Hello", contextInfo: { isForwarded: true } } }, undefined],
+    ["forwarded with a picture", { imageMessage: { caption: "Hello", contextInfo: { isForwarded: true } } }, undefined],
+  ])("says which words the sender typed in a message %s", async (_kind, message, typedText) => {
+    mocks.eventOn.mockClear();
+    const jid = "15550100@s.whatsapp.net";
+    const connector = new WhatsAppConnector({ allowFrom: [jid], ignoreOldMessagesOnBoot: false });
+    const handler = vi.fn();
+    connector.onMessage(handler);
+    await connector.start();
+    const upsert = mocks.eventOn.mock.calls.find(([event]) => event === "messages.upsert")![1] as (batch: unknown) => unknown;
+
+    await upsert({ type: "notify", messages: [{ key: { remoteJid: jid, fromMe: false, id: "m1" }, message }] });
+
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    expect(handler.mock.calls[0]![0]).toMatchObject({ text: "Hello" });
+    expect(handler.mock.calls[0]![0].typedText).toBe(typedText);
+  });
+});

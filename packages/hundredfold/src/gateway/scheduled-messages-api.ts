@@ -1,4 +1,8 @@
+import { recordWriters } from "../calendar/privacy/people-writes.js";
+import type { Behind } from "../calendar/privacy/session-people.js";
+import { initDb } from "../shared/db.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { recordedPerson, type RequestPerson } from "../calendar/privacy/request-person.js";
 import { UNIDENTIFIED_TOOL_CALL_ERROR } from "../mcp/identity.js";
 import { fireScheduledMessage } from "../sessions/scheduled-message-fire.js";
 import { nudgeScheduledMessageTicker } from "../sessions/scheduled-message-ticker.js";
@@ -48,6 +52,10 @@ export interface ScheduledMessagesApiOptions {
   visibility: () => Visibility;
   /** The signed-in account behind an operator request, when there is one. */
   operatorUserId: () => string | undefined;
+  /** Who the operator-side request is, so that when the message is due it is sent as them (call C79). */
+  operatorPerson: () => RequestPerson;
+  /** Who is behind this request, as `session_people` keeps them (call C85): whoever edits a pending message is behind the chat it will be sent to. */
+  behind?: () => Behind;
   emit: ApiContext["emit"];
 }
 
@@ -146,10 +154,12 @@ function sessionSenderOk(res: ServerResponse, actor: Actor, targetId: string): b
 }
 
 /**
- * Whether a waiting message is the reader's to see. Its words are its sender's, whose private content may not be theirs
- * though they may read the session it is for (FR-078). A deleted sender's marks still say whose it was.
+ * Whether a waiting message is the reader's to see: the chat it waits for must be one they may read (what it says, and
+ * whether it exists at all, is that chat's), and so must its sender's. Its words are its sender's, whose private content
+ * may not be theirs though they may read the session it is for (FR-078). A deleted sender's marks still say whose it was.
  */
-export function readsScheduledMessage(visibility: Visibility, { sender }: ScheduledMessage): boolean {
+export function readsScheduledMessage(visibility: Visibility, { sender, targetSessionId }: ScheduledMessage): boolean {
+  if (!canReadSession(visibility, getSession(targetSessionId) ?? { id: targetSessionId })) return false;
   return sender.kind !== "session" || canReadSession(visibility, getSession(sender.sessionId) ?? { id: sender.sessionId });
 }
 
@@ -191,7 +201,7 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
   const created = insertScheduledMessage({
     targetSessionId: targetId,
     sender: actor,
-    userId: actor.kind === "operator" ? options.operatorUserId() : undefined,
+    userId: actor.kind === "operator" ? recordedPerson(options.operatorPerson()) : undefined,
     ...send,
   });
   tellViews(options, created);
@@ -225,6 +235,11 @@ function readEdit(res: ServerResponse, body: Record<string, unknown>): { message
   return changes;
 }
 
+/** It goes out as whoever set it, but an edit of its words makes them the editor's: they are behind the chat from this moment (call C85). */
+function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: ScheduledMessagesApiOptions): void {
+  if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.());
+}
+
 async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): Promise<void> {
   const row = rowFor(res, id, options);
   if (!row) return;
@@ -235,6 +250,7 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   if (!changes) return;
   const edited = updatePendingScheduledMessage(id, changes);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
+  recordEditor(edited, changes.message !== undefined, options);
   tellViews(options, edited);
   nudgeScheduledMessageTicker();
   json(res, { scheduledMessage: serializeScheduledMessage(edited) });

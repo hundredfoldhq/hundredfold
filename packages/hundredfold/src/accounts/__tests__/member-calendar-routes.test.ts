@@ -79,6 +79,27 @@ describe("a member's calendar", () => {
     expect((await h.as(vic, "GET", "/api/calendar/config")).body.settings.horizonDays).toBe(14);
   });
 
+  it("is told what its own runs cost this month and nobody else's, and may not change the instance's limits", async () => {
+    const { insertRun } = await import("../../calendar/runs/store.js");
+    const at = new Date().toISOString();
+    const ran = (owner: string) => {
+      const id = insertRun(h.db, { owner, trigger: "manual", status: "applied", fingerprint: "", startedAt: at, endedAt: at });
+      h.db.prepare("UPDATE calendar_runs SET cost_usd = 0.5, model = 'opus', engine = 'claude' WHERE id = ?").run(id);
+    };
+    ran(`user:${mia.userId}`);
+    ran(`user:${vic.userId}`);
+    ran("@operator");
+    const own = await h.as(mia, "GET", "/api/calendar/config");
+    expect(own.body.spend).toEqual([{ owner: `user:${mia.userId}`, name: "Mia", runs: 1, costUsd: 0.5, runsCostUsd: 0.5, chatsCostUsd: 0, chats: 0, costUnknownRuns: 0 }]);
+    expect(JSON.stringify(own.body)).not.toContain("Vic");
+    const operators = await h.operator("GET", "/api/calendar/config");
+    expect(operators.body.spend.map((row: { owner: string }) => row.owner).sort()).toEqual(["@operator", `user:${mia.userId}`, `user:${vic.userId}`].sort());
+    // The route that writes the instance's limits is not one of a member's.
+    const refused = await h.as(mia, "PATCH", "/api/calendar/limits", { set: { monthlyUsd: 0 } });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    h.db.prepare("DELETE FROM calendar_runs").run();
+  });
+
   it("shows and undoes a run on their own calendar, and nobody else's", async () => {
     const { insertRun } = await import("../../calendar/runs/store.js");
     const at = "2027-01-04T09:00:00.000Z";
@@ -250,5 +271,86 @@ describe("a member's calendar", () => {
     ] as const) {
       expect((await h.as(mia, method, url, { owner: "@operator" })).status, `${method} ${url}`).toBe(403);
     }
+  });
+});
+
+describe("a member and the Planned line (plan call C62)", () => {
+  it("is told where their own Todo is on their own calendar, and the next block for its card", async () => {
+    const { todoId } = await placed(mia, "gutters");
+    expect((await h.as(mia, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    const line = await h.as(mia, "GET", `/api/member/todos/${todoId}/schedule`);
+    expect(line.status, line.text).toBe(200);
+    expect(line.body.planned).toMatchObject({ state: "planned", timeZone: "Europe/London", removable: expect.any(Number) });
+    const next = await h.as(mia, "GET", `/api/calendar/planned?ids=${todoId}`);
+    expect(next.status, next.text).toBe(200);
+    expect(next.body.planned[todoId]).toMatchObject({ start, end, more: 0, timeZone: "Europe/London" });
+  });
+
+  it("is told nothing of the operator's time on a Todo of the operator's they may read, but what is about the Todo", async () => {
+    const todo = store.createWorkItem({ title: "scaffolding", department: "ops" });
+    const reply = await h.as(vic, "GET", `/api/member/todos/${todo.id}/schedule`);
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.planned).toEqual({ state: "not_scheduled", why: "auto_off", text: "Auto-schedule is off" });
+    const operatorBlock = await h.operator("POST", "/api/calendar/blocks", { todoId: todo.id, start, end });
+    expect(operatorBlock.status, operatorBlock.text).toBe(201);
+    const again = await h.as(vic, "GET", `/api/member/todos/${todo.id}/schedule`);
+    expect(again.body.planned).toEqual({ state: "not_scheduled", why: "auto_off", text: "Auto-schedule is off" });
+    expect(again.text).not.toContain(start);
+    // With Auto-schedule on, what is left to say is the operator's time, and none of it is said.
+    const current = await h.operator("GET", `/api/work-items/${todo.id}/schedule`);
+    const on = await h.operator("PATCH", `/api/work-items/${todo.id}/schedule`, { expectedVersion: current.body.version, autoSchedule: true, estimateMin: 60 });
+    expect(on.status, on.text).toBe(200);
+    const quiet = await h.as(vic, "GET", `/api/member/todos/${todo.id}/schedule`);
+    expect(quiet.body.planned).toBeNull();
+    expect(quiet.text).not.toContain(start);
+    expect((await h.as(vic, "GET", `/api/calendar/planned?ids=${todo.id}`)).body.planned).toEqual({});
+  });
+});
+
+describe("a member turning Auto-schedule off on a Todo that is on the operator's calendar (plan call C63)", () => {
+  /** An operator's Todo on the ops board, auto-scheduled, with one block of its own that the calendar may move. */
+  async function operatorsTodo(title: string): Promise<{ todoId: string; blockId: string }> {
+    const todo = store.createWorkItem({ title, department: "ops" });
+    const current = await h.operator("GET", `/api/work-items/${todo.id}/schedule`);
+    const on = await h.operator("PATCH", `/api/work-items/${todo.id}/schedule`, { expectedVersion: current.body.version, autoSchedule: true, estimateMin: 60 });
+    expect(on.status, on.text).toBe(200);
+    const block = await h.operator("POST", "/api/calendar/blocks", { todoId: todo.id, start, end });
+    expect(block.status, block.text).toBe(201);
+    const loose = await h.operator("PATCH", `/api/calendar/blocks/${block.body.block.id}`, { pinned: false });
+    expect(loose.status, loose.text).toBe(200);
+    return { todoId: todo.id, blockId: block.body.block.id };
+  }
+  const blocksOf = (todoId: string): number => h.db.prepare("SELECT COUNT(*) FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(todoId) as number;
+  const versionOf = async (todoId: string): Promise<number> => (await h.as(mia, "GET", `/api/member/todos/${todoId}/schedule`)).body.version;
+
+  it("changes the setting, and takes none of the operator's blocks, and is given no Undo", async () => {
+    const { todoId } = await operatorsTodo("fence");
+    expect(blocksOf(todoId)).toBe(1);
+    const reply = await h.as(mia, "PATCH", `/api/member/todos/${todoId}/schedule`, { expectedVersion: await versionOf(todoId), autoSchedule: false });
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.autoSchedule).toBe(false);
+    expect(blocksOf(todoId)).toBe(1);
+    expect(reply.body.changeId).toBeUndefined();
+  });
+
+  it("may not take them off with Remove from calendar either", async () => {
+    const { todoId } = await operatorsTodo("shed");
+    const reply = await h.as(mia, "PATCH", `/api/member/todos/${todoId}/schedule`, { expectedVersion: await versionOf(todoId), removeFromCalendar: true });
+    expect(reply.status, reply.text).toBe(403);
+    expect(blocksOf(todoId)).toBe(1);
+  });
+
+  it("takes their own blocks off their own calendar, and is given the Undo", async () => {
+    const { todoId } = await placed(mia, "porch");
+    expect((await h.as(mia, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+    const unpin = await h.as(mia, "PATCH", `/api/calendar/blocks/${(await h.as(mia, "GET", `/api/calendar?${range}`)).body.blocks.find((b: { todoId: string }) => b.todoId === todoId).id}`, { pinned: false });
+    expect(unpin.status, unpin.text).toBe(200);
+    const on = await h.as(mia, "PATCH", `/api/member/todos/${todoId}/schedule`, { expectedVersion: await versionOf(todoId), autoSchedule: true, estimateMin: 60 });
+    expect(on.status, on.text).toBe(200);
+    expect(blocksOf(todoId)).toBeGreaterThan(0);
+    const reply = await h.as(mia, "PATCH", `/api/member/todos/${todoId}/schedule`, { expectedVersion: await versionOf(todoId), autoSchedule: false });
+    expect(reply.status, reply.text).toBe(200);
+    expect(blocksOf(todoId)).toBe(0);
+    expect(reply.body.changeId).toEqual(expect.any(String));
   });
 });

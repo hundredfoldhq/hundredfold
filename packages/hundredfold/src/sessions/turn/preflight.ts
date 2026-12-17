@@ -8,6 +8,11 @@ import { isCompactCommand, isRawEngineCommand } from "../../shared/skill-command
 import { opencodeMode } from "../../engines/opencode-server.js";
 import { compactCommandRefusal } from "../compact-command.js";
 import { isCalendarRunSession } from "../../calendar/runs/confine.js";
+import { heldTurnGate } from "../held/turn-gate.js";
+import { heldMessage } from "../held/line.js";
+import { heldPlan } from "../held/plan.js";
+import { personalEmployeeBrief } from "../../calendar/privacy/notice.js";
+import { initDb } from "../../shared/db.js";
 import { isWalkEngine } from "../../board-walk/settings.js";
 import { logger } from "../../shared/logger.js";
 import { effortLevelsForModel, engineSupportsRemote, engineUnavailableMessage, isKnownEngine } from "../../shared/models.js";
@@ -72,6 +77,14 @@ function refuseSessionKind(session: Session): string | undefined {
   return undefined;
 }
 
+/** A held session runs only while its person is a member, on a version that has passed the check, on this machine, and takes no attachment. */
+function refuseHeld(input: TurnInput): Refusal | undefined {
+  const held = heldTurnGate(input.session, input.employee, input.config);
+  if (!held.held) return undefined;
+  if (!held.ok) return { error: held.error };
+  return input.attachments.length > 0 ? { error: "This chat takes no attachments." } : undefined;
+}
+
 /**
  * The gates a turn must clear before an engine is worth spawning, in the order
  * that spends the least on a turn destined to fail: is the engine registered,
@@ -85,6 +98,8 @@ function refuseTurn(input: TurnInput): Refusal | undefined {
   if (!input.engineOverride && !input.engines.has(session.engine)) {
     return { error: `Engine "${session.engine}" not available` };
   }
+  const heldRefusal = refuseHeld(input);
+  if (heldRefusal) return heldRefusal;
   const missing = missingEngineMessage(input);
   if (missing) return { error: missing };
   if (session.employee && isBudgetExhausted(session.employee, input.config.budgets?.employees)) {
@@ -152,11 +167,21 @@ function contextOptionsFor(
   };
 }
 
-/** Resolve everything `engine.run` needs, or the reason the turn cannot run. */
+/**
+ * Resolve everything `engine.run` needs, or the reason the turn cannot run. A held session's turn is planned as any
+ * other's on a message that starts with the gateway's line, so that what its person wrote is words, whatever it starts
+ * with, and is then given nothing of the company's (sessions/held/plan.ts).
+ */
 export function preflightTurn(input: TurnInput): TurnPreflight {
   const refusal = refuseTurn(input);
   if (refusal) return { ok: false, ...refusal };
+  const held = heldTurnGate(input.session, input.employee, input.config);
+  if (!held.held || !held.ok) return preflightPlan(input);
+  const plan = preflightPlan({ ...input, prompt: heldMessage(input.prompt) });
+  return plan.ok ? heldPlan(plan, input.employee, held.turn.tools, input.employee ? personalEmployeeBrief(initDb(), input.employee.name) : undefined) : plan;
+}
 
+function preflightPlan(input: TurnInput): TurnPreflight {
   const session = input.session;
   const engineName = session.engine;
   const resumeRef = getEngineSessionRef(session, engineName);
