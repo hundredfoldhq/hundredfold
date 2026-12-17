@@ -20,7 +20,7 @@ import { mayChoose, readAllowance, type MemberAllowance } from "./member-allowan
  */
 
 export type TurnRefusal =
-  | { ok: false; reason: "not-allowed" | "engine" | "model" | "limit" | "cost-unknown"; message: string; startsAgain: string };
+  | { ok: false; reason: "not-allowed" | "engine" | "model" | "no-model" | "limit" | "cost-unknown"; message: string; startsAgain: string };
 export type TurnVerdict = { ok: true } | TurnRefusal;
 
 export interface MemberTurn {
@@ -61,7 +61,7 @@ export function checkMemberTurn(db: DatabaseType, config: HundredfoldConfig, tur
 /** A chat or Todo work needs the member's employees on, and the engine and the model to be ones the owners ticked. */
 function chatRefusal(allowance: MemberAllowance | undefined, turn: MemberTurn, startsAgain: string): TurnRefusal | undefined {
   if (!allowance?.on) return refuse("not-allowed", "Your assistants are not turned on. An owner can allow them.", startsAgain);
-  if (turn.model === undefined) return refuse("model", "This assistant names no model, so it cannot be held to the ones your owners have allowed.", startsAgain);
+  if (turn.model === undefined) return refuse("no-model", "This assistant has no model set, so it cannot run. Pick one of the models your owners have allowed, in this assistant's settings.", startsAgain);
   if (!mayChoose(allowance, turn.engine, undefined)) return refuse("engine", "This assistant runs on an engine your owners have not allowed.", startsAgain);
   if (!mayChoose(allowance, turn.engine, turn.model)) return refuse("model", "This assistant runs on a model your owners have not allowed.", startsAgain);
   return undefined;
@@ -121,16 +121,17 @@ export function ownersAreToldOf(db: DatabaseType, person: string, refusal: TurnR
   if (refusal.reason === "cost-unknown") {
     return `A turn of ${name}'s assistants has no known cost this month (an engine reported none, or the model has no known price), so their limit cannot be counted. Nothing of theirs starts until ${day}, unless an owner clears it by saving their allowance.`;
   }
+  if (refusal.reason === "no-model") return `${name}'s assistant has no model set, so it cannot run. They can pick one of the models you have allowed in its settings.`;
   return `${name}'s assistants cannot start: ${refusal.message}`;
 }
 
 /**
  * Tells the owners of a refusal once in a month for each kind, however many turns it stops. Said at the limit and for an unknown
- * cost: the two the owners can do something about. A refusal for a person who was never allowed, or for an engine or model, is not
+ * cost, and for an assistant with no model: the ones the owners can do something about. A refusal for a person who was never allowed, or for an engine or model, is not
  * news to them: it is what the allowance says. The mark is taken back if the message did not reach anybody, so it is tried again.
  */
 export function tellOwnersOnce(db: DatabaseType, person: string, refusal: TurnRefusal, since: string, notify: (message: string, onResult: (sent: boolean) => void) => void = notifyOperatorChannel): void {
-  if (refusal.reason !== "limit" && refusal.reason !== "cost-unknown") return;
+  if (refusal.reason !== "limit" && refusal.reason !== "cost-unknown" && refusal.reason !== "no-model") return;
   const took = db.prepare("INSERT OR IGNORE INTO member_allowance_notices (person, kind, month, told_at) VALUES (?, ?, ?, ?)")
     .run(person, refusal.reason, since, new Date().toISOString()).changes > 0;
   if (!took) return;

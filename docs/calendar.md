@@ -968,8 +968,8 @@ in the app makes a member's employee yet; this is what the owners set first, in 
   chats, the work on their Todos and their scheduler runs together, each turn in the month it ran, by what it cost. The month runs
   from the 1st to the 1st in the time zone of the member's calendar (their own, else the instance's). A chat begun last month
   counts this month's turns only.
-- **A chat runs on the model it names, else its own, else the engine's configured one**, and one that names none is refused: the
-  engine's own default was never ticked. A turn that waits for a place among the two is not run if it was stopped meanwhile.
+- **A chat runs on the model it names, else its own, else the engine's configured one**, and one that names none is refused, telling
+  the member to pick an allowed model in the assistant's settings and the owners once why: the engine's own default was never ticked. A turn that waits for a place among the two is not run if it was stopped meanwhile.
 - **Engines and models** are ticked by the owner from those that can be held and have a known price, with the Claude Code login
   they run on.
 - **The limit is asked before every turn and before every scheduler run on the member's calendar.** At the limit nothing starts,

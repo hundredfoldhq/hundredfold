@@ -155,8 +155,13 @@ describe("the check before every turn of a member's employee", () => {
     const bare = (session: string) => ({ ...opts(session), model: undefined });
     // Nothing names a model: the engine would use its own default, which no owner ticked.
     const none = chat(person);
-    expect(await timedEngine(engine).run(bare(none))).toMatchObject({ result: "", error: expect.stringMatching(/names no model/) });
+    expect(await timedEngine(engine).run(bare(none))).toMatchObject({ result: "", error: expect.stringMatching(/has no model set.*Pick one of the models your owners have allowed, in this assistant's settings/) });
     expect(engine.run).not.toHaveBeenCalled();
+    // The owners are told once, and why.
+    expect(told.messages).toHaveLength(1);
+    expect(told.messages[0]).toMatch(/assistant has no model set.*pick one of the models you have allowed/);
+    await timedEngine(engine).run(bare(none));
+    expect(told.messages).toHaveLength(1);
     // The engine is configured with one the owners ticked, or with one they did not.
     const engines = config.value.engines as unknown as Record<string, { model?: string }>;
     engines.claude = { model: MODEL };
