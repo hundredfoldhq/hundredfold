@@ -253,14 +253,15 @@ describe("a session that has read a private board and its series writes (FR-078)
     expect((await call("DELETE", `/api/calendar/series/${created.id}?reason=holiday`, undefined, marked.headers)).status).toBe(200);
   });
 
-  it("reads a parent Todo as a move to its board: a repeat's words go where the parent's readers are", async () => {
-    const { series: kept } = await expectStatus(call("POST", "/api/calendar/series", secret({ rule: { freq: "daily", interval: 1 } })), 201);
+  it("puts a repeat under a parent Todo on any board, as one that has read nothing does", async () => {
+    const { series: kept } = await expectStatus(call("POST", "/api/calendar/series", body({ rule: { freq: "daily", interval: 1 } })), 201);
     const elsewhere = await createTodo({ title: "Q1 reporting", department: "platform" });
     const inside = await createTodo({ title: "Home chores", department: "home" });
     const marked = callerOf("insider");
     markSession(db, marked.id, "home");
     const out = await call("PATCH", `/api/calendar/series/${kept.id}`, { owner: "@operator", parentId: elsewhere }, marked.headers);
-    expect([out.status, out.body.code]).toEqual([403, "private_mark"]);
+    expect(out.status, JSON.stringify(out.body)).toBe(200);
+    expect(out.body.series).toMatchObject({ parentId: elsewhere, board: "platform" });
     const within = await call("PATCH", `/api/calendar/series/${kept.id}`, { owner: "@operator", parentId: inside }, marked.headers);
     expect(within.status, JSON.stringify(within.body)).toBe(200);
   });
