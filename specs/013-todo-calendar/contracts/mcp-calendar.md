@@ -17,7 +17,7 @@ Schema (all fields optional except `op`):
 
 | field | type | notes |
 |---|---|---|
-| `op` | enum `read`, `set_todo`, `busy`, `time_off`, `override`, `work_block`, `skip`, `link_event`, `run`, `replan_from_now`, `settings`, `repeat` | |
+| `op` | enum `read`, `set_todo`, `busy`, `time_off`, `override`, `work_block`, `skip`, `link_event`, `run`, `replan_from_now`, `settings`, `repeat`, `changes` | |
 | `owner` | string | person slot; default the session's requester; required when the session has none |
 | `from`, `to` | string | `read`, `time_off` |
 | `todoId` | string | `set_todo`, `skip`, and `work_block` when adding |
@@ -39,6 +39,7 @@ validated by the gateway, whose error names the missing or wrong field:
 | `link_event` | `calendarId, eventId, board?, unlink?, ignore?` |
 | `time_off` | `from, to, note?` |
 | `repeat` (a repeating Todo) | none to list (`board?` narrows it); `id?` (omit to make), `board, template, rule, kind, fixedTime, stackLimit, leadMin, startsOn, endsOn, paused, confirm`: the series routes' own body; `remove: true` with `id` ends it, and `closeOpen` (`true` or `false`) says what happens to its open Todos, which is asked for when it has some. A private board's repeat is refused or left out as the routes do |
+| `changes` (why the calendar is as it is) | none to list what changed lately, newest first (`GET /api/calendar/changes`; `since`, `source`, `limit` narrow it); `runId` for one run's record (`GET /api/calendar/runs/:id`): its summary, what it changed and why, what it was refused, what is at risk. It adds no route and no right: each reader is given what those routes give them, and a reason the reply holds back (a run whose session carried a board the reader is not on) is said to be withheld, never left to read as none. Times are in UTC. The connector acts for its person on these two routes. Call C86.2 |
 | `run`, `replan_from_now`, `skip`, `read` | none beyond the top-level fields |
 | `settings` | none to read; to change, `set` (the settings of the owner's file, a nested one by its whole name, `runs.enabled`) or `limits` (`runsPerDay`, `monthlyUsd`, `concurrency`, `allowUnpricedModels`; the operator's alone), never both in one call, and no other argument. The zone and hours beside the file are `timeZone`, `defaultSchedule` (together, over `PATCH /api/calendar/settings`) or `schedule` (`{ id, name, timeZone, weekly }`, or `{ id, remove: true }`, over `/api/calendar/schedules/:id`), one kind to a call; a read adds them. They are written under the same rule as the file (call 12). A refusal lists each problem with its line and says whether the change or the file already had it. Call C75, C76 |
 

@@ -5,7 +5,7 @@ import {
   asSession, contextOf, emptyRuns, fireRun, home, proposedChanges, readRuns, runConfig, settings, sized, startRuns, stopRuns, submitAs, type RunsHarness,
 } from "./runs-harness.js";
 import {
-  at, blocksOf, call, readCalendar, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
+  at, blocksOf, call, dropPlanner, readCalendar, createTodo, emptyCalendar, expectStatus, MONDAY, planned, schedule, settle, spans,
 } from "./placement-harness.js";
 import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
@@ -90,6 +90,44 @@ describe("a run", () => {
     expect(record).toMatchObject({ id: run.runId, status: "applied", trigger: "manual", sessionId: run.sessionId, engine: "claude" });
     expect(record!.summary).toBe("Planned the day.\n\nDecided against:\n- Tuesday");
     await submitAs(run.sessionId, report(), 409);
+  });
+
+  it("is the planner's when the calendar names one, from its trigger to its submitted changes: the same run, as the person's own employee", async () => {
+    const todo = await placedTodo("write the report");
+    // The calendar file the instance seeds, which names no employee, and the offer the person accepts.
+    fs.mkdirSync(path.join(home, "calendar"), { recursive: true });
+    fs.copyFileSync(new URL("../../../template/calendar.md", import.meta.url), path.join(home, "calendar", "operator.md"));
+    try {
+      const made = await expectStatus(call("POST", "/api/calendar/planner", {}), 201);
+      expect(made.employee).toBe("planner");
+      expect(fs.readFileSync(path.join(home, "calendar", "operator.md"), "utf-8")).toContain("employee: planner\n");
+      // The instance's default model is opus: the planner's file names none, and its run passes the session that model in so many words.
+      const handOut = h.context.getConfig;
+      h.context.getConfig = () => { const given = handOut(); return { ...given, engines: { ...given.engines, [given.engines.default]: { model: "opus" } } } as typeof given; };
+      let run: Awaited<ReturnType<typeof fireRun>>;
+      try {
+        expect(fs.readFileSync(path.join(home, "calendar", "operator.md"), "utf-8")).not.toMatch(/^model: (?!null)\S/m);
+        run = await fireRun(h);
+      } finally {
+        h.context.getConfig = handOut;
+      }
+      const { input, session } = h.spawned[0]!;
+      expect(input).toMatchObject({ employee: "planner", engine: "claude", model: "opus", starter: { kind: "run" } });
+      expect(input.requester).toEqual({ person: "@operator", source: "calendar_run", scopeBoard: null });
+      expect(session.employee).toBe("planner");
+      // Its session is told the same calendar and applies its changes by the same one submit.
+      expect((await contextOf(run.sessionId)).todos.map((entry: { todoId: string }) => entry.todoId)).toEqual([todo]);
+      const [block] = await blocksOf(todo);
+      const reply = await submitAs(run.sessionId, { ...report([move(todo, block!.id, "14:00", "15:00")]), decidedAgainst: ["Tuesday"] });
+      expect([reply.rejected, reply.applied.length]).toEqual([[], 1]);
+      expect(spans(await blocksOf(todo))).toEqual(["04 14:00-15:00"]);
+      const [record] = await readRuns();
+      expect(record).toMatchObject({ id: run.runId, status: "applied", employee: "planner", sessionId: run.sessionId });
+      expect(record!.changes).toEqual([expect.objectContaining({ op: "move", todoId: todo, blockId: block!.id })]);
+      await submitAs(run.sessionId, report(), 409);
+    } finally {
+      dropPlanner(h.db);
+    }
   });
 
   it("applies what passes as one change set and says why the rest did not", async () => {

@@ -389,6 +389,28 @@ describe("a refusal says why", () => {
     expect([hidden.status, hidden.body.error]).toEqual([404, "Not found"]);
   });
 
+  it("tells the planner, delegating to a colleague already working a Todo, why that session cannot take the brief", async () => {
+    // The colleague's session on the Todo has the other owner behind it, so the brief would land in a chat the planner may not write into.
+    const todo = (await op("POST", "/api/work-items", { title: `Brief ${Math.random()}`, department: "ops" })).body.workItem.id as string;
+    // The planner is the one delegating from it, so it is the Todo's assignee.
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(s.planner, todo);
+    const working = await chat("alice", ["@operator", s.other.slot]);
+    h.db.prepare("UPDATE sessions SET work_item_id = ?, status = 'waiting' WHERE id = ?").run(todo, working);
+    const planner = await chat(s.planner);
+    const closed = await tool(planner, "POST", "/api/delegations", { workItemId: todo, employee: "alice", task: "what is on the board?" });
+    expect([closed.status, closed.body.code, closed.body.workItemId]).toEqual([409, "personal_employee", todo]);
+    expect(closed.body.error).toBe(
+      `alice's session on Todo ${todo} cannot be written into: that chat has somebody else behind it, or dates from before the gateway recorded who writes in a chat, `
+      + "and a personal employee messages no such chat. Start a new chat for it, which is free; delegate with freshSession: true to start another",
+    );
+    // Without a personal employee in the way it is the private-board wording, which says nothing of who is behind the chat.
+    const alone = await chat("alice", ["@operator"]);
+    h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(working);
+    h.db.prepare("UPDATE sessions SET work_item_id = ?, status = 'waiting' WHERE id = ?").run(todo, alone);
+    const clear = await tool(planner, "POST", "/api/delegations", { workItemId: todo, employee: "alice", task: "what is on the board?" });
+    expect(clear.body.code).not.toBe("personal_employee");
+  });
+
   it("tells whoever asks to reach a personal employee with somebody else behind them what the rule is", async () => {
     const taken = await chat("alice", ["@operator", s.other.slot]);
     const refusedDelegation = await tool(taken, "POST", "/api/delegations", { employee: s.planner, task: "x" });

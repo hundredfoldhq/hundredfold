@@ -88,6 +88,28 @@ describe("making one", () => {
     } finally { spy.mockRestore(); }
   });
 
+  it("does not take the name of a company employee that has never had a chat", async () => {
+    // Neither a file nor a session holds the name, so only the roster says it is taken: the company's employee keeps it.
+    const company = path.join(process.env.HUNDREDFOLD_HOME!, "org", "ops");
+    fs.mkdirSync(company, { recursive: true });
+    fs.writeFileSync(path.join(company, "lamplighter.yaml"), "name: lamplighter\ndisplayName: Lamplighter\ndepartment: ops\nrank: employee\nengine: claude\npersona: lights lamps\n");
+    fs.writeFileSync(path.join(company, "Night-Owl.yaml"), "name: Night-Owl\ndisplayName: Night Owl\ndepartment: ops\nrank: employee\nengine: claude\npersona: stays up\n");
+    await w.reloadOrg(h);
+    const roster = (await import("../../gateway/org-registry.js")).orgRegistry(h.context.getConfig());
+    expect([roster.has("lamplighter"), roster.has("Night-Owl")]).toEqual([true, true]);
+    expect(h.db.prepare("SELECT COUNT(*) FROM sessions WHERE employee IN ('lamplighter', 'Night-Owl')").pluck().get()).toBe(0);
+    const before = fs.readFileSync(path.join(company, "lamplighter.yaml"), "utf-8");
+    for (const [displayName, taken, fresh] of [["Lamplighter", "lamplighter", "lamplighter-2"], ["Night Owl", "night-owl", "night-owl-2"]] as const) {
+      const made = await op("POST", BASE, { displayName, persona: "mine" });
+      expect([displayName, made.status, made.body.name]).toEqual([displayName, 201, fresh]);
+      expect(rowOf(taken)).toBeUndefined();
+      expect(rowOf(fresh)).toMatchObject({ department: s.opBoard, person: "@operator" });
+      // The company's employee is as it was: its file, and it is no personal employee.
+      expect(standing.employeeStanding(h.db, taken === "night-owl" ? "Night-Owl" : taken).kind).toBe("ordinary");
+    }
+    expect(fs.readFileSync(path.join(company, "lamplighter.yaml"), "utf-8")).toBe(before);
+  });
+
   it("lists theirs and not the other person's, with what the file says now where it is not what they saved", async () => {
     const mine = await op("GET", BASE);
     expect(mine.status).toBe(200);

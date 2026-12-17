@@ -89,6 +89,32 @@ describe("the private-board rows", () => {
     db.close();
   });
 
+  it("open the database with every token a session's people may be, a connector's email included", async () => {
+    // A slip in what the boot check lets through would stop the gateway opening its own database, so each token the
+    // writers store is written here by the writer and the whole check is run on it.
+    const { BEHIND_EMAIL_PREFIX, addPeople, startPeople } = await import("../../calendar/privacy/session-people.js");
+    const { db } = freshDatabase("people-tokens.db");
+    startPeople(db, "s1", ["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`]);
+    addPeople(db, "s2", [`${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]);
+    const stored = db.prepare("SELECT person FROM session_people").pluck().all() as string[];
+    expect(stored).toEqual(expect.arrayContaining(["@operator", "user:abc", "unknown", "unrecorded", "nobody", `${BEHIND_EMAIL_PREFIX}rae@example.test`, `${BEHIND_EMAIL_PREFIX}Rae.Lee+x@example.test`]));
+    expect(schema.privacyRowsAreSound(db)).toBe(true);
+    expect(() => migrate.verifyCurrentWorkItemSchema(db)).not.toThrow();
+    db.close();
+  });
+
+  it("refuse a session's person that is neither a slot, one of the named tokens nor an email", () => {
+    const people = (db: import("better-sqlite3").Database, person: string) =>
+      db.prepare("INSERT INTO session_people (session_id, person, added_at) VALUES ('s1', ?, ?)").run(person, AT);
+    for (const [index, person] of ["somebody", "email", "Email:rae@example.test", " email:rae@example.test", "user:", "nobody2", ""].entries()) {
+      const { db } = freshDatabase(`people-bad-${index}.db`);
+      people(db, person);
+      expect(schema.privacyRowsAreSound(db), JSON.stringify(person)).toBe(false);
+      expect(() => migrate.verifyCurrentWorkItemSchema(db), JSON.stringify(person)).toThrow();
+      db.close();
+    }
+  });
+
   it("refuse to verify a person that is no person slot", () => {
     for (const [name, write] of [
       ["owner.db", (db: import("better-sqlite3").Database) => board(db, "mine", 1, "somebody")],

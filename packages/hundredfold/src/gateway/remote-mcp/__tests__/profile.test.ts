@@ -175,6 +175,7 @@ describe("remote MCP tool profile", () => {
       { op: "settings", args: { schedule: { id: "s", remove: true } } },
       { op: "repeat" }, { op: "repeat", args: { board: "b", rule: {} } }, { op: "repeat", args: { id: "r", paused: true } },
       { op: "repeat", args: { id: "r", remove: true, closeOpen: true } },
+      { op: "changes" }, { op: "changes", args: { runId: "run_1" } },
     ];
     expect(new Set(ops.map(({ op }) => op))).toEqual(new Set((calendar.inputSchema.properties.op as { enum: string[] }).enum));
     const called = new Set<string>();
@@ -185,7 +186,7 @@ describe("remote MCP tool profile", () => {
     const ctx: HundredfoldMcpContext = { gatewayUrl: "http://127.0.0.1:1", token: "t", callerSessionId: "s-1", sessionCapability: "cap", fetchFn };
     // What an op makes of an empty answer is not the point here: only where it asked.
     for (const args of ops) await calendar.handler(args, ctx).catch(() => {});
-    expect(called.size).toBe(30);
+    expect(called.size).toBe(32);
     for (const route of called) expect([route, remoteMcpRouteAllowed(...route.split(" ") as [string, string])]).toEqual([route, true]);
     for (const [method, path] of [["PUT", "/api/calendar/config"], ["POST", "/api/calendar/google/sync"],
       ["POST", "/api/calendar/run-turn/submit"], ["GET", "/api/calendar/runs"], ["POST", "/api/calendar/occurrences/x/unskip"]] as const) {

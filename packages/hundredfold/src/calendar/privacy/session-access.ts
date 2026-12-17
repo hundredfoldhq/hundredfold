@@ -28,7 +28,7 @@ function carriesOnlyReadable(visibility: Visibility, session: SessionRef): boole
 /** Whether the session is a scheduler run's that this reader may not open (call C38). */
 export function isClosedRun(visibility: Visibility, sessionId: string): boolean {
   const owner = runOwner(initDb(), sessionId);
-  return owner !== undefined && sessionId !== ownId(visibility) && !opensRunsOf(initDb(), visibility.reader, owner);
+  return owner !== undefined && sessionId !== ownId(visibility) && !opensRunsOf(visibility.reader, owner);
 }
 
 export function canReadSession(visibility: Visibility, session: SessionRef): boolean {

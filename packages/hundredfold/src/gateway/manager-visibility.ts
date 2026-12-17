@@ -1,4 +1,4 @@
-import { memberRunSessions } from "../calendar/privacy/run-sessions.js";
+import { runSessions } from "../calendar/privacy/run-sessions.js";
 import { searchSessionsFiltered } from "../sessions/registry.js";
 import {
   notifyManagerVisibility,
@@ -52,8 +52,8 @@ export function isEligibleManagerVisibilitySession(session: Session): boolean {
 
 /** The manager's live session that can take the notice, if it has one. */
 export function findManagerVisibilitySession(manager: string): Session | undefined {
-  // A member's scheduler run may be running as the manager, and takes nobody's message (call C38).
-  return searchSessionsFiltered({ employee: manager, excludeIds: memberRunSessions(initDb()) }, 20).find(isEligibleManagerVisibilitySession);
+  // A scheduler run may be running as the manager, and takes nobody's message (calls C38 and C86).
+  return searchSessionsFiltered({ employee: manager, excludeIds: runSessions(initDb()) }, 20).find(isEligibleManagerVisibilitySession);
 }
 
 const defaultDeps: ManagerVisibilityDeps = {

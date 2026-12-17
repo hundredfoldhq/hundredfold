@@ -1,11 +1,19 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardHarness } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-series-start-"));
+
+// A calendar that is turned on is given its planner, which needs the template and an engine a scheduler run may be confined on.
+vi.mock("../../shared/paths.js", async (original) => ({
+  ...(await original<typeof import("../../shared/paths.js")>()),
+  TEMPLATE_DIR: fileURLToPath(new URL("../../../template", import.meta.url)),
+}));
+vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 
 /**
  * T110: a repeating Todo that starts its employee (call C89). The clock is the test's: the calendar's sweep is given the
@@ -296,6 +304,33 @@ describe("saving one", () => {
     expect(pass(at(MONDAY, "08:00")).fired).toBe(1);
     expect(startedIds()).toEqual([todoOf(created.id, MONDAY)]);
     expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook" }, behind: ["nobody"] });
+  });
+
+  it("starts the planner the app made for its person, on that person's own board, and no other person's", async () => {
+    const asked = await op("POST", "/api/calendar/planner", {});
+    expect([201, 409]).toContain(asked.status);
+    const planner = (await op("GET", "/api/calendar/settings")).body.planner.employee as string;
+    // The one the app made, not the stand-in the world seeds, and the person's own.
+    expect(planner).not.toBe(s.planner);
+    expect(h.db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(planner)).toBe("@operator");
+    const created = await make(op, { board: s.opBoard, template: { title: "Plan the day", assignee: planner, autoStart: true } });
+    const todo = todoOf(created.id, MONDAY);
+    // Its row is listed with the board it is on, as every other row of the calendar is.
+    const listed = (await op("GET", "/api/calendar?from=2027-01-04&to=2027-01-11")).body;
+    expect(listed.starts).toEqual([{ todoId: todo, title: "Plan the day", employee: planner, at: at(MONDAY, "00:00"), dateOnly: true, board: s.opBoard }]);
+    expect(listed.boards.map((board: { slug: string }) => board.slug)).toContain(s.opBoard);
+    expect(listed.planner).toBeUndefined();
+    expect(pass(at(MONDAY, "08:00")).fired).toBe(1);
+    expect(startedIds()).toEqual([todo]);
+    expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook" }, behind: ["nobody"] });
+    // Another person's planner, named by this person's repeat, is refused at the save.
+    const sams = await sam("POST", "/api/calendar/planner", {});
+    expect([201, 409]).toContain(sams.status);
+    const theirs = (await sam("GET", "/api/calendar/settings")).body.planner.employee as string;
+    const refused = await op("POST", "/api/calendar/series", {
+      board: s.opBoard, template: { title: "Plan", assignee: theirs, autoStart: true }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
+    });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
   });
 
   it("is refused for a save that changes only its board, to a personal board whose department its employee is not of", async () => {

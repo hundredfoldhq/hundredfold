@@ -110,6 +110,12 @@ behind it, a session reaches no personal employee, and is messaged by none; the 
 member behind a session, one whose question they answered included, closes it the same way and leaves what it reaches of the
 company's alone. A chat from before this table has no row, and reaches no personal employee: nor does one write turn it into a chat with only that person behind it, since the first people added to a chat that has no row come with `unrecorded` beside them, which counts as `unknown` for reaching a personal employee, and is ignored when judging whether the chat still acts for its person, as a chat with no row always was. Only the write that makes a session starts its list clean.
 
+The gateway starts one more way: a scheduler run, for the calendar's person alone. A calendar's file may name one of its own person's
+employees as the one that runs the scheduler (the planner, which turning the calendar on makes), and the run is started for that
+person and judged as it starts. It reaches that person's employees and nobody else's, a file naming another person's is refused, and
+the board walk and every other start by the gateway still reach none. A run's own session is read by its person alone: not by any
+employee, a person's own included.
+
 A child's reply to a request a personal employee made comes back to it either way: the chat of a child that somebody else has
 since written in is closed to the employee that started it, which still gets the reply.
 

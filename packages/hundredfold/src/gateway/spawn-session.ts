@@ -68,7 +68,7 @@ export interface SpawnSessionInput {
   parentSessionId?: string;
   /**
    * Who is behind the start, which only a person's own employee asks about: it is reached only by its person and their other
-   * personal employees (call C83). A spawn that says nothing (a plugin, a calendar run) reaches none.
+   * personal employees (call C83). A spawn that says nothing (a plugin) reaches none; a calendar run says it is one (call C86).
    */
   starter?: Starter;
   /**

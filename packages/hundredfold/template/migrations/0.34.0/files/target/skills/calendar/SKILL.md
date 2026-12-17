@@ -54,6 +54,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 | `op: "skip"` | `todoId` of one Todo of a repeating series. It is cancelled and the next one comes as usual; see below |
 | `op: "link_event"` | `args`: `calendarId`, `eventId`. Makes the event a Todo, on `board` or the owner's personal board. `unlink: true` parts them; `ignore: true` or `false` says whether the event takes up time |
 | `op: "run"` | Starts a scheduler run, which reconsiders estimates and order. It says so when none is needed |
+| `op: "changes"` | Why the calendar is as it is. With nothing in `args` it lists what changed lately, newest first (`since`, `source` and `limit` narrow it): what, from when to when, why, and who or which run. With `args.runId` it gives that run's record: its summary, what it changed and why, what it was refused, and what is at risk. Where a reason is withheld from you, because it may name something on a private board you are not on, it says so; never guess one. A run's own session is not yours to open |
 | `op: "replan_from_now"` | Lets go of unfinished blocks in the past and places that work again from now |
 | `op: "settings"` | Reads a calendar's settings, time zone and work hours, or changes them with `args` `set` (and the operator's limits with `limits`, its zone and hours with `timeZone`, `defaultSchedule` or `schedule`); see Settings below |
 
