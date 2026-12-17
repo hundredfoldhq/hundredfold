@@ -5,8 +5,9 @@ import { clearPrivacy, grantEmployee, makePrivate } from "../../calendar/__tests
 import { call, home, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
 
 /**
- * C34: a remote connector anchor is one row for every conversation a person has through the connector, so its marks
- * hold its writes back for a window after the last private read, and no longer. Who reads it never lapses.
+ * C34: a remote connector anchor is one row for every conversation a person has through the connector, so its marks are
+ * handed on to the sessions it messages for a window after the last private read, and no longer. It has no write held back at
+ * any time: a mark limits no write. Who reads the anchor never lapses.
  */
 
 fs.writeFileSync(path.join(home, "org", "insider.yaml"),
@@ -37,6 +38,10 @@ const get = async (url: string, from = anchor) => (await call("GET", url, undefi
 const readPrivate = async (from = anchor) => expect(await get(`/api/work-items/${privateTodo}`, from)).toBe(200);
 const write = (from = anchor) => call("POST", `/api/work-items/${openTodo}/comments`, { body: "the quote is in" }, asSession(from));
 const refused = async (from = anchor): Promise<boolean> => (await write(from)).body?.code === "private_mark";
+const handsOn = async (target: string): Promise<string[]> => {
+  await call("POST", `/api/sessions/${target}/message`, { message: "the release is out" }, asSession(anchor));
+  return db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(target) as string[];
+};
 
 beforeAll(async () => {
   ({ registry } = await startRouteHarness());
@@ -59,14 +64,12 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe("a connector anchor that has read a private board", () => {
-  it("may not write within the window, and is told when it may", async () => {
+  it("may write within the window as at any other time", async () => {
     await readPrivate();
     at(59);
     const reply = await write();
-    expect(reply.status).toBe(403);
-    expect(reply.body.code).toBe("private_mark");
-    expect(reply.body.error).toContain("private board (home)");
-    expect(reply.body.error).toContain("Writing opens again at 2027-01-04T10:00:00.000Z");
+    expect(reply.status, JSON.stringify(reply.body)).toBe(201);
+    expect(reply.body.code).not.toBe("private_mark");
   });
 
   it("may write once the window has passed, whatever else it read meanwhile", async () => {
@@ -81,21 +84,25 @@ describe("a connector anchor that has read a private board", () => {
     expect((await write()).status).toBe(201);
   });
 
-  it("starts the window again with each private read", async () => {
+  it("hands its mark on within the window, and starts the window again with each private read", async () => {
+    const target = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:window", employee: "route-worker" } as never).id;
     await readPrivate();
     at(40);
     await readPrivate();
     at(99);
-    expect(await refused()).toBe(true);
+    expect(await handsOn(target)).toEqual(["home"]);
+    const later = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:window-later", employee: "route-worker" } as never).id;
     at(101);
+    expect(await handsOn(later)).toEqual([]);
     expect(await refused()).toBe(false);
   });
 
   it("starts it again by reading itself, where results delivered to it are read back", async () => {
+    const target = registry.createSession({ engine: "codex", source: "web", sourceRef: "web:self", employee: "route-worker" } as never).id;
     await readPrivate();
     at(61);
     expect(await get(`/api/sessions/${anchor}`)).toBe(200);
-    expect(await refused()).toBe(true);
+    expect(await handsOn(target)).toEqual(["home"]);
   });
 
   it("stays closed to those off the board after the window", async () => {
@@ -122,21 +129,11 @@ describe("any other session", () => {
     return registry.createSession({ engine: "codex", source: "web", sourceRef: ref, employee: "insider" } as never).id;
   };
 
-  it("is still refused long after its last private read", async () => {
+  it("writes long after its last private read, as it did before it, and keeps its marks for good", async () => {
     const session = ordinary("web:ordinary");
     await readPrivate(session);
     at(24 * 60);
-    const reply = await write(session);
-    expect(reply.body.code).toBe("private_mark");
-    expect(reply.body.error).not.toContain("opens again");
-  });
-
-  it("is not told the name of a board it may not read", async () => {
-    const session = ordinary("web:removed");
-    await readPrivate(session);
-    db.prepare("DELETE FROM board_employee_grants").run();
-    const reply = await write(session);
-    expect(reply.body.code).toBe("private_mark");
-    expect(reply.body.error).not.toContain("home");
+    expect((await write(session)).status).toBe(201);
+    expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(session)).toEqual(["home"]);
   });
 });

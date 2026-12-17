@@ -2,15 +2,16 @@ import fs from "node:fs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { context } from "../../gateway/__tests__/todo-route-harness.js";
 import {
-  at, busyBy, call, changesAs, expectStatus, leaks, MONDAY, readAs, REASON, resetCast, startCast, TITLE, type Cast,
+  at, busyBy, call, changesAs, expectStatus, heldBusy, hold, leaks, MONDAY, readAs, REASON, resetCast, startCast, TITLE, type Cast,
 } from "./private-words-harness.js";
 import { mcpClient } from "./mcp-client.js";
 import { stopCalendar } from "./placement-harness.js";
 
 /**
- * The note on blocked time and a Fixed event's title (plan calls C68 and C69), written by a session that carries a
- * private board, are held as private words. Each reader of the calendar is told them only if it may read every board
- * they came from, and everyone else is told "Busy" and nothing that says there is more. One test per reader.
+ * The note on blocked time and a Fixed event's title (plan calls C68 and C69), when they are kept as private words, are
+ * told to each reader of the calendar only if it may read every board they came from, and everyone else is told "Busy" and
+ * nothing that says there is more. One test per reader. No write makes private words now, so they are written by the route
+ * and then kept apart (`heldBusy`, `hold`).
  */
 
 const spawnMock = vi.fn();
@@ -51,8 +52,16 @@ beforeEach(async () => {
 
 const TUESDAY = "2027-01-05";
 const times = { start: at(TUESDAY, "10:00"), end: at(TUESDAY, "11:00") };
-const event = (fields: Record<string, unknown> = {}) => busyBy(cast.marked, { kind: "event", ...times, ...fields });
-const block = (fields: Record<string, unknown> = {}) => busyBy(cast.marked, { kind: "block", title: null, ...times, ...fields });
+const event = (fields: Record<string, unknown> = {}) => heldBusy(cast, { kind: "event", ...times, ...fields });
+const block = (fields: Record<string, unknown> = {}) => heldBusy(cast, { kind: "block", title: null, ...times, ...fields });
+/** What the hooks are told once the words are kept apart: the changes made from now, so none of an earlier write's own. */
+const quiet = async (): Promise<void> => {
+  await flush();
+  spawnMock.mockClear();
+  cast.db.prepare("DELETE FROM calendar_hook_runs").run();
+};
+const moveBy = (id: string, who: Record<string, string>) =>
+  expectStatus(call("PATCH", `/api/calendar/busy/${id}`, { start: at(TUESDAY, "16:00"), end: at(TUESDAY, "17:00") }, who), 200);
 const rowOf = (id: string) => cast.db.prepare("SELECT title, reason FROM calendar_busy_blocks WHERE id = ?").get(id);
 const live = () => cast.db.prepare("SELECT entity, field FROM calendar_private_words WHERE side = 'live' ORDER BY field").all();
 const row = async (id: string, who?: Record<string, string>) => (await readAs(who)).busy.find((busy: { id: string }) => busy.id === id);
@@ -89,7 +98,9 @@ describe("a Fixed event whose title is private", () => {
   });
 
   it("is told to a hook as a Fixed event with no title and no note", async () => {
-    await event();
+    const { id } = await event();
+    await quiet();
+    await moveBy(id, cast.outsider);
     await flush();
     expect(spawnMock.mock.calls.length).toBeGreaterThan(0);
     const told = spawnMock.mock.calls.map((callArgs) => (callArgs[1] as { prompt: string }).prompt);
@@ -155,7 +166,9 @@ describe("the note on a Block time", () => {
   });
 
   it("is told to a hook as a change to the day, with no note", async () => {
-    await block();
+    const { id } = await block();
+    await quiet();
+    await moveBy(id, cast.outsider);
     await flush();
     const told = spawnMock.mock.calls.map((callArgs) => (callArgs[1] as { prompt: string }).prompt);
     expect(told.join()).toContain("calendar.time_off_changed");
@@ -166,6 +179,7 @@ describe("the note on a Block time", () => {
 describe("the note on Days off", () => {
   it("is held apart, and a notice of the day names none of it", async () => {
     await expectStatus(call("POST", "/api/calendar/time-off", { owner: "@operator", from: "2027-01-06", to: "2027-01-07", note: REASON, reason: REASON }, cast.marked), 201);
+    hold(cast);
     expect(live()).toEqual([{ entity: "busy", field: "note" }]);
     const { configFile } = await import("../runs/config.js");
     fs.mkdirSync(configFile("@operator").replace(/[^/]+$/, ""), { recursive: true });

@@ -76,14 +76,13 @@ A calendar run that names one is refused.
 
 A personal employee reads what its person reads and may pass on, in its own words, what it read of *theirs*, as they could: a
 message, a delegation, a new Todo, a comment or an edit on a board others read. Its chats carry the personal board's mark from the
-write that makes them, which decides who reads them, but that one mark holds back none of these and is not handed on, so a
-colleague it writes to goes on working freely and is marked with nothing, and so is the chat the person opened with a company
-employee. Anything it read on a private board shared with others holds it exactly as before, the personal board's mark beside it.
-What stays shut is every standing place and every file it would hand over, and a repeating Todo on a board others read (it goes on
-publishing with nobody looking): an attachment on a Todo is not its own words, so it holds
-the mark as any other session's does; and shared notes and files, skills, labels, sprints, connectors, hooks, cron and
-configuration. It never moves a Todo of the board, or its parent, off it, by any route, and handing out work hands out no access: a
-session it starts for an employee outside the department acts for nobody. A copy of one of its chats takes every mark.
+write that makes them, which decides who reads them, and that one mark is not handed on, so a colleague it writes to is
+marked with nothing, and so is the chat the person opened with a company employee. Anything it read on a private board shared
+with others is handed on with what it sends, the personal board's mark beside it. The gateway holds back none of its writes, shared
+notes and files, skills, labels, sprints, connectors, hooks, cron and configuration included, as for every other session; the
+instructions it is given say what it may pass on. It never moves a Todo of the board, or its parent, off it, by any route, and
+handing out work hands out no access: a session it starts for an employee outside the department acts for nobody. A copy of one
+of its chats takes every mark.
 
 What it is told: when it starts, whose employee it is, that it passes on only what the other needs to do their part, and never
 anything it read from a private board shared with others. What it reads of its own board comes with a notice that says the same,
@@ -246,35 +245,34 @@ touched. See [Who can open a run](calendar.md#privacy).
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
 delegation in it, unless it is the session it reports to or one of its own children.
 
-**A session that has received private content is marked for the rest of its life.** (A [person's own employee](#a-persons-own-employees) carries its person's personal board's mark from its first moment, and that one mark holds back none of what it says in its own words and is not handed on.) The mark
+**A session that has received private content is marked for the rest of its life.** (A [person's own employee](#a-persons-own-employees) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
-sends: a reply to its parent, a message, a spawn or a delegation. The gateway refuses such a
-session, with a reason, and records each refusal in the session:
+sends: a reply to its parent, a message, a spawn or a delegation. The mark decides who may read the session and what it
+handed on, and nothing else:
 
-- writing shared notes, uploading shared files, writing skills, labels or sprints;
-- creating or changing a Todo, comment, relation or attachment on a board with a reader who is not
-  on the private board (the company board and open boards always have). It may still change how a Todo
-  there is scheduled, such as its estimate, if it gives no reason, and change its due or start date when the
-  edit is only the date;
-- spawning, delegating or messaging anyone who is not on it. It may still reply to the session that
-  asked, and start work for the same person;
-- putting a name on a schedule, or a reason on something that belongs to a Todo, a repeating Todo or an event, unless
-  it is about a Todo of a board it may write to. A title, note or reason on blocked time, days off, a day's change, re-planning or
-  lightening a day is allowed: on a member's calendar when that member's personal board is the only private board it has
-  read, as it is, and otherwise kept as private words, shown only to people who can read every board it has read
-  ([after an agent has read something private](calendar.md#after-an-agent-has-read-something-private));
-- sending through a connector, writing a scheduled prompt, and any other write not listed here as
-  allowed.
+- the session, its transcript, files, queue and sockets are read by the board's members alone;
+- every session it messages, spawns or delegates to carries the board too, so is read by the same people;
+- a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
+  except the session it reports to and its own children.
 
-**Work scheduled for later follows the same rules**, when it is scheduled or changed and again when
-its time comes. Scheduling a message or a dispatch gets a session nothing it could not do at once.
+**The gateway holds back none of its writes.** Until December 2026 it refused a marked session shared notes, a Todo's
+title, notes, person or priority, comments and new Todos on boards others read, messages to people off the board, reasons on
+a calendar, free text in a calendar's settings, and everything else not listed as allowed, and kept its calendar titles,
+notes and reasons as private words. All of that is gone: after reading anything, an agent writes as it could before reading,
+and what it writes is read as written by whoever reads that place. Agents are still told to keep what they read private
+(the notice that opens a result carrying a private board's content), and that is an instruction, not a check.
+Private words made before then are still kept apart and are shown only to people who can read every board they came from
+([private words](calendar.md#private-words)).
+
+**Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
+its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,
+and the Todo's activity says why. A dispatch armed by a held session (a scheduler run or a member's chat) that can no longer write to the Todo's board starts nothing either; one armed by an ordinary session that has read something private starts as scheduled.
 A message waiting in a session is shown only to people who may read the session that wrote it, and
-nobody can schedule one to a member's scheduler run. A scheduled dispatch that would be refused by
-then starts nothing, and the Todo's activity says why.
+nobody can schedule one to a member's scheduler run.
 
 **A question an agent asks belongs to what it is asked on.** One on a private board's Todo, with its
 options and its answer, is read and answered by the board's members alone, in the app or on a voice
-call; to anyone else it does not exist. A marked session may ask only on a board it may write to. It may not
+call; to anyone else it does not exist. A session may not
 ask in its own chat if the operator cannot open that chat, since nobody else answers there. An
 agent that has left the board by the time of the answer is not told it: the answer goes to the
 Todo's owner, if the board is open to them.
@@ -288,12 +286,10 @@ Nothing more is shown, read out or sent, and nothing you type or say reaches the
 it had, and nothing of what they were. The Engines page does not name a stopped session you may not
 read: it says there are some, and trying the login again restarts them with the rest.
 
-**The remote MCP connector is the one exception, for writing.** It is a single session for each
-person, used by all their conversations, so a mark for life would stop it writing for good. It may
-not write as above for 60 minutes after it last read a private board's content, each new read
-restarting that hour, and the refusal says when writing opens again. In that hour it cannot schedule
-a message either, to anyone, since the message would go out after the hour had passed. Who may read what it received
-does not change.
+**The remote MCP connector is one session for each person, used by all their conversations**, so a mark for life
+would hand a board to everything it ever messages. It hands its marks on to what it messages or delegates to only for 60
+minutes after it last read a private board's content, each new read restarting that hour. Who may read what it received
+does not change, and none of its writes is held back at any time.
 
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
 no Todo.

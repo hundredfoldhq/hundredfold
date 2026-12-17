@@ -5,8 +5,8 @@ import { clearPrivacy, encodedId, grantEmployee, makePrivate, markSession } from
 import { call, home, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
 
 /**
- * Four edges of the private-content rules: what a session that has read something private may still do to a Todo's
- * dates (FR-078, plan call C49), delegating a Todo to a board the operator is not on (FR-073), the two answers for a
+ * Four edges of the private-content rules: that a session that has read something private edits a Todo as it could before,
+ * its dates included (FR-078), delegating a Todo to a board the operator is not on (FR-073), the two answers for a
  * Todo that is hidden and one that is not there (FR-073), and a session's own id read through an encoded path (FR-078).
  */
 
@@ -41,7 +41,7 @@ const createTodo = async (body: Record<string, unknown>): Promise<{ id: string; 
 const missingLike = (id: string): string => `${id.slice(0, id.lastIndexOf("-"))}-99999`;
 const todoOf = async (id: string) => (await call("GET", `/api/work-items/${id}`)).body.workItem;
 
-describe("a session carrying private content may change a Todo's dates and nothing else (plan call C49)", () => {
+describe("a session that has read something private edits a Todo as it could before it read (FR-078)", () => {
   let open: string;
   let marked: string;
   const DUE = "2027-03-01T10:00:00.000Z";
@@ -74,29 +74,33 @@ describe("a session carrying private content may change a Todo's dates and nothi
     expect(reply.status, JSON.stringify(reply.body)).toBe(200);
   });
 
-  // Each of these is refused with the mark's own code, and the Todo is left as it was.
   it.each([
-    ["a reason", { dueAt: DUE, reason: "the roofer is in on Monday" }],
-    ["a title beside the date", { dueAt: DUE, title: "roofer Monday" }],
-    ["a body beside the date", { startAt: START, body: "roofer Monday" }],
-    ["a person beside the date", { dueAt: DUE, assignee: "insider" }],
-    ["a priority beside the date", { dueAt: DUE, priority: 1 }],
-    ["a department beside the date", { dueAt: DUE, department: "home" }],
-    ["an idempotency key, which is kept as text", { dueAt: DUE, idempotencyKey: "the roofer is in on Monday" }],
-    ["a date-only flag beside the date", { dueAt: DUE, dueDateOnly: false }],
-    ["a date that is an object, which could carry words", { dueAt: { note: "the roofer is in on Monday" } }],
-    ["a date that is a number", { startAt: 1_800_000_000 }],
-    ["no date at all", { title: "roofer Monday" }],
-  ])("is refused %s", async (_name, body) => {
-    const before = await todoOf(open);
+    ["a title beside the date", { dueAt: DUE, title: "roofer Monday" }, { title: "roofer Monday" }],
+    ["a body beside the date", { startAt: START, body: "roofer Monday" }, { body: "roofer Monday" }],
+    ["a priority beside the date", { dueAt: DUE, priority: 1 }, { priority: 1 }],
+    ["an idempotency key, which is kept as text", { dueAt: DUE, idempotencyKey: "the roofer is in on Monday" }, {}],
+    ["a date-only flag beside the date", { dueAt: DUE, dueDateOnly: false }, { dueAt: DUE }],
+    ["no date at all", { title: "roofer Monday" }, { title: "roofer Monday" }],
+  ])("changes %s", async (_name, body, changed) => {
     const reply = await edit(body);
-    expect([reply.status, reply.body.code], JSON.stringify(reply.body)).toEqual([403, "private_mark"]);
-    expect(await todoOf(open)).toEqual(before);
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    expect(await todoOf(open)).toMatchObject(changed);
   });
 
-  it("is refused a version that is not a number, which would be kept as the text it was sent as", async () => {
-    const reply = await call("PATCH", `/api/work-items/${open}`, { dueAt: DUE, expectedVersion: "the roofer is in" }, asSession(marked));
-    expect([reply.status, reply.body.code]).toEqual([403, "private_mark"]);
+  // What the route itself refuses, it refuses for what it is: the mark has no code on any of them.
+  it.each([
+    ["a reason", { dueAt: DUE, reason: "the roofer is in on Monday" }],
+    ["a person beside the date", { dueAt: DUE, assignee: "insider" }],
+    ["a department beside the date", { dueAt: DUE, department: "home" }],
+    ["a date that is an object", { dueAt: { note: "the roofer is in on Monday" } }],
+    ["a date that is a number", { startAt: 1_800_000_000 }],
+    ["a version that is not a number", { dueAt: DUE, expectedVersion: "the roofer is in" }],
+  ])("leaves %s to the route's own checks", async (_name, body) => {
+    const before = await todoOf(open);
+    const reply = await edit(body);
+    expect(reply.status, JSON.stringify(reply.body)).toBeGreaterThanOrEqual(400);
+    expect(reply.body.code).not.toBe("private_mark");
+    expect(await todoOf(open)).toEqual(before);
   });
 
   it("still cannot change the date of a Todo on a private board it is not on, which answers as for one that is not there", async () => {

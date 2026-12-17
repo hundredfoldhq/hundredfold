@@ -146,18 +146,17 @@ describe("a member's own calendar", () => {
 });
 
 describe("a session that has read private content", () => {
-  it("writes numbers, flags and the names the operator allows, and no words of its own", async () => {
+  it("writes numbers, flags, the names the operator allows, and effort, as one that has read nothing does", async () => {
     makePrivate(h.db, "secret", { personalOwner: "@operator" });
     const id = await session(started("@operator"));
     markSession(h.db, id, "secret");
     const headers = await asSession(id);
     const patch = async (set: unknown) => call("PATCH", "/api/calendar/config", { set, expectedVersion: await version() }, headers);
     expect((await patch({ horizonDays: 21, runs: { enabled: false } })).status).toBe(200);
-    const refused = await patch({ effort: "Zebrafish therapy is never to be moved" });
-    expect(refused.status).toBe(403);
-    expect(JSON.stringify(refused.body)).toContain("effort");
-    expect(fs.readFileSync(TODO_FILE("@operator"), "utf-8")).not.toContain("Zebrafish");
-    // Clearing it is no words.
+    const set = await patch({ effort: "Zebrafish therapy is never to be moved" });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(fs.readFileSync(TODO_FILE("@operator"), "utf-8")).toContain("Zebrafish");
+    // Clearing it is as free.
     expect((await patch({ effort: null })).status).toBe(200);
     // The text of the file, where the owner's rules are, is nobody's but its owner's: a marked session is refused as any is.
     expect((await call("PUT", "/api/calendar/config", { text: "Zebrafish", expectedVersion: await version() }, headers)).status).toBe(403);

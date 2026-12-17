@@ -83,41 +83,39 @@ beforeEach(() => {
 });
 
 describe("a message a marked session schedules", () => {
-  it("may go to a member, and to nobody else", async () => {
+  it("may go to a member, and to anybody else", async () => {
     const [marked, member, outsider] = [newSession("insider"), newSession("insider"), newSession("route-worker")];
     markSession(db, marked, "home");
     expect((await schedules(marked, member)).status).toBe(201);
-    const refused = await schedules(marked, outsider);
-    expect([refused.status, refused.body.code]).toEqual([403, "private_mark"]);
+    const other = await schedules(marked, outsider);
+    expect([other.status, other.body.code]).toEqual([201, undefined]);
   });
 
-  it("may not be given new words, or sent now, once its sender is marked and its target is off the board", async () => {
+  it("may be given new words, or sent now, once its sender is marked and its target is off the board", async () => {
     const [sender, outsider] = [newSession("insider"), newSession("route-worker")];
     const id = (await schedules(sender, outsider, "hello")).body.scheduledMessage.id as string;
     markSession(db, sender, "home");
-    // The route reads an encoded id as the same message, so the rule must too.
-    for (const named of [id, `%73${id.slice(1)}`]) {
-      for (const [method, suffix, body] of [["PATCH", "", { message: "the quote is in" }], ["POST", "/send", {}]] as const) {
-        const reply = await call(method, `/api/scheduled-messages/${named}${suffix}`, body, asSession(sender));
-        expect([reply.status, reply.body.code], `${method} ${named}`).toEqual([403, "private_mark"]);
-      }
-    }
-    expect(messages.getScheduledMessage(id)).toMatchObject({ message: "hello", status: "pending" });
-    expect((await call("DELETE", `/api/scheduled-messages/${id}`, undefined, asSession(sender))).status).toBe(200);
+    // The route reads an encoded id as the same message.
+    const changed = await call("PATCH", `/api/scheduled-messages/%73${id.slice(1)}`, { message: "the quote is in" }, asSession(sender));
+    expect([changed.status, changed.body.code]).toEqual([200, undefined]);
+    expect(messages.getScheduledMessage(id)).toMatchObject({ message: "the quote is in" });
+    const sent = await call("POST", `/api/scheduled-messages/${id}/send`, {}, asSession(sender));
+    expect([sent.status, sent.body.code]).toEqual([200, undefined]);
+    expect(messages.getScheduledMessage(id)).toMatchObject({ status: "sent" });
   });
 
-  it("is refused at its time when the sender was marked since", async () => {
+  it("is sent at its time when the sender was marked since", async () => {
     const [sender, outsider] = [newSession("insider"), newSession("route-worker")];
     const id = (await schedules(sender, outsider, "hello again")).body.scheduledMessage.id as string;
     markSession(db, sender, "home");
     const { fireScheduledMessage } = await import("../../sessions/scheduled-message-fire.js");
     const fired = await fireScheduledMessage(id, { connection: () => ({ baseUrl: "http://gateway", token: "test-token" }) });
-    expect([fired?.sent, fired?.status]).toEqual([false, 403]);
-    expect(heard(outsider, "hello again")).toBe(false);
+    expect([fired?.sent, fired?.status]).toEqual([true, 200]);
+    expect(messages.getScheduledMessage(id)).toMatchObject({ status: "sent" });
   });
 
-  // C34: the window its writes are held for would have passed by then, so what it says would arrive unmarked.
-  it("is refused to a connector anchor whose window is open, even to a member", async () => {
+  // C34: a connector anchor's marks lapse after a window, and that moves no write: it schedules at any time.
+  it("is scheduled by a connector anchor whose window is open, to a member and to anybody else", async () => {
     const anchor = principal.ensureRemoteMcpAnchor("person@example.com", "codex").id;
     const member = newSession("insider");
     makePrivate(db, "home");
@@ -125,11 +123,10 @@ describe("a message a marked session schedules", () => {
     expect((await call("GET", `/api/work-items/${privateTodo}`, undefined, asSession(anchor))).status).toBe(200);
     expect((await call("POST", `/api/sessions/${member}/message`, { message: "now" }, asSession(anchor))).body.code).not.toBe("private_mark");
     const reply = await schedules(anchor, member);
-    expect([reply.status, reply.body.code]).toEqual([403, "private_mark"]);
-    expect(reply.body.error).toContain("Writing opens again at");
+    expect([reply.status, reply.body.code]).toEqual([201, undefined]);
     const edited = await call("PATCH", `/api/scheduled-messages/${before}`, { message: "the quote is in" }, asSession(anchor));
-    expect([edited.status, edited.body.code]).toEqual([403, "private_mark"]);
-    expect(messages.getScheduledMessage(before)?.message).toBe("hello");
+    expect([edited.status, edited.body.code]).toEqual([200, undefined]);
+    expect(messages.getScheduledMessage(before)?.message).toBe("the quote is in");
   });
 });
 
@@ -246,15 +243,25 @@ describe("a dispatch scheduled on a private board", () => {
     expect(fired(id)).toMatchObject({ kind: "dispatch_schedule_skipped", sessions: 0 });
   });
 
-  it("starts nothing for a session marked since, whose press would now be refused, and names no private board", async () => {
+  it("starts what an ordinary session armed, though it has read a private board since", async () => {
     const armer = newSession("route-worker");
     const id = todo("route-worker");
     overdue(id, `session:${armer}`);
     grantEmployee(db, "home", "route-worker");
     markSession(db, armer, "home");
-    expect((await call("POST", `/api/work-items/${id}/dispatch`, {}, asSession(armer))).body.code).toBe("private_mark");
+    expect(fired(id)).toMatchObject({ kind: "dispatch_schedule_fired", sessions: 1 });
+  });
+
+  it("starts nothing for a held session marked since, which could not write to the Todo's board, and names no private board", async () => {
+    const armer = newSession("route-worker");
+    const id = todo("route-worker");
+    overdue(id, `session:${armer}`);
+    grantEmployee(db, "home", "route-worker");
+    markSession(db, armer, "home");
+    (await import("../../sessions/held/held-sessions.js")).recordHold(db, armer, { person: MEMBER, toolset: "held-chat", tools: [] });
     const outcome = fired(id);
     expect(outcome).toMatchObject({ kind: "dispatch_schedule_skipped", sessions: 0 });
+    expect(JSON.stringify(outcome.detail)).toContain("may no longer write");
     expect(JSON.stringify(outcome.detail)).not.toContain("home");
   });
 

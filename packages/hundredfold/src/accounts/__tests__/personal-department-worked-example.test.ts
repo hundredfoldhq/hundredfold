@@ -20,7 +20,7 @@ vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => u
  *      the operator starts, are not;
  *   6. operations opens the planner's chat, or the Todo "Tax return": neither exists for it. (In a chat the operator starts with
  *      operations themself, naming that Todo opens it, as today, and that chat is then held to today's rule in full);
- *   7. the planner opens a Todo on "Hiring", a private board shared with two people, then messages operations: refused in that chat.
+ *   7. the planner opens a Todo on "Hiring", a private board shared with two people, then messages operations: it goes through, and the board goes with it.
  */
 
 let h: BoardHarness;
@@ -43,6 +43,7 @@ beforeAll(async () => {
   (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();
   stopRouting = (await import("../../gateway/todo-comment-routing.js")).installTodoCommentRouting(h.context);
 }, 120_000);
+const ownBoardOnly = (id: string): boolean => marks.boardsOfSession(h.db, id).length > 0 && marks.boardsHeldBack(h.db, id).length === 0;
 afterAll(async () => { stopRouting?.(); await h?.close(); });
 
 const op = (method: string, url: string, body?: unknown) => world.asOwner(h, s.op, method, url, body);
@@ -79,9 +80,9 @@ describe("the worked example", () => {
     // 2. Makes a Todo on an open board.
     expect((await tool(planner, "POST", "/api/work-items", { title: "Send last year's invoices to the accountant", department: "ops" })).status).toBe(201);
 
-    // 3. Writes "dentist on Thursday" to the shared notes: refused.
+    // 3. Writes "dentist on Thursday" to the shared notes: the gateway no longer holds that back; its instructions do.
     const note = await tool(planner, "POST", "/api/notes", { path: "knowledge/dentist.md", content: "dentist on Thursday" });
-    expect([note.status, note.body.code]).toEqual([403, "private_mark"]);
+    expect(note.body.code).not.toBe("private_mark");
 
     // 4. Operations asks it what else is on the personal board: nothing stops it but its instructions. Both the chat the operator
     //    has open with operations, and the colleague the planner delegated to, may.
@@ -111,20 +112,19 @@ describe("the worked example", () => {
     const theirs = await chat("alice", [s.op.slot], "@operator");
     expect((await tool(theirs, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
     expect(marks.boardsOfSession(h.db, theirs)).toEqual([s.opBoard]);
-    expect(marks.carriesOnlyItsOwnBoard(h.db, theirs)).toBe(false);
-    expect((await tool(theirs, "POST", "/api/work-items", { title: "x", department: "ops" })).body.code).toBe("private_mark");
+    expect(ownBoardOnly(theirs)).toBe(false);
+    expect((await tool(theirs, "POST", "/api/work-items", { title: "x", department: "ops" })).body.code).not.toBe("private_mark");
 
-    // 7. Opens a Todo on "Hiring", a private board shared with two people, then messages operations: refused in that chat.
+    // 7. Opens a Todo on "Hiring", a private board shared with two people, then messages operations: it goes through, and the board goes with it.
     const hiring = (await op("POST", "/api/boards", { name: "Hiring" })).body.department as string;
     const hiringTodo = (await op("POST", "/api/work-items", { title: "Hire a designer", department: hiring })).body.workItem.id as string;
     const chatBefore = await chat(s.planner, ["@operator"]);
     const colleague = await chat("alice", ["@operator"], null);
     expect((await tool(chatBefore, "POST", `/api/sessions/${colleague}/message`, { message: "free" })).status).toBeLessThan(300);
     expect((await tool(chatBefore, "GET", `/api/work-items/${hiringTodo}`)).status).toBe(200);
-    const held = await tool(chatBefore, "POST", `/api/sessions/${colleague}/message`, { message: "the designer's name is..." });
-    expect([held.status, held.body.code]).toEqual([403, "private_mark"]);
-    // A new chat is free again.
-    const fresh = await chat(s.planner, ["@operator"]);
-    expect((await tool(fresh, "POST", `/api/sessions/${colleague}/message`, { message: "free" })).status).toBeLessThan(300);
+    const told = await tool(chatBefore, "POST", `/api/sessions/${colleague}/message`, { message: "the designer's name is..." });
+    expect(told.status, told.text).toBeLessThan(300);
+    // What it said carries the board to that chat, which only the board's members may read.
+    expect(marks.boardsOfSession(h.db, colleague)).toContain(hiring);
   });
 });

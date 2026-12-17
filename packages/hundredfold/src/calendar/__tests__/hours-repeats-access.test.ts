@@ -301,12 +301,12 @@ describe("the calendar tool, repeating Todos on a private board", () => {
     expect(await outsider.calendar({ op: "repeat", args: SECRET })).toMatch(/^Error: .*\(404\)/);
   });
 
-  it("holds a session that has read a private board to the mark rules: no words of its own for another board's reader", async () => {
+  it("holds a session that has read a private board to no write rule: its words for another board's readers go through", async () => {
     await withBoard();
     const id = await session(started("@operator"));
     markSession(h.db, id, "home");
     const agent = await mcpClient(id);
-    // A series on a board others read, with words of its own after reading private ones, is refused as the route refuses it.
-    expect(await agent.calendar({ op: "repeat", args: REVIEW })).toMatch(/^Error: .*\(403\)/);
+    // A series on a board others read is made as it would be by a session that has read nothing.
+    expect(await agent.calendar({ op: "repeat", args: REVIEW })).toMatch(/^Made repeating Todo/);
   });
 });

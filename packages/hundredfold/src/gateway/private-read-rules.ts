@@ -54,7 +54,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
   ...rules("no-content",
     "/api/", "/api/*", "/api/auth*", "/api/auth/bootstrap", "/api/auth/devices", "/api/auth/devices/", "/api/auth/devices/*",
     "/api/auth/logout", "/api/auth/pair", "/api/auth/pairing-challenges", "/api/auth/pairing-codes", "/api/auth/state",
-    "/api/boards*", "/api/boards/:department/employees", "/api/boards/personal", "/api/personal-employees*", "/api/personal-employees", "/api/personal-employees/:name", "/api/calendar/config", "/api/calendar/limits", "/api/calendar/operator-account", "/api/calendar/operator-account/closing", "/api/calendar/bring-over", "/api/calendar/planner", "/api/auto-dispatch/usage", "/api/calendar/google/", "/api/calendar/google/callback", "/api/calendar/google/status", "/api/calendar/google*",
+    "/api/boards*", "/api/boards/:department/employees", "/api/boards/personal", "/api/personal-employees*", "/api/personal-employees", "/api/personal-employees/:name", "/api/calendar/config", "/api/calendar/limits", "/api/calendar/operator-account", "/api/calendar/operator-account/closing", "/api/calendar/bring-over", "/api/calendar/planner", "/api/auto-dispatch/usage", "/api/calendar/google/callback", "/api/calendar/google/status", "/api/calendar/google*",
     "/api/config", "/api/connectors", "/api/connectors*", "/api/connectors/:id/qr", "/api/cost/report", "/api/cron",
     "/api/cron*", "/api/cron/:id", "/api/departments", "/api/departments/:slug",
     "/api/engines", "/api/engines*", "/api/fallback-chains", "/api/fallback-chains*", "/api/fallback-preview",
