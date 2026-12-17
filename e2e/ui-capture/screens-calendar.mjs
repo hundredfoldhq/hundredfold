@@ -607,6 +607,31 @@ export const CALENDAR_SCREENS = [
     serviceWorkers: 'block',
   },
   {
+    name: 'calendar-settings-bring-over-unfinished',
+    calendar: true,
+    title: 'Settings, calendar: Bring over, when everything but the calendar file could be moved',
+    url: () => '/settings/calendar',
+    ready: 'Bring over what you typed on your other calendar',
+    setup: async (page) => {
+      await asOwnerAccount(KEPT)(page)
+      const rest = { ...BRING_OVER_PREVIEW, moves: {}, privateWords: 0, replacedReasons: 0 }
+      let moved = false
+      await page.route('**/api/calendar/bring-over', (route) => {
+        const { preview } = route.request().postDataJSON()
+        if (preview) return route.fulfill({ json: moved ? rest : { ...BRING_OVER_PREVIEW, replacedReasons: 2 } })
+        moved = true
+        return route.fulfill({ json: { ...BRING_OVER_PREVIEW, moved: true, unfinished: ['calendar file'] } })
+      })
+    },
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'Bring over…' }).click()
+      await page.getByRole('button', { name: 'Bring over', exact: true }).click()
+      await page.getByText('Everything else has moved').waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(600)
+    },
+    serviceWorkers: 'block',
+  },
+  {
     name: 'calendar-settings-operator-confirmed',
     calendar: true,
     title: 'Settings, calendar: the operator is confirmed, as the other owner account reads it',

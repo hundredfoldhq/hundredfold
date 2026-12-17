@@ -492,14 +492,16 @@ export type BringOverAnswer =
   | { kind: "nothing"; preview: BringOverWire }
   /** What would be done is no longer what was read: nothing moved, and this is what it is now. */
   | { kind: "changed"; preview: BringOverWire }
-  | { kind: "moved"; preview: BringOverWire }
+  /** `unfinished` is what could not be moved although the rest was (the calendar file): pressing again finishes it. */
+  | { kind: "moved"; preview: BringOverWire; unfinished: string[] }
 
 async function bringOverCall(body: Record<string, unknown>): Promise<BringOverAnswer> {
   const res = await authFetch("/api/calendar/bring-over", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   })
-  const answer = (await res.json().catch(() => ({}))) as Partial<BringOverWire> & { error?: string; code?: string; preview?: BringOverWire; moved?: boolean }
-  if (res.ok) return { kind: answer.moved ? "moved" : "ready", preview: answer as BringOverWire }
+  const answer = (await res.json().catch(() => ({}))) as Partial<BringOverWire> & { error?: string; code?: string; preview?: BringOverWire; moved?: boolean; unfinished?: string[] }
+  if (res.ok && answer.moved) return { kind: "moved", preview: answer as BringOverWire, unfinished: answer.unfinished ?? [] }
+  if (res.ok) return { kind: "ready", preview: answer as BringOverWire }
   if (answer.preview && answer.code === "nothing_to_bring") return { kind: "nothing", preview: answer.preview }
   if (answer.preview && answer.code === "bring_over_changed") return { kind: "changed", preview: answer.preview }
   throw new ApiError(res.status, answer.error ?? `API error: ${res.status}`, answer.code)

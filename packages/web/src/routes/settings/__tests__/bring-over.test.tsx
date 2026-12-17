@@ -101,15 +101,15 @@ describe("the dialog", () => {
     api.preview.mockResolvedValue({ kind: "ready", preview: plan({ replacedReasons: 2, privateWords: 0, moves: {}, closesOnly: true, turnsOnOperator: true, takesZone: false }) })
     await open()
     const shown = await screen.findByTestId("bring-over-plan")
-    expect(shown.textContent).toContain("2 blocks you placed have a reason you typed")
-    expect(shown.textContent).toContain("they are not kept")
+    expect(shown.textContent).toContain("2 blocks you placed have reasons you typed. They are lost when the blocks move")
+    expect(shown.textContent).not.toContain("stay on this calendar")
     expect(shown.textContent).toContain("Nothing is carried. This calendar is only turned off")
     expect(shown.textContent).toContain("in its own zone (Europe/London)")
   })
 
   it("sends the fingerprint of what was shown, and closes when it is done", async () => {
     api.preview.mockResolvedValue({ kind: "ready", preview: plan() })
-    api.bring.mockResolvedValue({ kind: "moved", preview: plan() })
+    api.bring.mockResolvedValue({ kind: "moved", preview: plan(), unfinished: [] })
     await open()
     await screen.findByTestId("bring-over-plan")
     await userEvent.click(screen.getByRole("button", { name: "Bring over" }))
@@ -117,11 +117,29 @@ describe("the dialog", () => {
     await waitFor(() => expect(screen.queryByTestId("bring-over-plan")).toBeNull())
   })
 
+  it("says so when the calendar file could not be moved, and finishes with what is left to do", async () => {
+    // The text was copied, and the old file could not be put aside.
+    const rest = plan({ fingerprint: "fp2", moves: {}, privateWords: 0, named: { schedules: [], file: { text: "Be brief.", replaces: false } } })
+    api.preview.mockResolvedValueOnce({ kind: "ready", preview: plan() }).mockResolvedValue({ kind: "ready", preview: rest })
+    api.bring
+      .mockResolvedValueOnce({ kind: "moved", preview: plan(), unfinished: ["calendar file"] })
+      .mockResolvedValueOnce({ kind: "moved", preview: rest, unfinished: [] })
+    await open()
+    await screen.findByTestId("bring-over-plan")
+    await userEvent.click(screen.getByRole("button", { name: "Bring over" }))
+    expect((await screen.findByRole("alert")).textContent).toContain("Everything else has moved, but the calendar file could not be moved")
+    await waitFor(() => expect(screen.getByTestId("bring-over-plan").textContent).toContain("Only the calendar file"))
+    expect(screen.getByRole("button", { name: "Finish later" })).toBeTruthy()
+    await userEvent.click(screen.getByRole("button", { name: "Bring over" }))
+    await waitFor(() => expect(api.bring).toHaveBeenLastCalledWith("fp2"))
+    await waitFor(() => expect(screen.queryByTestId("bring-over-plan")).toBeNull())
+  })
+
   it("shows the new plan, moving nothing, when what would be done changed since it was read, and sends the new fingerprint next", async () => {
     api.preview.mockResolvedValue({ kind: "ready", preview: plan() })
     api.bring
       .mockResolvedValueOnce({ kind: "changed", preview: plan({ fingerprint: "fp2", moves: { calendar_busy_blocks: 5 } }) })
-      .mockResolvedValueOnce({ kind: "moved", preview: plan({ fingerprint: "fp2" }) })
+      .mockResolvedValueOnce({ kind: "moved", preview: plan({ fingerprint: "fp2" }), unfinished: [] })
     await open()
     await screen.findByTestId("bring-over-plan")
     await userEvent.click(screen.getByRole("button", { name: "Bring over" }))

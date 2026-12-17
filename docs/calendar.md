@@ -712,7 +712,7 @@ typed would reach them). It shows first exactly what it will do, and does exactl
   the same name instead.
 - Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
   and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
-  sentence of the calendar's own instead of its reason. If you have no personal board the move is refused, and none is made.
+  sentence of the calendar's own, and the reason you typed for it is lost: copy it first if you want it. If you have no personal board the move is refused, and none is made.
 - What cannot be hidden is said before the button: the names of working hours, and the calendar file, which lands in
   `calendar/operator.md` when that is still as shipped (otherwise it stays, and yours is shown to copy from). Where the two
   calendars are in different zones, whole days keep their dates, and working hours with no zone of their own, changed days and
@@ -722,6 +722,8 @@ typed would reach them). It shows first exactly what it will do, and does exactl
 - Afterwards the other calendar is off and empty, and comes back, empty, if you end the choice. Undoing a change made there
   before the move is refused. A calendar that holds only what stays behind (a time zone, a day the operator's has too) is
   still turned off by the button. Pressing again, once it is off, answers that there is nothing to bring over.
+
+If the calendar file cannot be moved, the rest still moves and the dialog says so. Press **Bring over** again to finish.
 
 The button sends the fingerprint of what you read. If anything changed since, nothing moves and you are shown what it would be
 now. A scheduler run open while you press, and a Google sync under way, are not cut in half: a run's plan for a block that has
