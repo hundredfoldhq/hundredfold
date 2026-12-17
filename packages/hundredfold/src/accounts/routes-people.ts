@@ -22,6 +22,7 @@ import { inviteView, readObjectBody, type AccountRouteContext } from "./routes-c
 import { protectedAccountRefusal, secondOwnerRefusal, type AccountChange, type GuardRefusal } from "./operator-guard.js";
 import { requestPerson } from "./request-account.js";
 import { runOperatorRoutes, type OperatorRoute } from "./routes-table.js";
+import { deleteAllowance, putAllowance, showAllowance } from "./member-allowance-routes.js";
 
 /** The latest time this person was seen on any session: a member session or an operator device their password minted. */
 function lastSeenAt(ctx: AccountRouteContext, userId: string): string | null {
@@ -253,6 +254,9 @@ const ROUTES: readonly OperatorRoute[] = [
   { method: "POST", pattern: "/api/people/:id/reset-link", run: (ctx, params) => issueResetLink(ctx, idOf(params)) },
   { method: "GET", pattern: "/api/people/:id/sessions", run: forPerson((ctx, params) => json(ctx.res, { sessions: sessionViews(ctx, idOf(params)) })) },
   { method: "DELETE", pattern: "/api/people/:id/sessions", run: forPerson((ctx, params) => json(ctx.res, { status: "ok", revoked: revokeEverything(ctx, idOf(params)) })) },
+  { method: "GET", pattern: "/api/people/:id/employee-allowance", run: forPerson(showAllowance) },
+  { method: "PUT", pattern: "/api/people/:id/employee-allowance", run: forPerson(putAllowance) },
+  { method: "DELETE", pattern: "/api/people/:id/employee-allowance", run: forPerson(deleteAllowance) },
   { method: "DELETE", pattern: "/api/people/:id/sessions/:sid", run: forPerson((ctx, params) => revokeOneSession(ctx, idOf(params), params.sid!)) },
 ];
 

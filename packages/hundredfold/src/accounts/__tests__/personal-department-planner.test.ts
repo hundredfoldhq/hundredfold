@@ -621,8 +621,12 @@ describe("what starts a run as an employee", () => {
     try {
       // No run, on any calendar, reaches their employee: not their own calendar's, and not an owner's.
       for (const calendar of [owner, "@operator"]) expect(reachRefusalFor(h.db, "planner-2", runStarter(calendar))?.code, calendar).toBe("personal_employee");
-      // A file that still names it is a config problem, so the run is held and nothing starts.
-      expect(checkConfigText(config, seeded("planner-2"), owner).problems).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
+      // A file that still names it is no config problem for a person whose employees are not on (C96 supersedes the rule that made it
+      // one for them): the name is ignored, with a warning, the file is left as it is, and the run goes ahead without an employee.
+      const named = checkConfigText(config, seeded("planner-2"), owner);
+      expect(named.problems).toEqual([]);
+      expect(named.warnings).toEqual([expect.stringMatching(/employee planner-2 is not used.*without one/)]);
+      expect(named.settings.employee).toBeNull();
       // A file that names none: the run starts as the scheduler, which is how a member's run starts today.
       const check = checkConfigText(config, template(), owner);
       expect(check.problems).toEqual([]);

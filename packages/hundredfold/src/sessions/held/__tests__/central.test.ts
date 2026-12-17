@@ -14,14 +14,20 @@ import { confineRunEmployee } from "../../../calendar/runs/confine.js";
 import { spawnCwd } from "../../session-cwd.js";
 import { writeGate } from "../version-gate.js";
 import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
+import { allowMember } from "../member-allowance.js";
 
-const config = vi.hoisted(() => ({ value: { engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
+const config = vi.hoisted(() => ({ value: { engines: { claude: { model: "sonnet" }, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
 vi.mock("../../../engines/engine-version.js", () => ({ readEngineVersion: () => "2.1.348" }));
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
 const made: string[] = [];
-const person = () => memberIdentity(createUser(initDb(), { email: `central-${Math.random()}@example.test`, displayName: "m", passwordHash: null, createdBy: "test" }).id);
+// A member's employees run only once an owner has allowed them (member-allowance.ts); these cases are about the hold, not the allowance.
+const person = () => {
+  const member = memberIdentity(createUser(initDb(), { email: `central-${Math.random()}@example.test`, displayName: "m", passwordHash: null, createdBy: "test" }).id);
+  allowMember(initDb(), member, { limitUsd: 100, engines: ["claude", "opencode"], models: ["sonnet"], account: null }, "@operator");
+  return member;
+};
 const chat = (engine = "claude", held = true) => {
   const created = createSession({ engine, source: "web", sourceRef: `central-${Math.random()}`, ...(held ? { held: { person: person(), toolset: "held-chat" as const, tools: ["held_check"] } } : {}) });
   made.push(created.id);

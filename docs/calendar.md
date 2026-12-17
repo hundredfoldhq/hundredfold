@@ -930,7 +930,7 @@ that engine's default model, and no employee.
   Placement carries on.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
-- **A monthly limit stops runs only**, on what runs cost. The chats of a person's own employees are shown in their month's figure and never count towards the limit.
+- **A monthly limit stops runs only**, on what runs cost. The chats of a person's own employees are shown in their month's figure and never count towards the limit. The one exception is a board member, whose employees run on the company's account only once an owner allows them: see [What a board member's employees may spend](#what-a-board-members-employees-may-spend).
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
 - **With no monthly limit, spend is shown and not capped.** **Run limits** says what this month has cost so far, and what each
@@ -957,6 +957,38 @@ Some spending is **not counted**, so your bill can be higher than the figure sho
 
 Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in
 `calendar.runs.allowed.engines` and in each calendar file, or every run is skipped.
+
+### What a board member's employees may spend
+
+A board member's own employees run on the company's account, so they are **off until an owner allows them** for that member. Nothing
+in the app makes a member's employee yet; this is what the owners set first, in People (`GET`, `PUT` and `DELETE
+/api/people/:id/employee-allowance`, owners only and never an agent's session).
+
+- **A limit for each month, in dollars,** which the owner writes: there is no default, and `0` is a limit. It counts the member's
+  chats, the work on their Todos and their scheduler runs together, each turn in the month it ran, by what it cost. The month runs
+  from the 1st to the 1st in the time zone of the member's calendar (their own, else the instance's). A chat begun last month
+  counts this month's turns only.
+- **A chat runs on the model it names, else its own, else the engine's configured one**, and one that names none is refused, telling
+  the member to pick an allowed model in the assistant's settings and the owners once why: the engine's own default was never ticked. A turn that waits for a place among the two is not run if it was stopped meanwhile, even if a message was sent straight after.
+- **Engines and models** are ticked by the owner from those that can be held and have a known price, with the Claude Code login
+  they run on.
+- **The limit is asked before every turn and before every scheduler run on the member's calendar.** At the limit nothing starts,
+  and the chat or the run says so with the day it starts again; the owners are told once in the month. A turn that is running
+  finishes. **A member has at most two turns at once**, chats, Todo work and runs together: the next waits, is asked again
+  when it gets its turn, and then runs.
+- **A turn whose cost is not known** (it reached a model and reported tokens with no cost and the model has no price, or the engine itself said it could not
+  cost it; a turn that failed before anything ran, or that the allowance refused, is not one) is not free. Nothing of the member's
+  starts until the month ends, and the owners are told once. **An owner saving the member's allowance clears it**, raising the
+  limit or saving it as it is: what ran before the save counts at zero, a later unknown turn holds again, and the owners are told
+  again. Nothing else clears it, and the member can't. The allowance's page says that a turn of unknown cost holds them and that
+  saving clears it.
+- **A scheduler run that does not start says the real reason**: "this member's limit is $0", "this member's limit of $N a month
+  has been reached", or "a turn of this member's employees has no known cost", with "their employees are not on" when they are
+  turned off. It is filed under the nearest skip reason, since the run table has no other, and never reads as the
+  scheduler's own spending limit or as an unpriced model.
+- **Turning it off** keeps the limit. Their employees' chats and Todo work do not start; the scheduler goes on without an
+  employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
+- On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.
 
 ## Google Calendar
 

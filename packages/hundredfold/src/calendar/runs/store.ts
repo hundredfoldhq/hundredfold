@@ -100,15 +100,15 @@ export const lastAppliedRun = (db: DatabaseType, owner: string): CalendarRun | u
   select(db, "WHERE owner = ? AND status = 'applied' ORDER BY ended_at DESC, rowid DESC LIMIT 1", owner)[0];
 
 export type NewRun = Pick<CalendarRun, "owner" | "trigger" | "status" | "fingerprint" | "startedAt"> &
-  Partial<Pick<CalendarRun, "skipReason" | "deadlineAt" | "employee" | "engine" | "model" | "effort" | "endedAt">>;
+  Partial<Pick<CalendarRun, "skipReason" | "deadlineAt" | "employee" | "engine" | "model" | "effort" | "endedAt" | "summary">>;
 
 export function insertRun(db: DatabaseType, run: NewRun): string {
   const id = newId("run");
   db.prepare(
     `INSERT INTO calendar_runs (id, owner, "trigger", status, skip_reason, deadline_at, fingerprint, employee, engine,
-       model, effort, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       model, effort, started_at, ended_at, summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, run.owner, run.trigger, run.status, run.skipReason ?? null, run.deadlineAt ?? null, run.fingerprint,
-    run.employee ?? null, run.engine ?? null, run.model ?? null, run.effort ?? null, run.startedAt, run.endedAt ?? null);
+    run.employee ?? null, run.engine ?? null, run.model ?? null, run.effort ?? null, run.startedAt, run.endedAt ?? null, run.summary ?? null);
   return id;
 }
 
@@ -147,8 +147,9 @@ export const costSince = (db: DatabaseType, owner: string, since: string): numbe
      SELECT COALESCE(SUM(MAX(COALESCE(run.cost_usd, 0), COALESCE(spent.cost, 0))), 0) FROM run LEFT JOIN spent USING (session_id)`,
   ).pluck().get(owner, since) as number;
 
+/** Whether a run was skipped for this reason since `since`. A skipped run that carries its own words (a member's allowance) is not one of them. */
 export const skippedSince = (db: DatabaseType, owner: string, reason: SkipReason, since: string): boolean =>
-  db.prepare("SELECT 1 FROM calendar_runs WHERE owner = ? AND skip_reason = ? AND started_at >= ?").get(owner, reason, since) !== undefined;
+  db.prepare("SELECT 1 FROM calendar_runs WHERE owner = ? AND skip_reason = ? AND started_at >= ? AND summary IS NULL").get(owner, reason, since) !== undefined;
 
 /* ── The owed run (FR-055) ──────────────────────────────────────────────────── */
 

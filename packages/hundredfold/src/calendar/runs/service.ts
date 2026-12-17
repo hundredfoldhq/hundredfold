@@ -1,3 +1,5 @@
+import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from "../../sessions/held/allowance-check.js";
+import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { heldEngineMayRun } from "../../sessions/held/turn-gate.js";
 import { createHash } from "node:crypto";
@@ -62,7 +64,8 @@ const GONE = "The calendar's owner no longer has an account";
 const CLOSED = "That run is closed: nothing more is taken from it";
 
 /** `runs_off` is no run's skip reason: with AI runs off nothing is recorded (call C75). */
-export type FireResult = { runId: string } | { skipped: SkipReason | "runs_off" } | { followUp: true };
+/** `why`: the run was skipped for a reason its skip reason does not say (a member's allowance), in words for people. */
+export type FireResult = { runId: string } | { skipped: SkipReason | "runs_off"; why?: string } | { followUp: true };
 
 export interface CalendarRunsOptions {
   config: () => HundredfoldConfig;
@@ -426,6 +429,8 @@ export class CalendarRuns {
       return this.skip(owner, trigger, "unpriced_model", fingerprint);
     }
     const cap = overCap({ db, config, owner, runner, now: this.now(), timeZone });
+    const stopped = this.stoppedByAllowance(owner, trigger, runner, cap, fingerprint);
+    if (stopped) return stopped;
     if (cap === "concurrency") {
       // It waits its turn: a run that closes takes it up.
       this.triggers.set(owner, trigger);
@@ -439,11 +444,31 @@ export class CalendarRuns {
     return reason ? this.skip(owner, trigger, reason, fingerprint) : undefined;
   }
 
-  private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = ""): FireResult {
+  private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = "", summary?: string): FireResult {
     const at = this.at();
-    insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at });
+    insertRun(initDb(), { owner, trigger, status: "skipped", skipReason: reason, fingerprint, startedAt: at, endedAt: at, ...(summary ? { summary } : {}) });
     this.tell(owner);
-    return { skipped: reason };
+    return summary ? { skipped: reason, why: summary } : { skipped: reason };
+  }
+
+  /**
+   * What the owners have allowed a board member's employees stops their scheduler runs too, judged before a run waits for its turn.
+   * The run is not started: its row says so with the day it starts again, and the owners are told once in the month. Nothing for a
+   * calendar that is not a member's, for a member who was never allowed, or for one within the limit.
+   */
+  private stoppedByAllowance(owner: string, trigger: RunTrigger, runner: Runner, cap: SkipReason | null, fingerprint: string): FireResult | undefined {
+    const db = initDb();
+    if ((cap !== null && cap !== "concurrency") || standingOf(db, owner) !== "member") return undefined;
+    const refusal = checkMemberTurn(db, this.options.config(), { person: owner, toolset: "calendar-run", engine: runner.engine, model: runner.model }, this.now());
+    return refusal.ok ? undefined : this.skipForAllowance(db, owner, trigger, refusal, fingerprint);
+  }
+
+  private skipForAllowance(db: ReturnType<typeof initDb>, owner: string, trigger: RunTrigger, refusal: TurnRefusal, fingerprint: string): FireResult {
+    const { since } = monthOfPerson(db, this.options.config(), owner, this.now());
+    const notify = this.options.notify ?? notifyOperatorChannel;
+    tellOwnersOnce(db, owner, refusal, since, (message, onResult) => notify(`⚠️ Calendar: ${message}`, onResult, "calendar"));
+    // The run table has no skip reason for these two, so they are filed under the nearest; the row's words say the real one.
+    return this.skip(owner, trigger, refusal.reason === "limit" ? "monthly_cost_cap" : "unpriced_model", fingerprint, whyRunSkipped(db, owner, refusal));
   }
 
   /** The operator hears once a day for each user of what holds their runs (FR-058). Told before the skip is recorded. */

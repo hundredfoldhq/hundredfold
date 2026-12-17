@@ -97,10 +97,11 @@ function section(heading: string, lines: string[]): string[] {
   return lines.length === 0 ? [] : ["", `${heading}:`, ...lines];
 }
 
-function runHead(run: Row): string {
+export function runHead(run: Row): string {
   const by = [run.employee, run.engine, run.model].filter(Boolean).map(one).join(", ");
   const ended = run.endedAt ? `, ended ${instant(run.endedAt)}` : "";
-  const why = run.failReason ?? run.skipReason;
+  // A skipped run that has words of its own (a member's allowance) gives its reason there, in the summary.
+  const why = run.failReason ?? (run.status === "skipped" && run.summary ? null : run.skipReason);
   return `Run ${run.id} of ${run.owner}: ${one(run.status)}${why ? ` (${one(why).replace(/_/g, " ")})` : ""}, ${one(run.trigger)}, started ${instant(run.startedAt)}${ended}${by ? `, by ${by}` : ""}. Times in UTC.`;
 }
 
