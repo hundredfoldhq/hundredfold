@@ -125,6 +125,9 @@ const reachOf = (height: number) => ({
   },
 })
 
+/** Where a card sits across its column: ground lies under the day, and the rest is laid by its lane. */
+const sideOf = (item: CalendarItem, lane: number, lanes: number, tied: boolean | undefined): React.CSSProperties => (isGround(item) ? { left: 0, right: 0 } : across(lane, lanes, tied))
+
 function Placed({ item, until, lane, lanes, tied, covered, ...props }: ColumnProps & PlacedProps) {
   const { day, sheet } = props
   const { top, height } = upright(props, item.start, until)
@@ -132,7 +135,7 @@ function Placed({ item, until, lane, lanes, tied, covered, ...props }: ColumnPro
   return (
     <div
       className="cal-slot group"
-      style={{ top, height, ...(isGround(item) ? { left: 0, right: 0 } : across(lane, lanes, tied)) }}
+      style={{ top, height, ...sideOf(item, lane, lanes, tied) }}
       data-testid={`cal-item-${item.key}`}
       data-cal-item=""
       data-ground={groundMark(item)}
