@@ -6,6 +6,7 @@ import { installGatewayTransport, type GatewayTransport } from '@/lib/gateway-tr
 import { HIGHLIGHT_LIMIT_BYTES, HIGHLIGHT_LIMIT_LINES, TEXT_LIMIT_BYTES } from '@/lib/gateway-file-kind'
 import { NATIVE_MAX_RESPONSE_BYTES } from '@/platform/native-bridge'
 import { probeGatewayFile } from '@/lib/gateway-file-probe'
+import { clearGalleries, rememberGallery } from '@/lib/gateway-gallery'
 
 vi.mock('@/routes/providers', () => ({ useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@/components/markdown-view', () => ({
@@ -158,34 +159,60 @@ describe('the gateway file viewer zooms a picture', () => {
     elsewhere.remove()
   })
 
-  it('toggles 2x on a double tap or double click, and back to fit on the next', async () => {
+  it('zooms to 2x on one click or tap on the picture, and back to fit on the next', async () => {
     const image = await picture()
-    const stage = screen.getByTestId('gateway-file-image-stage')
-    const tap = () => {
-      fireEvent.pointerDown(stage, { pointerId: 1, clientX: 50, clientY: 50 })
-      fireEvent.pointerUp(stage, { pointerId: 1, clientX: 50, clientY: 50 })
+    const tap = (at = 50) => {
+      fireEvent.pointerDown(image, { pointerId: 1, clientX: at, clientY: at })
+      fireEvent.pointerUp(image, { pointerId: 1, clientX: at, clientY: at })
     }
     tap()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(image.dataset.zoom).toBe('1')
-    tap()
     await waitFor(() => expect(image.dataset.zoom).toBe('2'))
-    tap()
-    tap()
+    tap(80)
     await waitFor(() => expect(image.dataset.zoom).toBe('1'))
   })
 
-  it('does not take a drag, or taps far apart, for a double tap', async () => {
+  it('does not take a drag, or a click on the frame beside the picture, for a click on the picture', async () => {
     const image = await picture()
     const stage = screen.getByTestId('gateway-file-image-stage')
     fireEvent.pointerDown(stage, { pointerId: 1, clientX: 50, clientY: 50 })
     fireEvent.pointerUp(stage, { pointerId: 1, clientX: 50, clientY: 50 })
-    fireEvent.pointerDown(stage, { pointerId: 2, clientX: 300, clientY: 300 })
-    fireEvent.pointerUp(stage, { pointerId: 2, clientX: 300, clientY: 300 })
-    fireEvent.pointerDown(stage, { pointerId: 3, clientX: 20, clientY: 20 })
-    fireEvent.pointerUp(stage, { pointerId: 3, clientX: 120, clientY: 20 })
+    fireEvent.pointerDown(image, { pointerId: 3, clientX: 20, clientY: 20 })
+    fireEvent.pointerUp(image, { pointerId: 3, clientX: 120, clientY: 20 })
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(image.dataset.zoom).toBe('1')
+  })
+
+  it('drags a zoomed picture without toggling the zoom, and Escape puts it back at fit', async () => {
+    const image = await picture()
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 50, clientY: 50 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 50, clientY: 50 })
+    await waitFor(() => expect(image.dataset.zoom).toBe('2'))
+    fireEvent.pointerDown(image, { pointerId: 2, clientX: 200, clientY: 200 })
+    fireEvent.pointerMove(image, { pointerId: 2, clientX: 120, clientY: 160 })
+    fireEvent.pointerUp(image, { pointerId: 2, clientX: 120, clientY: 160 })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(image.dataset.zoom).toBe('2')
+    fireEvent.keyDown(screen.getByRole('group', { name: 'shot.png, zoom with + and -' }), { key: 'Escape' })
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
+  })
+
+  it('draws Actual size as 1:1 and presses it on a large picture, then goes back to fit on a second press', async () => {
+    const image = await picture({ natural: 4000, drawn: 1000 })
+    fireEvent.load(image)
+    const button = screen.getByRole('button', { name: 'Actual size' }) as HTMLButtonElement
+    await waitFor(() => expect(button.title).toBe('Actual size (1:1)'))
+    expect(button.textContent).toBe('1:1')
+    fireEvent.click(button)
+    await waitFor(() => expect(image.dataset.zoom).toBe('4'))
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('true'))
+    fireEvent.click(button)
+    await waitFor(() => expect(image.dataset.zoom).toBe('1'))
+  })
+
+  it('turns Actual size off for a picture already at its own size', async () => {
+    const image = await picture({ natural: 24, drawn: 24 })
+    fireEvent.load(image)
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Actual size' }) as HTMLButtonElement).disabled).toBe(true))
   })
 
   it('names the stage a reader focuses to zoom: a labelled group, so its name is read out', async () => {
@@ -193,6 +220,87 @@ describe('the gateway file viewer zooms a picture', () => {
     const stage = screen.getByRole('group', { name: 'shot.png, zoom with + and -' })
     expect(stage.contains(image)).toBe(true)
     expect(stage.getAttribute('tabindex')).toBe('0')
+  })
+})
+
+describe('the gateway file viewer steps through the pictures opened together', () => {
+  const group = [file('one.png', 'a'), file('two.png', 'b'), file('three.png', 'c')]
+  beforeEach(() => clearGalleries())
+  afterEach(() => clearGalleries())
+
+  async function open(opened: { url: string; name: string }, embedded = true, onBack?: () => void) {
+    respond = () => served('png', 'image/png')
+    render(<GatewayFileView file={opened} embedded={embedded} onBack={onBack} />)
+    await screen.findByTestId('gateway-file-image')
+  }
+  const shownName = () => screen.getByTestId('gateway-file-image').getAttribute('alt')
+
+  it('opens at the picture tapped, and steps left and right through the others, wrapping at either end', async () => {
+    rememberGallery(group)
+    await open(group[1])
+    expect(shownName()).toBe('two.png')
+    expect(screen.getByTestId('gateway-file-position').textContent).toBe('2 / 3')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
+    await waitFor(() => expect(shownName()).toBe('one.png'))
+    expect(screen.getByTestId('gateway-file-position').textContent).toBe('1 / 3')
+    fireEvent.click(screen.getByRole('button', { name: 'Previous image' }))
+    await waitFor(() => expect(shownName()).toBe('three.png'))
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(shownName()).toBe('one.png'))
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(requests).toContain('/api/files/c')
+  })
+
+  it('shows no buttons and no position for a single picture, or one opened with nothing filed for it', async () => {
+    await open(group[0])
+    expect(screen.queryByTestId('gateway-file-prev')).toBeNull()
+    expect(screen.queryByTestId('gateway-file-next')).toBeNull()
+    expect(screen.queryByTestId('gateway-file-position')).toBeNull()
+  })
+
+  it('steps with the arrow keys from the picture, starts the next at fit, and leaves the arrows to a zoomed picture', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const stage = screen.getByRole('group', { name: 'one.png, zoom with + and -' })
+    await waitFor(() => expect((screen.getByTestId('gateway-file-zoom-in') as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByTestId('gateway-file-zoom-in'))
+    await waitFor(() => expect(screen.getByTestId('gateway-file-image').dataset.zoom).toBe('1.5'))
+    fireEvent.keyDown(stage, { key: 'ArrowRight' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(shownName()).toBe('one.png')
+    fireEvent.click(screen.getByTestId('gateway-file-zoom-fit'))
+    await waitFor(() => expect(screen.getByTestId('gateway-file-image').dataset.zoom).toBe('1'))
+    fireEvent.keyDown(stage, { key: 'ArrowRight' })
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+    expect(screen.getByTestId('gateway-file-image').dataset.zoom).toBe('1')
+    fireEvent.keyDown(screen.getByRole('group', { name: 'two.png, zoom with + and -' }), { key: 'ArrowLeft' })
+    await waitFor(() => expect(shownName()).toBe('one.png'))
+  })
+
+  it('on the full page hears the arrows on the window, and Escape goes back', async () => {
+    rememberGallery(group)
+    const onBack = vi.fn()
+    await open(group[0], false, onBack)
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    await waitFor(() => expect(shownName()).toBe('three.png'))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('swipes between pictures at fit, a phone\'s way of the buttons', async () => {
+    rememberGallery(group)
+    await open(group[0])
+    const image = screen.getByTestId('gateway-file-image')
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 300, clientY: 100 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 100, clientY: 100 })
+    await waitFor(() => expect(shownName()).toBe('two.png'))
+  })
+
+  it('does not take a file that is not a picture, or one outside the group, into the steps', async () => {
+    rememberGallery(group)
+    await open(file('elsewhere.png', 'z'))
+    expect(screen.queryByTestId('gateway-file-next')).toBeNull()
   })
 })
 

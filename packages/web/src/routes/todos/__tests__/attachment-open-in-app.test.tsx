@@ -8,6 +8,7 @@ import { AttachmentsSection } from "../task-page/attachments"
 import { AttachmentChips } from "../task-page/comment-attachments"
 import { ViewTabOpenContext, type OpenViewTab } from "@/components/chat/file-open-context"
 import { installGatewayTransport, type GatewayTransport } from "@/lib/gateway-transport"
+import { clearGalleries, galleryOf } from "@/lib/gateway-gallery"
 
 /* Tapping a Todo's attachment opens it inside the app, never a browser tab and never a modal: in the viewer, as a tab
  * beside the chat on desktop in the layout, else the viewer route. An image too. */
@@ -40,9 +41,42 @@ function setup(ui: ReactNode, layout: OpenViewTab | null = null) {
 }
 
 afterEach(() => {
+  clearGalleries()
   vi.unstubAllGlobals()
   delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
   vi.restoreAllMocks()
+})
+
+const shots = ["wia_00000000000a", "wia_00000000000b", "wia_00000000000c"].map((id, index) => attachment(id, { filename: `shot-${index + 1}.png`, mime: "image/png" }))
+const clip = attachment("wia_00000000000d", { filename: "demo.mp4", mime: "video/mp4" })
+const urlOf = (id: string) => `/api/work-items/TSK-1/attachments/${id}`
+
+describe("a Todo's images step through each other in the viewer", () => {
+  it("files a comment's screenshots, in order, when the second is opened, so left and right reach the first and third", () => {
+    const layout = vi.fn<OpenViewTab>(() => true)
+    setup(<AttachmentChips attachments={shots} workItemId="TSK-1" />, layout)
+    fireEvent.click(screen.getByTestId("comment-attachment-wia_00000000000b"))
+    expect(layout).toHaveBeenCalledWith({ url: urlOf("wia_00000000000b"), name: "shot-2.png" }, null)
+    expect(galleryOf({ url: urlOf("wia_00000000000b"), name: "shot-2.png" }).map((file) => file.name)).toEqual(["shot-1.png", "shot-2.png", "shot-3.png"])
+  })
+
+  it("files the Todo's attachment list the same way", () => {
+    setup(<AttachmentsSection attachments={shots} onUpload={vi.fn()} onRemove={vi.fn()} />)
+    fireEvent.click(screen.getByTestId("attachment-tile-wia_00000000000c"))
+    expect(galleryOf({ url: urlOf("wia_00000000000c"), name: "shot-3.png" })).toHaveLength(3)
+  })
+
+  it("files nothing for a comment with one screenshot, so the viewer shows no buttons", () => {
+    setup(<AttachmentChips attachments={[shots[0]]} workItemId="TSK-1" />, vi.fn<OpenViewTab>(() => true))
+    fireEvent.click(screen.getByTestId("comment-attachment-wia_00000000000a"))
+    expect(galleryOf({ url: urlOf("wia_00000000000a"), name: "shot-1.png" })).toHaveLength(1)
+  })
+
+  it("keeps a video and a file out of the slideshow", () => {
+    setup(<AttachmentChips attachments={[shots[0], clip, pdf, shots[1]]} workItemId="TSK-1" />, vi.fn<OpenViewTab>(() => true))
+    fireEvent.click(screen.getByTestId("comment-attachment-wia_00000000000b"))
+    expect(galleryOf({ url: urlOf("wia_00000000000b"), name: "shot-2.png" }).map((file) => file.name)).toEqual(["shot-1.png", "shot-2.png"])
+  })
 })
 
 describe("a Todo's attachments", () => {

@@ -98,14 +98,66 @@ describe("ImageLightbox zoom", () => {
     expect(zoomButton("Zoom out").disabled).toBe(true)
   })
 
-  it("toggles 2x on a double tap", async () => {
+  const click = (target: Element, at = { x: 60, y: 60 }, pointerId = 1) => {
+    fireEvent.pointerDown(target, { pointerId, clientX: at.x, clientY: at.y })
+    fireEvent.pointerUp(target, { pointerId, clientX: at.x, clientY: at.y })
+  }
+
+  it("zooms to 2x on one click on the picture, and back to fit on the next", async () => {
     render(<LightboxHarness />)
     const image = await previewImage()
-    for (let tap = 0; tap < 2; tap += 1) {
-      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
-      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
-    }
+    click(image)
     await waitFor(() => expect(image.dataset.zoom).toBe("2"))
+    click(image)
+    await waitFor(() => expect(image.dataset.zoom).toBe("1"))
+  })
+
+  it("does not zoom on a click on the empty frame around the picture", async () => {
+    render(<LightboxHarness />)
+    const image = await previewImage()
+    click(stage())
+    await pause(200)
+    expect(image.dataset.zoom).toBe("1")
+  })
+
+  it("pans a zoomed picture on a drag without toggling the zoom", async () => {
+    render(<LightboxHarness />)
+    const image = await readyImage()
+    click(image)
+    await waitFor(() => expect(image.dataset.zoom).toBe("2"))
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 200, clientY: 200 })
+    fireEvent.pointerMove(image, { pointerId: 1, clientX: 140, clientY: 150 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 140, clientY: 150 })
+    await pause(200)
+    expect(image.dataset.zoom).toBe("2")
+  })
+
+  it("turns the quick second click of a double click into no second toggle: the picture stays zoomed in", async () => {
+    render(<LightboxHarness />)
+    const image = await previewImage()
+    click(image)
+    click(image)
+    await pause(300)
+    expect(image.dataset.zoom).toBe("2")
+  })
+
+  it("keeps a click on the picture from closing the lightbox, and a click beside it still closes", async () => {
+    const onClose = vi.fn()
+    render(<LightboxHarness onClose={onClose} />)
+    const image = await previewImage()
+    image.getBoundingClientRect = () => ({ left: 100, right: 300, top: 100, bottom: 200, width: 200, height: 100, x: 100, y: 100, toJSON: () => ({}) })
+    click(image, { x: 150, y: 150 })
+    fireEvent.click(image, { clientX: 150, clientY: 150 })
+    await waitFor(() => expect(image.dataset.zoom).toBe("2"))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("shows where the picture is in the gallery", async () => {
+    render(<LightboxHarness />)
+    await previewImage()
+    expect(screen.getByTestId("attachment-lightbox-position").textContent?.replace(/\s/g, "")).toBe("1/2")
+    fireEvent.click(screen.getByTestId("attachment-lightbox-next"))
+    await waitFor(() => expect(screen.getByTestId("attachment-lightbox-position").textContent?.replace(/\s/g, "")).toBe("2/2"))
   })
 })
 
@@ -136,30 +188,28 @@ describe("ImageLightbox gestures", () => {
     expect(capture).toHaveBeenCalledWith(7)
   })
 
-  it("settles on 2x, not part way, when a third tap follows a double tap closely", async () => {
+  it("settles on fit, not part way, when a second tap follows the first closely", async () => {
     render(<LightboxHarness />)
     const image = await previewImage()
-    // The third tap lands just after the double tap's zoom has started (it starts a moment after the second tap).
-    for (const gap of [40, 110, 0]) {
-      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+    // The second tap lands just after the first one's zoom has started (it starts a moment after the tap).
+    for (const gap of [70, 0]) {
+      fireEvent.pointerDown(image, { pointerId: 1, clientX: 60, clientY: 60 })
       // A press also reaches the library as a mouse event, which stops any zoom animation it has running.
-      fireEvent.mouseDown(stage(), { clientX: 60, clientY: 60 })
-      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
+      fireEvent.mouseDown(image, { clientX: 60, clientY: 60 })
+      fireEvent.pointerUp(image, { pointerId: 1, clientX: 60, clientY: 60 })
       await pause(gap)
     }
     await pause(300)
-    expect(image.dataset.zoom).toBe("2")
+    expect(image.dataset.zoom).toBe("1")
   })
 
-  it("drops a pending double tap when the lightbox goes away", async () => {
+  it("drops a pending tap when the lightbox goes away", async () => {
     const timers = vi.spyOn(window, "setTimeout")
     const clear = vi.spyOn(window, "clearTimeout")
     const { unmount } = render(<LightboxHarness />)
-    await previewImage()
-    for (let tap = 0; tap < 2; tap += 1) {
-      fireEvent.pointerDown(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
-      fireEvent.pointerUp(stage(), { pointerId: 1, clientX: 60, clientY: 60 })
-    }
+    const image = await previewImage()
+    fireEvent.pointerDown(image, { pointerId: 1, clientX: 60, clientY: 60 })
+    fireEvent.pointerUp(image, { pointerId: 1, clientX: 60, clientY: 60 })
     const pending = timers.mock.results.filter((_result, index) => timers.mock.calls[index][1] === 60).map((result) => result.value)
     expect(pending.length).toBe(1)
     unmount()
@@ -275,6 +325,18 @@ describe("ImageLightbox close controls", () => {
 
   it("unmounts from Escape", async () => {
     render(<LightboxHarness />)
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
+  })
+
+  it("takes Escape to put a zoomed picture back at fit, and closes on the next", async () => {
+    render(<LightboxHarness />)
+    const image = await readyImage()
+    fireEvent.click(zoomButton("Zoom in"))
+    await waitFor(() => expect(image.dataset.zoom).toBe("1.5"))
+    fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() => expect(image.dataset.zoom).toBe("1"))
+    expect(screen.getByTestId("attachment-lightbox")).toBeTruthy()
     fireEvent.keyDown(document, { key: "Escape" })
     await waitFor(() => expect(screen.queryByTestId("attachment-lightbox")).toBeNull())
   })

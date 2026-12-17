@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { ImageViewer, ImageZoomControls, type ImageViewerHandle } from "../image-viewer"
 
-const handle = (): ImageViewerHandle => ({ zoomIn: vi.fn(), zoomOut: vi.fn(), fit: vi.fn(), actualSize: vi.fn(), toggle: vi.fn() })
+const handle = (): ImageViewerHandle => ({ zoomIn: vi.fn(), zoomOut: vi.fn(), fit: vi.fn(), actualSize: vi.fn(), actualScale: () => 4, toggle: vi.fn() })
 
 describe("ImageViewer", () => {
   it("shows the picture as an <img> in a stage the reader can focus", async () => {
@@ -67,6 +67,29 @@ describe("ImageZoomControls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fit to window" }))
     expect(controls.zoomOut).toHaveBeenCalledTimes(1)
     expect(controls.fit).toHaveBeenCalledTimes(1)
+  })
+
+  it("draws actual size as 1:1, with a tooltip, and says when it is on", () => {
+    const controls = handle()
+    const { rerender } = render(<ImageZoomControls handle={controls} zoom={1} actualScale={4} testIdPrefix="t" />)
+    const button = screen.getByRole("button", { name: "Actual size" }) as HTMLButtonElement
+    expect(button.textContent).toBe("1:1")
+    expect(button.title).toBe("Actual size (1:1)")
+    expect(button.getAttribute("aria-pressed")).toBe("false")
+    expect(button.disabled).toBe(false)
+
+    rerender(<ImageZoomControls handle={controls} zoom={4} actualScale={4} testIdPrefix="t" />)
+    expect(button.getAttribute("aria-pressed")).toBe("true")
+    expect(button.title).toBe("Back to fit")
+    fireEvent.click(button)
+    expect(controls.actualSize).toHaveBeenCalledTimes(1)
+  })
+
+  it("turns actual size off for a picture already shown at its own size, and says why", () => {
+    render(<ImageZoomControls handle={handle()} zoom={1} actualScale={1} testIdPrefix="t" />)
+    const button = screen.getByRole("button", { name: "Actual size" }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.title).toBe("Already shown at its own size")
   })
 
   it("is a labelled toolbar", () => {

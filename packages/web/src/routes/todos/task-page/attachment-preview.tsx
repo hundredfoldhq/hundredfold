@@ -5,6 +5,7 @@ import { VideoPlayer } from "@/components/ui/video-player"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { gatewayFileRef } from "@/lib/gateway-file"
+import { rememberGallery } from "@/lib/gateway-gallery"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 
@@ -12,8 +13,9 @@ import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
  * download: ONE thumbnail tile shared by the item-level grid (attachments.tsx)
  * and the comment chip row (activity.tsx). A tap opens the attachment in the
  * in-app viewer, never a modal: a `view:` tab beside the chat where the layout
- * has one, else the viewer's full-screen route. The viewer shows one file, so
- * each tile is its own tap and the gallery has no previous/next. The dialogs
+ * has one, else the viewer's full-screen route. The images shown together are
+ * filed with the opener, so the viewer steps through them (previous/next) from
+ * the one tapped; other attachment types open alone. The dialogs
  * below remain only for a place with no router to open the viewer in. A URL
  * that fails to decode drops out of `canPreview`, so the call site falls back
  * to its row treatment instead of parking a broken-image glyph in the page. */
@@ -60,6 +62,10 @@ export function useAttachmentPreview(): AttachmentPreview {
     canPreview: (attachment) => isVideoMime(attachment.mime) || (isImageMime(attachment.mime) && !broken.has(attachment.id)),
     open: (attachment, gallery, target) => {
       const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename, attachment.mime)
+      if (file && isImageMime(attachment.mime)) {
+        // Only pictures join the slideshow, in the order shown, whatever else the group holds (a video opens alone).
+        rememberGallery(gallery.filter((member) => isImageMime(member.mime)).flatMap((member) => gatewayFileRef(api.workItemAttachmentUrl(member.workItemId, member.id), member.filename, member.mime) ?? []))
+      }
       if (file && openFile(file)) return
       opener.current = target
       setActive({ attachment, gallery })
