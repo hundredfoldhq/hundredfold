@@ -4,6 +4,8 @@ import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearPrivacy, grantEmployee, makePrivate, markSession } from "./private-boards-fixture.js";
 
+import type { ListWorkItemsFilter } from "../../work-items/store.js";
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-private-readers-"));
 process.env.HUNDREDFOLD_HOME = tmp;
 
@@ -205,7 +207,7 @@ describe("a match filter on a private board", () => {
     expect(readable.namedBoards(onHome(true)).size).toBe(0);
     for (const reader of [session("mine"), session("outsider", "ops-hand")]) {
       for (const not of [false, true]) {
-        const filter = readable.visibleFilter(see(reader), onHome(not));
+        const filter: ListWorkItemsFilter = readable.visibleFilter(see(reader), onHome(not));
         expect(filter.excludeBoards, `not=${not}`).toEqual(["home"]);
         const page = store.queryWorkItems(filter);
         expect(page.workItems.map((item) => item.id)).not.toEqual(expect.arrayContaining([homeTodo]));
@@ -213,7 +215,8 @@ describe("a match filter on a private board", () => {
       }
     }
     // Only the board's own filter names it: the match narrows, it never opens a board.
-    expect(readable.visibleFilter(see(session("mine")), { department: "home", ...onHome(false) }).excludeBoards ?? []).toEqual([]);
+    const named: ListWorkItemsFilter = readable.visibleFilter(see(session("mine")), { department: "home", ...onHome(false) });
+    expect(named.excludeBoards ?? []).toEqual([]);
   });
 
   it("shows a person who is not on the board nothing of it either", () => {

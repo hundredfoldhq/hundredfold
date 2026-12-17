@@ -46,7 +46,7 @@ describe("match: every field", () => {
   beforeAll(() => {
     const open = sprints.createSprint({ name: "Alpha" });
     sprints.startSprint(open.id);
-    const closed = sprints.createSprint({ name: "Beta" });
+    sprints.createSprint({ name: "Beta" });
     const make = (title: string, input: Record<string, unknown> = {}) => {
       const item = store.createWorkItem({ title, sprint: "none", ...input } as never);
       ids[title] = item.id;

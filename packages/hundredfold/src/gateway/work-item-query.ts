@@ -241,6 +241,50 @@ const readSprintFilter: FilterReader = (url, filter) => {
 const MATCH_LIMIT_VALUES = 50;
 const MATCH_LIMIT_CHARS = 200;
 
+type ValueRead = { ok: true; value: string } | { ok: false; error: string };
+const asIs = (value: string): ValueRead => ({ ok: true, value });
+const refusing = (error: string): ValueRead => ({ ok: false, error });
+
+function readLabelValue(value: string): ValueRead {
+  if (value === '@none' || /^lbl_[0-9a-f]{12}$/.test(value)) return asIs(value);
+  try {
+    return asIs(normalizeLabelName(value));
+  } catch {
+    return refusing('must be a label ID (lbl_…), a name with at least one letter or digit, or @none');
+  }
+}
+
+function readSprintValue(value: string): ValueRead {
+  const word = value.toLowerCase();
+  if (word === SPRINT_FILTER_ALL) return refusing('must be a sprint ID, a sprint name, active or none');
+  return asIs(word === 'active' || word === 'none' ? word : value);
+}
+
+/** How each field's values are checked and normalised. */
+const MATCH_VALUE_READERS: Record<MatchField, (value: string) => ValueRead> = {
+  assignee: asIs,
+  humanAssignee: asIs,
+  department: asIs,
+  source: (value) => ((WORK_ITEM_SOURCES as readonly string[]).includes(value) ? asIs(value) : refusing(`must be one of ${WORK_ITEM_SOURCES.join(', ')}`)),
+  priority: (value) => (/^[0-3]$/.test(value) ? asIs(value) : refusing('must be 0, 1, 2 or 3')),
+  sprint: readSprintValue,
+  label: readLabelValue,
+};
+
+/** The values of one `is.<field>` / `not.<field>` param, or the reason one is unusable. */
+function readMatchValues(url: URL, name: string, field: MatchField): string[] | string {
+  const values: string[] = [];
+  for (const raw of url.searchParams.getAll(name)) {
+    const value = stripControlChars(raw).trim();
+    if (!value) return `${name} must not be empty`;
+    if (value.length > MATCH_LIMIT_CHARS) return `${name} values are at most ${MATCH_LIMIT_CHARS} characters`;
+    const read = MATCH_VALUE_READERS[field](value);
+    if (!read.ok) return `${name} ${read.error}`;
+    if (!values.includes(read.value)) values.push(read.value);
+  }
+  return values.length > MATCH_LIMIT_VALUES ? `${name} takes at most ${MATCH_LIMIT_VALUES} values` : values;
+}
+
 /** The `is.<field>` / `not.<field>` filters: repeated values, any-of / none-of, one `match` entry per param name. */
 const readMatchFilters: FilterReader = (url, filter) => {
   const match: MatchFilter[] = [];
@@ -249,47 +293,13 @@ const readMatchFilters: FilterReader = (url, filter) => {
     const not = name.startsWith('not.');
     const field = name.slice(not ? 4 : 3);
     if (!(MATCH_FIELDS as readonly string[]).includes(field)) return `${name} is not a filter: the fields are ${MATCH_FIELDS.join(', ')}`;
-    const values: string[] = [];
-    for (const raw of url.searchParams.getAll(name)) {
-      const value = stripControlChars(raw).trim();
-      if (!value) return `${name} must not be empty`;
-      if (value.length > MATCH_LIMIT_CHARS) return `${name} values are at most ${MATCH_LIMIT_CHARS} characters`;
-      const read = readMatchValue(field as MatchField, value);
-      if (!read.ok) return `${name} ${read.error}`;
-      if (!values.includes(read.value)) values.push(read.value);
-    }
-    if (values.length > MATCH_LIMIT_VALUES) return `${name} takes at most ${MATCH_LIMIT_VALUES} values`;
+    const values = readMatchValues(url, name, field as MatchField);
+    if (typeof values === 'string') return values;
     match.push({ field: field as MatchField, values, not });
   }
   if (match.length > 0) filter.match = match;
   return undefined;
 };
-
-function readMatchValue(field: MatchField, value: string): { ok: true; value: string } | { ok: false; error: string } {
-  switch (field) {
-    case 'assignee':
-    case 'humanAssignee':
-    case 'department':
-      return { ok: true, value };
-    case 'source':
-      return (WORK_ITEM_SOURCES as readonly string[]).includes(value) ? { ok: true, value } : { ok: false, error: `must be one of ${WORK_ITEM_SOURCES.join(', ')}` };
-    case 'priority':
-      return /^[0-3]$/.test(value) ? { ok: true, value } : { ok: false, error: 'must be 0, 1, 2 or 3' };
-    case 'sprint': {
-      const word = value.toLowerCase();
-      if (word === SPRINT_FILTER_ALL) return { ok: false, error: 'must be a sprint ID, a sprint name, active or none' };
-      return { ok: true, value: word === 'active' || word === 'none' ? word : value };
-    }
-    case 'label': {
-      if (value === '@none' || /^lbl_[0-9a-f]{12}$/.test(value)) return { ok: true, value };
-      try {
-        return { ok: true, value: normalizeLabelName(value) };
-      } catch {
-        return { ok: false, error: 'must be a label ID (lbl_…), a name with at least one letter or digit, or @none' };
-      }
-    }
-  }
-}
 
 /** Days in a window: `week` is today and the next 6, `month` today and the next 29. */
 const WEEK_DAYS = 7;
@@ -302,27 +312,34 @@ function dayWindow(from: string | undefined, to: string | undefined, zone: strin
   return window;
 }
 
+/** A `<from>..<to>` range of days, either end optional. */
+function readDayRange(field: string, raw: string, zone: string, words: string): DateFilter | string {
+  const range = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(raw);
+  if (!range || (range[1] === undefined && range[2] === undefined)) return `${field} must be one of ${words} or a range <from>..<to> of YYYY-MM-DD days`;
+  const [, from, to] = range;
+  const ends = [from, to].filter((end): end is string => end !== undefined);
+  if (!ends.every(isDate)) return `${field} range ends must be real YYYY-MM-DD days`;
+  if (ends.length === 2 && ends[0]! > ends[1]!) return `${field} range must not end before it starts`;
+  return { kind: 'within', window: dayWindow(from, to, zone) };
+}
+
 /** The `start` or `due` word or range as the plain bounds the store compares. `now` and `zone` fix where days begin. */
 export function readDateFilterValue(field: 'start' | 'due', raw: string, zone: string, now: number): DateFilter | string {
   const today = localDate(now, zone);
-  const instant = new Date(now).toISOString();
-  if (raw === 'none') return { kind: 'none' };
-  if (raw === 'today') return { kind: 'within', window: dayWindow(today, today, zone) };
-  if (raw === 'week') return { kind: 'within', window: dayWindow(today, addDays(today, WEEK_DAYS - 1), zone) };
-  if (raw === 'month') return { kind: 'within', window: dayWindow(today, addDays(today, MONTH_DAYS - 1), zone) };
   // Later and overdue: a time against now, a whole day against today.
   const after: DateWindow = { minDay: addDays(today, 1), minInstant: new Date(now + 1).toISOString() };
-  const before: DateWindow = { maxDay: addDays(today, -1), maxInstant: instant };
-  if (field === 'start' && raw === 'later') return { kind: 'within', window: after };
-  if (field === 'start' && raw === 'ready') return { kind: 'ready', ahead: after };
-  if (field === 'due' && raw === 'overdue') return { kind: 'within', window: before };
-  const range = /^(\d{4}-\d{2}-\d{2})?\.\.(\d{4}-\d{2}-\d{2})?$/.exec(raw);
+  const before: DateWindow = { maxDay: addDays(today, -1), maxInstant: new Date(now).toISOString() };
+  const known: Record<string, DateFilter> = {
+    none: { kind: 'none' },
+    today: { kind: 'within', window: dayWindow(today, today, zone) },
+    week: { kind: 'within', window: dayWindow(today, addDays(today, WEEK_DAYS - 1), zone) },
+    month: { kind: 'within', window: dayWindow(today, addDays(today, MONTH_DAYS - 1), zone) },
+    ...(field === 'start' ? { later: { kind: 'within', window: after }, ready: { kind: 'ready', ahead: after } } as const : { overdue: { kind: 'within', window: before } } as const),
+  };
+  const word = Object.hasOwn(known, raw) ? known[raw] : undefined;
+  if (word) return word;
   const words = field === 'start' ? 'today, week, month, none, ready, later' : 'today, week, month, none, overdue';
-  if (!range || (range[1] === undefined && range[2] === undefined)) return `${field} must be one of ${words} or a range <from>..<to> of YYYY-MM-DD days`;
-  const [, from, to] = range;
-  if ((from !== undefined && !isDate(from)) || (to !== undefined && !isDate(to))) return `${field} range ends must be real YYYY-MM-DD days`;
-  if (from !== undefined && to !== undefined && from > to) return `${field} range must not end before it starts`;
-  return { kind: 'within', window: dayWindow(from, to, zone) };
+  return readDayRange(field, raw, zone, words);
 }
 
 /** `start` and `due`: a word or a day range, read in `zone` (an IANA name, the host's when left out). */
