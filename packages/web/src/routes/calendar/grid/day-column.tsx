@@ -56,6 +56,8 @@ function dragOf(item: CalendarItem, { sheet, onDrop, zone, day: { day } }: Colum
 
 /** The shortest a card is drawn: a quarter of an hour on a desktop. */
 const MIN_PX = 14
+/** On a phone no card is drawn under 24px tall (WCAG 2.5.8), and a quarter of an hour is 24px there (96px an hour). */
+const PHONE_MIN_PX = 24
 /** A card tall enough to be pulled by its lower edge and still be pressed. */
 const RESIZABLE_PX = 28
 /** A card shorter than this on a phone is pressed further out than it is drawn. */
@@ -68,15 +70,20 @@ const groundMark = (item: CalendarItem) => (isGround(item) ? "" : undefined)
 
 /** Items as they are drawn: one too short to read takes the room of the shortest card, and lanes are laid out on
  *  that, so whatever follows it sits beside it and not over it. */
-function drawn(items: CalendarItem[], pxPerHour: number) {
-  const shortest = (MIN_PX / pxPerHour) * 60
+function drawn(items: CalendarItem[], pxPerHour: number, sheet: boolean) {
+  const shortest = ((sheet ? PHONE_MIN_PX : MIN_PX) / pxPerHour) * 60
   return items.map((item) => ({ start: item.start, end: Math.max(item.end, item.start + shortest), item }))
 }
 
+/** A part of a whole, as a percentage to four places. */
+const share = (part: number, whole: number) => Math.round((part / whole) * 1e6) / 1e4
+
 /** Two things at once share the width, or in a narrow column are dealt too (calendar.css). More are dealt like cards, each a step
  *  over the one before, as far as the steps fit. */
-export function across(lane: number, lanes: number): React.CSSProperties {
+export function across(lane: number, lanes: number, tied = false): React.CSSProperties {
   if (lanes === 1) return { left: 2, right: 3 }
+  // Things that start the same minute are side by side, each its share of the width, and none is over another.
+  if (tied) return { left: `calc(${share(lane, lanes)}% + ${lane === 0 ? 2 : 1}px)`, right: `calc(${share(lanes - lane - 1, lanes)}% + ${lane === lanes - 1 ? 3 : 1}px)` }
   if (lanes === 2) return lane === 0 ? { left: 2, right: "calc(49% + 1px)" } : { left: "calc(51% + 1px)", right: 3 }
   return { left: `calc(${lane * Math.min(26, 72 / (lanes - 1))}% + 2px)`, right: 3 }
 }
@@ -85,10 +92,10 @@ export function across(lane: number, lanes: number): React.CSSProperties {
 const GAPLESS_PX = 20
 
 /** How tall a thing is drawn, and where its top is. */
-function upright({ window, pxPerHour }: ColumnProps, start: number, until: number): { top: string; height: number } {
+function upright({ window, pxPerHour, sheet }: ColumnProps, start: number, until: number): { top: string; height: number } {
   const full = ((Math.min(until, window.end) - Math.max(start, window.start)) / 60) * pxPerHour
   const gap = full < GAPLESS_PX ? 0 : 1
-  return { top: `calc(${band(window, start, until).top} + ${gap}px)`, height: full - 2 * gap }
+  return { top: `calc(${band(window, start, until).top} + ${gap}px)`, height: Math.max(sheet ? PHONE_MIN_PX : 0, full - 2 * gap) }
 }
 
 /** The longest stretch of some blocked time that no card lies over, by what is covered above and below it. */
@@ -103,7 +110,7 @@ export function coveredOf(start: number, end: number, cards: readonly { start: n
   return { above: (best.from - start) * pxPerMinute, below: (end - best.to) * pxPerMinute }
 }
 
-interface PlacedProps { item: CalendarItem; until: number; lane: number; lanes: number; covered?: CardRoom["covered"] }
+interface PlacedProps { item: CalendarItem; until: number; lane: number; lanes: number; tied?: boolean; covered?: CardRoom["covered"] }
 
 /** What the card is told of the room it has. */
 function roomOf({ day, zone, now, alone, sheet }: ColumnProps, { item, lane, lanes, covered }: PlacedProps, height: number): CardRoom {
@@ -118,25 +125,25 @@ const reachOf = (height: number) => ({
   },
 })
 
-function Placed({ item, until, lane, lanes, covered, ...props }: ColumnProps & PlacedProps) {
+function Placed({ item, until, lane, lanes, tied, covered, ...props }: ColumnProps & PlacedProps) {
   const { day, sheet } = props
   const { top, height } = upright(props, item.start, until)
   const drag = dragOf(item, props)
   return (
     <div
       className="cal-slot group"
-      style={{ top, height, ...(isGround(item) ? { left: 0, right: 0 } : across(lane, lanes)) }}
+      style={{ top, height, ...(isGround(item) ? { left: 0, right: 0 } : across(lane, lanes, tied)) }}
       data-testid={`cal-item-${item.key}`}
       data-cal-item=""
       data-ground={groundMark(item)}
-      data-second={lanes === 2 ? lane === 1 : undefined}
+      data-second={lanes === 2 && !tied ? lane === 1 : undefined}
       data-day={day.day}
       {...(sheet && reachOf(height))}
     >
       <ItemCard
         data={props.data} owner={props.owner} sheet={sheet} focusable={props.focusable}
         item={item}
-        room={roomOf(props, { item, until, lane, lanes, covered }, height)}
+        room={roomOf(props, { item, until, lane, lanes, tied, covered }, height)}
         className={drag?.move && "cursor-grab"}
         onPointerDown={drag?.move}
       />
@@ -184,9 +191,9 @@ function Shaded({ day, window, owner, sheet }: Pick<ColumnProps, "day" | "window
 /** One day of the grid. */
 export function DayColumn(props: ColumnProps) {
   const { day, window, pxPerHour, zone, slots } = props
-  const inside = drawn(day.items.filter((item) => item.end > window.start && item.start < window.end), pxPerHour)
+  const inside = drawn(day.items.filter((item) => item.end > window.start && item.start < window.end), pxPerHour, props.sheet)
   const laned = layoutLanes(inside.filter(({ item }) => !isGround(item))).map((one) => ({ ...one, covered: undefined }))
-  const ground = inside.filter(({ item }) => isGround(item)).map((one) => ({ ...one, lane: 0, lanes: 1, covered: coveredOf(one.start, one.end, laned, pxPerHour / 60) }))
+  const ground = inside.filter(({ item }) => isGround(item)).map((one) => ({ ...one, lane: 0, lanes: 1, tied: false, covered: coveredOf(one.start, one.end, laned, pxPerHour / 60) }))
   // In the order of their times, which is the order the keyboard goes through them. What lies over what is the stylesheet's.
   const cards = [...ground, ...laned].sort((a, b) => a.start - b.start)
   return (
@@ -202,7 +209,7 @@ export function DayColumn(props: ColumnProps) {
       <Shaded {...props} />
       {/* Before the cards, and so under them. */}
       {day.isToday && <NowLine window={window} zone={zone} now={props.now} />}
-      {cards.map(({ item, end, lane, lanes, covered }) => <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} covered={covered} />)}
+      {cards.map(({ item, end, lane, lanes, tied, covered }) => <Placed key={item.key} {...props} item={item} until={end} lane={lane} lanes={lanes} tied={tied} covered={covered} />)}
       <SlotMark api={slots} day={day.day} />
       <Ghost day={day} window={window} />
     </div>

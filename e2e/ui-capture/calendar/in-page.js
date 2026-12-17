@@ -217,12 +217,12 @@ function checkPage(found) {
 const CONTROLS = 'button,a[href],input,select,textarea,[role=button],[role=switch],[role=tab],[role=menuitem]'
 
 /**
- * @param {{ root: string, touch: number | null, ellipsis: string[], allowTargets: string[], allowContrast: string[], floats: string[] }} options `root` narrows the
+ * @param {{ root: string, touch: number | null, blockTouch: number, blocks: string, ellipsis: string[], allowTargets: string[], allowContrast: string[], floats: string[] }} options `root` narrows the
  *  check to one element; `ellipsis` are the selectors whose text the mock-ups cut short; `floats` those with a label that
  *  is drawn outside them.
  */
 // oxlint-disable-next-line no-unused-vars -- rules.mjs calls it, in the page
-function inspect({ root, touch, ellipsis, allowTargets, allowContrast, floats }) {
+function inspect({ root, touch, blockTouch, blocks, ellipsis, allowTargets, allowContrast, floats }) {
   const scope = document.querySelector(root)
   if (!scope) throw new Error(`nothing on the page matches ${root}`)
   const found = { contrast: [], clipped: [], ellipsis: [], overflow: [], covered: [], targets: [], unchecked: [] }
@@ -234,7 +234,7 @@ function inspect({ root, touch, ellipsis, allowTargets, allowContrast, floats })
   for (const el of [...scope.querySelectorAll(CONTROLS)].filter((one) => isSeen(one) && !one.closest(':disabled'))) {
     checkCovered(el, found)
     checkHeld(el, found)
-    if (touch !== null && !allowTargets.some((selector) => el.matches(selector))) checkTarget(el, found, touch)
+    if (touch !== null && !allowTargets.some((selector) => el.matches(selector))) checkTarget(el, found, el.matches(blocks) ? Math.min(touch, blockTouch) : touch)
   }
   checkPage(found)
   return Object.fromEntries(Object.entries(found).map(([rule, items]) => [rule, [...new Set(items)]]))

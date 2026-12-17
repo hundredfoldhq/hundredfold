@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, firefox } from '@playwright/test'
 import { operatorHeaders, readWorld } from './client.mjs'
-import { FAILING, inspect, TOUCH_PX } from './rules.mjs'
+import { BLOCK_SELECTOR, BLOCK_TOUCH_PX, FAILING, inspect, TOUCH_PX } from './rules.mjs'
 import { SCENES } from './scenes.mjs'
 
 const [home, baseUrl, outDir, ...only] = process.argv.slice(2)
@@ -78,7 +78,7 @@ async function atRest(page) {
 const valueFor = (value, context) => (typeof value === 'function' ? value(context) : value)
 
 /** What is checked of a scene that does not say otherwise. */
-const CHECKED = { root: 'body', touch: TOUCH_PX, ellipsis: [], allowTargets: [], allowContrast: [], floats: [] }
+const CHECKED = { root: 'body', touch: TOUCH_PX, blockTouch: BLOCK_TOUCH_PX, blocks: BLOCK_SELECTOR, ellipsis: [], allowTargets: [], allowContrast: [], floats: [] }
 
 /** Opens the scene, photographs it and adds what it breaks to its entry. */
 async function look(page, scene, entry, file) {
@@ -92,8 +92,8 @@ async function look(page, scene, entry, file) {
   await page.screenshot({ path: `${file}.png` })
   // A scene whose state has gone looks like any other, and would pass for it.
   if (scene.shows) await page.locator(scene.root ?? 'body').filter({ hasText: scene.shows }).first().waitFor()
-  const { root, touch, ellipsis, allowTargets, allowContrast, floats } = { ...CHECKED, ...scene }
-  const found = await inspect(page, { root, touch: phone ? touch : null, ellipsis, allowTargets, allowContrast, floats })
+  const { root, touch, blockTouch, blocks, ellipsis, allowTargets, allowContrast, floats } = { ...CHECKED, ...scene }
+  const found = await inspect(page, { root, touch: phone ? touch : null, blockTouch, blocks, ellipsis, allowTargets, allowContrast, floats })
   for (const [rule, items] of Object.entries(found).filter(([, listed]) => listed.length)) (FAILING.includes(rule) ? entry.broken : entry.toJudge)[rule] = items
   const leaked = await leaks(page)
   if (leaked.length) entry.broken.leaks = leaked
