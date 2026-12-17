@@ -233,6 +233,21 @@ describe("judged each time it fires", () => {
     await fireWithout(() => sql("UPDATE work_items SET status = 'executing' WHERE source_ref LIKE 'calendar-series:%' AND status = 'backlog'"), /executing, not backlog/);
   });
 
+  it("when the Todo has moved to a board its person may not write on, and says no board", async () => {
+    // The operator's series, its Todo moved to a private board only the other owner is on: Dispatch by hand says 404 there too.
+    const one = await fireWithout(() => sql("UPDATE work_items SET department = ? WHERE source_ref LIKE 'calendar-series:%'", s.hiringBoard), /may no longer write to the board/);
+    expect(JSON.stringify(events(one.todo, "dispatch_schedule_skipped"))).not.toContain(s.hiringBoard);
+    for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) sql(`DELETE FROM ${table}`);
+    starts = [];
+    // The other owner's series, its Todo moved by the operator onto the operator's personal board and given to the operator's employee.
+    const two = await fireWithout(() => sql("UPDATE work_items SET department = ?, assignee = ? WHERE source_ref LIKE 'calendar-series:%'", s.opBoard, s.planner), /may no longer write to the board/, {}, sam);
+    expect(JSON.stringify(events(two.todo, "dispatch_schedule_skipped"))).not.toContain(s.opBoard);
+  });
+
+  it("when the Todo has been given to the employee of another person, on a board its person may write on", async () => {
+    await fireWithout(() => sql("UPDATE work_items SET assignee = ? WHERE source_ref LIKE 'calendar-series:%'", s.planner), /not its repeating Todo's person's own employee/, {}, sam);
+  });
+
   it("when its person has stopped being an active owner, for an employee of theirs", async () => {
     await fireWithout(() => sql("UPDATE users SET instance_role = 'member' WHERE id = ?", s.other.id), /not an active owner account/,
       { board: s.otherBoard, template: { title: "Plan", assignee: s.sams, autoStart: true } }, sam);
@@ -301,6 +316,58 @@ describe("saving one", () => {
     const on = await member("PATCH", `/api/calendar/series/${made.body.series.id}`, { template: { autoStart: true } });
     expect(on.status, on.text).toBe(400);
     expect(on.body.error).toMatch(/autoStart is the operator's to set/);
+  });
+});
+
+describe("a chat that may not reach a personal employee", () => {
+  const path = (id?: string) => (id ? `/api/calendar/series/${id}` : "/api/calendar/series");
+  async function chatBehind(rows: "none" | "unrecorded" | "operator"): Promise<Record<string, string>> {
+    const registry = await import("../../sessions/registry.js");
+    const identity = await import("../../mcp/identity.js");
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    const { startPeople } = await import("../../calendar/privacy/session-people.js");
+    const made = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, sessionKey: `web:${Math.random()}`, employee: "alice" } as never);
+    h.db.prepare("DELETE FROM session_people WHERE session_id = ?").run(made.id);
+    if (rows === "unrecorded") startPeople(h.db, made.id, ["unrecorded"]);
+    if (rows === "operator") startPeople(h.db, made.id, ["@operator"]);
+    recordRequester(h.db, made.id, { person: "@operator", source: "started", scopeBoard: null });
+    return {
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+      [identity.CALLER_SESSION_HEADER]: made.id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(made.id),
+    };
+  }
+  const asChat = (headers: Record<string, string>, method: string, url: string, body?: unknown) =>
+    h.request(method, url, { bearer: true, headers, ...(body === undefined ? {} : { body }) });
+  const own = (assignee: string, autoStart = true) => ({
+    board: s.opBoard, template: { title: "Plan", assignee, autoStart }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
+  });
+
+  it("cannot make a repeat that starts a person's own employee: no row, and from before the records, as delegating is refused", async () => {
+    for (const rows of ["none", "unrecorded"] as const) {
+      const refused = await asChat(await chatBehind(rows), "POST", path(), own(s.planner));
+      expect([rows, refused.status, refused.body.code]).toEqual([rows, 409, "personal_employee"]);
+    }
+    expect((await op("GET", "/api/calendar/series")).body.series).toEqual([]);
+    const allowed = await asChat(await chatBehind("operator"), "POST", path(), own(s.planner));
+    expect(allowed.status, allowed.text).toBe(201);
+  });
+
+  it("cannot switch it on for one, nor change the employee to one", async () => {
+    await w.makePersonalEmployee(h, s.opBoard, "@operator", "planner2");
+    await w.reloadOrg(h);
+    const quiet = await op("POST", path(), own(s.planner, false));
+    const starting = await op("POST", path(), own("planner2"));
+    expect([quiet.status, starting.status]).toEqual([201, 201]);
+    for (const rows of ["none", "unrecorded"] as const) {
+      const on = await asChat(await chatBehind(rows), "PATCH", path(quiet.body.series.id), { template: { autoStart: true } });
+      expect([rows, on.status, on.body.code]).toEqual([rows, 409, "personal_employee"]);
+      const swapped = await asChat(await chatBehind(rows), "PATCH", path(starting.body.series.id), { template: { assignee: s.planner } });
+      expect([rows, swapped.status, swapped.body.code]).toEqual([rows, 409, "personal_employee"]);
+    }
+    expect((await op("GET", "/api/calendar/series")).body.series.find((one: { id: string }) => one.id === quiet.body.series.id).template.autoStart ?? false).toBe(false);
+    // The chat that acts for the operator alone may.
+    expect((await asChat(await chatBehind("operator"), "PATCH", path(quiet.body.series.id), { template: { autoStart: true } })).status).toBe(200);
   });
 });
 
@@ -492,6 +559,16 @@ describe("switching it on and off for Todos already made", () => {
       expect(await scheduleOf(tomorrow)).toMatchObject({ autoSchedule: true, fixedStart: null });
       expect(armOf(tomorrow)).toBeUndefined();
     }
+  });
+
+  it("gives the time back on switching off, whatever became of its start", async () => {
+    const created = await make(op, { fixedTime: "09:30", template: { title: "Standup", assignee: "alice", estimateMin: 60, autoStart: true } });
+    const todo = todoOf(created.id, MONDAY);
+    const routes = await import("../../gateway/dispatch-schedule-routes.js");
+    routes.cancelScheduledDispatch(store.getWorkItem(todo)!, "operator");
+    expect(await scheduleOf(todo)).toMatchObject({ fixedStart: null });
+    expect((await switchTo(created.id, false)).status).toBe(200);
+    expect(await scheduleOf(todo)).toMatchObject({ autoSchedule: false, fixedStart: at(MONDAY, "09:30") });
   });
 
   it("leaves a block somebody pinned, and a time somebody set by hand, as theirs", async () => {

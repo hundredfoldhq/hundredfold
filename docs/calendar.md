@@ -318,7 +318,15 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
   was skipped, closed or cancelled starts nobody.
 - Changing the repeat (its time, its employee or the switch), pausing it or deleting it moves the Todos not yet started with it. A
   Todo already started is left as it is. A start you set by hand on one Todo, one you cancelled, and a start date or employee
-  you changed on a Todo are yours, and are not replaced.
+  you changed on a Todo are yours, and are not replaced. Switching the start on takes the time of the Todos already made (no fixed
+  time, no block, no auto-schedule, as for those made after it), and switching it off gives it back; a block you placed or
+  pinned, and a time you set by hand, stay yours.
+- **A change starts nobody at that moment.** Saving a repeat (the switch, unpausing, another time or employee) arms only a Todo whose
+  start is still to come. One whose time has gone by, or whose day has begun, stays open with no start and says so once on its
+  activity; you can press Dispatch. A repeat just created starts the period under way as it is, and a gateway that was off starts
+  what it missed when it comes back: neither is a change.
+- Its days to come take no hour of yours: the placer keeps none free for them, and in the calendar's reply a preview of one has no
+  `start` and `end` but `startsAt`.
 - On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
   (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
   starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.

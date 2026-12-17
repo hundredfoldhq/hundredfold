@@ -1,9 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
-import { personalEmployeePerson, personIsActiveOwner } from "../calendar/privacy/personal-employees.js";
-import { seriesProblem } from "../calendar/series-access.js";
+import { personalEmployeePerson, personalSlots, personIsActiveOwner } from "../calendar/privacy/personal-employees.js";
+import { ownerStanding, seriesProblem } from "../calendar/series-access.js";
 import { startsEmployee } from "../calendar/series-start.js";
 import { readSeries, type Series } from "../calendar/series.js";
+import { boardOfTodo } from "../work-items/board-of.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -28,6 +29,8 @@ export function seriesStartRefusal(db: DatabaseType, config: HundredfoldConfig, 
   if (unreachable) return unreachable;
   const problem = seriesProblem(db, series);
   if (problem) return problem.message;
+  const moved = todoRefusal(db, series, item, employee);
+  if (moved) return moved;
   // Whatever a person pressing Dispatch is held to: a personal board takes only its own department's employees, and a
   // personal employee is reached on its person's own board by a repeating Todo and nowhere else.
   return startRefusal(item, { kind: "hook" })?.message;
@@ -38,6 +41,20 @@ function seriesGone(series: Series | undefined): string | undefined {
   if (!series || series.endedAt !== null) return "its repeating Todo has been deleted";
   if (series.paused) return "its repeating Todo is paused";
   if (!startsEmployee(series.template)) return "its repeating Todo no longer starts an employee";
+  return undefined;
+}
+
+/**
+ * Why this Todo is no longer one the series' person may start for: it was moved to a board they may not write on (the root's, for a
+ * sub-Todo), or its employee is another person's own. Judged against where the Todo is now, as a hand-armed dispatch is, and it names
+ * no board: the reason is read by anyone who reads the Todo.
+ */
+function todoRefusal(db: DatabaseType, series: Series, item: WorkItem, employee: string): string | undefined {
+  const board = boardOfTodo(item);
+  const mayWrite = board === null ? series.owner === OPERATOR_ASSIGNEE : ownerStanding(db, series.owner, board) === "write";
+  if (!mayWrite) return "its repeating Todo's person may no longer write to the board this Todo is on";
+  const person = personalEmployeePerson(db, employee);
+  if (person !== undefined && !personalSlots(db, series.owner).includes(person)) return `"${employee}" is not its repeating Todo's person's own employee`;
   return undefined;
 }
 

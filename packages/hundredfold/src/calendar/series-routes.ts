@@ -8,7 +8,8 @@ import { holdRefusal } from "../work-items/department-scope.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem } from "../work-items/store.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
-import { PERSONAL_BOARD_CODE } from "./privacy/dispatch-refusal.js";
+import { PERSONAL_BOARD_CODE, reachRefusalFor } from "./privacy/dispatch-refusal.js";
+import { starterOfReader } from "./privacy/readable.js";
 import { employeeStanding, isPersonalDepartment } from "./privacy/personal-employees.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { ownerSettings } from "./runs/config.js";
@@ -262,11 +263,17 @@ function checkAutoStart(write: Write, was: Series, next: Series): void {
   if (template.autoStart !== true) return;
   if (!template.assignee) throw invalid("template.autoStart needs template.assignee: the employee to start on each one. To hand the Todos to nobody, switch autoStart off in the same save");
   const changed = was.template.autoStart !== true || was.template.assignee !== template.assignee || was.board !== next.board;
-  if (!changed || !isPersonalDepartment(write.db, next.board)) return;
-  const standing = employeeStanding(write.db, template.assignee);
-  if (standing.kind !== "personal" || standing.department !== next.board) {
-    throw new CalendarError(409, PERSONAL_BOARD_CODE, `A repeating Todo on a personal board starts only an employee of that board's department, and "${template.assignee}" is not one`);
+  if (!changed) return;
+  if (isPersonalDepartment(write.db, next.board)) {
+    const standing = employeeStanding(write.db, template.assignee);
+    if (standing.kind !== "personal" || standing.department !== next.board) {
+      throw new CalendarError(409, PERSONAL_BOARD_CODE, `A repeating Todo on a personal board starts only an employee of that board's department, and "${template.assignee}" is not one`);
+    }
   }
+  // As delegating to it is: a person's own employee is named only by its person, and by the chats that act for them alone. At the fire
+  // the starter is only the repeating Todo, so who is behind this save is judged now.
+  const unreached = reachRefusalFor(write.db, template.assignee, starterOfReader(write.r.deps.visibility().reader));
+  if (unreached) throw new CalendarError(409, unreached.code, unreached.message);
 }
 
 const author = (write: Write, owner: string) => authorOf(write.caller, owner, readReason(write.body.reason));
