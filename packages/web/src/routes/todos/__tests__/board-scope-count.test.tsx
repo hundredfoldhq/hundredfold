@@ -115,7 +115,6 @@ describe("the board header's count", () => {
         title="Everything"
         departments={[]}
         deptPrefix={undefined}
-        onQuickCapture={() => {}}
         isAttention={false}
         attentionCount={0}
         openCount={4}
