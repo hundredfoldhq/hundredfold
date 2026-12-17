@@ -3,7 +3,7 @@ import { requestPerson } from "../accounts/request-account.js";
 import { declaredModelOf } from "../calendar/own-employee.js";
 import { releaseEmployee, runModelOf } from "../calendar/planner.js";
 import { personOf, type BoardActor } from "../calendar/privacy/boards.js";
-import { acceptPersonalEmployeeChange, changedOutside, employeeStanding, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
+import { acceptPersonalEmployeeChange, changedOutside, employeeStanding, personalEmployeesOf, personalSlots } from "../calendar/privacy/personal-employees.js";
 import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
@@ -89,17 +89,21 @@ interface Ask {
   person: string;
 }
 
+/** Every name the person is, read now: their own, and for the account that stands for the operator `@operator` too, whichever of the two an employee was made under. */
+const namesOf = (ask: Ask): string[] => [...new Set([ask.person, ...personalSlots(initDb(), ask.person)])];
+
 /** The employee of this person's called `name`, or undefined: a file in the department that no row backs is nobody's. */
 function theirs(ask: Ask, name: string): Employee | undefined {
   const employee = orgRegistry(ask.context.getConfig()).get(name);
   const standing = employeeStanding(initDb(), name);
-  return employee && standing.kind === "personal" && standing.person === ask.person ? employee : undefined;
+  return employee && standing.kind === "personal" && namesOf(ask).includes(standing.person) ? employee : undefined;
 }
 
 function list(ask: Ask): true {
   const db = initDb();
   const roster = orgRegistry(ask.context.getConfig());
-  const employees = personalEmployeesOf(db, ask.person).flatMap((name) => roster.get(name) ?? []);
+  const names = [...new Set(namesOf(ask).flatMap((person) => personalEmployeesOf(db, person)))];
+  const employees = names.flatMap((name) => roster.get(name) ?? []);
   json(ask.res, { employees: employees.map((employee) => view(db, ask.context.getConfig(), employee, rowCreatedAt(db, employee.name))) });
   return true;
 }

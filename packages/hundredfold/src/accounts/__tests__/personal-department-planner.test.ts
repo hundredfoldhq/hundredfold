@@ -1173,3 +1173,48 @@ describe("what takes a planner back, and what leaves a calendar alone", () => {
     expect((await op("POST", "/api/calendar/planner", {})).status).toBe(201);
   });
 });
+
+describe("a person's own employees are those of every name that is them", () => {
+  it("lists, edits and removes, after a handover, an employee made under the new operator's own name; the old operator and a member reach none of them", async () => {
+    const world2 = await import("./operator-world.js");
+    const samPlanner = h.db.prepare("SELECT employee FROM personal_employees WHERE person = ?").pluck().get(s.other.slot) as string;
+    const opBytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
+    const names = (reply: { body: { employees: Array<{ name: string }> } }): string[] => reply.body.employees.map((employee) => employee.name);
+    try {
+      // Before the handover Sam is an owner like any other, and the employee is theirs.
+      expect(names(await sam("GET", "/api/boards/personal/employees"))).toContain(samPlanner);
+      expect((await world2.asOwner(h, s.op, "PATCH", "/api/calendar/operator-account", { accountId: s.other.id, confirm: true })).status).toBe(200);
+      // The `@operator` calendar names it too, as any calendar of the person may.
+      fs.writeFileSync(calendarFile("@operator"), seeded(samPlanner));
+      // Sam, now the operator, still has it: listed, edited, and the same through the member's and the old operator's eyes.
+      expect(names(await sam("GET", "/api/boards/personal/employees"))).toContain(samPlanner);
+      const edited = await sam("PATCH", `/api/boards/personal/employees/${samPlanner}`, { displayName: "Sam's planner" });
+      expect([edited.status, edited.body.displayName]).toEqual([200, "Sam's planner"]);
+      // The old operator, without the role, reaches none of them; nor does a board member.
+      expect(names(await op("GET", "/api/boards/personal/employees"))).not.toContain(samPlanner);
+      expect((await op("PATCH", `/api/boards/personal/employees/${samPlanner}`, { displayName: "mine now" })).status).toBe(404);
+      expect((await op("DELETE", `/api/boards/personal/employees/${samPlanner}`)).status).toBe(404);
+      // A member has none of these routes, and so reaches neither.
+      expect((await mel("PATCH", `/api/boards/personal/employees/${samPlanner}`, { displayName: "mine now" })).status).toBeGreaterThanOrEqual(403);
+      expect((await mel("DELETE", `/api/boards/personal/employees/${samPlanner}`)).status).toBeGreaterThanOrEqual(403);
+      expect(rowOf(samPlanner)).toBeDefined();
+      // A new employee still goes where it does today: to the board the person has now, as theirs.
+      const made = await sam("POST", "/api/boards/personal/employees", { displayName: "Newcomer", persona: "I am new." });
+      expect([made.status, made.body.department]).toEqual([201, (await sam("GET", "/api/boards/personal")).body.department]);
+      expect((await sam("DELETE", `/api/boards/personal/employees/${made.body.name}`)).status).toBe(200);
+      // Removing it clears every calendar of Sam's that named it, in the same action.
+      const removed = await sam("DELETE", `/api/boards/personal/employees/${samPlanner}`);
+      expect(removed.status, removed.text).toBe(200);
+      expect(removed.body.calendars.cleared.sort()).toEqual(["@operator", s.other.slot].sort());
+      expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toMatch(/^employee: null/m);
+      expect(fs.readFileSync(calendarFile(s.other), "utf-8")).toMatch(/^employee: null/m);
+      expect(rowOf(samPlanner)).toBeUndefined();
+    } finally {
+      world2.forgetChoice(h);
+      expect((await world2.confirm(h, s.op)).status).toBe(200);
+      fs.writeFileSync(calendarFile("@operator"), opBytes);
+    }
+    // Sam is offered, and makes, a planner again, so nothing after this finds none.
+    expect((await sam("POST", "/api/calendar/planner", {})).status).toBe(201);
+  });
+});
