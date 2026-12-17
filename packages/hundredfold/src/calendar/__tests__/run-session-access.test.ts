@@ -9,6 +9,10 @@ import { READ_RULES } from "../../gateway/private-read-rules.js";
 import type { Reader } from "../privacy/readable.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// A run on a member's calendar is held, and its turn runs on a version of the engine that passed the check (sessions/held):
+// these tests are about who may read it, so the version they run on has passed.
+vi.mock("../../engines/engine-version.js", () => ({ readEngineVersion: () => "1.0.0" }));
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
 /**
  * Plan call C38: a scheduler run on a member's calendar is read by that member and by the run itself. Everyone else,
@@ -43,6 +47,7 @@ beforeAll(async () => {
   const { context } = await import("../../gateway/__tests__/todo-route-harness.js");
   const { operatorMessages } = await import("../privacy/feed.js");
   h = await startRuns({ spawn: (input) => gatewaySpawn(context)(input) });
+  (await import("../../sessions/held/version-gate.js")).writeGate("claude", "1.0.0", "passed");
   (context as { emit: unknown }).emit = (event: Parameters<typeof operatorMessages>[1], payload: unknown) => {
     const sent = operatorMessages(() => h.db, event, payload)(() => person("@operator"));
     if (sent) frames.push(sent);

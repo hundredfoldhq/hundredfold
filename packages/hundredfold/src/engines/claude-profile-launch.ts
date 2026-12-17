@@ -32,7 +32,7 @@ export function isConfinedClaudeSession(hundredfoldSessionId: string): boolean {
  * session runs: it also registers PostToolUseFailure when that build knows the event. A confined
  * session's file denies Claude Code's own tools as well (`confinedClaudePermissions`, beside the confinement flags).
  */
-export function writeClaudeSessionSettings(hundredfoldSessionId: string, profile: ClaudeProfile | undefined, localBin?: string, showThinkingSummaries = false): string {
+export function writeClaudeSessionSettings(hundredfoldSessionId: string, profile: ClaudeProfile | undefined, localBin?: string, showThinkingSummaries = false, held = false): string {
   const department = sessionScopeDepartment(getSession(hundredfoldSessionId));
   return writeSessionSettings(CLAUDE_SETTINGS_DIR, hundredfoldSessionId, {
     sessionId: hundredfoldSessionId,
@@ -41,6 +41,7 @@ export function writeClaudeSessionSettings(hundredfoldSessionId: string, profile
     carry: operatorSettingsCarry(profile ?? null),
     ...(showThinkingSummaries ? { showThinkingSummaries: true } : {}),
     ...(isConfinedClaudeSession(hundredfoldSessionId) ? { confined: true } : {}),
+    ...(held ? { held: true } : {}),
     ...(localBin !== undefined && localClaudeKnowsToolFailureHook(localBin) ? { toolFailureHook: true } : {}),
     ...(department ? { claudeMdExcludes: ancestorMemoryExcludes([departmentStageDir(department), resolvedStageDir(department)]) } : {}),
   });

@@ -82,6 +82,7 @@
 //   FAKE_V2_EVENT_STALL=<n>   every event stream after the first n opens but stays silent
 //                             (no `server.connected`)
 //   FAKE_V2_MCP_FAIL=1        no MCP server ever connects: each is listed `failed`
+//   FAKE_V2_AGENT             an agent GET /api/agent lists, as JSON ({name, permissions}); none by default
 // GET /test/log returns the requests the server saw ({at, method, path, body}),
 // GET /test/info how it was started (argv, the OPENCODE_CONFIG file's contents).
 import http from "node:http";
@@ -135,6 +136,7 @@ function serve() {
   const info = {
     pid: process.pid, cwd: process.cwd(), argv, config, hundredfoldSessionId: process.env.HUNDREDFOLD_SESSION_ID ?? null, hasPassword: Boolean(password),
     commandTimeoutMs: process.env.HUNDREDFOLD_OPENCODE_COMMAND_TIMEOUT_MS ?? null,
+    env: Object.fromEntries(["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_DISABLE_PROJECT_CONFIG"].map((name) => [name, process.env[name] ?? null])),
   };
 
   const newId = (prefix) => `${prefix}_test${String(++seq).padStart(6, "0")}`;
@@ -175,6 +177,7 @@ function serve() {
     model: s.model,
     ...(s.agent ? { agent: s.agent } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),
+    permissions: s.permissions,
     cost: 0,
     tokens: TOKENS,
     time: { created: s.created, updated: now() },
@@ -702,6 +705,8 @@ function serve() {
       entry.answered = listed.map((m) => `${m.name}:${m.status.status}`);
       return data(res, listed);
     }
+    // The agents the folder defines, as the server lists them: FAKE_V2_AGENT is one of them as JSON ({name, permissions}).
+    if (url.pathname === "/api/agent" && req.method === "GET") return data(res, process.env.FAKE_V2_AGENT ? [JSON.parse(process.env.FAKE_V2_AGENT)] : []);
     if (url.pathname === "/api/session" && req.method === "POST") return data(res, sessionInfo(createSession(body ?? {})));
     if (url.pathname === "/api/session/active" && req.method === "GET") {
       return data(res, Object.fromEntries([...sessions.values()].filter((s) => s.running).map((s) => [s.id, { type: "running" }])));

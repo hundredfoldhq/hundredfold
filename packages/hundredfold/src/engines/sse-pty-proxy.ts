@@ -63,6 +63,10 @@ export interface SsePtyProxyOpts {
    *  by a `<task-notification>` in the next model request, so this is the one place
    *  the gateway can learn it. */
   onTaskNotifications?: (taskIds: string[]) => void;
+  /** A held session's check of each request, made before it goes on (sessions/held/claude-check.ts). */
+  heldCheck?: (url: string | undefined, body: Buffer) => { ok: true } | { ok: false; kind: "missing" | "loose"; reason: string };
+  /** Fired with what a refused request was, for the turn that runs the session. */
+  onHeldRefusal?: (violation: { kind: "missing" | "loose"; reason: string }) => void;
 }
 
 /** The newest message, if it is the user's, flattened to searchable text (block
@@ -125,6 +129,8 @@ export class SsePtyProxy {
   private readonly ownsPool: boolean;
   private readonly onUpstreamActivity?: (info: UpstreamActivityInfo) => void;
   private readonly onTaskNotifications?: (taskIds: string[]) => void;
+  private readonly heldCheck?: SsePtyProxyOpts["heldCheck"];
+  private readonly onHeldRefusal?: SsePtyProxyOpts["onHeldRefusal"];
 
   /** Upstream requests currently in flight (incremented at request start,
    *  decremented exactly once per request on end/error/client-abort). */
@@ -147,6 +153,8 @@ export class SsePtyProxy {
     this.primaryAgent = opts.primaryAgent ?? createUpstreamPool(opts.upstream?.protocol);
     this.onUpstreamActivity = opts.onUpstreamActivity;
     this.onTaskNotifications = opts.onTaskNotifications;
+    this.heldCheck = opts.heldCheck;
+    this.onHeldRefusal = opts.onHeldRefusal;
     this.server = http.createServer((req, res) => this.handle(req, res));
     // node http servers throw on unhandled 'clientError'; swallow so a flaky
     // client socket can never crash the daemon.
@@ -239,6 +247,21 @@ export class SsePtyProxy {
     });
     req.on("end", () => {
       const body = Buffer.concat(chunks);
+      // A held session's request that is not the session's is refused here, before it reaches the model.
+      if (this.heldCheck) {
+        const verdict = this.heldCheck(req.url, body);
+        if (!verdict.ok) {
+          logger.warn(`SsePtyProxy[${this.label}] refused a request of a held session: ${verdict.reason}`);
+          try {
+            res.writeHead(403, { "content-type": "application/json" });
+            res.end(JSON.stringify({ type: "error", error: { type: "permission_error", message: "Held: this request was refused." } }));
+          } catch { /* the client is gone */ }
+          try { this.onHeldRefusal?.({ kind: verdict.kind, reason: verdict.reason }); } catch (err) {
+            logger.warn(`SsePtyProxy[${this.label}] onHeldRefusal threw: ${err instanceof Error ? err.message : String(err)}`);
+          }
+          return;
+        }
+      }
       const classification = this.classifyRequest(req.url, body);
       const headers: Record<string, unknown> = { ...req.headers, host: this.upstreamHost };
       // Plaintext SSE so we can parse it; we then forward the (uncompressed)

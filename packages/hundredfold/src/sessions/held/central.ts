@@ -1,0 +1,52 @@
+import { loadConfig } from "../../shared/config.js";
+import type { EngineResult, EngineRunOpts } from "../../shared/types.js";
+import { getSession } from "../registry.js";
+import { ensureHeldFolder } from "./folder.js";
+import { heldMessage, isHeldMessage } from "./line.js";
+import { getHold, isHeldSession } from "./held-sessions.js";
+import { runHeldTurn } from "./run.js";
+import { heldTurnGate } from "./turn-gate.js";
+
+/**
+ * Every call of an engine for a held session passes here, whoever makes it: the turn runner, the wait for a usage limit
+ * that tries again, a fallback. Whatever it is called with, a held session's turn is given the hold as it is: its
+ * message behind the gateway's line, no attachment, nothing of the company's, its own folder, and only the engine the
+ * session is on (a chat can be moved between engines that can hold it, and its next turn is checked on the new one).
+ * Where that cannot be confirmed, the turn does not run.
+ */
+
+function refused(opts: EngineRunOpts, error: string): EngineResult {
+  return { sessionId: opts.resumeSessionId ?? "", result: "", error };
+}
+
+/** Why a held session's turn may not be tried again, or undefined: it is gone, or it was stopped, since the first try. */
+function whyNotAgain(sessionId: string): string | undefined {
+  if (!getSession(sessionId)) return "held: the session cannot be found";
+  const hold = getHold(sessionId);
+  return hold && !hold.closedAt ? undefined : "held: this chat was stopped";
+}
+
+/** Runs `run` for a session that is held, or returns undefined when the session is not. */
+export async function runIfHeld(
+  engineName: string | undefined,
+  opts: EngineRunOpts,
+  run: (opts: EngineRunOpts) => Promise<EngineResult>,
+): Promise<EngineResult | undefined> {
+  const sessionId = opts.sessionId;
+  if (!sessionId || !isHeldSession(sessionId)) return undefined;
+  const session = getSession(sessionId);
+  if (!session) return refused(opts, "held: the session cannot be found");
+  // One engine: if it is out of allowance the chat waits, and never moves to another.
+  if (engineName !== undefined && engineName !== session.engine) return refused(opts, "held: a held session runs on its own engine only");
+  const gate = heldTurnGate(session, { remoteHost: opts.remoteHost }, loadConfig());
+  if (!gate.held || !gate.ok) return refused(opts, gate.held ? gate.error : "held: the hold could not be confirmed");
+  const held = {
+    ...opts,
+    held: gate.turn,
+    prompt: isHeldMessage(opts.prompt) ? opts.prompt : heldMessage(opts.prompt),
+    platformContextRefresh: undefined,
+    attachments: undefined,
+    cwd: ensureHeldFolder(sessionId),
+  };
+  return await runHeldTurn(sessionId, () => run(held), () => whyNotAgain(sessionId));
+}
