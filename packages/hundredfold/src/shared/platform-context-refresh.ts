@@ -11,13 +11,14 @@ export const PLATFORM_CONTEXT_REFRESH_HEADING = "## Hundredfold platform context
 
 /**
  * The block, at the very start of the text: the heading, one sentence, the
- * "Current session" bullets and the "Current configuration" bullets, up to the
- * blank line that separates it from the message (or the end of the text).
+ * "Current session" section (whatever its lines hold, so a value with a line
+ * break in it still matches) and the "Current configuration" section, which runs
+ * to the blank line that separates the block from the message (or the end of the text).
  */
 const REFRESH_BLOCK = new RegExp(
   `^${PLATFORM_CONTEXT_REFRESH_HEADING}[ \\t]*\\r?\\n[^\\n]*\\r?\\n[ \\t]*\\r?\\n`
-  + "## Current session[ \\t]*\\r?\\n(?:-[^\\n]*\\r?\\n)*"
-  + "## Current configuration[ \\t]*(?:\\r?\\n-[^\\n]*)*",
+  + "## Current session[ \\t]*\\r?\\n[\\s\\S]*?\\r?\\n"
+  + "## Current configuration[ \\t]*(?:\\r?\\n[^\\r\\n]+)*",
 );
 
 /**
@@ -32,5 +33,6 @@ export function withoutPlatformContextRefresh(text: string): string {
   const rest = text.slice(block[0].length);
   // The block ends at a line break or the end of the text; anything else means it is not the gateway's.
   if (rest && !/^[ \t]*\r?\n/.test(rest)) return text;
-  return rest.replace(/^\s+/, "");
+  // Only the blank line that separates the block from the message comes off, not the message's own indentation.
+  return rest.replace(/^[ \t]*\r?\n(?:[ \t]*\r?\n)?/, "");
 }

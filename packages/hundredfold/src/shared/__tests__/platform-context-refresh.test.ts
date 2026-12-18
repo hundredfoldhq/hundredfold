@@ -13,7 +13,7 @@ const snapshot: PlatformContextSnapshot = {
   thread: "",
   user: "web-user",
   workingDirectory: "/home/example/.hundredfold",
-  gatewayBaseUrl: "http://127.0.0.1:7777",
+  gatewayBaseUrl: "http://127.0.0.1:8123",
   selectedEngine: "claude",
   resolvedModel: "sonnet",
   resolvedEffort: "high",
@@ -46,6 +46,14 @@ describe("withoutPlatformContextRefresh", () => {
       `${PLATFORM_CONTEXT_REFRESH_HEADING}\nwhat does this mean?`,
       `see:\n${refresh}\n\nabove`,
     ]) expect(withoutPlatformContextRefresh(text)).toBe(text);
+  });
+
+  it("keeps the message's own indentation, and takes the block off whatever a value in it holds", () => {
+    expect(withoutPlatformContextRefresh(`${refresh}\n\n    indented()\n  more`)).toBe("    indented()\n  more");
+    const odd = buildPlatformContextRefresh({ ...snapshot, user: "web\nuser" });
+    expect(withoutPlatformContextRefresh(`${odd}\n\nhello`)).toBe("hello");
+    // A section the builder may add after the configuration, with no blank line before it, goes with the block.
+    expect(withoutPlatformContextRefresh(`${refresh}\n## Extra\n- more: 1\n\nhello`)).toBe("hello");
   });
 
   it("leaves the board reminder to its own remover", () => {

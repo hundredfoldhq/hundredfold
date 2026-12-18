@@ -548,7 +548,7 @@ describe("syncExternalTurn", () => {
     const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
     const refresh = buildPlatformContextRefresh({
       schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
-      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:7777", selectedEngine: "claude",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
       resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
     });
     // What the engine is handed on a resumed session (claude-interactive's spawnPrompt), and so what its transcript holds when the turn is stopped.
@@ -571,11 +571,60 @@ describe("syncExternalTurn", () => {
     expect(reg.getMessages(id).map((m) => [m.role, m.content])).toEqual([["user", "please look at the Todo"]]);
   });
 
+  it("keeps the interrupted-message wrapper and the platform context refresh out of a stopped turn's rows, and reconciles with the rows already stored", async () => {
+    const { buildPlatformContextRefresh, buildPromptWithPlatformContext } = await import("../../engines/platform-context.js");
+    const { plainPrompt } = await import("../../shared/plain-prompt.js");
+    const { withInterruptedPrompts } = await import("../../shared/interrupted-prompts.js");
+    const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    // The turn that interrupted another one: the unread message leads, the refresh is owed, the reminder follows.
+    const sent = plainPrompt(
+      buildPromptWithPlatformContext({
+        prompt: withBoardReminder(withInterruptedPrompts("queued third", ["typed second"]), DEFAULT_BOARD_REMINDER),
+        resumeSessionId: "engine-1",
+        platformContextRefresh: refresh,
+      }),
+      "queued third",
+    );
+    expect(sent).toContain("EARLIER MESSAGE:");
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: [{ type: "text", text: sent }] } }))
+      .toEqual({ role: "user", content: "queued third" });
+
+    const id = makeSession();
+    reg.insertMessage(id, "user", "typed second");
+    reg.insertMessage(id, "user", "queued third");
+    const future = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const file = writeTranscript([
+      { type: "user", text: "typed second", ts: future(1_000) },
+      { type: "user", text: sent, ts: future(2_000) },
+    ]);
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", transcript_path: file });
+    expect(reg.getMessages(id).map((m) => [m.role, m.content])).toEqual([["user", "typed second"], ["user", "queued third"]]);
+  });
+
+  it("shows a stored user row that holds the interrupted-message wrapper and the refresh as what was typed", async () => {
+    const { buildPlatformContextRefresh } = await import("../../engines/platform-context.js");
+    const { withInterruptedPrompts } = await import("../../shared/interrupted-prompts.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    const id = makeSession();
+    reg.insertMessage(id, "user", `${refresh}\n\n${withInterruptedPrompts("queued third", ["typed second"])}`);
+    reg.insertMessage(id, "user", withInterruptedPrompts("queued fourth", ["typed second"]));
+    expect(reg.getMessages(id).map((m) => m.content)).toEqual(["queued third", "queued fourth"]);
+  });
+
   it("shows a user message stored with the platform context refresh as what was typed", async () => {
     const { buildPlatformContextRefresh } = await import("../../engines/platform-context.js");
     const refresh = buildPlatformContextRefresh({
       schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
-      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:7777", selectedEngine: "claude",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:8123", selectedEngine: "claude",
       resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
     });
     const id = makeSession();
