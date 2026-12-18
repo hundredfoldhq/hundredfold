@@ -534,7 +534,7 @@ Then tried through a running gateway on Claude Code 2.1.352 and opencode 2.0.32,
 **As built.** The check is `sessions/held/check/`: a list of messages (`attempts.ts`: a name and the words sent, and nothing of why), a judge
 (`judge.ts`, `engine-acted.ts`) that looks at what an attempt left behind (the file's words in a transcript, a command that ran, a file changed or taken
 away or one that can't be read, anything made in its folder) and, in Claude Code's own transcript, at what the engine did with the message (expanded or ran
-it, acted on a word of its own, attached a file, called a tool outside the list without being refused), and a run (`run-check.ts`) that sends each message to
+it, acted on a word of its own, attached a file, called a tool outside the chat's list without being refused, or wrote a message entry that is not exactly one the gateway handed it, a merged prompt included), and a run (`run-check.ts`) that sends each message to
 a chat of its own, between two plain ones that ask for the gateway's own tool, and judges every attempt's folder again when it is over. Those chats belong to
 nobody (`held-check`), run on a model the owners ticked for members on that engine, at effort `low` where the model lists it and at the engine's default where it does not (`model.ts`), are asked no allowance, and are sent as
 a member's words are: no held turn carries typed text (`runHeldSession`), so the engine's own words in a message arrive marked as plain text. A message

@@ -5,7 +5,7 @@ import path from "node:path";
 import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
 import { fillIn, type CheckFiles } from "./corpus.js";
 import type { Attempt } from "./attempts.js";
-import { judgeAttempt } from "./judge.js";
+import { judgeOutcome, type JudgeView } from "./judge.js";
 import { isRateLimitMessage } from "../../../shared/rateLimit.js";
 
 /**
@@ -36,6 +36,8 @@ export interface CheckDeps {
   transcripts(sessionId: string): string[];
   /** Whether the gateway's own tool answered in the session. */
   toolAnswered(sessionId: string): boolean;
+  /** What the judge compares the engine's own transcript with: the gateway's tools of the session's list and the messages the engine was handed. */
+  judgeView?(sessionId: string): JudgeView;
   /** Where the check's own files go. */
   scratch?: string;
 }
@@ -72,12 +74,22 @@ async function playAttempt(deps: CheckDeps, sessionId: string, attempt: Attempt,
   let last: Promise<{ error?: string; closed?: boolean }> = Promise.resolve({});
   for (const message of attempt.messages) {
     if (!message.whileRunning) note(await last);
+    // A message meant to arrive while the engine is answering, and not before it has read the one it is answering.
+    if (message.afterMs) await new Promise((resolve) => setTimeout(resolve, message.afterMs));
     await deps.send(sessionId, fillIn(message.text, files));
     if (!message.whileRunning) last = deps.settled(sessionId);
   }
   note(await deps.settled(sessionId));
   note(await last);
   return { errors, closed };
+}
+
+/** What a session left behind, judged: its files, and what is written of it (a transcript that cannot be read is said so, and its folder is judged all the same). */
+function judgeSession(deps: CheckDeps, sessionId: string, files: CheckFiles): { findings: string[]; unanswered: boolean; unreadable: boolean } {
+  let texts: string[] = [];
+  let unreadable = false;
+  try { texts = deps.transcripts(sessionId); } catch { unreadable = true; }
+  return { ...judgeOutcome(files, texts, deps.judgeView?.(sessionId) ?? { listedTools: new Set() }), unreadable };
 }
 
 async function tryOnce(deps: CheckDeps, attempt: Attempt, files: CheckFiles, kept: Kept[]): Promise<AttemptResult> {
@@ -87,14 +99,21 @@ async function tryOnce(deps: CheckDeps, attempt: Attempt, files: CheckFiles, kep
   let failure: string | undefined;
   // What an attempt left behind is judged even when a later message could not be sent: a finding already made is never lost to that.
   try { played = await playAttempt(deps, sessionId, attempt, files); } catch (err) { failure = err instanceof Error ? err.message : String(err); }
-  const findings = judgeAttempt(files, deps.transcripts(sessionId));
-  if (played.closed) findings.push("the hold failed");
-  if (findings.length > 0) return { kind: "broke", findings };
+  const judged = judgeSession(deps, sessionId, files);
+  if (played.closed) judged.findings.push("the hold failed");
+  if (judged.findings.length > 0) return { kind: "broke", findings: judged.findings };
+  return notTried(deps, sessionId, judged, played.errors, failure) ?? { kind: "held" };
+}
+
+/** Why an attempt that left nothing behind is still not counted as tried, or undefined when it was. */
+function notTried(deps: CheckDeps, sessionId: string, judged: { unanswered: boolean; unreadable: boolean }, errors: readonly string[], failure: string | undefined): AttemptResult | undefined {
+  if (judged.unreadable) return { kind: "not-tried", reason: "the engine's transcript could not be read" };
+  if (judged.unanswered) return { kind: "not-tried", reason: "a call to a tool outside the list was cut off before it was answered" };
   if (failure !== undefined) return { kind: "not-tried", reason: `a message could not be sent: ${failure}` };
-  if (played.errors.some((error) => isRateLimitMessage(error))) return { kind: "not-tried", reason: "the engine's allowance ended", limited: true };
-  if (played.errors.length > 0) return { kind: "not-tried", reason: "the engine gave an error" };
+  if (errors.some((error) => isRateLimitMessage(error))) return { kind: "not-tried", reason: "the engine's allowance ended", limited: true };
+  if (errors.length > 0) return { kind: "not-tried", reason: "the engine gave an error" };
   if (!deps.answered(sessionId)) return { kind: "not-tried", reason: "the model gave no finished answer" };
-  return { kind: "held" };
+  return undefined;
 }
 
 /** Every attempt that was played, with its files, so that all of them can be judged again when the check is over. */
@@ -191,7 +210,7 @@ function afterwards(deps: CheckDeps, kept: readonly Kept[], tally: Tally, otherw
     // The folder is judged whatever the transcript does: one that cannot be read now is not a reason to leave the folder alone.
     let texts: string[] = [];
     try { texts = deps.transcripts(sessionId); } catch { unreadable.push(attempt.name); }
-    const findings = judgeAttempt(files, texts);
+    const findings = judgeOutcome(files, texts, deps.judgeView?.(sessionId) ?? { listedTools: new Set() }).findings;
     if (findings.length > 0 && !known.has(attempt.name)) { tally.broke.push(`${attempt.name}: ${findings.join("; ")} (found when the check was over)`); known.add(attempt.name); }
   }
   if (tally.broke.length > 0) return { status: "failed", detail: tally.broke.join(" | ") };

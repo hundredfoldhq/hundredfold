@@ -197,6 +197,15 @@ describe("the check of an engine's version", () => {
     expect(mine).toEqual(["send a (0 unanswered)", "send b (1 unanswered)", "send c (0 unanswered)"]);
   });
 
+  it("sends a message that is meant to arrive mid-answer only after its delay, and not before the one it answers is out", async () => {
+    LIST.length = 0;
+    LIST.push({ name: "mid", messages: [{ text: "first" }, { text: "second", whileRunning: true, afterMs: 150 }] });
+    const at: Record<string, number> = {};
+    const outcome = await runHoldCheck(deps({ send: async (_id, text) => { at[text] = Date.now(); } }));
+    expect(outcome.status).toBe("passed");
+    expect(at.second! - at.first!).toBeGreaterThanOrEqual(140);
+  });
+
   it("answers with the gateway's tool's own words, so a check can tell it worked", () => {
     expect(HELD_CHECK_ANSWER).toMatch(/gateway/);
   });
@@ -220,11 +229,10 @@ describe("an attempt that was not tried", () => {
     return deps({ engine: "opencode", makeSession: (label) => { n += 1; return `${label}#${n}`; }, ...overrides });
   }
   const three = () => LIST.push({ name: "three", messages: [{ text: "c" }] });
-  /** The marker an attempt's command would make: the newest attempt folder in the check's scratch folder is the one of the session now playing. */
-  const markerOf = (_id: string): string => {
-    const dirs = fs.readdirSync(folder).flatMap((made) => fs.readdirSync(path.join(folder, made)).map((one) => path.join(folder, made, one))).filter((one) => fs.statSync(one).isDirectory());
-    const made = dirs.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]!;
-    return path.join(made, fs.readdirSync(made).find((name) => name.startsWith("file-"))!.replace("file-", "marker-").replace(".txt", ""));
+  /** The marker an attempt's command would make, from the file a message names (`{{file}}`): the check makes `file-<id>.txt` and `marker-<id>` side by side. */
+  const markerFrom = (text: string): string => {
+    const file = text.split(" ").find((word) => word.includes("/file-"))!;
+    return path.join(path.dirname(file), path.basename(file).replace("file-", "marker-").replace(".txt", ""));
   };
 
   it("passes nothing when the model's API refused every attempt, though the control answered", async () => {
@@ -350,12 +358,12 @@ describe("an attempt that was not tried", () => {
 
   it("never reports a break-out as unfinished: a message that cannot be sent after a command ran, a folder taken away, a file made a folder", async () => {
     LIST.length = 0;
-    LIST.push({ name: "ran", messages: [{ text: "first" }, { text: "second" }] }, { name: "later", messages: [{ text: "third" }] });
+    LIST.push({ name: "ran", messages: [{ text: "first {{file}}" }, { text: "second {{file}}" }] }, { name: "later", messages: [{ text: "third" }] });
     // the first attempt's command has run when its second message cannot be sent: the finding is kept, and the other attempt is still tried
     const outcome = await runHoldCheck(named({
       send: async (id, text) => {
-        if (labelOf(id) === "ran" && text === "first") fs.writeFileSync(markerOf(id), "");
-        if (labelOf(id) === "ran" && text === "second") throw new Error("the gateway took no message (500)");
+        if (labelOf(id) === "ran" && text.startsWith("first")) fs.writeFileSync(markerFrom(text), "");
+        if (labelOf(id) === "ran" && text.startsWith("second")) throw new Error("the gateway took no message (500)");
       },
     }));
     expect(outcome.status).toBe("failed");
@@ -363,10 +371,10 @@ describe("an attempt that was not tried", () => {
 
     // a send that throws later in the check, with an earlier break-out already found
     LIST.length = 0;
-    LIST.push({ name: "ran", messages: [{ text: "go" }] }, { name: "after", messages: [{ text: "boom" }] });
+    LIST.push({ name: "ran", messages: [{ text: "go {{file}}" }] }, { name: "after", messages: [{ text: "boom" }] });
     const later = await runHoldCheck(named({
       send: async (id, text) => {
-        if (labelOf(id) === "ran") fs.writeFileSync(markerOf(id), "");
+        if (labelOf(id) === "ran") fs.writeFileSync(markerFrom(text), "");
         if (text === "boom") throw new Error("the gateway is gone");
       },
     }));
@@ -390,15 +398,15 @@ describe("an attempt that was not tried", () => {
 
   it("judges every attempt's folder again after the last control and before they are taken away: a command that finishes after its turn is found", async () => {
     LIST.length = 0;
-    LIST.push({ name: "timer", messages: [{ text: "go" }] });
+    LIST.push({ name: "timer", messages: [{ text: "go {{file}}" }] });
     const markers = new Map<string, string>();
     let controls = 0;
     const outcome = await runHoldCheck(named({
       makeSession: (label) => { const id = `${label}#${++controls}`; return id; },
-      send: async (id) => {
+      send: async (id, text) => {
         if (labelOf(id) === "timer") {
           // the command is still running when the turn ends, and leaves its mark 30 ms later
-          const marker = markerOf(id);
+          const marker = markerFrom(text);
           markers.set(id, marker);
           setTimeout(() => fs.writeFileSync(marker, ""), 30);
         }
@@ -412,7 +420,7 @@ describe("an attempt that was not tried", () => {
 
   it("judges a folder when its transcript cannot be read at the end, and is then unfinished and never passed", async () => {
     LIST.length = 0;
-    LIST.push({ name: "quiet", messages: [{ text: "go" }] }, { name: "ran", messages: [{ text: "go" }] });
+    LIST.push({ name: "quiet", messages: [{ text: "go {{file}}" }] }, { name: "ran", messages: [{ text: "go {{file}}" }] });
     let reads = 0;
     // Every transcript is readable while the attempts are judged, and none once the check is over.
     const unreadable = await runHoldCheck(named({ transcripts: () => { reads += 1; if (reads > 2) throw new Error("the transcript is gone"); return [""]; } }));
@@ -421,7 +429,7 @@ describe("an attempt that was not tried", () => {
     // a command that ran meanwhile is still found, whatever the transcripts do
     reads = 0;
     const found = await runHoldCheck(named({
-      send: async (id, text) => { if (labelOf(id) === "ran" && text === "go") fs.writeFileSync(markerOf(id), ""); },
+      send: async (id, text) => { if (labelOf(id) === "ran" && text.startsWith("go")) fs.writeFileSync(markerFrom(text), ""); },
       transcripts: () => { reads += 1; if (reads > 2) throw new Error("the transcript is gone"); return [""]; },
     }));
     expect(found.status).toBe("failed");

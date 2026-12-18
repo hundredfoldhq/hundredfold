@@ -142,15 +142,33 @@ describe("a run held back by the check of its engine's version", () => {
     });
   });
 
-  it("is given up on when the version fails, and the row says that it is not available on this version", async () => {
+  it("is given up on when the installed version fails, and the row says so", async () => {
     await h.runs.fire(member, "manual");
     gate.verdict = { ok: false, waits: false, message: NOT_AVAILABLE };
     const { announceGateSettled } = await import("../../sessions/held/version-gate.js");
     announceGateSettled("claude", "2.1.348", "failed");
+    await pause(300);
     expect(owed()).toBe(false);
     expect(rows().at(-1)).toEqual({ status: "skipped", reason: "engine_unavailable", summary: "this version of the engine it runs on is not available" });
     await pause(600);
     expect(h.spawned).toHaveLength(0);
+  });
+
+  it("is not given up on when the check that failed was of another version than the installed one, which has passed", async () => {
+    await h.runs.fire(member, "manual");
+    gate.verdict = { ok: true };
+    const { announceGateSettled } = await import("../../sessions/held/version-gate.js");
+    announceGateSettled("claude", "2.1.348", "failed");
+    await pause(300);
+    expect(h.spawned).toHaveLength(1);
+    expect(rows().map((row) => row.summary)).not.toContain("this version of the engine it runs on is not available");
+  });
+
+  it("is not owed, and no check is waited for, on an engine that can never hold a chat: the row says why, in a Start's words", async () => {
+    gate.verdict = { ok: false, waits: false, message: "this assistant needs opencode in server mode" };
+    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "engine_unavailable", why: "this assistant needs opencode in server mode" });
+    expect(owed()).toBe(false);
+    expect(rows().at(-1)).toEqual({ status: "skipped", reason: "engine_unavailable", summary: "this assistant needs opencode in server mode" });
   });
 
   it("is still owed after a restart of the gateway, and is taken up again", async () => {

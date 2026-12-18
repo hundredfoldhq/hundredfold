@@ -8,6 +8,7 @@ import { initDb } from "../../shared/db.js";
 import { runWithinAllowance } from "./allowance-turn.js";
 import { getHold, isHeldSession } from "./held-sessions.js";
 import { runHeldTurn } from "./run.js";
+import { rememberHanded } from "./handed.js";
 import { heldTurnGate } from "./turn-gate.js";
 import { unheldTurnRefusal } from "./unheld-refusal.js";
 
@@ -76,5 +77,5 @@ async function runHeldSession(
   };
   // The member's owners have allowed these turns up to a limit, and two at once (allowance-turn.ts).
   const again = () => whyNotAgain(sessionId);
-  return await runWithinAllowance({ session, opts }, () => runHeldTurn(sessionId, () => run(held), again), again);
+  return await runWithinAllowance({ session, opts }, () => runHeldTurn(sessionId, () => { rememberHanded(sessionId, held.prompt); return run(held); }, again), again);
 }

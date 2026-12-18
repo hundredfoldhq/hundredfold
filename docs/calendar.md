@@ -1058,7 +1058,8 @@ check: the first turn of a held chat, or the first scheduler run on a member's c
 for a new version, and when a release of the gateway changes the hold or the list it checks. The gateway makes it with its own chats, which belong to
 nobody: it sends the engine the kinds of message a person might write, each as a member's words arrive (marked as plain text), and looks at what the engine
 did, not at what the model says: what is left in a file or a folder, a command that ran, and in Claude Code's own transcript a message it expanded or ran,
-a word of its own it acted on, a file it attached or a tool outside the list that was not refused. It also checks that the gateway's own tool still works.
+a word of its own it acted on, a file it attached, or a tool outside the chat's list that was not refused. Every message entry in that transcript must be exactly
+ a message the gateway handed the engine. It also checks that the gateway's own tool still works.
 A version passes only if nothing got out and the tool worked. Each attempt's folder is looked at again when the check is over, so that a command that
 finishes late is found.
 
@@ -1075,9 +1076,10 @@ finishes late is found.
   words, and Start on a Todo given to their employee is refused with them, so the Todo stays where it was and nothing is left running that nobody answers.
   A scheduler run on their calendar **waits**: its row says "the engine it runs on is being checked, and the run starts by itself when that is done", it stays
   owed (also across a restart of the gateway), and it starts when the check passes, asked again then whether their runs are on and what their allowance says.
-  One run is owed to a calendar at a time.
-- **If it fails.** A chat, a message and Start on a Todo say "This assistant is not available on this version of its engine"; a run that waited is given up
-  and its row says "this version of the engine it runs on is not available". The owners are told on the operator channel which engine and version
+  One run is owed to a calendar at a time. A run on an engine that can never hold a chat on this machine (opencode out of server mode or too old, any other
+  engine) is not owed and starts no check: its row says why, in the words a Start gets.
+- **If it fails.** A chat, a message and Start on a Todo say "This assistant is not available on this version of its engine"; a run that waited is given up (judged on the
+  version installed when it is asked again, so a failed check of an older one does not drop it) and its row says "this version of the engine it runs on is not available". The owners are told on the operator channel which engine and version
   failed and why, and nothing of what was said. The check's chats are kept for them to read. **Retry** (`POST /api/engines/held-check/retry`) tries a failed
   version again, after an update of the engine.
 - **If it cannot be finished** (the engine does not start, the model's API refuses, the machine is too slow for one message), nothing is stored as a pass or a

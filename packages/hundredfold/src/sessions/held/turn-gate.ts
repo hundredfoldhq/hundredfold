@@ -49,9 +49,13 @@ export function heldEngineMayRun(engine: string, config: HundredfoldConfig): boo
  * with the words the member is told. A version nobody has tried is started on.
  */
 export function heldRunVerdict(engine: string, config: HundredfoldConfig): { ok: true } | { ok: false; waits: boolean; message: string } {
-  if (!isHeldEngine(engine)) return { ok: false, waits: false, message: NOT_AVAILABLE };
+  // What can never hold a chat on this machine is refused as a Start is, and no check is started for it.
+  const reason = engineRefusal({ engine }, undefined, config);
+  if (reason) return { ok: false, waits: false, message: reason };
   const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
-  const version = readEngineVersion(engine, bin);
+  const version = readEngineVersion(engine as "claude" | "opencode", bin);
+  const old = version ? versionRefusal(engine, version) : undefined;
+  if (old) return { ok: false, waits: false, message: old };
   return gateVerdict(engine, version, startCheck, { run: true });
 }
 

@@ -467,9 +467,8 @@ export class CalendarRuns {
       this.triggers.delete(owner);
       setRunRequested(db, owner, null);
     }
-    const why = verdict.waits
-      ? "the engine it runs on is being checked, and the run starts by itself when that is done"
-      : "this version of the engine it runs on is not available";
+    // A version that failed its check says so; an engine that cannot hold a chat says why, in the words a Start gets.
+    const why = heldBackWords(verdict);
     const last = db.prepare("SELECT skip_reason AS reason, summary FROM calendar_runs WHERE owner = ? ORDER BY rowid DESC LIMIT 1").get(owner) as { reason: string | null; summary: string | null } | undefined;
     if (last?.reason === "engine_unavailable" && last.summary === why) return { skipped: "engine_unavailable", why };
     return this.skip(owner, trigger, "engine_unavailable", fingerprint, why);
@@ -486,11 +485,10 @@ export class CalendarRuns {
   /** A check of an engine ended. The member runs it held back go ahead on a pass, wait out the delay on an unfinished one, and are given up on a fail. */
   private checkSettled(engine: string, status: "passed" | "failed" | "unfinished", unfinished: number): void {
     if (!this.enabled()) return;
-    const db = initDb();
     for (const owner of this.waitingFor(engine)) {
-      if (status === "passed") this.arm(owner);
-      else if (status === "unfinished") this.arm(owner, retryDelayMs(unfinished));
-      else this.heldBack(owner, this.triggers.get(owner) ?? "edit", lastSettledRun(db, owner)?.fingerprint ?? "", { waits: false, message: NOT_AVAILABLE });
+      // A version that failed need not be the one installed now (an old one's check may end late): the run is asked again and the version that is installed decides.
+      if (status === "unfinished") this.arm(owner, retryDelayMs(unfinished));
+      else this.arm(owner);
     }
   }
 
@@ -738,4 +736,10 @@ function describe(result: FireResult | undefined): string {
   if (!result) return "nothing";
   if ("runId" in result) return "a run started";
   return "followUp" in result ? "a run in progress" : `skipped (${result.skipped})`;
+}
+
+/** What a run held back by its engine's check says in its row: that it waits, that this version failed, or why the engine can never hold a chat (the words a Start gets). */
+function heldBackWords(verdict: { waits: boolean; message: string }): string {
+  if (verdict.waits) return "the engine it runs on is being checked, and the run starts by itself when that is done";
+  return verdict.message === NOT_AVAILABLE ? "this version of the engine it runs on is not available" : verdict.message;
 }

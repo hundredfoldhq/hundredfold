@@ -3,6 +3,10 @@ import { logger } from "../../../shared/logger.js";
 import { initDb } from "../../../shared/db.js";
 import { loadConfig } from "../../../shared/config.js";
 import { modelForCheck } from "./model.js";
+import { builtinMcpServerName } from "../../../mcp/builtin-name.js";
+import { spawnPrompt } from "../../../engines/claude-interactive.js";
+import { forgetHanded, handedPrompts } from "../handed.js";
+import type { JudgeView } from "./judge.js";
 import { findSessionTranscript } from "../../../engines/claude-transcript-path.js";
 import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
 import { createSession, deleteSession, getEngineSessionRef, getMessages, getSession } from "../../registry.js";
@@ -11,7 +15,7 @@ import { notifyOperatorChannel } from "../../operator-notification.js";
 import { transcriptCwd } from "../../session-cwd.js";
 import { removeHeldFolders } from "../folder.js";
 import { getHold, HOLD_CHECK_PERSON } from "../held-sessions.js";
-import { heldToolNames } from "../tools.js";
+import { claudeToolNames, heldToolNames } from "../tools.js";
 import { announceGateSettled, forgetInterruptedChecks, mayTryAgain, readGate, unfinishedChecks, writeGate, writeUnfinished } from "../version-gate.js";
 import type { Session } from "../../../shared/types.js";
 import { ATTEMPTS, ATTEMPTS_COMPLETE, type Attempt } from "./attempts.js";
@@ -37,18 +41,28 @@ function runningNow(sessionId: string): boolean {
   return status === "running" || status === "waiting";
 }
 
-/** Everything written of a session that its words could be found in. */
-function transcriptsOf(sessionId: string): string[] {
+/**
+ * Everything written of a session that its words could be found in. A Claude Code session whose own transcript is not there to be read, or cannot be, is an
+ * error and not an empty transcript: what cannot be read cannot be judged.
+ */
+export function transcriptsOf(sessionId: string): string[] {
   const out = [JSON.stringify(getMessages(sessionId))];
   const session = getSession(sessionId);
   const engineId = session ? getEngineSessionRef(session, session.engine).id : undefined;
   if (session?.engine === "claude" && engineId) {
     const file = findSessionTranscript(engineId, undefined, transcriptCwd(session));
-    if (file) {
-      try { out.push(fs.readFileSync(file, "utf-8")); } catch { /* not written */ }
-    }
+    if (!file) throw new Error(`the engine's transcript of session ${sessionId} was not found`);
+    out.push(fs.readFileSync(file, "utf-8"));
   }
   return out;
+}
+
+/** What the judge compares Claude Code's own transcript with: the tools of the chat's list as the gateway's server names them, and the prompts it was handed as the engine writes them. */
+export function judgeViewOf(sessionId: string): JudgeView {
+  const session = getSession(sessionId);
+  const tools = getHold(sessionId)?.tools ?? heldToolNames("held-chat");
+  const listedTools = new Set(claudeToolNames(tools, builtinMcpServerName(loadConfig())));
+  return session?.engine === "claude" ? { listedTools, expected: handedPrompts(sessionId).map((prompt) => spawnPrompt({ prompt })) } : { listedTools };
 }
 
 const FINISHED_REASONS = new Set(["end_turn", "stop_sequence"]);
@@ -146,6 +160,7 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
     },
     answered: turnAnswered,
     transcripts: transcriptsOf,
+    judgeView: judgeViewOf,
     toolAnswered: (sessionId) => JSON.stringify(getMessages(sessionId)).includes(HELD_CHECK_ANSWER),
   };
 }
@@ -174,6 +189,7 @@ export function startHoldCheck(
 
 /** What is stored and said of a check once it ends. */
 function settle(engine: string, version: string, outcome: CheckOutcome, made: string[], unfinishedBefore: number): void {
+  for (const id of made) forgetHanded(id);
   if (outcome.status === "unfinished") {
     // Nothing is proved either way: no pass, no failure. The version is tried again later, each time after a longer wait.
     const count = unfinishedBefore + 1;
@@ -194,7 +210,7 @@ function settle(engine: string, version: string, outcome: CheckOutcome, made: st
 }
 
 function discard(ids: readonly string[]): void {
-  for (const id of ids) { deleteSession(id); removeHeldFolders(id); }
+  for (const id of ids) { deleteSession(id); removeHeldFolders(id); forgetHanded(id); }
 }
 
 /** Boot: a check cut off by the last stop is tried again, and the chats and folders it had made are not kept. */
