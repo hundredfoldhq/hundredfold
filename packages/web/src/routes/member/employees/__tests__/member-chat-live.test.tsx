@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { GatewayEvent } from "@hundredfold/gateway-events"
-import { chat, listOf } from "./fixtures"
+import { chat, listOf, standingOf } from "./fixtures"
 import { forgetSocket, hear, reconnect } from "./fake-gateway"
 import { ended, NO_WORDS, shownText, superseded, withDelta } from "../member-chat-live"
 
@@ -11,7 +11,7 @@ vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock("@/components/markdown-view", () => ({ MarkdownView: ({ content }: { content: string }) => <span>{content}</span> }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "light" }) }))
-const api = vi.hoisted(() => ({ openMemberChat: vi.fn(), listMemberChats: vi.fn() }))
+const api = vi.hoisted(() => ({ openMemberChat: vi.fn(), listMemberChats: vi.fn(), listMemberEmployees: vi.fn() }))
 vi.mock("@/lib/accounts-api", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/accounts-api")>()
   return { ...actual, accountsApi: { ...actual.accountsApi, ...api } }
@@ -46,6 +46,7 @@ beforeEach(() => {
   forgetSocket()
   api.openMemberChat.mockReset().mockResolvedValue(running())
   api.listMemberChats.mockReset().mockResolvedValue(listOf({ chats: [chat({ id: "c1", status: "running" })] }))
+  api.listMemberEmployees.mockReset().mockResolvedValue(standingOf())
 })
 
 describe("the words of a running turn, as they are written", () => {
@@ -247,5 +248,31 @@ describe("joining the words", () => {
     expect(both.blocks.map((block) => block.text)).toEqual(["One", "Two"])
     expect(superseded(both, { readStartedAt: 99 })).toBe(both)
     expect(superseded(both, { readStartedAt: 150 }).blocks.map((block) => block.text)).toEqual(["Two"])
+  })
+})
+
+describe("a chat that closes while it is open", () => {
+  it("gives the right reason when its employee is removed in another tab: closed at once, and read again for why, with no place to write between", async () => {
+    api.openMemberChat.mockReset().mockResolvedValueOnce({ chat: chat({ id: "c1", status: "idle" }), messages: [stored("m1", "user", "What is on this week?")], hasOlder: false })
+    renderAt("/employees/c1")
+    expect(await screen.findByTestId("chat-composer")).toBeTruthy()
+    // The gateway's frame says how the chat stands now, and its field guard has no `employeeRemoved`: closed is all it says.
+    api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1", status: "idle", closed: true, employeeRemoved: true }), messages: [stored("m1", "user", "What is on this week?")], hasOlder: false })
+    await send(changed({ status: "idle", closed: true }))
+    await waitFor(() => expect(screen.queryByTestId("chat-composer")).toBeNull())
+    expect((await screen.findByTestId("chat-employee-removed")).textContent).toContain("You removed this employee")
+    expect(screen.queryByTestId("chat-closed")).toBeNull()
+    expect(api.openMemberChat).toHaveBeenCalledTimes(2)
+  })
+
+  it("is read again for why when a check closes it, and says what it read", async () => {
+    api.openMemberChat.mockReset().mockResolvedValueOnce({ chat: chat({ id: "c1", status: "idle" }), messages: [], hasOlder: false })
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-composer")
+    api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1", status: "idle", closed: true }), messages: [], hasOlder: false })
+    await send(changed({ status: "idle", closed: true }))
+    expect((await screen.findByTestId("chat-closed")).textContent).toContain("closed")
+    expect(screen.queryByTestId("chat-composer")).toBeNull()
+    expect(screen.queryByTestId("chat-employee-removed")).toBeNull()
   })
 })

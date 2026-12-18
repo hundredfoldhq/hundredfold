@@ -13,7 +13,7 @@ import { accountsApi, AccountsError, type MemberChatMessageWire, type MemberChat
 import { engineDisplayName } from "@/lib/engine-names"
 import { useTheme } from "@/routes/providers"
 import { formatRelativeTime } from "@/routes/todos/util"
-import { chatTitle, mayWriteIn, phaseOf, PHASE_LABEL, stoppedWords } from "./employee-words"
+import { chatTitle, EMPLOYEE_REMOVED_WORDS, EMPLOYEE_UNREADABLE_WORDS, mayWriteIn, phaseOf, PHASE_LABEL, stoppedWords } from "./employee-words"
 import { shownText, type LiveWords } from "./member-chat-live"
 import { useChatChanges, useMemberChat, useMemberChatFeed } from "./use-member-chats"
 
@@ -46,10 +46,13 @@ function Message({ message, isDark }: { message: MemberChatMessageWire; isDark: 
 /** What stands over the words: who ended it, that it is closed or put away, and what it hit. Each one says so plainly. */
 function Notices({ chat }: { chat: MemberChatWire }) {
   const why = stoppedWords(chat.stopped)
+  const mayWrite = mayWriteIn(chat)
   return (
     <div className="flex flex-col gap-2" data-testid="chat-notices">
-      {why && <p role="status" data-testid="chat-stopped" className={`rounded-[var(--radius-md)] bg-warning-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{why} Send a message to start it again.</p>}
-      {chat.closed && <p role="status" data-testid="chat-closed" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is closed and cannot take another message. Start a new one.</p>}
+      {why && <p role="status" data-testid="chat-stopped" className={`rounded-[var(--radius-md)] bg-warning-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{why}{mayWrite ? " Send a message to start it again." : ""}</p>}
+      {chat.employeeRemoved && <p role="status" data-testid="chat-employee-removed" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{EMPLOYEE_REMOVED_WORDS}</p>}
+      {chat.employeeUnreadable && <p role="status" data-testid="chat-employee-unreadable" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{EMPLOYEE_UNREADABLE_WORDS}</p>}
+      {chat.closed && !chat.employeeRemoved && !chat.employeeUnreadable && <p role="status" data-testid="chat-closed" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is closed and cannot take another message. Start a new one.</p>}
       {chat.archived && <p role="status" data-testid="chat-archived" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is archived. Start a new one.</p>}
       {chat.error && <p role="status" data-testid="chat-error" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{chat.error}</p>}
     </div>

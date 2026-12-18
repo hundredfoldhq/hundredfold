@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { personalEmployeeRowPerson } from "../../calendar/privacy/personal-employees.js";
+import { personalEmployeeRowPerson, removedEmployeeRefusal } from "../../calendar/privacy/personal-employees.js";
 import type { Session } from "../../shared/types.js";
+import { getSession } from "../registry.js";
 import { getHold, isHeldSession } from "./held-sessions.js";
 import { holdStillApplies, standingOf } from "./standing.js";
 
@@ -16,7 +17,8 @@ import { holdStillApplies, standingOf } from "./standing.js";
 export function unheldTurnRefusal(db: DatabaseType, session: Pick<Session, "id" | "employee">): string | undefined {
   if (!session.employee || isHeldSession(session.id)) return undefined;
   const person = personalEmployeeRowPerson(db, session.employee);
-  if (person === undefined) return undefined;
+  // No row and a mark: a removed member's employee, which is never an ordinary one's turn, whatever its file says now.
+  if (person === undefined) return removedEmployeeRefusal(db, session.employee);
   return standingOf(db, person) === "owner" ? undefined : "this chat was not made held, and its person is not an owner: it takes no turn, and a new chat is held";
 }
 
@@ -28,6 +30,8 @@ export function unheldTurnRefusal(db: DatabaseType, session: Pick<Session, "id" 
 export function endedHeldChatRefusal(db: DatabaseType, sessionId: string): string | undefined {
   const hold = getHold(sessionId);
   if (!hold) return undefined;
+  const removed = removedEmployeeRefusal(db, getSession(sessionId)?.employee);
+  if (removed) return removed;
   const standing = holdStillApplies(db, hold);
   return standing.ok ? undefined : standing.reason;
 }

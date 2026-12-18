@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
@@ -24,7 +24,7 @@ const LABEL = "text-[12px] font-medium text-[var(--text-secondary)]"
 export const OWN_EMPLOYEES_KEY = ["own-employees"] as const
 
 /** What the model line says: the one its file names, or that it follows the default (never the alias a Claude chat loads with). */
-export function modelText(employee: Pick<OwnEmployeeWire, "model" | "runModel">): string {
+export function modelText(employee: { model: string | null; runModel?: string | null }): string {
   if (employee.model) return employee.model
   return typeof employee.runModel === "string" ? `Follows the default model (${employee.runModel})` : "Follows the default model"
 }
@@ -42,7 +42,7 @@ function NotYet() {
 }
 
 /** What an employee is as it stands, and nothing for one not made yet. */
-function wasOf(employee?: OwnEmployeeWire) {
+function wasOf(employee?: EmployeeFormValue) {
   return { displayName: employee?.displayName ?? "", persona: employee?.persona ?? "", engine: employee?.engine, model: employee?.model ?? undefined }
 }
 
@@ -56,19 +56,41 @@ function changes(was: ReturnType<typeof wasOf>, text: { displayName: string; per
   return fields
 }
 
-function Form({ employee, busy, error, onSave, onCancel }: {
-  employee?: OwnEmployeeWire
+/** What a form needs of the employee it changes: a board member's has no department. */
+export type EmployeeFormValue = Pick<OwnEmployeeWire, "name" | "displayName" | "persona" | "engine" | "model">
+
+/** Where the engine and model are picked from. The owner's form uses the company's pickers; a board member's takes only what their owners ticked. */
+export type EnginePicker = (props: { value: SelectorValue; onChange: (value: SelectorValue) => void; labelId: string }) => ReactNode
+
+/** Whether the form can be saved: words in both, and where every field is needed to make one, an engine and a model too. */
+function readyToSave(name: string, persona: string, chosen: SelectorValue, needsChoice: boolean): boolean {
+  return name.trim() !== "" && persona.trim() !== "" && (!needsChoice || !!(chosen.engine && chosen.model))
+}
+
+/** What the pickers start on: the employee's own engine and model, or what a new one is given to start from. */
+function startingChoice(employee: EmployeeFormValue | undefined, was: ReturnType<typeof wasOf>, initialChoice: SelectorValue | undefined): SelectorValue {
+  return employee ? { engine: was.engine, model: was.model } : initialChoice ?? {}
+}
+
+/** The name and what-it-does form, for the person's own employees and a board member's alike: only the engine and model pickers differ. */
+export function EmployeeForm({ employee, busy, error, onSave, onCancel, picker, needsChoice = false, initialChoice }: {
+  employee?: EmployeeFormValue
   busy: boolean
   error: string | null
   onSave: (fields: OwnEmployeeFields) => void
   onCancel: () => void
+  picker?: EnginePicker
+  /** Every field is needed to make one: the engine and model too. */
+  needsChoice?: boolean
+  /** What a new one starts on, where it is not made on the company's defaults. */
+  initialChoice?: SelectorValue
 }) {
   const was = wasOf(employee)
   const [name, setName] = useState(was.displayName)
   const [persona, setPersona] = useState(was.persona)
-  const [chosen, setChosen] = useState<SelectorValue>({ engine: was.engine, model: was.model })
+  const [chosen, setChosen] = useState<SelectorValue>(startingChoice(employee, was, initialChoice))
   const ids = useId()
-  const ready = name.trim() !== "" && persona.trim() !== ""
+  const ready = readyToSave(name, persona, chosen, needsChoice)
   const submit = () => { if (ready && !busy) onSave(changes(was, { displayName: name.trim(), persona }, chosen)) }
   return (
     <form className="flex flex-col gap-2.5 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5" data-testid="own-employee-form" onSubmit={(event) => { event.preventDefault(); submit() }}>
@@ -81,8 +103,8 @@ function Form({ employee, busy, error, onSave, onCancel }: {
         <Textarea id={`${ids}-does`} rows={4} value={persona} onChange={(event) => setPersona(event.target.value)} />
       </div>
       <div className="flex flex-col gap-1">
-        <span className={LABEL}>Engine and model</span>
-        <div><ModelSelectorRow mode="new" value={chosen} onChange={setChosen} /></div>
+        <span className={LABEL} id={`${ids}-engine`}>Engine and model</span>
+        <div>{picker ? picker({ value: chosen, onChange: setChosen, labelId: `${ids}-engine` }) : <ModelSelectorRow mode="new" value={chosen} onChange={setChosen} />}</div>
       </div>
       {error && <p role="alert" className={ERROR} data-testid="own-employee-error">{error}</p>}
       <div className="flex items-center justify-end gap-2">
@@ -164,7 +186,7 @@ export function OwnEmployees() {
   const employees = list.data
   const busy = save.isPending || remove.isPending
   const form = (name: string | null, employee?: OwnEmployeeWire) => (
-    <Form
+    <EmployeeForm
       employee={employee}
       busy={busy}
       error={save.isError ? saveWords(save.error) : null}

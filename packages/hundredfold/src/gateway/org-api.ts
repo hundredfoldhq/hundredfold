@@ -14,7 +14,15 @@ import { departmentChangeRefusal, scopedEmployeeRefusal } from "./org-department
 import { strandedByEmployeeMove, strandingMessage } from "./department-scope/stranding.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
 import type { PersonaReader } from "./org-personal.js";
+import { memberEmployeeIsHidden, withoutMemberEmployees } from "../shared/personal-persona.js";
 import { fallbackCascadeReports, planFallbackCascade, splitApplyToReports, writeFallbackCascade, type FallbackCascadeOutcome, type FallbackCascadeUpdates } from "./org-fallback-cascade.js";
+
+/**
+ * Who sees a board member's own employees in the roster: a person in the app (an owner, reading the company), and nobody else. A session reading
+ * through its tools, a connector or a plugin is a turn that is not held, and the member chose those words (call C94).
+ */
+export interface ShownEmployees { memberEmployees: boolean }
+const HIDE_MEMBER_EMPLOYEES: ShownEmployees = { memberEmployees: false };
 
 /** Wire shape for the org list: the persona is replaced by its compact role. */
 function employeeView(node: OrgNode, mayReadPersona: PersonaReader): Record<string, unknown> {
@@ -32,7 +40,7 @@ function employeeView(node: OrgNode, mayReadPersona: PersonaReader): Record<stri
 }
 
 /** The `GET /api/org` body; the department-scope gate narrows it to one department's members. */
-export async function orgPayload(context: ApiContext, readsPersona?: PersonaReader) {
+export async function orgPayload(context: ApiContext, readsPersona?: PersonaReader, shows: ShownEmployees = HIDE_MEMBER_EMPLOYEES) {
   // Without a person behind the request nobody reads a personal employee's persona (call C81).
   const mayReadPersona = readsPersona ?? (await import("./org-personal.js")).NO_PERSONAL_PERSONAS;
   const entries = fs.existsSync(ORG_DIR)
@@ -45,7 +53,7 @@ export async function orgPayload(context: ApiContext, readsPersona?: PersonaRead
   const { orgRegistry } = await import("./org-registry.js");
   const { resolveOrgHierarchy } = await import("./org-hierarchy.js");
   const { virtualRootMention } = await import("./work-item-owner.js");
-  const hierarchy = resolveOrgHierarchy(orgRegistry(context.getConfig()));
+  const hierarchy = resolveOrgHierarchy(shows.memberEmployees ? orgRegistry(context.getConfig()) : withoutMemberEmployees(orgRegistry(context.getConfig())));
 
   return {
     departments,
@@ -62,22 +70,22 @@ export async function orgPayload(context: ApiContext, readsPersona?: PersonaRead
   };
 }
 
-async function getOrg(res: ServerResponse, context: ApiContext, mayReadPersona: PersonaReader): Promise<void> {
-  json(res, await orgPayload(context, mayReadPersona));
+async function getOrg(res: ServerResponse, context: ApiContext, mayReadPersona: PersonaReader, shows: ShownEmployees): Promise<void> {
+  json(res, await orgPayload(context, mayReadPersona, shows));
 }
 
 /** The `GET /api/org/employees/:name` body, or null for an unknown name; the department-scope gate narrows it. */
-export async function employeePayload(name: string, context: ApiContext, readsPersona?: PersonaReader): Promise<Record<string, unknown> | null> {
+export async function employeePayload(name: string, context: ApiContext, readsPersona?: PersonaReader, shows: ShownEmployees = HIDE_MEMBER_EMPLOYEES): Promise<Record<string, unknown> | null> {
   const personal = await import("./org-personal.js");
   const mayReadPersona = readsPersona ?? personal.NO_PERSONAL_PERSONAS;
   const { orgRegistry } = await import("./org-registry.js");
   const { resolveOrgHierarchy } = await import("./org-hierarchy.js");
   const roster = orgRegistry(context.getConfig());
   const emp = roster.get(name);
-  if (!emp) return null;
+  if (!emp || (!shows.memberEmployees && memberEmployeeIsHidden(name))) return null;
 
   // An employee the hierarchy never placed still reports its own edges.
-  const node = resolveOrgHierarchy(roster).nodes[name];
+  const node = resolveOrgHierarchy(shows.memberEmployees ? roster : withoutMemberEmployees(roster)).nodes[name];
   const { persona: _persona, ...visible } = emp;
   return {
     ...(mayReadPersona(name) ? emp : visible),
@@ -90,8 +98,8 @@ export async function employeePayload(name: string, context: ApiContext, readsPe
   };
 }
 
-async function getEmployee(res: ServerResponse, name: string, context: ApiContext, mayReadPersona: PersonaReader): Promise<void> {
-  const payload = await employeePayload(name, context, mayReadPersona);
+async function getEmployee(res: ServerResponse, name: string, context: ApiContext, mayReadPersona: PersonaReader, shows: ShownEmployees): Promise<void> {
+  const payload = await employeePayload(name, context, mayReadPersona, shows);
   if (!payload) return notFound(res);
   json(res, payload);
 }
@@ -198,13 +206,14 @@ async function handleOrgReads(res: ServerResponse, route: ParsedRoute, context: 
     const who = starter();
     return (await import("./org-personal.js")).personaReaderFor(who.kind === "person" ? who.slots : undefined);
   };
+  const shows: ShownEmployees = { memberEmployees: starter().kind === "person" };
   if (pathname === "/api/org") {
-    await getOrg(res, context, await reads());
+    await getOrg(res, context, await reads(), shows);
     return true;
   }
   const employee = matchRoute("/api/org/employees/:name", pathname);
   if (employee) {
-    await getEmployee(res, employee.name, context, await reads());
+    await getEmployee(res, employee.name, context, await reads(), shows);
     return true;
   }
   return false;

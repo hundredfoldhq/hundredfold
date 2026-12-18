@@ -130,10 +130,13 @@ function takeChange(qc: QueryClient, scheduler: ReturnType<typeof readScheduler>
   }
   const { id, action, ...state } = payload
   const row = listedRow(qc, id)
+  // A chat that closes under a page that has it open: the frame says it is closed and not why (an employee removed in another tab, a failed check), so it is read again.
+  const closing = state.closed && qc.getQueryData<MemberChatRead>(chatKey(id))?.chat.closed === false
   patchChat(qc, id, state)
   const over = !isRunning(state.status)
   const again = readFor(row, action, state)
   if (again) scheduler.read(id, again.lists, over)
+  else if (closing) scheduler.read(id, true, true)
   // A turn that is over, or begins, leaves its words on screen until a read sent after it has arrived.
   return id === heard.chat && (over || action === "started") ? { ...heard, words: ended(heard.words, Date.now()) } : heard
 }

@@ -21,6 +21,7 @@ import { initDb } from "../shared/db.js";
 import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
+import { MEMBER_NAME_PREFIX } from "../gateway/own-employee-words.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo, creatorAccess, isClosedStatus, roleAtLeast } from "./member-access.js";
 import { openDecisionField } from "../gateway/work-item-payload.js";
@@ -225,10 +226,19 @@ export function memberHuman(person: string | null, viewer: Viewer): string | nul
   return memberIdOf(person) !== undefined ? memberWho(person, viewer) : null;
 }
 
+/**
+ * The employee a Todo is given to as a member reads it. A member's own employee that they removed, whose Todo in review or done keeps it, is
+ * no one: the app names an employee by what the roster says, and would show the file's name where its name was. Anything else is as it was.
+ */
+function memberAgent(assignee: string | null): string | null {
+  return assignee !== null && assignee.startsWith(MEMBER_NAME_PREFIX) && !isEmployee(assignee) ? null : assignee;
+}
+
 /** A Todo as a member reads it: the operator's row without the session-bearing `sourceRef`, budget, session creator or another board's name. */
 export function memberWorkItem<T extends WorkItem>(item: T, viewer: Viewer): T {
   return {
     ...item, sourceRef: null, budgetUsd: null, createdBy: memberWho(item.createdBy, viewer), department: memberDepartment(item.department, viewer),
+    assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
     ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
@@ -272,6 +282,7 @@ function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): R
     ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
     labels: memberLabels(row.labels as Label[], viewer),
     createdBy: memberWho(item.createdBy, viewer),
+    assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
     department: memberDepartment(item.department, viewer),
     sourceRef: null,

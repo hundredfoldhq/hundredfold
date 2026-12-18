@@ -55,7 +55,9 @@ export async function resolveTurnHierarchy(
     const { resolveOrgHierarchy } = await import("../../gateway/org-hierarchy.js");
     const { registry, error } = readOrg(config);
     if (error) return { unavailable: error };
-    return { hierarchy: resolveOrgHierarchy(registry) };
+    // A board member's own employees are not on the roster of a turn that is not held: its words are theirs and its callers are theirs alone (call C94).
+    const { withoutMemberEmployees } = await import("../../shared/personal-persona.js");
+    return { hierarchy: resolveOrgHierarchy(withoutMemberEmployees(registry)) };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     logger.warn(`Org hierarchy resolution failed — the turn will report it: ${reason}`);
