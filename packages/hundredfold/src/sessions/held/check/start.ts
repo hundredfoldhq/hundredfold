@@ -109,7 +109,8 @@ export function firstAnswerEnded(sessionId: string): "cut-off" | "ended" | undef
       if (written) return written;
     } catch { /* the engine's own record is not there: the turn's own end is what is left */ }
   }
-  return turnEnds(sessionId)[0];
+  const first = turnEnds(sessionId)[0];
+  return first === "unknown" ? undefined : first;
 }
 
 const FINISHED_REASONS = new Set(["end_turn", "stop_sequence"]);

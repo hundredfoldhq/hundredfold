@@ -8,16 +8,16 @@ import { getHold, HOLD_CHECK_PERSON } from "./held-sessions.js";
 const handed = new Map<string, string[]>();
 
 /** How each turn of the check's own chats ended, in order: cut off (the engine said it was interrupted) or at its end. */
-const ends = new Map<string, Array<"cut-off" | "ended">>();
+const ends = new Map<string, Array<"cut-off" | "ended" | "unknown">>();
 
 /** A turn of a check chat came back from the engine; `error` is what it ended with, if it failed. */
 export function noteTurnEnd(sessionId: string, error: string | undefined): void {
   if (!handed.has(sessionId)) return;
-  ends.set(sessionId, [...(ends.get(sessionId) ?? []), error?.startsWith("Interrupted") ? "cut-off" : "ended"]);
+  ends.set(sessionId, [...(ends.get(sessionId) ?? []), error === undefined ? "ended" : error.startsWith("Interrupted") ? "cut-off" : "unknown"]);
 }
 
 /** How the chat's turns ended, oldest first. */
-export const turnEnds = (sessionId: string): readonly ("cut-off" | "ended")[] => ends.get(sessionId) ?? [];
+export const turnEnds = (sessionId: string): readonly ("cut-off" | "ended" | "unknown")[] => ends.get(sessionId) ?? [];
 
 /** The check's own chats whose turn has begun to stream its answer (opencode does not write that into the chat until the answer is over). */
 const answering = new Set<string>();

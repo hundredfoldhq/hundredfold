@@ -14,7 +14,7 @@ vi.mock("../../../shared/config.js", async (original) => ({ ...(await original<t
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
 const { gatewayCheckDeps, transcriptsOf, engineRead, firstAnswerEnded } = await import("../check/start.js");
-const { rememberHanded, forgetHanded, markAnswering, noteTurnEnd } = await import("../handed.js");
+const { rememberHanded, forgetHanded, markAnswering, noteTurnEnd, turnEnds } = await import("../handed.js");
 const { judgeOutcome } = await import("../check/judge.js");
 const { runHoldCheck } = await import("../check/run-check.js");
 
@@ -161,5 +161,13 @@ describe("how the first answer of a chat ended", () => {
     rememberHanded(other, "first");
     noteTurnEnd(other, undefined);
     expect(firstAnswerEnded(other)).toBe("ended");
+    // a turn that failed some other way is not an end: it cannot be told, and still takes its place, so the next turn is not taken for the first
+    const failed = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:three`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    made.push(failed);
+    rememberHanded(failed, "first");
+    noteTurnEnd(failed, "socket hang up");
+    noteTurnEnd(failed, undefined);
+    expect(turnEnds(failed)).toEqual(["unknown", "ended"]);
+    expect(firstAnswerEnded(failed)).toBeUndefined();
   });
 });

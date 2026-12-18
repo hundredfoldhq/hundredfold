@@ -51,6 +51,19 @@ describe("whether a held session's turn may start", () => {
     expect(words("claude", config).map((line) => line === BEING_CHECKED)).toEqual([true, true, true]);
   });
 
+  it("tells a run held back during the wait after an unfinished check how long is left, from the real gate", () => {
+    writeGate("claude", "2.1.348", "unchecked", "unfinished:1:the engine did not answer");
+    const verdict = heldRunVerdict("claude", config);
+    expect(verdict).toMatchObject({ ok: false, waits: true });
+    expect((verdict as { waitMs?: number }).waitMs).toBeGreaterThan(0);
+    expect((verdict as { waitMs?: number }).waitMs).toBeLessThanOrEqual(60_000);
+    // while a check runs it says when it ends, and a failed version is not waited for
+    writeGate("claude", "2.1.348", "checking");
+    expect((heldRunVerdict("claude", config) as { waitMs?: number }).waitMs).toBeUndefined();
+    writeGate("claude", "2.1.348", "failed");
+    expect(heldRunVerdict("claude", config)).toMatchObject({ ok: false, waits: false });
+  });
+
   it("is not about a session that is not held", () => {
     const plain = createSession({ engine: "claude", source: "web", sourceRef: `plain-${Math.random()}` });
     made.push(plain.id);
