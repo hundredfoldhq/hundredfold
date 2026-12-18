@@ -28,11 +28,11 @@ import { workItemTreePayload } from "../work-item-payload.js";
 import { readStartAtField, readStoredDate, readWorkItemQueryParams } from "../work-item-query.js";
 import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
-import { preSpawnRefusal, startTodoDispatcher } from "../todo-dispatch.js";
+import { preSpawnRefusal } from "../todo-dispatch.js";
 import { BLOCKED_NEEDS_COMMENT, blockedNeedsTag, blockerCommentFor } from "../../work-items/blocker-comment.js";
 import { blockerAddressee } from "../../work-items/blocker-addressee.js";
 import { parseMentions } from "../../work-items/mentions.js";
-import { memberStartRefusal } from "../member-start.js";
+import { memberStartRefusal, startPuttingInProgress } from "../member-start.js";
 import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { listSessionsByWorkItem } from "../../sessions/registry.js";
@@ -490,7 +490,7 @@ export async function startTodo(held: HeldContext): Promise<void> {
   if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
   const barred = memberStartRefusal(held.db, held.userId, item);
   if (barred) return json(held.res, barred.body, barred.status);
-  const started = startTodoDispatcher(item, held.context, {
+  const started = startPuttingInProgress(item, held.context, {
     actor: actorOfHeld(held), by: starterOf(held), behind: behindOf(held),
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
   });
@@ -594,7 +594,7 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
       const base = item ?? newDelegatedTodo(held, request, personal, db);
       return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, announcesMove: false }) ?? base;
     }).immediate());
-    const started = startTodoDispatcher(target, held.context, {
+    const started = startPuttingInProgress(target, held.context, {
       actor, by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
     });
     if (!started.ok) return json(held.res, started.body, started.status);

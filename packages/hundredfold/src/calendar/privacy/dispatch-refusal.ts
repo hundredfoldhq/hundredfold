@@ -47,7 +47,7 @@ const unreachable = (message: string): DispatchRefusal => ({ code: PERSONAL_EMPL
  * them (call C83, rule 6 of the child that builds it).
  */
 function personalRule(db: DatabaseType, item: TodoRef | undefined, employee: string, standing: EmployeeStanding, by: Starter): DispatchRefusal | undefined {
-  if (standing.kind === "stray") return unreachable(`"${employee}" is in a personal department without being one of its person's employees, and is started by nothing`);
+  if (standing.kind === "stray") return unreachable(`"${employee}" is not one of its person's employees now (a file left over from a removed one, or one not made for them), and is started by nothing`);
   if (standing.kind !== "personal") return undefined;
   if (!standing.activeOwner && !standing.activeMember) return unreachable(`"${employee}" belongs to a person who is not an active owner account, and is started by nothing`);
   const board = item ? privateBoardOfTodo(db, item) : undefined;

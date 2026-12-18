@@ -6,7 +6,8 @@ import { KeepToggle, KeptCaption } from "../board/keep-control"
 import { AssigneeCircles } from "../assignee-circles"
 import { AutoDispatchOffMark } from "../auto-dispatch-mark"
 import { formatRelativeTime } from "../util"
-import { canAssignFromBoard, useAssignTriggers } from "../board/assign-triggers"
+import { canAssignFromBoard, circleHasChoice, useAssignTriggers } from "../board/assign-triggers"
+import { useMember } from "@/hooks/use-principal"
 
 function PriorityBars({ priority }: { priority: number }) {
   const strong = priority >= 3
@@ -48,7 +49,8 @@ export const TodoListRow = memo(function TodoListRow({
   onKeep?: (vars: { id: string; kept: boolean }) => void
 }) {
   // Where the board gives the circles a menu they are a button of their own, so they sit beside the row's button, not inside it.
-  const assignable = useAssignTriggers() && canAssignFromBoard(item)
+  const member = useMember() !== null
+  const assignable = useAssignTriggers() && canAssignFromBoard(item) && circleHasChoice(item, byName, member)
   return (
     // `data-todo-row` and `data-todo-row-open` are what the shared card menu (board/card-menu.tsx) finds a row by:
     // right-click anywhere on it, or Shift+F10 / the Menu key on its focused title, opens the same menu a board card has.

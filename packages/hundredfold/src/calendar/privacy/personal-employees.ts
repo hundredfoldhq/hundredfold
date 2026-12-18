@@ -242,12 +242,11 @@ export function personalEmployeePerson(db: DatabaseType, employee: string | null
 
 /**
  * Why this employee is started by no route, or undefined. A stray (a file in the department with no row) and a personal
- * employee whose person is not an active owner account are started by none: board members' own employees come later, with
- * limits this does not build, and a disabled account's employees do nothing.
+ * employee whose person is not an active owner account are started by none (a board member's own employees are started only by their person, within their limits), and a disabled account's employees do nothing.
  */
 export function personalEmployeeStartRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
   const standing = employeeStanding(db, employee);
-  if (standing.kind === "stray") return `"${employee}" is in a personal department without being one of its person's employees, and is started by nothing`;
+  if (standing.kind === "stray") return `"${employee}" is not one of its person's employees now (a file left over from a removed one, or one not made for them), and is started by nothing`;
   if (standing.kind === "personal" && !standing.activeOwner) return `"${employee}" belongs to a person who is not an active owner account, and is started by nothing`;
   return undefined;
 }

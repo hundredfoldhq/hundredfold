@@ -82,7 +82,7 @@ const plainChat = (employee: string, people: string[] = ["@operator"]): string =
   registry.createSession({ engine: "claude", source: "web", sourceRef: `plain-socket:${Math.random()}`, sessionKey: `plain-socket:${Math.random()}`, employee, people } as never).id;
 
 /** Everything a gateway event can carry that a member is never to be sent. */
-const EXTRA = { cwd: "/srv/where/it/runs", engineSessionId: "engine-1234", cost: 4.2, meta: { fromSessionId: "elsewhere" }, input: "secret-input", toolName: "Bash", promptExcerpt: "excerpt" };
+const EXTRA = { cwd: "/srv/where/it/runs", engineSessionId: "engine-1234", cost: 7.31337, meta: { fromSessionId: "elsewhere" }, input: "secret-input", toolName: "Bash", promptExcerpt: "excerpt" };
 
 describe("a member's socket, told of their own chat", () => {
   it("hears what happened to it, and how it stands now, in frames made field by field", () => {
@@ -98,7 +98,7 @@ describe("a member's socket, told of their own chat", () => {
     // Every frame is one the shared registry decodes, whose guard accepts these fields and no others.
     for (const frame of socket.frames) expect(decodeGatewayEvent(frame), JSON.stringify(frame)).not.toBeNull();
     const everything = socket.raw.join("");
-    for (const secret of ["/srv/where", "engine-1234", "4.2", "elsewhere", "secret-input", "Bash", "excerpt"]) expect(everything, secret).not.toContain(secret);
+    for (const secret of ["/srv/where", "engine-1234", "7.31337", "elsewhere", "secret-input", "Bash", "excerpt"]) expect(everything, secret).not.toContain(secret);
     h.rt.memberSockets.remove(socket);
   });
 

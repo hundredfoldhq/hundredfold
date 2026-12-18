@@ -69,6 +69,8 @@ export interface StartTodoDispatcherOptions {
    *  when that should steer the routing (the board walk passes its reason and
    *  any engine it prefers). */
   promptSuffix?: string;
+  /** The status the employee's brief names, where the start is about to move the Todo to it (a member's start from review or blocked): the brief is written before that move. */
+  briefStatus?: string;
   /** Stamped on the Dispatcher's session, so the registry can say what started
    *  it (the board walk marks its own starts this way). */
   transportMeta?: Record<string, string>;
@@ -297,11 +299,11 @@ function personalStartRefusal(item: WorkItem, by: Starter): ReturnType<typeof di
   return dispatchRefusal(initDb(), item, assignee, by);
 }
 
-function personalPrompt(item: WorkItem, suffix: string | undefined): string {
+function personalPrompt(item: WorkItem, suffix: string | undefined, status: string = item.status): string {
   return [
     `Todo ${item.id} is yours to work on.`,
     `Title: ${item.title}`,
-    `Status: ${item.status}`,
+    `Status: ${status}`,
     ...madeBy(item),
     item.body ? `Body:\n${item.body}` : "Body: (none)",
     ...(suffix ? [suffix] : []),
@@ -314,7 +316,7 @@ function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatc
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", title: `Dispatch ${item.id}`,
     ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
-    message: personalPrompt(item, opts.promptSuffix), displayMessage: `Dispatch ${item.id}: ${item.title}`,
+    message: personalPrompt(item, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };
 }
 

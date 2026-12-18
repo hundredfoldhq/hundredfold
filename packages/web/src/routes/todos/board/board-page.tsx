@@ -555,10 +555,12 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     () => ({ employees: employees ?? NO_EMPLOYEES, onEmployee: assignTodo.employee, onPerson: assignTodo.person, sheet: mobile }),
     [employees, assignTodo.employee, assignTodo.person, mobile],
   )
-  const cardMenuEnabled = !gate.member && (!mobile || phoneMoves)
+  // A member's menu is their own personal board's alone (Open, Start and the Employee choice); every other card of theirs has none.
+  const cardMenuEnabled = gate.member ? gate.ownBoard : !mobile || phoneMoves
   const cardMenuOptions = {
     itemsByStatus,
     enabled: cardMenuEnabled,
+    ownOnly: gate.member,
     openChildrenOf,
     onViewAsBoard: viewAsBoard,
     subTodosOf,
@@ -566,9 +568,9 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     onMove: moveCard,
     onKeep: keep.mutate,
     dispatch: { run: dispatchTodo.dispatch, pending: dispatchTodo.pending },
-    dispatchLater: { schedule: scheduleDispatch, sheet: mobile },
-    autoDispatch: autoDispatch.mutate,
-    sprints: sprintTools.cardSprints,
+    dispatchLater: gate.member ? undefined : { schedule: scheduleDispatch, sheet: mobile },
+    autoDispatch: gate.member ? undefined : autoDispatch.mutate,
+    sprints: gate.member ? undefined : sprintTools.cardSprints,
     assign: assignOptions,
   }
   // The same menu for the board's cards and the phone list's rows: each surface names its own anchors and gives focus back inside itself.

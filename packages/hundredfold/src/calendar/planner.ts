@@ -33,7 +33,7 @@ export type PlannerUnavailable = "operator_account_unset" | "board_member";
 
 /**
  * Why this calendar's person may have no employee of their own yet, or undefined. Where several owner accounts still share the
- * operator, whose it would be is not settled; a board member's come later, once an owner has allowed them.
+ * operator, whose it would be is not settled; a board member's scheduler plans without an employee of its own.
  */
 export function plannerUnavailable(db: DatabaseType, owner: string): PlannerUnavailable | undefined {
   if (operatorIsShared(db)) return "operator_account_unset";

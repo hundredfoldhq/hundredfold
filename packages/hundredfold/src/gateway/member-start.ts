@@ -6,6 +6,10 @@ import { initDb } from "../shared/db.js";
 import type { ApiContext } from "./api.js";
 import type { WorkItem } from "../work-items/store.js";
 import { memberIdentity } from "../work-items/member-identity.js";
+import { getWorkItem } from "../work-items/store.js";
+import { transition, TransitionError } from "../work-items/transitions.js";
+import { clearWorkItemRecovery } from "../work-items/recovery-rows.js";
+import { markMemberStart } from "../work-items/event-log.js";
 
 /** What a board member's hand asks of a start: who they are is the whole of who is behind it. */
 export type MemberStart = (item: WorkItem, opts: Omit<StartTodoDispatcherOptions, "behind" | "userId"> & { userId: string }) => StartTodoDispatcherResult;
@@ -39,5 +43,38 @@ export function memberStartRefusal(db: DatabaseType, userId: string, item: WorkI
 export const memberStart = (context: ApiContext): MemberStart => (item, opts) => {
   const refused = memberStartRefusal(initDb(), opts.userId, item);
   if (refused) return { ok: false, status: refused.status, body: refused.body };
-  return startTodoDispatcher(item, context, { ...opts, behind: [memberIdentity(opts.userId)] });
+  return startPuttingInProgress(item, context, { ...opts, behind: [memberIdentity(opts.userId)] });
 };
+
+/**
+ * The start of a member's employee, by the member's hand or by a colleague of that employee acting for them (the held start and delegation): the start,
+ * the line in the brief that names the status it makes, and, when the Todo was in review or blocked, the move to In progress with its mark. A refused
+ * start moves nothing. The one place all three go through; `behind` and the actor are what each caller passes.
+ */
+export function startPuttingInProgress(item: WorkItem, context: ApiContext, opts: StartTodoDispatcherOptions): StartTodoDispatcherResult {
+  const moves = item.status === "in_review" || item.status === "blocked";
+  // The brief is written before the move, so it is told the status the start is about to make.
+  const started = startTodoDispatcher(item, context, { ...opts, ...(moves ? { briefStatus: "executing" } : {}) });
+  if (started.ok && moves) putInProgress(item.id, opts.actor ?? "gateway", item.status);
+  return started;
+}
+
+/**
+ * A start that sent the work (or found it running) puts a Todo that was in review, or blocked, in progress: the start itself moves only a backlog one, so
+ * the employee would work on a Todo that still reads finished, and the refusals for one in progress would not hold for it. The move is marked
+ * `memberStart`: not a review bounce (no round is counted, and a run that fails after it blocks the Todo), and, as the operator's resume is, the
+ * decision that answers whatever the runs before it left, so the recovery row goes with it. The mark is no evidence floor: the run this start
+ * made is older than the move, and a floor would hide it.
+ */
+function putInProgress(id: string, actor: string, was: string): void {
+  clearWorkItemRecovery(id);
+  if (getWorkItem(id)?.status === was) {
+    try {
+      transition(id, "executing", actor, { detail: { memberStart: true } });
+    } catch (err) {
+      if (!(err instanceof TransitionError)) throw err;
+    }
+    return;
+  }
+  markMemberStart(id);
+}

@@ -188,7 +188,7 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | See the board: Todos (whole trees), comments, attachments, labels, sprint names, activity, people and employees on the board | yes | yes | yes | yes |
 | Comment, reply, attach; edit or delete own comments | | yes | yes | yes |
 | Create root Todos on the board | | yes | yes | yes |
-| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog (a cancelled Todo only when it was skipped on their own calendar) | | yes | yes | yes |
+| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog (a cancelled Todo only when it was skipped on their own calendar); on their own personal board also finish or take back a Todo their employee holds | | yes | yes | yes |
 | Invite to, change roles on, and remove people from this board | | | yes | yes |
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
@@ -196,6 +196,8 @@ are closed (4401) and the cookie stops being honoured from the next request.
 *(Spec 013, C94 to C97 built for the gateway.)* A member whose employee is held (spec 013, C91) may assign and start their own
 employees on their own personal board, with `POST /api/member/todos/:id/assign` and `POST /api/member/todos/:id/start`, and goes
 on editing the tree afterwards (see below). Chatting with them and reading those chats is C95. The table stands for every other board.
+The app offers it on that board alone: a card's menu and Employee circle, and the Todo page's Agent row and **Start** (a member's start is never
+"Dispatch", and has no "Dispatch later" or auto-dispatch). Where an employee added before holds the Todo it offers none of it.
 
 A **member-only tree** is a root Todo whose every Todo (root included) has a `user:`
 `created_by`, no assignee, and no linked session. It is checked over the root's whole tree at
@@ -237,6 +239,19 @@ tree: `backlog → done` (refused while the Todo has open children; members get 
 detail says so). Both reopenings pass `human: true` (the reopen edge requires it) and never
 `cascade`, `manual` or `bounce`. `transition()` writes no child-settle row when the actor is
 `user:`, so a member's close never queues a parent wake, whatever the tree.
+
+**On their own personal board** (C94) a member may also finish or take back a Todo their employee holds: from in progress or blocked to
+backlog or done, and from in review to done only (to send it back from review they start the employee again; the declared edges have no In review
+to backlog and are not changed). An employee can only hand a Todo to In review, so without this every Todo it finishes would be stuck there. It is
+refused while anything runs or waits on the Todo (409, "stop its employee in their chat first"): a turn in flight or owed, or a message queued, on
+any session linked to it, read inside the write. Done is still refused while sub-Todos are open; cancelled is as before; a shared board, and a
+personal-board tree with a company employee or an unheld session in it, stay as they were. Every move of this route (its reopens too) is marked
+`detail.memberMove` by the gateway, which the reconciler counts as a decision of a person, so a failed or interrupted run that ended before the
+move does not turn the Todo back to Blocked; a run after it still counts. While a Todo is in progress, who holds it is not changed by the member
+(a 409 saying to put it back to To do first), a start that sends the work puts a Todo in review or blocked in progress (marked `memberStart`, which is no review bounce and answers the runs before it), and a start is asked about the member's assistants first (off, no limit left, a model no longer
+ticked: 409 with the reason, nothing started and the Todo not moved). Two effects are accepted: a Todo put back to To do keeps its old chat linked,
+so writing there again moves it to In progress (the member can move it back); and a member's close wakes no one, as today, so an employee waiting
+on that sub-Todo is not told.
 
 **Members never start, wake or steer an agent in v1** (their own held employees excepted, once built; what such an
 employee writes on a shared board is held to the same list; spec 013, C94)**:**
