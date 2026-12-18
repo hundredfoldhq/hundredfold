@@ -45,14 +45,21 @@ export function heldEngineMayRun(engine: string, config: HundredfoldConfig): boo
 
 /**
  * The same question with its answer: whether a run on a member's calendar may start on this engine now, and if not whether it waits
- * (a version being checked, or one whose check ended unfinished) or never will on this version (it failed, or the engine cannot be held),
- * with the words the member is told. A version nobody has tried is started on.
+ * (a version being checked, or one whose check ended unfinished, or one that cannot be read yet) or never will on this version (it failed,
+ * or the engine cannot be held), with the words the member is told. A version nobody has tried is started on. A run that waits and has no
+ * check to say when it ends is told how long to wait (`waitMs`), from the same reading of the version, so that the two cannot differ.
  */
-export function heldRunVerdict(engine: string, config: HundredfoldConfig): { ok: true } | { ok: false; waits: boolean; message: string } {
+export type HeldRunVerdict = { ok: true } | { ok: false; waits: boolean; message: string; waitMs?: number };
+
+export function heldRunVerdict(engine: string, config: HundredfoldConfig): HeldRunVerdict {
   // What can never hold a chat on this machine is refused as a Start is, and no check is started for it; a version that cannot be read yet is waited for.
   const facts = engineFacts(engine, undefined, config);
-  if (!facts.ok) return { ok: false, waits: facts.waits, message: facts.message };
-  return gateVerdict(engine, facts.version, startCheck, { run: true });
+  if (!facts.ok) return { ok: false, waits: facts.waits, message: facts.message, ...(facts.waits ? { waitMs: VERSION_UNREADABLE_RETRY_MS } : {}) };
+  const verdict = gateVerdict(engine, facts.version, startCheck, { run: true });
+  if (verdict.ok || !verdict.waits) return verdict;
+  // Undefined while a check is running (it says when it ends).
+  const waitMs = waitLeftMs(readGate(engine, facts.version));
+  return waitMs === undefined ? verdict : { ...verdict, waitMs };
 }
 
 /**
@@ -107,17 +114,6 @@ export function heldEngineRefusal(engine: string, employee: Pick<Employee, "remo
   if (!facts.ok) return facts.message;
   const verdict = gateVerdict(engine, facts.version, startCheck);
   return verdict.ok ? undefined : verdict.message;
-}
-
-/**
- * What is left of the wait before the engine's version may be tried again, for a run that is held back by it and must be asked again then:
- * undefined while a check is running (it says when it ends), for a version that failed and for an engine that cannot be held; a fixed wait when the version cannot be read.
- */
-export function heldRunWaitMs(engine: string, config: HundredfoldConfig): number | undefined {
-  if (!isHeldEngine(engine)) return undefined;
-  const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
-  const version = readEngineVersion(engine, bin);
-  return version ? waitLeftMs(readGate(engine, version)) : VERSION_UNREADABLE_RETRY_MS;
 }
 
 export function heldTurnGate(

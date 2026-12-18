@@ -43,6 +43,9 @@ describe("whether a held session's turn may start", () => {
     }
     version.value = undefined;
     expect(words("claude", config)[1]).toBe("the engine's version could not be read");
+    // a chat is refused outright, and made to wait for nothing; only a run on a calendar waits, and is told how long
+    expect(heldTurnGate(held(member()), undefined, config)).toMatchObject({ held: true, ok: false, waits: false, error: "the engine's version could not be read" });
+    expect(heldRunVerdict("claude", config)).toMatchObject({ ok: false, waits: true, waitMs: 10 * 60_000 });
     // a version that is fine goes on to the check of that version, which each asks as it always did
     version.value = "2.1.348";
     expect(words("claude", config).map((line) => line === BEING_CHECKED)).toEqual([true, true, true]);

@@ -1,7 +1,7 @@
 import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from "../../sessions/held/allowance-check.js";
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
-import { heldRunVerdict, heldRunWaitMs, VERSION_UNREADABLE } from "../../sessions/held/turn-gate.js";
+import { heldRunVerdict, VERSION_UNREADABLE, type HeldRunVerdict } from "../../sessions/held/turn-gate.js";
 import { onGateSettled, retryDelayMs, NOT_AVAILABLE } from "../../sessions/held/version-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
@@ -444,7 +444,7 @@ export class CalendarRuns {
     const refused = cap ?? (runnerRefusal(config, runner, this.now()) ? "engine_unavailable" : null);
     if (refused) return this.skip(owner, trigger, refused, fingerprint);
     const verdict = standingOf(db, owner) === "member" ? heldRunVerdict(runner.engine, config) : { ok: true as const };
-    return verdict.ok ? undefined : this.heldBack(owner, trigger, fingerprint, verdict, runner.engine);
+    return verdict.ok ? undefined : this.heldBack(owner, trigger, fingerprint, verdict);
   }
 
   /**
@@ -452,7 +452,7 @@ export class CalendarRuns {
    * restart) and nothing is armed: it starts when the check passes, or is tried again once the wait after an unfinished check is over. A version
    * that cannot be run on clears it. The row says which, in words, and one run that was already said so is not said again.
    */
-  private heldBack(owner: string, trigger: RunTrigger, fingerprint: string, verdict: { waits: boolean; message: string }, engine?: string): FireResult {
+  private heldBack(owner: string, trigger: RunTrigger, fingerprint: string, verdict: Exclude<HeldRunVerdict, { ok: true }>): FireResult {
     const db = initDb();
     clearTimeout(this.timers.get(owner)?.timer);
     this.timers.delete(owner);
@@ -461,8 +461,7 @@ export class CalendarRuns {
       setRunRequested(db, owner, this.at());
       // With no check running the run is asked again for what is left of the wait after an unfinished one (from the check's own record, so a
       // calendar edit or a restart during it neither loses it nor pushes it back); while a check runs it says when it ends.
-      const left = engine === undefined ? undefined : heldRunWaitMs(engine, this.options.config());
-      if (left !== undefined) this.arm(owner, Math.max(left, this.options.quietMs ?? RUN_QUIET_MS));
+      if (verdict.waitMs !== undefined) this.arm(owner, Math.max(verdict.waitMs, this.options.quietMs ?? RUN_QUIET_MS));
     } else {
       this.triggers.delete(owner);
       setRunRequested(db, owner, null);
@@ -482,7 +481,7 @@ export class CalendarRuns {
     return requestedOwners(db).filter((owner) => standingOf(db, owner) === "member" && !this.runsOff(owner) && runsOn(owner));
   }
 
-  /** A check of an engine ended. The member runs it held back go ahead on a pass, wait out the delay on an unfinished one, and are given up on a fail. */
+  /** A check of an engine ended. The member runs it held back go ahead on a pass and wait out the delay on an unfinished one; on a pass or a fail alike they are asked again, and the version installed then decides (a failed one drops the run). */
   private checkSettled(engine: string, status: "passed" | "failed" | "unfinished", unfinished: number): void {
     if (!this.enabled()) return;
     for (const owner of this.waitingFor(engine)) {

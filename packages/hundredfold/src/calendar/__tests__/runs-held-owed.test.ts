@@ -17,8 +17,9 @@ const gate = vi.hoisted(() => ({ until: 0, wait: undefined as number | undefined
 // (The clock's Date is faked in this harness; the wait is measured on the real one.) While `gate.until` is in the future no check is running and the version may not be tried yet: what is left of the wait is asked for.
 vi.mock("../../sessions/held/turn-gate.js", async (original) => ({
   ...await original<object>(),
-  heldRunVerdict: () => (gate.until > performance.now() ? { ok: false, waits: true, message: "waiting" } : gate.verdict),
-  heldRunWaitMs: () => (gate.until > performance.now() ? gate.until - performance.now() : gate.wait),
+  heldRunVerdict: () => (gate.until > performance.now()
+    ? { ok: false, waits: true, message: "waiting", waitMs: gate.until - performance.now() }
+    : { ...gate.verdict, ...(gate.wait !== undefined && !gate.verdict.ok ? { waitMs: gate.wait } : {}) }),
   heldEngineMayRun: () => gate.until <= performance.now() && gate.verdict.ok,
 }));
 
