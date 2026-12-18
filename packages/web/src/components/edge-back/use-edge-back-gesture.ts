@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef } from "react"
 
 /** How wide the strip on the left of the screen is that a back drag may start
  *  in. Measured from the physical edge rather than from `--safe-left`: the
@@ -182,24 +182,4 @@ export function useEdgeBackGesture(enabled: boolean, handlers: EdgeBackHandlers)
   sink.current = handlers
 
   useEffect(() => (enabled ? watchForEdgeDrag(sink) : undefined), [enabled])
-}
-
-const COARSE_POINTER = "(pointer: coarse)"
-
-/**
- * Whether the primary input is a finger. Read on the first render rather than in
- * an effect, so a phone never spends a frame with the gesture unarmed and a
- * mouse never spends one with it armed.
- */
-export function useCoarsePointer(): boolean {
-  const [coarse, setCoarse] = useState(() => window.matchMedia?.(COARSE_POINTER).matches === true)
-  useEffect(() => {
-    const query = window.matchMedia?.(COARSE_POINTER)
-    if (!query) return
-    const on = () => setCoarse(query.matches)
-    on()
-    query.addEventListener("change", on)
-    return () => query.removeEventListener("change", on)
-  }, [])
-  return coarse
 }

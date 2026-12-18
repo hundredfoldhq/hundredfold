@@ -282,7 +282,7 @@ const STEP_BUTTON = "focus-outline pointer-events-auto absolute top-1/2 z-10 gri
  * is a group of one and has no way to step.
  */
 function useGallery(file: GatewayFileRef) {
-  const group = useMemo(() => galleryOf(file), [file.url]) // eslint-disable-line react-hooks/exhaustive-deps
+  const group = useMemo(() => galleryOf(file), [file])
   const [picked, setPicked] = useState<{ from: string; url: string }>({ from: file.url, url: file.url })
   const shown = (picked.from === file.url ? group.find((member) => member.url === picked.url) : undefined) ?? group.find((member) => member.url === file.url) ?? file
   const index = Math.max(0, group.findIndex((member) => member.url === shown.url))
