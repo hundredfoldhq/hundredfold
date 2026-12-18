@@ -240,6 +240,47 @@ export interface MemberEmployeeWire {
   model: string | null
 }
 
+/** Why a member may not make an employee now, as the gateway says it: the code names which, the words are for the screen. */
+export interface MemberMakeRefusalWire {
+  code: "employees_not_allowed" | "employees_off" | "operator_account_unset" | "employees_being_checked" | "employees_at_limit"
+  message: string
+}
+
+/** What a member may make an employee of: the engines their owners ticked, each with its ticked models. No prices, no accounts. */
+export interface MemberChoicesWire {
+  engines: Array<{ engine: string; models: string[] }>
+}
+
+/** A member's own employee as `GET /api/member/employees` gives it: with the persona, which is theirs alone. */
+export interface MemberOwnEmployeeWire {
+  name: string
+  displayName: string
+  persona: string
+  engine: string
+  model: string | null
+  createdAt?: string
+  /** Its file is not what they last saved there. */
+  changedOutside?: true
+  file?: { persona: string; engine: string; model: string | null }
+}
+
+/** Their employees, whether they may make one (and if not why), the most they may have, and what they may make one of. */
+export interface MemberEmployeesWire {
+  employees: MemberOwnEmployeeWire[]
+  mayMakeEmployees: boolean
+  makeRefusal?: MemberMakeRefusalWire
+  max: number
+  choices: MemberChoicesWire
+}
+
+/** All four make an employee; any of them changes one. */
+export interface MemberEmployeeFields {
+  displayName: string
+  persona: string
+  engine: string
+  model: string
+}
+
 /** Who ended a chat, and why: an owner or the member, and one of a short list. */
 export type MemberChatStopReason = "stopped" | "turned-off" | "disabled" | "removed" | "role-changed"
 export interface MemberChatStopWire {
@@ -276,6 +317,8 @@ export interface MemberChatListWire {
   employees: MemberEmployeeWire[]
   /** What the gateway says of a member making an employee of their own: the button follows it and nothing else. */
   mayMakeEmployees: boolean
+  /** Why not, when not: the same answer as `GET /api/member/employees`. */
+  makeRefusal?: MemberMakeRefusalWire
 }
 
 export interface MemberChatMessageWire {
@@ -469,6 +512,11 @@ export const accountsApi = {
     send<{ status: "queued"; messageId: string; chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/message`, { message }),
   stopMemberChat: (id: string) => send<{ status: "stopped"; wasRunning: boolean; cancelledMessages: number }>("POST", `/api/member/chats/${enc(id)}/stop`, {}),
   archiveMemberChat: (id: string) => send<{ chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/archive`, {}),
+  listMemberEmployees: () => send<MemberEmployeesWire>("GET", "/api/member/employees"),
+  makeMemberEmployee: (fields: MemberEmployeeFields) => send<MemberEmployeesWire & { employee: MemberOwnEmployeeWire }>("POST", "/api/member/employees", fields),
+  changeMemberEmployee: (name: string, fields: Partial<MemberEmployeeFields>) =>
+    send<{ employee: MemberOwnEmployeeWire }>("PATCH", `/api/member/employees/${enc(name)}`, fields),
+  removeMemberEmployee: (name: string) => send<{ deleted: string; todos: string[]; chatsKept: true }>("DELETE", `/api/member/employees/${enc(name)}`),
   getMemberBoardEmployees: (department: string) => employeesOf("GET", `/api/member/boards/${enc(department)}/employees`),
   memberAddBoardEmployee: (department: string, employee: string) => employeesOf("PUT", `/api/member/boards/${enc(department)}/employees/${enc(employee)}`),
   memberRemoveBoardEmployee: (department: string, employee: string) => employeesOf("DELETE", `/api/member/boards/${enc(department)}/employees/${enc(employee)}`),

@@ -10,6 +10,13 @@ export const MACHINE_NOTICE =
 /** Where there are none to show: an owner has to allow them, and a member cannot make one until the gateway says they may. */
 export const NONE_YET = "You have no employees yet. An owner has to allow them first."
 
+/** Where there are none yet and they may make one. */
+export const NONE_YET_MAY = "You have no employees yet. Add one below."
+
+/** What removing asks, once more, before it is done: its chats are kept, and one that is working has to stop first. */
+export const REMOVE_QUESTION = (name: string): string =>
+  `Remove ${name}? Its chats are kept and can still be read, but it takes no more words. It comes off its Todos; one it is working on now has to stop first.`
+
 /** Who ended a chat, and why, as the member reads it. `undefined` where nothing ended it. */
 export function stoppedWords(stop: MemberChatStopWire | null): string | undefined {
   if (!stop) return undefined

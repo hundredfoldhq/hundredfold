@@ -1021,8 +1021,8 @@ Runs work on the `claude` and `opencode` engines only. If your default engine is
 
 ### What a board member's employees may spend
 
-A board member's own employees run on the company's account, so they are **off until an owner allows them** for that member. Nothing
-in the app makes a member's employee yet; this is what the owners set first, in People (`GET`, `PUT` and `DELETE
+A board member's own employees run on the company's account, so they are **off until an owner allows them** for that member. The member then
+makes their own (below); this is what the owners set first, in People (`GET`, `PUT` and `DELETE
 /api/people/:id/employee-allowance`, owners only and never an agent's session).
 
 - **A limit for each month, in dollars,** which the owner writes: there is no default, and `0` is a limit. It counts the member's
@@ -1051,10 +1051,29 @@ in the app makes a member's employee yet; this is what the owners set first, in 
   employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
 - On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.
 
+### A board member's own employees
+
+A board member makes, changes and removes their own employees under **Your employees**, through `/api/member/employees` (only the signed-in member, never a
+session, a connector or the gateway's own token). An employee is made of a name, what it does, an engine and a model, all four, and nothing else. The engine
+and the model are picked from the ones their owners ticked, and are judged again when the employee is saved. A member has at most ten.
+They may add one only while all of this holds, and when it does not the screen says which, in the gateway's words:
+
+- an owner has allowed their employees and not turned them off;
+- the operator's account is settled, where there are several owners;
+- the engines have been checked on this machine (until then the answer is "being checked" and nobody can add one);
+- they have fewer than ten.
+
+Changing and removing stay possible when their employees are off, except to an engine or a model that was not ticked. Removing one takes it off its
+Todos in backlog and blocked, keeps its chats (which can still be read and take no more words), and is refused while it is working on a Todo.
+
+The display name is the member's own words and can reach other people, so it is one line of ordinary visible characters, at most 80. A member's employees
+are not in the roster, the organisation list, the search or a plugin's list that a company employee's turn or an owner's session can read (an owner in the app
+sees them in the organisation list). Where a name must show, in who wrote a comment or made a Todo, it shows as "Name (for Member, a board member)". The persona
+reaches nobody but that employee's own turn.
+
 ### A board member's chats with their employees
 
-Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`; the screens for it come later,
-and so does the route that makes a member's employee). A member lists, opens, starts, writes in, stops and archives the chats of their own
+Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`). A member lists, opens, starts, writes in, stops and archives the chats of their own
 employees that were held from the start. Any other chat, a scheduler run's included, is to them a chat that does not exist: the same answer
 as for an id nobody made. Search, the terminal, voice, files, attachments, copy and the queue's controls are not open to a member, and the
 socket they already have is sent only the words and changes of their own chats.

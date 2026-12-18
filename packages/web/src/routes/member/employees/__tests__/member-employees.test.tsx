@@ -3,10 +3,10 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountsError } from "@/lib/accounts-api"
-import { chat, listOf } from "./fixtures"
+import { ALLOWED, chat, listOf, own, standingOf } from "./fixtures"
 
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
-const api = vi.hoisted(() => ({ listMemberChats: vi.fn(), startMemberChat: vi.fn() }))
+const api = vi.hoisted(() => ({ listMemberChats: vi.fn(), startMemberChat: vi.fn(), listMemberEmployees: vi.fn(), makeMemberEmployee: vi.fn(), changeMemberEmployee: vi.fn(), removeMemberEmployee: vi.fn() }))
 vi.mock("@/lib/accounts-api", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/accounts-api")>()
   return { ...actual, accountsApi: { ...actual.accountsApi, ...api } }
@@ -32,11 +32,15 @@ function renderPage() {
 beforeEach(() => {
   api.listMemberChats.mockReset().mockResolvedValue(listOf())
   api.startMemberChat.mockReset()
+  api.listMemberEmployees.mockReset().mockResolvedValue(standingOf())
+  api.makeMemberEmployee.mockReset()
+  api.changeMemberEmployee.mockReset()
+  api.removeMemberEmployee.mockReset()
 })
 
 describe("a board member's employees, before an owner has allowed any", () => {
   it("says plainly that an owner has to allow them first, and shows the notice where they would add one, with no button", async () => {
-    api.listMemberChats.mockResolvedValue(listOf({ employees: [] }))
+    api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [] }))
     renderPage()
     expect((await screen.findByTestId("employees-none")).textContent).toBe("You have no employees yet. An owner has to allow them first.")
     expect(screen.getByTestId("add-employee-notice").textContent).toBe(MACHINE_NOTICE)
@@ -49,16 +53,17 @@ describe("a board member's employees, before an owner has allowed any", () => {
   })
 
   it("shows the button only when the gateway answers that they may make one, and on nothing else", async () => {
-    api.listMemberChats.mockResolvedValue(listOf({ mayMakeEmployees: true }))
+    api.listMemberEmployees.mockResolvedValue(standingOf({ ...ALLOWED, makeRefusal: undefined }))
     renderPage()
     expect(await screen.findByTestId("add-employee-button")).toBeTruthy()
+    expect(screen.queryByTestId("add-employee-why")).toBeNull()
     // The notice stays with it.
     expect(screen.getByTestId("add-employee-notice").textContent).toBe(MACHINE_NOTICE)
   })
 
   it("keeps the button hidden when the gateway leaves the answer out", async () => {
-    const { mayMakeEmployees: _left, ...without } = listOf()
-    api.listMemberChats.mockResolvedValue(without)
+    const { mayMakeEmployees: _left, makeRefusal: _why, ...without } = standingOf()
+    api.listMemberEmployees.mockResolvedValue(without as never)
     renderPage()
     await screen.findByTestId("add-employee")
     expect(screen.queryByTestId("add-employee-button")).toBeNull()
@@ -141,5 +146,120 @@ describe("their chats and their employees' Todo work", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show archived" }))
     expect(await screen.findByText("Old one")).toBeTruthy()
     expect(api.listMemberChats).toHaveBeenLastCalledWith({ archived: true, before: undefined })
+  })
+})
+
+describe("when they may not add one", () => {
+  it("says why, in the gateway's own words, for each reason it has", async () => {
+    const reasons = [
+      ["employees_not_allowed", "Your owners have not allowed assistants for you yet. Ask one of them to turn them on."],
+      ["employees_off", "Your owners have turned your assistants off. Ask one of them to turn them on again."],
+      ["operator_account_unset", "Several owner accounts still share the operator: say which one is the operator before anyone makes an employee of their own"],
+      ["employees_being_checked", "Assistants are not ready on this machine yet: the engines are still being checked. Try again later."],
+      ["employees_at_limit", "You have 10 employees, the most you can have. Remove one to add another."],
+    ] as const
+    for (const [code, message] of reasons) {
+      api.listMemberEmployees.mockResolvedValue(standingOf({ makeRefusal: { code, message } }))
+      const view = renderPage()
+      expect((await screen.findByTestId("add-employee-why")).textContent).toBe(message)
+      expect(screen.queryByTestId("add-employee-button")).toBeNull()
+      expect(screen.getByTestId("add-employee-notice").textContent).toBe(MACHINE_NOTICE)
+      view.unmount()
+    }
+  })
+})
+
+describe("adding one", () => {
+  const open = async () => {
+    api.listMemberEmployees.mockResolvedValue(standingOf({ ...ALLOWED, makeRefusal: undefined, employees: [] }))
+    renderPage()
+    fireEvent.click(await screen.findByTestId("add-employee-button"))
+    return await screen.findByTestId("own-employee-form")
+  }
+
+  it("asks for a name, what it does, and an engine and model from what the gateway offered, and sends all four", async () => {
+    api.makeMemberEmployee.mockResolvedValue({ ...standingOf({ ...ALLOWED }), employee: own({ name: "scribe", displayName: "Scribe" }) })
+    const form = await open()
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "  Scribe " } })
+    // Not ready until it has words for both.
+    expect((within(form).getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(within(form).getByLabelText("What it does"), { target: { value: "Writes things down" } })
+    expect(within(form).getByRole("combobox", { name: "Engine" }).textContent).toContain("Claude")
+    expect(within(form).getByRole("combobox", { name: "Model" }).textContent).toContain("sonnet")
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(api.makeMemberEmployee).toHaveBeenCalledWith({ displayName: "Scribe", persona: "Writes things down", engine: "claude", model: "sonnet" }))
+  })
+
+  it("offers no engine or model but the ones the gateway listed", async () => {
+    const form = await open()
+    fireEvent.click(within(form).getByRole("combobox", { name: "Model" }))
+    const offered = (await screen.findAllByRole("option")).map((option) => option.textContent)
+    expect(offered).toEqual(["sonnet", "opus"])
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
+  })
+
+  it("says what the gateway said when it refuses, and keeps what was typed", async () => {
+    api.makeMemberEmployee.mockRejectedValue(new AccountsError(400, "claude / sonnet: that model is not one your owners have allowed", undefined, undefined))
+    const form = await open()
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Scribe" } })
+    fireEvent.change(within(form).getByLabelText("What it does"), { target: { value: "Writes" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }))
+    expect((await screen.findByTestId("own-employee-error")).textContent).toBe("claude / sonnet: that model is not one your owners have allowed")
+    expect((within(form).getByLabelText("Name") as HTMLInputElement).value).toBe("Scribe")
+  })
+
+  it("closes the form and puts the focus back on the button once it is made", async () => {
+    api.makeMemberEmployee.mockResolvedValue({ ...standingOf({ ...ALLOWED }), employee: own() })
+    const form = await open()
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Scribe" } })
+    fireEvent.change(within(form).getByLabelText("What it does"), { target: { value: "Writes" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(screen.queryByTestId("own-employee-form")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("add-employee-button")))
+  })
+})
+
+describe("changing and removing one", () => {
+  it("changes only what was changed", async () => {
+    api.listMemberEmployees.mockResolvedValue(standingOf({ ...ALLOWED, makeRefusal: undefined }))
+    api.changeMemberEmployee.mockResolvedValue({ employee: own({ displayName: "Sam's helper" }) })
+    renderPage()
+    fireEvent.click(await screen.findByRole("button", { name: "Change Sam's planner" }))
+    const form = await screen.findByTestId("own-employee-form")
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Sam's helper" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(api.changeMemberEmployee).toHaveBeenCalledWith("sams-planner", { displayName: "Sam's helper" }))
+  })
+
+  it("asks before it removes, says its chats are kept, and then removes", async () => {
+    api.removeMemberEmployee.mockResolvedValue({ deleted: "sams-planner", todos: [], chatsKept: true })
+    renderPage()
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Sam's planner" }))
+    const asking = await screen.findByRole("group")
+    expect(asking.textContent).toContain("Its chats are kept")
+    expect(api.removeMemberEmployee).not.toHaveBeenCalled()
+    fireEvent.click(within(asking).getByRole("button", { name: "Remove" }))
+    await waitFor(() => expect(api.removeMemberEmployee).toHaveBeenCalledWith("sams-planner"))
+  })
+
+  it("does not remove when they cancel", async () => {
+    renderPage()
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Sam's planner" }))
+    fireEvent.click(within(await screen.findByRole("group")).getByRole("button", { name: "Cancel" }))
+    expect(api.removeMemberEmployee).not.toHaveBeenCalled()
+  })
+
+  it("says why when one is working and cannot be removed yet", async () => {
+    api.removeMemberEmployee.mockRejectedValue(new AccountsError(409, "Sam's planner is working on TST-4 now. Stop that chat or wait for it to finish, then remove it.", undefined, "employee_working"))
+    renderPage()
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Sam's planner" }))
+    fireEvent.click(within(await screen.findByRole("group")).getByRole("button", { name: "Remove" }))
+    expect((await screen.findByTestId("remove-employee-error")).textContent).toContain("is working on TST-4 now")
+  })
+
+  it("shows a file changed outside the app", async () => {
+    api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [own({ changedOutside: true, file: { persona: "Somebody else's words", engine: "claude", model: null } })] }))
+    renderPage()
+    expect((await screen.findByText("Changed outside the app")).closest("details")?.textContent).toContain("Somebody else's words")
   })
 })

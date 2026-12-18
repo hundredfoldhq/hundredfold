@@ -653,6 +653,35 @@ in People.
   off. Every member has the limit of runs a day. One who was ever given a monthly limit keeps it over their runs after being turned
   off, so turning somebody off never takes a limit away. A limit of 0 stops the runs as well.
 
+### Making, changing and removing one (C88)
+
+**As built.** `POST /api/member/employees`, `PATCH` and `DELETE /api/member/employees/:name`, and `GET /api/member/employees`, under the member router: a
+member's browser session is the only way in (an owner, a browser with no account, a paired browser, the gateway's own token and a held session
+are none of them a member, and `HELD_ROUTES` has none of these). They are the one write that makes any personal employee
+(`personal-employee-make.ts`) and the one removal an owner's route goes through (`personal-employee-remove.ts`); the owner's route shares both.
+
+- **Four fields, all four to make one**: `displayName`, `persona`, `engine`, `model`. Anything else is a 400. The engine and model must be ones the owners ticked
+  (`mayChoose`, while their employees are on), the engine one that can be held, and the model one that engine offers. It is judged again inside
+  the write, on a change against the engine and model together as they will be, and the turn's own check stays as it is. A change that touches
+  neither (words only) stays possible while their employees are off.
+- **May they make one** is `memberMakeRefusal` (`gateway/member-employees-rule.ts`), which the route and the list's `mayMakeEmployees` both ask: their owners' allowance is on
+  (`employees_not_allowed`, `employees_off`), the operator's account is settled (`operator_account_unset`, the refusal an owner gets), the list of attempts
+  is complete (`employees_being_checked`, through `attemptsComplete()` in `version-gate.ts`; `ATTEMPTS_COMPLETE` is not changed here, so members stay shut until it is) and
+  they have fewer than ten (`employees_at_limit`). A refusal is a 409 with its code and plain words, and `GET /api/member/employees` and `GET /api/member/chats`
+  carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with its ticked models; no prices, no account names).
+- **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
+  also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words. An employee that is not
+  theirs answers as a made-up name does: the same status and body.
+- **The display name is the member's words and can reach others**: one line of visible characters, at most 80 (`own-employee-words.ts`: no control, format, bidi,
+  invisible, line-separator or odd-space characters; only plain spaces are trimmed), judged by the route and again inside the write. Where it reaches a turn that is not
+  held, a board member's own employee is taken out (`isMemberOwnedEmployee`: a row whose person is not an active owner, read live): the roster and the organisation
+  text of every turn (`resolveTurnHierarchy`), `list_employees`, `find_employees` and `get_employee` (`/api/org` and `/api/org/employees/:name`, which show them to a person in the app and to nobody else),
+  the global search and the words the search knows, and a plugin's list. What stays is the author label, one line (`"<name> (for <member>, a board member)"`, as before) in which the
+  name is read again from the file and left out of brackets, quotes and anything hidden, and is the file's name where it will not do; it is on a Todo's creator, its events, its comments and the words a company employee is woken with.
+  The persona reaches nobody but that employee's own held turn (every persona reader already hid it from a person that is not its own).
+- The screen is `Your employees` (`/employees`): the list of employees with Change and Remove (Remove asks first and says its chats are kept), the form (name, what it does, engine and model from the choices) under
+  **Add an employee**, which carries the machine notice and, when they may not add one, the gateway's reason.
+
 ### What the operator sees (C97)
 
 Every owner sees the same, since this is about the company's money and machine.

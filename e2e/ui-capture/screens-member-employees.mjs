@@ -22,6 +22,16 @@ const CHATS = [
   chat('work-2', { kind: 'todo-work', todo: { id: 'DEMO-9', title: null }, lastActivity: ago(60 * 5) }),
 ]
 
+// What `GET /api/member/employees` says: their own employees with their words, whether they may make one and why not, and what they may pick from.
+const OWN = (employee) => ({ ...employee, persona: `${employee.displayName} helps with ${employee.name === PLANNER.name ? 'planning the week and the dentist' : 'reading and reports'}.` })
+const WHY = {
+  none: { code: 'employees_not_allowed', message: 'Your owners have not allowed assistants for you yet. Ask one of them to turn them on.' },
+  checking: { code: 'employees_being_checked', message: 'Assistants are not ready on this machine yet: the engines are still being checked. Try again later.' },
+  full: { code: 'employees_at_limit', message: 'You have 10 employees, the most you can have. Remove one to add another.' },
+}
+const PICK = { engines: [{ engine: 'claude', models: ['sonnet', 'opus'] }, { engine: 'opencode', models: ['gpt-5.5'] }] }
+const standing = (over = {}) => ({ employees: [OWN(PLANNER), OWN(RESEARCHER)], mayMakeEmployees: true, max: 10, choices: PICK, ...over })
+
 const listing = (over = {}) => ({ chats: CHATS, hasMore: false, next: null, employees: [PLANNER, RESEARCHER], mayMakeEmployees: false, ...over })
 
 const message = (id, role, content, extra = {}) => ({ id, role, content, timestamp: NOW - 60_000, ...extra })
@@ -36,8 +46,13 @@ const opened = (over = {}, messages) => ({
   hasOlder: false,
 })
 
+const withEmployees = (body) => async (page) => {
+  await page.route('**/api/member/employees', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: body }) : route.fallback()))
+}
+
 const member = async (page) => {
   await asMember(page)
+  await withEmployees(standing({ makeRefusal: undefined }))(page)
   // Their own employees' chats, from the member routes (call C95).
   await page.route('**/api/member/chats?*', (route) => route.fulfill({ json: listing() }))
   await page.route('**/api/member/chats', (route) => route.fulfill({ json: listing() }))
@@ -95,11 +110,79 @@ export const MEMBER_EMPLOYEE_SCREENS = [
     name: 'member-employees-none', title: "Member, their employees before an owner has allowed any", url: () => '/employees', ready: 'An owner has to allow them first',
     setup: async (page) => {
       await asMember(page)
+      await withEmployees(standing({ employees: [], mayMakeEmployees: false, choices: { engines: [] }, makeRefusal: WHY.none }))(page)
       await page.route('**/api/member/chats*', (route) => route.fulfill({ json: listing({ chats: [], employees: [] }) }))
     },
     ...BLOCK_SW,
   },
   { name: 'member-employees', title: 'Member, their employees, chats and Todo work', url: () => '/employees', ready: 'Plan my week', setup: member, ...BLOCK_SW },
+  {
+    name: 'member-employees-allowed-none', title: 'Member, allowed and with no employee yet: the button and the notice', url: () => '/employees', ready: 'You have no employees yet. Add one below.',
+    setup: async (page) => {
+      await asMember(page)
+      await withEmployees(standing({ employees: [] }))(page)
+      await page.route('**/api/member/chats*', (route) => route.fulfill({ json: listing({ chats: [], employees: [] }) }))
+    },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employees-add', title: 'Member, the form to add an employee, with the machine notice', url: () => '/employees', ready: 'Plan my week', setup: member,
+    prepare: async (page) => {
+      await page.getByTestId('add-employee-button').click()
+      await page.getByLabel('Name').fill('Scribe')
+      await page.getByLabel('What it does').fill('Writes up my meetings and keeps the notes tidy.')
+      await page.getByTestId('add-employee').scrollIntoViewIfNeeded()
+    },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employees-add-refused', title: "Member, the form with the gateway's refusal under it", url: () => '/employees', ready: 'Plan my week',
+    setup: async (page) => {
+      await member(page)
+      await page.route('**/api/member/employees', (route) => (route.request().method() === 'POST'
+        ? route.fulfill({ status: 400, json: { error: 'claude / sonnet: that model is not one your owners have allowed' } }) : route.fallback()))
+    },
+    prepare: async (page) => {
+      await page.getByTestId('add-employee-button').click()
+      await page.getByLabel('Name').fill('Scribe')
+      await page.getByLabel('What it does').fill('Writes up my meetings.')
+      await page.getByRole('button', { name: 'Add', exact: true }).click()
+      await page.getByTestId('own-employee-error').waitFor()
+      await page.getByTestId('add-employee').scrollIntoViewIfNeeded()
+    },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employees-change', title: 'Member, changing an employee', url: () => '/employees', ready: 'Plan my week', setup: member,
+    prepare: async (page) => { await page.getByRole('button', { name: "Change Sam's planner" }).click(); await page.getByTestId('own-employee-form').scrollIntoViewIfNeeded() },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employees-remove', title: 'Member, asked before removing one: its chats are kept', url: () => '/employees', ready: 'Plan my week', setup: member,
+    prepare: async (page) => { await page.getByRole('button', { name: "Remove Sam's planner" }).click(); await page.getByRole('group').first().scrollIntoViewIfNeeded() },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employees-off', title: 'Member, turned off by an owner: why they may not add one', url: () => '/employees', ready: 'Plan my week',
+    setup: async (page) => {
+      await member(page)
+      await withEmployees(standing({ mayMakeEmployees: false, choices: { engines: [] }, makeRefusal: { code: 'employees_off', message: 'Your owners have turned your assistants off. Ask one of them to turn them on again.' } }))(page)
+    },
+    prepare: async (page) => { await page.getByTestId('add-employee-why').scrollIntoViewIfNeeded() },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employees-checking', title: 'Member, the engines are still being checked: why they may not add one', url: () => '/employees', ready: 'Plan my week',
+    setup: async (page) => { await member(page); await withEmployees(standing({ mayMakeEmployees: false, makeRefusal: WHY.checking }))(page) },
+    prepare: async (page) => { await page.getByTestId('add-employee-why').scrollIntoViewIfNeeded() },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employees-full', title: 'Member, at ten employees: why they may not add one', url: () => '/employees', ready: 'Plan my week',
+    setup: async (page) => { await member(page); await withEmployees(standing({ mayMakeEmployees: false, makeRefusal: WHY.full }))(page) },
+    prepare: async (page) => { await page.getByTestId('add-employee-why').scrollIntoViewIfNeeded() },
+    ...BLOCK_SW,
+  },
   {
     name: 'member-employee-chat', title: 'Member, a chat that an owner stopped', url: () => '/employees/chat-week', ready: 'Friday, then. Put it in.',
     setup: onlyChat(opened({ status: 'idle', stopped: { by: 'owner', reason: 'turned-off', at: ago(3) } })), ...BLOCK_SW,

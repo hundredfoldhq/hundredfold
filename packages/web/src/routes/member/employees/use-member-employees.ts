@@ -1,0 +1,23 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { accountsApi, type MemberEmployeeFields } from "@/lib/accounts-api"
+
+/* A board member's own employees as `/api/member/employees` gives them (calls C88 and C96). The one question the screen asks of making one is the
+ * gateway's answer in this list; making, changing and removing read it again, and the chat lists too, since they carry the same employees. */
+
+export const MEMBER_EMPLOYEES_KEY = ["member", "employees"] as const
+/** The chats' own key family (use-member-chats.ts), by its prefix: a change here is a change there. */
+const CHATS = ["member", "chats"] as const
+
+export function useMemberEmployees() {
+  return useQuery({ queryKey: MEMBER_EMPLOYEES_KEY, queryFn: accountsApi.listMemberEmployees, retry: false })
+}
+
+export function useEmployeeChanges() {
+  const queryClient = useQueryClient()
+  const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: MEMBER_EMPLOYEES_KEY }), queryClient.invalidateQueries({ queryKey: CHATS })])
+  return {
+    make: useMutation({ mutationFn: (fields: MemberEmployeeFields) => accountsApi.makeMemberEmployee(fields), onSuccess: refresh }),
+    change: useMutation({ mutationFn: ({ name, fields }: { name: string; fields: Partial<MemberEmployeeFields> }) => accountsApi.changeMemberEmployee(name, fields), onSuccess: refresh }),
+    remove: useMutation({ mutationFn: (name: string) => accountsApi.removeMemberEmployee(name), onSuccess: refresh }),
+  }
+}
