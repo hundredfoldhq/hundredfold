@@ -39,3 +39,6 @@ export function labelName(displayName: string | undefined, fallback: string): st
 
 /** What a chat of an employee that was removed is shown as being with: its file, and so its display name, are gone, and its file name is not a name. */
 export const REMOVED_EMPLOYEE = "A removed employee";
+
+/** What a board member's employee is filed under before its random id: none of their words are in it. */
+export const MEMBER_NAME_PREFIX = "assistant-";

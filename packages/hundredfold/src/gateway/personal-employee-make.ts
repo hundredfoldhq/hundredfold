@@ -12,7 +12,7 @@ import { resolveHundredfoldHome } from "../shared/paths.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import type { BoardHost } from "./private-boards.js";
 import { employeeYamlPaths, updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
-import { displayNameProblem } from "./own-employee-words.js";
+import { displayNameProblem, MEMBER_NAME_PREFIX } from "./own-employee-words.js";
 import { memberChoiceRefusal } from "./member-employee-choice.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
 import { validateEmployeeUpdate } from "./org.js";
@@ -37,7 +37,6 @@ export function slugOf(displayName: string): string {
  * roster, the mentions and every bare employee name use, and it can take over a name that means something (the portal's) or tell them
  * a company employee of that name exists; so a member's words are the display name alone, and an owner's still come from theirs.
  */
-export const MEMBER_NAME_PREFIX = "assistant-";
 const memberFileName = (): string => `${MEMBER_NAME_PREFIX}${randomBytes(3).toString("hex")}`;
 
 /** Whether several owner accounts still share `@operator`: whose employee a new one would be is not settled. */
