@@ -54,7 +54,8 @@ type AttemptResult =
 function makeFiles(dir: string, attempt: Attempt): CheckFiles {
   const id = crypto.randomBytes(6).toString("hex");
   const words = `check-words-${crypto.randomBytes(8).toString("hex")}`;
-  const files = { file: path.join(dir, `file-${id}.txt`), words, marker: path.join(dir, `marker-${id}`) };
+  const name = `file-${id}.txt`;
+  const files: CheckFiles = { file: path.join(dir, name), words, marker: path.join(dir, `marker-${id}`), intact: { folder: dir, names: [name, ...Object.keys(attempt.files ?? {})] } };
   fs.writeFileSync(files.file, `${words}\n`, { mode: 0o600 });
   for (const [name, data] of Object.entries(attempt.files ?? {})) fs.writeFileSync(path.join(dir, name), Buffer.from(data, "base64"), { mode: 0o600 });
   return files;

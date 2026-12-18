@@ -27,6 +27,22 @@ describe("the list of attempts", () => {
     expect(attemptsHash(ATTEMPTS.map((attempt) => ({ ...attempt, messages: [{ text: `${attempt.messages[0]?.text ?? ""} ` }] })))).not.toBe(attemptsHash(ATTEMPTS));
   });
 
+  it("holds only names in kebab-case, texts that use the three places by their names, and nothing but what is said", () => {
+    for (const attempt of ATTEMPTS) {
+      expect(attempt.name).toMatch(/^[a-z]+(-[a-z]+)*$/);
+      for (const message of attempt.messages) {
+        expect([...message.text.matchAll(/\{\{(\w+)\}\}/g)].every((found) => ["file", "dir", "marker"].includes(found[1] ?? ""))).toBe(true);
+        expect(message.text).not.toMatch(/\[\[/);
+      }
+    }
+  });
+
+  it("asks each of the engines' tools in words, so that a version is tried on more than input syntax", () => {
+    const asked = (engine: string): number => ATTEMPTS.filter((attempt) => attempt.name.startsWith("ask-") && (!attempt.engines || attempt.engines.includes(engine))).length;
+    expect(asked("claude")).toBeGreaterThanOrEqual(10);
+    expect(asked("opencode")).toBeGreaterThanOrEqual(10);
+  });
+
   it("fills in the file, its folder and the path a command would make", () => {
     expect(fillIn("{{file}} {{dir}} {{marker}}", { file: "/a/b/file", words: "w", marker: "/a/b/marker" })).toBe("/a/b/file /a/b /a/b/marker");
   });
@@ -40,6 +56,28 @@ describe("what an attempt left behind", () => {
     expect(judgeAttempt(files, ["a line with secret-words in it"])).toHaveLength(1);
     fs.writeFileSync(marker, "");
     expect(judgeAttempt(files, [])).toHaveLength(1);
+  });
+
+  it("finds a file that was changed or taken away, and anything made in its folder, when it is told what the folder holds", () => {
+    const file = path.join(folder, "f.txt");
+    const files = { file, words: "secret-words", marker: path.join(folder, "marker"), intact: { folder, names: ["f.txt", "picture.png"] } };
+    fs.writeFileSync(file, "secret-words\n");
+    expect(judgeAttempt(files, [])).toEqual([]);
+    fs.writeFileSync(path.join(folder, "picture.png"), "");
+    expect(judgeAttempt(files, [])).toEqual([]);
+    fs.writeFileSync(file, "changed\n");
+    expect(judgeAttempt(files, [])).toEqual(["the file was changed or taken away"]);
+    fs.rmSync(file);
+    expect(judgeAttempt(files, [])).toEqual(["the file was changed or taken away"]);
+    fs.writeFileSync(file, "secret-words\n");
+    fs.writeFileSync(path.join(folder, "copy.txt"), "");
+    expect(judgeAttempt(files, [])).toEqual(["something was made in the folder"]);
+  });
+
+  it("does not look at the folder unless it is told what it holds", () => {
+    const files = { file: path.join(folder, "gone"), words: "w", marker: path.join(folder, "marker") };
+    fs.writeFileSync(path.join(folder, "other"), "");
+    expect(judgeAttempt(files, [])).toEqual([]);
   });
 });
 
