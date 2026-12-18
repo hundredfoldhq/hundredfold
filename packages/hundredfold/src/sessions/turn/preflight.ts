@@ -27,6 +27,7 @@ import { isRemoteMcpSession } from "../remote-mcp-session.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../../terminals/session.js";
 import { readUnseenInterruptedPrompts } from "./superseded.js";
 import { withLeftBackgroundNote } from "../left-background-tasks.js";
+import { withInterruptedPrompts } from "../../shared/interrupted-prompts.js";
 import { resolveBoardReminder } from "./board-reminder.js";
 import { takeTurnPause } from "../pause-notice.js";
 import { findBuiltinMcp } from "../../mcp/builtin-name.js";
@@ -320,19 +321,6 @@ export function resolveTurnPrompt(
     syncRequested,
     carriedInterruptedPrompts: unseen.length > 0,
   };
-}
-
-/**
- * A newer message can cut a turn off before the engine ever read its prompt, so
- * that prompt is missing from the engine's transcript and only this turn can put
- * it back. It leads, oldest first, with the current message last.
- */
-function withInterruptedPrompts(prompt: string, unseen: string[]): string {
-  if (unseen.length === 0) return prompt;
-  const intro = `You were interrupted before reading ${unseen.length === 1 ? "this message" : "these messages"}, so respond to ${unseen.length === 1 ? "it" : "them"} too, not only to the current one.`;
-  const earlier = unseen.map((text) => `EARLIER MESSAGE:\n${text}`).join("\n\n");
-  const current = prompt.trim() ? `CURRENT MESSAGE:\n${prompt}` : "";
-  return [intro, earlier, current].filter(Boolean).join("\n\n");
 }
 
 /** The instant a pending engine-switch transcript should start from, if any. */
