@@ -13,6 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { LoadBoundary, LoadingScrim, useIdlePreload } from "@/components/ui/lazy-overlay"
 import { onGatewaySwitcherRequest } from "./gateway-switcher-request"
 
 const NativeWorkspaceSwitcher = lazy(async () => {
@@ -21,10 +22,16 @@ const NativeWorkspaceSwitcher = lazy(async () => {
 })
 
 // The launcher is on every page; its create dialog is only opened from the menu.
+const loadCreateWorkspaceDialog = () => import("./create-workspace-dialog")
 const CreateWorkspaceDialog = lazy(async () => {
-  const module = await import("./create-workspace-dialog")
+  const module = await loadCreateWorkspaceDialog()
   return { default: module.CreateWorkspaceDialog }
 })
+
+/** Starts the dialog's fetch; a failure is reported when the dialog is opened, not on hover. */
+export function preloadCreateWorkspaceDialog(): void {
+  void loadCreateWorkspaceDialog().catch(() => {})
+}
 
 export type { WorkspaceInfo } from "@/lib/api"
 
@@ -160,6 +167,7 @@ export function WorkspaceLauncher({
   trigger = "icon",
   addLabel = "Add workspace",
   onOpenChange,
+  addPreload,
 }: {
   workspaces: WorkspaceInfo[]
   onAdd: () => void
@@ -178,6 +186,8 @@ export function WorkspaceLauncher({
   addLabel?: string
   /** Told when the menu opens or closes, so a host can refresh what the rows say. */
   onOpenChange?: (open: boolean) => void
+  /** Starts the fetch for what the Add row opens, on hover, focus or touch. */
+  addPreload?: () => void
 }) {
   const [showOffline, setShowOffline] = useState(false)
   const [open, setOpen] = useState(false)
@@ -295,6 +305,7 @@ export function WorkspaceLauncher({
         <DropdownMenuSeparator className="mx-2 my-1 bg-[var(--separator)]" />
         <DropdownMenuItem
           onSelect={onAdd}
+          {...(addPreload ? { onPointerEnter: addPreload, onFocus: addPreload, onTouchStart: addPreload } : {})}
           className="min-h-10 rounded-[10px] px-2.5 text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-secondary)] focus:bg-[var(--fill-secondary)] focus:text-[var(--text-primary)]"
         >
           <Plus size={17} aria-hidden />
@@ -317,6 +328,7 @@ function BrowserWorkspaceSwitcher({ className, trigger }: { className?: string; 
   const startWorkspace = useStartWorkspace()
   const [creating, setCreating] = useState(false)
   const [startError, setStartError] = useState<{ id: string; message: string } | null>(null)
+  useIdlePreload(preloadCreateWorkspaceDialog)
 
   async function handleStart(workspace: WorkspaceInfo) {
     setStartError(null)
@@ -335,14 +347,17 @@ function BrowserWorkspaceSwitcher({ className, trigger }: { className?: string; 
         trigger={trigger}
         workspaces={data}
         onAdd={() => setCreating(true)}
+        addPreload={preloadCreateWorkspaceDialog}
         onStart={(workspace) => void handleStart(workspace)}
         startingId={startWorkspace.isPending ? startWorkspace.variables : undefined}
         startError={startError}
       />
       {creating && (
-        <Suspense fallback={null}>
-          <CreateWorkspaceDialog open onOpenChange={setCreating} />
-        </Suspense>
+        <LoadBoundary what="The create workspace dialog" onFailed={() => setCreating(false)}>
+          <Suspense fallback={<LoadingScrim testId="create-workspace-loading" />}>
+            <CreateWorkspaceDialog open onOpenChange={setCreating} />
+          </Suspense>
+        </LoadBoundary>
       )}
     </>
   )

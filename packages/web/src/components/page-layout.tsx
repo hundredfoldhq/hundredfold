@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { NavRibbon } from "./pill-nav"
 import { MobileTabBar } from "./chat/mobile-tab-bar"
 import { StatusBar } from "./status-bar"
+import { LoadBoundary } from "@/components/ui/lazy-overlay"
 import { useCoarsePointer } from "./edge-back/use-coarse-pointer"
 import { cn } from "@/lib/utils"
 import { useOnboarding } from "@/hooks/use-onboarding"
@@ -193,9 +194,11 @@ function OperatorPageLayout({ children, chromeless, hideMobileTabBar }: { childr
           {/* Before the live view in DOM order, which is what puts the previous
               view underneath it while the drag is running. */}
           {coarsePointer && (
-            <Suspense fallback={null}>
-              <EdgeBackLayer contentRef={content} />
-            </Suspense>
+            <LoadBoundary what="The back gesture" onFailed={() => {}}>
+              <Suspense fallback={null}>
+                <EdgeBackLayer contentRef={content} />
+              </Suspense>
+            </LoadBoundary>
           )}
           <div
             ref={content}
