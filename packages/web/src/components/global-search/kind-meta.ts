@@ -11,7 +11,7 @@ export interface KindMeta {
 
 export const KIND_META: Record<SearchKind, KindMeta> = {
   todo: { label: "Todo", plural: "Todos", Icon: ListChecks },
-  session: { label: "Session", plural: "Sessions", Icon: MessageSquare },
+  session: { label: "Session", plural: "Chats", Icon: MessageSquare },
   note: { label: "Note", plural: "Notes", Icon: NotebookPen },
   employee: { label: "Employee", plural: "People", Icon: Users },
   cron: { label: "Cron job", plural: "Cron", Icon: Clock },

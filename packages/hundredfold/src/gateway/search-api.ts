@@ -235,6 +235,7 @@ function searchGlobalRoute(res: ServerResponse, url: URL, options: SearchApiOpti
     home: options.context.hundredfoldHome ?? HUNDREDFOLD_HOME,
     visibility: options.visibility(),
     mayReadPersona: personaReaderOfReader(options.visibility().reader),
+    showsMemberEmployees: options.visibility().reader.kind === "person",
   });
   if (!outcome.ok) return badRequest(res, outcome.error);
   return json(res, outcome.value);

@@ -169,6 +169,11 @@ and no files), through routes under `/api/member/chats`, and with nobody else's;
 not exist. `/ws/pty/*` and `/ws/voice/*` stay closed. A member has the chat frames of their own chats on the `/ws` socket they already have.
 Which owner may see what of a member's chats is C97: the count, the cost and the stop, never the words.
 
+*(Spec 013, C88 and C94, built for the gateway.)* A member makes, changes and removes their own employees through `/api/member/employees`: routes that only a member's
+browser session reaches, which share the write and the removal of the owner's route, and which the held router has none of. One function (`memberMakeRefusal`) says whether they may,
+and the list's `mayMakeEmployees` and the route both ask it. The display name they chose is kept out of every roster, organisation read, search and plugin list that a turn which is
+not held can reach; the author label is where it shows.
+
 **Accounts require gateway auth.** Where `shouldRequireGatewayAuth` is false (loopback-only,
 no auth), every same-origin browser is the operator, so a member identity would be
 meaningless. There, every account endpoint other than reading state refuses with a message

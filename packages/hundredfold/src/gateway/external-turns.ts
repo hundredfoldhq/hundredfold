@@ -5,6 +5,8 @@ import { notifyParentOfExternalTurn } from "../sessions/callbacks.js";
 import { recordMessageEvent, recordReply } from "../sessions/message-events.js";
 import { initDb } from "../shared/db.js";
 import { comparablePrompt, withoutPlainMarks } from "../shared/plain-prompt.js";
+import { withoutPlatformContextRefresh } from "../shared/platform-context-refresh.js";
+import { withoutInterruptedPrompts } from "../shared/interrupted-prompts.js";
 import { findTranscriptOfSession } from "./session-claude-profile.js";
 import type { HookPayload } from "./hook-registry.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -126,7 +128,9 @@ export function transcriptEntryText(obj: any): { role: "user" | "assistant"; con
   if (isControlText(content)) return null;
   // The gateway appends the board reminder and a pause notice to the prompt it sends; the session's message is what the sender wrote.
   // The voice envelope sits behind the left-background note, so it comes off second.
-  if (obj.type === "user") content = withoutVoiceEnvelope(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(content)))));
+  // On a resumed session the platform context refresh stands in front of all of it (spawnPrompt), so it comes off first.
+  // The messages an interrupt kept from the engine wrap the prompt inside the left-background note, around the voice envelope.
+  if (obj.type === "user") content = withoutVoiceEnvelope(withoutInterruptedPrompts(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content)))))));
   if (!content.trim()) return null;
   return { role: obj.type, content: content.trim() };
 }

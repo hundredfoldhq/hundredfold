@@ -4,6 +4,7 @@ import { toolDetailFromWire, type ToolDetailView } from "@/lib/tool-summary"
 import { memberAttachmentPath } from "@/lib/member-source"
 import type { TodoStopCauseWire } from "@/lib/parked"
 import type { DecisionWire } from "@/lib/decision-wire"
+import type { TodoDispatchWire } from "@/lib/session-tree-api"
 import type {
   CreateNoteInput,
   NoteDocumentResponse,
@@ -661,6 +662,10 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   blockReason?: WorkItemBlockReasonWire | null
   /** As on the compact row: present while a decision is open on this Todo. */
   openDecision?: DecisionWire
+  /** Whether Dispatch would start now, or why not (optional: older gateways omit it; the session tree carries the same answer). */
+  dispatch?: TodoDispatchWire
+  /** Client-side: when the request that brought `dispatch` started (ms). Local cache writes keep it, so it dates the verdict, not the cache entry. */
+  dispatchAsOf?: number
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */

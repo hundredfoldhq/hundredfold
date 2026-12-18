@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initDb } from "../../../shared/db.js";
 import { CONFIG_TOP_LEVEL_KEYS } from "../../../shared/config.js";
-import { BEING_CHECKED, NOT_AVAILABLE, gateVerdict, readGate, writeGate } from "../version-gate.js";
+import { BEING_CHECKED, NOT_AVAILABLE, attemptsComplete, gateVerdict, readGate, writeGate } from "../version-gate.js";
 
 /** While the list of attempts is not finished, no version of an engine passes, and nothing outside the code can say otherwise. */
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: false }));
@@ -40,6 +40,23 @@ describe("while the list of attempts is not finished", () => {
     startHoldCheck("claude", "2.1.348", { run });
     expect(run).not.toHaveBeenCalled();
     expect(readGate("claude", "2.1.348").status).toBe("unchecked");
+  });
+
+  it("is told to the rule that lets a member make an employee by one small function, which is the only way it reads it", () => {
+    expect(attemptsComplete()).toBe(false);
+    const rule = fs.readFileSync(path.join(src, "gateway/member-employees-rule.ts"), "utf-8");
+    expect(rule).toMatch(/import \{ attemptsComplete \} from "..\/sessions\/held\/version-gate.js"/);
+    expect(rule).not.toMatch(/ATTEMPTS_COMPLETE|check\/attempts/);
+    const read = fs.readFileSync(path.join(src, "sessions/held/version-gate.ts"), "utf-8");
+    expect(read).toMatch(/export const attemptsComplete = \(\): boolean => ATTEMPTS_COMPLETE;/);
+  });
+
+  it("keeps a member from making an employee: the rule says the engines are being checked, however much else is in order", async () => {
+    const { memberMakeRefusal } = await import("../../../gateway/member-employees-rule.js");
+    const { allowMember } = await import("../member-allowance.js");
+    const db = initDb();
+    allowMember(db, "user:list-complete-member", { limitUsd: 10, engines: ["claude"], models: ["sonnet"], account: null }, "operator");
+    expect(memberMakeRefusal(db, "user:list-complete-member")?.code).toBe("employees_being_checked");
   });
 
   it("is not changed by the environment", () => {

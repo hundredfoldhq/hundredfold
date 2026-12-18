@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountsError } from "@/lib/accounts-api"
 import { chat } from "./fixtures"
 
+vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock("@/components/markdown-view", () => ({ MarkdownView: ({ content }: { content: string }) => <span>{content}</span> }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "light" }) }))
@@ -87,6 +88,27 @@ describe("one chat of a member's with their own employee", () => {
     api.openMemberChat.mockResolvedValue(opened(over))
     renderChat()
     expect(await screen.findByTestId(notice)).toBeTruthy()
+    expect(screen.queryByTestId("chat-composer")).toBeNull()
+  })
+
+  it.each([
+    ["one that was stopped when it was removed", { closed: true, employeeRemoved: true, stopped: { by: "you" as const, reason: "removed" as const, at: "2026-01-01T00:00:00Z" }, status: "interrupted" as const }],
+    ["one that was idle when it was removed", { closed: true, employeeRemoved: true }],
+  ])("says the employee was removed, and offers no composer and no 'send a message', for %s", async (_name, over) => {
+    api.openMemberChat.mockResolvedValue(opened(over))
+    renderChat()
+    expect((await screen.findByTestId("chat-employee-removed")).textContent).toContain("You removed this employee")
+    expect(screen.queryByTestId("chat-composer")).toBeNull()
+    expect(screen.queryByTestId("chat-closed")).toBeNull()
+    expect(screen.queryByText(/Send a message to start it again/)).toBeNull()
+  })
+
+  it("says plainly that the employee can no longer be read, not that they removed it, and offers no composer", async () => {
+    api.openMemberChat.mockResolvedValue(opened({ closed: true, employeeUnreadable: true, employeeName: "An employee that can no longer be read" }))
+    renderChat()
+    expect((await screen.findByTestId("chat-employee-unreadable")).textContent).toContain("can no longer be read")
+    expect(screen.queryByTestId("chat-employee-removed")).toBeNull()
+    expect(screen.queryByTestId("chat-closed")).toBeNull()
     expect(screen.queryByTestId("chat-composer")).toBeNull()
   })
 

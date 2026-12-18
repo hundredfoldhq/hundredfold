@@ -26,6 +26,7 @@ import { PropsRail } from "./props-rail"
 import { invalidateTodoCaches } from "../todo-edit-request"
 import { SessionDirectoryProvider } from "./session-ref"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
+import { freshestDispatch } from "./dispatch-verdict"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
 import { MovedLabel } from "../moved-label"
@@ -267,6 +268,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       railSession={railSession}
       idleSession={idleSession}
       sessionTree={sessionTree}
+      dispatch={freshestDispatch(detail, sessionTree)}
       dispatchPending={dispatchTodo.isPending}
       onDispatch={caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined}
       onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}

@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
+import { decodeGatewayEvent } from "@hundredfold/gateway-events";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
@@ -94,6 +95,8 @@ describe("a member's socket, told of their own chat", () => {
     expect(socket.frames.map((frame) => frame.payload.action)).toEqual(["created", "started", "updated", "completed", "interrupted", "stopped", "archived", "queued", "message"]);
     expect(socket.frames[0]!.payload).toMatchObject({ id: chat, status: "idle", archived: false, stopped: null, closed: false });
     expect(Object.keys(socket.frames[0]!.payload).sort()).toEqual(["action", "archived", "closed", "id", "lastActivity", "status", "stopped", "title"]);
+    // Every frame is one the shared registry decodes, whose guard accepts these fields and no others.
+    for (const frame of socket.frames) expect(decodeGatewayEvent(frame), JSON.stringify(frame)).not.toBeNull();
     const everything = socket.raw.join("");
     for (const secret of ["/srv/where", "engine-1234", "4.2", "elsewhere", "secret-input", "Bash", "excerpt"]) expect(everything, secret).not.toContain(secret);
     h.rt.memberSockets.remove(socket);
@@ -108,6 +111,7 @@ describe("a member's socket, told of their own chat", () => {
     expect(socket.frames).toHaveLength(3);
     expect(socket.frames[0]!.payload).toEqual({ id: chat, type: "text", content: "Good ", streamBlock: 2, offset: 0 });
     expect(socket.frames[2]!.payload.content).toBe("could not run …");
+    for (const frame of socket.frames) expect(decodeGatewayEvent(frame), JSON.stringify(frame)).not.toBeNull();
     expect(socket.raw.join("")).not.toContain("/srv/where");
     h.rt.memberSockets.remove(socket);
   });
