@@ -287,27 +287,14 @@ describe("member request source", () => {
     expect(org.departments).toEqual(["platform"])
   })
 
-  it("lists a member's own employees in the org under their personal board, by display name, ahead of anyone only seen on a Todo", async () => {
+  it("builds the org's employees from the member's people, own ones included, by display name and department", async () => {
     request.mockImplementation(async (path: string) =>
-      path === "/api/member/boards" ? ok({ boards: [{ department: "me", role: "owner", prefix: "ME", personal: true, private: true }, { department: "platform", role: "viewer", prefix: "PLT" }] })
-        : path === "/api/member/people" ? ok({ people: [], employees: [{ name: "assistant-ab12", displayName: "Planner Pat", department: "platform" }, { name: "mason", displayName: "Mason", department: "platform" }] })
-          : path.startsWith("/api/member/chats") ? ok({ chats: [], employees: [{ name: "assistant-ab12", displayName: "Planner Pat", engine: "claude", model: null }] })
-            : ok({}))
+      path === "/api/member/boards" ? ok({ boards: [{ department: "me", role: "owner", prefix: "ME", personal: true, private: true }] })
+        : path === "/api/member/people" ? ok({ people: [], employees: [{ name: "assistant-ab12", displayName: "Planner Pat", department: "me" }, { name: "mason", displayName: "Mason" }] })
+          : ok({}))
     const org = (await (await source("/api/org", { method: "GET" })).json()) as { employees: { name: string; displayName: string; department: string }[] }
-    expect(org.employees.find((e) => e.name === "assistant-ab12")).toMatchObject({ displayName: "Planner Pat", department: "me" })
-    expect(org.employees.find((e) => e.name === "mason")).toMatchObject({ department: "platform" })
-    expect(org.employees.filter((e) => e.name === "assistant-ab12")).toHaveLength(1)
-    // One line of the list, not a page of chats.
-    expect(calls().find((c) => c.path.startsWith("/api/member/chats"))?.path).toMatch(/limit=1/)
-  })
-
-  it("still builds the org when the member's own employees cannot be read", async () => {
-    request.mockImplementation(async (path: string) =>
-      path === "/api/member/boards" ? ok({ boards: [{ department: "me", role: "owner", personal: true }] })
-        : path === "/api/member/people" ? ok({ people: [], employees: [{ name: "ada", displayName: "Ada", department: "me" }] })
-          : ok({ error: "off" }, 403))
-    const org = (await (await source("/api/org", { method: "GET" })).json()) as { employees: { name: string }[] }
-    expect(org.employees.map((e) => e.name)).toEqual(["ada"])
+    expect(org.employees).toMatchObject([{ name: "assistant-ab12", displayName: "Planner Pat", department: "me" }, { name: "mason", department: "" }])
+    expect(calls().some((c) => c.path.startsWith("/api/member/chats"))).toBe(false)
   })
 
   it("gives a Todo to an employee, or takes it off, on the member's own assign route", async () => {

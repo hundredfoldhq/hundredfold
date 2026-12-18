@@ -609,8 +609,7 @@ operator's planner. This is where it stops being free:
 from a card's menu, the Employee circle on a card or row, and the Todo page's Agent row, chip and Start button (`web: routes/todos`). Each
 goes through the one member source (`lib/member-source.ts`): `POST /api/work-items/:id/assign` and `/dispatch` become `…/api/member/todos/:id/assign`
 and `/start`, taking the employee off by the edit lane's `assignee: null` is the same assign route, and a start for later is refused in the
-browser, since nothing a member starts runs on a timer. The employees offered are the member's own, read from the employees of `GET /api/member/chats`
-and filed in the org under their personal board's department, so every picker (card menu, circle, Todo page, phone sheet) offers that board's own
+browser, since nothing a member starts runs on a timer. The employees offered are the member's own, read from `GET /api/member/people` (which lists them whether or not one holds a Todo, under their personal board's department), so every picker (card menu, circle, Todo page, phone sheet) offers that board's own
 employees and nobody else, by display name; on any other board a member's pickers are as before. With none of their own the picker says so and leads
 to **Employees**. The control is *Start*, and is there only while a Todo of theirs is held by one of their own employees and is not being
 worked or closed. **An employee "Added before" holds the Todo as the company's:** the screen offers no giving, taking off or starting there (the
@@ -618,7 +617,7 @@ card's menu is Open alone, the circle is not a button, the Agent row shows who a
 gateway's own words. **The repeating Todo editor is unchanged:** the gateway refuses a member `template.assignee` and `template.autoStart`
 (`G/calendar/series-routes.ts`, "the operator's to set"), so a member can still only turn the start switch off. **The calendar's scheduler:** a
 member's planner is refused by the gateway (`planner_not_for_members`), so the planner row says the scheduler plans without an employee of its own and
-leads to **Employees**; the gateway's own refusal text still says "come later".
+leads to **Employees**; the gateway's refusal now says the same. A member's tree stays theirs to edit on that board while every assignee in it is one of their own and whatever status their employee reached (the web's `isMemberOnlyTree` takes an own-employee check there, as the gateway's does), and giving, taking off and starting are offered on the Todo page only while the whole tree is theirs. The board's card menu and circle judge the one Todo (a card has no tree), so a company employee elsewhere in that tree is offered the control and refused in the gateway's words. Taking the employee off is sent as the assign route only when it is the whole edit.
 
 ### Member chat (C95)
 

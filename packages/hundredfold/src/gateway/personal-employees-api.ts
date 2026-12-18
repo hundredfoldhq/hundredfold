@@ -29,7 +29,7 @@ import type { ApiContext } from "./api.js";
  *                                           comes off the Todos it holds in backlog or blocked (`todos`); 409 while it is working on one
  *
  * Only the person, and only where `@operator` is one account: where several owners share it, whose employee it would be is not
- * settled (`409 operator_account_unset`). A board member is refused: theirs come later, with limits this does not build. It is
+ * settled (`409 operator_account_unset`). A board member is refused here: theirs are made on their own route, held and limited. It is
  * the operator's surface (control-plane-routes.ts), so neither an agent session nor a member reaches it.
  */
 

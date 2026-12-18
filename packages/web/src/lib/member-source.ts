@@ -108,24 +108,11 @@ async function departmentsStub(): Promise<Response> {
 
 type OrgEmployee = { name: string; displayName?: string; emoji?: string; system?: boolean; department?: string }
 
-/** The member's own employees, as the gateway lists them for a chat. One line of that list is read: the employees ride along with it. */
-async function ownEmployees(): Promise<{ name: string; displayName: string }[]> {
-  const res = await gatewayTransport().request("/api/member/chats?limit=1", { method: "GET" })
-  if (!res.ok) return []
-  return ((await res.json()) as { employees?: { name: string; displayName: string }[] }).employees ?? []
-}
-
+/** The employees come from `GET /api/member/people`: their own (under their personal board's department, which is how the screens tell
+ *  them from a company employee the board was lent) and whoever else is on their Todos, each with its display name. */
 async function orgStub(): Promise<Response> {
-  const [boards, peopleRes, own] = await Promise.all([memberBoards(), gatewayTransport().request("/api/member/people", { method: "GET" }), ownEmployees()])
-  const seen: OrgEmployee[] = peopleRes.ok ? ((await peopleRes.json()) as { employees?: OrgEmployee[] }).employees ?? [] : []
-  // An own employee is filed under the member's personal board, which is how the screens tell it from a company employee the
-  // board was lent ("Added before"): the pickers offer the board's own department and nobody else.
-  const personal = boards.find((board) => board.personal === true)?.department
-  const mine = new Set(own.map((e) => e.name))
-  const employees: OrgEmployee[] = [
-    ...own.map((e) => ({ name: e.name, displayName: e.displayName, ...(personal ? { department: personal } : {}) })),
-    ...seen.filter((e) => !mine.has(e.name)),
-  ]
+  const [boards, peopleRes] = await Promise.all([memberBoards(), gatewayTransport().request("/api/member/people", { method: "GET" })])
+  const employees: OrgEmployee[] = peopleRes.ok ? ((await peopleRes.json()) as { employees?: OrgEmployee[] }).employees ?? [] : []
   return json({
     departments: boards.map((board) => board.department),
     employees: employees.map((e) => ({
