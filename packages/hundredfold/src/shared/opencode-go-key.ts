@@ -76,7 +76,7 @@ export interface GoKeyDeps {
 }
 
 /** The credential store lookup, with the process environment as a parameter default so the one place it is read is named. */
-function storedKey(provider: string, processEnv: NodeJS.ProcessEnv = process.env): string | undefined {
+export function storedKey(provider: string, processEnv: NodeJS.ProcessEnv = process.env): string | undefined {
   return keyFromDatabase(provider, processEnv) ?? keyFromAuthFile(provider, processEnv);
 }
 

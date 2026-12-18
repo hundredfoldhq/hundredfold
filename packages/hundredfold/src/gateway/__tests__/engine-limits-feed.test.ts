@@ -111,6 +111,44 @@ describe("a provider's own usage reading", () => {
   });
 });
 
+describe("the \"did not answer\" note on an opencode account", () => {
+  const withAccount = {
+    engines: { default: "claude", claude: { bin: "claude", model: "opus" }, opencode: { bin: "opencode", model: "opencode-go/flash", accounts: { "go-a": { provider: "opencode-go" } } } },
+  } as unknown as HundredfoldConfig;
+  const opencodeEmployee = { name: "go-dev", engine: "opencode", model: "opencode-go/flash" } as unknown as Employee;
+  const usageOf = (status: "ok" | "unavailable") => new Map([["opencode-go", status === "ok"
+    ? { source: "go", status, provider: "opencode-go", fetchedAt: new Date().toISOString(), windows: [{ name: "5h", usedPercent: 2 }] }
+    : { source: "go", status, provider: "opencode-go", fetchedAt: new Date().toISOString(), unavailable: { code: "timeout" as const, message: "timeout" } }]]);
+  const accountCard = (feed: EngineLimitsFeed) => feed.read(withAccount, { employees: [opencodeEmployee] }).accounts?.opencode?.[0];
+
+  it("is said while the latest read went unanswered, and gone once a read answers", async () => {
+    let answer: "ok" | "unavailable" = "ok";
+    const sources = fakes({
+      usage: async () => usageOf(answer),
+      engine: async (_config, name) => reading(name, name === "opencode" ? { status: "snapshot", windows: undefined } : {}),
+    });
+    const feed = new EngineLimitsFeed(sources);
+    /** A deliberate refresh under `next`'s answer, once everything it started has settled. */
+    const refreshed = async (next: typeof answer) => {
+      answer = next;
+      feed.refresh(withAccount, { employees: [opencodeEmployee] });
+      await vi.waitFor(() => expect(feed.read(withAccount, { employees: [opencodeEmployee] }).refreshing).toBeUndefined());
+    };
+
+    await refreshed("ok");
+    expect(accountCard(feed)).toMatchObject({ providerUsage: { status: "ok" } });
+    expect(accountCard(feed)?.outOfDate).toBeUndefined();
+
+    await refreshed("unavailable");
+    expect(accountCard(feed)?.outOfDate).toBe(USAGE_UNANSWERED);
+    expect(accountCard(feed)).toMatchObject({ providerUsage: { status: "ok" } });   // the last answered figures stay
+
+    await refreshed("ok");
+    expect(accountCard(feed)?.outOfDate).toBeUndefined();
+    expect(accountCard(feed)).toMatchObject({ providerUsage: { status: "ok" } });
+  });
+});
+
 describe("a slow collector", () => {
   it("never delays an answer, and only its own card says it is loading", async () => {
     const sources = fakes({ engine: async (_config, name) => (name === "codex" ? never() : reading(name)) });
