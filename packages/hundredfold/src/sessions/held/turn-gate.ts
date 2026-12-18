@@ -67,6 +67,23 @@ function versionVerdict(hold: { person: string; toolset: string }, engine: strin
   return readGate(engine, version).status === "checking" ? { ok: true } : { ok: false, waits: false, message: NOT_AVAILABLE };
 }
 
+/**
+ * Why a held turn of an employee would not run on its engine now, asked by a route that must say so before it starts one (a Todo's
+ * Start), or undefined when it would. The words are the ones a chat says in the same case, and a version nobody has tried is started
+ * on, as a turn would. The turn asks again as it begins, so this only decides what the person is told first.
+ */
+export function heldEngineRefusal(engine: string, employee: Pick<Employee, "remoteHost"> | undefined, config: HundredfoldConfig): string | undefined {
+  const reason = engineRefusal({ engine }, employee, config);
+  if (reason) return reason;
+  const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
+  const version = readEngineVersion(engine as "claude" | "opencode", bin);
+  if (!version) return "the engine's version could not be read";
+  const old = versionRefusal(engine, version);
+  if (old) return old;
+  const verdict = gateVerdict(engine, version, startCheck);
+  return verdict.ok ? undefined : verdict.message;
+}
+
 export function heldTurnGate(
   session: Pick<Session, "id" | "engine">,
   employee: Pick<Employee, "remoteHost"> | undefined,

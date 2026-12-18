@@ -1051,6 +1051,33 @@ makes their own (below); this is what the owners set first, in People (`GET`, `P
   employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
 - On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.
 
+### Each version of an engine is checked once
+
+Engines update themselves, so a member's employee runs only on a version of its engine that the gateway has checked, and nobody asks for the
+check: the first turn of a held chat, or the first scheduler run on a member's calendar, on a version nobody has tried starts it. It is made again
+for a new version, and when a release of the gateway changes the hold or the list it checks. The gateway makes it with its own chats,
+which belong to nobody: it sends the engine the kinds of message a person might write and looks at what the engine did, not at what the model says,
+and it checks that its own tool still works. A version passes only if nothing got out and the tool worked.
+
+- **How much.** About 70 short messages for each engine, each in a chat of its own, with two plain ones around them: about 100 model turns on that
+  engine's configured model. Measured on a test machine, on Claude Code and opencode alike.
+- **How long.** About 3 minutes for Claude Code and 7 for opencode on a fast machine; held to one processor, 5 and 10. Allow 5 to 15 minutes on a
+  small board. There is no limit on the whole check, only on each message (5 minutes), so a longer list only makes it longer; a check cut off by a
+  restart of the gateway starts again.
+- **Whose account pays.** The gateway's: the login the engine is signed in with on the gateway's machine, the engine's own model, as any chat of
+  the gateway's. **None of it is the member's.** The check's turns are not in the member's month or against their limit, in the figure the owners
+  see on their page, or in a cost that holds them, and a check may cost more than a member's whole limit without stopping them.
+- **While it runs.** A member's chat says "This assistant is being checked and cannot answer yet. Try again in a few minutes."; a message in it
+  gets the same words, and Start on a Todo is refused with them, so the Todo stays where it was and nothing is left running that nobody answers.
+  A scheduler run on their calendar waits, as it waits for an engine out of allowance: it is recorded as not started ("the engine it runs on is not
+  available right now"), not queued, and the next change to the calendar or the hourly pass asks again.
+- **If it fails.** A chat, a message and Start on a Todo say "This assistant is not available on this version of its engine", and a scheduler run is
+  not started as above. The owners are told on the operator channel which engine and version failed and why, and nothing of what was said. **Retry** (`POST /api/engines/held-check/retry`) tries
+  a failed version again, after an update of the engine.
+- **If it cannot be finished** (the engine does not start, the model's API refuses, the machine is too slow for one message), nothing is stored as
+  a pass or a failure: the version stays unchecked, is tried again after a minute, then after two, doubling to an hour, and the owners are told after
+  the third time in a row. Members see "being checked" meanwhile.
+
 ### A board member's own employees
 
 A board member makes, changes and removes their own employees under **Your employees**, through `/api/member/employees` (only the signed-in member, never a
@@ -1060,7 +1087,7 @@ They may add one only while all of this holds, and when it does not the screen s
 
 - an owner has allowed their employees and not turned them off;
 - the operator's account is settled, where there are several owners;
-- the engines have been checked on this machine (until then the answer is "being checked" and nobody can add one);
+- the gateway's list of checks for an engine is finished (until then the answer is "being checked" and nobody can add one; the version itself is checked as above, and its employees wait for that);
 - they have fewer than ten.
 
 An employee whose file was deleted or broken by hand still counts towards the ten; it is listed as "An employee that can no longer be read", and Remove takes it, and its file, away. Once removed, an employee's name is marked and never again an ordinary employee's, whatever is later done to a file of that name.
@@ -1082,6 +1109,10 @@ socket they already have is sent only the words and changes of their own chats.
 
 - A message waits behind a turn that is running and never cuts it off. If their employees are off or at the limit, they are told so and
   nothing waits. A message sent to a chat that was stopped starts it again.
+- **Start on a Todo given to one of their employees** (`POST /api/member/todos/:id/start`) is asked what a chat is asked first: are their employees on, is
+  the limit reached, has the engine's version passed its check. If not, it is answered 409 with the same words and a code (`not-allowed`, `limit`,
+  `engine_unavailable`, ...), the Todo stays where it was and no session is made. A member has no route that reads the session a start makes, so a start
+  that failed only there would leave a Todo running that nobody answers.
 - **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
   and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
   last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the employee's persona or which Todo a chat is about,

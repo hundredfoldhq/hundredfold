@@ -3,6 +3,10 @@ import { assertWritableTodo, NotMemberEditableError, NotVisibleError, RoleRefuse
 import type { StartTodoDispatcherOptions, StartTodoDispatcherResult } from "./todo-dispatch.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE } from "./todo-dispatch.js";
 import { initDb } from "../shared/db.js";
+import { checkMemberTurn } from "../sessions/held/allowance-check.js";
+import { modelOfTurn } from "../sessions/held/allowance-turn.js";
+import { heldEngineRefusal } from "../sessions/held/turn-gate.js";
+import { orgRegistry } from "./org-registry.js";
 import type { ApiContext } from "./api.js";
 import type { WorkItem } from "../work-items/store.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -39,5 +43,21 @@ export function memberStartRefusal(db: DatabaseType, userId: string, item: WorkI
 export const memberStart = (context: ApiContext): MemberStart => (item, opts) => {
   const refused = memberStartRefusal(initDb(), opts.userId, item);
   if (refused) return { ok: false, status: refused.status, body: refused.body };
+  // Asked before the Todo moves, as a chat is asked before it is made: a member has no way to read the session a start makes, so one that
+  // would only fail there (their assistants off, at the limit, the engine being checked or not available) is told so here and the Todo stays where it was.
+  const turnRefused = memberTurnRefusal(context, opts.userId, item);
+  if (turnRefused) return { ok: false, status: 409, body: turnRefused };
   return startTodoDispatcher(item, context, { ...opts, behind: [memberIdentity(opts.userId)] });
 };
+
+/** Why the employee a Todo is given to could not take a turn now, as the answer to the start, or undefined. */
+function memberTurnRefusal(context: ApiContext, userId: string, item: WorkItem): { error: string; code: string; workItemId: string } | undefined {
+  const config = context.getConfig();
+  const employee = item.assignee ? orgRegistry(config).get(item.assignee) : undefined;
+  if (!employee) return undefined;
+  const verdict = checkMemberTurn(initDb(), config, { person: memberIdentity(userId), toolset: "held-chat", engine: employee.engine, model: modelOfTurn(config, { engine: employee.engine, model: employee.model ?? null }, {}) });
+  if (!verdict.ok) return { error: verdict.message, code: verdict.reason, workItemId: item.id };
+  // A held turn is made from the employee's four fields only, so what its file says of a remote host is not asked about here, as it is not by the turn.
+  const unavailable = heldEngineRefusal(employee.engine, undefined, config);
+  return unavailable ? { error: unavailable, code: "engine_unavailable", workItemId: item.id } : undefined;
+}
