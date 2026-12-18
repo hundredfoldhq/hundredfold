@@ -43,9 +43,8 @@ export const memberStart = (context: ApiContext): MemberStart => (item, opts) =>
   const refused = memberStartRefusal(initDb(), opts.userId, item);
   if (refused) return { ok: false, status: refused.status, body: refused.body };
   const moves = item.status === "in_review" || item.status === "blocked";
-  // The brief prints the status from before the move, so it is told here what the start makes of it.
-  const note = moves ? `${opts.promptSuffix ? `${opts.promptSuffix}\n\n` : ""}Its status was ${item.status === "in_review" ? "In review" : "Blocked"} and is now In progress: it is yours to work on again.` : opts.promptSuffix;
-  const started = startTodoDispatcher(item, context, { ...opts, ...(note ? { promptSuffix: note } : {}), behind: [memberIdentity(opts.userId)] });
+  // The brief is written before the move, so it is told the status the start is about to make.
+  const started = startTodoDispatcher(item, context, { ...opts, ...(moves ? { briefStatus: "executing" } : {}), behind: [memberIdentity(opts.userId)] });
   if (started.ok && moves) putInProgress(item.id, memberIdentity(opts.userId));
   return started;
 };

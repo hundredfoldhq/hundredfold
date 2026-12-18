@@ -145,6 +145,9 @@ describe("taking a Todo back on their own personal board", () => {
       const session = registry.listSessionsByWorkItem(id).find((one) => one.status === "running" || one.status === "waiting" || one.status === "idle")!.id;
       // During the run, and after a reconcile during it: in progress, with giving and taking off refused.
       expect([label, store.getWorkItem(id)!.status]).toEqual([label, "executing"]);
+      // The employee's brief names the status the start made, not the one before it.
+      const brief = registry.getMessages(session).map((message) => message.content).join("\n");
+      expect([label, /Status: executing/.test(brief), /Status: (in_review|blocked)/.test(brief)]).toEqual([label, true, false]);
       h.db.prepare("UPDATE sessions SET status = 'running' WHERE id = ?").run(session);
       reconcileWorkItem(id);
       expect([label, store.getWorkItem(id)!.status]).toEqual([label, "executing"]);
@@ -154,6 +157,14 @@ describe("taking a Todo back on their own personal board", () => {
       reconcileWorkItem(id);
       expect([label, store.getWorkItem(id)!.status]).toEqual([label, "executing"]);
       expect(store.getWorkItem(id)!.rounds).toBe(rounds);
+      // A run that fails after the start still counts: the member's mark hides only what ran before it. From blocked it turns the Todo Blocked again;
+      // from review the reconciler's bounce guard (any move out of In review) keeps it in progress, as for an operator's, and the member puts it back.
+      // (what the start queued is done with, so that the gateway owes the failed run nothing)
+      h.db.prepare("DELETE FROM queue_items WHERE session_id = ?").run(session);
+      h.db.prepare("DELETE FROM callback_deliveries WHERE target_session_id = ?").run(session);
+      h.db.prepare("UPDATE sessions SET status = 'error', attempt_outcome = 'failed', last_error = 'x', last_activity = ? WHERE id = ?").run(new Date(Date.now() + 2000).toISOString(), session);
+      reconcileWorkItem(id);
+      expect([label, store.getWorkItem(id)!.status]).toEqual([label, label === "review" ? "executing" : "blocked"]);
     }
   });
 
@@ -165,8 +176,10 @@ describe("taking a Todo back on their own personal board", () => {
     h.db.prepare("UPDATE sessions SET status = 'idle', attempt_outcome = 'succeeded' WHERE id = ?").run(session);
     h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(id);
     const again = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
-    expect([200, 201], again.text).toContain(again.status);
+    expect(again.status, again.text).toBe(201);
     expect(store.getWorkItem(id)!.status).toBe("executing");
+    expect(registry.getMessages(session).map((message) => message.content).join("\n")).toMatch(/Status: executing/);
+    expect(registry.getMessages(session).at(-1)!.content).toMatch(/Status: executing/);
     reconcileWorkItem(id);
     expect(store.getWorkItem(id)!.status).toBe("executing");
   });
