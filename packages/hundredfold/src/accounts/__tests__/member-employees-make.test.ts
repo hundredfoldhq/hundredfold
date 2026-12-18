@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import http from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
@@ -177,10 +178,9 @@ describe("making one", () => {
     expect(makeOwnEmployee(host as never, personOf(dee), boDee, { displayName: "Dees", persona: "p", engine: "claude", model: "sonnet" }).ok).toBe(false);
     expect(rows(personOf(cleo))).toBe(before);
     const one = await made(cleo);
-    const current = (await import("../../gateway/org-registry.js")).orgRegistry(h.context.getConfig()).get(one.name)!;
-    expect(changeOwnEmployee(host as never, personOf(cleo), current, { model: "opus" }).ok).toBe(false);
-    expect(changeOwnEmployee(host as never, personOf(cleo), current, { engine: "codex" }).ok).toBe(false);
-    expect(changeOwnEmployee(host as never, personOf(cleo), current, { displayName: "a\nb" }).ok).toBe(false);
+    expect(changeOwnEmployee(host as never, personOf(cleo), one.name, { model: "opus" }).ok).toBe(false);
+    expect(changeOwnEmployee(host as never, personOf(cleo), one.name, { engine: "codex" }).ok).toBe(false);
+    expect(changeOwnEmployee(host as never, personOf(cleo), one.name, { displayName: "a\nb" }).ok).toBe(false);
     await mine(cleo, "DELETE", `/api/member/employees/${one.name}`);
   });
 
@@ -402,5 +402,119 @@ describe("who may ask", () => {
     // The owner's own route makes the owner's own employee, for the owner.
     expect([201, 409]).toContain(reply.status);
     if (reply.status === 201) expect(h.db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(reply.body.name)).not.toBe(personOf(cleo));
+  });
+});
+
+
+describe("the name a member's employee is filed under", () => {
+  it("has none of their words in it: assistant- and a short random id, in the file, the row and every reply", async () => {
+    const one = await made(cleo, { displayName: "Zorblax Wonderhelper" });
+    expect(one.name).toMatch(/^assistant-[0-9a-f]{6}$/);
+    const board = (await mine(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+    expect(fs.existsSync(path.join(orgDir(), board, `${one.name}.yaml`))).toBe(true);
+    expect(fs.readdirSync(path.join(orgDir(), board)).join(" ")).not.toMatch(/zorblax|wonder/i);
+    const other = await made(cleo, { displayName: "Zorblax Wonderhelper" });
+    expect(other.name).toMatch(/^assistant-[0-9a-f]{6}$/);
+    expect(other.name).not.toBe(one.name);
+    for (const name of [one.name, other.name]) await mine(cleo, "DELETE", `/api/member/employees/${name}`);
+  });
+
+  it("is chosen by whether the person is an owner, inside the write: an owner's name still comes from their words", async () => {
+    const { makeOwnEmployee, unmakeOwnEmployee } = await import("../../gateway/personal-employee-make.js");
+    const host = { getConfig: () => h.context.getConfig(), emit: () => {} };
+    const board = (await mine(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+    const ownerMade = makeOwnEmployee(host as never, s.op.slot, board, { displayName: "Zorblax Ownerhelper", persona: "p", engine: "claude", model: "sonnet" });
+    expect(ownerMade.ok, JSON.stringify(ownerMade)).toBe(true);
+    if (ownerMade.ok) {
+      expect(ownerMade.name).toBe("zorblax-ownerhelper");
+      unmakeOwnEmployee(host as never, ownerMade.name, board);
+    }
+  });
+
+  it("leaves the portal's mention and the org root as they were, whatever it is called", async () => {
+    const ownerModule = await import("../../gateway/work-item-owner.js");
+    const before = JSON.stringify({ mention: ownerModule.virtualRootMention(), root: ownerModule.resolveOrgRoot() });
+    const root = ownerModule.resolveOrgRoot();
+    const wanted = [root?.name ?? "portal", ownerModule.virtualRootMention()?.mention ?? "portal", "Portal", "Portal COO", "Jinn", "operator", "COO"];
+    for (const displayName of wanted) {
+      const one = await made(cleo, { displayName });
+      expect(one.name.toLowerCase(), displayName).not.toBe(displayName.toLowerCase());
+      expect(JSON.stringify({ mention: ownerModule.virtualRootMention(), root: ownerModule.resolveOrgRoot() }), displayName).toBe(before);
+      await mine(cleo, "DELETE", `/api/member/employees/${one.name}`);
+    }
+  });
+
+  it("gives one called like a company employee a reply with no sign of that employee", async () => {
+    const fresh = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, displayName: "Zeta Unlike" });
+    const like = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, displayName: "Alice" });
+    const unlike = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, displayName: "Bluebell Zzz" });
+    expect([fresh.status, like.status, unlike.status]).toEqual([201, 201, 201]);
+    expect(like.body.employee.name).toMatch(/^assistant-[0-9a-f]{6}$/);
+    expect(like.text).not.toMatch(/alice-2|-2"/);
+    // Same shape as any other: only the id and the words differ.
+    const shape = (reply: { body: { employee: Record<string, unknown> } }) => Object.keys(reply.body.employee).sort();
+    expect(shape(like)).toEqual(shape(unlike));
+    for (const reply of [fresh, like, unlike]) await mine(cleo, "DELETE", `/api/member/employees/${reply.body.employee.name}`);
+  });
+});
+
+describe("an employee that changes while a request is on its way", () => {
+  /** A request whose body is not finished: the route has read who it is for, and waits for the rest. */
+  const slow = (m: Member, method: string, url: string, body: Record<string, unknown>) => {
+    const text = JSON.stringify(body);
+    let open: () => void = () => undefined;
+    const done = new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const request = http.request(new URL(url, h.baseUrl), { method, headers: { cookie: m.cookie, "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf-8") }));
+      });
+      request.on("error", reject);
+      request.write(text.slice(0, 1));
+      open = () => request.end(text.slice(1));
+    });
+    return { finish: () => { open(); return done; } };
+  };
+  const settle = (ms = 150): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("judges a PATCH against the employee as it is when the write happens, not as it was when the request began", async () => {
+    await allow(cleo, { engines: ["claude"], models: ["sonnet", "opus"] });
+    const one = await made(cleo);
+    const url = `/api/member/employees/${one.name}`;
+    // The first change would be fine against the sonnet the file had; by the time it writes the file has opus and the owners no longer tick it.
+    const held = slow(cleo, "PATCH", url, { engine: "claude" });
+    await settle();
+    expect((await mine(cleo, "PATCH", url, { model: "opus" })).status).toBe(200);
+    await allow(cleo, { engines: ["claude"], models: ["sonnet"] });
+    const late = await held.finish();
+    // `engine` alone is the pair (claude, opus) as it will be: refused, and the file keeps what it had.
+    expect(late.status, late.text).toBe(400);
+    const list = await mine(cleo, "GET", "/api/member/employees");
+    expect(list.body.employees.find((e: { name: string }) => e.name === one.name).model).toBe("opus");
+    await mine(cleo, "DELETE", url);
+    await allow(cleo);
+  });
+
+  it("answers a PATCH whose employee was removed meanwhile exactly as it answers a name nobody made", async () => {
+    const one = await made(cleo);
+    const url = `/api/member/employees/${one.name}`;
+    const held = slow(cleo, "PATCH", url, { persona: "late words" });
+    await settle();
+    expect((await mine(cleo, "DELETE", url)).status).toBe(200);
+    const late = await held.finish();
+    const reference = await mine(cleo, "PATCH", "/api/member/employees/no-such-employee", { persona: "late words" });
+    expect({ status: late.status, text: late.text }).toEqual({ status: reference.status, text: reference.text });
+    expect(late.status).toBe(404);
+  });
+
+  it("answers a DELETE whose employee was removed meanwhile with the same not-found, not a 500", async () => {
+    const one = await made(cleo);
+    const url = `/api/member/employees/${one.name}`;
+    const held = slow(cleo, "DELETE", url, {});
+    await settle();
+    expect((await mine(cleo, "DELETE", url)).status).toBe(200);
+    const late = await held.finish();
+    const reference = await mine(cleo, "DELETE", "/api/member/employees/no-such-employee");
+    expect({ status: late.status, text: late.text }).toEqual({ status: reference.status, text: reference.text });
   });
 });

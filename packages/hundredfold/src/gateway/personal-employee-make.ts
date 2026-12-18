@@ -1,8 +1,9 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import {
-  acceptPersonalEmployeeChange, fingerprintOf, freshPersonalEmployeeName, personIsActiveOwner, recordPersonalEmployee, removePersonalEmployee,
+  acceptPersonalEmployeeChange, employeeStanding, fingerprintOf, freshPersonalEmployeeName, personalSlots, personIsActiveOwner, recordPersonalEmployee, removePersonalEmployee,
 } from "../calendar/privacy/personal-employees.js";
 import { operatorMode } from "../calendar/operator-mode.js";
 import { initDb } from "../shared/db.js";
@@ -30,6 +31,14 @@ export type NewFields = { displayName: string; persona: string; engine: string; 
 export function slugOf(displayName: string): string {
   return displayName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "assistant";
 }
+
+/**
+ * What a board member's employee is filed under: `assistant-` and a short random id, none of their words in it. The name is what the
+ * roster, the mentions and every bare employee name use, and it can take over a name that means something (the portal's) or tell them
+ * a company employee of that name exists; so a member's words are the display name alone, and an owner's still come from theirs.
+ */
+export const MEMBER_NAME_PREFIX = "assistant-";
+const memberFileName = (): string => `${MEMBER_NAME_PREFIX}${randomBytes(3).toString("hex")}`;
 
 /** Whether several owner accounts still share `@operator`: whose employee a new one would be is not settled. */
 export function operatorIsShared(db: ReturnType<typeof initDb>): boolean {
@@ -60,7 +69,7 @@ const rosterNames = (config: HundredfoldConfig): Set<string> => new Set([...orgR
  * Write the file of a new employee under a name nothing holds. A file that is broken is not in the roster, so its name looks free:
  * the file is made with `wx`, which fails where one is there, and the next name is taken. Nothing already saved is written over.
  */
-function writeNewFile(db: ReturnType<typeof initDb>, config: HundredfoldConfig, department: string, fields: NewFields): { name: string; file: string } {
+function writeNewFile(db: ReturnType<typeof initDb>, config: HundredfoldConfig, department: string, fields: NewFields, byMember: boolean): { name: string; file: string } {
   const orgDir = path.join(resolveHundredfoldHome(), "org");
   const roster = rosterNames(config);
   const named = employeeYamlPaths(orgDir);
@@ -68,7 +77,7 @@ function writeNewFile(db: ReturnType<typeof initDb>, config: HundredfoldConfig, 
   fs.mkdirSync(dir, { recursive: true });
   const held = new Set<string>();
   for (;;) {
-    const name = freshPersonalEmployeeName(db, slugOf(fields.displayName), (taken) => roster.has(taken.toLowerCase()) || named.has(taken) || held.has(taken));
+    const name = freshPersonalEmployeeName(db, byMember ? memberFileName() : slugOf(fields.displayName), (taken) => roster.has(taken.toLowerCase()) || named.has(taken) || held.has(taken));
     const file = path.join(dir, `${name}.yaml`);
     try {
       fs.writeFileSync(file, yaml.dump({
@@ -112,7 +121,7 @@ export function makeOwnEmployee(host: BoardHost, person: string, department: str
   const config = host.getConfig();
   const refused = memberWordsRefusal(host, person, { displayName: fields.displayName, choice: { engine: fields.engine, model: fields.model } });
   if (refused) return { ok: false, error: refused, status: 400 };
-  const { name, file } = writeNewFile(db, config, department, fields);
+  const { name, file } = writeNewFile(db, config, department, fields, !personIsActiveOwner(db, person));
   const undo = (): void => {
     fs.rmSync(file, { force: true });
     refreshOrg(config);
@@ -154,20 +163,40 @@ export function unmakeOwnEmployee(host: BoardHost, name: string, department: str
   host.emit?.("company:changed", { entity: "department", action: "updated", id: department });
 }
 
-export type ChangedEmployee = { ok: true; employee: Employee } | { ok: false; error: string; status: number };
+export type ChangedEmployee = { ok: true; employee: Employee } | { ok: false; error: string; status: number; gone?: true };
 
 /**
- * Change an employee of theirs: its file, then the fingerprint that moves with what they saved. A board member's engine and model are
- * judged again here against the pair the employee will have, and their display name once more, so a change is held to what a new employee
- * is. A change that touches neither engine nor model (words only) is still allowed while their employees are off.
+ * The employee as it is now, if it is still the person's own (under any name the person is, as the owner's routes judge it): read again
+ * each time, so no write goes by a copy that has since changed.
  */
-export function changeOwnEmployee(host: BoardHost, person: string, current: Employee, updates: EmployeeUpdate): ChangedEmployee {
+export function ownEmployeeNow(host: BoardHost, person: string, name: string): Employee | undefined {
   const db = initDb();
+  const standing = employeeStanding(db, name);
+  const own = standing.kind === "personal" && (standing.person === person || personalSlots(db, person).includes(standing.person));
+  return own ? orgRegistry(host.getConfig()).get(name) : undefined;
+}
+
+/** What a change asks to have judged: the display name if it names one, and the engine and model as the employee will have them together if it touches either. */
+function asChanged(current: Employee, updates: EmployeeUpdate): { displayName?: string; choice?: { engine: string; model: string | undefined } } {
   const choosing = updates.engine !== undefined || updates.model !== undefined;
-  const refused = memberWordsRefusal(host, person, {
+  return {
     ...(updates.displayName !== undefined ? { displayName: updates.displayName } : {}),
     ...(choosing ? { choice: { engine: updates.engine ?? current.engine, model: updates.model ?? current.model } } : {}),
-  });
+  };
+}
+
+/**
+ * Change an employee of theirs: its file, then the fingerprint that moves with what they saved. It is read again here, by name, at the
+ * moment of the write, and must still be theirs (`gone` otherwise, which the route answers as a name nobody made), so that a change that
+ * waited on its body is judged against the employee as it is and not as it was. A board member's engine and model are judged against
+ * the pair the employee will have, and their display name once more, so a change is held to what a new employee is. A change that touches
+ * neither engine nor model (words only) is still allowed while their employees are off.
+ */
+export function changeOwnEmployee(host: BoardHost, person: string, name: string, updates: EmployeeUpdate): ChangedEmployee {
+  const db = initDb();
+  const current = ownEmployeeNow(host, person, name);
+  if (!current) return { ok: false, error: "not found", status: 404, gone: true };
+  const refused = memberWordsRefusal(host, person, asChanged(current, updates));
   if (refused) return { ok: false, error: refused, status: 400 };
   // The route that made it is the only writer of its file, and the fingerprint moves with what it saved.
   if (!updateEmployeeYaml(current.name, updates, { personal: true })) return { ok: false, error: "the employee's file could not be written", status: 500 };

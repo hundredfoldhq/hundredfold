@@ -36,3 +36,6 @@ export function labelName(displayName: string | undefined, fallback: string): st
   if (displayNameProblem(name) !== undefined) return fallback;
   return name.replace(/[()"\u201C\u201D]/g, "").replace(/\s+/g, " ").trim() || fallback;
 }
+
+/** What a chat of an employee that was removed is shown as being with: its file, and so its display name, are gone, and its file name is not a name. */
+export const REMOVED_EMPLOYEE = "A removed employee";

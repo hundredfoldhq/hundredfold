@@ -62,6 +62,16 @@ export type EmployeeFormValue = Pick<OwnEmployeeWire, "name" | "displayName" | "
 /** Where the engine and model are picked from. The owner's form uses the company's pickers; a board member's takes only what their owners ticked. */
 export type EnginePicker = (props: { value: SelectorValue; onChange: (value: SelectorValue) => void; labelId: string }) => ReactNode
 
+/** Whether the form can be saved: words in both, and where every field is needed to make one, an engine and a model too. */
+function readyToSave(name: string, persona: string, chosen: SelectorValue, needsChoice: boolean): boolean {
+  return name.trim() !== "" && persona.trim() !== "" && (!needsChoice || !!(chosen.engine && chosen.model))
+}
+
+/** What the pickers start on: the employee's own engine and model, or what a new one is given to start from. */
+function startingChoice(employee: EmployeeFormValue | undefined, was: ReturnType<typeof wasOf>, initialChoice: SelectorValue | undefined): SelectorValue {
+  return employee ? { engine: was.engine, model: was.model } : initialChoice ?? {}
+}
+
 /** The name and what-it-does form, for the person's own employees and a board member's alike: only the engine and model pickers differ. */
 export function EmployeeForm({ employee, busy, error, onSave, onCancel, picker, needsChoice = false, initialChoice }: {
   employee?: EmployeeFormValue
@@ -78,9 +88,9 @@ export function EmployeeForm({ employee, busy, error, onSave, onCancel, picker, 
   const was = wasOf(employee)
   const [name, setName] = useState(was.displayName)
   const [persona, setPersona] = useState(was.persona)
-  const [chosen, setChosen] = useState<SelectorValue>(employee ? { engine: was.engine, model: was.model } : initialChoice ?? {})
+  const [chosen, setChosen] = useState<SelectorValue>(startingChoice(employee, was, initialChoice))
   const ids = useId()
-  const ready = name.trim() !== "" && persona.trim() !== "" && (!needsChoice || !!(chosen.engine && chosen.model))
+  const ready = readyToSave(name, persona, chosen, needsChoice)
   const submit = () => { if (ready && !busy) onSave(changes(was, { displayName: name.trim(), persona }, chosen)) }
   return (
     <form className="flex flex-col gap-2.5 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-2.5" data-testid="own-employee-form" onSubmit={(event) => { event.preventDefault(); submit() }}>

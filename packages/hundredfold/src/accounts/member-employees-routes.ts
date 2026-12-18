@@ -136,16 +136,18 @@ function ownEmployee(ctx: MemberRouteContext): Employee | undefined {
 }
 
 async function change(ctx: MemberRouteContext): Promise<void> {
-  const current = ownEmployee(ctx);
-  if (!current) return;
+  if (!ownEmployee(ctx)) return;
   const db = ctx.deps.accounts.getDb();
   const person = memberIdentity(ctx.principal.userId);
   const body = await readFields(ctx.req, ctx.res);
   if (!body) return;
-  const updates = checkedChange(ctx, current, body);
+  // The body took time: the employee is read again, as it is now, and the change is checked against that.
+  const now = ownEmployee(ctx);
+  if (!now) return;
+  const updates = checkedChange(ctx, now, body);
   if (typeof updates === "string") return badRequest(ctx.res, updates);
-  const changed = changeOwnEmployee(hostOf(ctx), person, current, updates);
-  if (!changed.ok) return json(ctx.res, { error: changed.error }, changed.status);
+  const changed = changeOwnEmployee(hostOf(ctx), person, now.name, updates);
+  if (!changed.ok) return changed.gone ? notFound(ctx.res) : json(ctx.res, { error: changed.error }, changed.status);
   json(ctx.res, { employee: viewOf(db, changed.employee) });
 }
 
@@ -161,12 +163,13 @@ function stopChatsOf(ctx: MemberRouteContext, name: string): void {
 }
 
 async function remove(ctx: MemberRouteContext): Promise<void> {
-  const current = ownEmployee(ctx);
-  if (!current) return;
+  if (!ownEmployee(ctx)) return;
   const body = await readJsonBody(ctx.req, ctx.res, { allowEmpty: true, maxBytes: 1024 });
   if (!body.ok) return;
-  const removed = removeOwnEmployee(hostOf(ctx), memberIdentity(ctx.principal.userId), current);
-  if (!removed.ok) return json(ctx.res, removed.body, removed.status);
+  const current = ownEmployee(ctx);
+  if (!current) return;
+  const removed = removeOwnEmployee(hostOf(ctx), memberIdentity(ctx.principal.userId), current.name);
+  if (!removed.ok) return "gone" in removed ? notFound(ctx.res) : json(ctx.res, removed.body, removed.status);
   stopChatsOf(ctx, current.name);
   json(ctx.res, { deleted: removed.deleted, todos: removed.todos, chatsKept: true });
 }

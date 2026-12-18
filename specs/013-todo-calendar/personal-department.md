@@ -672,10 +672,15 @@ are none of them a member, and `HELD_ROUTES` has none of these). They are the on
 - **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
   also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words. An employee that is not
   theirs answers as a made-up name does: the same status and body.
+- **The file name has none of the member's words in it.** A member's employee is filed as `assistant-` and six random hex characters (`personal-employee-make.ts`, chosen inside the write by whether the
+  person is an active owner, still through `freshPersonalEmployeeName`, so never a name a session has used), and an owner's still comes from theirs. The name is what the roster, the mentions and every bare
+  employee name use, so a member's words in it could take over one that means something (the portal's mention) or show that a company employee of that name exists (`alice-2`). The member is shown the display name wherever a name belongs, never the file name: `GET /api/member/people` always names their own employees (so the app names one that holds no Todo yet), a Todo given to one they removed reads as given to no one, and a chat with one they removed is with "A removed employee".
+- **A change and a removal read the employee again** by name at the moment of the write, and it must still be theirs: a change that waited on its body is judged against the employee as it is then, and one
+  removed meanwhile is answered as a name nobody made.
 - **The display name is the member's words and can reach others**: one line of visible characters, at most 80 (`own-employee-words.ts`: no control, format, bidi,
   invisible, line-separator or odd-space characters; only plain spaces are trimmed), judged by the route and again inside the write. Where it reaches a turn that is not
   held, a board member's own employee is taken out (`isMemberOwnedEmployee`: a row whose person is not an active owner, read live): the roster and the organisation
-  text of every turn (`resolveTurnHierarchy`), `list_employees`, `find_employees` and `get_employee` (`/api/org` and `/api/org/employees/:name`, which show them to a person in the app and to nobody else),
+  text of every turn (`resolveTurnHierarchy`), `list_employees`, `find_employees` and `get_employee` (`/api/org` and `/api/org/employees/:name`, which show them to a person, an owner in the app or the gateway's own token with no session, and to nobody else, no session and no remote connector),
   the global search and the words the search knows, and a plugin's list. What stays is the author label, one line (`"<name> (for <member>, a board member)"`, as before) in which the
   name is read again from the file and left out of brackets, quotes and anything hidden, and is the file's name where it will not do; it is on a Todo's creator, its events, its comments and the words a company employee is woken with.
   The persona reaches nobody but that employee's own held turn (every persona reader already hid it from a person that is not its own).

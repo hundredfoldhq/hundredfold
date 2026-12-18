@@ -1,8 +1,7 @@
 import { initDb } from "../shared/db.js";
-import type { Employee } from "../shared/types.js";
 import { releaseEmployee } from "../calendar/planner.js";
 import { takeOffTodos, workingOn, workingWords } from "./personal-employee-todos.js";
-import { unmakeOwnEmployee } from "./personal-employee-make.js";
+import { ownEmployeeNow, unmakeOwnEmployee } from "./personal-employee-make.js";
 import type { BoardHost } from "./private-boards.js";
 
 /**
@@ -12,9 +11,13 @@ import type { BoardHost } from "./private-boards.js";
  */
 export type RemovedEmployee =
   | { ok: true; deleted: string; calendars: unknown; todos: string[] }
-  | { ok: false; status: 409; body: Record<string, unknown> };
+  | { ok: false; status: 409; body: Record<string, unknown> }
+  | { ok: false; status: 404; gone: true };
 
-export function removeOwnEmployee(host: BoardHost, person: string, current: Employee): RemovedEmployee {
+/** The employee is read again by name here, and must still be theirs: one removed while the request waited is one nobody made. */
+export function removeOwnEmployee(host: BoardHost, person: string, name: string): RemovedEmployee {
+  const current = ownEmployeeNow(host, person, name);
+  if (!current) return { ok: false, status: 404, gone: true };
   const working = workingOn(current.name);
   if (working.length > 0) return { ok: false, status: 409, body: { error: workingWords(current.displayName, working), code: "employee_working", todos: working } };
   const released = takeOffTodos(current.name, person);

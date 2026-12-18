@@ -130,9 +130,12 @@ async function make(ask: Ask): Promise<true> {
 }
 
 /** The changes asked for an employee of theirs, or undefined once a 400 has been written. */
-async function changedFields(ask: Ask, current: Employee): Promise<EmployeeUpdate | undefined> {
+async function changedFields(ask: Ask, name: string): Promise<EmployeeUpdate | undefined> {
   const body = await readFields(ask.req, ask.res);
   if (!body) return undefined;
+  // The body took time: the employee is read again, as it is now.
+  const current = theirs(ask, name);
+  if (!current) return notFound(ask.res), undefined;
   const long = textTooLong(body);
   if (long) return badRequest(ask.res, long), undefined;
   const checked = validateEmployeeUpdate(ask.context.getConfig(), current, body);
@@ -143,12 +146,11 @@ async function changedFields(ask: Ask, current: Employee): Promise<EmployeeUpdat
 }
 
 async function change(ask: Ask, name: string): Promise<true> {
-  const current = theirs(ask, name);
-  if (!current) return notFound(ask.res), true;
-  const updates = await changedFields(ask, current);
+  if (!theirs(ask, name)) return notFound(ask.res), true;
+  const updates = await changedFields(ask, name);
   if (!updates) return true;
-  const changed = changeOwnEmployee(ask.host, ask.person, current, updates);
-  if (!changed.ok) return json(ask.res, { error: changed.error }, changed.status), true;
+  const changed = changeOwnEmployee(ask.host, ask.person, name, updates);
+  if (!changed.ok) return (changed.gone ? notFound(ask.res) : json(ask.res, { error: changed.error }, changed.status)), true;
   const db = initDb();
   json(ask.res, view(db, ask.context.getConfig(), changed.employee, rowCreatedAt(db, name)));
   return true;
@@ -157,8 +159,8 @@ async function change(ask: Ask, name: string): Promise<true> {
 function remove(ask: Ask, name: string): true {
   const current = theirs(ask, name);
   if (!current) return notFound(ask.res), true;
-  const removed = removeOwnEmployee(ask.host, ask.person, current);
-  if (!removed.ok) return json(ask.res, removed.body, removed.status), true;
+  const removed = removeOwnEmployee(ask.host, ask.person, name);
+  if (!removed.ok) return ("gone" in removed ? notFound(ask.res) : json(ask.res, removed.body, removed.status)), true;
   json(ask.res, { deleted: removed.deleted, calendars: removed.calendars, todos: removed.todos });
   return true;
 }

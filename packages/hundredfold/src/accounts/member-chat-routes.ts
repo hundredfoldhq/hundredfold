@@ -13,6 +13,7 @@ import { messageBodyError } from "../shared/message-body.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
+import { REMOVED_EMPLOYEE } from "../gateway/own-employee-words.js";
 import { makeStanding } from "./member-employees-routes.js";
 import { chatKind, chatState } from "./member-chat-view.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
@@ -37,7 +38,7 @@ function chatView(ctx: MemberRouteContext, session: Session): Record<string, unk
   return {
     id: session.id,
     employee: session.employee,
-    employeeName: employee?.displayName ?? session.employee,
+    employeeName: employee?.displayName ?? REMOVED_EMPLOYEE,
     engine: session.engine,
     model: session.model ?? null,
     createdAt: session.createdAt,

@@ -116,6 +116,81 @@ describe("a person in the app", () => {
   });
 });
 
+describe("what counts as a person when /api/org and the search are read", () => {
+  /** A session of the remote connector, as its person's own door: its requester is who the connector is for. */
+  const connector = async (person: string | undefined): Promise<string> => {
+    const registry = await import("../../sessions/registry.js");
+    const requesters = await import("../../calendar/privacy/requesters.js");
+    const id = registry.createSession({ engine: "claude", source: "remote-mcp", sourceRef: `connector:${Math.random()}`, sessionKey: `connector:${Math.random()}` } as never).id;
+    if (person) requesters.recordRequester(h.db, id, { person, source: "connector", scopeBoard: null });
+    return id;
+  };
+  const reads = (who: (url: string) => Promise<import("./board-harness.js").BoardReply>) => async (): Promise<Record<string, boolean>> => {
+    const org = await who("/api/org");
+    const one = await who(`/api/org/employees/${mine.name}`);
+    const found = await who(`/api/search/global?q=${encodeURIComponent(NAME)}`);
+    return { org: org.text.includes(mine.name), byName: one.status === 200, search: JSON.stringify(found.body.results ?? []).includes(mine.name) };
+  };
+
+  it("shows nothing of a member's employee to a session, nor to a connector with nobody behind it", async () => {
+    const none = await connector(undefined);
+    expect(await reads((url) => asSession(none, "GET", url))()).toEqual({ org: false, byName: false, search: false });
+    expect(await reads((url) => asSession(companyChat, "GET", url))()).toEqual({ org: false, byName: false, search: false });
+  });
+
+  it("shows nothing to the connector of an owner or of a member either; the gateway's own token with no session counts as the operator, a person, and is shown what an owner is", async () => {
+    const owner = await connector(s.op.slot);
+    const member = await connector(`user:${cleo.userId}`);
+    const seen = {
+      token: await reads((url) => h.operator("GET", url))(),
+      ownerConnector: await reads((url) => asSession(owner, "GET", url))(),
+      memberConnector: await reads((url) => asSession(member, "GET", url))(),
+    };
+    expect(seen.ownerConnector).toEqual({ org: false, byName: false, search: false });
+    expect(seen.memberConnector).toEqual({ org: false, byName: false, search: false });
+    // Not a session, and not a connector: it is `starterOfRequest`'s person under `@operator`'s slots, the same as an owner in the app.
+    expect(seen.token).toEqual({ org: true, byName: true, search: true });
+  });
+});
+
+describe("where the member would be shown the file's name where a name belongs", () => {
+  const todoOf = async (title: string): Promise<{ id: string; board: string }> => {
+    const board = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+    const made = (await h.as(cleo, "POST", `/api/member/boards/${board}/todos`, { title })).body;
+    return { id: made.workItem?.id ?? made.todo?.id ?? made.id, board };
+  };
+
+  it("names their employee by its display name for the app to read, before it has held a single Todo", async () => {
+    const people = await h.as(cleo, "GET", "/api/member/people");
+    expect(people.body.employees).toContainEqual(expect.objectContaining({ name: mine.name, displayName: NAME }));
+    const chats = await h.as(cleo, "GET", "/api/member/chats");
+    expect(chats.body.employees).toContainEqual(expect.objectContaining({ name: mine.name, displayName: NAME }));
+  });
+
+  it("shows no file name for one they removed: a Todo it was given to reads as given to no one, and a chat with it is with 'a removed employee'", async () => {
+    const one = (await h.as(cleo, "POST", "/api/member/employees", { displayName: "Goes away", persona: "p", engine: "claude", model: "sonnet" })).body.employee as { name: string };
+    const { id, board } = await todoOf("Kept in review");
+    h.db.prepare("UPDATE work_items SET assignee = ?, status = 'in_review' WHERE id = ?").run(one.name, id);
+    const { createSession } = await import("../../sessions/registry.js");
+    const chat = createSession({
+      engine: "claude", source: "web", sourceRef: `gone:${Math.random()}`, sessionKey: `gone:${Math.random()}`, employee: one.name, model: "sonnet", people: [`user:${cleo.userId}`],
+      held: { person: `user:${cleo.userId}`, toolset: "held-chat", tools: ["held_check"] },
+    } as never).id;
+    const before = await h.as(cleo, "GET", `/api/member/todos/${id}`);
+    expect(JSON.stringify(before.body)).toContain(one.name);
+    expect((await h.as(cleo, "GET", `/api/member/chats/${chat}`)).body.chat.employeeName).toBe("Goes away");
+    expect((await h.as(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
+    const single = await h.as(cleo, "GET", `/api/member/todos/${id}`);
+    const list = await h.as(cleo, "GET", `/api/member/boards/${board}/todos`);
+    const people = await h.as(cleo, "GET", "/api/member/people");
+    for (const reply of [single, list, people]) expect(reply.text, reply.status.toString()).not.toContain(one.name);
+    const chatReply = await h.as(cleo, "GET", `/api/member/chats/${chat}`);
+    expect(chatReply.body.chat.employeeName).toBe("A removed employee");
+    expect(JSON.stringify(chatReply.body.chat.employeeName)).not.toContain(one.name);
+    h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(id);
+  });
+});
+
 describe("the label where the name must show", () => {
   it("is one quoted line, however the file is edited, and the file's name where the name would not do", async () => {
     const { labelName } = await import("../../gateway/own-employee-words.js");
