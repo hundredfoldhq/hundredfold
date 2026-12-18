@@ -392,6 +392,27 @@ describe("for a board member on their own personal board", () => {
     }
   })
 
+  it("is Open alone for a Todo a company employee holds, in progress, in review or blocked as well", async () => {
+    for (const status of ["backlog", "executing", "in_review", "blocked"] as const) {
+      rows = { [status]: [compact("TSK-1", status, { personalBoard: true, department: "personal", assignee: "ada-dev" })] }
+      renderBoard("personal")
+      rightClick(await screen.findByTestId("board-card-TSK-1"))
+      const menu = within(await screen.findByTestId("board-card-menu"))
+      expect(menu.getByTestId("board-card-open")).toBeTruthy()
+      for (const gone of ["board-card-mark-done", "board-card-back-to-todo", "board-card-dispatch", "assign-employee"]) expect(menu.queryByTestId(gone), `${status} ${gone}`).toBeNull()
+      cleanup()
+    }
+  })
+
+  it("says Started on the card for a start that sent the work, even when the gateway reused the old chat", async () => {
+    rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", assignee: "own-bot" })] }
+    dispatchTodo.mockResolvedValue({ workItemId: "TSK-1", status: "running", reused: true })
+    renderBoard("personal")
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click(await screen.findByTestId("board-card-dispatch"))
+    expect(await screen.findByText("TSK-1: Started")).toBeTruthy()
+  })
+
   it("offers neither Start nor Give to, and no circle button, while a company employee added before holds it", async () => {
     rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", assignee: "ada-dev" })] }
     renderBoard("personal")

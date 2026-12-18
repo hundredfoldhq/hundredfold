@@ -214,6 +214,40 @@ describe("the page of a Todo on a personal board", () => {
       expect(calls.setWorkItemStatus.mock.calls[0]!.slice(0, 2)).toEqual(["TSK-12", "done"])
     })
 
+    it("says Started for a start that sent the work, even when the gateway reused the old chat", async () => {
+      const user = userEvent.setup()
+      calls.dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", status: "running", reused: true })
+      const rail = await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
+      await user.click(await rail.findByTestId("rail-dispatch"))
+      expect((await screen.findByTestId("task-callout")).textContent).toBe("Started")
+    })
+
+    it("shows the gateway's plain words when a start is refused for a run that is live", async () => {
+      const user = userEvent.setup()
+      calls.dispatchTodo.mockRejectedValue(new ApiError(409, "Your employee is already working on this Todo.", "TODO_ALREADY_EXECUTING"))
+      const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
+      await user.click(await rail.findByTestId("rail-dispatch"))
+      expect((await screen.findByTestId("task-callout")).textContent).toBe("Your employee is already working on this Todo.")
+    })
+
+    it("points the Sessions tab to the employee's chats only for one of their own", async () => {
+      const user = userEvent.setup()
+      await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
+      await user.click(await screen.findByRole("tab", { name: /Sessions/ }))
+      expect(await screen.findByText(/in its chats under/)).toBeTruthy()
+      cleanup()
+      // "Added before": a company employee holds it, and has no chats there.
+      await openPage({ personalBoard: true, assignee: "mason" }, REFUSED)
+      await userEvent.setup().click(await screen.findByRole("tab", { name: /Sessions/ }))
+      expect(await screen.findByText("No session has worked on this yet.")).toBeTruthy()
+      expect(screen.queryByText(/in its chats under/)).toBeNull()
+      cleanup()
+      // A shared board.
+      await openPage({ personalBoard: undefined, assignee: "mason" } as never, REFUSED)
+      await userEvent.setup().click(await screen.findByRole("tab", { name: /Sessions/ }))
+      expect(screen.queryByText(/in its chats under/)).toBeNull()
+    })
+
     it("heads the start row Start for a member, never Dispatch", async () => {
       const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
       await rail.findByTestId("rail-dispatch")

@@ -250,15 +250,16 @@ const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR
 
 /**
  * When this Todo was last put somewhere by a decision the attempt receipts must
- * not overrule, or undefined if it never was. Three kinds count: a board member's own move on
- * their status route, whose event carries `detail.memberMove` (written by the gateway, never
- * by a request); and the two below. Two of the three are: the operator
- * moving it himself — on his own surface, or through a session that
- * carries his lane (the remote connector), whose event is marked
- * `detail.operatorLane` because its actor stays that session — and the sweeps
- * that put it back in the queue on their own: an expired park, and a dependency
- * wait whose blockers are all done. Any event carrying a `to_status` counts — a status change and an
- * escalation are both a decision about where the item belongs.
+ * not overrule, or undefined if it never was. Three kinds of move count:
+ * - the operator's own, on his surface or through a session that carries his lane (the
+ *   remote connector), whose event is marked `detail.operatorLane` because its actor stays
+ *   that session;
+ * - a board member's own move on their status route, whose event is marked
+ *   `detail.memberMove` (written by the gateway, never by a request);
+ * - the sweeps that put it back in the queue on their own: an expired park, and a
+ *   dependency wait whose blockers are all done.
+ * Any event carrying a `to_status` counts: a status change and an escalation are both a
+ * decision about where the item belongs.
  *
  * The reconciler reads this as an evidence floor: attempt receipts older than
  * the decision cannot describe what happened after it. Without the park half, a

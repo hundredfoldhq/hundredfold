@@ -399,8 +399,8 @@ export function useDispatchWorkItem(announce: (message: string) => void) {
   const mutation = useMutation({
     mutationKey: TODO_WRITE_KEY,
     mutationFn: (id: string) => api.dispatchTodo(id),
-    onSuccess: (result, id) => announce(member ? (result.reused ? `${id}: Already working` : `${id}: Started`) : result.reused ? `${id}: Dispatcher is already working` : `${id}: Dispatcher started`),
-    onError: (error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : member ? "Couldn't start it" : "Couldn't start the Dispatcher")),
+    onSuccess: (result, id) => announce(member ? `${id}: Started` : result.reused ? `${id}: Dispatcher is already working` : `${id}: Dispatcher started`),
+    onError: (error) => announce(member && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : member ? "Couldn't start it" : "Couldn't start the Dispatcher")),
     onSettled: async (_data, _error, id) => {
       inFlight.current.delete(id)
       setPending(new Set(inFlight.current))

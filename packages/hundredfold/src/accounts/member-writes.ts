@@ -384,7 +384,23 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
     actor: actorOf(ctx), userId: ctx.principal.userId, by,
     emitProjectionEvent: (id, action) => announce(ctx, id, action),
   });
+  if (started.ok) putInProgress(ctx, item.id);
   json(ctx.res, toldOfStart(started.body), started.status);
+}
+
+/**
+ * A start that sent the work puts the Todo in progress when it was in review or blocked, which the start itself moves only from backlog: the
+ * employee works on a Todo that otherwise still reads finished, and the refusals for a Todo in progress would not apply to it. Not marked as a member's
+ * move, since that mark is a floor the reconciler counts and the run this start made is newer than it is, and not a review bounce, which counts a round.
+ */
+function putInProgress(ctx: MemberRouteContext, id: string): void {
+  const now = getWorkItem(id);
+  if (now?.status !== "in_review" && now?.status !== "blocked") return;
+  try {
+    transition(id, "executing", actorOf(ctx));
+  } catch (err) {
+    if (!(err instanceof TransitionError)) throw err;
+  }
 }
 
 /**
@@ -404,5 +420,7 @@ function assistantsRefusal(ctx: MemberRouteContext, db: DatabaseType, assignee: 
 /** What became of a start, as a member is told: never which session it is, as no member route names one. */
 function toldOfStart(body: object): Record<string, unknown> {
   const { sessionId: _sessionId, error, ...told } = body as Record<string, unknown>;
+  // A run that is live: plain words, naming neither the employee's file nor a session, and pointing to where its chat is.
+  if (told.code === "TODO_ALREADY_EXECUTING") return { ...told, error: "Your employee is already working on this Todo. To start it again, stop it in its chat under Employees first." };
   return typeof error === "string" ? { ...told, error: error.replace(/ in session [0-9a-f-]{36}/gi, "") } : told;
 }

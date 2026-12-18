@@ -1,3 +1,4 @@
+import { useRef } from "react"
 import { Check, RotateCcw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import type { WorkItemStatusWire } from "@/lib/api"
@@ -28,16 +29,22 @@ export function MemberCloseControl({
   taken?: boolean
   onSet: (status: WorkItemStatusWire) => void
 }) {
+  const root = useRef<HTMLDivElement>(null)
   const shown = closeActions(status, canReopen, taken === true)
   if (!shown) return null
+  // The button pressed is gone once the status moves, so the focus goes to the first one the new status offers, not to the page body.
+  const set = (to: WorkItemStatusWire) => {
+    onSet(to)
+    window.setTimeout(() => root.current?.querySelector("button")?.focus(), 0)
+  }
   const { closing, review, back } = shown
   const blocked = closing && openChildren > 0
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
+    <div ref={root} className="mt-3 flex flex-wrap items-center gap-2">
       {review && <span className="basis-full text-[length:var(--text-footnote)] text-[var(--text-secondary)]">Finished. Have a look, then mark it done.</span>}
-      <MainButton closing={closing} review={review} disabled={blocked} onSet={onSet} />
+      <MainButton closing={closing} review={review} disabled={blocked} onSet={set} />
       {back && (
-        <Button variant="secondary" size="sm" data-testid="task-back-to-todo" onClick={() => onSet("backlog")} className="rounded-full">
+        <Button variant="secondary" size="sm" data-testid="task-back-to-todo" onClick={() => set("backlog")} className="rounded-full">
           <RotateCcw size={14} aria-hidden />
           Back to To do
         </Button>

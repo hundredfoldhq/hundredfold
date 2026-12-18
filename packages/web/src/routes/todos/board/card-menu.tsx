@@ -21,7 +21,7 @@ import { AssignMenuItems, AssignSheet, OwnAssignSheet, type CardAssign } from ".
 import { AssignPopover } from "./assign-popover"
 import type { AssignSlot } from "../assignee-circles"
 import { canAssignFromBoard } from "./assign-triggers"
-import { mayGive } from "../own-employees"
+import { heldByNoCompanyEmployee, mayGive } from "../own-employees"
 import { useViewer } from "../attribution"
 import { DispatchLaterDialog, DispatchLaterItems, type CardDispatchLater } from "./dispatch-later-menu"
 
@@ -326,6 +326,20 @@ function KeepItem({ item, onKeep }: { item: WorkItemCompactWire; onKeep: BoardCa
 /** What a member finishes or puts back by hand from the card: a Todo in progress, in review or blocked (the gateway says when one is still running). */
 const OWN_TAKEN_BACK: ReadonlySet<string> = new Set(["executing", "in_review", "blocked"])
 
+/** Whether the card offers finishing or taking back: in progress, in review or blocked, and held by none of the company's employees. */
+const canFinish = (item: WorkItemCompactWire, assign: BoardCardMenuOptions["assign"]): boolean =>
+  OWN_TAKEN_BACK.has(item.status) && heldByNoCompanyEmployee(assign?.employees ?? [], item)
+
+/** Mark done, and Back to To do except from review (sent back there by Start again). */
+function FinishItems({ item, onMove }: { item: WorkItemCompactWire; onMove: BoardCardMenuOptions["onMove"] }) {
+  return (
+    <>
+      <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-mark-done" onSelect={() => onMove(item, "done")}>Mark done</ContextMenuItem>
+      {item.status !== "in_review" && <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-back-to-todo" onSelect={() => onMove(item, "backlog")}>Back to To do</ContextMenuItem>}
+    </>
+  )
+}
+
 /** A member's menu on their own personal board: Open, Start, Mark done, Back to To do, and the Employee choice, and only while the Todo is no company employee's. */
 function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
   const { item } = target
@@ -339,12 +353,7 @@ function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; op
           Open
         </ContextMenuItem>
         {give && dispatch && <DispatchItem item={item} dispatch={dispatch} keyboard={target.point.keyboard === true} scope={options.scope} />}
-        {OWN_TAKEN_BACK.has(item.status) && (
-          <>
-            <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-mark-done" onSelect={() => options.onMove(item, "done")}>Mark done</ContextMenuItem>
-            {item.status !== "in_review" && <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-back-to-todo" onSelect={() => options.onMove(item, "backlog")}>Back to To do</ContextMenuItem>}
-          </>
-        )}
+        {canFinish(item, assign) && <FinishItems item={item} onMove={options.onMove} />}
         {give && assign && (
           <>
             <ContextMenuSeparator />

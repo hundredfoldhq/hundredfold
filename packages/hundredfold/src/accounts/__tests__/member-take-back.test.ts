@@ -123,11 +123,51 @@ describe("taking a Todo back on their own personal board", () => {
     }
   });
 
-  it("starts its employee again from review, as from to do", async () => {
-    const id = await held("in_review", "Look again");
-    const started = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
-    expect([200, 201], started.text).toContain(started.status);
-    expect(registry.listSessionsByWorkItem(id).map((session) => session.employee)).toEqual([SCRIBE]);
+  it("puts the Todo in progress when a start sends the work from review or blocked, with a new chat and with the old one, and it stays there", async () => {
+    const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+    for (const from of ["in_review", "blocked"]) {
+      const id = await held(from, `Again from ${from}`);
+      const first = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
+      expect([from, first.status], first.text).toEqual([from, 201]);
+      expect(registry.listSessionsByWorkItem(id).map((session) => session.employee)).toEqual([SCRIBE]);
+      const session = registry.listSessionsByWorkItem(id)[0]!.id;
+      // During the run, and after a reconcile, it is in progress: giving and taking off are refused, and done says it is being worked on.
+      expect([from, store.getWorkItem(id)!.status]).toEqual([from, "executing"]);
+      reconcileWorkItem(id);
+      expect(store.getWorkItem(id)!.status).toBe("executing");
+      expect((await h.as(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: null })).status).toBe(409);
+      // The run ends cleanly, the employee hands it back to review, and the member starts it again: the same chat is used again.
+      h.db.prepare("UPDATE sessions SET status = 'idle', attempt_outcome = 'succeeded' WHERE id = ?").run(session);
+      h.db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run(from, id);
+      const again = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
+      expect([from, again.status], again.text).toContain(again.status);
+      expect([from, store.getWorkItem(id)!.status]).toEqual([from, "executing"]);
+      h.db.prepare("UPDATE sessions SET status = 'idle', attempt_outcome = 'succeeded' WHERE work_item_id = ?").run(id);
+      reconcileWorkItem(id);
+      expect(store.getWorkItem(id)!.status).toBe("executing");
+    }
+  });
+
+  it("moves nothing when a start is refused, and says plainly that a run is live, without the file's name", async () => {
+    const id = await held("in_review", "Refused start");
+    runningOn(id);
+    const refused = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
+    expect([refused.status, refused.body.code]).toEqual([409, "TODO_ALREADY_EXECUTING"]);
+    expect(refused.body.error).toContain("already working");
+    expect(JSON.stringify(refused.body)).not.toContain(SCRIBE);
+    expect(JSON.stringify(refused.body)).not.toContain("session");
+    expect(store.getWorkItem(id)!.status).toBe("in_review");
+  });
+
+  it("is not undone after a reopen either: a failed run before Reopen leaves it in backlog past a reconcile", async () => {
+    const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+    const id = await held("done", "Reopen after a failed run");
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `reopen:${Math.random()}`, employee: SCRIBE } as never).id;
+    store.linkSession(id, session, SCRIBE, "execute", { via: "dispatch" } as never);
+    h.db.prepare("UPDATE sessions SET status = 'error', attempt_outcome = 'failed', last_error = 'x', last_activity = ? WHERE id = ?").run(new Date(Date.now() - 60_000).toISOString(), session);
+    expect((await move(id, "backlog")).status).toBe(200);
+    reconcileWorkItem(id);
+    expect(store.getWorkItem(id)!.status).toBe("backlog");
   });
 
   it("is refused while anything runs on it, in words they can act on, and moves nothing", async () => {

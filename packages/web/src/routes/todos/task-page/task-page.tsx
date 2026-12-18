@@ -215,9 +215,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
       // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
       if (detail?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
-      announce(caps.memberMode ? (result.reused ? "Already working" : "Started") : result.reused ? "Dispatcher is already working" : "Dispatcher started")
+      announce(caps.memberMode ? "Started" : result.reused ? "Dispatcher is already working" : "Dispatcher started")
     },
-    onError: failWith(caps.memberMode ? "Couldn't start it" : "Couldn't start the Dispatcher"),
+    // A member is told in the gateway's own plain words, not the operator's "message their session".
+    onError: (error) => announce(caps.memberMode && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : caps.memberMode ? "Couldn't start it" : "Couldn't start the Dispatcher")),
   })
   // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
   // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
@@ -489,7 +490,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     ),
                     sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
                       ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
-                      : (member && agentOf(item.assignee) !== null
+                      : (member && agentOf(item.assignee) !== null && isOwn(item.assignee!)
                         ? <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">Nothing shows here for an employee of your own. Its work, and the reason if it could not start, is in its chats under <Link to="/employees" className="underline">Employees</Link>.</p>
                         : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>)),
                     files: () => (

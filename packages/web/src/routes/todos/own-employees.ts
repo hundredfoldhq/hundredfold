@@ -27,11 +27,15 @@ export function isOwnEmployee(employees: readonly Pick<Employee, "name" | "depar
  *  screen offers none of it. The operator is always offered what the gateway then decides. */
 export function mayGive(employees: readonly Pick<Employee, "name" | "department">[], todo: OfferedTo & { assignee?: string | null; status?: string }, viewer: "operator" | "member"): boolean {
   if (viewer === "operator") return true
-  if (todo.personalBoard !== true) return false
   // While it is in progress the gateway refuses to take it off (and nothing would start a second holder), and a member cannot move it
   // to backlog or blocked first: so neither is offered.
-  if (todo.status === "executing") return false
-  // `@operator` in the slot is the marker for a Todo waiting on the operator, not an employee.
+  return todo.status !== "executing" && heldByNoCompanyEmployee(employees, todo)
+}
+
+/** Whether nobody, or one of the person's own employees, holds a Todo on their personal board: where a member does anything by hand with it.
+ *  An employee "Added before" holds it as the company's, and the gateway lets a member only comment there. `@operator` in the slot is the marker for a Todo waiting on the operator, not an employee. */
+export function heldByNoCompanyEmployee(employees: readonly Pick<Employee, "name" | "department">[], todo: OfferedTo & { assignee?: string | null }): boolean {
+  if (todo.personalBoard !== true) return false
   return !todo.assignee || todo.assignee === "@operator" || isOwnEmployee(employees, todo, todo.assignee)
 }
 
