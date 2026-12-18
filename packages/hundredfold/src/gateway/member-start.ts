@@ -43,12 +43,21 @@ export function memberStartRefusal(db: DatabaseType, userId: string, item: WorkI
 export const memberStart = (context: ApiContext): MemberStart => (item, opts) => {
   const refused = memberStartRefusal(initDb(), opts.userId, item);
   if (refused) return { ok: false, status: refused.status, body: refused.body };
+  return startPuttingInProgress(item, context, { ...opts, behind: [memberIdentity(opts.userId)] });
+};
+
+/**
+ * The start of a member's employee, by the member's hand or by a colleague of that employee acting for them (the held start and delegation): the start,
+ * the line in the brief that names the status it makes, and, when the Todo was in review or blocked, the move to In progress with its mark. A refused
+ * start moves nothing. The one place all three go through; `behind` and the actor are what each caller passes.
+ */
+export function startPuttingInProgress(item: WorkItem, context: ApiContext, opts: StartTodoDispatcherOptions): StartTodoDispatcherResult {
   const moves = item.status === "in_review" || item.status === "blocked";
   // The brief is written before the move, so it is told the status the start is about to make.
-  const started = startTodoDispatcher(item, context, { ...opts, ...(moves ? { briefStatus: "executing" } : {}), behind: [memberIdentity(opts.userId)] });
-  if (started.ok && moves) putInProgress(item.id, memberIdentity(opts.userId), item.status);
+  const started = startTodoDispatcher(item, context, { ...opts, ...(moves ? { briefStatus: "executing" } : {}) });
+  if (started.ok && moves) putInProgress(item.id, opts.actor ?? "gateway", item.status);
   return started;
-};
+}
 
 /**
  * A start that sent the work (or found it running) puts a Todo that was in review, or blocked, in progress: the start itself moves only a backlog one, so

@@ -25,6 +25,7 @@ let cleoBoard: string;
 let registry: typeof import("../../sessions/registry.js");
 let store: typeof import("../../work-items/store.js");
 const SCRIBE = "cleos-scribe";
+const PLANNER = "cleos-planner";
 const DEES = "dees-scribe";
 const COMPANY = "alice";
 
@@ -40,6 +41,7 @@ beforeAll(async () => {
   cleoBoard = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
   const deeBoard = (await h.as(dee, "GET", "/api/member/boards/personal")).body.department as string;
   await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, SCRIBE);
+  await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, PLANNER);
   await w.makePersonalEmployee(h, deeBoard, `user:${dee.userId}`, DEES);
   await w.reloadOrg(h);
   expect((await allow(cleo, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
@@ -358,4 +360,44 @@ describe("who holds a Todo that is in progress", () => {
     expect((await move(id, "backlog")).status).toBe(200);
     expect((await h.as(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: null })).status).toBe(200);
   });
+});
+
+describe("a colleague of the employee starting it again for the member", () => {
+  const heldPlanner = async (): Promise<string> => {
+    const identity = await import("../../mcp/identity.js");
+    const standing = await import("../../sessions/held/standing.js");
+    const person = `user:${cleo.userId}`;
+    const grant = (standing.holdDecision(h.db, person, "held-chat") as { grant: { person: string; toolset: "held-chat"; tools: string[] } }).grant;
+    const id = registry.createSession({ engine: "claude", source: "web", sourceRef: `pl:${Math.random()}`, sessionKey: `pl:${Math.random()}`, employee: PLANNER, held: grant, people: [person] } as never).id;
+    return JSON.stringify({ id, cap: identity.ensureSessionCapability(id), h: [identity.TOOL_CALL_HEADER, identity.TOOL_CALL_HEADER_VALUE, identity.CALLER_SESSION_HEADER, identity.CALLER_SESSION_CAPABILITY_HEADER] });
+  };
+  const asPlanner = async (planner: string, method: string, url: string, body: unknown) => {
+    const { id, cap, h: names } = JSON.parse(planner) as { id: string; cap: string; h: string[] };
+    return h.request(method, url, { bearer: true, headers: { [names[0]!]: names[1]!, [names[2]!]: id, [names[3]!]: cap }, body });
+  };
+
+  for (const [route, call] of [
+    ["the held start", (planner: string, id: string) => asPlanner(planner, "POST", `/api/work-items/${id}/dispatch`, {})],
+    ["a delegation onto the Todo", (planner: string, id: string) => asPlanner(planner, "POST", "/api/delegations", { task: "Again", employee: SCRIBE, workItemId: id })],
+  ] as const) {
+    it(`puts the Todo in progress through ${route}, from review and from a declared block, and a run that fails after it blocks it`, async () => {
+      const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+      const { transition } = await import("../../work-items/transitions.js");
+      const planner = await heldPlanner();
+      for (const from of ["in_review", "declared blocked"]) {
+        const id = await held("backlog", `${route} from ${from}`);
+        if (from === "in_review") h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(id);
+        else { h.db.prepare("UPDATE work_items SET status = 'executing' WHERE id = ?").run(id); transition(id, "blocked", SCRIBE, { detail: { declared: true } }); }
+        const started = await call(planner, id);
+        expect([route, from, started.status], started.text).toEqual([route, from, started.status < 300 ? started.status : 201]);
+        expect([route, from, store.getWorkItem(id)!.status]).toEqual([route, from, "executing"]);
+        const session = registry.listSessionsByWorkItem(id).find((one) => one.employee === SCRIBE && one.status !== "error")!.id;
+        h.db.prepare("DELETE FROM queue_items WHERE session_id = ?").run(session);
+        h.db.prepare("DELETE FROM callback_deliveries WHERE target_session_id = ?").run(session);
+        h.db.prepare("UPDATE sessions SET status = 'error', attempt_outcome = 'failed', last_error = 'x', last_activity = ? WHERE id = ?").run(new Date(Date.now() + 2000).toISOString(), session);
+        reconcileWorkItem(id);
+        expect([route, from, store.getWorkItem(id)!.status]).toEqual([route, from, "blocked"]);
+      }
+    });
+  }
 });
