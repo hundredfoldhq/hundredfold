@@ -2,8 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { NavRibbon } from "./pill-nav"
 import { MobileTabBar } from "./chat/mobile-tab-bar"
 import { StatusBar } from "./status-bar"
-import { EdgeBackLayer } from "./edge-back/edge-back-layer"
-import { useCoarsePointer } from "./edge-back/use-edge-back-gesture"
+import { useCoarsePointer } from "./edge-back/use-coarse-pointer"
 import { cn } from "@/lib/utils"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { runAfterLoad, useLoadDeferredMount } from "@/hooks/use-idle-mount"
@@ -22,6 +21,8 @@ const loadOnboardingWizard = () => import("./onboarding-wizard")
 const GlobalSearch = lazy(() => loadGlobalSearch().then(m => ({ default: m.GlobalSearch })))
 const LiveStreamWidget = lazy(() => loadLiveStreamWidget().then(m => ({ default: m.LiveStreamWidget })))
 const OnboardingWizard = lazy(() => loadOnboardingWizard().then(m => ({ default: m.OnboardingWizard })))
+// Coarse-pointer only, so a mouse never downloads the gesture or its saved views.
+const EdgeBackLayer = lazy(() => import("./edge-back/edge-back-layer").then(m => ({ default: m.EdgeBackLayer })))
 
 /**
  * What stands in for the palette while its chunk loads, when its keys are already coming. The page's own
@@ -191,7 +192,11 @@ function OperatorPageLayout({ children, chromeless, hideMobileTabBar }: { childr
         <main data-shell={chromeless ? undefined : "sheet"} className="relative flex flex-1 flex-col overflow-hidden">
           {/* Before the live view in DOM order, which is what puts the previous
               view underneath it while the drag is running. */}
-          {coarsePointer && <EdgeBackLayer contentRef={content} />}
+          {coarsePointer && (
+            <Suspense fallback={null}>
+              <EdgeBackLayer contentRef={content} />
+            </Suspense>
+          )}
           <div
             ref={content}
             className={cn(

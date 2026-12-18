@@ -9,10 +9,10 @@
         "tiptap"
       ]
     },
-    "todos-tab-view": {
-      "pattern": "todos-tab-view-*.js",
-      "baselineGzipBytes": 24204,
-      "budgetGzipBytes": 25000
+    "board-page": {
+      "pattern": "board-page-*.js",
+      "baselineGzipBytes": 30681,
+      "budgetGzipBytes": 32000
     }
   },
   "initialCriticalPath": {

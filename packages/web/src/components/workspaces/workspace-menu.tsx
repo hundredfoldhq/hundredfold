@@ -13,12 +13,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { CreateWorkspaceDialog } from "./create-workspace-dialog"
 import { onGatewaySwitcherRequest } from "./gateway-switcher-request"
 
 const NativeWorkspaceSwitcher = lazy(async () => {
   const module = await import("./native-workspace-switcher")
   return { default: module.NativeWorkspaceSwitcher }
+})
+
+// The launcher is on every page; its create dialog is only opened from the menu.
+const CreateWorkspaceDialog = lazy(async () => {
+  const module = await import("./create-workspace-dialog")
+  return { default: module.CreateWorkspaceDialog }
 })
 
 export type { WorkspaceInfo } from "@/lib/api"
@@ -334,7 +339,11 @@ function BrowserWorkspaceSwitcher({ className, trigger }: { className?: string; 
         startingId={startWorkspace.isPending ? startWorkspace.variables : undefined}
         startError={startError}
       />
-      <CreateWorkspaceDialog open={creating} onOpenChange={setCreating} />
+      {creating && (
+        <Suspense fallback={null}>
+          <CreateWorkspaceDialog open onOpenChange={setCreating} />
+        </Suspense>
+      )}
     </>
   )
 }
