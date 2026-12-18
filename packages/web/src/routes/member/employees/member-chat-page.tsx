@@ -179,7 +179,7 @@ function Live({ words, isDark }: { words: LiveWords; isDark: boolean }) {
           </div>
         </li>
       ))}
-      {words.error && <li role="status" data-testid="live-error" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{words.error}</li>}
+      {words.error && <li role="status" data-testid="live-error" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{words.error.text}</li>}
     </ul>
   )
 }

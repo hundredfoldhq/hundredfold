@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import type { ChatChangedEvent, ChatStateWire, GatewayEvent } from "@hundredfold/gateway-events"
 import { useGateway } from "@/hooks/use-gateway"
 import { accountsApi, type MemberChatListWire, type MemberChatOpenWire, type MemberChatWire } from "@/lib/accounts-api"
-import { isRunning, NO_WORDS, superseded, withDelta, type LiveWords } from "./member-chat-live"
+import { ended, isRunning, NO_WORDS, superseded, withDelta, type LiveWords } from "./member-chat-live"
 
 /* The member's own employees' chats, as the member routes give them (call C95). One key family, so a change anywhere reads the lists again.
  * Nothing polls: the socket tells the screens what changed (`chat:changed`, `chat:delta`), and they read again when it reconnects and
@@ -60,9 +60,6 @@ function stood(chat: MemberChatWire, state: ChatStateWire): MemberChatWire {
   return next
 }
 
-const listed = (qc: QueryClient, id: string): boolean =>
-  qc.getQueriesData<ListData>({ queryKey: [...ROOT, "list"] }).some(([, data]) => data?.pages.some((page) => page.chats.some((chat) => chat.id === id)))
-
 /** What a chat that changed does to what is read, with no request: the rows and the open chat say how it stands now. */
 function patchChat(qc: QueryClient, id: string, state: ChatStateWire | "gone"): void {
   qc.setQueriesData<ListData>({ queryKey: [...ROOT, "list"] }, (data) => data && {
@@ -104,6 +101,16 @@ function readScheduler(qc: QueryClient) {
 
 interface Heard { chat?: string; words: LiveWords }
 
+const listedRow = (qc: QueryClient, id: string): MemberChatWire | undefined => {
+  for (const [, data] of qc.getQueriesData<ListData>({ queryKey: [...ROOT, "list"] })) {
+    for (const page of data?.pages ?? []) {
+      const row = page.chats.find((chat) => chat.id === id)
+      if (row) return row
+    }
+  }
+  return undefined
+}
+
 /** A `chat:changed` frame put where it is read; returns what is heard of the open chat after it. */
 function takeChange(qc: QueryClient, scheduler: ReturnType<typeof readScheduler>, heard: Heard, payload: ChatChangedEvent): Heard {
   if (payload.action === "deleted") {
@@ -112,19 +119,21 @@ function takeChange(qc: QueryClient, scheduler: ReturnType<typeof readScheduler>
     return payload.id === heard.chat ? { ...heard, words: NO_WORDS } : heard
   }
   const { id, action, ...state } = payload
-  const known = listed(qc, id)
+  const row = listedRow(qc, id)
   patchChat(qc, id, state)
-  if (action !== "updated") {
-    const ended = !isRunning(state.status)
-    scheduler.read(id, ended || !known || action === "created" || action === "archived", ended)
-  }
-  return id === heard.chat && action === "started" ? { ...heard, words: NO_WORDS } : heard
+  const over = !isRunning(state.status)
+  // The lists are read again for what a patch cannot do: a chat they do not hold yet, a turn that ended, or one that moved between the
+  // active and archived lists, however the frame names it.
+  const moved = row !== undefined && row.archived !== state.archived
+  if (action !== "updated" || moved) scheduler.read(id, over || !row || action === "created" || moved, over)
+  // A turn that is over, or begins, leaves its words on screen until a read sent after it has arrived.
+  return id === heard.chat && (over || action === "started") ? { ...heard, words: ended(heard.words, Date.now()) } : heard
 }
 
 /** One frame put where it is read; returns what is heard of the open chat after it. */
 function takeFrame(qc: QueryClient, scheduler: ReturnType<typeof readScheduler>, heard: Heard, frame: GatewayEvent): Heard {
   if (frame.event === "chat:changed") return takeChange(qc, scheduler, heard, frame.payload)
-  if (frame.event === "chat:delta" && frame.payload.id === heard.chat) return { ...heard, words: withDelta(heard.words, frame.payload, Date.now()) }
+  if (frame.event === "chat:delta" && frame.payload.id === heard.chat) return { ...heard, words: withDelta(heard.words, frame.payload) }
   return heard
 }
 
@@ -162,11 +171,13 @@ export function useMemberChatFeed(open?: string, read?: MemberChatRead): LiveWor
   useEffect(() => {
     if (seen.current === connectionSeq) return
     seen.current = connectionSeq
+    // Frames may have been missed, so what was heard may be over: it stays until the read sent now has arrived.
+    heard.current = { ...heard.current, words: ended(heard.current.words, Date.now()) }
     void queryClient.invalidateQueries({ queryKey: ROOT })
   }, [connectionSeq, queryClient])
 
   if (heard.current.chat !== open) return NO_WORDS
-  // What a read holds is no longer live: dropped here, so that a later turn does not bring it back.
+  // What a read sent after a turn ended holds is no longer live: dropped here, so that it does not come back with a later read.
   heard.current.words = superseded(heard.current.words, read)
   return heard.current.words
 }

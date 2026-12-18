@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { GatewayEvent } from "@hundredfold/gateway-events"
 import { chat, listOf } from "./fixtures"
 import { forgetSocket, hear, reconnect } from "./fake-gateway"
-import { NO_WORDS, shownText, superseded, withDelta } from "../member-chat-live"
+import { ended, NO_WORDS, shownText, superseded, withDelta } from "../member-chat-live"
 
 vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
@@ -118,11 +118,64 @@ describe("the words of a running turn, as they are written", () => {
     await act(async () => { reconnect() })
     await waitFor(() => expect(screen.queryByTestId("chat-live")).toBeNull())
     // The next turn runs, and the frame that said it began was never heard.
-    api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1", status: "running" }), messages: [stored("m1", "user", "Hi"), stored("m2", "assistant", "Old words and more")], hasOlder: false })
     await send(delta({ content: "New words", streamBlock: 3, offset: 0 }))
-    await act(async () => { reconnect() })
+    api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1", status: "running" }), messages: [stored("m1", "user", "Hi"), stored("m2", "assistant", "Old words and more")], hasOlder: false })
+    await send(changed({ action: "queued" }))
     await waitFor(() => expect(api.openMemberChat).toHaveBeenCalledTimes(3))
     expect((await screen.findAllByTestId("live-words")).map((one) => one.textContent)).toEqual(["New words"])
+  })
+
+  const earlier = () => ({ chat: chat({ id: "c1", status: "running" }), messages: [stored("m0", "user", "a"), stored("m1", "assistant", "Done."), stored("m2", "user", "b")], hasOlder: false })
+  const live = () => screen.queryAllByTestId("live-words").map((one) => one.textContent)
+
+  it("shows a reply that begins with, or is, an earlier reply, all the while it is written", async () => {
+    api.openMemberChat.mockResolvedValue(earlier())
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "Done", streamBlock: 4, offset: 0 }))
+    await send(delta({ content: ".", streamBlock: 4, offset: 4 }))
+    expect(live()).toEqual(["Done."])
+    await send(delta({ content: " I moved the design review to Tuesday.", streamBlock: 4, offset: 5 }))
+    expect(live()).toEqual(["Done. I moved the design review to Tuesday."])
+  })
+
+  it("keeps the words while a read sent before the turn ended arrives, and when the next turn starts at once", async () => {
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "Two meetings.", streamBlock: 1, offset: 0 }))
+    // A read mid-turn, sent after the last word: it holds no row of the running turn.
+    await send(changed({ action: "queued" }))
+    await waitFor(() => expect(api.openMemberChat).toHaveBeenCalledTimes(2))
+    expect(live()).toEqual(["Two meetings."])
+    let release!: (read: unknown) => void
+    api.openMemberChat.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    await send(changed({ action: "completed", status: "idle" }))
+    // The queued message's turn begins at once: the answer stays, as does the status the frames patched in.
+    await send(changed({ action: "started", status: "running" }))
+    expect(live()).toEqual(["Two meetings."])
+    await waitFor(() => expect(api.openMemberChat).toHaveBeenCalledTimes(3))
+    await act(async () => { release({ chat: chat({ id: "c1", status: "running" }), messages: [stored("m1", "user", "q"), stored("m2", "assistant", "Two meetings.")], hasOlder: false }) })
+    await waitFor(() => expect(live()).toEqual([]))
+    expect(screen.getAllByText("Two meetings.")).toHaveLength(1)
+  })
+
+  it("keeps the words when the read after the end fails, until a read that holds them arrives", async () => {
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "Two meetings.", streamBlock: 1, offset: 0 }))
+    api.openMemberChat.mockRejectedValueOnce(new Error("net"))
+    await send(changed({ action: "completed", status: "idle" }))
+    await waitFor(() => expect(api.openMemberChat).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(live()).toEqual(["Two meetings."])
+  })
+
+  it("makes no read of the open chat for an updated frame", async () => {
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    for (let i = 0; i < 5; i += 1) await send(changed({ action: "updated" }))
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    expect(api.openMemberChat).toHaveBeenCalledTimes(1)
   })
 
   it("says a deleted chat is gone", async () => {
@@ -152,6 +205,17 @@ describe("the list, told as it changes", () => {
     expect(screen.queryByTestId("chat-phase-c1")).toBeNull()
   }, 15000)
 
+  it("reads the lists again for a chat archived elsewhere, whatever the frame is named", async () => {
+    api.listMemberChats.mockResolvedValue(listOf({ chats: [chat({ id: "c1", status: "idle" })] }))
+    renderAt("/employees")
+    await screen.findByTestId("chat-c1")
+    api.listMemberChats.mockResolvedValue(listOf({ chats: [] }))
+    // The member's archive route sends an `updated` frame that says the chat is archived.
+    await send(changed({ action: "updated", status: "idle", archived: true }))
+    await waitFor(() => expect(screen.queryByTestId("chat-c1")).toBeNull())
+    expect(api.listMemberChats).toHaveBeenCalledTimes(2)
+  })
+
   it("takes a deleted chat out, and does no harm with a frame for one it does not list", async () => {
     api.listMemberChats.mockResolvedValue(listOf({ chats: [chat({ id: "c1", status: "idle" })] }))
     renderAt("/employees")
@@ -167,17 +231,21 @@ describe("the list, told as it changes", () => {
 describe("joining the words", () => {
   const d = (content: string, streamBlock?: number, offset?: number, type: "text" | "text_snapshot" = "text") => ({ id: "c1", type, content, streamBlock, offset })
   it("shows a block opened mid-way as its tail, marked as one, until a snapshot gives it whole", () => {
-    let words = withDelta(NO_WORDS, d("lo there", 1, 3), 1)
+    let words = withDelta(NO_WORDS, d("lo there", 1, 3))
     expect(shownText(words.blocks[0]!)).toBe("… lo there")
-    words = withDelta(words, d("Hello there!", 1, 0, "text_snapshot"), 2)
+    words = withDelta(words, d("Hello there!", 1, 0, "text_snapshot"))
     expect(shownText(words.blocks[0]!)).toBe("Hello there!")
   })
 
-  it("appends words that were not placed to one block, and drops a block the stored words already hold", () => {
-    const words = withDelta(withDelta(NO_WORDS, d("a "), 1), d("b"), 2)
-    expect(words.blocks.map((block) => block.text)).toEqual(["a b"])
-    const read = { readStartedAt: 1, chat: { status: "running" }, messages: [{ role: "assistant", content: "a b" }] }
-    expect(superseded(words, read).blocks).toEqual([])
-    expect(superseded(words, { ...read, messages: [] })).toBe(words)
+  it("appends words that were not placed to one block", () => {
+    expect(withDelta(withDelta(NO_WORDS, d("a ")), d("b")).blocks.map((block) => block.text)).toEqual(["a b"])
+  })
+
+  it("lets words of a turn that is over go only for a read sent after it ended, and starts a new block for a later turn", () => {
+    const first = ended(withDelta(NO_WORDS, d("One", 1, 0)), 100)
+    const both = withDelta(first, d("Two", 1, 0))
+    expect(both.blocks.map((block) => block.text)).toEqual(["One", "Two"])
+    expect(superseded(both, { readStartedAt: 99 })).toBe(both)
+    expect(superseded(both, { readStartedAt: 150 }).blocks.map((block) => block.text)).toEqual(["Two"])
   })
 })
