@@ -6,14 +6,11 @@ import { emojiForName } from '@/lib/emoji-pool'
 import type { Session } from '@/components/chat/session-signals'
 import { PaneTabsContext, type PaneTabsBinding } from '@/components/chat/pane-tabs-context'
 import { ChatPaneTitleBar, paneViewControls } from '../chat-pane-title-bar'
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { inspectorQueryKey } from '@/components/chat/inspector/inspector-api'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
-const childMenu = vi.hoisted(() => ({ item: null as unknown }))
-vi.mock('@/components/chat/child-sessions-menu', () => ({ useChildSessionsMenu: () => ({ item: childMenu.item, dialog: null }) }))
 
 describe('ChatPaneTitleBar', () => {
   it('shows no Todo number for a session linked to a Todo; the inspector owns it', () => {
@@ -171,14 +168,12 @@ describe('ChatPaneTitleBar', () => {
     expect(onPaneClick).not.toHaveBeenCalled()
   })
 
-  it.each([[false], [true]])("lists the child-sessions entry in the pane menu only when it has children (%s)", async (hasChildren) => {
-    childMenu.item = hasChildren ? <DropdownMenuItem>Child sessions…</DropdownMenuItem> : null
+  it('has one way to the other sessions in the pane menu, the session tree', async () => {
     const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
     render(<ChatPaneTitleBar active title="Parent" employee="platform-lead" session={{ id: 'pane-p', status: 'idle' }} sessionActions={actions} onClose={vi.fn()} />)
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Parent' }), { button: 0, ctrlKey: false })
-    await screen.findByRole('menuitem', { name: 'Rename' })
-    expect(screen.queryByRole('menuitem', { name: 'Child sessions…' }) !== null).toBe(hasChildren)
-    childMenu.item = null
+    expect(await screen.findByRole('menuitem', { name: 'Sessions' })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Teammates' })).toBeNull()
   })
 
   it.each([

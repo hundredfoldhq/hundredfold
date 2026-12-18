@@ -2,7 +2,6 @@ import { Ellipsis, ExternalLink, ListTree, PanelRightOpen, Share2 } from '@/comp
 import { revealInspectorSection } from '@/components/chat/inspector/inspector-store'
 import { useState } from 'react'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
-import { useChildSessionsMenu } from '@/components/chat/child-sessions-menu'
 import { ViewModeItems } from '@/components/chat/view-mode-items'
 import { SessionRowMenu, SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -124,7 +123,6 @@ function PaneMenuContent({ title, session, actions, onRenamed }: Pick<ChatPaneSe
 
 export function ChatPaneSessionMenu(props: ChatPaneSessionMenuProps) {
   const [open, setOpen] = useState(false)
-  const childSessions = useChildSessionsMenu(props.session.id)
   const changeViewMode = (mode: ViewMode) => {
     if (!props.viewSwitchLocked && (mode === 'chat' || props.cliModeAvailable)) {
       props.actions.setViewMode?.(props.session.id, mode)
@@ -132,22 +130,18 @@ export function ChatPaneSessionMenu(props: ChatPaneSessionMenuProps) {
     }
   }
   return (
-    <>
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <PaneMenuTrigger title={props.title} />
-        <DropdownMenuContent align="end" data-pane-focus-preserving onClick={(event) => event.stopPropagation()} className={SESSION_MENU_CONTENT_CLASS}>
-          <PaneViewControls {...props} onChange={changeViewMode} />
-          {isTerminalSession(props.session) ? null : (
-            <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => revealInspectorSection(props.session.id, 'sessions')}>
-              <ListTree aria-hidden />
-              <span className="flex-1">Sessions</span>
-            </DropdownMenuItem>
-          )}
-          {childSessions.item ? <>{childSessions.item}<DropdownMenuSeparator className={SESSION_MENU_SEPARATOR_CLASS} /></> : null}
-          <PaneMenuContent {...props} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {childSessions.dialog}
-    </>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <PaneMenuTrigger title={props.title} />
+      <DropdownMenuContent align="end" data-pane-focus-preserving onClick={(event) => event.stopPropagation()} className={SESSION_MENU_CONTENT_CLASS}>
+        <PaneViewControls {...props} onChange={changeViewMode} />
+        {isTerminalSession(props.session) ? null : (
+          <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={() => revealInspectorSection(props.session.id, 'sessions')}>
+            <ListTree aria-hidden />
+            <span className="flex-1">Sessions</span>
+          </DropdownMenuItem>
+        )}
+        <PaneMenuContent {...props} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

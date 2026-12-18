@@ -100,7 +100,7 @@ phone widths; check each tab and that the rail holds none of them.
 
 Beside each chat is a collapsible context inspector: the session's Todos (main and others it is
 linked to), model, effort, fallback and profile with Switch, the context window with Compact now,
-teammates (child sessions), attachments, skills, spend and scheduled sends. The composer is reduced
+its session tree, attachments, skills, spend and scheduled sends. The composer is reduced
 to attach, the text field, Queue / Send now, voice, stop and send. The chat header links its Todos.
 
 **Independent Test**: open a chat linked to a Todo with child sessions and attachments; check every
@@ -251,10 +251,10 @@ its key row, the in-app file view, touch targets of at least 44px.
   per tab.
 - **FR-051**: The inspector MUST show, when the gateway has them: the session's Todos (main, and any
   other Todo the session is linked to), engine, model, effort, fallback and profile with Switch; the
-  context used of the window with Compact now; teammates (child sessions); attachments; the
+  context used of the window with Compact now; its session tree; attachments; the
   employee's skills and attached MCP servers; spend; and scheduled sends (A4).
 - **FR-052**: The gateway MUST serve the inspector's data not already served elsewhere from one new
-  read route (`contracts/http.md`); the context meter and teammates use the existing
+  read route (`contracts/http.md`); the context meter and session tree use the existing
   `context-usage` and `children` routes.
 - **FR-053**: The composer MUST hold only attach, the text field, Queue / Send now, voice, stop and
   send (with a Schedule split when send-later is on `main`, A4). The model chooser and Compact now

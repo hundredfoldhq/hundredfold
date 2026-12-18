@@ -656,7 +656,7 @@ export function ChatPane({
   // The overlay (a narrow pane) and the sheet (a phone) are open only while asked for; the column's state is stored.
   const [inspectorTransient, setInspectorTransient] = useState(false)
   useEffect(() => { setInspectorTransient(false) }, [inspectorKey, narrowPane, phone])
-  // A section asked for from a menu (Teammates), a header's "+N" or its Sessions button opens the overlay or the sheet too; the column opens through the store.
+  // A section asked for from a menu (Sessions), a header's "+N" or its Sessions button opens the overlay or the sheet too; the column opens through the store.
   const inspectorReveal = useInspectorReveal(inspectorKey)
   useEffect(() => { if (inspectorReveal && (narrowPane || phone)) setInspectorTransient(true) }, [inspectorReveal, narrowPane, phone])
   const inspectorTopInset = floatingHeader ? 'var(--chat-header-band)' : undefined

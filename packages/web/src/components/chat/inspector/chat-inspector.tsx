@@ -1,10 +1,9 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Users, Clock, Bot } from '@/components/ui/icon'
+import { DollarSign, Gauge, ListTodo, Paperclip, Plug, Clock, Bot } from '@/components/ui/icon'
 import { fileTypeHint } from '@/lib/file-type-hints'
 import { FileTypeIcon } from '@/lib/file-type-icon'
-import { ChildSessionsList, useSessionChildren } from '@/components/chat/session-detach-panel'
 import { useOpenGatewayFile, useOpenTodo } from '@/components/chat/file-open-context'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
 import { useCompactFlow } from '@/components/chat/session-status/use-compact-flow'
@@ -27,8 +26,8 @@ import { InspectorFrame, INSPECTOR_LABEL as LABEL, TAB_LABEL, InspectorRow as Ro
 /**
  * The chat's context inspector (spec 014 US4): everything about the session that is not the
  * conversation, beside it. Each section shows what the gateway has, or is not drawn at all; nothing
- * is filled in. Its data comes from three reads: the inspector route, `context-usage` (the meter and
- * Compact now) and `children` (teammates). Switching the model uses the composer's own chooser,
+ * is filled in. Its data comes from two reads: the inspector route and `context-usage` (the meter and
+ * Compact now). Switching the model uses the composer's own chooser,
  * passed in as `modelControl`, so a switch runs exactly as it did from the composer.
  */
 
@@ -92,17 +91,11 @@ export function ChatInspector(props: ChatInspectorProps) {
 function ContextTab(props: ChatInspectorProps & { reveal: Reveal }) {
   const { sessionId, layout, reveal } = props
   const { data } = useSessionInspector(sessionId)
-  const children = useSessionChildren(sessionId)
   return (
     <>
       <TodosSection data={data} reveal={reveal} sessionId={sessionId} />
       <ModelSection {...props} reveal={reveal} />
       <ContextSection {...props} reveal={reveal} />
-      {children.hasChildren && (
-        <Section id="teammates" title="Teammates" icon={<Users aria-hidden />} count={children.byId.size} sessionId={sessionId} reveal={reveal}>
-          <ChildSessionsList sessionId={sessionId} state={children} />
-        </Section>
-      )}
       <AttachmentsSection attachments={data?.attachments ?? []} sessionId={sessionId} reveal={reveal} />
       <ToolsSection data={data} sessionId={sessionId} reveal={reveal} />
       <SpendSection data={data} sessionId={sessionId} reveal={reveal} />

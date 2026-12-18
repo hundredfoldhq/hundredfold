@@ -5,7 +5,7 @@ import { queryKeys } from '@/lib/query-keys'
 /**
  * The context inspector's own read: `GET /api/sessions/:id/inspector` on the gateway
  * (specs/014-hero-ui/contracts/http.md); change both. The context meter reads
- * `context-usage` (lib/api-context-usage.ts) and the teammates read `children`, so neither
+ * `context-usage` (lib/api-context-usage.ts) and the session tree reads `children`, so neither
  * is here. Unknown sections arrive as null or `[]`, and the inspector hides them.
  */
 
