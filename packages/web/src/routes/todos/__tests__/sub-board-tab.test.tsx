@@ -5,7 +5,7 @@ import { createMemoryRouter, RouterProvider, useLocation, type RouteObject } fro
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemStatusWire, WorkItemTreeNodeWire, WorkItemTreeWire } from "@/lib/api"
 import { TodoBoardTabContext } from "@/components/chat/file-open-context"
-import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todos"
+import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todo-filters"
 import { clearBoardScrollCache } from "../board/board-route"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import SubBoardTabView from "../board/sub-board-tab-view"

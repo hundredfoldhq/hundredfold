@@ -27,6 +27,8 @@ import {
 import type { WorkItemCommentPageWire, WorkItemCommentWire } from "@/lib/work-item-comment-wire"
 import type { WorkItemRunWire } from "@/lib/work-item-runs-wire"
 import type { WorkItemSprintRefWire } from "./sprint-api"
+import { browserTimeZone } from "./todo-dates"
+import type { WireField } from "./todo-filter-params"
 
 /** One repeating Todo as the Cron list tells it: not a job, the calendar's own, opened in its editor. */
 export interface CronSeriesWire {
@@ -677,8 +679,15 @@ export interface LinkedSessionWire {
   [key: string]: unknown
 }
 
+/** One field filter on the list: the field's name on the wire, and its values. */
+export interface ListFieldMatch {
+  field: WireField
+  values: readonly string[]
+  not?: boolean
+}
+
 /** Todo list params that pass straight through as a same-named query param. */
-const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "label", "order", "offset", "parent", "descendantOf"] as const
+const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
 
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
@@ -866,18 +875,27 @@ export const api = {
     parent?: string
     /** Every Todo strictly below this one, the Todo itself left out. */
     descendantOf?: string
-    label?: string
-    /** A sprint id or name, `active`, or `none`; a list shows the Todos in any of them. */
-    sprint?: string | readonly string[]
+    /** Field filters, ANDed with the params above and with each other: a Todo passes one when its field holds any of
+     *  the values (`is.<field>`), or none of them (`not.<field>`). Narrows the list; never widens what a scope param names. */
+    match?: readonly ListFieldMatch[]
+    /** When a Todo may start: `today`, `week`, `month`, `none`, `ready`, `later`, or `<from>..<to>` (days, either end optional). */
+    start?: string
+    /** When a Todo is due: `today`, `week`, `month`, `none`, `overdue`, or `<from>..<to>`. */
+    due?: string
+    /** Where a day begins for `start` and `due` (IANA); the browser's when a date is asked for and this is left out. */
+    zone?: string
     kept?: boolean
     /** `closed`: newest-closed first (done and cancelled lists). */
     order?: "closed"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
-    // `sprint` repeats, one param per entry (names may hold commas).
-    for (const sprint of typeof params?.sprint === "string" ? [params.sprint] : params?.sprint ?? []) q.append("sprint", sprint)
+    // One param per value (names may hold commas): `is.label=a&is.label=b`.
+    for (const { field, values, not } of params?.match ?? []) for (const value of values) q.append(`${not ? "not" : "is"}.${field}`, value)
     for (const flag of ["rootsOnly", "kept"] as const) if (params?.[flag]) q.set(flag, "true")
+    if (params?.start) q.set("start", params.start)
+    if (params?.due) q.set("due", params.due)
+    if (params?.start || params?.due) q.set("zone", params.zone || browserTimeZone())
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)
   },

@@ -14,7 +14,7 @@ import {
   switchProfileBoundStorage,
 } from "../native-gateway-layout"
 import { noteDraftKey } from "@/routes/notes/note-content"
-import { BOARD_FILTERS_STORAGE_KEY } from "../todos"
+import { BOARD_FILTERS_STORAGE_KEY } from "../todo-filters"
 import { TAB_UNREAD_STORAGE_KEY } from "@/routes/chat/layout/tab-unread"
 import { INSPECTOR_STORAGE_KEY } from "@/components/chat/inspector/inspector-store"
 import { TODOS_TAB_LOCATION_KEY } from "@/routes/todos/board/todos-tab-location"

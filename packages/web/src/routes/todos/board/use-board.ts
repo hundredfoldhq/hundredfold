@@ -1,15 +1,18 @@
 import { useCallback, useMemo, useRef, useState } from "react"
-import { usePersonMatch } from "../person-filter"
+import { usePersonValues } from "../person-filter"
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query"
 import {
   api,
   ApiError,
   type DepartmentSummaryWire,
+  type ListFieldMatch,
   type WorkItemCompactWire,
   type WorkItemStatusWire,
   type WorkItemTreeWire,
 } from "@/lib/api"
-import { dateBounds, operatorSafeTodoError, type TodoFilters } from "@/lib/todos"
+import { operatorSafeTodoError } from "@/lib/todos"
+import { dateBounds, fieldOf, type TodoFilters } from "@/lib/todo-filters"
+import { dateValueFollowsClock, FILTER_FIELDS, WIRE_FIELD } from "@/lib/todo-filter-params"
 import { TODO_QUERY_FRESHNESS, TODO_WRITE_KEY } from "@/lib/query-keys"
 import { todoStatusMutationOptions } from "../todo-status-mutation"
 import type { BoardId } from "./board-route"
@@ -60,27 +63,50 @@ interface BoardPage {
   nextOffset: number | null
 }
 
-/** The list params a board's query sends, minus paging: the scope, then each chip as the list matches it. */
+/** What a board's queries read besides the filters themselves: the Person filter as the list matches it, and the zone
+ *  that says where a day begins for the date filters. */
+export interface BoardQueryInputs {
+  personValues: string[] | undefined
+  zone: string
+}
+
+const NO_INPUTS: BoardQueryInputs = { personValues: undefined, zone: "UTC" }
+
+export function useBoardQueryInputs(filters: TodoFilters): BoardQueryInputs {
+  return { personValues: usePersonValues(fieldOf(filters, "person")?.values), zone: useTimeZone() }
+}
+
+/** The field filters a board's query sends. A department board IS its department, and a sub-board's Todos are the root's
+ *  whatever each one's own department is, so neither sends a department filter, even when one is held in the filters. */
+export function boardMatch(board: BoardId, filters: TodoFilters, personValues: readonly string[] | undefined): ListFieldMatch[] {
+  const match: ListFieldMatch[] = []
+  for (const field of FILTER_FIELDS) {
+    const entry = fieldOf(filters, field)
+    if (!entry || (field === "department" && board.kind !== "everything")) continue
+    // "Me" with one owner account is both of the operator's identities, for "is" and "is not" alike.
+    const values = field === "person" ? personValues ?? entry.values : entry.values
+    match.push({ field: WIRE_FIELD[field], values, ...(entry.not ? { not: true } : {}) })
+  }
+  return match
+}
+
+/** The list params a board's query sends, minus paging: the scope, then each filter as the list matches it. */
 function boardListParams(
   board: BoardId,
   filters: TodoFilters,
   since: string | undefined,
   until: string | undefined,
-  personMatch: string | undefined,
+  inputs: BoardQueryInputs,
   withSubTodos: boolean,
 ) {
   const scope = boardScopeParams(board, withSubTodos)
+  const match = boardMatch(board, filters, inputs.personValues)
   return {
     ...scope,
-    // A department board IS its department filter; other chips pass through. A sub-board has no department chip at all,
-    // and a stale one in its filters must not narrow it: its Todos are the root's, whatever each one's own department is.
-    department: board.kind === "subtree" ? undefined : scope.department ?? filters.department,
-    assignee: filters.agent,
-    // The Person filter as the list matches it (`usePersonMatch`): "Me" with one owner account is both of the operator's identities.
-    humanAssignee: personMatch ?? filters.person,
-    source: filters.source,
-    label: filters.label,
-    sprint: filters.sprints,
+    match: match.length > 0 ? match : undefined,
+    start: filters.start,
+    due: filters.due,
+    zone: filters.start || filters.due ? inputs.zone : undefined,
     q: filters.q,
     since,
     until,
@@ -94,12 +120,12 @@ async function fetchBoardPage(
   since: string | undefined,
   until: string | undefined,
   offset: number,
-  personMatch: string | undefined,
+  inputs: BoardQueryInputs,
   withSubTodos: boolean,
 ): Promise<BoardPage> {
   const r = await api.listWorkItems({
     status,
-    ...boardListParams(board, filters, since, until, personMatch, withSubTodos),
+    ...boardListParams(board, filters, since, until, inputs, withSubTodos),
     // Closed columns read newest-closed first, not by manual rank.
     order: isClosedStatus(status) ? "closed" : undefined,
     offset,
@@ -118,17 +144,18 @@ export interface BoardScopeCount {
 }
 
 export function useBoardScopeCount(board: BoardId, filters: TodoFilters, now: number, enabled: boolean, withSubTodos: boolean): { data: BoardScopeCount | undefined } {
-  const personMatch = usePersonMatch(filters.person)
+  const inputs = useBoardQueryInputs(filters)
   const { since, until } = dateBounds(filters.date, now)
   // The Status chip narrows the board to one column; "open" and "all" leave every column on screen.
   const status = filters.status === "open" || filters.status === "all" ? undefined : filters.status
   const shown = useQuery({
-    queryKey: ["work-items", "board-count", "shown", boardKey(board), ...filterKeyParts(filters), ...widerPersonMatch(filters.person, personMatch), filters.status, withSubTodos],
+    queryKey: ["work-items", "board-count", "shown", boardKey(board), ...filterKeyParts(board, filters, inputs), filters.status, withSubTodos],
     enabled,
     placeholderData: keepPreviousData,
     ...TODO_QUERY_FRESHNESS,
+    refetchInterval: clockRefetch(filters),
     queryFn: async ({ signal }): Promise<number> => {
-      const r = await api.listWorkItems({ ...boardListParams(board, filters, since, until, personMatch, withSubTodos), status, limit: 1 }, signal)
+      const r = await api.listWorkItems({ ...boardListParams(board, filters, since, until, inputs, withSubTodos), status, limit: 1 }, signal)
       return r.total ?? r.workItems.length
     },
   })
@@ -139,46 +166,50 @@ export function useBoardScopeCount(board: BoardId, filters: TodoFilters, now: nu
     placeholderData: keepPreviousData,
     ...TODO_QUERY_FRESHNESS,
     queryFn: async ({ signal }): Promise<number> => {
-      const r = await api.listWorkItems({ ...boardListParams(board, { status: "all" }, undefined, undefined, undefined, withSubTodos), limit: 1 }, signal)
+      const r = await api.listWorkItems({ ...boardListParams(board, { status: "all" }, undefined, undefined, { personValues: undefined, zone: inputs.zone }, withSubTodos), limit: 1 }, signal)
       return r.total ?? r.workItems.length
     },
   })
   return { data: shown.data === undefined || total.data === undefined ? undefined : { shown: shown.data, total: total.data } }
 }
 
-/** A column's key. The Person filter's wider match, when it has one, is a last element of its own, so the key the URL's filters
- *  build is a prefix of every column showing them (`visible-objects` reads the cache by that prefix). */
-export function boardColumnQueryKey(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, personMatch?: string, withSubTodos = false): readonly unknown[] {
+/** A column's key: the board, the status, then every filter in a fixed order, so the same filters in any order (and a field's
+ *  values in any order) are the same key. The date filters carry the zone they are read in; a department filter a board
+ *  does not send is not in it. */
+export function boardColumnQueryKey(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, inputs: BoardQueryInputs = NO_INPUTS, withSubTodos = false): readonly unknown[] {
   return [
     "work-items", "board", boardKey(board), status,
-    ...filterKeyParts(filters),
-    ...widerPersonMatch(filters.person, personMatch),
+    ...filterKeyParts(board, filters, inputs),
     // Last, and only when on, so the roots-only board's keys are what they were.
     ...(withSubTodos ? ["with-sub-todos"] : []),
   ]
 }
 
-function filterKeyParts(filters: TodoFilters): string[] {
-  return [
-    filters.agent ?? "", filters.person ?? "", filters.department ?? "", filters.source ?? "", filters.date ?? "",
-    filters.label ?? "", [...(filters.sprints ?? [])].sort().join("\u0000"), filters.q ?? "",
-  ]
+/** The gateway reads "now" at each request, so a Todo whose date moves into or out of a window while the board is open comes
+ *  back on the next read. With a date filter that follows the clock, the board asks again this often; otherwise it does not poll. */
+export const CLOCK_REFETCH_MS = 60_000
+export const clockRefetch = (filters: TodoFilters): number | false =>
+  dateValueFollowsClock(filters.start) || dateValueFollowsClock(filters.due) ? CLOCK_REFETCH_MS : false
+
+export function filterKeyParts(board: BoardId, filters: TodoFilters, inputs: BoardQueryInputs): string[] {
+  const match = boardMatch(board, filters, inputs.personValues)
+    .map((entry) => `${entry.field}${entry.not ? "!" : "="}${[...entry.values].sort().join("\u0000")}`)
+    .sort()
+    .join("\u0001")
+  return [match, filters.start ?? "", filters.due ?? "", filters.start || filters.due ? inputs.zone : "", filters.date ?? "", filters.q ?? ""]
 }
 
-function widerPersonMatch(person: string | undefined, personMatch: string | undefined): string[] {
-  return personMatch !== undefined && personMatch !== person ? [personMatch] : []
-}
-
-function useBoardColumn(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, now: number, enabled: boolean, personMatch: string | undefined, withSubTodos: boolean) {
+function useBoardColumn(board: BoardId, status: WorkItemStatusWire, filters: TodoFilters, now: number, enabled: boolean, inputs: BoardQueryInputs, withSubTodos: boolean) {
   const { since, until } = dateBounds(filters.date, now)
   return useInfiniteQuery({
-    queryKey: boardColumnQueryKey(board, status, filters, personMatch, withSubTodos),
-    queryFn: ({ pageParam }) => fetchBoardPage(board, status, filters, since, until, pageParam, personMatch, withSubTodos),
+    queryKey: boardColumnQueryKey(board, status, filters, inputs, withSubTodos),
+    queryFn: ({ pageParam }) => fetchBoardPage(board, status, filters, since, until, pageParam, inputs, withSubTodos),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextOffset ?? undefined,
     enabled,
     placeholderData: keepPreviousData,
     ...TODO_QUERY_FRESHNESS,
+    refetchInterval: clockRefetch(filters),
   })
 }
 
@@ -226,13 +257,13 @@ export function useBoardData(board: BoardId, filters: TodoFilters, now: number, 
   // Hooks are unconditional: one query per status in fixed order. A status
   // filter leaves only its own column's query on.
   const on = (status: WorkItemStatusWire) => enabled && isColumnInStatusFilter(filters.status, status)
-  const personMatch = usePersonMatch(filters.person)
-  const backlog = useBoardColumn(board, "backlog", filters, now, on("backlog"), personMatch, withSubTodos)
-  const executing = useBoardColumn(board, "executing", filters, now, on("executing"), personMatch, withSubTodos)
-  const inReview = useBoardColumn(board, "in_review", filters, now, on("in_review"), personMatch, withSubTodos)
-  const blocked = useBoardColumn(board, "blocked", filters, now, on("blocked"), personMatch, withSubTodos)
-  const done = useBoardColumn(board, "done", filters, now, on("done"), personMatch, withSubTodos)
-  const cancelled = useBoardColumn(board, "cancelled", filters, now, on("cancelled"), personMatch, withSubTodos)
+  const inputs = useBoardQueryInputs(filters)
+  const backlog = useBoardColumn(board, "backlog", filters, now, on("backlog"), inputs, withSubTodos)
+  const executing = useBoardColumn(board, "executing", filters, now, on("executing"), inputs, withSubTodos)
+  const inReview = useBoardColumn(board, "in_review", filters, now, on("in_review"), inputs, withSubTodos)
+  const blocked = useBoardColumn(board, "blocked", filters, now, on("blocked"), inputs, withSubTodos)
+  const done = useBoardColumn(board, "done", filters, now, on("done"), inputs, withSubTodos)
+  const cancelled = useBoardColumn(board, "cancelled", filters, now, on("cancelled"), inputs, withSubTodos)
   const queries = [backlog, executing, inReview, blocked, done, cancelled]
 
   return useMemo((): BoardData => {

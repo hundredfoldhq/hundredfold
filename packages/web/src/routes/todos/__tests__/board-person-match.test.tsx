@@ -19,13 +19,14 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const owner = { id: "u3", email: "owner@example.test", displayName: "Owen Poe", initials: "OP", instanceRole: "owner", status: "active", boards: [] }
 const second = { ...owner, id: "u5", email: "second@example.test", displayName: "Ola Toe", initials: "OT" }
 
-function board(person: string) {
+function board(person: string, not = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return renderHook(() => useBoardData({ kind: "everything" }, { status: "executing", person }, Date.now()), {
+  return renderHook(() => useBoardData({ kind: "everything" }, { status: "executing", fields: { person: { values: [person], not } } }, Date.now()), {
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   })
 }
-const asked = () => listWorkItems.mock.calls.map(([params]) => params?.humanAssignee)
+const asked = () => listWorkItems.mock.calls.map(([params]) => params?.match?.find((entry: { field: string }) => entry.field === "humanAssignee")?.values)
+const askedNot = () => listWorkItems.mock.calls.map(([params]) => params?.match?.find((entry: { field: string }) => entry.field === "humanAssignee")?.not === true)
 
 beforeEach(() => {
   listWorkItems.mockResolvedValue({ workItems: [], total: 0, nextOffset: null })
@@ -37,7 +38,7 @@ describe("the board's Me", () => {
     auth.value = { principal: { kind: "operator" }, authState: { hasAccounts: true } }
     listPeople.mockResolvedValue([owner])
     board("@operator")
-    await waitFor(() => expect(asked()).toContain("@operator,user:u3"))
+    await waitFor(() => expect(asked()).toContainEqual(["@operator", "user:u3"]))
   })
 
   it("with several owners, asks for the shared desk alone", async () => {
@@ -47,14 +48,23 @@ describe("the board's Me", () => {
     await waitFor(() => expect(listPeople).toHaveBeenCalled())
     await waitFor(() => expect(asked().length).toBeGreaterThan(0))
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(asked().every((value) => value === "@operator")).toBe(true)
+    expect(asked().every((value) => value?.length === 1 && value[0] === "@operator")).toBe(true)
+  })
+
+  it("with one owner, is not asks for both of the operator's identities too, so neither is left showing", async () => {
+    auth.value = { principal: { kind: "operator" }, authState: { hasAccounts: true } }
+    listPeople.mockResolvedValue([owner])
+    board("@operator", true)
+    await waitFor(() => expect(asked()).toContainEqual(["@operator", "user:u3"]))
+    expect(askedNot().filter(Boolean).length).toBeGreaterThan(0)
+    expect(askedNot().every(Boolean)).toBe(true)
   })
 
   it("with no accounts, asks for the desk as always and reads no people", async () => {
     auth.value = { principal: { kind: "operator" }, authState: { hasAccounts: false } }
     board("@operator")
-    await waitFor(() => expect(asked()).toContain("@operator"))
-    expect(asked().every((value) => value === "@operator")).toBe(true)
+    await waitFor(() => expect(asked()).toContainEqual(["@operator"]))
+    expect(asked().every((value) => value?.length === 1 && value[0] === "@operator")).toBe(true)
     expect(listPeople).not.toHaveBeenCalled()
   })
 })

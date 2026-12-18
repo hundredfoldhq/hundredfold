@@ -1,5 +1,4 @@
 import "@/test/preload-dialogs"
-import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
@@ -24,46 +23,35 @@ function withClient(ui: React.ReactElement) {
   return <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>
 }
 
-function bar(department: string, board = false) {
+function bar(department: string, over: Partial<React.ComponentProps<typeof FilterBar>> = {}) {
   return withClient(
     <FilterBar
-      filters={{ status: "open", department }}
+      filters={{ status: "open", fields: { department: { values: [department] } } }}
       onChange={vi.fn()}
       employees={[]}
       departments={slugs}
       departmentRows={rows}
       byName={new Map()}
-      hideStatus={board}
-      board={board}
+      {...over}
     />,
   )
 }
 
 describe("the filter bar's department", () => {
-  it("shows the display name on the active chip, and the slug as words when there is none", () => {
+  it("shows the display name on the chip, and the slug as words when there is none", () => {
     const { unmount } = render(bar("side-project"))
-    expect(screen.getByRole("button", { name: "Remove Department: Side project" })).toBeTruthy()
+    expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Side project")
     unmount()
     render(bar("growth-team"))
-    expect(screen.getByRole("button", { name: "Remove Department: Growth Team" })).toBeTruthy()
+    expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Growth Team")
   })
 
-  it("shows the same names on the board's department chip", () => {
-    const { unmount } = render(bar("side-project", true))
-    expect(screen.getByRole("button", { name: "Remove Side project" })).toBeTruthy()
-    unmount()
-    render(bar("growth-team", true))
-    expect(screen.getByRole("button", { name: "Remove Growth Team" })).toBeTruthy()
-  })
-
-  it("lists each department under its display name in the Department menu", async () => {
+  it("lists each department under its display name in the Department panel", async () => {
     render(bar("side-project"))
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter todos" }), { button: 0, pointerType: "mouse" })
-    const trigger = screen.getByText("Department")
-    fireEvent.keyDown(trigger, { key: "ArrowRight" })
-    expect(await screen.findByRole("menuitem", { name: /^Side project/ })).toBeTruthy()
-    expect(screen.getByRole("menuitem", { name: /^Growth Team/ })).toBeTruthy()
-    expect(screen.queryByRole("menuitem", { name: /^Side-project/ })).toBeNull()
+    fireEvent.click(screen.getByTestId("filter-chip-department"))
+    expect(await screen.findByRole("checkbox", { name: "Side project" })).toBeTruthy()
+    expect(screen.getByRole("checkbox", { name: "Growth Team" })).toBeTruthy()
+    expect(screen.queryByRole("checkbox", { name: "Side-project" })).toBeNull()
   })
 })
 
@@ -71,7 +59,7 @@ describe("the phone filter sheet's department", () => {
   function sheet(department: string | undefined) {
     return withClient(
       <TodoFilterSheet
-        filters={{ status: "open", department }}
+        filters={{ status: "open", ...(department ? { fields: { department: { values: [department] } } } : {}) }}
         onChange={vi.fn()}
         employees={[]}
         departments={slugs}
@@ -93,7 +81,7 @@ describe("the phone filter sheet's department", () => {
   it("lists each department under its display name in the Department panel", async () => {
     render(sheet(undefined))
     fireEvent.click(await screen.findByRole("button", { name: /^Department/ }))
-    expect(await screen.findByRole("button", { name: /^Side project/ })).toBeTruthy()
-    expect(screen.getByRole("button", { name: /^Growth Team/ })).toBeTruthy()
+    expect(await screen.findByRole("checkbox", { name: "Side project" })).toBeTruthy()
+    expect(screen.getByRole("checkbox", { name: "Growth Team" })).toBeTruthy()
   })
 })
