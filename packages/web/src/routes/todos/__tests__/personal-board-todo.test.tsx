@@ -198,12 +198,12 @@ describe("the page of a Todo on a personal board", () => {
       expect(open.getByTestId("rail-assignee-clear")).toBeTruthy()
     })
 
-    it("offers Mark done and Back to To do from in progress, in review and blocked, and says an employee's finished Todo is for them to look at", async () => {
+    it("offers Mark done from in progress, in review and blocked, Back to To do from all but review, and says an employee's finished Todo is for them to look at", async () => {
       const user = userEvent.setup()
       for (const status of ["executing", "in_review", "blocked"] as const) {
         await openPage({ personalBoard: true, assignee: "ada", status }, REFUSED)
         expect(await screen.findByTestId("task-mark-done"), status).toBeTruthy()
-        expect(screen.getByTestId("task-back-to-todo"), status).toBeTruthy()
+        expect(!!screen.queryByTestId("task-back-to-todo"), status).toBe(status !== "in_review")
         expect(!!screen.queryByText("Finished. Have a look, then mark it done."), status).toBe(status === "in_review")
         cleanup()
       }

@@ -373,7 +373,7 @@ describe("for a board member on their own personal board", () => {
     for (const gone of ["board-card-dispatch", "assign-employee"]) expect(menu.queryByTestId(gone), gone).toBeNull()
   })
 
-  it("offers Mark done and Back to To do on a Todo in progress, in review or blocked, and moves it the one way each says", async () => {
+  it("offers Mark done on a Todo in progress, in review or blocked, Back to To do on all but one in review, and Start again from review", async () => {
     setWorkItemStatus.mockResolvedValue({ workItem: { id: "TSK-1", version: 5 } })
     for (const status of ["executing", "in_review", "blocked"] as const) {
       rows = { [status]: [compact("TSK-1", status, { personalBoard: true, department: "personal", assignee: "own-bot" })] }
@@ -381,10 +381,12 @@ describe("for a board member on their own personal board", () => {
       rightClick(await screen.findByTestId("board-card-TSK-1"))
       const menu = within(await screen.findByTestId("board-card-menu"))
       expect(menu.getByTestId("board-card-mark-done"), status).toBeTruthy()
-      expect(menu.getByTestId("board-card-back-to-todo"), status).toBeTruthy()
+      // From review it goes to done only: sending it back is pressing Start again.
+      expect(!!menu.queryByTestId("board-card-back-to-todo"), status).toBe(status !== "in_review")
+      expect(!!menu.queryByTestId("board-card-dispatch"), status).toBe(status !== "executing")
       if (status === "in_review") {
-        fireEvent.click(menu.getByTestId("board-card-back-to-todo"))
-        await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-1", "backlog"))
+        fireEvent.click(menu.getByTestId("board-card-mark-done"))
+        await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-1", "done"))
       }
       cleanup()
     }

@@ -342,7 +342,7 @@ function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; op
         {OWN_TAKEN_BACK.has(item.status) && (
           <>
             <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-mark-done" onSelect={() => options.onMove(item, "done")}>Mark done</ContextMenuItem>
-            <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-back-to-todo" onSelect={() => options.onMove(item, "backlog")}>Back to To do</ContextMenuItem>
+            {item.status !== "in_review" && <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-back-to-todo" onSelect={() => options.onMove(item, "backlog")}>Back to To do</ContextMenuItem>}
           </>
         )}
         {give && assign && (

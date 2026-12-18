@@ -250,7 +250,9 @@ const EVIDENCE_FLOOR_ACTORS: readonly string[] = [HUMAN_ACTOR, PARK_EXPIRY_ACTOR
 
 /**
  * When this Todo was last put somewhere by a decision the attempt receipts must
- * not overrule, or undefined if it never was. Two kinds count: the operator
+ * not overrule, or undefined if it never was. Three kinds count: a board member's own move on
+ * their status route, whose event carries `detail.memberMove` (written by the gateway, never
+ * by a request); and the two below. Two of the three are: the operator
  * moving it himself — on his own surface, or through a session that
  * carries his lane (the remote connector), whose event is marked
  * `detail.operatorLane` because its actor stays that session — and the sweeps
@@ -270,7 +272,8 @@ export function latestEvidenceFloorAt(workItemId: string): string | undefined {
     .prepare(
       `SELECT created_at FROM work_item_events
        WHERE work_item_id = ? AND to_status IS NOT NULL
-         AND (actor IN (${EVIDENCE_FLOOR_ACTORS.map(() => '?').join(', ')}) OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1)
+         AND (actor IN (${EVIDENCE_FLOOR_ACTORS.map(() => '?').join(', ')}) OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1
+              OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.memberMove') END = 1)
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
     .get(id, ...EVIDENCE_FLOOR_ACTORS) as { created_at: string } | undefined;

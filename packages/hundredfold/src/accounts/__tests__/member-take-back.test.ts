@@ -103,17 +103,31 @@ describe("a start that the assistants cannot run", () => {
 });
 
 describe("taking a Todo back on their own personal board", () => {
-  it("moves it from in progress, in review or blocked to backlog or done, while nothing runs on it", async () => {
+  it("moves it from in progress or blocked to backlog or done, and from in review to done, while nothing runs on it", async () => {
     for (const from of ["executing", "in_review", "blocked"]) {
       const toDone = await held(from, `Done from ${from}`);
       expect([from, (await move(toDone, "done")).status]).toEqual([from, 200]);
       expect(store.getWorkItem(toDone)!.status).toBe("done");
       const toBacklog = await held(from, `Back from ${from}`);
-      expect([from, (await move(toBacklog, "backlog")).status]).toEqual([from, 200]);
+      const back = await move(toBacklog, "backlog");
+      if (from === "in_review") {
+        // Sending it back from review is starting its employee again: the declared edges have no such move, and are not changed.
+        expect([back.status, back.body.error]).toEqual([409, expect.stringContaining("start the employee again")]);
+        expect(store.getWorkItem(toBacklog)!.status).toBe("in_review");
+        continue;
+      }
+      expect([from, back.status]).toEqual([from, 200]);
       const item = store.getWorkItem(toBacklog)!;
       expect(item.status).toBe("backlog");
       expect(item.assignee).toBe(SCRIBE);
     }
+  });
+
+  it("starts its employee again from review, as from to do", async () => {
+    const id = await held("in_review", "Look again");
+    const started = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
+    expect([200, 201], started.text).toContain(started.status);
+    expect(registry.listSessionsByWorkItem(id).map((session) => session.employee)).toEqual([SCRIBE]);
   });
 
   it("is refused while anything runs on it, in words they can act on, and moves nothing", async () => {
@@ -125,6 +139,38 @@ describe("taking a Todo back on their own personal board", () => {
       expect(refused.body.error).toMatch(/being worked on.*chat/);
     }
     expect(store.getWorkItem(id)!.status).toBe("executing");
+  });
+
+  it("counts a message still queued, and a turn the gateway owes, as running, after a clean run", async () => {
+    const id = await held("executing", "Queued");
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `queued:${Math.random()}`, employee: SCRIBE } as never).id;
+    store.linkSession(id, session, SCRIBE, "execute", { via: "dispatch" } as never);
+    h.db.prepare("UPDATE sessions SET status = 'idle', attempt_outcome = 'succeeded' WHERE id = ?").run(session);
+    expect((await move(id, "backlog")).status).toBe(200);
+    h.db.prepare("UPDATE work_items SET status = 'executing' WHERE id = ?").run(id);
+    h.db.prepare("INSERT INTO queue_items (id, session_id, session_key, prompt, status, created_at) VALUES (?, ?, ?, 'again', 'pending', ?)")
+      .run(`q-${Math.random()}`, session, `queued:${session}`, new Date().toISOString());
+    h.db.prepare("UPDATE sessions SET session_key = ? WHERE id = ?").run(`queued:${session}`, session);
+    const refused = await move(id, "backlog");
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining("being worked on")]);
+  });
+
+  it("is not undone by the next reconcile after a failed run or an interrupted one, while a newer run still counts", async () => {
+    const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+    for (const outcome of ["failed", "interrupted"] as const) {
+      const id = await held("executing", `After a ${outcome} run`);
+      const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `r:${Math.random()}`, employee: SCRIBE } as never).id;
+      store.linkSession(id, session, SCRIBE, "execute", { via: "dispatch" } as never);
+      h.db.prepare("UPDATE sessions SET status = 'error', attempt_outcome = ?, last_error = 'stopped', last_activity = ? WHERE id = ?")
+        .run(outcome, new Date(Date.now() - 60_000).toISOString(), session);
+      expect((await move(id, "backlog")).status).toBe(200);
+      reconcileWorkItem(id);
+      expect([outcome, store.getWorkItem(id)!.status]).toEqual([outcome, "backlog"]);
+      // A run after the move speaks for itself.
+      h.db.prepare("UPDATE sessions SET last_activity = ? WHERE id = ?").run(new Date(Date.now() + 60_000).toISOString(), session);
+      reconcileWorkItem(id);
+      expect([outcome, store.getWorkItem(id)!.status]).toEqual([outcome, "blocked"]);
+    }
   });
 
   it("is refused to done while a sub-Todo is open, and does not cancel", async () => {
