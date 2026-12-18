@@ -24,6 +24,9 @@ export const EMPLOYEE_REMOVED_WORDS = "You removed this employee. The chat is ke
 export const UNREADABLE_WORDS = "An employee that can no longer be read"
 export const UNREADABLE_REMOVE_QUESTION = "Remove this employee? Its chats are kept and can still be read, but it takes no more words. It comes off its Todos; one it is working on now has to stop first."
 
+/** What stands over a chat with an employee whose file can no longer be read: it is kept to read, and the way out is on their employees. */
+export const EMPLOYEE_UNREADABLE_WORDS = "This employee can no longer be read, so the chat is kept to read and takes no more words. You can remove it from Your employees, or start a new chat with another employee."
+
 /** Who ended a chat, and why, as the member reads it. `undefined` where nothing ended it. */
 export function stoppedWords(stop: MemberChatStopWire | null): string | undefined {
   if (!stop) return undefined

@@ -426,6 +426,30 @@ describe("a row whose file can no longer be read", () => {
     });
   }
 
+  it("is not removed while its file is moved to another department: the row stays, so no ordinary employee is left wearing their words, and the file is not touched", async () => {
+    const one = await made(cleo, { displayName: "Moved words" });
+    const file = await fileOf(cleo, one.name);
+    const moved = path.join(orgDir(), "ops", `${one.name}.yaml`);
+    fs.mkdirSync(path.dirname(moved), { recursive: true });
+    fs.writeFileSync(moved, fs.readFileSync(file, "utf-8").replace(/department: .*/, "department: ops"));
+    fs.rmSync(file);
+    await reload();
+    const { employeeStanding } = await import("../../calendar/privacy/personal-employees.js");
+    expect(employeeStanding(h.db, one.name).kind).toBe("stray");
+    expect(unreadableOf(await mine(cleo, "GET", "/api/member/employees"), one.name)).toEqual({ name: one.name, unreadable: true });
+    const refused = await mine(cleo, "DELETE", `/api/member/employees/${one.name}`);
+    expect(refused.status, refused.text).toBe(409);
+    expect(refused.body.code).toBe("employee_file_elsewhere");
+    expect(refused.text).toContain("Ask an owner");
+    expect(h.db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(one.name)).toBe(personOf(cleo));
+    expect(fs.existsSync(moved)).toBe(true);
+    expect(employeeStanding(h.db, one.name).kind).toBe("stray");
+    // An owner puts it back or takes it away; it is not for this route.
+    fs.rmSync(moved);
+    await reload();
+    expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
+  });
+
   it("is removed as any removal is: refused while it works on a Todo, then off the Todos in backlog and blocked, with its running chats ended and its chats kept", async () => {
     const one = await made(cleo);
     const board = (await mine(cleo, "GET", "/api/member/boards/personal")).body.department as string;
@@ -454,6 +478,26 @@ describe("a row whose file can no longer be read", () => {
     expect(kills).toEqual([chat]);
     expect(h.db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(chat)).toBeTruthy();
     h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(working);
+  });
+
+  it("tells a chat with one whose file can no longer be read apart from one they removed: both closed, and each says what it is", async () => {
+    const one = await made(cleo, { displayName: "Reads then breaks" });
+    const { createSession } = await import("../../sessions/registry.js");
+    const chat = createSession({
+      engine: "claude", source: "web", sourceRef: `bk:${Math.random()}`, sessionKey: `bk:${Math.random()}`, employee: one.name, model: "sonnet", people: [personOf(cleo)],
+      held: { person: personOf(cleo), toolset: "held-chat", tools: ["held_check"] },
+    } as never).id;
+    expect((await mine(cleo, "GET", `/api/member/chats/${chat}`)).body.chat).toMatchObject({ employeeName: "Reads then breaks", closed: false });
+    await broken(cleo, one.name);
+    const unreadable = (await mine(cleo, "GET", `/api/member/chats/${chat}`)).body.chat;
+    expect(unreadable).toMatchObject({ closed: true, employeeUnreadable: true, employeeName: "An employee that can no longer be read" });
+    expect(unreadable.employeeRemoved).toBeUndefined();
+    expect(JSON.stringify(unreadable)).not.toContain(one.name.replace("assistant-", "") + "x");
+    expect((await mine(cleo, "POST", `/api/member/chats/${chat}/message`, { message: "hi" })).status).toBe(409);
+    expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
+    const removed = (await mine(cleo, "GET", `/api/member/chats/${chat}`)).body.chat;
+    expect(removed).toMatchObject({ closed: true, employeeRemoved: true, employeeName: "A removed employee" });
+    expect(removed.employeeUnreadable).toBeUndefined();
   });
 
   it("is another member's, and answered as a made-up name, however broken it is; nothing of it is touched", async () => {

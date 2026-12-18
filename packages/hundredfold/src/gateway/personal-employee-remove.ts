@@ -3,6 +3,7 @@ import { releaseEmployee } from "../calendar/planner.js";
 import { takeOffTodos, workingOn, workingWords } from "./personal-employee-todos.js";
 import { personalEmployeeRowOf, personIsActiveOwner, unreadableEmployeesOf } from "../calendar/privacy/personal-employees.js";
 import { ownEmployeeNow, unmakeOwnEmployee, unmakeUnreadableEmployee } from "./personal-employee-make.js";
+import { orgRegistry } from "./org-registry.js";
 import type { BoardHost } from "./private-boards.js";
 
 /**
@@ -14,6 +15,9 @@ export type RemovedEmployee =
   | { ok: true; deleted: string; calendars: unknown; todos: string[] }
   | { ok: false; status: 409; body: Record<string, unknown> }
   | { ok: false; status: 404; gone: true };
+
+/** What a member is told when the file of one of theirs has been moved to another department. */
+export const ELSEWHERE_WORDS = "This employee's file was moved out of your department, so it cannot be removed here. Ask an owner to put it back or to remove it.";
 
 /** What an employee whose file cannot be read is called where a word names it: it has no display name any more. */
 export const UNREADABLE_EMPLOYEE = "This employee";
@@ -49,5 +53,8 @@ export function removeOwnEmployee(host: BoardHost, person: string, name: string)
   if (current) return removal(person, name, current.displayName, () => unmakeOwnEmployee(host, name, current.department));
   const unreadable = unreadableRowOf(person, name);
   if (!unreadable) return { ok: false, status: 404, gone: true };
+  // A file moved out of their department is still on the roster: taking the row away would leave an ordinary employee with their words and
+  // no row to hold it, and its file is not theirs to delete. An owner moved it, and an owner has to put it back or remove it.
+  if (orgRegistry(host.getConfig()).has(name)) return { ok: false, status: 409, body: { error: ELSEWHERE_WORDS, code: "employee_file_elsewhere" } };
   return removal(person, name, UNREADABLE_EMPLOYEE, () => unmakeUnreadableEmployee(host, name, unreadable.department, person));
 }

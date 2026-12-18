@@ -13,9 +13,9 @@ import { messageBodyError } from "../shared/message-body.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
-import { REMOVED_EMPLOYEE } from "../gateway/own-employee-words.js";
+import { REMOVED_EMPLOYEE, UNREADABLE_EMPLOYEE_NAME } from "../gateway/own-employee-words.js";
 import { makeStanding } from "./member-employees-routes.js";
-import { chatKind, chatState, employeeIsRemoved } from "./member-chat-view.js";
+import { chatEmployeeStanding, chatKind, chatState } from "./member-chat-view.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
 
 /**
@@ -34,17 +34,21 @@ const SHOWN_ROLES = new Set(["user", "assistant", "notification"]);
 
 /** What a member is told of a chat: who it is with, what it runs on, and how it stands. */
 function chatView(ctx: MemberRouteContext, session: Session): Record<string, unknown> {
-  const employee = session.employee ? orgRegistry(ctx.deps.getConfig() as never).get(session.employee) : undefined;
+  const db = ctx.deps.accounts.getDb();
+  const standing = chatEmployeeStanding(db, session);
+  const employee = standing === "own" && session.employee ? orgRegistry(ctx.deps.getConfig() as never).get(session.employee) : undefined;
   return {
     id: session.id,
     employee: session.employee,
-    employeeName: employee?.displayName ?? REMOVED_EMPLOYEE,
+    // Its display name where it can be read; else what it is, and never its file's name.
+    employeeName: employee?.displayName ?? (standing === "unreadable" ? UNREADABLE_EMPLOYEE_NAME : REMOVED_EMPLOYEE),
     engine: session.engine,
     model: session.model ?? null,
     createdAt: session.createdAt,
-    ...chatKind(ctx.deps.accounts.getDb(), ctx.principal.userId, session),
-    ...chatState(ctx.deps.accounts.getDb(), session),
-    ...(employeeIsRemoved(ctx.deps.accounts.getDb(), session) ? { employeeRemoved: true } : {}),
+    ...chatKind(db, ctx.principal.userId, session),
+    ...chatState(db, session),
+    ...(standing === "removed" ? { employeeRemoved: true } : {}),
+    ...(standing === "unreadable" ? { employeeUnreadable: true } : {}),
   };
 }
 

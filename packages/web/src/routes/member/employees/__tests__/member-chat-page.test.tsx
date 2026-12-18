@@ -103,6 +103,15 @@ describe("one chat of a member's with their own employee", () => {
     expect(screen.queryByText(/Send a message to start it again/)).toBeNull()
   })
 
+  it("says plainly that the employee can no longer be read, not that they removed it, and offers no composer", async () => {
+    api.openMemberChat.mockResolvedValue(opened({ closed: true, employeeUnreadable: true, employeeName: "An employee that can no longer be read" }))
+    renderChat()
+    expect((await screen.findByTestId("chat-employee-unreadable")).textContent).toContain("can no longer be read")
+    expect(screen.queryByTestId("chat-employee-removed")).toBeNull()
+    expect(screen.queryByTestId("chat-closed")).toBeNull()
+    expect(screen.queryByTestId("chat-composer")).toBeNull()
+  })
+
   it("names the Todo of Todo work, and its title only where they may read the Todo", async () => {
     api.openMemberChat.mockResolvedValue(opened({ kind: "todo-work", title: null, todo: { id: "TST-7", title: null } }))
     renderChat()

@@ -312,6 +312,8 @@ export interface MemberChatWire {
   closed: boolean
   /** Its employee was removed: the chat is kept and read, and takes no more words. */
   employeeRemoved?: boolean
+  /** Its employee is still theirs but its file can no longer be read: the chat is kept and read, and takes no more words. */
+  employeeUnreadable?: boolean
   error?: string
   kind: "chat" | "todo-work"
   /** The Todo the work is on; its title only where the member may read the Todo. */

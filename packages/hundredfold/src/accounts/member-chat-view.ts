@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { isOwnEmployeeOf } from "../calendar/privacy/personal-employees.js";
+import { isOwnEmployeeOf, personalEmployeeRowPerson } from "../calendar/privacy/personal-employees.js";
 import { getHold } from "../sessions/held/held-sessions.js";
 import { getWorkItem } from "../work-items/store.js";
 import { todoAccess } from "./member-access.js";
@@ -19,10 +19,14 @@ export const withoutPaths = (text: string): string => text.replace(/(?:\/[\w.@~+
 const errorOf = (session: Session): Pick<ChatStateWire, "error"> =>
   session.status === "error" && session.lastError ? { error: withoutPaths(session.lastError).slice(0, 500) } : {};
 
-/** Whether the chat is with an employee that is no longer the member's: they removed it. Its chat is kept and read, and takes no more words. */
-export function employeeIsRemoved(db: DatabaseType, session: Session): boolean {
+/**
+ * How the chat's employee stands with the member now: `own`, or `removed` when its row is gone (they removed it), or `unreadable` when the row is
+ * still theirs but its file is gone, broken or elsewhere. Neither of the last two takes another message, but they are not the same thing to be told.
+ */
+export function chatEmployeeStanding(db: DatabaseType, session: Session): "own" | "removed" | "unreadable" {
   const hold = getHold(session.id);
-  return !!session.employee && hold !== undefined && !isOwnEmployeeOf(db, session.employee, hold.person);
+  if (!session.employee || hold === undefined || isOwnEmployeeOf(db, session.employee, hold.person)) return "own";
+  return personalEmployeeRowPerson(db, session.employee) === hold.person ? "unreadable" : "removed";
 }
 
 /** The changing part of a chat: its status, when it was last used, whether it is put away, who ended it, and whether it is closed for good. */
@@ -35,8 +39,8 @@ export function chatState(db: DatabaseType, session: Session): ChatStateWire {
     archived: !!session.archivedAt,
     // "you", or "owner" when an owner ended it: they are never told which owner.
     stopped: stop ? { by: stop.by === "owner" ? "owner" : "you", reason: stop.reason, at: stop.at } : null,
-    // Closed for good: the hold failed, or its employee was removed. Neither takes another message (`ownChatToWriteIn` judges the same).
-    closed: getHold(session.id)?.closedAt != null || employeeIsRemoved(db, session),
+    // Closed for good: the hold failed, or its employee was removed or can no longer be read. None of them takes another message (`ownChatToWriteIn` judges the same).
+    closed: getHold(session.id)?.closedAt != null || chatEmployeeStanding(db, session) !== "own",
     ...errorOf(session),
   };
 }

@@ -680,7 +680,8 @@ are none of them a member, and `HELD_ROUTES` has none of these). They are the on
 - **A row whose file can no longer be read** (deleted by hand, broken so it is not on the roster, or moved out of their department) still counts towards the ten, so it has to be removable.
   `GET /api/member/employees` lists it as its id and `unreadable: true` and nothing else (the screen says "An employee that can no longer be read", with Remove as its only action), and
   `PATCH` on it answers as a made-up name. `DELETE` takes it away through the same removal (409 while it works on a Todo, off the Todos in backlog and blocked and off calendars, running chats ended, chats
-  kept) and deletes its own file in the member's own personal department, that file by that name and no other, so a repaired file does not come back with no row behind it. Only a board member's own:
+  kept) and deletes its own file in the member's own personal department, that file by that name and no other, so a repaired file does not come back with no row behind it. A file moved to another department is still on the roster, and
+  taking its row away would leave an ordinary employee with their words and no row to hold it, so `DELETE` answers 409 `employee_file_elsewhere` ("ask an owner to put it back or to remove it") and touches nothing. A chat with such an employee reads `closed` with `employeeUnreadable` and its own words, not "you removed it". Only a board member's own:
   another member's, an owner's and an unknown name answer as a made-up name does.
 - **The file name has none of the member's words in it.** A member's employee is filed as `assistant-` and six random hex characters (`personal-employee-make.ts`, chosen inside the write by whether the
   person is an active owner, still through `freshPersonalEmployeeName`, so never a name a session has used), and an owner's still comes from theirs. The name is what the roster, the mentions and every bare
