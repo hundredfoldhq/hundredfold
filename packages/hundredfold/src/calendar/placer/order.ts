@@ -6,7 +6,7 @@
 import { ceilGrid, floorGrid, GRID_MIN, type Calendar, type Hours } from "./free.js"
 import { insert, merge, subtract, within, type Span } from "./intervals.js"
 import type { PlacerDate, PlacerSettings, PlacerTodo } from "./types.js"
-import { addDays, toMin } from "../time.js"
+import { addDays, clockMin, toMin } from "../time.js"
 
 /** A Todo with its times resolved against the owner's zone. */
 export interface Job {
@@ -26,6 +26,10 @@ export interface Job {
   sprintWait: boolean
   /** Spans it may not be placed in (`PlacerTodo.avoid`). */
   avoid: readonly Span[]
+  /** `PlacerTodo.preferred`, the time as minutes after midnight. */
+  preferred: { clock: number; flexMin: number } | null
+  /** `PlacerTodo.keeps`: the time its preview showed. */
+  keeps: readonly Span[]
 }
 
 function startsAt(calendar: Calendar, start: PlacerDate): number {
@@ -45,6 +49,9 @@ export const dailyCapOf = (todo: PlacerTodo): number | null => (todo.dailyCapMin
 /** Auto-scheduled and open, with no fixed time of its own: work the placer would give time. */
 const wantsTime = (todo: PlacerTodo): boolean => todo.autoSchedule && !todo.closed && !todo.fixed
 
+const preferredOf = (todo: PlacerTodo): Job["preferred"] =>
+  (todo.preferred && !todo.fixed ? { clock: clockMin(todo.preferred.time), flexMin: todo.preferred.flexMin } : null)
+
 export function makeJob(calendar: Calendar, todo: PlacerTodo): Job {
   const { settings } = calendar.snapshot
   const estimate = todo.estimateMin ?? settings.defaultEstimateMin
@@ -59,8 +66,13 @@ export function makeJob(calendar: Calendar, todo: PlacerTodo): Job {
     schedulable: wantsTime(todo) && todo.sprintWait === undefined,
     sprintWait: wantsTime(todo) && todo.sprintWait !== undefined,
     avoid: merge((todo.avoid ?? []).map((span) => ({ start: toMin(span.start), end: toMin(span.end) }))),
+    preferred: preferredOf(todo),
+    keeps: merge((todo.keeps ?? []).map((span) => ({ start: toMin(span.start), end: toMin(span.end) }))),
   }
 }
+
+/** The instant a job with a preferred time is aimed at on `date`. */
+export const aimOn = (calendar: Calendar, job: Job, date: string): number => calendar.zone.at(date, job.preferred!.clock)
 
 /**
  * FR-027: hard deadlines at risk, then the soonest deadline, then priority, then
@@ -87,6 +99,14 @@ export class Workload {
   add(span: Span): void {
     insert(this.spans, span)
     insert(this.padded, { start: span.start - this.gap, end: span.end + this.gap })
+  }
+
+  /** A copy that takes more work without changing this one. */
+  copy(): Workload {
+    const copy = new Workload(this.gap)
+    copy.spans.push(...this.spans.map((span) => ({ ...span })))
+    copy.padded.push(...this.padded.map((span) => ({ ...span })))
+    return copy
   }
 }
 
@@ -210,6 +230,10 @@ function restedWindow(calendar: Calendar, work: Workload, window: Span, minimum:
 
 export interface Placement extends Span {
   tier: TierName
+  /** For a job with a preferred time: where it was aimed at that day, and whether the block's start is within how far it may move. */
+  aimed?: { at: number; within: boolean }
+  /** Put where the Todo's preview showed it. */
+  kept?: boolean
 }
 
 /** One job being filled: what is left of it, and what each day already holds. */
@@ -268,10 +292,94 @@ function joined(calendar: Calendar, job: Job, placed: Placement[]): Placement[] 
     const last = blocks[blocks.length - 1]
     if (last && touching(calendar, job, last, next)) {
       last.end = next.end
+      if (last.aimed && next.aimed) last.aimed = { at: last.aimed.at, within: last.aimed.within && next.aimed.within }
       if (last.tier === "schedule") last.tier = next.tier
+      if (!next.kept) delete last.kept
     } else blocks.push({ ...next })
   }
   return blocks
+}
+
+/**
+ * The block of `filling` nearest `aim` in `span`: aimed at its start, which is `aim` where it fits, else the closest start before
+ * it that does, or the span's first. A block as long as the work wants (or as long as the breaks allow) is chosen over a shorter
+ * one nearer `aim`, which would leave the rest of the work to be cut into a second block.
+ */
+function nearestIn(calendar: Calendar, work: Workload, filling: Filling, span: Span, target: { aim: number; rested: boolean }): Span | null {
+  const { aim, rested } = target
+  const low = ceilGrid(span.start)
+  const high = floorGrid(span.end)
+  if (high <= low) return null
+  const wanted = floorGrid(Math.min(filling.left, capLeft(calendar, filling, span.start)))
+  let first: Span | null = null
+  for (let start = Math.min(Math.max(floorGrid(aim), low), high - GRID_MIN); start >= low; start -= GRID_MIN) {
+    const block = nextChunk(calendar, work, filling, { start, end: span.end }, rested)
+    if (!block) continue
+    if (block.end - block.start >= wanted) return block
+    first ??= block
+  }
+  return first
+}
+
+/** What is left of a span once `block` is placed in it, and the gap that goes beside a block. */
+function aroundBlock(span: Span, block: Span, gap: number): Span[] {
+  return [{ start: span.start, end: block.start - gap }, { start: ceilGrid(block.end + gap), end: span.end }].filter((rest) => rest.end > rest.start)
+}
+
+/**
+ * Places a job with a preferred time: day by day, each block as near the time of day it is aimed at as free time allows, earlier
+ * or later whichever is nearer and earlier on a tie. Where nothing is free within how far it may move, the nearest free time
+ * that day takes it; a day with none leaves the work to the next. Time only goes where `fillSpan` would have put it.
+ */
+function fillAround(calendar: Calendar, work: Workload, filling: Filling, spans: readonly Span[], rested: boolean): Placement[] {
+  const placed: Placement[] = []
+  const { job } = filling
+  const days = new Map<string, Span[]>()
+  for (const span of spans) days.set(calendar.zone.dateOf(span.start), [...(days.get(calendar.zone.dateOf(span.start)) ?? []), span])
+  for (const [date, free] of days) {
+    const aim = aimOn(calendar, job, date)
+    let open = free
+    while (filling.left > 0) {
+      const options = open.flatMap((span) => {
+        const block = nearestIn(calendar, work, filling, span, { aim, rested })
+        return block ? [{ span, block }] : []
+      })
+      if (options.length === 0) break
+      const distance = (block: Span) => Math.abs(block.start - aim)
+      const { span, block } = options.reduce((best, next) =>
+        distance(next.block) < distance(best.block) || (distance(next.block) === distance(best.block) && next.block.start < best.block.start) ? next : best)
+      const day = calendar.zone.dateOf(block.start)
+      filling.used.set(day, (filling.used.get(day) ?? 0) + block.end - block.start)
+      filling.left -= block.end - block.start
+      work.add(block)
+      placed.push({ ...block, tier: "schedule", aimed: { at: aim, within: distance(block) <= job.preferred!.flexMin } })
+      open = [...open.filter((other) => other !== span), ...aroundBlock(span, block, rested ? work.gap : 0)]
+    }
+  }
+  return placed
+}
+
+/**
+ * The time a job's preview showed, when all of it is still free: the work goes there, as much of it as is left. A preview that was
+ * moved, or time that has since been taken, gives none of it, and the work is placed as any other is (the pass does this at the job's own turn).
+ */
+export function keepPreview(calendar: Calendar, work: Workload, filling: Filling, until: number): Placement[] {
+  const { job } = filling
+  if (job.keeps.length === 0) return []
+  const free = subtract(freeSpans(calendar, work, tiersFor(calendar, job, until)[0]), job.avoid)
+  if (!job.keeps.every((span) => free.some((room) => room.start <= span.start && span.end <= room.end))) return []
+  const placed: Placement[] = []
+  for (const span of job.keeps) {
+    const size = floorGrid(Math.min(filling.left, span.end - span.start, capLeft(calendar, filling, span.start)))
+    if (size <= 0) continue
+    const block = { start: span.start, end: span.start + size }
+    const day = calendar.zone.dateOf(block.start)
+    filling.used.set(day, (filling.used.get(day) ?? 0) + size)
+    filling.left -= size
+    work.add(block)
+    placed.push({ ...block, tier: "schedule", kept: true })
+  }
+  return placed
 }
 
 /** Places what is left of a job in the earliest free time, up to `until`. */
@@ -279,7 +387,12 @@ export function fill(calendar: Calendar, work: Workload, filling: Filling, until
   const placed: Placement[] = []
   for (const tier of tiersFor(calendar, filling.job, until)) {
     if (filling.left <= 0) break
-    for (const span of subtract(freeSpans(calendar, work, tier), filling.job.avoid)) {
+    const free = subtract(freeSpans(calendar, work, tier), filling.job.avoid)
+    if (filling.job.preferred) {
+      placed.push(...fillAround(calendar, work, filling, free, tier.buffered).map((block) => ({ ...block, tier: tier.name })))
+      continue
+    }
+    for (const span of free) {
       const blocks = fillSpan(calendar, work, filling, span, tier.buffered)
       placed.push(...blocks.map((block) => ({ ...block, tier: tier.name })))
     }

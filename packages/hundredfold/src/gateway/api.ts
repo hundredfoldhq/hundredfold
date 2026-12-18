@@ -170,7 +170,6 @@ import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbea
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
-import { handleMarkedWrite, type MarkGateDeps } from "./private-mark-gate.js";
 import { copyMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
@@ -280,7 +279,7 @@ import { fullWorkItemPayload, openWorkItemPayloads, outwardCommentPage, workItem
 import { memberIdentity, outwardComment } from "../work-items/member-identity.js";
 import { departmentBefore } from "../work-items/board-of.js";
 import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config.js";
-import { DepartmentArchivedError, isDepartmentArchived, usableDefaultDepartment } from "../work-items/department-archive.js";
+import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
@@ -863,18 +862,6 @@ function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visi
     (item) => todoDispatchVerdict(item),
     sessionReader(visibility),
   );
-}
-
-/** Where a Todo nobody placed would land, as the create and delegation routes decide it. */
-function markGateDeps(req: HttpRequest, context: ApiContext): MarkGateDeps {
-  const defaultBoard = () => usableDefaultDepartment(initDb(), resolveTodoDepartments()?.defaultDepartment);
-  return {
-    employees: () => orgRegistry(context.getConfig()).keys(),
-    defaultBoard,
-    visibility: () => requestVisibility(req, context),
-    mintBoard: (employee) => scopedDepartmentOf(employee)
-      ?? (resolveTodoDepartments() ? defaultBoard() : unarchivedDepartment(employee ? orgRegistry(context.getConfig()).get(employee)?.department : undefined)),
-  };
 }
 
 function scopedGateDeps(req: HttpRequest, context: ApiContext): ScopedGateDeps {
@@ -1656,8 +1643,6 @@ export async function handleApiRequest(
     pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
     // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
     if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
-    // FR-078: and the writes it may not make once it carries private content (private-mark-gate.ts).
-    if (identifiedCaller && await handleMarkedWrite(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), markGateDeps(req, context))) return;
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
     if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
     pathname = url.pathname;

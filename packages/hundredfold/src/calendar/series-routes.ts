@@ -3,10 +3,11 @@ import { orgRegistry } from "../gateway/org-registry.js";
 import { json } from "../gateway/route-helpers.js";
 import { checkAssignee } from "../gateway/todo-assignee.js";
 import { initDb } from "../shared/db.js";
+import { boardOfTodo } from "../work-items/board-of.js";
 import { isDepartmentArchived } from "../work-items/department-archive.js";
 import { holdRefusal } from "../work-items/department-scope.js";
 import { isTodoId } from "../work-items/id.js";
-import { getWorkItem } from "../work-items/store.js";
+import { getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from "../work-items/store.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { PERSONAL_BOARD_CODE, reachRefusalFor } from "./privacy/dispatch-refusal.js";
 import { starterOfReader } from "./privacy/readable.js";
@@ -14,25 +15,27 @@ import { employeeStanding, isPersonalDepartment } from "./privacy/personal-emplo
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { ownerSettings } from "./runs/config.js";
 import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
-import { ownerStanding } from "./series-access.js";
+import { ownerReadsTodo, ownerStanding } from "./series-access.js";
 import { boardsFor, isBoard } from "./series-boards.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
-  readSeries, rearmAfterChange, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+  listSeriesUnder, readSeries, rearmAfterChange, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
 import { commitChangeSet } from "./changes.js";
 import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
+import { DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { addDays, GRID_MIN, localDate } from "./time.js";
 
 /** Repeating Todos over HTTP (contracts/calendar-api.md, "Repeating Todos"). */
 
-const SERIES_FIELDS = ["owner", "board", "template", "rule", "fixedTime", "kind", "stackLimit", "leadMin", "startsOn", "endsOn", "paused"];
+const SERIES_FIELDS = ["owner", "board", "parentId", "template", "rule", "fixedTime", "kind", "stackLimit", "leadMin", "startsOn", "endsOn", "paused"];
 const TEMPLATE_FIELDS = [
   "title", "body", "priority", "assignee", "estimateMin", "deadlineKind", "minChunkMin", "noChunks", "scheduleId", "dailyCapMin", "autoStart",
+  "preferredTime", "preferredFlexMin",
 ];
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -54,6 +57,62 @@ function readBoard(db: DatabaseType, r: CalendarRequest, value: unknown): string
   if (!isBoard(db, r.deps.getConfig(), board) || !r.deps.visibility().canReadBoard(board)) throw missing("board");
   if (isDepartmentArchived(db, board)) throw new CalendarError(409, "todo_department_archived", `The board "${board}" is archived and takes no new Todos`);
   return board;
+}
+
+/** The board a Todo is on, or null for one on none (the company's, which a repeat cannot make Todos on). */
+function boardOfParent(parentId: string): string | null | undefined {
+  const parent = getWorkItem(parentId);
+  return parent && boardOfTodo(parent);
+}
+
+/** Whether a Todo is one a series made, or is under one: its Todos under that would be made under themselves. */
+function isOwnTodo(db: DatabaseType, seriesId: string, todo: WorkItem): boolean {
+  for (let item: WorkItem | undefined = todo; item; item = item.parentId ? getWorkItem(item.parentId) : undefined) {
+    if (occurrenceOfTodo(db, item.id)?.seriesId === seriesId) return true;
+  }
+  return false;
+}
+
+/**
+ * Why a Todo cannot be what a repeat makes its Todos under, or undefined: it is closed, or too deep for an occurrence to go under
+ * it (sub-Todos nest at most `MAX_SUBTASK_DEPTH` levels), or on a board that takes no new Todos or its calendar's owner may not read
+ * or add to, which is not for whoever saves it to decide.
+ */
+function parentRefusal(db: DatabaseType, series: Series, parent: WorkItem, board: string): CalendarError | undefined {
+  const { owner } = series;
+  if (isOwnTodo(db, series.id, parent)) {
+    return new CalendarError(409, "calendar_parent_own_todo", `${parent.id} is, or is under, a Todo this repeating Todo made, and it cannot make its Todos under them`);
+  }
+  if (parent.status === "done" || parent.status === "cancelled") {
+    return new CalendarError(409, "calendar_parent_closed", `${parent.id} is ${parent.status}, and a closed Todo takes no sub-Todos`);
+  }
+  if (parent.depth >= MAX_SUBTASK_DEPTH) {
+    return new CalendarError(409, "calendar_parent_too_deep", `${parent.id} is at depth ${parent.depth}, and sub-Todos nest at most ${MAX_SUBTASK_DEPTH} levels`);
+  }
+  if (isDepartmentArchived(db, board)) return new CalendarError(409, "todo_department_archived", `The board "${board}" is archived and takes no new Todos`);
+  if (ownerStanding(db, owner, board) !== "write" || !ownerReadsTodo(db, owner, parent.id)) {
+    return new CalendarError(403, "calendar_parent_unreadable", `The calendar's owner may not add Todos under ${parent.id}`);
+  }
+  return undefined;
+}
+
+/**
+ * The Todo a repeat makes its occurrences under, and with it the board it is on (call G10.2). It must be one the caller reads
+ * (a Todo they may not read is answered as one that does not exist) and `parentRefusal` allows: each is refused here, not when an
+ * occurrence is made.
+ */
+function readParent(write: Write, series: Series, value: unknown): Partial<Series> {
+  if (value === null) return { parentId: null };
+  const id = readText(value, "parentId", 64);
+  // The one it already has is no change, and stays so when it has since closed: the repeat can then still be given another.
+  if (id === series.parentId) return {};
+  const parent = isTodoId(id) ? getWorkItem(id) : undefined;
+  if (!parent || !write.r.deps.visibility().canReadTodo(parent.id)) throw missing("parent Todo");
+  const board = boardOfTodo(parent);
+  if (board === null) throw invalid("parentId must name a Todo on a board: a repeat makes its Todos on one");
+  const refused = parentRefusal(write.db, series, parent, board);
+  if (refused) throw refused;
+  return { parentId: parent.id, board };
 }
 
 interface TemplateContext {
@@ -87,6 +146,14 @@ const TEMPLATE_READERS: Readonly<Record<string, (value: unknown, ctx: TemplateCo
   minChunkMin: (value) => readOptional(value, (min) => readInteger(min, "template.minChunkMin", GRID_MIN, 480)),
   noChunks: (value) => readBool(value, "template.noChunks"),
   dailyCapMin: (value) => readOptional(value, (min) => readInteger(min, "template.dailyCapMin", GRID_MIN, 1440)),
+  preferredTime: (value) => readOptional(value, (time) => {
+    if (!isPreferredClock(time)) throw invalid(`template.preferredTime must be HH:MM on a ${GRID_MIN}-minute step`);
+    return time;
+  }),
+  preferredFlexMin: (value) => readOptional(value, (flex) => {
+    if (!isFlexChoice(flex)) throw invalid("template.preferredFlexMin must be 30, 60, 120 or 1440 (any time that day)");
+    return flex;
+  }),
   scheduleId: (value, ctx) => readOptional(value, (id) => {
     const schedule = readText(id, "template.scheduleId", 100);
     if (!ownsSchedule(ctx.db, ctx.owner, schedule)) throw invalid("template.scheduleId is not one of this calendar's schedules");
@@ -102,7 +169,17 @@ function readTemplate(value: unknown, ctx: TemplateContext): SeriesTemplate {
   for (const [field, read] of Object.entries(TEMPLATE_READERS)) {
     if (value[field] !== undefined) template[field] = read(value[field], ctx);
   }
-  return template as unknown as SeriesTemplate;
+  return preferredOf(template as unknown as SeriesTemplate, value);
+}
+
+/** A template's preferred time and how far it may move go together: an hour unless said, and none without a time. */
+function preferredOf(template: SeriesTemplate, given: Body): SeriesTemplate {
+  const { preferredTime, preferredFlexMin, ...rest } = template;
+  if (preferredTime === undefined || preferredTime === null) {
+    if (typeof given.preferredFlexMin === "number") throw invalid("template.preferredFlexMin needs a template.preferredTime");
+    return preferredTime === null ? { ...rest, preferredTime: null } : rest;
+  }
+  return { ...rest, preferredTime, preferredFlexMin: preferredFlexMin ?? DEFAULT_FLEX_MIN };
 }
 
 function readRule(value: unknown): SeriesRule {
@@ -187,6 +264,7 @@ interface FieldContext {
 const FIELD_READERS: Readonly<Record<string, (value: unknown, ctx: FieldContext) => Partial<Series>>> = {
   // The board it is on already is no move, and may since have been archived.
   board: (value, { write, series }) => (value === series.board ? {} : { board: readBoard(write.db, write.r, value) }),
+  parentId: (value, { write, series }) => readParent(write, series, value),
   template: (value, { write, series, operator, base }) => ({ template: readTemplate(value, { db: write.db, owner: series.owner, operator, base }) }),
   rule: (value) => ({ rule: readRule(value) }),
   fixedTime: (value) => ({ fixedTime: value === null ? null : readFixedTime(value) }),
@@ -216,9 +294,45 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
     if (write.body[field] !== undefined) next = { ...next, ...read(write.body[field], context) };
   }
   if (next.endsOn !== null && next.endsOn < next.startsOn) throw invalid("endsOn must not be before startsOn");
+  next = oneTimeOf(write.body, next);
+  next = onParentBoard(write, next);
   if (changesFit(series, next)) checkFixedTimeFits(next);
   checkTemplate(write, series, next);
   return next;
+}
+
+/**
+ * A repeat has a fixed time or a preferred time, not both: the one a body sets clears the other, and a body that sets both is
+ * refused, as it is not clear which it means.
+ */
+function oneTimeOf(body: Body, series: Series): Series {
+  const preferredSet = isObject(body.template) && typeof body.template.preferredTime === "string";
+  const fixedSet = typeof body.fixedTime === "string";
+  if (preferredSet && fixedSet) throw invalid("A repeating Todo has a fixed time or a preferred time, not both: send one of them");
+  if (series.fixedTime === null || series.template.preferredTime == null) return series;
+  if (fixedSet) {
+    const { preferredFlexMin: _flex, ...template } = series.template;
+    return { ...series, template: { ...template, preferredTime: null } };
+  }
+  return { ...series, fixedTime: null };
+}
+
+/**
+ * A repeat under a Todo is on that Todo's board, which is not for the body to say otherwise: a board it names must be that one. A
+ * repeat that was under one and is given none stays where it is. One whose owner can no longer read its Todo is given a board of
+ * its own by naming one: that is taking it off the Todo, which a caller who cannot see the Todo has no other way to say.
+ */
+function onParentBoard(write: Write, series: Series): Series {
+  if (series.parentId === null) return series;
+  if (write.body.board !== undefined && write.body.parentId === undefined && !ownerReadsTodo(write.db, series.owner, series.parentId)) {
+    return { ...series, parentId: null };
+  }
+  const board = boardOfParent(series.parentId);
+  if (board === null || board === undefined) return series;
+  if (write.body.board !== undefined && write.body.board !== board) {
+    throw invalid(`A repeating Todo under ${series.parentId} is on its board "${board}": leave board out, or give parentId null to put it on another`);
+  }
+  return series.board === board ? series : { ...series, board };
 }
 
 /** Only a change to what the fit rests on is refused for it, whatever else the body repeats: a pause or a new title is
@@ -278,14 +392,20 @@ function checkAutoStart(write: Write, was: Series, next: Series): void {
 
 const author = (write: Write, owner: string) => authorOf(write.caller, owner, readReason(write.body.reason));
 
+/** What a new series needs said. A repeat under a Todo is on that Todo's board, so it need not name one. */
+function requireFields(body: Body): void {
+  const parented = body.parentId !== undefined && body.parentId !== null;
+  for (const field of ["board", "template", "rule", "kind"]) {
+    if (body[field] === undefined && !(field === "board" && parented)) throw invalid(`${field} is required`);
+  }
+}
+
 async function createSeries(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const owner = write && ownerFor(r, write.caller, write.body.owner);
   if (!write || !owner) return;
   onlyFields(write.body, SERIES_FIELDS);
-  for (const field of ["board", "template", "rule", "kind"]) {
-    if (write.body[field] === undefined) throw invalid(`${field} is required`);
-  }
+  requireFields(write.body);
   const config = r.deps.getConfig();
   if (readCalendarOwner(write.db, owner)?.enabled !== true) {
     throw new CalendarError(409, "calendar_owner_off", "Turn that calendar on before it repeats Todos");
@@ -294,7 +414,7 @@ async function createSeries(r: CalendarRequest): Promise<void> {
   const zone = ownerTimeZone(write.db, owner, config);
   const created = new Date(now).toISOString();
   const blank: Series = {
-    id: newSeriesId(), owner, board: "", template: { title: "" }, rule: { freq: "daily", interval: 1 }, fixedTime: null,
+    id: newSeriesId(), owner, board: "", parentId: null, template: { title: "" }, rule: { freq: "daily", interval: 1 }, fixedTime: null,
     kind: "must_do", stackLimit: ownerSettings(owner).stackLimit, leadMin: DEFAULT_LEAD_MIN, startsOn: localDate(now, zone),
     endsOn: null, owedFrom: localDate(now, zone), paused: false, endedAt: null, createdBy: authorOf(write.caller, owner).actor, createdAt: created, updatedAt: created,
   };
@@ -366,11 +486,12 @@ function listOwnSeries(r: CalendarRequest): void {
   const db = initDb();
   const visibility = r.deps.visibility();
   const board = r.route.url.searchParams.get("board");
+  const parent = r.route.url.searchParams.get("parentId");
   // A session is shown a private board's series only when it names the board. A person is asked only for their own, and
   // sees that one on a board they lost is there, without its words, so they can move or delete it.
   const hidden = new Set(caller.kind === "session" ? visibility.hiddenBoards(board ? new Set([board]) : new Set()) : []);
   const now = Date.now();
-  const series = listSeries(db, owner)
+  const series = (parent === null ? listSeries(db, owner) : listSeriesUnder(db, owner, parent))
     .filter((row) => !hidden.has(row.board) && (board === null || row.board === board))
     .map((row) => viewFor(r, db, caller, row, now));
   // For a person's picker: a session names its board.

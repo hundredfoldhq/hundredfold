@@ -23,6 +23,21 @@ function useSeriesReply<T>(owner: string | undefined, select: (reply: SeriesRepl
   })
 }
 
+/**
+ * The caller's own repeating Todos that make theirs under one Todo, for its page. Under the calendar's key, so a change to a
+ * series reads it again; off while the Todo has no page to show them on.
+ */
+export function useSeriesUnder(parentId: string, enabled = true) {
+  return useQuery({
+    queryKey: [...CALENDAR_KEY, null, "series", "under", parentId],
+    queryFn: () => getSeries(undefined, parentId),
+    select: seriesOf,
+    ...TODO_QUERY_FRESHNESS,
+    enabled,
+    refetchInterval: 5 * 60_000,
+  })
+}
+
 /** The owner's repeating Todos. */
 export const useSeries = (owner: string | undefined, enabled = true) => useSeriesReply(owner, seriesOf, enabled)
 

@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react"
 import { Link, useNavigate } from "react-router-dom"
 import { openTabFromLink } from "@/components/nav-surface"
 import { ChevronRight, Repeat } from "@/components/ui/icon"
@@ -10,23 +11,30 @@ import { ruleText } from "@/routes/calendar/series/series-text"
  * a reader of this only what they may see of the repeat, so for anyone else it is not here at all. */
 
 /** "Repeats every day at 09:00": the rule in lower case after the verb, then when, then if it has stopped. */
-export function repeatText({ rule, fixedTime, paused }: Pick<RepeatWire, "rule" | "fixedTime" | "paused">): string {
+export function repeatText({ rule, fixedTime, preferredTime, paused }: Pick<RepeatWire, "rule" | "fixedTime" | "paused"> & Partial<Pick<RepeatWire, "preferredTime">>): string {
   const every = ruleText(rule)
-  return `Repeats ${every.charAt(0).toLowerCase()}${every.slice(1)}${fixedTime ? ` at ${fixedTime}` : ""}${paused ? " (paused)" : ""}`
+  const when = fixedTime ? ` at ${fixedTime}` : preferredTime ? ` around ${preferredTime}` : ""
+  return `Repeats ${every.charAt(0).toLowerCase()}${every.slice(1)}${when}${paused ? " (paused)" : ""}`
+}
+
+/** What opens a repeat from a Todo's page: the calendar, which opens the repeat it is told to once it is there. */
+export function useOpenRepeat(): (repeat: Pick<RepeatWire, "owner" | "seriesId">, event: MouseEvent<HTMLElement>) => void {
+  const navigate = useNavigate()
+  return (repeat, event) => {
+    setCalendarUi({ owner: repeat.owner === "@operator" ? undefined : repeat.owner, focusSeries: repeat.seriesId })
+    openTabFromLink(event, () => void navigate("/calendar"))
+  }
 }
 
 export function RepeatLine({ repeat }: { repeat: RepeatWire }) {
-  const navigate = useNavigate()
+  const open = useOpenRepeat()
   const text = repeatText(repeat)
   return (
     <Link
       to={CALENDAR_TAB_HREF}
       data-testid="rail-repeat"
       aria-label={`${text}. Open the repeating Todo`}
-      onClick={(event) => {
-        setCalendarUi({ owner: repeat.owner === "@operator" ? undefined : repeat.owner, focusSeries: repeat.seriesId })
-        openTabFromLink(event, () => void navigate("/calendar"))
-      }}
+      onClick={(event) => open(repeat, event)}
       className="focus-outline group/repeat -mx-2 my-0.5 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-subheadline)] text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-quaternary)] max-[700px]:min-h-11"
     >
       <Repeat size={13} aria-hidden className="flex-none text-[var(--text-tertiary)]" />

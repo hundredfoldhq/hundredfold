@@ -8,11 +8,11 @@
  * Todo's fixed time, and a closed Todo loses its future blocks (FR-028).
  */
 
-import { ceilGrid, type Calendar } from "./free.js"
+import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"
 import { covers, overlaps, type Span } from "./intervals.js"
-import { byUrgency, fill, makeJob, mayStretch, owesBreak, Workload, type Filling, type Job, type Placement } from "./order.js"
+import { aimOn, byUrgency, fill, keepPreview, makeJob, mayStretch, owesBreak, Workload, type Filling, type Job, type Placement } from "./order.js"
 import type { BlockSource, PlaceMode, PlacerBlock } from "./types.js"
-import { formatDay, toMin } from "../time.js"
+import { formatClock, formatDay, toMin, weekdayOf } from "../time.js"
 
 const DAY_MIN = 24 * 60
 
@@ -395,7 +395,20 @@ function trim(state: State, job: Job): void {
   if (!job.todo.noChunks) dropShort(state, job)
 }
 
-function reasonFor(state: State, job: Job, { tier, end }: Placement): string {
+/** Where a block of a Todo with a preferred time went, in a sentence; null for one that is not aimed at a time. */
+function aimedReason(state: State, job: Job, { start, aimed, kept }: Placement, name: string, due: string): string | null {
+  if (kept) return `Kept the time its repeat showed in ${name}${due}`
+  if (!aimed || !job.preferred) return null
+  const { calendar } = state
+  const clock = formatClock(job.preferred.clock)
+  if (aimed.within) return `Placed around ${clock}, as the Todo prefers, in ${name}${due}`
+  const day = calendar.zone.dateOf(start)
+  const on = weekdayOf(day).replace(/^./, (letter) => letter.toUpperCase())
+  return `No room around ${clock} on ${on}; placed at ${formatClock(calendar.zone.local(start).minute)}${due}`
+}
+
+function reasonFor(state: State, job: Job, placement: Placement): string {
+  const { tier, end } = placement
   const { calendar } = state
   const schedules = calendar.snapshot.schedules
   const id = job.todo.scheduleId ?? calendar.snapshot.defaultScheduleId
@@ -408,8 +421,22 @@ function reasonFor(state: State, job: Job, { tier, end }: Placement): string {
     buffer: `In buffer time in ${name}`,
   }
   if (stretched[tier]) return `${stretched[tier]} to meet a hard deadline${first}`
+  const aimed = aimedReason(state, job, placement, name, due)
+  if (aimed) return `${aimed}${first}`
   if (job.dueAt !== null && end > job.dueAt) return `Earliest free time in ${name}; no room before the deadline`
   return `Earliest free time in ${name}${due}${first}`
+}
+
+/**
+ * A Todo just made from a repeat, with no block yet, goes at its turn to the time its preview showed when that is still free: work due
+ * before it, which has its turn first, may have taken it.
+ */
+function keepPreviewTime(state: State, job: Job, work: Workload): void {
+  if (!job.schedulable || job.keeps.length === 0 || ownBlocks(state, job).length > 0) return
+  const filling: Filling = { job, left: ceilGrid(job.need), used: new Map() }
+  for (const placed of keepPreview(state.calendar, work, filling, state.options.until(job))) {
+    state.kept.push({ ...placed, reason: reasonFor(state, job, placed), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
 }
 
 function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
@@ -428,6 +455,52 @@ function fillJob(state: State, job: Job, work: Workload, left: Map<string, numbe
   if (filling.left > 0) left.set(job.todo.id, filling.left)
 }
 
+/**
+ * How far a Todo's blocks lie from the time it is aimed at: each step of its work counts its distance from that time on its day. Two
+ * blocks that touch and the one they make are as far, so how the work is cut does not move it.
+ */
+function distanceFromAim(calendar: Calendar, job: Job, blocks: readonly Span[]): number {
+  let total = 0
+  for (const block of blocks) {
+    const aim = aimOn(calendar, job, calendar.zone.dateOf(block.start))
+    for (let step = block.start; step < block.end; step += GRID_MIN) total += Math.abs(step - aim)
+  }
+  return total
+}
+
+/**
+ * The work of a Todo with a preferred time is placed again, all of it, at a nearer time that a placement now finds, as `releaseLate`
+ * moves one up: a Todo given a preferred time, or a time of day whose room has freed up, is placed by the next repair and not only
+ * by a re-plan. It is judged at the Todo's own turn, against the calendar as the jobs before it left it, by how far the work lies from
+ * its time with the work placed from scratch against with it left where it is. It moves only when it comes out nearer in all, so what
+ * a repair settled, a second repair leaves alone. Returns the workload the rest of the pass goes on with.
+ */
+function reconsiderAway(state: State, job: Job, work: Workload): Workload {
+  if (state.options.mode !== "repair" || !job.schedulable || !job.preferred) return work
+  const { calendar } = state
+  const away = trimmable(state, job).filter((block) => !isFrozen(calendar, block))
+  if (away.length === 0) return work
+  const rest = state.kept.filter((block) => !away.includes(block))
+  const own = rest.filter((block) => block.todoId === job.todo.id)
+  const need = (blocks: readonly PlanBlock[]) => ceilGrid(Math.max(0, job.need - plannedMin(calendar, blocks)))
+  const until = state.options.until(job)
+  // Where the work goes if it stays: its blocks, and what is still wanted of it, placed as the pass will.
+  const staying = work.copy()
+  const more: Filling = { job, left: need([...own, ...away]), used: dayUse(calendar, [...own, ...away]) }
+  const added = more.left > 0 ? fill(calendar, staying, more, until) : []
+  // Where it goes if all of it is placed again.
+  const trial = workloadOf(calendar)
+  rest.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => trial.add(block))
+  const again: Filling = { job, left: need(own), used: dayUse(calendar, own) }
+  const placed = again.left > 0 ? fill(calendar, trial, again, until) : []
+  if (again.left > 0 || distanceFromAim(calendar, job, placed) >= distanceFromAim(calendar, job, [...away, ...added])) return work
+  away.forEach((block) => drop(state, block, "Was away from its preferred time"))
+  for (const block of placed) {
+    state.kept.push({ ...block, reason: reasonFor(state, job, block), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
+  return trial
+}
+
 export function runPass(calendar: Calendar, options: PassOptions): Pass {
   const { snapshot } = calendar
   const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map() }
@@ -444,10 +517,14 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   acceptMovable(state, jobs)
   jobs.forEach((job) => trim(state, job))
   jobs.forEach((job) => releaseLate(state, job))
-  const work = workloadOf(calendar)
+  let work = workloadOf(calendar)
   // Blocks ended within the last day too: a break or a gap is still owed after them (FR-025).
   state.kept.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))
   const left = new Map<string, number>()
-  jobs.forEach((job) => fillJob(state, job, work, left))
+  for (const job of jobs) {
+    keepPreviewTime(state, job, work)
+    work = reconsiderAway(state, job, work)
+    fillJob(state, job, work, left)
+  }
   return { blocks: state.kept, released: state.released, left, jobs }
 }

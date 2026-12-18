@@ -98,6 +98,16 @@ fi
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-grid-'; then
   export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_GRID=1
 fi
+# The preferred time's screens add Todos walked around lunchtime to the grid's fortnight (seed.mjs).
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-preferred-week$'; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_GRID=1 HUNDREDFOLD_CAPTURE_SEED_PREFERRED=1
+fi
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-preferred-editor$'; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1
+fi
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^todo-preferred-time$'; then
+  export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_PREFERRED=1
+fi
 # The repeat screens add repeating Todos, and the day's work the planner fits around them, to that sandbox (seed.mjs).
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^calendar-repeat-(week|day|phone)$'; then
   export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_REPEATS=1

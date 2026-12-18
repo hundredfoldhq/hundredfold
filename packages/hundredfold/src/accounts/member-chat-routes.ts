@@ -59,7 +59,14 @@ function pageSize(raw: string | null): number {
   return Math.min(Math.max(asked, 1), PAGE_MAX);
 }
 
-/** `GET /api/member/chats?employee=&archived=1&limit=&before=&beforeId=`: the member's chats and the employees they can start one with. */
+/**
+ * Whether a member may make an employee of their own through the app. None may yet: the one route that makes a personal employee is the
+ * operator's, and a member's comes later, behind the owners' allowance (call C96). The list says so, so that the member's screen offers the
+ * button when the gateway answers yes and never on a flag of its own. Nothing here makes one.
+ */
+const MEMBERS_MAY_MAKE_EMPLOYEES = false;
+
+/** `GET /api/member/chats?employee=&archived=1&limit=&before=&beforeId=`: the member's chats, the employees they can start one with, and whether they may make one. */
 function listChats(ctx: MemberRouteContext): void {
   const db = ctx.deps.accounts.getDb();
   const person = memberIdentity(ctx.principal.userId);
@@ -71,7 +78,7 @@ function listChats(ctx: MemberRouteContext): void {
   const last = chats[chats.length - 1];
   // The next page starts after the last chat shown: its time and its id, so that chats used in the same instant are none of them skipped.
   const next = ids.length > limit && last ? { before: last.lastActivity, beforeId: last.id } : null;
-  json(ctx.res, { chats: chats.map((chat) => chatView(ctx, chat)), hasMore: ids.length > limit, next, employees: employeesOf(ctx, db, person) });
+  json(ctx.res, { chats: chats.map((chat) => chatView(ctx, chat)), hasMore: ids.length > limit, next, employees: employeesOf(ctx, db, person), mayMakeEmployees: MEMBERS_MAY_MAKE_EMPLOYEES });
 }
 
 /** A JSON object with only these fields, or undefined once the refusal is written. */

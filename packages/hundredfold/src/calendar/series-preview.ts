@@ -31,6 +31,11 @@ export interface SeriesPreview {
    */
   startsAt?: string | null;
   title: string;
+  /**
+   * Set when the placer chose the time, for a repeat with no fixed time: at its preferred time where it has one. The occurrence
+   * reserves it, and its Todo takes it when that is still free. One that has no room has no time, as before.
+   */
+  planned?: true;
   /** For the reply to decide who may be told the title. Never sent as it is. */
   board: string;
 }
@@ -128,6 +133,12 @@ function makesOf(db: DatabaseType): (series: Series) => boolean {
   };
 }
 
+/** Where the placer put the work of each occurrence that has no fixed time, by `previewKey`. */
+export type PlannedTimes = ReadonlyMap<string, ReadonlyArray<{ start: string; end: string }>>;
+
+/** What names an occurrence that is not a Todo yet: its repeat and the first day of its period. */
+export const previewKey = (seriesId: string, date: string): string => `${seriesId}:${date}`;
+
 export interface PreviewQuery {
   db: DatabaseType;
   owner: string;
@@ -137,6 +148,8 @@ export interface PreviewQuery {
   lastDate: string;
   /** Only those with a fixed time: what the placer reserves. */
   fixedOnly?: boolean;
+  /** The time the placer gave occurrences with no fixed time: each is shown there, and one with none is a line on its day. */
+  planned?: PlannedTimes | (() => PlannedTimes);
 }
 
 /** The repeats that could have a preview: a calendar that is off, or whose owner cannot be worked for, has none. */
@@ -148,22 +161,52 @@ function candidates({ db, owner, config, fixedOnly }: PreviewQuery): Series[] {
   return live.filter(makesOf(db));
 }
 
-/**
- * The previews of `owner`'s repeats from today to `lastDate`, in the order a view lists them: by day, then time, then series.
- */
-export function seriesPreviews(query: PreviewQuery): SeriesPreview[] {
+/** A repeat the placer gives a time to: no fixed time of its own, and it takes time of the person's. */
+export const takesPlacedTime = (series: Series): boolean => series.fixedTime === null && !startsEmployee(series.template);
+
+interface Target { series: Series; date: string }
+
+/** The occurrences of `owner`'s repeats still to come, to `lastDate`, in the order they are owed: those that have no Todo yet. */
+function targetsOf(query: PreviewQuery): { targets: Target[]; reading: Reading } | undefined {
   const { db, owner, config, now, lastDate } = query;
   const series = candidates(query);
-  if (series.length === 0) return [];
+  if (series.length === 0) return undefined;
   const zone = ownerTimeZone(db, owner, config);
   const reading: Reading = {
     db, zone, now, today: localDate(now, zone), lastDate, estimateMin: ownerSettings(owner).defaultEstimateMin, known: knownOf(db, owner),
   };
-  const found = series.flatMap((one) => unmade(one, reading).flatMap(({ date, over }) => {
-    const preview = !over && date >= reading.today ? previewOf(one, date, reading) : undefined;
-    return preview ? [preview] : [];
-  }));
-  return found.sort((a, b) =>
+  const targets = series.flatMap((one) => unmade(one, reading)
+    .filter(({ date, over }) => !over && date >= reading.today).map(({ date }) => ({ series: one, date })));
+  return { targets, reading };
+}
+
+/** The occurrences with no fixed time that the placer is to give a time to: the day each is for, and its repeat. */
+export function placedTargets(query: PreviewQuery): Target[] {
+  return (targetsOf({ ...query, fixedOnly: false })?.targets ?? []).filter(({ series }) => takesPlacedTime(series));
+}
+
+/** A preview at the times the placer gave it, one for each block of its work; undefined where it gave none. */
+function plannedOf(preview: SeriesPreview, planned: PlannedTimes | undefined): SeriesPreview[] | undefined {
+  const spans = planned?.get(previewKey(preview.seriesId, preview.date));
+  return spans && spans.length > 0 ? spans.map(({ start, end }) => ({ ...preview, start, end, planned: true })) : undefined;
+}
+
+/**
+ * The previews of `owner`'s repeats from today to `lastDate`, in the order a view lists them: by day, then time, then series.
+ */
+export function seriesPreviews(query: PreviewQuery): SeriesPreview[] {
+  const found = targetsOf(query);
+  if (!found) return [];
+  const { reading } = found;
+  // Worked out when first wanted, as it reads the whole calendar: a read with nothing to place never asks.
+  let times: PlannedTimes | undefined;
+  const planned = (): PlannedTimes | undefined => (times ??= typeof query.planned === "function" ? query.planned() : query.planned);
+  const previews = found.targets.flatMap(({ series, date }) => {
+    const preview = previewOf(series, date, reading);
+    if (!preview) return [];
+    return (takesPlacedTime(series) ? plannedOf(preview, planned()) : undefined) ?? [preview];
+  });
+  return previews.sort((a, b) =>
     a.date.localeCompare(b.date) || (a.startsAt ?? a.start ?? "").localeCompare(b.startsAt ?? b.start ?? "") || a.seriesId.localeCompare(b.seriesId));
 }
 

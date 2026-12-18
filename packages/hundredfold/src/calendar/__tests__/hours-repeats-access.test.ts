@@ -222,6 +222,38 @@ describe("the calendar tool, repeating Todos", () => {
     expect(await agent.calendar({ op: "repeat" })).toBe("@operator has no repeating Todos.");
   });
 
+  it("makes one around a time, and says so when it is listed, changed to a fixed time and refused with both", async () => {
+    const agent = await client(started("@operator"));
+    const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, template: { title: "Walk", estimateMin: 30, preferredTime: "12:30", preferredFlexMin: 120 } } });
+    const id = idOf(made);
+    expect(made).toContain(`${id} "Walk" on platform, every day around 12:30, give or take 2 hours from 2027-01-04`);
+    expect(await agent.calendar({ op: "repeat" })).toContain("around 12:30, give or take 2 hours");
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("around 12:30, any time that day");
+    expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00" } })).toMatch(/every day at 10:00 from/);
+    expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00", template: { preferredTime: "12:30" } } })).toMatch(/fixed time or a preferred time, not both/);
+  });
+
+  it("makes, lists, changes and clears a repeat under a Todo, which it names and which gives it its board", async () => {
+    const agent = await client(started("@operator"));
+    const parent = await createTodo({ title: "Q1 reporting", department: "platform" });
+    const { board: _board, ...noBoard } = REVIEW;
+    const made = await agent.calendar({ op: "repeat", args: { ...noBoard, parentId: parent, rule: { freq: "daily" } } });
+    const id = idOf(made);
+    expect(made).toMatch(new RegExp(`^Made repeating Todo ${id} "Weekly review" on platform as sub-Todos of ${parent}, every day`));
+    // The list says which, and `parentId` narrows it.
+    expect(await agent.calendar({ op: "repeat" })).toContain(`on platform as sub-Todos of ${parent}`);
+    expect(await agent.calendar({ op: "repeat", args: { parentId: parent } })).toContain(id);
+    expect(await agent.calendar({ op: "repeat", args: { parentId: "TSK-999999" } })).toBe("@operator has no repeating Todos.");
+    const todos = h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ?").pluck().all(id) as string[];
+    expect(todos.length).toBeGreaterThan(0);
+    expect(h.db.prepare("SELECT parent_id FROM work_items WHERE id = ?").pluck().get(todos[0])).toBe(parent);
+    // A parent that is not there is refused, and a clear takes it off.
+    expect(await agent.calendar({ op: "repeat", args: { id, parentId: "TSK-999999" } })).toMatch(/^Error: .*\(404\)/);
+    const cleared = await agent.calendar({ op: "repeat", args: { id, parentId: null } });
+    expect(cleared).toMatch(new RegExp(`^Changed repeating Todo ${id} "Weekly review" on platform, every day`));
+    expect(cleared).not.toContain("sub-Todos of");
+  });
+
   it("says what ending one does to the open Todos it made, and asks which when there are some", async () => {
     const agent = await client(started("@operator"));
     const id = idOf(await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, startsOn: "2027-01-03" } }));
@@ -301,12 +333,12 @@ describe("the calendar tool, repeating Todos on a private board", () => {
     expect(await outsider.calendar({ op: "repeat", args: SECRET })).toMatch(/^Error: .*\(404\)/);
   });
 
-  it("holds a session that has read a private board to the mark rules: no words of its own for another board's reader", async () => {
+  it("holds a session that has read a private board to no write rule: its words for another board's readers go through", async () => {
     await withBoard();
     const id = await session(started("@operator"));
     markSession(h.db, id, "home");
     const agent = await mcpClient(id);
-    // A series on a board others read, with words of its own after reading private ones, is refused as the route refuses it.
-    expect(await agent.calendar({ op: "repeat", args: REVIEW })).toMatch(/^Error: .*\(403\)/);
+    // A series on a board others read is made as it would be by a session that has read nothing.
+    expect(await agent.calendar({ op: "repeat", args: REVIEW })).toMatch(/^Made repeating Todo/);
   });
 });

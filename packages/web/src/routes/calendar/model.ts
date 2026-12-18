@@ -70,6 +70,12 @@ function coversDay(busy: Pick<BusyWire, "start" | "end">, day: string, calendarZ
 export const startDay = (start: Pick<StartWire, "at" | "dateOnly">, zone: string, calendarZone: string): string =>
   zoned(start.at, start.dateOnly ? calendarZone : zone).day
 
+/** A repeat's day can have a preview for each block of its work: they are told apart by when they start. */
+const previewKey = (preview: PreviewWire): string => `preview-${preview.seriesId}-${preview.date}-${preview.start ?? ""}`
+
+const previewSpan = (preview: PreviewWire, day: string, zone: string) =>
+  (preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
+
 /** What each kind of item is drawn from on the day, clipped to it. */
 function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] {
   const items: CalendarItem[] = []
@@ -79,9 +85,7 @@ function itemsOn(data: CalendarData, day: string, zone: string): CalendarItem[] 
   for (const block of data.blocks) add({ kind: "block", key: block.id, block }, clip(block.start, block.end, day, zone))
   for (const busy of data.busy) add({ kind: "busy", key: `${busy.id}@${busy.start}`, busy }, busy.allDay ? null : clip(busy.start, busy.end, day, zone))
   for (const external of data.external) add({ kind: "external", key: external.id, external }, external.allDay ? null : clip(external.start, external.end, day, zone))
-  for (const preview of data.previews ?? []) {
-    add({ kind: "preview", key: `preview-${preview.seriesId}-${preview.date}`, preview }, preview.start && preview.end ? clip(preview.start, preview.end, day, zone) : null)
-  }
+  for (const preview of data.previews ?? []) add({ kind: "preview", key: previewKey(preview), preview }, previewSpan(preview, day, zone))
   return items
 }
 
@@ -309,15 +313,20 @@ export function openingTop(days: DayModel[], nowMinute: number | null): { minute
   return { minute: Math.max(0, first - OPENING_LEAD_MIN), third: false }
 }
 
-export type Laned<T> = T & { lane: number; lanes: number }
+export type Laned<T> = T & { lane: number; lanes: number; tied: boolean }
 
-/** Items that overlap share their column side by side. */
+/** Items that overlap share their column side by side. When some of them start the same minute, `tied` is set on all of the
+ *  cluster: none of them is laid over another, and the width is shared equally. */
 export function layoutLanes<T extends { start: number; end: number }>(items: readonly T[]): Laned<T>[] {
   const out: Laned<T>[] = []
   let cluster: Laned<T>[] = []
   let ends: number[] = []
   const flush = () => {
-    for (const item of cluster) item.lanes = ends.length
+    const tied = new Set(cluster.map((item) => item.start)).size < cluster.length
+    for (const item of cluster) {
+      item.lanes = ends.length
+      item.tied = tied
+    }
     out.push(...cluster)
     cluster = []
     ends = []
@@ -327,7 +336,7 @@ export function layoutLanes<T extends { start: number; end: number }>(items: rea
     let lane = ends.findIndex((end) => end <= item.start)
     if (lane === -1) lane = ends.length
     ends[lane] = item.end
-    cluster.push({ ...item, lane, lanes: 1 })
+    cluster.push({ ...item, lane, lanes: 1, tied: false })
   }
   flush()
   return out

@@ -1,4 +1,5 @@
 import type { SeriesInput, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
+import { DEFAULT_FLEX } from "@/lib/preferred-time"
 
 /* A repeating Todo as its editor holds it, and as the gateway is sent it. */
 
@@ -7,6 +8,10 @@ export type RepeatFreq = SeriesRuleWire["freq"]
 export interface SeriesForm {
   title: string
   board: string
+  /** The Todo its occurrences are made under, as an id; "" for none. It sets the board, which the form then does not send. */
+  parentId: string
+  /** It was under one when the editor was opened, so that taking it off says so. */
+  parentWas: boolean
   kind: SeriesInput["kind"]
   freq: RepeatFreq
   interval: string
@@ -14,6 +19,12 @@ export interface SeriesForm {
   monthDay: string
   /** "" for an auto-scheduled series. */
   fixedTime: string
+  /** "" for a series with none: each Todo is aimed at it and may move by `preferredFlex`. A series has this or a fixed time. */
+  preferredTime: string
+  /** How far it may move, in minutes (30, 60, 120, or 1440 for any time that day), as text. */
+  preferredFlex: string
+  /** It had a preferred time when the editor was opened, so that turning it off says so. */
+  preferredWas: boolean
   estimateMin: string
   startsOn: string
   endsOn: string
@@ -29,25 +40,42 @@ export interface SeriesForm {
   employee: string
 }
 
-export function seriesForm(series: SeriesWire | undefined, today: string, board: string): SeriesForm {
-  if (!series) {
-    return {
-      title: "", board, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
-      // Left blank, both are the owner's configured defaults.
-      estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false, unassign: false,
-      start: false, startWas: false, employee: "",
-    }
+/** The editor's three fields for a series' preferred time. */
+function preferredFields({ template }: SeriesWire): Pick<SeriesForm, "preferredTime" | "preferredFlex" | "preferredWas"> {
+  return {
+    preferredTime: template.preferredTime ?? "",
+    preferredFlex: String(template.preferredFlexMin ?? DEFAULT_FLEX),
+    preferredWas: Boolean(template.preferredTime),
   }
+}
+
+/** A new repeat's form: on a board, or under a Todo (a Todo's page opened the editor), which gives it its board. */
+const blankForm = (today: string, board: string, parentId: string): SeriesForm => ({
+  title: "", board, parentId, parentWas: false, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
+  preferredTime: "", preferredFlex: String(DEFAULT_FLEX), preferredWas: false,
+  // Left blank, both are the owner's configured defaults.
+  estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false, unassign: false,
+  start: false, startWas: false, employee: "",
+})
+
+/** Where an existing repeat is made. One on a board its owner lost can only go to another, so none is chosen for it. */
+function placeOf(series: SeriesWire): Pick<SeriesForm, "board" | "parentId" | "parentWas"> {
+  if (series.private) return { board: "", parentId: "", parentWas: false }
+  return { board: series.board, parentId: series.parentId ?? "", parentWas: series.parentId !== null }
+}
+
+export function seriesForm(series: SeriesWire | undefined, today: string, board: string, parentId = ""): SeriesForm {
+  if (!series) return blankForm(today, board, parentId)
   return {
     title: series.template.title,
-    // One on a board its owner lost can only go to another, so none is chosen for it.
-    board: series.private ? "" : series.board,
+    ...placeOf(series),
     kind: series.kind,
     freq: series.rule.freq,
     interval: String(series.rule.interval),
     days: series.rule.days ?? [],
     monthDay: series.rule.monthDay ? String(series.rule.monthDay) : "",
     fixedTime: series.fixedTime ?? "",
+    ...preferredFields(series),
     estimateMin: series.template.estimateMin ? String(series.template.estimateMin) : "",
     startsOn: series.startsOn,
     endsOn: series.endsOn ?? "",
@@ -86,16 +114,17 @@ function estimateOf(text: string): number | null | string {
 }
 
 /** Its first day, its last and its time of day. */
-function problemWithDates({ startsOn, endsOn, fixedTime }: SeriesForm): string | undefined {
+function problemWithDates({ startsOn, endsOn, fixedTime, preferredTime }: SeriesForm): string | undefined {
   if (!startsOn) return "Choose the first day"
   if (fixedTime && !/^\d{2}:\d{2}$/.test(fixedTime)) return "Give the time like 07:30"
+  if (preferredTime && !/^\d{2}:\d{2}$/.test(preferredTime)) return "Give the time like 12:30"
   return endsOn && endsOn < startsOn ? "It cannot end before it starts" : undefined
 }
 
 /** What is wrong with the form outside its rule and estimate, if anything. */
 function problemWith(form: SeriesForm): string | undefined {
   if (!form.title.trim()) return "Give it a title"
-  if (!form.board) return "Choose a board"
+  if (!form.board && !form.parentId) return "Choose a board"
   if (form.kind === "must_do" && form.stackLimit.trim() !== "" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
   if (form.start && !form.employee) return "Choose the employee to start"
   return problemWithDates(form)
@@ -111,6 +140,24 @@ function templateStart(form: SeriesForm): Pick<SeriesInput["template"], "assigne
   return { ...(form.unassign ? { assignee: null } : {}), ...(form.startWas ? { autoStart: false } : {}) }
 }
 
+/**
+ * The template's preferred time: sent when there is one, and as none when there was one and is no longer, so that a save that
+ * leaves a repeat without one says nothing of it. With a fixed time there is none to send: a repeat has one or the other.
+ */
+function templatePreferred(form: SeriesForm): Pick<SeriesInput["template"], "preferredTime" | "preferredFlexMin"> {
+  if (form.preferredTime && !form.fixedTime) return { preferredTime: form.preferredTime, preferredFlexMin: Number(form.preferredFlex) || DEFAULT_FLEX }
+  return form.preferredWas ? { preferredTime: null } : {}
+}
+
+/**
+ * Where it is made: under its parent Todo, which gives it its board, so no board is sent; or on a board. One that was under a Todo
+ * and is now given none says so, and stays on the board it was on.
+ */
+function placement(form: SeriesForm): Pick<SeriesInput, "board" | "parentId"> {
+  if (form.parentId) return { parentId: form.parentId }
+  return { board: form.board, ...(form.parentWas ? { parentId: null } : {}) }
+}
+
 /** The body for the gateway, or what is wrong with the form. */
 export function seriesInput(form: SeriesForm): SeriesInput | string {
   const problem = problemWith(form)
@@ -121,8 +168,8 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
   if (typeof estimate === "string") return estimate
   const stack = whole(form.stackLimit)
   return {
-    board: form.board,
-    template: { title: form.title.trim(), estimateMin: estimate, ...templateStart(form) },
+    ...placement(form),
+    template: { title: form.title.trim(), estimateMin: estimate, ...templatePreferred(form), ...templateStart(form) },
     rule,
     fixedTime: form.fixedTime || null,
     kind: form.kind,

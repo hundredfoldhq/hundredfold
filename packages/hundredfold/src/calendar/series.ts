@@ -18,9 +18,11 @@ import { armOccurrence, leaveOpen, occurrenceStart, rearmOccurrences, seriesArme
 import { ownerSettings } from "./runs/config.js";
 import { hasOpenBelow, liveWorkOn } from "./series-live-work.js";
 import { seriesProblem } from "./series-access.js";
+import { SERIES_BOARD_SQL } from "./series-schema.js";
 import { nextPeriodStart, periodStarts, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
 import { GRID_MIN, MINUTE_MS, addDays, localDate, startOfDay, zonedInstant } from "./time.js";
+import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { readScheduleFields, scheduleOwnerOf, writeScheduleFields, type DeadlineKind, type ScheduleFields } from "./todo-schedule.js";
 
 /**
@@ -49,6 +51,9 @@ export interface SeriesTemplate {
   noChunks?: boolean;
   scheduleId?: string | null;
   dailyCapMin?: number | null;
+  /** `HH:MM` each occurrence is aimed at, and how far it may move (preferred-time.ts). Never with the series' fixed time. */
+  preferredTime?: string | null;
+  preferredFlexMin?: number | null;
   /**
    * Start the assignee on each Todo (call C89), at its set time or as its day begins. Takes `assignee`, and takes no time on the
    * calendar: such a Todo has no block and is not auto-scheduled.
@@ -59,8 +64,13 @@ export interface SeriesTemplate {
 export interface Series {
   id: string;
   owner: string;
-  /** The department occurrences are made on; the series never moves to another one by itself. */
+  /**
+   * The department occurrences are made on; the series never moves to another one by itself. With a parent it is the parent's
+   * board as it is now: a parent moved to another board takes the repeat with it.
+   */
   board: string;
+  /** The Todo each occurrence is made under, on its board; null for a repeat whose Todos are made on the board itself. */
+  parentId: string | null;
   template: SeriesTemplate;
   rule: SeriesRule;
   /** `HH:MM` in the owner's zone: an occurrence is then a fixed-time Todo. */
@@ -92,7 +102,8 @@ export const MAX_START_AGE_DAYS = 366;
 export { SERIES_ACTOR };
 export const SERIES_AUTHOR: ChangeAuthor = { actor: SERIES_ACTOR, source: "api" };
 
-const SELECT = `SELECT id, owner, board, template, rule, fixed_time AS fixedTime, kind, stack_limit AS stackLimit,
+const SELECT = `SELECT id, owner, ${SERIES_BOARD_SQL} AS board, (SELECT parent_id FROM calendar_series_parents WHERE series_id = calendar_series.id) AS parentId,
+  template, rule, fixed_time AS fixedTime, kind, stack_limit AS stackLimit,
   lead_min AS leadMin, starts_on AS startsOn, ends_on AS endsOn, owed_from AS owedFrom, paused, ended_at AS endedAt, created_by AS createdBy,
   created_at AS createdAt, updated_at AS updatedAt FROM calendar_series`;
 
@@ -111,6 +122,12 @@ export function listSeries(db: DatabaseType, owner: string): Series[] {
   return (db.prepare(`${SELECT} WHERE owner = ? AND ended_at IS NULL ORDER BY created_at, id`).all(owner) as SeriesRow[]).map(seriesOf);
 }
 
+/** The owner's series that make their Todos under a Todo, deleted ones left out. */
+export function listSeriesUnder(db: DatabaseType, owner: string, parentId: string): Series[] {
+  return (db.prepare(`${SELECT} WHERE owner = ? AND ended_at IS NULL AND id IN (SELECT series_id FROM calendar_series_parents WHERE parent_id = ?) ORDER BY created_at, id`)
+    .all(owner, parentId) as SeriesRow[]).map(seriesOf);
+}
+
 function activeSeries(db: DatabaseType): Series[] {
   return (db.prepare(`${SELECT} WHERE ended_at IS NULL ORDER BY created_at, id`).all() as SeriesRow[]).map(seriesOf);
 }
@@ -120,7 +137,7 @@ export const listStartingSeries = activeSeries;
 
 /** What a change row keeps of a series: all its editable fields. */
 const image = (series: Series) => ({
-  board: series.board, template: series.template, rule: series.rule, fixedTime: series.fixedTime, kind: series.kind,
+  board: series.board, parentId: series.parentId, template: series.template, rule: series.rule, fixedTime: series.fixedTime, kind: series.kind,
   stackLimit: series.stackLimit, leadMin: series.leadMin, startsOn: series.startsOn, endsOn: series.endsOn,
   paused: series.paused, ended: series.endedAt !== null,
 });
@@ -139,6 +156,8 @@ export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series): n
   ).run(series.id, series.owner, series.board, JSON.stringify(series.template), JSON.stringify(series.rule), series.fixedTime,
     series.kind, series.stackLimit, series.leadMin, series.startsOn, series.endsOn, series.owedFrom, Number(series.paused), series.endedAt,
     series.createdBy, series.createdAt, set.at);
+  if (series.parentId === null) db.prepare("DELETE FROM calendar_series_parents WHERE series_id = ?").run(series.id);
+  else db.prepare("INSERT OR REPLACE INTO calendar_series_parents (series_id, parent_id) VALUES (?, ?)").run(series.id, series.parentId);
   noteSeriesCause(db, series.id, series.owner, actorOfChange(set.actor, { sessionId: set.sessionId, owner: series.owner }));
   return set.record("series", series.id, before ? image(before) : null, image({ ...series, updatedAt: set.at }));
 }
@@ -243,6 +262,12 @@ export const wholeDay = (date: string): string => `${date}T00:00:00.000Z`;
 
 export const grid = (minutes: number): number => Math.ceil(minutes / GRID_MIN) * GRID_MIN;
 
+/** The preferred time a series gives its Todo: none beside a fixed time, nor for one that starts its employee and takes no time on the calendar. */
+function preferredGiven({ template }: Series, none: boolean): Pick<ScheduleFields, "preferredTime" | "preferredFlexMin"> {
+  if (none || !template.preferredTime) return { preferredTime: null, preferredFlexMin: null };
+  return { preferredTime: template.preferredTime, preferredFlexMin: template.preferredFlexMin ?? DEFAULT_FLEX_MIN };
+}
+
 function fieldsOf(series: Series, zone: string, date: string, estimate: { min: number; kind: "confirmed" | "default" }): ScheduleFields {
   const { template } = series;
   // One that starts its employee takes none of the person's time: its time is the start's, and it is a line on its day.
@@ -262,6 +287,7 @@ function fieldsOf(series: Series, zone: string, date: string, estimate: { min: n
     fixedDurationMin: null,
     seriesId: series.id,
     dailyCapMin: template.dailyCapMin ?? null,
+    ...preferredGiven(series, fixed || starts),
   };
   if (!fixed) return base;
   return { ...base, fixedStart: new Date(zonedInstant(date, series.fixedTime!, zone)).toISOString(), fixedDurationMin: grid(estimate.min) };
@@ -283,10 +309,11 @@ function createOccurrence(ctx: SweepContext, series: Series, zone: string, owed:
   const member = memberIdOf(series.owner) !== undefined;
   const start = occurrenceStart(series, zone, owed.date);
   return commitChangeSet(db, series.owner, SERIES_AUTHOR, (set) => {
+    // Under its parent when it has one: the Todo takes the parent's department, and so is on the parent's board.
     const item = createWorkItem({
       title: template.title,
       body: template.body ?? null,
-      department: series.board,
+      ...(series.parentId ? { parentId: series.parentId } : { department: series.board }),
       ...(template.assignee ? { assignee: template.assignee } : {}),
       createdBy: member ? series.owner : "operator",
       ...(member ? { createdOnBoard: series.board } : {}),
@@ -451,13 +478,13 @@ export function endSeries(db: DatabaseType, author: ChangeAuthor, series: Series
   });
 }
 
-type GivenSchedule = Pick<ScheduleFields, "autoSchedule" | "fixedStart" | "fixedDurationMin">;
-const SCHEDULE_GIVEN = ["autoSchedule", "fixedStart", "fixedDurationMin"] as const;
+type GivenSchedule = Pick<ScheduleFields, "autoSchedule" | "fixedStart" | "fixedDurationMin" | "preferredTime" | "preferredFlexMin">;
+const SCHEDULE_GIVEN = ["autoSchedule", "fixedStart", "fixedDurationMin", "preferredTime", "preferredFlexMin"] as const;
 
 /** What a series gives the Todo of the period that begins on `date`: its own time, or none (an employee started takes none). */
 function givenSchedule(series: Series, zone: string, date: string, estimateMin: number): GivenSchedule {
-  const { autoSchedule, fixedStart, fixedDurationMin } = fieldsOf(series, zone, date, { min: estimateMin, kind: "default" });
-  return { autoSchedule, fixedStart, fixedDurationMin };
+  const { autoSchedule, fixedStart, fixedDurationMin, preferredTime, preferredFlexMin } = fieldsOf(series, zone, date, { min: estimateMin, kind: "default" });
+  return { autoSchedule, fixedStart, fixedDurationMin, preferredTime, preferredFlexMin };
 }
 
 /** A block a person placed or pinned, which only a person moves. */
@@ -599,4 +626,4 @@ export function seriesView(db: DatabaseType, series: Series, config: CalendarCon
 export type SeriesView = ReturnType<typeof seriesView>;
 
 /** A series whose board its owner can no longer read: that it is there and why it is stuck, not what it or its Todos say. */
-export const withheldSeries = (view: SeriesView): SeriesView => ({ ...view, template: { title: "" }, occurrences: [], private: true });
+export const withheldSeries = (view: SeriesView): SeriesView => ({ ...view, template: { title: "" }, parentId: null, occurrences: [], private: true });

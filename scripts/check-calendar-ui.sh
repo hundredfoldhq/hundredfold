@@ -53,10 +53,14 @@ printf '#!/usr/bin/env bash\nexec "%s" "%s" "$@"\n' "$(command -v node)" "$SCRIP
 chmod +x "$ROOT/claude"
 export FAKE_PROVIDER_SCENARIO="$ROOT/scenario.json" FAKE_PROVIDER_LEDGER="$ROOT/ledger.jsonl" HUNDREDFOLD_CLAUDE_USAGE_API=off TZ=Europe/London
 
+# The check holds its own clock: today at 08:00, in the calendar's zone, for the sandbox, the seed and the browser alike. Blocks are placed
+# from "now", so a check that ran on the real clock gave a different answer after the hour a scene looks for (09:30, for one).
+export CALENDAR_CHECK_AT="$(TZ=Europe/London date +%Y-%m-%d)T08:00:00Z"
+
 sandbox create "$INSTANCE" --port "$PORT" --seed
-node "$TOOLS/seed.mjs" config "$SANDBOX_HOME" "$REPO" "$ROOT/claude"
-NODE_OPTIONS="--import $TOOLS/fake-google.mjs" sandbox start "$INSTANCE"
-node "$TOOLS/seed.mjs" world "$SANDBOX_HOME" "$REPO" "$BASE_URL"
+node --import "$TOOLS/fake-clock.mjs" "$TOOLS/seed.mjs" config "$SANDBOX_HOME" "$REPO" "$ROOT/claude"
+NODE_OPTIONS="--import $TOOLS/fake-clock.mjs --import $TOOLS/fake-google.mjs" sandbox start "$INSTANCE"
+node --import "$TOOLS/fake-clock.mjs" "$TOOLS/seed.mjs" world "$SANDBOX_HOME" "$REPO" "$BASE_URL"
 
 STATUS=0
 (cd "$SCRIPT_REPO" && node "$TOOLS/check.mjs" "$SANDBOX_HOME" "$BASE_URL" "$OUT" "$@") || STATUS=$?

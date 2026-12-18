@@ -5,17 +5,19 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { confirmingPrivateMove } from "@/lib/private-board-move-confirm"
 import { Trash2 } from "@/components/ui/icon"
+import { FLEX_CHOICES } from "@/lib/preferred-time"
 import { ToggleSwitch } from "@/routes/settings/shared"
 import { CalendarDialog, EditorError, EditorFoot, Field } from "../editors/calendar-dialog"
 import { useOrg } from "@/hooks/use-employees"
 import { useMember } from "@/hooks/use-principal"
 import { offeredEmployees } from "../../todos/own-employees"
+import { ParentField } from "./parent-field"
 import { useCalendarWrite, useToday } from "../use-calendar"
 import { DateField } from "../../todos/pickers/date-field"
 import { TimeField } from "../../todos/pickers/time-field"
 import { laterTime, seriesForm, seriesInput, type RepeatFreq, type SeriesForm } from "./series-form"
 import { kindHint, KIND_LABEL, WEEKDAYS } from "./series-text"
-import { useSeriesBoards } from "./use-series-boards"
+import { useSeriesBoards, type BoardOption } from "./use-series-boards"
 
 type Change = (patch: Partial<SeriesForm>) => void
 
@@ -24,10 +26,10 @@ const UNITS: Array<[RepeatFreq, string]> = [["daily", "day"], ["weekly", "week"]
 const unitsFor = (interval: string): Array<[string, string]> => UNITS.map(([freq, unit]) => [freq, interval.trim() === "1" ? unit : `${unit}s`])
 const DAY_LABEL: Record<Weekday, string> = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" }
 
-function Choice({ label, value, options, onChange }: { label: string; value: string; options: Array<[string, string]>; onChange: (value: string) => void }) {
+function Choice({ label, value, options, onChange, disabled }: { label: string; value: string; options: Array<[string, string]>; onChange: (value: string) => void; disabled?: boolean }) {
   return (
     <Field label={label}>
-      <Select value={value} onValueChange={onChange}>
+      <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger aria-label={label} className="w-full"><SelectValue /></SelectTrigger>
         <SelectContent>
           {options.map(([option, text]) => <SelectItem key={option} value={option}>{text}</SelectItem>)}
@@ -88,25 +90,58 @@ function Rule({ form, change }: { form: SeriesForm; change: Change }) {
   )
 }
 
+/** What a repeat's one time of the two says, once: the editor's words for it, which the calendar's docs repeat. */
+export const ONE_TIME_HELP = "A repeat has a fixed time or a time to aim at, not both: turning on one turns the other off."
+
+function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
+      <span>{label}</span>
+      <ToggleSwitch checked={checked} onChange={onChange} ariaLabel={label} />
+    </div>
+  )
+}
+
+/** The time of a repeat, once it has one: where it is fixed, or where it is aimed and how far it may move. */
+function TimeFields({ form, change, kind, another }: { form: SeriesForm; change: Change; kind: "fixed" | "around" | null; another?: () => void }) {
+  if (kind === "around") {
+    return (
+      <>
+        <Field label="Around"><TimeField value={form.preferredTime} onChange={(preferredTime) => change({ preferredTime })} data-testid="series-preferred-time" /></Field>
+        <Choice label="It may move by" value={form.preferredFlex} options={FLEX_CHOICES.map((choice) => [String(choice.minutes), choice.label])} onChange={(preferredFlex) => change({ preferredFlex })} />
+      </>
+    )
+  }
+  if (kind !== "fixed") return null
+  return (
+    <>
+      <Field label="Time"><TimeField value={form.fixedTime} onChange={(fixedTime) => change({ fixedTime })} /></Field>
+      {another && laterTime(form.fixedTime) !== undefined && (
+        <div className="col-span-2 flex flex-col gap-1">
+          <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
+          <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
+        </div>
+      )}
+    </>
+  )
+}
+
 function Timing({ form, change, another }: { form: SeriesForm; change: Change; another?: () => void }) {
   const { today } = useToday()
-  // Held apart from the time, which is empty for a moment while another is typed.
-  const [fixed, setFixed] = useState(form.fixedTime !== "")
+  // Held apart from the times, which are empty for a moment while another is typed. A repeat has one: turning on one turns the other off.
+  const [kind, setKind] = useState<"fixed" | "around" | null>(form.fixedTime !== "" ? "fixed" : form.preferredTime !== "" ? "around" : null)
+  const choose = (next: "fixed" | "around", on: boolean) => {
+    setKind(on ? next : null)
+    change(on ? (next === "fixed" ? { fixedTime: "07:00", preferredTime: "" } : { preferredTime: "12:00", fixedTime: "" }) : { fixedTime: "", preferredTime: "" })
+  }
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
-        <span>At a fixed time</span>
-        <ToggleSwitch checked={fixed} onChange={(on) => { setFixed(on); change({ fixedTime: on ? "07:00" : "" }) }} ariaLabel="At a fixed time" />
-      </div>
+      <Toggle label="At a fixed time" checked={kind === "fixed"} onChange={(on) => choose("fixed", on)} />
+      <Toggle label="Around a time" checked={kind === "around"} onChange={(on) => choose("around", on)} />
+      <p className="text-[11.5px] text-[var(--text-secondary)]" data-testid="series-one-time">{ONE_TIME_HELP}</p>
       <div className="grid grid-cols-2 gap-2">
-        {fixed && <Field label="Time"><TimeField value={form.fixedTime} onChange={(fixedTime) => change({ fixedTime })} /></Field>}
-        {fixed && another && laterTime(form.fixedTime) !== undefined && (
-          <div className="col-span-2 flex flex-col gap-1">
-            <Button type="button" variant="secondary" size="sm" className="self-start max-[700px]:!h-11" onClick={another}>Add another time</Button>
-            <p className="text-[11.5px] text-[var(--text-secondary)]">A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</p>
-          </div>
-        )}
-        <div className={fixed ? undefined : "col-span-2"}>
+        <TimeFields form={form} change={change} kind={kind} another={another} />
+        <div className={kind === "fixed" ? undefined : "col-span-2"}>
           <Field label="Estimate (minutes)"><Input inputMode="numeric" placeholder="Your default" value={form.estimateMin} onChange={(event) => change({ estimateMin: event.target.value })} /></Field>
         </div>
         <Field label="Starts"><DateField aria-label="Starts" today={today} value={form.startsOn} onChange={(startsOn) => change({ startsOn })} /></Field>
@@ -248,8 +283,13 @@ function Standing({ series, form, change }: { series: SeriesWire; form: SeriesFo
   )
 }
 
+/** A Todo a repeat is made under, as the editor is opened with one filled in: from that Todo's page. */
+export interface ParentTodo { id: string; title: string; board: string }
+
 interface EditorProps {
   series?: SeriesWire
+  /** The Todo a new repeat is a sub-Todo of, filled in when the editor is opened from that Todo. */
+  parent?: ParentTodo
   day: string
   owner: string | undefined
   sheet: boolean
@@ -274,17 +314,42 @@ export function SeriesEditor(props: EditorProps) {
 }
 
 /** The form, and whether it is as it was opened. One begun from another's settings has those to lose from the start. */
-function useSeriesForm(series: SeriesWire | undefined, day: string, seed: SeriesForm | undefined) {
-  const [opened] = useState(() => seed ?? seriesForm(series, day, ""))
+function useSeriesForm(series: SeriesWire | undefined, day: string, seed: SeriesForm | undefined, parent: ParentTodo | undefined) {
+  const [opened] = useState(() => seed ?? seriesForm(series, day, parent?.board ?? "", parent?.id ?? ""))
   const [form, setForm] = useState(opened)
   const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
   return { form, change, changed: seed !== undefined || form !== opened }
 }
 
-function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
+/** Where its Todos are made: under a Todo, which gives them its board, or on a board. */
+function Placement({ form, change, board, boards, parent, own, sheet }: { form: SeriesForm; change: Change; board: string; boards: BoardOption[]; parent: ParentTodo | undefined; own: ReadonlySet<string>; sheet: boolean }) {
+  // What the field says of the Todo it was opened with or was just given; one the repeat already had is read by the field.
+  const [title, setTitle] = useState(parent?.title)
+  return (
+    <>
+      <ParentField
+        parentId={form.parentId} title={title} own={own} sheet={sheet}
+        onChoose={(todo) => { setTitle(todo?.title); change({ parentId: todo?.id ?? "", ...(todo ? { board: todo.board } : {}) }) }}
+      />
+      <Choice
+        label={form.parentId ? "Board (its parent's)" : "Board"} value={board} options={boards.map((option) => [option.value, option.label])}
+        onChange={(next) => change({ board: next })} disabled={form.parentId !== ""}
+      />
+    </>
+  )
+}
+
+const NO_TODOS: ReadonlySet<string> = new Set()
+/** The Todos a repeat has made. */
+const ownTodos = (series: SeriesWire | undefined): ReadonlySet<string> => (series ? new Set(series.occurrences.map((occurrence) => occurrence.todoId)) : NO_TODOS)
+
+/** The board the form is for: its own, or the first on offer unless it is under a Todo, whose board it is. */
+const boardOf = (form: SeriesForm, boards: BoardOption[]): string => form.board || (form.parentId ? "" : boards[0]?.value) || ""
+
+function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
   const boards = useSeriesBoards(owner)
-  const { form, change, changed } = useSeriesForm(series, day, seed)
-  const board = form.board || boards[0]?.value || ""
+  const { form, change, changed } = useSeriesForm(series, day, seed, parent)
+  const board = boardOf(form, boards)
   const personal = boards.some((option) => option.value === board && option.personal)
   const { save, remove, left, pending, error } = useSeriesSave(series, owner, onClose)
   if (left > 0) return <LeftOpen left={left} sheet={sheet} onClose={onClose} />
@@ -292,7 +357,7 @@ function Editor({ series, day, owner, sheet, onClose, seed, onAnother }: EditorP
     <CalendarDialog title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} onClose={onClose} changed={changed}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); save({ ...form, board }) }}>
         <Field label="Title"><Input value={form.title} onChange={(event) => change({ title: event.target.value })} placeholder="Weekly review" /></Field>
-        <Choice label="Board" value={board} options={boards.map((option) => [option.value, option.label])} onChange={(next) => change({ board: next })} />
+        <Placement form={form} change={change} board={board} boards={boards} parent={parent} own={ownTodos(series)} sheet={sheet} />
         <Kind form={form} change={change} />
         <Rule form={form} change={change} />
         <Timing form={form} change={change} another={() => save({ ...form, board }, () => onAnother({ ...form, board }))} />

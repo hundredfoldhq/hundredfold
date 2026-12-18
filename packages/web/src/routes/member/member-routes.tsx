@@ -12,6 +12,8 @@ const SubBoardPage = lazyRoute(() => import("./member-sub-board"), "member-sub-b
 const TaskPage = lazyRoute(() => import("@/routes/todos/task-page/task-page"), "member-todo")
 const CalendarPage = lazyRoute(() => import("@/routes/calendar/calendar-page"), "member-calendar")
 const CalendarSettingsPage = lazyRoute(() => import("@/routes/calendar/member-calendar-settings"), "member-calendar-settings")
+const EmployeesPage = lazyRoute(() => import("./employees/member-employees"), "member-employees")
+const EmployeeChatPage = lazyRoute(() => import("./employees/member-chat-page"), "member-employee-chat")
 
 function MemberBoardRoute() {
   const { board } = useParams()
@@ -32,7 +34,8 @@ function MemberCalendarRoute({ settings = false }: { settings?: boolean }) {
   return settings ? <CalendarSettingsPage /> : <CalendarPage />
 }
 
-/** A member has six places: their boards, a board, a Todo, a Todo's sub-board, the calendar and its settings. Everything else,
+/** A member has eight places: their boards, a board, a Todo, a Todo's sub-board, the calendar and its settings, their employees and a chat of
+ *  one. The last two are open to everyone and have nothing to show until an owner allows employees. Everything else,
  *  the operator's routes included, sends them back to their boards. */
 export function MemberRoutes() {
   return (
@@ -43,6 +46,8 @@ export function MemberRoutes() {
       <Route path="/todos/:todoId" element={<TaskPage />} />
       <Route path="/calendar" element={<MemberCalendarRoute />} />
       <Route path="/calendar/settings" element={<MemberCalendarRoute settings />} />
+      <Route path="/employees" element={<EmployeesPage />} />
+      <Route path="/employees/:chatId" element={<EmployeeChatPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

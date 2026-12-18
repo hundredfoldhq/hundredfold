@@ -7,6 +7,14 @@ import fs from 'node:fs'
 /** The smallest a control may be on a phone, as the mock-ups draw them. */
 export const TOUCH_PX = 44
 
+/** The one exception to the 44px rule: a calendar block on a phone is held to 24px, the least WCAG 2.5.8 asks of a target.
+ *  Reason: 44px for a quarter of an hour would need 176px an hour, four screens of a day for one working day. The grid is drawn
+ *  at 96px an hour, so a quarter of an hour is 24px, and no block is drawn shorter. Everything else keeps 44px. */
+export const BLOCK_TOUCH_PX = 24
+
+/** What the exception holds for: the cards of the time grid. */
+export const BLOCK_SELECTOR = '.cal-slot > .cal-ev'
+
 /** What fails a screen. `ellipsis` and `unchecked` are listed for a person to judge. */
 export const FAILING = ['contrast', 'clipped', 'overflow', 'covered', 'targets']
 

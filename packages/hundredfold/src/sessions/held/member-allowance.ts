@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { declaredClaudeAccounts } from "../../shared/claude-accounts-config.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
-import { priceFor } from "../../shared/model-pricing.js";
+import { priceFor, pricedModels } from "../../shared/model-pricing.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { HELD_ENGINES, isHeldEngine, type HeldEngine } from "./flags.js";
 import { standingOf } from "./standing.js";
@@ -63,8 +63,8 @@ export interface AllowanceInput {
 }
 
 /** What an owner may tick, as the page offers it: engines that can be held, models whose price is known, and the logins the gateway has. */
-export function allowanceChoices(config: HundredfoldConfig): { engines: readonly HeldEngine[]; accounts: string[] } {
-  return { engines: HELD_ENGINES, accounts: declaredClaudeAccounts(config).map((account) => account.key) };
+export function allowanceChoices(config: HundredfoldConfig): { engines: readonly HeldEngine[]; models: string[]; accounts: string[] } {
+  return { engines: HELD_ENGINES, models: pricedModels(), accounts: declaredClaudeAccounts(config).map((account) => account.key) };
 }
 
 const FIELDS = ["limitUsd", "engines", "models", "account"] as const;

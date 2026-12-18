@@ -135,7 +135,7 @@ function previewText(clock: Clock, preview: Row): string {
   const when = preview.start
     ? `${dayText(clock(preview.start))} ${clock(preview.start).time}–${clock(preview.end).time}`
     : `${String(preview.date)} any time`;
-  return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet")}`;
+  return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet", preview.planned === true && "time chosen by the calendar")}`;
 }
 
 function riskText(item: Row): string {
@@ -206,8 +206,20 @@ export function plannedText(planned: Row | null | undefined): string | undefined
   return [
     `${planned.atFixedTime ? "At its fixed time" : "Planned"}: ${next}${more.length > 0 ? ` and ${more.length} more (${more.join(", ")})` : ""}`,
     rest ? `${minutesText(rest.min)} not placed: ${String(rest.text)}` : undefined,
+    planned.preferredNote ? String(planned.preferredNote) : undefined,
   ].filter(Boolean).join(". ");
 }
+
+/** How far a preferred time may move, in words. */
+export function flexText(flexMin: unknown): string {
+  if (flexMin === 1440) return "any time that day";
+  const min = Number(flexMin);
+  return `give or take ${min % 60 === 0 ? `${min / 60} hour${min === 60 ? "" : "s"}` : `${min} minutes`}`;
+}
+
+/** A Todo's preferred time as one part of its line; false for a Todo with none. */
+const preferredPart = (view: Row): string | false =>
+  !!view.preferredTime && `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`;
 
 /** A Todo's scheduling fields in one line. */
 export function scheduleText(view: Row): string {
@@ -216,6 +228,7 @@ export function scheduleText(view: Row): string {
     ...effortText(view),
     view.autoSchedule ? "auto-scheduled" : "not auto-scheduled",
     !!view.fixedStart && `fixed at ${view.fixedStart} for ${minutesText(view.fixedDurationMin)}`,
+    preferredPart(view),
     view.noChunks ? "in one block" : !!view.minChunkMin && `blocks of at least ${minutesText(view.minChunkMin)}`,
     !!view.dailyCapMin && `at most ${minutesText(view.dailyCapMin)} a day`,
     !!view.scheduleId && `schedule ${view.scheduleId}`,

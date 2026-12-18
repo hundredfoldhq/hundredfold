@@ -227,3 +227,16 @@ describe("a day as a phone lists it", () => {
     expect(shown(day, null)).toHaveLength(3)
   })
 })
+
+describe("the previews of a repeat the calendar gave times", () => {
+  const preview = (start: string, end: string) => ({ seriesId: "ser_1", date: "2026-03-10", start, end, title: "Stretch", private: false, planned: true as const })
+
+  it("are timed items of their day, one for each block of work, each with a key of its own, and are not in the day's any-time row", () => {
+    const data = calendarFixture({ previews: [preview("2026-03-10T09:00:00.000Z", "2026-03-10T09:30:00.000Z"), preview("2026-03-10T14:00:00.000Z", "2026-03-10T14:30:00.000Z")] })
+    const day = dayModel(data, "2026-03-10", "UTC", "2026-03-09")
+    const previews = day.items.filter((item) => item.kind === "preview")
+    expect(previews).toHaveLength(2)
+    expect(new Set(previews.map((item) => item.key)).size).toBe(2)
+    expect(day.anyTime).toEqual([])
+  })
+})

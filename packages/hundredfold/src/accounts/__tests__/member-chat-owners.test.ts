@@ -468,6 +468,94 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     expect((await h.as(doomed, "GET", "/api/member/chats")).status).toBe(401);
   });
 
+  it("removing the account takes the employee off its Todos as the own-employee delete does, and stops every session of it, held or not (call C88)", async () => {
+    const leaver = await h.join("leaver-owners@example.test", "viewer", "ops", "Leaver");
+    const person = `user:${leaver.userId}`;
+    const board = (await h.as(leaver, "GET", "/api/member/boards/personal")).body.department as string;
+    const name = "leavers-planner";
+    await w.makePersonalEmployee(h, board, person, name);
+    await w.reloadOrg(h);
+    // One Todo for each status the employee can hold. The statuses are written as the own-employee route's own test writes them.
+    const todo = async (status: string): Promise<string> => {
+      const id = (await h.as(leaver, "POST", `/api/member/boards/${board}/todos`, { title: `Leaver ${status}` })).body.workItem.id as string;
+      h.db.prepare("UPDATE work_items SET assignee = ?, status = ? WHERE id = ?").run(name, status, id);
+      return id;
+    };
+    const [backlog, blocked, executing, review] = [await todo("backlog"), await todo("blocked"), await todo("executing"), await todo("in_review")];
+    const session = (extra: { todo?: string; held: boolean }): string => {
+      const id = registry.createSession({
+        engine: "claude", source: "web", sourceRef: `leaver:${Math.random()}`, sessionKey: `leaver:${Math.random()}`, employee: name, model: "sonnet", people: [person],
+      } as never).id;
+      if (extra.todo) h.db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(extra.todo, id);
+      // A session of the employee from before holds existed, or from when its person was an owner: it has no hold row.
+      if (!extra.held) h.db.prepare("DELETE FROM held_sessions WHERE session_id = ?").run(id);
+      setStatus(id, "running");
+      return id;
+    };
+    const work = session({ todo: executing, held: true });
+    const unheld = session({ held: false });
+    expect(count("SELECT COUNT(*) FROM held_sessions WHERE session_id = ?", unheld)).toBe(0);
+    kills.length = 0;
+    const removed = await owner("op", "DELETE", `/api/people/${leaver.userId}`);
+    expect(removed.status, removed.text).toBe(200);
+    // Nothing runs.
+    expect(kills).toEqual(expect.arrayContaining([work, unheld]));
+    // The first three come off it; the one in review keeps it as its history.
+    const assignee = (id: string) => h.db.prepare("SELECT assignee FROM work_items WHERE id = ?").pluck().get(id);
+    expect([backlog, blocked, executing].map(assignee)).toEqual([null, null, null]);
+    // What it was working on is no longer being worked on; the others stay where they were.
+    const statusOf = (id: string) => h.db.prepare("SELECT status FROM work_items WHERE id = ?").pluck().get(id);
+    expect([backlog, blocked, executing, review].map(statusOf)).toEqual(["backlog", "blocked", "backlog", "in_review"]);
+    expect(assignee(review)).toBe(name);
+    // The history reads as the removal's own move, not as the member moving their own Todo.
+    expect(count("SELECT COUNT(*) FROM work_item_events WHERE work_item_id = ? AND kind = 'note' AND actor = 'policy:account-removal'", backlog)).toBeGreaterThan(0);
+    expect(count("SELECT COUNT(*) FROM work_item_events WHERE work_item_id IN (?, ?, ?) AND actor = ?", backlog, blocked, executing, person)).toBe(0);
+    // The run it stopped is interrupted, and the next reconcile must not block the Todo on that attempt.
+    const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+    reconcileWorkItem(executing);
+    expect(statusOf(executing)).toBe("backlog");
+    // The employee is gone, its row and its file.
+    expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = ?", name)).toBe(0);
+    expect(fs.existsSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", board, `${name}.yaml`))).toBe(false);
+  });
+
+  it("removing a member's employees releases a calendar that names one, before the account's own calendar goes", async () => {
+    const caller = await h.join("caller-owners@example.test", "viewer", "ops", "Caller");
+    const person = `user:${caller.userId}`;
+    const board = (await h.as(caller, "GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, board, person, "callers-planner");
+    await w.reloadOrg(h);
+    const calendar = await import("../../calendar/runs/config.js");
+    calendar.writeConfigText(person, "---\nemployee: callers-planner\n---\nMornings are for writing.\n");
+    expect(calendar.readConfigText(person)).toContain("employee: callers-planner");
+    // The account is still there when the employees go (the route removes it after), so the file can be read in between.
+    const { endMemberChatsOf } = await import("../../gateway/member-chat-ends.js");
+    endMemberChatsOf(h.context, person, "removed");
+    expect(calendar.readConfigText(person)).toContain("employee: null");
+    expect(calendar.readConfigText(person)).not.toContain("callers-planner");
+    expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = 'callers-planner'")).toBe(0);
+  });
+
+  it("removing the account leaves an employee that cannot be taken off a Todo where it is, whole, and removes the others", async () => {
+    const stuck = await h.join("stuck-owners@example.test", "viewer", "ops", "Stuck");
+    const person = `user:${stuck.userId}`;
+    const board = (await h.as(stuck, "GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, board, person, "stucks-planner");
+    await w.makePersonalEmployee(h, board, person, "stucks-scribe");
+    await w.reloadOrg(h);
+    const id = (await h.as(stuck, "POST", `/api/member/boards/${board}/todos`, { title: "Stuck" })).body.workItem.id as string;
+    h.db.prepare("UPDATE work_items SET assignee = 'stucks-planner' WHERE id = ?").run(id);
+    h.db.exec(`CREATE TRIGGER refuse_stuck_release BEFORE UPDATE ON work_items WHEN NEW.id = '${id}' AND NEW.assignee IS NULL BEGIN SELECT RAISE(ABORT, 'held'); END`);
+    try {
+      expect((await owner("op", "DELETE", `/api/people/${stuck.userId}`)).status).toBe(200);
+    } finally {
+      h.db.exec("DROP TRIGGER refuse_stuck_release");
+    }
+    expect(h.db.prepare("SELECT assignee FROM work_items WHERE id = ?").pluck().get(id)).toBe("stucks-planner");
+    expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = 'stucks-planner'")).toBe(1);
+    expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = 'stucks-scribe'")).toBe(0);
+  });
+
   it("removing an owner's account leaves their own employees, which could otherwise be left holding Todos", async () => {
     const leaving = await h.join("leaving-owners@example.test", "viewer", "ops", "Leaving");
     const board = (await h.as(leaving, "GET", "/api/member/boards/personal")).body.department as string;
