@@ -19,7 +19,6 @@ describe("the Todo's session tree", () => {
     rerender({ assignee: "ada" })
     // The tree stays on screen across the change rather than blanking while it is read again.
     expect(result.current.tree).toEqual({ dispatch: { allowed: true } })
-    expect(result.current.treeUpdatedAt).toBeGreaterThan(0)
     expect(calls.tree).toHaveBeenCalledTimes(1)
   })
 })

@@ -854,6 +854,16 @@ function terminalApiOptions(req: HttpRequest, context: ApiContext): TerminalApiO
   };
 }
 
+/** `{ dispatch }` for the Todo detail, or nothing when the verdict cannot be read. */
+function dispatchVerdictField(item: WorkItem): { dispatch?: ReturnType<typeof todoDispatchVerdict> } {
+  try {
+    return { dispatch: todoDispatchVerdict(item) };
+  } catch (error) {
+    logger.warn(`Dispatch verdict for ${item.id} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    return {};
+  }
+}
+
 /** The Todo's session tree with its runtime activity and the Dispatch answer the Todo page renders. */
 function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visibility) {
   return readTodoSessionTree(
@@ -2925,8 +2935,9 @@ export async function handleApiRequest(
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
       // Additive: the Dispatch verdict the rail renders, carried here so the controls draw with the Todo rather than after the
-      // session tree, whose whole-table read is the slow part of the page.
-      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee), dispatch: todoDispatchVerdict(item) });
+      // session tree, whose whole-table read is the slow part of the page. A verdict that cannot be read leaves the field out
+      // (the page falls back to the tree) rather than failing the Todo.
+      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee), ...dispatchVerdictField(item) });
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
