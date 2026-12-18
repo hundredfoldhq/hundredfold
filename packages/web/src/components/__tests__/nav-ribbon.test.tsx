@@ -93,13 +93,13 @@ describe("NavRibbon", () => {
       const { request } = useSearchOverlay()
       return <div data-testid="request">{request ? `${request.mode}:${request.scope ?? "all"}` : "none"}</div>
     }
-    function openFrom(section: string | null) {
+    function openFrom(section: string | null, listOpen = true) {
       const shell: ShellSection | null = section === null ? null : { section, pick: vi.fn(), addressOf: (href: string) => href }
       render(
         <MemoryRouter initialEntries={["/"]}>
           <SearchOverlayProvider>
             <ShellSectionProvider value={shell}>
-              <NavRibbon listOpen onToggleList={vi.fn()} />
+              <NavRibbon listOpen={listOpen} onToggleList={vi.fn()} />
             </ShellSectionProvider>
             <Probe />
           </SearchOverlayProvider>
@@ -111,6 +111,10 @@ describe("NavRibbon", () => {
 
     it("opens narrowed to chats from the Chats section", () => {
       expect(openFrom(CHATS_SECTION)).toBe("quick:session")
+    })
+
+    it("opens unfiltered while the chat list is folded", () => {
+      expect(openFrom(CHATS_SECTION, false)).toBe("quick:all")
     })
 
     it("opens unfiltered from another section", () => {
