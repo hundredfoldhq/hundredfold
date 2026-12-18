@@ -221,6 +221,17 @@ describe("taking a Todo back on their own personal board", () => {
       expect(getWorkItemRecovery(id)?.lastRunId ?? null).toBeNull()
     });
 
+    it("counts as the answer to the runs before it, so that recovery reads only what ran since, from review and from a declared block", async () => {
+      const { latestOperatorResumeAt } = await import("../../work-items/event-log.js");
+      for (const from of ["in_review", "blocked"]) {
+        const id = await held(from, `Resumed from ${from}`);
+        expect([from, latestOperatorResumeAt(id)]).toEqual([from, undefined]);
+        const before = new Date().toISOString();
+        expect((await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {})).status).toBe(201);
+        expect(latestOperatorResumeAt(id)! >= before, from).toBe(true);
+      }
+    });
+
     it("leaves an operator's own bounce as it was: a run that fails after it does not turn the Todo Blocked", async () => {
       const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
       const { transition } = await import("../../work-items/transitions.js");

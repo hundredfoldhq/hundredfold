@@ -68,7 +68,8 @@ export function startPuttingInProgress(item: WorkItem, context: ApiContext, opts
  */
 function putInProgress(id: string, actor: string, was: string): void {
   clearWorkItemRecovery(id);
-  if (getWorkItem(id)?.status === was) {
+  const now = getWorkItem(id)?.status;
+  if (now === was) {
     try {
       transition(id, "executing", actor, { detail: { memberStart: true } });
     } catch (err) {
@@ -76,5 +77,6 @@ function putInProgress(id: string, actor: string, was: string): void {
     }
     return;
   }
-  markMemberStart(id);
+  // The reconciler moved it already, seeing the run: that move is the one to mark. Any other status is somebody else's decision and is left alone.
+  if (now === "executing") markMemberStart(id);
 }
