@@ -189,6 +189,28 @@ describe("where the member would be shown the file's name where a name belongs",
     expect(JSON.stringify(chatReply.body.chat.employeeName)).not.toContain(one.name);
     h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(id);
   });
+
+  it("does not name the personal department for a file put back for one they removed, though it still sits on a Todo in review", async () => {
+    const one = (await h.as(cleo, "POST", "/api/member/employees", { displayName: "Put back", persona: "p", engine: "claude", model: "sonnet" })).body.employee as { name: string };
+    const { id, board } = await todoOf("Held by one put back");
+    // In review it keeps the employee through the removal (backlog and blocked lose it).
+    h.db.prepare("UPDATE work_items SET assignee = ?, status = 'in_review' WHERE id = ?").run(one.name, id);
+    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", board, `${one.name}.yaml`);
+    const text = fs.readFileSync(file, "utf-8");
+    const reload = async (): Promise<void> => (await import("./personal-world.js")).reloadOrg(h);
+    const listed = async () => ((await h.as(cleo, "GET", "/api/member/people")).body.employees as Array<{ name: string; department?: string }>).find((e) => e.name === one.name);
+    expect(await listed()).toEqual(expect.objectContaining({ department: board }));
+    expect((await h.as(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
+    expect(h.db.prepare("SELECT assignee FROM work_items WHERE id = ?").pluck().get(id)).toBe(one.name);
+    fs.writeFileSync(file, text);
+    await reload();
+    const back = await listed();
+    expect(back).toBeDefined();
+    expect(back?.department).toBeUndefined();
+    fs.rmSync(file, { force: true });
+    await reload();
+    h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(id);
+  });
 });
 
 describe("the label where the name must show", () => {

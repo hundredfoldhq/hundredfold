@@ -67,9 +67,9 @@ function AgentChipBody({ item, byName, viewer }: { item: WorkItemDetailWire["wor
   )
 }
 
-/** Whether the Agent row is theirs: a board member has no employee of their own to give a personal Todo to yet, so it is theirs only while one holds it. */
-const agentShown = (item: OwnerChipProps["item"], viewer: ReturnType<typeof useViewer>): boolean =>
-  !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null
+/** Whether the Agent row is theirs: on their personal board a member sees it while one holds the Todo, or while they may give it to one of their own. */
+const agentShown = (item: OwnerChipProps["item"], viewer: ReturnType<typeof useViewer>, canGive: boolean): boolean =>
+  !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null || canGive
 
 /** The agent chip, where the one assignee chip always sat, with its own clear control. */
 function AgentChip({ item, byName, rowFor, mobile, viewer, clearClass }: OwnerChipProps & { viewer: ReturnType<typeof useViewer>; clearClass: string }) {
@@ -96,7 +96,7 @@ function OwnerChips({ item, byName, rowFor, mobile }: OwnerChipProps) {
   const clearClass = `absolute right-0 top-0 ${mobile ? "size-[34px]" : "size-7"}`
   return (
     <>
-      {agentShown(item, viewer) && <AgentChip item={item} byName={byName} rowFor={rowFor} mobile={mobile} viewer={viewer} clearClass={clearClass} />}
+      {agentShown(item, viewer, !!rowFor("assignee")) && <AgentChip item={item} byName={byName} rowFor={rowFor} mobile={mobile} viewer={viewer} clearClass={clearClass} />}
       <div className="relative flex-none">
         <Chip mobile={mobile} label="Person" testId="chip-person" clearSlot={!!onClearPerson} onOpen={personPick?.onOpen}>
           <PersonCircle person={item.humanAssignee} size={20} />

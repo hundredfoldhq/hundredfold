@@ -46,33 +46,39 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await h?.close(); });
 
-async function given(title: string): Promise<string> {
+async function given(title: string, status = "backlog"): Promise<string> {
   const todo = await h.as(cleo, "POST", `/api/member/boards/${board}/todos`, { title });
   expect(todo.status, todo.text).toBe(201);
   const id = todo.body.workItem.id as string;
   expect((await h.as(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: employee })).status).toBe(200);
+  if (status !== "backlog") h.db.prepare("UPDATE work_items SET status = ? WHERE id = ?").run(status, id);
   return id;
 }
 const statusOf = async (id: string): Promise<string> => (await h.as(cleo, "GET", `/api/member/todos/${id}`)).body.workItem.status;
 
 describe("Start on a Todo given to the member's own employee", () => {
-  it("is refused while the engine's version is being checked, and nothing moves and no session is made", async () => {
-    const id = await given("while being checked");
-    const reply = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
-    expect(reply.status, reply.text).toBe(409);
-    expect(reply.body).toMatchObject({ code: "engine_unavailable", error: gate.BEING_CHECKED });
-    expect(await statusOf(id)).toBe("backlog");
+  const FROM = [["To do", "backlog"], ["In review", "in_review"], ["Blocked", "blocked"]] as const;
+
+  it("is refused while the engine's version is being checked, from To do, In review and Blocked: nothing moves and no session is made", async () => {
+    for (const [label, status] of FROM) {
+      const id = await given(`while being checked ${label}`, status);
+      const reply = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
+      expect([label, reply.status, reply.body.code, reply.body.error]).toEqual([label, 409, "engine_unavailable", gate.BEING_CHECKED]);
+      expect(await statusOf(id), label).toBe(status);
+    }
     expect(sessionsOf()).toBe(0);
   });
 
-  it("is refused on a version that failed the check, in the words a chat says", async () => {
+  it("is refused on a version that failed the check, in the words a chat says, from each of them", async () => {
     gate.writeGate("claude", "9.9.9", "failed", "a request carried a tool outside the session's list");
-    const id = await given("on a failed version");
-    const reply = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
-    expect(reply.status).toBe(409);
-    expect(reply.body).toMatchObject({ code: "engine_unavailable", error: gate.NOT_AVAILABLE });
-    expect(JSON.stringify(reply.body)).not.toMatch(/tool outside|9\.9\.9/);
-    expect(await statusOf(id)).toBe("backlog");
+    for (const [label, status] of FROM) {
+      const id = await given(`on a failed version ${label}`, status);
+      const reply = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
+      expect([label, reply.status, reply.body.code, reply.body.error]).toEqual([label, 409, "engine_unavailable", gate.NOT_AVAILABLE]);
+      expect(JSON.stringify(reply.body)).not.toMatch(/tool outside|9\.9\.9/);
+      expect(await statusOf(id), label).toBe(status);
+    }
+    expect(sessionsOf()).toBe(0);
   });
 
   it("is refused when the engine's version cannot be read", async () => {

@@ -27,6 +27,7 @@ const ASKS_WHO_MAY_READ = /from "[./]+\/calendar\/privacy\/(?:session-access|run
 /** Modules that list sessions and ask nobody who is reading, each with why nothing it lists is handed to a caller. */
 const NOT_HANDED_OUT: Readonly<Record<string, string>> = {
   "accounts/member-routes.ts": "a member's own sign-ins, which are not chat sessions",
+  "accounts/member-writes.ts": "asks only whether anything runs on a Todo, and tells the member nothing of any session",
   "gateway/board-walk-api.ts": "its replies are pruned (private-read-filter.ts)",
   "gateway/delegation-fresh-session.ts": "the caller's own children, to pick one to hand a Todo to",
   "gateway/held/todos.ts": "the sessions on a Todo its own held session made on its person's personal board, to answer a replayed delegation with the one it started",

@@ -8,6 +8,8 @@ import type { PersonalWorld } from "./personal-world.js";
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-chat-routes-"));
 
 vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
+// This file is about chats: with the list of attempts unfinished a member cannot make an employee, and the list says so (the open state is in member-employees-make.test.ts).
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: false }));
 
 /**
  * T117, the routes (call C95): a board member lists, opens, starts, writes in, stops and archives the chats of their own employees that
@@ -156,7 +158,7 @@ describe("a member's own chats", () => {
     expect(read.status, read.text).toBe(200);
     expect(read.body.chats.map((chat: { id: string }) => chat.id)).toContain(mel);
     expect(read.body.employees.map((employee: { name: string }) => employee.name).sort()).toEqual([PLANNER, SCRIBE]);
-    // Members cannot make an employee yet, and the list is where the screen is told so.
+    // With the list of attempts unfinished (set above) they cannot make an employee, and the list is where the screen is told so.
     expect(read.body.mayMakeEmployees).toBe(false);
     for (const chat of read.body.chats) expect([PLANNER, SCRIBE]).toContain(chat.employee);
     const ids = new Set(read.body.chats.map((chat: { id: string }) => chat.id));

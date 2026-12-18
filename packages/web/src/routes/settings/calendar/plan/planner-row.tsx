@@ -20,7 +20,7 @@ const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
 /** Why none may be made now, in words. */
 const UNAVAILABLE: Record<NonNullable<PlannerWire["unavailable"]>, string> = {
   operator_account_unset: "Employees of your own wait until it is settled which owner account is the operator. Choose it above.",
-  board_member: "Your own employees come later, once an owner has allowed them.",
+  board_member: "Your scheduler plans your calendar without an employee of its own. Your own employees take the Todos you give them, and chat.",
 }
 
 /** What each refusal says, and what to do about it. */
@@ -98,6 +98,15 @@ export function PlannerRow({ planner, owner }: { planner: PlannerWire | undefine
   if (!planner) return null
   if (planner.employee) return <Present name={planner.employee} />
   if (planner.offer) return <Offer owner={owner} />
-  if (planner.unavailable) return <FieldBlock><p className={NOTE} data-testid="planner-unavailable">{UNAVAILABLE[planner.unavailable]}</p></FieldBlock>
+  if (planner.unavailable) {
+    return (
+      <FieldBlock>
+        <p className={NOTE} data-testid="planner-unavailable">
+          {UNAVAILABLE[planner.unavailable]}
+          {planner.unavailable === "board_member" && <>{" "}<Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your employees</Link>.</>}
+        </p>
+      </FieldBlock>
+    )
+  }
   return null
 }

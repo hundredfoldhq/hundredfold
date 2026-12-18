@@ -6,10 +6,12 @@ import type { BoardHarness, Member } from "./board-harness.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-employees-shut-"));
 vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
+// The shut state: the list of attempts is not finished. The product's list is, so this is set here.
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: false }));
 
 /**
- * The state this branch is merged in: the list of attempts is not finished (`ATTEMPTS_COMPLETE` is false, and is not changed here), so a member
- * is shut out however much else is in order, and says why. Part 3 sets the constant; this file changes with it.
+ * The state while the list of attempts is not finished (`ATTEMPTS_COMPLETE` is false here, as it was until the list was finished), so a member
+ * is shut out however much else is in order, and says why. The open state is `member-employees-make.test.ts`.
  */
 
 let h: BoardHarness;
