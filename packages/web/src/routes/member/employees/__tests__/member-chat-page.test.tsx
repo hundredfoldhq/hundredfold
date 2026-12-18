@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountsError } from "@/lib/accounts-api"
 import { chat } from "./fixtures"
 
+vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock("@/components/markdown-view", () => ({ MarkdownView: ({ content }: { content: string }) => <span>{content}</span> }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "light" }) }))

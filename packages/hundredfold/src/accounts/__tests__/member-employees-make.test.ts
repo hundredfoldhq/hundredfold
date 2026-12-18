@@ -364,9 +364,18 @@ describe("removing one", () => {
     updateSession(running, { status: "running" });
     expect((await mine(cleo, "GET", `/api/member/chats/${idle}`)).body.chat).toMatchObject({ closed: false });
     kills.length = 0;
+    h.broadcasts.length = 0;
     expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
     // The removal ended the turn that was running, and only that one.
     expect(kills).toEqual([running]);
+    // Every chat of it is announced as changed, the idle one too, and the frame a member's socket is sent for it says it is closed (and not why: that is read).
+    const { chatFrameFor } = await import("../member-chat-feed.js");
+    for (const id of [running, idle]) {
+      expect(h.broadcasts.filter((one) => one.event === "session:updated" && one.payload?.sessionId === id).length, id).toBeGreaterThan(0);
+      const frame = chatFrameFor(h.db, cleo.userId, { kind: "changed", sessionId: id, action: "updated" });
+      expect(frame, id).toMatchObject({ event: "chat:changed", payload: { id, closed: true } });
+      expect(JSON.stringify(frame)).not.toContain("employeeRemoved");
+    }
     for (const id of [running, idle]) {
       const chat = (await mine(cleo, "GET", `/api/member/chats/${id}`)).body.chat;
       expect(chat, id).toMatchObject({ closed: true, employeeRemoved: true });

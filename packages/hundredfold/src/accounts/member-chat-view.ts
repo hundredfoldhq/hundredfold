@@ -4,6 +4,7 @@ import { getHold } from "../sessions/held/held-sessions.js";
 import { getWorkItem } from "../work-items/store.js";
 import { todoAccess } from "./member-access.js";
 import { chatStopOf } from "../sessions/held/member-chat-stops.js";
+import type { ChatStateWire } from "../shared/gateway-events.js";
 import type { Session } from "../shared/types.js";
 
 /**
@@ -15,7 +16,7 @@ import type { Session } from "../shared/types.js";
 export const withoutPaths = (text: string): string => text.replace(/(?:\/[\w.@~+-]+){2,}/g, "…");
 
 /** What a chat that ended in an error says of it, as words. */
-const errorOf = (session: Session): { error?: string } =>
+const errorOf = (session: Session): Pick<ChatStateWire, "error"> =>
   session.status === "error" && session.lastError ? { error: withoutPaths(session.lastError).slice(0, 500) } : {};
 
 /** Whether the chat is with an employee that is no longer the member's: they removed it. Its chat is kept and read, and takes no more words. */
@@ -25,7 +26,7 @@ export function employeeIsRemoved(db: DatabaseType, session: Session): boolean {
 }
 
 /** The changing part of a chat: its status, when it was last used, whether it is put away, who ended it, and whether it is closed for good. */
-export function chatState(db: DatabaseType, session: Session): Record<string, unknown> {
+export function chatState(db: DatabaseType, session: Session): ChatStateWire {
   const stop = chatStopOf(db, session.id);
   return {
     title: session.title ?? null,

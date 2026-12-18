@@ -624,7 +624,12 @@ scheduler run's and has an employee. For `GET /api/member/chats` (the chats, and
 nobody made are answered alike: the same steps, the same `404` and body. A message waits behind a turn that runs and never cuts it off,
 and is asked of the allowance first, so a member whose employees are off or at the limit is told so and nothing waits. A member's next
 message starts a chat that was stopped. The socket they already have is sent `chat:changed` and `chat:delta` for these chats and for no
-other session; the terminal and voice sockets refuse. A `~` tag in a comment finds no member's chat and delivers nothing.
+other session; the terminal and voice sockets refuse. Both frames are in the shared registry (`packages/gateway-events`, `chat-frames.ts`): the gateway builds each
+from those types, and the browser's guard accepts exactly their fields, so neither can grow without a test failing. The member's
+screens follow them and nothing polls: `chat:changed` updates the rows and the open chat at once and reads again only what a frame
+cannot say; `chat:delta` shows the words of a running turn as they are written, joined by `streamBlock` and `offset` with the same
+rules as the operator's live chat, and the words of a turn that is over (a frame says so, or the socket came back) stay until a read sent after it has arrived, which holds the stored message. A chat opened or reconnected mid-turn has no head to join: the member read carries none, so a block it missed shows as its tail, marked "…", and on a reconnect the words already read are let go with the read. A
+frame can be missed, so every screen reads again when the socket reconnects and when the page comes back into view. A `~` tag in a comment finds no member's chat and delivers nothing.
 
 ### Who pays, and what stops it (C96)
 
@@ -670,7 +675,7 @@ are none of them a member, and `HELD_ROUTES` has none of these). They are the on
   they have fewer than ten (`employees_at_limit`). A refusal is a 409 with its code and plain words, and `GET /api/member/employees` and `GET /api/member/chats`
   carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with the engine's own ids for the ticked models, each model once: an owner ticks from the price table and the engine names the same model its own way, which is the only spelling an employee can be saved with; no prices, no account names).
 - **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
-  also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words: a chat of it reads `closed` with `employeeRemoved`, and the page says so and offers no place to write. An employee that is not
+  also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words: a chat of it reads `closed` with `employeeRemoved`, and the page says so and offers no place to write. Every chat of it is announced as changed when it is removed, the idle ones too, so one open in another tab closes without being asked; the frame says `closed` and not why (its guard has no `employeeRemoved`), so the page reads the chat again for the reason. An employee that is not
   theirs answers as a made-up name does: the same status and body.
 - **A row whose file can no longer be read** (deleted by hand, broken so it is not on the roster, or moved out of their department) still counts towards the ten, so it has to be removable.
   `GET /api/member/employees` lists it as its id and `unreadable: true` and nothing else (the screen says "An employee that can no longer be read", with Remove as its only action), and

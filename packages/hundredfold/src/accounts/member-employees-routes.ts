@@ -153,14 +153,19 @@ async function change(ctx: MemberRouteContext): Promise<void> {
   json(ctx.res, { employee: viewOf(db, changed.employee) });
 }
 
-/** Chats of this employee that run or wait now: ended with the removal, so that none goes on as an employee that is gone. */
-function stopChatsOf(ctx: MemberRouteContext, name: string): void {
+/**
+ * Chats of this employee, after its removal: the ones that run or wait now are ended, so that none goes on as an employee that is gone, and every one
+ * of them is announced as changed, so that a chat open in another tab reads closed without being asked (a closed chat says it is closed, and is read again for why).
+ */
+function endChatsOf(ctx: MemberRouteContext, name: string): void {
   const db = ctx.deps.accounts.getDb();
   const ids = db.prepare("SELECT id FROM sessions WHERE employee = ?").pluck().all(name) as string[];
   for (const id of ids) {
     const chat = ownChatOf(db, ctx.principal.userId, id);
-    const live = chat ? getSession(chat.id) : undefined;
+    if (!chat) continue;
+    const live = getSession(chat.id);
     if (live && (live.status === "running" || live.status === "waiting")) ctx.deps.chats?.stop(live, "member", "removed");
+    ctx.deps.emit?.("session:updated", { sessionId: chat.id });
   }
 }
 
@@ -173,7 +178,7 @@ async function remove(ctx: MemberRouteContext): Promise<void> {
   if (!body.ok) return;
   const removed = removeOwnEmployee(hostOf(ctx), person, name);
   if (!removed.ok) return "gone" in removed ? notFound(ctx.res) : json(ctx.res, removed.body, removed.status);
-  stopChatsOf(ctx, name);
+  endChatsOf(ctx, name);
   json(ctx.res, { deleted: removed.deleted, todos: removed.todos, chatsKept: true });
 }
 

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountsError } from "@/lib/accounts-api"
 import { ALLOWED, chat, listOf, own, standingOf } from "./fixtures"
 
+vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 const api = vi.hoisted(() => ({ listMemberChats: vi.fn(), startMemberChat: vi.fn(), listMemberEmployees: vi.fn(), makeMemberEmployee: vi.fn(), changeMemberEmployee: vi.fn(), removeMemberEmployee: vi.fn() }))
 vi.mock("@/lib/accounts-api", async (importActual) => {
