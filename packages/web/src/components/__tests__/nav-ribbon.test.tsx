@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom"
 import { NavRibbon } from "../pill-nav"
 import { SearchOverlayProvider, useSearchOverlay } from "../search-overlay-context"
 import { NAV_ITEMS } from "@/lib/nav"
+import { CALENDAR_SECTION, CHATS_SECTION, ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
 
 const prefetchRoute = vi.fn()
 vi.mock("@/lib/route-prefetch", () => ({ prefetchRoute: (...args: unknown[]) => prefetchRoute(...args) }))
@@ -85,6 +86,40 @@ describe("NavRibbon", () => {
 
     fireEvent.click(button)
     expect(screen.getByTestId("request").textContent).toBe("1:quick")
+  })
+
+  describe("the search button's default filter", () => {
+    function Probe() {
+      const { request } = useSearchOverlay()
+      return <div data-testid="request">{request ? `${request.mode}:${request.scope ?? "all"}` : "none"}</div>
+    }
+    function openFrom(section: string | null) {
+      const shell: ShellSection | null = section === null ? null : { section, pick: vi.fn(), addressOf: (href: string) => href }
+      render(
+        <MemoryRouter initialEntries={["/"]}>
+          <SearchOverlayProvider>
+            <ShellSectionProvider value={shell}>
+              <NavRibbon listOpen onToggleList={vi.fn()} />
+            </ShellSectionProvider>
+            <Probe />
+          </SearchOverlayProvider>
+        </MemoryRouter>,
+      )
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Search or run a command" }))
+      return screen.getByTestId("request").textContent
+    }
+
+    it("opens narrowed to chats from the Chats section", () => {
+      expect(openFrom(CHATS_SECTION)).toBe("quick:session")
+    })
+
+    it("opens unfiltered from another section", () => {
+      expect(openFrom(CALENDAR_SECTION)).toBe("quick:all")
+    })
+
+    it("opens unfiltered outside the workspace", () => {
+      expect(openFrom(null)).toBe("quick:all")
+    })
   })
 
   it("leaves the workspace and theme controls to the status bar", () => {

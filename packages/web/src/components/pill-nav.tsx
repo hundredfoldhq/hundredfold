@@ -11,7 +11,7 @@ import { prefetchRoute } from "@/lib/route-prefetch"
 import { currentWindowChromeKind, dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { commandKeyLabel } from "@/lib/commands"
-import { useSearchOverlay } from "@/components/search-overlay-context"
+import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
 import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 import { CALENDAR_NAV_ITEM } from "@/lib/nav"
@@ -226,15 +226,19 @@ function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
 }
 
 /** The palette's visible opener, at the head of the rail and on every route that has one. It only asks the shell
- *  to open the palette: nothing of the palette loads with the rail. */
+ *  to open the palette: nothing of the palette loads with the rail. In the Chats section it asks for the palette
+ *  narrowed to chats (its `scope`, shown as a pill the operator can clear); anywhere else it searches everything,
+ *  as the key does. */
 function SearchRailRow() {
   const { openSearch } = useSearchOverlay()
+  const shell = useShellSection()
+  const scope = shell?.section === CHATS_SECTION ? CHATS_SEARCH_SCOPE : undefined
   return (
     <RibbonRow
       Icon={Search}
       label="Search or run a command"
       hint={commandKeyLabel("quick-open")}
-      onClick={() => openSearch({ mode: "quick" })}
+      onClick={() => openSearch({ mode: "quick", scope })}
     />
   )
 }
