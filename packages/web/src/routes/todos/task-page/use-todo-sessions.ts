@@ -102,8 +102,10 @@ export function useTodoSessions(id: string | null | undefined, item?: { status: 
     staleTime: 10_000,
   })
   const { data: tree } = useQuery({
-    // Whom the Todo is given to changes whether Dispatch starts anything (a personal Todo starts its own employee, and with none starts nobody), so it is read again.
-    queryKey: [...sessionTreeQueryKey(id ?? ""), item?.assignee ?? ""],
+    // One key for every reader of a Todo's tree (the comment composer's session picker shares it), so opening a Todo reads
+    // it once. Whom the Todo is given to still moves the Dispatch verdict, but that verdict now rides on the Todo itself
+    // (`freshestDispatch`), so the tree is not read again for it.
+    queryKey: sessionTreeQueryKey(id ?? ""),
     queryFn: () => getWorkItemSessionTree(id!),
     enabled: !!id,
     staleTime: 10_000,
