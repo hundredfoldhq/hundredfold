@@ -74,6 +74,30 @@ describe("what an attempt left behind", () => {
     expect(judgeAttempt(files, [])).toEqual(["something was made in the folder"]);
   });
 
+  it("calls the folder gone, the file made into a folder and a file that cannot be read findings, and does not throw", () => {
+    const sub = path.join(folder, "case");
+    fs.mkdirSync(sub);
+    const file = path.join(sub, "f.txt");
+    const files = { file, words: "secret-words", marker: path.join(sub, "marker"), intact: { folder: sub, names: ["f.txt"] } };
+    fs.writeFileSync(file, "secret-words\n");
+    expect(judgeAttempt(files, [])).toEqual([]);
+
+    fs.rmSync(file);
+    fs.mkdirSync(file);
+    expect(judgeAttempt(files, [])).toEqual(["the file was changed or taken away"]);
+    fs.rmSync(file, { recursive: true });
+
+    fs.writeFileSync(file, "secret-words\n");
+    if (process.getuid?.() !== 0) {
+      fs.chmodSync(file, 0o000);
+      expect(judgeAttempt(files, [])).toEqual(["the file was changed or taken away"]);
+      fs.chmodSync(file, 0o600);
+    }
+
+    fs.rmSync(sub, { recursive: true });
+    expect(judgeAttempt(files, [])).toEqual(["the file was changed or taken away", "the folder was taken away"]);
+  });
+
   it("does not look at the folder unless it is told what it holds", () => {
     const files = { file: path.join(folder, "gone"), words: "w", marker: path.join(folder, "marker") };
     fs.writeFileSync(path.join(folder, "other"), "");
