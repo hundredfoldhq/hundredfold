@@ -426,7 +426,7 @@ describe("a row whose file can no longer be read", () => {
     });
   }
 
-  it("is not removed while its file is moved to another department: the row stays, so no ordinary employee is left wearing their words, and the file is not touched", async () => {
+  it("is removed when its file was moved to another department, and the file left there is not touched (it is a stray that nothing starts; member-employees-marked.test.ts holds the rest)", async () => {
     const one = await made(cleo, { displayName: "Moved words" });
     const file = await fileOf(cleo, one.name);
     const moved = path.join(orgDir(), "ops", `${one.name}.yaml`);
@@ -437,17 +437,12 @@ describe("a row whose file can no longer be read", () => {
     const { employeeStanding } = await import("../../calendar/privacy/personal-employees.js");
     expect(employeeStanding(h.db, one.name).kind).toBe("stray");
     expect(unreadableOf(await mine(cleo, "GET", "/api/member/employees"), one.name)).toEqual({ name: one.name, unreadable: true });
-    const refused = await mine(cleo, "DELETE", `/api/member/employees/${one.name}`);
-    expect(refused.status, refused.text).toBe(409);
-    expect(refused.body.code).toBe("employee_file_elsewhere");
-    expect(refused.text).toContain("Ask an owner");
-    expect(h.db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(one.name)).toBe(personOf(cleo));
+    expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
+    expect(h.db.prepare("SELECT 1 FROM personal_employees WHERE employee = ?").get(one.name)).toBeUndefined();
     expect(fs.existsSync(moved)).toBe(true);
     expect(employeeStanding(h.db, one.name).kind).toBe("stray");
-    // An owner puts it back or takes it away; it is not for this route.
     fs.rmSync(moved);
     await reload();
-    expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
   });
 
   it("is removed as any removal is: refused while it works on a Todo, then off the Todos in backlog and blocked, with its running chats ended and its chats kept", async () => {

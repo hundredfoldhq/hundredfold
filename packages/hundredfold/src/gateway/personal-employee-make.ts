@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import {
-  acceptPersonalEmployeeChange, employeeStanding, fingerprintOf, freshPersonalEmployeeName, isPersonalDepartmentOf, personalSlots, personIsActiveOwner, recordPersonalEmployee, removePersonalEmployee,
+  acceptPersonalEmployeeChange, employeeStanding, fingerprintOf, freshPersonalEmployeeName, personalSlots, personIsActiveOwner, recordPersonalEmployee, removePersonalEmployee,
 } from "../calendar/privacy/personal-employees.js";
 import { operatorMode } from "../calendar/operator-mode.js";
 import { initDb } from "../shared/db.js";
@@ -134,7 +134,7 @@ export function makeOwnEmployee(host: BoardHost, person: string, department: str
     return { ok: true, name, employee: made };
   } catch (error) {
     try {
-      removePersonalEmployee(db, name);
+      removePersonalEmployee(db, name, { mark: false });
       undo();
     } catch (undoing) {
       logger.warn(`personal employee ${name}: it could not be taken back: ${undoing instanceof Error ? undoing.message : String(undoing)}`);
@@ -144,34 +144,28 @@ export function makeOwnEmployee(host: BoardHost, person: string, department: str
 }
 
 /**
- * Take an employee of theirs away: the row first, so from then on it is no employee of theirs whatever its file says and a chat of
- * it reads nothing, then the file. Its chats stay.
+ * The file an employee was made as, in the department it was made in: `<name>.yaml` there, else the file in that department's own folder that names it.
+ * Never a file of that name anywhere else (a copy moved to another department is not the employee's, and is not found first), and nothing outside the folder.
+ */
+function ownFileOf(name: string, department: string): string | undefined {
+  const dir = path.resolve(resolveHundredfoldHome(), "org", department);
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(name) || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(department)) return undefined;
+  const direct = path.join(dir, `${name}.yaml`);
+  if (fs.existsSync(direct)) return direct;
+  const found = employeeYamlPaths(dir).get(name);
+  return found !== undefined && path.resolve(found).startsWith(`${dir}${path.sep}`) ? found : undefined;
+}
+
+/**
+ * Take an employee of theirs away: the row first (and for a board member's, the mark that keeps its name from ever being an ordinary employee's again,
+ * written in the same step), so from then on it is no employee of theirs whatever its file says and a chat of it reads nothing, then its own file in its
+ * own department and no other. Its chats stay. One path for a removal by the member, by an owner's route and by the removal of an account.
  */
 export function unmakeOwnEmployee(host: BoardHost, name: string, department: string): void {
   const db = initDb();
   removePersonalEmployee(db, name);
-  const file = employeeYamlPaths(path.join(resolveHundredfoldHome(), "org")).get(name);
+  const file = ownFileOf(name, department);
   if (file) {
-    try {
-      fs.rmSync(file, { force: true });
-    } catch (error) {
-      logger.warn(`personal employee ${name}: its file could not be removed: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  refreshOrg(host.getConfig());
-  host.emit?.("company:changed", { entity: "department", action: "updated", id: department });
-}
-
-/**
- * Take away a row of theirs whose file cannot be read (gone, broken, or moved out of their department), and the file it was made as in their own
- * department: that file by that name and no other, so that a repaired file does not come back with no row behind it.
- */
-export function unmakeUnreadableEmployee(host: BoardHost, name: string, department: string, person: string): void {
-  const db = initDb();
-  removePersonalEmployee(db, name);
-  const dir = path.join(resolveHundredfoldHome(), "org", department);
-  const file = path.join(dir, `${name}.yaml`);
-  if (isPersonalDepartmentOf(db, department, person) && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name) && path.dirname(file) === dir) {
     try {
       fs.rmSync(file, { force: true });
     } catch (error) {

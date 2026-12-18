@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Viewer } from "../accounts/member-serialise.js";
+import { removedEmployeeRefusal } from "../calendar/privacy/personal-employees.js";
 import { getHold, type HeldRecord } from "../sessions/held/held-sessions.js";
 import { holdStillApplies } from "../sessions/held/standing.js";
 import { toolsServed } from "../sessions/held/handover.js";
@@ -124,6 +125,8 @@ function prepare(req: IncomingMessage, res: ServerResponse, context: ApiContext,
   if (!hold || !session) return { status: 404, body: NOT_THERE };
   const standing = holdStillApplies(initDb(), hold);
   if (!standing.ok) return { status: 403, body: { error: standing.reason } };
+  const removed = removedEmployeeRefusal(initDb(), session.employee);
+  if (removed) return { status: 403, body: { error: removed } };
   const target = parseTarget(req);
   if (!target) return { status: 400, body: { error: "Invalid request target" } };
   const found = heldRouteFor(hold.tools, target.method, target.pathname);
