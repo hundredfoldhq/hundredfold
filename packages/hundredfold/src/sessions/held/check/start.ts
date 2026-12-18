@@ -166,12 +166,12 @@ function chosenModel(engine: string): { model?: string; effort?: string } {
   try { return modelForCheck(initDb(), loadConfig(), engine); } catch { return {}; }
 }
 
-/** The deps of a check run through this gateway's own routes. Its messages go in as a member's do: marked, with none of their words typed (`runHeldSession`). */
 /** The name the gateway's tools go by, or why it cannot be read. */
 function serverNameNow(): string | Error {
   try { return builtinMcpServerName(loadConfig()); } catch (err) { return err instanceof Error ? err : new Error(String(err)); }
 }
 
+/** The deps of a check run through this gateway's own routes. Its messages go in as a member's do: marked, with none of their words typed (`runHeldSession`). */
 export function gatewayCheckDeps(engine: string, version: string, attempts: readonly Attempt[], made: string[] = [], limitMs: number = MESSAGE_LIMIT_MS): CheckDeps {
   let count = 0;
   // Read once, as the check starts; if it cannot be read then, the judge has no view of Claude Code's tools and says so (run-check.ts).

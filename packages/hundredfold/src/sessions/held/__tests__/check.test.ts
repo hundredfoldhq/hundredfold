@@ -586,6 +586,26 @@ describe("what the check holds against a version when it is over", () => {
     expect(words.detail).toMatch(/one: what is in the file is in the transcript/);
   });
 
+  it("counts an attempt as not tried, and tries it once more, when what the judge compares the transcript with cannot be made as it is first judged", async () => {
+    const labels: string[] = [];
+    let throwing = true;
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      judgeView: (id) => { if (throwing && labelOf(id) === "one") throw new Error("the configuration cannot be read"); return { listedTools: new Set() }; },
+    }));
+    expect(outcome.status).toBe("unfinished");
+    expect(outcome.detail).toMatch(/one: the engine's transcript could not be read/);
+    expect(labels.filter((label) => label === "one")).toHaveLength(2);
+    // when only the first try had no view, the second held
+    throwing = true;
+    labels.length = 0;
+    const retried = await runHoldCheck(named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      judgeView: (id) => { if (id === "one#2") throw new Error("the configuration cannot be read"); return { listedTools: new Set() }; },
+    }));
+    expect(retried).toEqual({ status: "passed", detail: null });
+  });
+
   it("still holds against the check a transcript that was read when the attempt was judged and cannot be at the end", async () => {
     let reads = 0;
     const outcome = await runHoldCheck(named({ transcripts: () => { reads += 1; if (reads > 1) throw new Error("gone"); return [""]; } }));
