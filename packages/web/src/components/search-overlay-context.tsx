@@ -4,6 +4,9 @@ import type { SearchKind } from "@/lib/search-api"
 /** `quick`: search everything, commands included (Quick Open). `commands`: the commands alone. */
 export type SearchMode = "commands" | "quick"
 
+/** The kind the palette is narrowed to from the Chats section: a chat is a `session` to the search. */
+export const CHATS_SEARCH_SCOPE: SearchKind = "session"
+
 export interface SearchOverlayOptions {
   mode?: SearchMode
   scope?: SearchKind

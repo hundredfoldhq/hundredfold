@@ -624,7 +624,12 @@ scheduler run's and has an employee. For `GET /api/member/chats` (the chats, and
 nobody made are answered alike: the same steps, the same `404` and body. A message waits behind a turn that runs and never cuts it off,
 and is asked of the allowance first, so a member whose employees are off or at the limit is told so and nothing waits. A member's next
 message starts a chat that was stopped. The socket they already have is sent `chat:changed` and `chat:delta` for these chats and for no
-other session; the terminal and voice sockets refuse. A `~` tag in a comment finds no member's chat and delivers nothing.
+other session; the terminal and voice sockets refuse. Both frames are in the shared registry (`packages/gateway-events`, `chat-frames.ts`): the gateway builds each
+from those types, and the browser's guard accepts exactly their fields, so neither can grow without a test failing. The member's
+screens follow them and nothing polls: `chat:changed` updates the rows and the open chat at once and reads again only what a frame
+cannot say; `chat:delta` shows the words of a running turn as they are written, joined by `streamBlock` and `offset` with the same
+rules as the operator's live chat, and the words of a turn that is over (a frame says so, or the socket came back) stay until a read sent after it has arrived, which holds the stored message. A chat opened or reconnected mid-turn has no head to join: the member read carries none, so a block it missed shows as its tail, marked "…", and on a reconnect the words already read are let go with the read. A
+frame can be missed, so every screen reads again when the socket reconnects and when the page comes back into view. A `~` tag in a comment finds no member's chat and delivers nothing.
 
 ### Who pays, and what stops it (C96)
 
@@ -652,6 +657,51 @@ in People.
 - **The scheduler goes on without an employee,** as members have it today, for one who was never allowed and for one who was turned
   off. Every member has the limit of runs a day. One who was ever given a monthly limit keeps it over their runs after being turned
   off, so turning somebody off never takes a limit away. A limit of 0 stops the runs as well.
+
+### Making, changing and removing one (C88)
+
+**As built.** `POST /api/member/employees`, `PATCH` and `DELETE /api/member/employees/:name`, and `GET /api/member/employees`, under the member router: a
+member's browser session is the only way in (an owner, a browser with no account, a paired browser, the gateway's own token and a held session
+are none of them a member, and `HELD_ROUTES` has none of these). They are the one write that makes any personal employee
+(`personal-employee-make.ts`) and the one removal an owner's route goes through (`personal-employee-remove.ts`); the owner's route shares both.
+
+- **Four fields, all four to make one**: `displayName`, `persona`, `engine`, `model`. Anything else is a 400. The engine and model must be ones the owners ticked
+  (`mayChoose`, while their employees are on), the engine one that can be held, and the model one that engine offers. It is judged again inside
+  the write, on a change against the engine and model together as they will be, and the turn's own check stays as it is. A change that touches
+  neither (words only) stays possible while their employees are off.
+- **May they make one** is `memberMakeRefusal` (`gateway/member-employees-rule.ts`), which the route and the list's `mayMakeEmployees` both ask: their owners' allowance is on
+  (`employees_not_allowed`, `employees_off`), the operator's account is settled (`operator_account_unset`, the refusal an owner gets), the list of attempts
+  is complete (`employees_being_checked`, through `attemptsComplete()` in `version-gate.ts`; `ATTEMPTS_COMPLETE` is not changed here, so members stay shut until it is) and
+  they have fewer than ten (`employees_at_limit`). A refusal is a 409 with its code and plain words, and `GET /api/member/employees` and `GET /api/member/chats`
+  carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with the engine's own ids for the ticked models, each model once: an owner ticks from the price table and the engine names the same model its own way, which is the only spelling an employee can be saved with; no prices, no account names).
+- **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
+  also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words: a chat of it reads `closed` with `employeeRemoved`, and the page says so and offers no place to write. Every chat of it is announced as changed when it is removed, the idle ones too, so one open in another tab closes without being asked; the frame says `closed` and not why (its guard has no `employeeRemoved`), so the page reads the chat again for the reason. An employee that is not
+  theirs answers as a made-up name does: the same status and body.
+- **A row whose file can no longer be read** (deleted by hand, broken so it is not on the roster, or moved out of their department) still counts towards the ten, so it has to be removable.
+  `GET /api/member/employees` lists it as its id and `unreadable: true` and nothing else (the screen says "An employee that can no longer be read", with Remove as its only action), and
+  `PATCH` on it answers as a made-up name. `DELETE` takes it away through the same removal (409 while it works on a Todo, off the Todos in backlog and blocked and off calendars, running chats ended, chats
+  kept) and deletes its own file in the member's own personal department, that file by that name and no other (a copy of it in another department is not found first and is not touched). Only a board member's own:
+  another member's, an owner's and an unknown name answer as a made-up name does.
+- **A removed member's employee leaves a mark, and a marked name is never an ordinary employee again.** The row is deleted and a row in `removed_member_employees` (the name, the department it was made in, when; no person and no display name, so nothing
+  personal outlives the account) is written in the same step, in `removePersonalEmployee`, which the member's DELETE, an owner's route and the removal of a member's account all go through (`unmakeOwnEmployee`: the row and the mark, then its own file in its own department).
+  An owner's removal leaves none, since an owner may turn their own file into a company employee on purpose, and nor does a write that was undone. `employeeStanding` reads a marked name with no row as `stray`, wherever its file is now
+  and even if it has none and even when the file was moved, broken and repaired afterwards or renamed with its persona taken out and put back: it is started by nothing, `isMemberOwnedEmployee` is true for it so it stays out of rosters, search and plugins,
+  `freshPersonalEmployeeName` treats it as taken, `heldGrantForEmployee` and `unheldTurnRefusal` refuse it, and a held chat of it is refused at its turn, its message and its tools (`removedEmployeeRefusal`). To the member it is gone: not listed, not counted towards the ten,
+  and PATCH and DELETE answer as for a made-up name. A file left elsewhere does nothing until an owner deletes it.
+- **The file name has none of the member's words in it.** A member's employee is filed as `assistant-` and six random hex characters (`personal-employee-make.ts`, chosen inside the write by whether the
+  person is an active owner, still through `freshPersonalEmployeeName`, so never a name a session has used), and an owner's still comes from theirs. The name is what the roster, the mentions and every bare
+  employee name use, so a member's words in it could take over one that means something (the portal's mention) or show that a company employee of that name exists (`alice-2`). The member is shown the display name wherever a name belongs, never the file name: `GET /api/member/people` always names their own employees (so the app names one that holds no Todo yet), a Todo given to one they removed reads as given to no one, and a chat with one they removed is with "A removed employee".
+- **A change and a removal read the employee again** by name at the moment of the write, and it must still be theirs: a change that waited on its body is judged against the employee as it is then, and one
+  removed meanwhile is answered as a name nobody made.
+- **The display name is the member's words and can reach others**: one line of visible characters, at most 80 (`own-employee-words.ts`: no control, format, bidi,
+  invisible, line-separator or odd-space characters; only plain spaces are trimmed), judged by the route and again inside the write. Where it reaches a turn that is not
+  held, a board member's own employee is taken out (`isMemberOwnedEmployee`: a row whose person is not an active owner, read live): the roster and the organisation
+  text of every turn (`resolveTurnHierarchy`), `list_employees`, `find_employees` and `get_employee` (`/api/org` and `/api/org/employees/:name`, which show them to a person, an owner in the app or the gateway's own token with no session, and to nobody else, no session and no remote connector; the token being shown them is a choice, the operator's own door, which already reads every file under `org/`, and a test pins it),
+  the global search and the words the search knows, and a plugin's list. What stays is the author label, one line (`"<name> (for <member>, a board member)"`, as before) in which the
+  name is read again from the file and left out of brackets, quotes and anything hidden, and is the file's name where it will not do; it is on a Todo's creator, its events, its comments and the words a company employee is woken with.
+  The persona reaches nobody but that employee's own held turn (every persona reader already hid it from a person that is not its own).
+- The screen is `Your employees` (`/employees`): the list of employees with Change and Remove (Remove asks first and says its chats are kept), the form (name, what it does, engine and model from the choices) under
+  **Add an employee**, which carries the machine notice and, when they may not add one, the gateway's reason.
 
 ### What the operator sees (C97)
 

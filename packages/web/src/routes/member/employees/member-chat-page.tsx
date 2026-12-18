@@ -13,8 +13,9 @@ import { accountsApi, AccountsError, type MemberChatMessageWire, type MemberChat
 import { engineDisplayName } from "@/lib/engine-names"
 import { useTheme } from "@/routes/providers"
 import { formatRelativeTime } from "@/routes/todos/util"
-import { chatTitle, mayWriteIn, phaseOf, PHASE_LABEL, stoppedWords } from "./employee-words"
-import { useChatChanges, useMemberChat } from "./use-member-chats"
+import { chatTitle, EMPLOYEE_REMOVED_WORDS, EMPLOYEE_UNREADABLE_WORDS, mayWriteIn, phaseOf, PHASE_LABEL, stoppedWords } from "./employee-words"
+import { shownText, type LiveWords } from "./member-chat-live"
+import { useChatChanges, useMemberChat, useMemberChatFeed } from "./use-member-chats"
 
 /* One chat of a board member's with their own employee, or the work such an employee does on a Todo (call C95): its words, a place to
  * write, and stop and archive. How the turn ran is not here: the gateway does not send it. */
@@ -45,10 +46,13 @@ function Message({ message, isDark }: { message: MemberChatMessageWire; isDark: 
 /** What stands over the words: who ended it, that it is closed or put away, and what it hit. Each one says so plainly. */
 function Notices({ chat }: { chat: MemberChatWire }) {
   const why = stoppedWords(chat.stopped)
+  const mayWrite = mayWriteIn(chat)
   return (
     <div className="flex flex-col gap-2" data-testid="chat-notices">
-      {why && <p role="status" data-testid="chat-stopped" className={`rounded-[var(--radius-md)] bg-warning-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{why} Send a message to start it again.</p>}
-      {chat.closed && <p role="status" data-testid="chat-closed" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is closed and cannot take another message. Start a new one.</p>}
+      {why && <p role="status" data-testid="chat-stopped" className={`rounded-[var(--radius-md)] bg-warning-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{why}{mayWrite ? " Send a message to start it again." : ""}</p>}
+      {chat.employeeRemoved && <p role="status" data-testid="chat-employee-removed" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{EMPLOYEE_REMOVED_WORDS}</p>}
+      {chat.employeeUnreadable && <p role="status" data-testid="chat-employee-unreadable" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{EMPLOYEE_UNREADABLE_WORDS}</p>}
+      {chat.closed && !chat.employeeRemoved && !chat.employeeUnreadable && <p role="status" data-testid="chat-closed" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is closed and cannot take another message. Start a new one.</p>}
       {chat.archived && <p role="status" data-testid="chat-archived" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is archived. Start a new one.</p>}
       {chat.error && <p role="status" data-testid="chat-error" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{chat.error}</p>}
     </div>
@@ -165,7 +169,25 @@ function useIsDark(): boolean {
   }, [theme])
 }
 
-function Opened({ chatId, chat, page }: { chatId: string; chat: MemberChatWire; page: { messages: MemberChatMessageWire[]; hasOlder: boolean } }) {
+/** What its employee is writing now, as it is written. The stored words take its place when the turn ends. */
+function Live({ words, isDark }: { words: LiveWords; isDark: boolean }) {
+  const shown = words.blocks.filter((block) => block.text !== "")
+  if (shown.length === 0 && !words.error) return null
+  return (
+    <ul className="flex flex-col gap-[var(--space-3)]" data-testid="chat-live" aria-live="polite" aria-label="Being written">
+      {shown.map((block) => (
+        <li key={block.block} data-testid="live-words" data-role="assistant" className="flex max-w-full flex-col items-start gap-1">
+          <div className="max-w-[min(100%,560px)] rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-3)]">
+            <MarkdownView content={shownText(block)} isDark={isDark} density="compact" />
+          </div>
+        </li>
+      ))}
+      {words.error && <li role="status" data-testid="live-error" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{words.error.text}</li>}
+    </ul>
+  )
+}
+
+function Opened({ chatId, chat, page, live }: { chatId: string; chat: MemberChatWire; page: { messages: MemberChatMessageWire[]; hasOlder: boolean }; live: LiveWords }) {
   const words = useWords(chatId, page)
   const isDark = useIsDark()
   return (
@@ -176,6 +198,7 @@ function Opened({ chatId, chat, page }: { chatId: string; chat: MemberChatWire; 
       {words.messages.length === 0
         ? <p className={NOTE}>Nothing has been said yet.</p>
         : <ul className="flex flex-col gap-[var(--space-3)]" data-testid="chat-messages" aria-label="Messages">{words.messages.map((message) => <Message key={message.id} message={message} isDark={isDark} />)}</ul>}
+      <Live words={live} isDark={isDark} />
       <Composer chat={chat} />
     </>
   )
@@ -193,6 +216,7 @@ function Missing() {
 export default function MemberChatPage() {
   const { chatId = "" } = useParams()
   const open = useMemberChat(chatId)
+  const words = useMemberChatFeed(chatId, open.data)
   const notFound = open.error instanceof AccountsError && open.error.status === 404
   return (
     <PageLayout>
@@ -200,7 +224,7 @@ export default function MemberChatPage() {
         {open.isPending && <RouteLoading />}
         {notFound && <Missing />}
         {open.isError && !notFound && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{accountsErrorText(open.error, "Couldn't open this chat.")}</p>}
-        {open.data && <Opened chatId={chatId} chat={open.data.chat} page={open.data} />}
+        {open.data && !notFound && <Opened chatId={chatId} chat={open.data.chat} page={open.data} live={words} />}
       </div>
     </PageLayout>
   )

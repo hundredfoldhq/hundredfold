@@ -144,8 +144,8 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const typing = !commandsMode && query.trim().length > 0
   const search = useGlobalSearch({ query: commandsMode ? "" : query, scope, literal })
   const rows = useMemo(
-    () => (typing ? resultRows(search.data?.results) : recentRows(recents)),
-    [typing, search.data, recents],
+    () => (typing ? resultRows(search.data?.results) : recentRows(scope ? recents.filter(item => item.type === scope) : recents)),
+    [typing, search.data, recents, scope],
   )
   const available = useAvailableCommands()
   // A search over everything lists the commands it names above its results. One narrowed to a kind is over that kind.

@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode, RefObject } from 'react'
+import { Clock, Send, X } from '@/components/ui/icon'
 import { composerCardPresentation } from './chat-composer-presentation'
 
 /* The parts of the app's one text input: the card it sits in, the field, the attach button and the Send
@@ -30,12 +31,47 @@ export const COMPOSER_PLUS_GLYPH = (
   </svg>
 )
 
-export const COMPOSER_SEND_ARROW = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-    <line x1="12" y1="19" x2="12" y2="5" />
-    <polyline points="5 12 12 5 19 12" />
-  </svg>
-)
+/** The Send arrow at a size: a stroked shaft and head, the same drawing wherever Send's arrow appears. */
+export function SendArrow({ size = 18, strokeWidth = 2.4 }: { size?: number; strokeWidth?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden data-icon="SendArrow">
+      <line x1="12" y1="19" x2="12" y2="5" />
+      <polyline points="5 12 12 5 19 12" />
+    </svg>
+  )
+}
+
+export const COMPOSER_SEND_ARROW = <SendArrow />
+
+/** Interrupt and send: the send plane with a cross badge, "cancel the running reply, then send". The button's glyph and the delivery list's
+ *  Send now row draw it the same. */
+export function InterruptGlyph({ size = 22 }: { size?: number }) {
+  return (
+    <span className="relative flex">
+      <Send size={size} aria-hidden />
+      <span className="absolute -bottom-1 -right-1.5 flex h-[14px] w-[14px] items-center justify-center rounded-full bg-[var(--danger)] text-[var(--danger-foreground)]">
+        <X size={11} aria-hidden />
+      </span>
+    </span>
+  )
+}
+
+/** Send later: the Send arrow with a small clock beside it ("an arrow that goes out at a set time"), so it reads as Send, not as the clock that
+ *  Queue used to share. The one glyph for the control wherever it appears (the touch segment, the pointer segment). The clock sits low and to
+ *  the right of the arrow and has no disc of its own, so it takes whatever fill the segment has (rest, hover, open, disabled). */
+export function SendLaterGlyph({ size = 20 }: { size?: number }) {
+  const badge = Math.round(size * 0.65)
+  return (
+    <span className="relative inline-block" style={{ width: size, height: size }} data-glyph="send-later">
+      <span className="absolute left-0 top-0 flex" style={{ marginLeft: -1, marginTop: -1 }}>
+        <SendArrow size={Math.round(size * 0.9)} strokeWidth={2.6} />
+      </span>
+      <span className="absolute -bottom-[3px] -right-[4px] flex items-center justify-center" style={{ width: badge, height: badge }}>
+        <Clock size={badge} aria-hidden />
+      </span>
+    </span>
+  )
+}
 
 /** What inside the card keeps its own presses: controls, an open picker's list, and anything marked `data-composer-keep`
  *  (text a person may want to select). */

@@ -5,7 +5,7 @@ import { useOpenSession } from "@/components/chat/file-open-context"
 import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar, OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
 import { RailStatus } from "./rail-status"
-import type { SessionTreeWire } from "@/lib/session-tree-api"
+import type { SessionTreeWire, TodoDispatchWire } from "@/lib/session-tree-api"
 import { isSessionWaiting, SESSION_WAITING_COLOR } from "@/lib/session-waiting"
 import { CreatedByRow } from "./created-by-row"
 import { DetachedHolderLine } from "./dispatch-holder"
@@ -60,6 +60,7 @@ export function PropsRail({
   rowFor,
   railSession,
   idleSession,
+  dispatch: verdict,
   dispatchPending,
   onDispatch,
   onCancelScheduledDispatch,
@@ -74,6 +75,8 @@ export function PropsRail({
   railSession?: LinkedSessionWire
   /** The assignee's session idle between turns on an executing Todo: Dispatch would be refused, so the rail offers to resume it. */
   idleSession?: LinkedSessionWire
+  /** The gateway's Dispatch answer, from the Todo or the session tree, whichever is newer. Absent: the tree's. */
+  dispatch?: TodoDispatchWire
   dispatchPending?: boolean
   onDispatch?: () => void
   /** Cancels the Todo's scheduled dispatch. Absent: the row shows the time and offers no Cancel. */
@@ -94,7 +97,7 @@ export function PropsRail({
   const zone = useTimeZone()
   const overdue = !!item.dueAt && isOverdue(item.dueAt, item.dueDateOnly === true, zone, Date.now())
   // The gateway's answer, not a guess from the rail session's state: Dispatch is on offer only when it would start.
-  const dispatch = sessionTree?.dispatch
+  const dispatch = verdict ?? sessionTree?.dispatch
   const holderId = dispatch && !dispatch.allowed ? dispatch.sessionId : undefined
   const railSessionLive = LIVE_RAIL_STATES.has(railSession?.status ?? "")
   const railSessionWaiting = isSessionWaiting(railSession?.status)

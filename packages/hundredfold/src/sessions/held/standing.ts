@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../../accounts/users.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
-import { personalEmployeeRowPerson } from "../../calendar/privacy/personal-employees.js";
+import { personalEmployeeRowPerson, removedEmployeeRefusal } from "../../calendar/privacy/personal-employees.js";
 import { HOLD_CHECK_PERSON, type HeldGrant, type HeldRecord, type HeldToolset } from "./held-sessions.js";
 import { heldToolNames } from "./tools.js";
 
@@ -58,6 +58,9 @@ export function holdStillApplies(db: DatabaseType, hold: Pick<HeldRecord, "perso
  * nor an active member, or cannot be looked up: nothing of theirs is started.
  */
 export function heldGrantForEmployee(db: DatabaseType, employee: string | null | undefined): HeldGrant | undefined {
+  // A removed member's employee is neither ordinary nor held: nothing is started for the name, whatever a file of that name is now.
+  const removed = removedEmployeeRefusal(db, employee);
+  if (removed) throw new Error(`${employee} is not started: ${removed}`);
   // From the employee's row alone: what its file says now does not decide whether its sessions are held. A lookup that fails throws.
   const person = personalEmployeeRowPerson(db, employee);
   if (person === undefined) return undefined;

@@ -229,9 +229,12 @@ describe("PageLayout edge-back arming", () => {
     expect(screen.queryByTestId("edge-back-layer")).toBeNull()
   })
 
-  it("mounts the gesture for a coarse pointer", () => {
+  it("mounts the gesture for a coarse pointer, loading the layer on its own", async () => {
     localStorage.setItem("hundredfold-onboarded", "true")
     setPointer(true)
+    // A history entry behind this one, so the layer mounts armed as it would on a
+    // phone that arrived from another page.
+    window.history.replaceState({ idx: 1 }, "", "/")
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
     render(
@@ -244,10 +247,7 @@ describe("PageLayout edge-back arming", () => {
       </QueryClientProvider>,
     )
 
-    // The layer subscribes to the router for the location it snapshots on, so a
-    // coarse-pointer shell holds a subscription that the fine-pointer one above
-    // renders entirely without. Same tree, one branch apart.
     expect(screen.getByText("Page content")).toBeTruthy()
-    expect(() => renderLayout()).toThrow(/Router/)
+    expect(await screen.findByTestId("edge-back-gutter")).toBeTruthy()
   })
 })

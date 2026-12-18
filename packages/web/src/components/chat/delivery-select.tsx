@@ -1,5 +1,6 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ChevronUp } from '@/components/ui/icon'
+import { ChevronUp, Queue } from '@/components/ui/icon'
+import { InterruptGlyph } from './composer-parts'
 import type { SendDelivery } from './send-delivery'
 
 const LABEL: Record<SendDelivery, string> = { queue: 'Queue', now: 'Send now' }
@@ -23,7 +24,10 @@ export function DeliverySelect({ value, onChange }: { value: SendDelivery; onCha
         <SelectContent side="top" align="start">
           {(['queue', 'now'] as const).map((mode) => (
             <SelectItem key={mode} value={mode} textValue={LABEL[mode]}>
-              {LABEL[mode]}
+              <span className="flex items-center gap-2.5">
+                <span className="flex w-6 shrink-0 items-center justify-center" aria-hidden>{mode === 'now' ? <InterruptGlyph size={18} /> : <Queue size={20} />}</span>
+                {LABEL[mode]}
+              </span>
             </SelectItem>
           ))}
         </SelectContent>

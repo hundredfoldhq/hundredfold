@@ -13,7 +13,9 @@ import { messageBodyError } from "../shared/message-body.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
-import { chatKind, chatState } from "./member-chat-view.js";
+import { REMOVED_EMPLOYEE, UNREADABLE_EMPLOYEE_NAME } from "../gateway/own-employee-words.js";
+import { makeStanding } from "./member-employees-routes.js";
+import { chatEmployeeStanding, chatKind, chatState } from "./member-chat-view.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
 
 /**
@@ -32,16 +34,21 @@ const SHOWN_ROLES = new Set(["user", "assistant", "notification"]);
 
 /** What a member is told of a chat: who it is with, what it runs on, and how it stands. */
 function chatView(ctx: MemberRouteContext, session: Session): Record<string, unknown> {
-  const employee = session.employee ? orgRegistry(ctx.deps.getConfig() as never).get(session.employee) : undefined;
+  const db = ctx.deps.accounts.getDb();
+  const standing = chatEmployeeStanding(db, session);
+  const employee = standing === "own" && session.employee ? orgRegistry(ctx.deps.getConfig() as never).get(session.employee) : undefined;
   return {
     id: session.id,
     employee: session.employee,
-    employeeName: employee?.displayName ?? session.employee,
+    // Its display name where it can be read; else what it is, and never its file's name.
+    employeeName: employee?.displayName ?? (standing === "unreadable" ? UNREADABLE_EMPLOYEE_NAME : REMOVED_EMPLOYEE),
     engine: session.engine,
     model: session.model ?? null,
     createdAt: session.createdAt,
-    ...chatKind(ctx.deps.accounts.getDb(), ctx.principal.userId, session),
-    ...chatState(ctx.deps.accounts.getDb(), session),
+    ...chatKind(db, ctx.principal.userId, session),
+    ...chatState(db, session),
+    ...(standing === "removed" ? { employeeRemoved: true } : {}),
+    ...(standing === "unreadable" ? { employeeUnreadable: true } : {}),
   };
 }
 
@@ -59,13 +66,6 @@ function pageSize(raw: string | null): number {
   return Math.min(Math.max(asked, 1), PAGE_MAX);
 }
 
-/**
- * Whether a member may make an employee of their own through the app. None may yet: the one route that makes a personal employee is the
- * operator's, and a member's comes later, behind the owners' allowance (call C96). The list says so, so that the member's screen offers the
- * button when the gateway answers yes and never on a flag of its own. Nothing here makes one.
- */
-const MEMBERS_MAY_MAKE_EMPLOYEES = false;
-
 /** `GET /api/member/chats?employee=&archived=1&limit=&before=&beforeId=`: the member's chats, the employees they can start one with, and whether they may make one. */
 function listChats(ctx: MemberRouteContext): void {
   const db = ctx.deps.accounts.getDb();
@@ -78,7 +78,7 @@ function listChats(ctx: MemberRouteContext): void {
   const last = chats[chats.length - 1];
   // The next page starts after the last chat shown: its time and its id, so that chats used in the same instant are none of them skipped.
   const next = ids.length > limit && last ? { before: last.lastActivity, beforeId: last.id } : null;
-  json(ctx.res, { chats: chats.map((chat) => chatView(ctx, chat)), hasMore: ids.length > limit, next, employees: employeesOf(ctx, db, person), mayMakeEmployees: MEMBERS_MAY_MAKE_EMPLOYEES });
+  json(ctx.res, { chats: chats.map((chat) => chatView(ctx, chat)), hasMore: ids.length > limit, next, employees: employeesOf(ctx, db, person), ...makeStanding(db, ctx.deps.getConfig() as HundredfoldConfig, person) });
 }
 
 /** A JSON object with only these fields, or undefined once the refusal is written. */

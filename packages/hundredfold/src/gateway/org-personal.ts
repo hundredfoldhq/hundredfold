@@ -1,5 +1,5 @@
-import { employeeStanding, isPersonalDepartment } from "../calendar/privacy/personal-employees.js";
-import { setPersonaHidden } from "../shared/personal-persona.js";
+import { employeeStanding, isMemberOwnedEmployee, isPersonalDepartment } from "../calendar/privacy/personal-employees.js";
+import { setMemberEmployeeHidden, setPersonaHidden } from "../shared/personal-persona.js";
 import { initDb } from "../shared/db.js";
 import type { Employee } from "../shared/types.js";
 import { setPersonalEmployeeGuard } from "./org-yaml-files.js";
@@ -15,6 +15,14 @@ export { NO_PERSONAL_PERSONAS, personaReaderFor, type PersonaReader } from "../c
 export function installPersonalEmployeeGuard(): void {
   setPersonalEmployeeGuard((name) => employeeStanding(initDb(), name).kind === "personal");
   setPersonaHidden((name) => employeeStanding(initDb(), name).kind !== "ordinary");
+  // A failed read hides it: a name that cannot be judged is not put in front of a turn.
+  setMemberEmployeeHidden((name) => {
+    try {
+      return isMemberOwnedEmployee(initDb(), name);
+    } catch {
+      return true;
+    }
+  });
 }
 
 /** Whether an employee is in a personal department (a person's own, or a file there that no row backs): a team's bulk change skips it. */

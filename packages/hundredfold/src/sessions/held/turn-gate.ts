@@ -1,3 +1,5 @@
+import { removedEmployeeRefusal } from "../../calendar/privacy/personal-employees.js";
+import { getSession } from "../registry.js";
 import { initDb } from "../../shared/db.js";
 import { readEngineVersion } from "../../engines/engine-version.js";
 import { MIN_OPENCODE_V2_SERVER_VERSION, opencodeApiOf } from "../../engines/opencode-version.js";
@@ -74,7 +76,9 @@ export function heldTurnGate(
   if (!hold) return { held: false };
   const refuse = (error: string, waits = false): HeldTurnGate => ({ held: true, ok: false, error, waits });
   const standing = holdStillApplies(initDb(), hold);
-  const reason = standing.ok ? engineRefusal(session, employee, config) : standing.reason;
+  // A removed member's employee takes no turn, held or not, whatever a file of its name is now.
+  const removed = removedEmployeeRefusal(initDb(), getSession(session.id)?.employee);
+  const reason = removed ?? (standing.ok ? engineRefusal(session, employee, config) : standing.reason);
   if (reason) return refuse(reason);
   const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[session.engine]?.bin;
   const version = readEngineVersion(session.engine as "claude" | "opencode", bin);

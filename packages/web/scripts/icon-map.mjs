@@ -125,6 +125,7 @@ export const ICON_MAP = {
   PlugZap: "plugs-connected",
   Plus: "plus",
   Puzzle: "puzzle-piece",
+  Queue: "queue",
   Radio: "broadcast",
   Redo2: "arrow-u-up-right",
   RefreshCw: "arrows-clockwise",
