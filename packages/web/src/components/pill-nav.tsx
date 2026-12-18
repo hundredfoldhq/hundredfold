@@ -229,9 +229,10 @@ function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
  *  to open the palette: nothing of the palette loads with the rail. While the chat list is showing (the Chats
  *  section, unfolded) it asks for the palette narrowed to chats (its `scope`, shown as a pill the operator can
  *  clear); anywhere else it searches everything, as the key does. */
-function SearchRailRow({ chatsShowing }: { chatsShowing: boolean }) {
+function SearchRailRow({ listOpen }: { listOpen: boolean }) {
   const { openSearch } = useSearchOverlay()
-  const scope = chatsShowing ? CHATS_SEARCH_SCOPE : undefined
+  const shell = useShellSection()
+  const scope = listOpen && shell?.section === CHATS_SECTION ? CHATS_SEARCH_SCOPE : undefined
   return (
     <RibbonRow
       Icon={Search}
@@ -366,7 +367,7 @@ export function NavRibbon({
             4px that the focus ring of the first and the last item takes. */}
         <div data-testid="rail-items" tabIndex={-1} className="pointer-events-none -ml-1.5 -mt-1 min-h-0 w-80 flex-1 self-start overflow-y-auto overscroll-contain py-1 pl-1.5 outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className="pointer-events-auto flex w-11 flex-col gap-0.5">
-            <SearchRailRow chatsShowing={listOpen && shell?.section === CHATS_SECTION} />
+            <SearchRailRow listOpen={listOpen} />
 
             {/* Nav icons — per-icon piano reveal. Consoles and Calendar follow Chat: sections, not pages (plan D10). */}
             {navItems.map((item) => (
