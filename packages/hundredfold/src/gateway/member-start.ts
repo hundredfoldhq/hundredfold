@@ -9,6 +9,7 @@ import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
 import { clearWorkItemRecovery } from "../work-items/recovery-rows.js";
+import { markMemberStart } from "../work-items/event-log.js";
 
 /** What a board member's hand asks of a start: who they are is the whole of who is behind it. */
 export type MemberStart = (item: WorkItem, opts: Omit<StartTodoDispatcherOptions, "behind" | "userId"> & { userId: string }) => StartTodoDispatcherResult;
@@ -45,21 +46,26 @@ export const memberStart = (context: ApiContext): MemberStart => (item, opts) =>
   const moves = item.status === "in_review" || item.status === "blocked";
   // The brief is written before the move, so it is told the status the start is about to make.
   const started = startTodoDispatcher(item, context, { ...opts, ...(moves ? { briefStatus: "executing" } : {}), behind: [memberIdentity(opts.userId)] });
-  if (started.ok && moves) putInProgress(item.id, memberIdentity(opts.userId));
+  if (started.ok && moves) putInProgress(item.id, memberIdentity(opts.userId), item.status);
   return started;
 };
 
 /**
  * A start that sent the work (or found it running) puts a Todo that was in review, or blocked, in progress: the start itself moves only a backlog one, so
- * the employee would work on a Todo that still reads finished, and the refusals for one in progress would not hold for it. It is the member's own decision
- * about where the Todo belongs, so it is marked as theirs and answers whatever the earlier run left; it is not a review bounce, which counts a round.
+ * the employee would work on a Todo that still reads finished, and the refusals for one in progress would not hold for it. The move is marked
+ * `memberStart`: not a review bounce (no round is counted, and a run that fails after it blocks the Todo), and, as the operator's resume is, the
+ * decision that answers whatever the runs before it left, so the recovery row goes with it. The mark is no evidence floor: the run this start
+ * made is older than the move, and a floor would hide it.
  */
-function putInProgress(id: string, actor: string): void {
-  if (!["in_review", "blocked"].includes(getWorkItem(id)?.status ?? "")) return;
-  try {
-    transition(id, "executing", actor, { detail: { memberMove: true } });
-    clearWorkItemRecovery(id);
-  } catch (err) {
-    if (!(err instanceof TransitionError)) throw err;
+function putInProgress(id: string, actor: string, was: string): void {
+  clearWorkItemRecovery(id);
+  if (getWorkItem(id)?.status === was) {
+    try {
+      transition(id, "executing", actor, { detail: { memberStart: true } });
+    } catch (err) {
+      if (!(err instanceof TransitionError)) throw err;
+    }
+    return;
   }
+  markMemberStart(id);
 }

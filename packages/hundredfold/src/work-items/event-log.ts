@@ -141,7 +141,30 @@ export function isBlockDeclared(workItemId: string): boolean {
  * cannot outlive a later start or unblock.
  */
 export function isReviewBounceDeclared(workItemId: string): boolean {
-  return latestStatusTransition(workItemId, 'executing')?.fromStatus === 'in_review';
+  const latest = latestStatusTransition(workItemId, 'executing');
+  return latest?.fromStatus === 'in_review' && !isMemberStart(latest.detail);
+}
+
+/** Whether a move carries the gateway's mark that a board member's Start made it (`detail.memberStart`): their employee works the Todo again, which is no review bounce. */
+function isMemberStart(detail: string | null | undefined): boolean {
+  if (!detail) return false;
+  try {
+    return (JSON.parse(detail) as Record<string, unknown>).memberStart === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marks the newest move into `executing` as a member's Start, when something else made it a moment before the start returned (the reconciler, seeing the
+ * run the start made, moves a blocked Todo itself). Written by the gateway in the same synchronous step as the start, never by a request.
+ */
+export function markMemberStart(workItemId: string): void {
+  initDb().prepare(
+    `UPDATE work_item_events SET detail = json_set(CASE WHEN json_valid(detail) THEN detail ELSE '{}' END, '$.memberStart', json('true'))
+     WHERE rowid = (SELECT rowid FROM work_item_events WHERE work_item_id = ? AND to_status = 'executing' AND from_status IN ('blocked', 'in_review')
+                    ORDER BY created_at DESC, rowid DESC LIMIT 1)`,
+  ).run(parseTodoId(workItemId));
 }
 
 /**
@@ -371,7 +394,7 @@ export function latestOperatorResumeAt(workItemId: string): string | undefined {
       `SELECT created_at FROM work_item_events
        WHERE work_item_id = ? AND kind = 'status_change' AND from_status IN ('blocked', 'in_review') AND to_status = 'executing'
          AND (actor = ? OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1
-              OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.memberMove') END = 1
+              OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.memberStart') END = 1
               OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.bounce') END = 1)
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )

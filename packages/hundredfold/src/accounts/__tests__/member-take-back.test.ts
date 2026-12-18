@@ -123,7 +123,7 @@ describe("taking a Todo back on their own personal board", () => {
     }
   });
 
-  it("puts the Todo in progress when a start sends the work, from review, from blocked after a failed run and from a declared block, and it stays there", async () => {
+  it("puts the Todo in progress when a start sends the work, from review, from blocked after a failed run and from a declared block", async () => {
     const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
     const { transition } = await import("../../work-items/transitions.js");
     const cases: Array<[string, (id: string) => void]> = [
@@ -142,8 +142,7 @@ describe("taking a Todo back on their own personal board", () => {
       const rounds = store.getWorkItem(id)!.rounds;
       const first = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
       expect([label, first.status], first.text).toEqual([label, 201]);
-      const session = registry.listSessionsByWorkItem(id).find((one) => one.status === "running" || one.status === "waiting" || one.status === "idle")!.id;
-      // During the run, and after a reconcile during it: in progress, with giving and taking off refused.
+      const session = registry.listSessionsByWorkItem(id).find((one) => one.status !== "error")!.id;
       expect([label, store.getWorkItem(id)!.status]).toEqual([label, "executing"]);
       // The employee's brief names the status the start made, not the one before it.
       const brief = registry.getMessages(session).map((message) => message.content).join("\n");
@@ -152,20 +151,85 @@ describe("taking a Todo back on their own personal board", () => {
       reconcileWorkItem(id);
       expect([label, store.getWorkItem(id)!.status]).toEqual([label, "executing"]);
       for (const assignee of [null, SCRIBE]) expect([label, (await h.as(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee })).status]).toEqual([label, 409]);
-      // And when it ends cleanly, nothing the earlier run left pulls it back.
-      h.db.prepare("UPDATE sessions SET status = 'idle', attempt_outcome = 'succeeded', last_activity = ? WHERE id = ?").run(new Date(Date.now() + 1000).toISOString(), session);
-      reconcileWorkItem(id);
-      expect([label, store.getWorkItem(id)!.status]).toEqual([label, "executing"]);
       expect(store.getWorkItem(id)!.rounds).toBe(rounds);
-      // A run that fails after the start still counts: the member's mark hides only what ran before it. From blocked it turns the Todo Blocked again;
-      // from review the reconciler's bounce guard (any move out of In review) keeps it in progress, as for an operator's, and the member puts it back.
-      // (what the start queued is done with, so that the gateway owes the failed run nothing)
+    }
+  });
+
+  describe("what a run does to a Todo after a member's start put it in progress", () => {
+    const CASES: Array<[string, (id: string) => Promise<void>]> = [
+      ["review", async (id) => { h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(id); }],
+      ["blocked after a failed run", async (id) => {
+        const old = registry.createSession({ engine: "claude", source: "web", sourceRef: `old:${Math.random()}`, employee: SCRIBE } as never).id;
+        store.linkSession(id, old, SCRIBE, "execute", { via: "dispatch" } as never);
+        h.db.prepare("UPDATE sessions SET status = 'error', attempt_outcome = 'failed', last_error = 'x', last_activity = ? WHERE id = ?").run(new Date(Date.now() - 60_000).toISOString(), old);
+        h.db.prepare("UPDATE work_items SET status = 'blocked' WHERE id = ?").run(id);
+      }],
+      ["a declared block", async (id) => {
+        const { transition } = await import("../../work-items/transitions.js");
+        h.db.prepare("UPDATE work_items SET status = 'executing' WHERE id = ?").run(id);
+        transition(id, "blocked", SCRIBE, { detail: { declared: true } });
+      }],
+    ];
+    /** The start, then the run it made ends the way `how` says, at a time after it began, with nothing queued for it. */
+    const startThenEnd = async (label: string, setUp: (id: string) => Promise<void>, how: "failed" | "interrupted" | "succeeded") => {
+      const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+      const id = await held("backlog", `${how} after ${label}`);
+      await setUp(id);
+      const started = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
+      expect([label, started.status], started.text).toEqual([label, 201]);
+      const session = registry.listSessionsByWorkItem(id).find((one) => one.status !== "error")!.id;
       h.db.prepare("DELETE FROM queue_items WHERE session_id = ?").run(session);
       h.db.prepare("DELETE FROM callback_deliveries WHERE target_session_id = ?").run(session);
+      h.db.prepare("UPDATE sessions SET status = 'running' WHERE id = ?").run(session);
+      reconcileWorkItem(id);
+      expect([label, "during", store.getWorkItem(id)!.status]).toEqual([label, "during", "executing"]);
+      const status = how === "succeeded" ? "idle" : "error";
+      h.db.prepare("UPDATE sessions SET status = ?, attempt_outcome = ?, last_activity = ? WHERE id = ?").run(status, how, new Date(Date.now() + 2000).toISOString(), session);
+      reconcileWorkItem(id);
+      return { id, status: store.getWorkItem(id)!.status };
+    };
+
+    for (const [label, setUp] of CASES) {
+      it(`turns it Blocked when the run fails or is interrupted after the start, from ${label}`, async () => {
+        for (const how of ["failed", "interrupted"] as const) {
+          const { id, status } = await startThenEnd(label, setUp, how);
+          expect([label, how, status]).toEqual([label, how, "blocked"]);
+          expect(store.getWorkItem(id)!.rounds).toBe(0);
+        }
+      });
+
+      it(`keeps it in progress when the run ends cleanly, from ${label}, whatever an older run on another session left`, async () => {
+        const { status } = await startThenEnd(label, setUp, "succeeded");
+        expect([label, status]).toEqual([label, "executing"]);
+      });
+    }
+
+    it("clears the recovery row, and a sweep does not write it back from the run before the start", async () => {
+      const { upsertWorkItemRecovery, getWorkItemRecovery } = await import("../../work-items/recovery-rows.js");
+      const { sweepTodoRecovery } = await import("../../work-items/recovery-controller.js");
+      const id = await held("backlog", "Recovery row");
+      await CASES[1]![1](id);
+      upsertWorkItemRecovery({ workItemId: id, incidentId: "old-incident", class: "transient", lane: "operator", attempted: false, reason: "x" } as never);
+      expect(getWorkItemRecovery(id)).toBeDefined();
+      expect((await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {})).status).toBe(201);
+      expect(getWorkItemRecovery(id)).toBeUndefined();
+      sweepTodoRecovery({ mode: "classify-only" } as never);
+      // Whatever the sweep finds now is about the Todo as it stands, not an incident written back from the run before the start.
+      expect(getWorkItemRecovery(id)?.incidentId).not.toBe("old-incident")
+      expect(getWorkItemRecovery(id)?.lastRunId ?? null).toBeNull()
+    });
+
+    it("leaves an operator's own bounce as it was: a run that fails after it does not turn the Todo Blocked", async () => {
+      const { reconcileWorkItem } = await import("../../work-items/reconcile.js");
+      const { transition } = await import("../../work-items/transitions.js");
+      const id = await held("in_review", "Operator bounce");
+      transition(id, "executing", "operator", { human: true, manual: true });
+      const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `bounce:${Math.random()}`, employee: SCRIBE } as never).id;
+      store.linkSession(id, session, SCRIBE, "execute", { via: "dispatch" } as never);
       h.db.prepare("UPDATE sessions SET status = 'error', attempt_outcome = 'failed', last_error = 'x', last_activity = ? WHERE id = ?").run(new Date(Date.now() + 2000).toISOString(), session);
       reconcileWorkItem(id);
-      expect([label, store.getWorkItem(id)!.status]).toEqual([label, label === "review" ? "executing" : "blocked"]);
-    }
+      expect(store.getWorkItem(id)!.status).toBe("executing");
+    });
   });
 
   it("starts again with the old chat, from review, and keeps the Todo in progress", async () => {

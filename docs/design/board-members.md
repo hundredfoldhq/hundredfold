@@ -248,7 +248,7 @@ any session linked to it, read inside the write. Done is still refused while sub
 personal-board tree with a company employee or an unheld session in it, stay as they were. Every move of this route (its reopens too) is marked
 `detail.memberMove` by the gateway, which the reconciler counts as a decision of a person, so a failed or interrupted run that ended before the
 move does not turn the Todo back to Blocked; a run after it still counts. While a Todo is in progress, who holds it is not changed by the member
-(a 409 saying to put it back to To do first), a start that sends the work puts a Todo in review or blocked in progress, and a start is asked about the member's assistants first (off, no limit left, a model no longer
+(a 409 saying to put it back to To do first), a start that sends the work puts a Todo in review or blocked in progress (marked `memberStart`, which is no review bounce and answers the runs before it), and a start is asked about the member's assistants first (off, no limit left, a model no longer
 ticked: 409 with the reason, nothing started and the Todo not moved). Two effects are accepted: a Todo put back to To do keeps its old chat linked,
 so writing there again moves it to In progress (the member can move it back); and a member's close wakes no one, as today, so an employee waiting
 on that sub-Todo is not told.
