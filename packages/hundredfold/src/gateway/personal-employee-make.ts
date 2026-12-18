@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import {
-  fingerprintOf, freshPersonalEmployeeName, recordPersonalEmployee, removePersonalEmployee,
+  acceptPersonalEmployeeChange, fingerprintOf, freshPersonalEmployeeName, personIsActiveOwner, recordPersonalEmployee, removePersonalEmployee,
 } from "../calendar/privacy/personal-employees.js";
 import { operatorMode } from "../calendar/operator-mode.js";
 import { initDb } from "../shared/db.js";
@@ -10,7 +10,9 @@ import { logger } from "../shared/logger.js";
 import { resolveHundredfoldHome } from "../shared/paths.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import type { BoardHost } from "./private-boards.js";
-import { employeeYamlPaths } from "./org-yaml-files.js";
+import { employeeYamlPaths, updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
+import { displayNameProblem } from "./own-employee-words.js";
+import { memberChoiceRefusal } from "./member-employee-choice.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
 import { validateEmployeeUpdate } from "./org.js";
 
@@ -81,7 +83,25 @@ function writeNewFile(db: ReturnType<typeof initDb>, config: HundredfoldConfig, 
   }
 }
 
-export type MadeEmployee = { ok: true; name: string; employee: Employee } | { ok: false; error: string };
+export type MadeEmployee = { ok: true; name: string; employee: Employee } | { ok: false; error: string; status?: number };
+
+/**
+ * What a board member's own words and choices are held to inside the write, whatever route asked: the display name is one line of
+ * visible characters, and the engine and model, as the employee will have them together, are ones their owners ticked while their
+ * employees are on. An owner's are not judged here. Judged where the file is written, so that no route can skip it.
+ */
+function memberWordsRefusal(host: BoardHost, person: string, next: { displayName?: string; choice?: { engine: string; model: string | undefined } }): string | undefined {
+  const db = initDb();
+  if (personIsActiveOwner(db, person)) return undefined;
+  if (next.displayName !== undefined) {
+    const problem = displayNameProblem(next.displayName);
+    if (problem) return problem;
+  }
+  if (!next.choice) return undefined;
+  const { engine, model } = next.choice;
+  const refused = memberChoiceRefusal(db, host.getConfig(), person, engine, model);
+  return refused ? `${engine}${model ? ` / ${model}` : ""}: ${refused}` : undefined;
+}
 
 /**
  * Make the employee: its file, then its row from what the roster reads of the file (defaults and all, so a fresh one is not
@@ -90,6 +110,8 @@ export type MadeEmployee = { ok: true; name: string; employee: Employee } | { ok
 export function makeOwnEmployee(host: BoardHost, person: string, department: string, fields: NewFields): MadeEmployee {
   const db = initDb();
   const config = host.getConfig();
+  const refused = memberWordsRefusal(host, person, { displayName: fields.displayName, choice: { engine: fields.engine, model: fields.model } });
+  if (refused) return { ok: false, error: refused, status: 400 };
   const { name, file } = writeNewFile(db, config, department, fields);
   const undo = (): void => {
     fs.rmSync(file, { force: true });
@@ -130,4 +152,29 @@ export function unmakeOwnEmployee(host: BoardHost, name: string, department: str
   }
   refreshOrg(host.getConfig());
   host.emit?.("company:changed", { entity: "department", action: "updated", id: department });
+}
+
+export type ChangedEmployee = { ok: true; employee: Employee } | { ok: false; error: string; status: number };
+
+/**
+ * Change an employee of theirs: its file, then the fingerprint that moves with what they saved. A board member's engine and model are
+ * judged again here against the pair the employee will have, and their display name once more, so a change is held to what a new employee
+ * is. A change that touches neither engine nor model (words only) is still allowed while their employees are off.
+ */
+export function changeOwnEmployee(host: BoardHost, person: string, current: Employee, updates: EmployeeUpdate): ChangedEmployee {
+  const db = initDb();
+  const choosing = updates.engine !== undefined || updates.model !== undefined;
+  const refused = memberWordsRefusal(host, person, {
+    ...(updates.displayName !== undefined ? { displayName: updates.displayName } : {}),
+    ...(choosing ? { choice: { engine: updates.engine ?? current.engine, model: updates.model ?? current.model } } : {}),
+  });
+  if (refused) return { ok: false, error: refused, status: 400 };
+  // The route that made it is the only writer of its file, and the fingerprint moves with what it saved.
+  if (!updateEmployeeYaml(current.name, updates, { personal: true })) return { ok: false, error: "the employee's file could not be written", status: 500 };
+  const config = host.getConfig();
+  refreshOrg(config);
+  const next = orgRegistry(config).get(current.name) ?? { ...current, ...updates } as Employee;
+  acceptPersonalEmployeeChange(db, next);
+  host.emit?.("company:changed", { entity: "department", action: "updated", id: current.department });
+  return { ok: true, employee: next };
 }

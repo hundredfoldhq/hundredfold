@@ -6,6 +6,7 @@ import { listSkills } from "../gateway/skills-api.js";
 import { listNotes } from "../notes/store.js";
 import { searchSessionsFiltered, type SearchSessionsFilter } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
+import { memberEmployeeIsHidden } from "../shared/personal-persona.js";
 import type { HundredfoldConfig, NoteSummary, Session } from "../shared/types.js";
 import { facetReasons, snippetAround, withoutMarks } from "./match-reason.js";
 import type { GlobalSearchResult, ParsedQuery, SearchKind, SearchMatchField, SearchMatchReason } from "./types.js";
@@ -91,8 +92,9 @@ export function searchEntities(
 }
 
 /** `mayReadPersona` is asked per employee: a person's own employee is found by name, never by what its persona says. */
-export function employeeCandidates(config?: HundredfoldConfig, mayReadPersona: (employee: string) => boolean = () => true): Candidate[] {
-  return [...orgRegistry(config).values()].map((employee) => ({
+export function employeeCandidates(config?: HundredfoldConfig, mayReadPersona: (employee: string) => boolean = () => true, showsMemberEmployees = false): Candidate[] {
+  // A board member's own employees are found by nobody but a person in the app: the member chose their names (call C94).
+  return [...orgRegistry(config).values()].filter((employee) => showsMemberEmployees || !memberEmployeeIsHidden(employee.name)).map((employee) => ({
     id: employee.name,
     title: employee.displayName,
     url: "/org",

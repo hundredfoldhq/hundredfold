@@ -205,6 +205,15 @@ export function personalEmployeeRowPerson(db: DatabaseType, employee: string | n
   return db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(employee) as string | undefined;
 }
 
+/**
+ * Whether this employee is one of a person's own whose person is not an active owner: a board member's, or an account that is disabled or gone.
+ * Read from the row alone, so a file that was moved or removed does not make it look ordinary, and a database error is not taken for "no".
+ */
+export function isMemberOwnedEmployee(db: DatabaseType, employee: string | null | undefined): boolean {
+  const person = personalEmployeeRowPerson(db, employee);
+  return person !== undefined && !personIsActiveOwner(db, person);
+}
+
 /** The person slot whose personal employee this is, or undefined. */
 export function personalEmployeePerson(db: DatabaseType, employee: string | null | undefined): string | undefined {
   return personalEmployeeStanding(db, employee)?.person;

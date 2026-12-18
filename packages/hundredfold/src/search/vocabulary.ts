@@ -1,4 +1,5 @@
 import { orgRegistry } from "../gateway/org-registry.js";
+import { memberEmployeeIsHidden } from "../shared/personal-persona.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { listLabels } from "../work-items/labels.js";
 import { WORK_ITEM_STATUS_VALUES } from "../work-items/store.js";
@@ -11,7 +12,8 @@ import type { SearchVocabulary } from "./query-grammar.js";
  * it is why a plain word can only ever become a facet that actually exists.
  */
 export function buildSearchVocabulary(config?: HundredfoldConfig): SearchVocabulary {
-  const employees = [...orgRegistry(config).values()];
+  // A board member's own employees are not words the search knows: the member chose their names (call C94).
+  const employees = [...orgRegistry(config).values()].filter((employee) => !memberEmployeeIsHidden(employee.name));
   return {
     statuses: WORK_ITEM_STATUS_VALUES,
     assignees: employees.map((employee) => employee.name),

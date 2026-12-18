@@ -16,6 +16,12 @@ export function currentRevision(): string {
   return `${HOLD_REVISION}-${attemptsHash()}`;
 }
 
+/**
+ * Whether the list of attempts a version is checked against is finished. The one place that says so outside the gate and the check's own
+ * start, so that "may a member make an employee" reads it without a copy of the constant.
+ */
+export const attemptsComplete = (): boolean => ATTEMPTS_COMPLETE;
+
 export type GateStatus = "unchecked" | "checking" | "passed" | "failed";
 
 export interface GateEntry {

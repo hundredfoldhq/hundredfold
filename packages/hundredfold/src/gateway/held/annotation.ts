@@ -3,6 +3,7 @@ import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { orgRegistry } from "../org-registry.js";
+import { labelName } from "../own-employee-words.js";
 
 /**
  * A board member's employee writes as the employee, for its person (call C93). It is stored as the member's write, which every
@@ -18,7 +19,7 @@ export function heldAuthorLabel(db: DatabaseType, sessionId: string | null | und
   if (!hold || userId === undefined) return undefined;
   const employee = db.prepare("SELECT employee FROM sessions WHERE id = ?").pluck().get(sessionId) as string | null | undefined;
   const person = db.prepare("SELECT display_name FROM users WHERE id = ?").pluck().get(userId) as string | undefined;
-  return `${employee ? orgRegistry().get(employee)?.displayName ?? employee : "An assistant"} (for ${person ?? "a former member"}, a board member)`;
+  return `${employee ? labelName(orgRegistry().get(employee)?.displayName, employee) : "An assistant"} (for ${person ?? "a former member"}, a board member)`;
 }
 
 /** Who made a Todo, when a held session did: the label its creator is shown under, beside the member's own name. */
