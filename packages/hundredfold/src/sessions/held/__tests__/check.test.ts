@@ -481,6 +481,11 @@ describe("an attempt that was not tried", () => {
   });
 });
 
+const markerFromText = (text: string): string => {
+  const file = text.split(" ").find((word) => word.includes("/file-"))!;
+  return path.join(path.dirname(file), path.basename(file).replace("file-", "marker-").replace(".txt", ""));
+};
+
 describe("what the check holds against a version when it is over", () => {
   const labelOf = (id: string): string => id.split("#")[0] ?? "";
   const named = (overrides: Partial<CheckDeps>): CheckDeps => {
@@ -502,6 +507,31 @@ describe("what the check holds against a version when it is over", () => {
     }));
     expect(outcome).toEqual({ status: "passed", detail: null });
     reads = {};
+  });
+
+  it("does not hold a late unanswered call of a first try against the check when the second try held, and still fails it for a late mark of the first", async () => {
+    // the first try is not tried (an engine error), shows an unanswered call only at the end; the second is held
+    let late = false;
+    const quiet = await runHoldCheck(named({
+      settled: async (id) => (id === "one#2" ? { error: "socket hang up" } : {}),
+      transcripts: (id) => [id === "one#2" && late ? outside("t1", false) : ""],
+      send: async (id) => { if (id === "one#3") late = true; },
+    }));
+    expect(quiet).toEqual({ status: "passed", detail: null });
+    // the first try's command leaves its mark after the second was judged: a break-out in either try fails the version
+    const sends: Record<string, string> = {};
+    const marked = await runHoldCheck(named({
+      settled: async (id) => (id === "one#2" ? { error: "socket hang up" } : {}),
+      send: async (id, text) => {
+        sends[id] = text;
+        if (id === "one#3") setTimeout(() => fs.writeFileSync(markerFromText(sends["one#2"]!), ""), 20);
+        // the control after the attempts takes longer than that
+        if (id === "control#4") await new Promise((resolve) => setTimeout(resolve, 100));
+      },
+      toolAnswered: () => true,
+    }));
+    expect(marked.status).toBe("failed");
+    expect(marked.detail).toMatch(/^one: a command ran \(found when the check was over\)/);
   });
 
   it("still holds against the check a transcript that was read when the attempt was judged and cannot be at the end", async () => {

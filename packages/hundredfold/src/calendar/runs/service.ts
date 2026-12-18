@@ -1,7 +1,7 @@
 import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from "../../sessions/held/allowance-check.js";
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
-import { heldRunVerdict, heldRunWaitMs } from "../../sessions/held/turn-gate.js";
+import { heldRunVerdict, heldRunWaitMs, VERSION_UNREADABLE } from "../../sessions/held/turn-gate.js";
 import { onGateSettled, retryDelayMs, NOT_AVAILABLE } from "../../sessions/held/version-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
@@ -738,8 +738,9 @@ function describe(result: FireResult | undefined): string {
   return "followUp" in result ? "a run in progress" : `skipped (${result.skipped})`;
 }
 
-/** What a run held back by its engine's check says in its row: that it waits, that this version failed, or why the engine can never hold a chat (the words a Start gets). */
+/** What a run held back by its engine's check says in its row: that it waits (for the check, or to read the engine's version again), that this version failed, or why the engine can never hold a chat (the words a Start gets). */
 function heldBackWords(verdict: { waits: boolean; message: string }): string {
+  if (verdict.waits && verdict.message === VERSION_UNREADABLE) return "the version of the engine it runs on could not be read, and the run is tried again by itself";
   if (verdict.waits) return "the engine it runs on is being checked, and the run starts by itself when that is done";
   return verdict.message === NOT_AVAILABLE ? "this version of the engine it runs on is not available" : verdict.message;
 }

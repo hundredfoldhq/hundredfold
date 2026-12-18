@@ -49,9 +49,9 @@ export function heldEngineMayRun(engine: string, config: HundredfoldConfig): boo
  * with the words the member is told. A version nobody has tried is started on.
  */
 export function heldRunVerdict(engine: string, config: HundredfoldConfig): { ok: true } | { ok: false; waits: boolean; message: string } {
-  // What can never hold a chat on this machine is refused as a Start is, and no check is started for it.
+  // What can never hold a chat on this machine is refused as a Start is, and no check is started for it; a version that cannot be read yet is waited for.
   const facts = engineFacts(engine, undefined, config);
-  if (!facts.ok) return { ok: false, waits: false, message: facts.message };
+  if (!facts.ok) return { ok: false, waits: facts.waits, message: facts.message };
   return gateVerdict(engine, facts.version, startCheck, { run: true });
 }
 
@@ -60,15 +60,21 @@ export function heldRunVerdict(engine: string, config: HundredfoldConfig): { ok:
  * chat's message, a run on the calendar): the engine can hold a chat on this machine, its version can be read, and that version is one the hold is
  * built for. The version's own check is asked after this, by the one who asks.
  */
-function engineFacts(engine: string, employee: Pick<Employee, "remoteHost"> | undefined, config: HundredfoldConfig): { ok: true; version: string } | { ok: false; message: string } {
+function engineFacts(engine: string, employee: Pick<Employee, "remoteHost"> | undefined, config: HundredfoldConfig): { ok: true; version: string } | { ok: false; message: string; waits: boolean } {
   const reason = engineRefusal({ engine }, employee, config);
-  if (reason) return { ok: false, message: reason };
+  if (reason) return { ok: false, message: reason, waits: false };
   const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
   const version = readEngineVersion(engine as "claude" | "opencode", bin);
-  if (!version) return { ok: false, message: "the engine's version could not be read" };
+  // Only a run on a calendar waits for this: a Start and a chat's message are refused, and a version that is old or not for this hold never will be.
+  if (!version) return { ok: false, message: VERSION_UNREADABLE, waits: true };
   const old = versionRefusal(engine, version);
-  return old ? { ok: false, message: old } : { ok: true, version };
+  return old ? { ok: false, message: old, waits: false } : { ok: true, version };
 }
+
+/** What a Start and a chat say when the engine's version cannot be read, and how a run on a calendar is told apart from them. */
+export const VERSION_UNREADABLE = "the engine's version could not be read";
+/** How long a run on a calendar waits before it asks again when the version could not be read: there is no check to count from. */
+export const VERSION_UNREADABLE_RETRY_MS = 10 * 60_000;
 
 /** Why this session may not run on this engine at all, whatever its version: undefined when it may. */
 function engineRefusal(session: Pick<Session, "engine">, employee: Pick<Employee, "remoteHost"> | undefined, config: HundredfoldConfig): string | undefined {
@@ -105,13 +111,13 @@ export function heldEngineRefusal(engine: string, employee: Pick<Employee, "remo
 
 /**
  * What is left of the wait before the engine's version may be tried again, for a run that is held back by it and must be asked again then:
- * undefined while a check is running (it says when it ends), for a version that failed and for an engine that cannot be held.
+ * undefined while a check is running (it says when it ends), for a version that failed and for an engine that cannot be held; a fixed wait when the version cannot be read.
  */
 export function heldRunWaitMs(engine: string, config: HundredfoldConfig): number | undefined {
   if (!isHeldEngine(engine)) return undefined;
   const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
   const version = readEngineVersion(engine, bin);
-  return version ? waitLeftMs(readGate(engine, version)) : undefined;
+  return version ? waitLeftMs(readGate(engine, version)) : VERSION_UNREADABLE_RETRY_MS;
 }
 
 export function heldTurnGate(
@@ -128,7 +134,7 @@ export function heldTurnGate(
   const reason = removed ?? (standing.ok ? undefined : standing.reason);
   if (reason) return refuse(reason);
   const facts = engineFacts(session.engine, employee, config);
-  if (!facts.ok) return refuse(facts.message);
+  if (!facts.ok) return refuse(facts.message, false);
   const version = facts.version;
   const verdict = versionVerdict(hold, session.engine, version);
   if (!verdict.ok) return refuse(verdict.message, verdict.waits);

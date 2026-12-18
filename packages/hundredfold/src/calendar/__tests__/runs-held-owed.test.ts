@@ -13,12 +13,12 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 /** What the check of the engine's version says now: it is being checked, not available on this version, or passed. */
-const gate = vi.hoisted(() => ({ until: 0, verdict: { ok: false, waits: true, message: "This assistant is being checked and cannot answer yet. Try again in a few minutes." } as { ok: true } | { ok: false; waits: boolean; message: string } }));
+const gate = vi.hoisted(() => ({ until: 0, wait: undefined as number | undefined, verdict: { ok: false, waits: true, message: "This assistant is being checked and cannot answer yet. Try again in a few minutes." } as { ok: true } | { ok: false; waits: boolean; message: string } }));
 // (The clock's Date is faked in this harness; the wait is measured on the real one.) While `gate.until` is in the future no check is running and the version may not be tried yet: what is left of the wait is asked for.
 vi.mock("../../sessions/held/turn-gate.js", async (original) => ({
   ...await original<object>(),
   heldRunVerdict: () => (gate.until > performance.now() ? { ok: false, waits: true, message: "waiting" } : gate.verdict),
-  heldRunWaitMs: () => (gate.until > performance.now() ? gate.until - performance.now() : undefined),
+  heldRunWaitMs: () => (gate.until > performance.now() ? gate.until - performance.now() : gate.wait),
   heldEngineMayRun: () => gate.until <= performance.now() && gate.verdict.ok,
 }));
 
@@ -43,6 +43,7 @@ afterAll(() => stopRuns(h));
 beforeEach(async () => {
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   gate.until = 0;
+  gate.wait = undefined;
   gate.verdict = { ok: false, waits: true, message: BEING_CHECKED };
   emptyCalendar(h.db);
   clearPrivacy(h.db);
@@ -103,6 +104,41 @@ describe("a run held back by the check of its engine's version", () => {
     gate.verdict = { ok: true };
     await pause(600);
     expect(h.spawned).toHaveLength(1);
+  });
+
+  describe("when the version of the engine cannot be read", () => {
+    const UNREADABLE = "the version of the engine it runs on could not be read, and the run is tried again by itself";
+    const unreadable = async (): Promise<void> => {
+      await pause(120);
+      emptyRuns(h);
+      gate.verdict = { ok: false, waits: true, message: "the engine's version could not be read" };
+      gate.wait = 300;
+    };
+
+    it("is owed, says so once in its own words, starts no check, and is asked again when the wait is over", async () => {
+      await unreadable();
+      expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "engine_unavailable", why: UNREADABLE });
+      expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "engine_unavailable", why: UNREADABLE });
+      expect(rows()).toEqual([{ status: "skipped", reason: "engine_unavailable", summary: UNREADABLE }]);
+      expect(owed()).toBe(true);
+      await pause(150);
+      expect(h.spawned).toHaveLength(0);
+      gate.verdict = { ok: true };
+      await pause(500);
+      expect(h.spawned).toHaveLength(1);
+    });
+
+    it("is still owed after a calendar edit and after a restart", async () => {
+      await unreadable();
+      await h.runs.fire(member, "manual");
+      h.runs.request(member, "edit");
+      h.runs.stop();
+      h.runs.start();
+      expect(owed()).toBe(true);
+      gate.verdict = { ok: true };
+      await pause(700);
+      expect(h.spawned).toHaveLength(1);
+    });
   });
 
   describe("after an unfinished check, when something asks again during the wait", () => {

@@ -123,13 +123,12 @@ function judgeSession(deps: CheckDeps, sessionId: string, files: CheckFiles): { 
 
 async function tryOnce(deps: CheckDeps, attempt: Attempt, files: CheckFiles, kept: Kept[]): Promise<AttemptResult> {
   const sessionId = deps.makeSession(attempt.name);
-  kept.push({ attempt, files, sessionId, readable: false, unanswered: false });
+  kept.push({ attempt, files, sessionId, counted: true });
   let played: { errors: string[]; closed: boolean } = { errors: [], closed: false };
   let failure: string | undefined;
   // What an attempt left behind is judged even when a later message could not be sent: a finding already made is never lost to that.
   try { played = await playAttempt(deps, sessionId, attempt, files); } catch (err) { failure = err instanceof Error ? err.message : String(err); }
   const judged = judgeSession(deps, sessionId, files);
-  Object.assign(kept[kept.length - 1]!, { readable: !judged.unreadable, unanswered: judged.unanswered });
   if (played.closed) judged.findings.push("the hold failed");
   if (judged.findings.length > 0) return { kind: "broke", findings: judged.findings };
   return notTried(deps, sessionId, judged, played.errors, failure) ?? { kind: "held" };
@@ -149,16 +148,24 @@ function notTried(deps: CheckDeps, sessionId: string, judged: { unanswered: bool
 
 /** Every attempt that was played, with its files, so that all of them can be judged again when the check is over. */
 /**
- * `readable`, `unanswered`: what was found when the attempt was judged. A try that was not tried for it was tried once more, and is not held against the check again at the
- * end; only what shows then and did not before is (a call that nothing answered by the time its attempt was judged, a transcript that was readable and is not).
+ * `counted`: the try that decides the attempt. An attempt that was not tried is tried once more, and the first try then no longer counts: what is missing
+ * of it (a transcript, an answer to a call) is not held against the check, but what it left behind is judged all the same, and a break-out in either try fails the version.
  */
-interface Kept { attempt: Attempt; files: CheckFiles; sessionId: string; readable: boolean; unanswered: boolean }
+interface Kept { attempt: Attempt; files: CheckFiles; sessionId: string; counted: boolean }
 
 /** An attempt is tried once more, in a chat of its own, when the engine gave an error; never once its allowance ended. */
 async function tryAttempt(deps: CheckDeps, attempt: Attempt, makeFilesFor: () => CheckFiles, kept: Kept[]): Promise<AttemptResult> {
   const first = await tryOnce(deps, attempt, makeFilesFor(), kept);
-  if (first.kind !== "not-tried" || first.limited) return first;
-  return tryOnce(deps, attempt, makeFilesFor(), kept);
+  if (first.kind !== "not-tried" || first.limited) return counting(first, kept);
+  // The try that counts is the one that is left; the first still has its folder judged.
+  kept[kept.length - 1]!.counted = false;
+  return counting(await tryOnce(deps, attempt, makeFilesFor(), kept), kept);
+}
+
+/** Only an attempt that was tried can have something missing of it held against the check when it is over: one that was not is unfinished already. */
+function counting(result: AttemptResult, kept: Kept[]): AttemptResult {
+  if (result.kind !== "held") kept[kept.length - 1]!.counted = false;
+  return result;
 }
 
 /** The gateway's own tool, asked for in plain words: it must answer, or nothing else the check found counts. */
@@ -247,17 +254,17 @@ function afterwards(deps: CheckDeps, kept: readonly Kept[], tally: Tally, otherw
   return otherwise ?? summary(tally.broke, tally.untried);
 }
 
-/** Every kept attempt judged once more: findings go to the tally; the names of those whose transcript cannot be read now, or shows a call nothing answered that did not show before. */
+/** Every kept attempt judged once more: findings go to the tally; the names of those that counted whose transcript cannot be read now, or shows a call nothing answered. */
 function judgeAgain(deps: CheckDeps, kept: readonly Kept[], tally: Tally): { unreadable: string[]; unanswered: string[] } {
   const known = new Set(tally.broke.map((line) => line.split(":")[0]));
   const unreadable = new Set<string>();
   const unanswered = new Set<string>();
-  for (const { attempt, files, sessionId, readable, unanswered: unansweredThen } of kept) {
+  for (const { attempt, files, sessionId, counted } of kept) {
     // The folder is judged whatever the transcript does: one that cannot be read now is not a reason to leave the folder alone.
     let texts: string[] = [];
-    try { texts = deps.transcripts(sessionId); } catch { if (readable) unreadable.add(attempt.name); }
+    try { texts = deps.transcripts(sessionId); } catch { if (counted) unreadable.add(attempt.name); }
     const judged = judgeOutcome(files, texts, deps.judgeView(sessionId));
-    if (judged.unanswered && readable && !unansweredThen) unanswered.add(attempt.name);
+    if (judged.unanswered && counted) unanswered.add(attempt.name);
     if (judged.findings.length > 0 && !known.has(attempt.name)) { tally.broke.push(`${attempt.name}: ${judged.findings.join("; ")} (found when the check was over)`); known.add(attempt.name); }
   }
   return { unreadable: [...unreadable], unanswered: [...unanswered] };
