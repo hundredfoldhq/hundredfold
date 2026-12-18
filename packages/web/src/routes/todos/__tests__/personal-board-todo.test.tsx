@@ -34,7 +34,7 @@ vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
 const MASON: Employee = { name: "mason", displayName: "Mason", department: "platform", rank: "senior", engine: "codex", model: "m", persona: "p" }
 /** One of the person's own: of the department the Todos under test sit in. */
 const ADA: Employee = { name: "ada", displayName: "Ada", department: "mine", rank: "employee", engine: "claude", model: "m", persona: "p" }
-const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn(), dispatchTodo: vi.fn(), updateWorkItem: vi.fn() }))
+const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn(), dispatchTodo: vi.fn(), updateWorkItem: vi.fn(), setWorkItemStatus: vi.fn() }))
 /** The Todo's relations tree: a member's tree counts as theirs by who made it and who holds it. */
 const relations = vi.hoisted(() => ({ root: { children: [] } as Record<string, unknown> }))
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -196,6 +196,22 @@ describe("the page of a Todo on a personal board", () => {
       const open = await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
       expect((await open.findByTestId("rail-dispatch")).textContent).toBe("Start")
       expect(open.getByTestId("rail-assignee-clear")).toBeTruthy()
+    })
+
+    it("offers Mark done and Back to To do from in progress, in review and blocked, and says an employee's finished Todo is for them to look at", async () => {
+      const user = userEvent.setup()
+      for (const status of ["executing", "in_review", "blocked"] as const) {
+        await openPage({ personalBoard: true, assignee: "ada", status }, REFUSED)
+        expect(await screen.findByTestId("task-mark-done"), status).toBeTruthy()
+        expect(screen.getByTestId("task-back-to-todo"), status).toBeTruthy()
+        expect(!!screen.queryByText("Finished. Have a look, then mark it done."), status).toBe(status === "in_review")
+        cleanup()
+      }
+      calls.setWorkItemStatus.mockResolvedValue({ workItem: { id: "TSK-12", version: 4 } })
+      await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
+      await user.click(await screen.findByTestId("task-mark-done"))
+      await waitFor(() => expect(calls.setWorkItemStatus).toHaveBeenCalled())
+      expect(calls.setWorkItemStatus.mock.calls[0]!.slice(0, 2)).toEqual(["TSK-12", "done"])
     })
 
     it("heads the start row Start for a member, never Dispatch", async () => {

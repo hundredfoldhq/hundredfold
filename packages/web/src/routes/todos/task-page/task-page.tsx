@@ -432,7 +432,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 />
               )}
               {detail && caps.memberMode && (caps.close || canReopen) && (
-                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
+                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} taken={detail.workItem.personalBoard === true} onSet={pickers.transitionTo} />
               )}
 
               {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}

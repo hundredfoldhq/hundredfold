@@ -188,7 +188,7 @@ are closed (4401) and the cookie stops being honoured from the next request.
 | See the board: Todos (whole trees), comments, attachments, labels, sprint names, activity, people and employees on the board | yes | yes | yes | yes |
 | Comment, reply, attach; edit or delete own comments | | yes | yes | yes |
 | Create root Todos on the board | | yes | yes | yes |
-| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog (a cancelled Todo only when it was skipped on their own calendar) | | yes | yes | yes |
+| In a **member-only tree**: create sub-tasks, edit title, body, priority, labels; mark done or reopen to backlog (a cancelled Todo only when it was skipped on their own calendar); on their own personal board also finish or take back a Todo their employee holds | | yes | yes | yes |
 | Invite to, change roles on, and remove people from this board | | | yes | yes |
 | Anything in a tree that is not member-only, assignment, dispatch, delete, anything that starts or wakes an agent | | | | yes |
 | Session transcripts, chat, org, settings, other boards | | | | yes |
@@ -239,6 +239,15 @@ tree: `backlog → done` (refused while the Todo has open children; members get 
 detail says so). Both reopenings pass `human: true` (the reopen edge requires it) and never
 `cascade`, `manual` or `bounce`. `transition()` writes no child-settle row when the actor is
 `user:`, so a member's close never queues a parent wake, whatever the tree.
+
+**On their own personal board** (C94) a member may also take a Todo back or finish it from in progress, in review or blocked, to
+backlog or done: an employee can only hand a Todo to In review, so without this one every Todo an employee finishes would be stuck
+there. It is refused while anything runs or waits on the Todo (409, "stop its employee in their chat first"), read inside the write;
+done is still refused while sub-Todos are open; cancelled is as before; a shared board, and a personal-board tree with a company
+employee or an unheld session in it, stay as they were. In review has no edge to backlog, so that move goes through blocked as one
+move. While a Todo is in progress, who holds it is not changed by the member (a 409 saying to put it back to To do first), and a
+start is asked about the member's assistants first (off, no limit left, engine or model no longer ticked: 409 with the reason, nothing
+started and the Todo not moved).
 
 **Members never start, wake or steer an agent in v1** (their own held employees excepted, once built; what such an
 employee writes on a shared board is held to the same list; spec 013, C94)**:**

@@ -1,0 +1,165 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { BoardHarness, Member } from "./board-harness.js";
+import type { PersonalWorld } from "./personal-world.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-take-back-"));
+
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
+
+/**
+ * What a board member does by hand with a Todo their own employee holds, on their own personal board: a start the assistants
+ * cannot run is refused at once, a Todo comes back to backlog or on to done from in progress, in review or blocked while nothing
+ * runs on it, and who holds it does not change while it is in progress.
+ */
+
+let h: BoardHarness;
+let w: typeof import("./personal-world.js");
+let world: typeof import("./operator-world.js");
+let s: PersonalWorld;
+let cleo: Member;
+let dee: Member;
+let cleoBoard: string;
+let registry: typeof import("../../sessions/registry.js");
+let store: typeof import("../../work-items/store.js");
+const SCRIBE = "cleos-scribe";
+const DEES = "dees-scribe";
+const COMPANY = "alice";
+
+const allow = (m: Member, body: Record<string, unknown>) => world.asOwner(h, s.op, "PUT", `/api/people/${m.userId}/employee-allowance`, body);
+
+beforeAll(async () => {
+  world = await import("./operator-world.js");
+  w = await import("./personal-world.js");
+  h = await world.startWorld();
+  s = await w.seedPersonal(h, await world.seedWorld(h));
+  cleo = await h.join("cleo-back@example.test", "collaborator", "ops", "Cleo");
+  dee = await h.join("dee-back@example.test", "collaborator", "ops", "Dee");
+  cleoBoard = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+  const deeBoard = (await h.as(dee, "GET", "/api/member/boards/personal")).body.department as string;
+  await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, SCRIBE);
+  await w.makePersonalEmployee(h, deeBoard, `user:${dee.userId}`, DEES);
+  await w.reloadOrg(h);
+  expect((await allow(cleo, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
+  registry = await import("../../sessions/registry.js");
+  store = await import("../../work-items/store.js");
+  (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();
+}, 120_000);
+afterAll(async () => { await h?.close(); });
+
+const todoOf = async (m: Member, board: string, title: string): Promise<string> => {
+  const made = await h.as(m, "POST", `/api/member/boards/${board}/todos`, { title });
+  expect(made.status, made.text).toBe(201);
+  return made.body.workItem.id as string;
+};
+const held = async (status: string, title = "Held"): Promise<string> => {
+  const id = await todoOf(cleo, cleoBoard, title);
+  h.db.prepare("UPDATE work_items SET assignee = ?, status = ? WHERE id = ?").run(SCRIBE, status, id);
+  return id;
+};
+const move = (id: string, status: string) => h.as(cleo, "POST", `/api/member/todos/${id}/status`, { status });
+const runningOn = (id: string): string => {
+  const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `back:${Math.random()}`, employee: SCRIBE } as never).id;
+  store.linkSession(id, session, SCRIBE, "execute", { via: "dispatch" } as never);
+  h.db.prepare("UPDATE sessions SET status = 'running' WHERE id = ?").run(session);
+  return session;
+};
+
+describe("a start that the assistants cannot run", () => {
+  const startOf = async (m: Member, board: string, employee: string) => {
+    const id = await todoOf(m, board, "Start me");
+    expect((await h.as(m, "POST", `/api/member/todos/${id}/assign`, { assignee: employee })).status).toBe(200);
+    const reply = await h.as(m, "POST", `/api/member/todos/${id}/start`, {});
+    return { id, reply };
+  };
+
+  it("is refused at once, with the reason, when the member's assistants are not turned on", async () => {
+    const deeBoard = (await h.as(dee, "GET", "/api/member/boards/personal")).body.department as string;
+    const { id, reply } = await startOf(dee, deeBoard, DEES);
+    expect([reply.status, reply.body.code]).toEqual([409, "not-allowed"]);
+    expect(reply.body.error).toContain("Your assistants are not turned on");
+    expect(registry.listSessionsByWorkItem(id)).toEqual([]);
+    expect(store.getWorkItem(id)!.status).toBe("backlog");
+  });
+
+  it("is refused when the limit is nothing, or the model is no longer ticked, and starts again once it is", async () => {
+    try {
+      for (const [allowance, code] of [
+        [{ limitUsd: 0, engines: ["claude"], models: ["sonnet"] }, "limit"],
+        [{ limitUsd: 100, engines: ["claude"], models: ["haiku"] }, "model"],
+      ] as const) {
+        const set = await allow(cleo, allowance); expect(set.status, set.text).toBe(200);
+        const { id, reply } = await startOf(cleo, cleoBoard, SCRIBE);
+        expect([code, reply.status, reply.body.code]).toEqual([code, 409, code]);
+        expect(registry.listSessionsByWorkItem(id)).toEqual([]);
+        expect(store.getWorkItem(id)!.status).toBe("backlog");
+      }
+    } finally {
+      expect((await allow(cleo, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
+    }
+  });
+});
+
+describe("taking a Todo back on their own personal board", () => {
+  it("moves it from in progress, in review or blocked to backlog or done, while nothing runs on it", async () => {
+    for (const from of ["executing", "in_review", "blocked"]) {
+      const toDone = await held(from, `Done from ${from}`);
+      expect([from, (await move(toDone, "done")).status]).toEqual([from, 200]);
+      expect(store.getWorkItem(toDone)!.status).toBe("done");
+      const toBacklog = await held(from, `Back from ${from}`);
+      expect([from, (await move(toBacklog, "backlog")).status]).toEqual([from, 200]);
+      const item = store.getWorkItem(toBacklog)!;
+      expect(item.status).toBe("backlog");
+      expect(item.assignee).toBe(SCRIBE);
+    }
+  });
+
+  it("is refused while anything runs on it, in words they can act on, and moves nothing", async () => {
+    const id = await held("executing", "Being worked");
+    runningOn(id);
+    for (const to of ["backlog", "done"]) {
+      const refused = await move(id, to);
+      expect([to, refused.status]).toEqual([to, 409]);
+      expect(refused.body.error).toMatch(/being worked on.*chat/);
+    }
+    expect(store.getWorkItem(id)!.status).toBe("executing");
+  });
+
+  it("is refused to done while a sub-Todo is open, and does not cancel", async () => {
+    const id = await held("in_review", "Has a child");
+    const child = (await h.as(cleo, "POST", `/api/member/boards/${cleoBoard}/todos`, { title: "Still open", parentId: id })).body.workItem.id as string;
+    const refused = await move(id, "done");
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining("open children")]);
+    expect((await move(child, "done")).status).toBe(200);
+    expect((await move(id, "done")).status).toBe(200);
+    const none = await held("executing", "Not cancelled");
+    expect((await move(none, "cancelled")).status).toBe(400);
+  });
+
+  it("leaves a shared board, and a tree with a company employee in it, as they were", async () => {
+    const shared = (await h.as(cleo, "POST", "/api/member/boards/ops/todos", { title: "Shared" })).body.workItem.id as string;
+    h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(shared);
+    expect((await move(shared, "done")).status).toBe(409);
+    const lent = await held("in_review", "Lent");
+    h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(COMPANY, lent);
+    const refused = await move(lent, "done");
+    expect([refused.status, refused.body.code]).toEqual([403, "todo_not_member_editable"]);
+    expect(store.getWorkItem(lent)!.status).toBe("in_review");
+  });
+});
+
+describe("who holds a Todo that is in progress", () => {
+  it("is not changed by the member: giving it to another or taking it off is a 409 that says to put it back first", async () => {
+    const id = await held("executing", "In progress");
+    for (const assignee of [SCRIBE, null]) {
+      const refused = await h.as(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee });
+      expect([String(assignee), refused.status]).toEqual([String(assignee), 409]);
+      expect(refused.body.error).toContain("Put it back to To do");
+    }
+    expect(store.getWorkItem(id)!.assignee).toBe(SCRIBE);
+    expect((await move(id, "backlog")).status).toBe(200);
+    expect((await h.as(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: null })).status).toBe(200);
+  });
+});

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -25,6 +25,7 @@ const listWorkItems = vi.fn()
 const updateWorkItem = vi.fn()
 const assignWorkItem = vi.fn()
 const dispatchTodo = vi.fn()
+const setWorkItemStatus = vi.fn()
 const getDepartments = vi.fn()
 const getOrg = vi.fn()
 const listPeople = vi.fn()
@@ -38,6 +39,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       assignWorkItem: (...args: unknown[]) => assignWorkItem(...args),
       dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
+      setWorkItemStatus: (...args: unknown[]) => setWorkItemStatus(...args),
       getOrg: (...args: unknown[]) => getOrg(...args),
       getWorkItemTree: vi.fn().mockRejectedValue(new Error("no tree")),
       getWorkItemTrees: vi.fn().mockResolvedValue({ trees: {} }),
@@ -369,6 +371,23 @@ describe("for a board member on their own personal board", () => {
     const menu = within(await screen.findByTestId("board-card-menu"))
     expect(menu.getByTestId("board-card-open")).toBeTruthy()
     for (const gone of ["board-card-dispatch", "assign-employee"]) expect(menu.queryByTestId(gone), gone).toBeNull()
+  })
+
+  it("offers Mark done and Back to To do on a Todo in progress, in review or blocked, and moves it the one way each says", async () => {
+    setWorkItemStatus.mockResolvedValue({ workItem: { id: "TSK-1", version: 5 } })
+    for (const status of ["executing", "in_review", "blocked"] as const) {
+      rows = { [status]: [compact("TSK-1", status, { personalBoard: true, department: "personal", assignee: "own-bot" })] }
+      renderBoard("personal")
+      rightClick(await screen.findByTestId("board-card-TSK-1"))
+      const menu = within(await screen.findByTestId("board-card-menu"))
+      expect(menu.getByTestId("board-card-mark-done"), status).toBeTruthy()
+      expect(menu.getByTestId("board-card-back-to-todo"), status).toBeTruthy()
+      if (status === "in_review") {
+        fireEvent.click(menu.getByTestId("board-card-back-to-todo"))
+        await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-1", "backlog"))
+      }
+      cleanup()
+    }
   })
 
   it("offers neither Start nor Give to, and no circle button, while a company employee added before holds it", async () => {

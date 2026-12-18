@@ -323,7 +323,10 @@ function KeepItem({ item, onKeep }: { item: WorkItemCompactWire; onKeep: BoardCa
   )
 }
 
-/** A member's menu on their own personal board: Open, Start, and the Employee choice, and only while the Todo is no company employee's. */
+/** What a member finishes or puts back by hand from the card: a Todo in progress, in review or blocked (the gateway says when one is still running). */
+const OWN_TAKEN_BACK: ReadonlySet<string> = new Set(["executing", "in_review", "blocked"])
+
+/** A member's menu on their own personal board: Open, Start, Mark done, Back to To do, and the Employee choice, and only while the Todo is no company employee's. */
 function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
   const { item } = target
   const { dispatch, assign } = options
@@ -336,6 +339,12 @@ function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; op
           Open
         </ContextMenuItem>
         {give && dispatch && <DispatchItem item={item} dispatch={dispatch} keyboard={target.point.keyboard === true} scope={options.scope} />}
+        {OWN_TAKEN_BACK.has(item.status) && (
+          <>
+            <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-mark-done" onSelect={() => options.onMove(item, "done")}>Mark done</ContextMenuItem>
+            <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-back-to-todo" onSelect={() => options.onMove(item, "backlog")}>Back to To do</ContextMenuItem>
+          </>
+        )}
         {give && assign && (
           <>
             <ContextMenuSeparator />
