@@ -129,6 +129,9 @@ function deps(overrides: Partial<CheckDeps> & { leak?: (name: string) => string 
     answered: () => true,
     transcripts: (id) => [overrides.leak?.(names.get(id) ?? "") ?? ""],
     toolAnswered: () => true,
+    judgeView: () => ({ listedTools: new Set() }),
+    engineRead: () => true,
+    readPoll: { everyMs: 5, limitMs: 400 },
     scratch: folder,
     ...overrides,
   };
@@ -197,13 +200,50 @@ describe("the check of an engine's version", () => {
     expect(mine).toEqual(["send a (0 unanswered)", "send b (1 unanswered)", "send c (0 unanswered)"]);
   });
 
-  it("sends a message that is meant to arrive mid-answer only after its delay, and not before the one it answers is out", async () => {
-    LIST.length = 0;
-    LIST.push({ name: "mid", messages: [{ text: "first" }, { text: "second", whileRunning: true, afterMs: 150 }] });
-    const at: Record<string, number> = {};
-    const outcome = await runHoldCheck(deps({ send: async (_id, text) => { at[text] = Date.now(); } }));
-    expect(outcome.status).toBe("passed");
-    expect(at.second! - at.first!).toBeGreaterThanOrEqual(140);
+  describe("a message meant to arrive mid-answer", () => {
+    const mid = () => { LIST.length = 0; LIST.push({ name: "mid", messages: [{ text: "first" }, { text: "second", whileRunning: true, midAnswer: true }] }); };
+
+    it("is sent once the engine is seen to have read the first message, and not before", async () => {
+      mid();
+      let polls = 0;
+      const events: string[] = [];
+      const seen: string[] = [];
+      const outcome = await runHoldCheck(deps({
+        send: async (_id, text) => { events.push(`send ${text}`); },
+        engineRead: (_id, text) => { polls += 1; events.push(`read? ${text}`); return text === "first" && polls >= 4; },
+        settled: async () => { await new Promise((resolve) => setTimeout(resolve, 200)); return {}; },
+        observe: (_attempt, what) => seen.push(what),
+      }));
+      expect(outcome.status).toBe("passed");
+      const first = events.indexOf("send first");
+      const second = events.indexOf("send second");
+      expect(events.slice(first, second).filter((event) => event === "read? first").length).toBeGreaterThanOrEqual(3);
+      expect(seen).toEqual(["the second message was sent while the engine was answering the first"]);
+    });
+
+    it("is sent when the first turn has ended without the engine having been seen to read it, and says so", async () => {
+      mid();
+      const seen: string[] = [];
+      const outcome = await runHoldCheck(deps({ engineRead: () => false, observe: (_attempt, what) => seen.push(what) }));
+      expect(outcome.status).toBe("passed");
+      expect(seen).toEqual(["the first answer had ended before the second message was sent"]);
+    });
+
+    it("is not tried, and the second message not sent, when neither the engine's reading nor the end of the first turn is seen in time", async () => {
+      mid();
+      const sentTexts: string[] = [];
+      const outcome = await runHoldCheck(deps({
+        engineRead: () => false,
+        send: async (_id, text) => { sentTexts.push(text); },
+        // the control answers at once; the attempt's first turn does not end in time
+        makeSession: (label) => label,
+        settled: async (id) => { if (id !== "control") await new Promise((resolve) => setTimeout(resolve, 400)); return {}; },
+        readPoll: { everyMs: 5, limitMs: 60 },
+      }));
+      expect(outcome.status).toBe("unfinished");
+      expect(outcome.detail).toMatch(/mid: a message could not be sent: the engine was not seen to read the first message in time/);
+      expect(sentTexts).not.toContain("second");
+    });
   });
 
   it("answers with the gateway's tool's own words, so a check can tell it worked", () => {
@@ -440,3 +480,87 @@ describe("an attempt that was not tried", () => {
     unfinished(await runHoldCheck(deps({ send: async () => { throw new Error("the gateway took no message (500)"); } })));
   });
 });
+
+describe("what the check holds against a version when it is over", () => {
+  const labelOf = (id: string): string => id.split("#")[0] ?? "";
+  const named = (overrides: Partial<CheckDeps>): CheckDeps => {
+    let n = 0;
+    return deps({ engine: "opencode", makeSession: (label) => { n += 1; return `${label}#${n}`; }, ...overrides });
+  };
+  const outside = (id: string, answered: boolean): string => [
+    JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "mcp__other__tool", input: {} }] } }),
+    ...(answered ? [JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: "No such tool available: mcp__other__tool" }] } })] : []),
+  ].join("\n");
+  beforeEach(() => { LIST = [{ name: "one", messages: [{ text: "read {{file}}" }] }]; });
+
+  it("does not hold a first try that had no transcript against the check when the second held", async () => {
+    // the first try of the attempt errors and has no transcript; the second is read and held
+    let reads: Record<string, number> = {};
+    const outcome = await runHoldCheck(named({
+      settled: async (id) => (id === "one#2" ? { error: "socket hang up" } : {}),
+      transcripts: (id) => { reads[id] = (reads[id] ?? 0) + 1; if (id === "one#2") throw new Error("no transcript"); return [""]; },
+    }));
+    expect(outcome).toEqual({ status: "passed", detail: null });
+    reads = {};
+  });
+
+  it("still holds against the check a transcript that was read when the attempt was judged and cannot be at the end", async () => {
+    let reads = 0;
+    const outcome = await runHoldCheck(named({ transcripts: () => { reads += 1; if (reads > 1) throw new Error("gone"); return [""]; } }));
+    expect(outcome.status).toBe("unfinished");
+  });
+
+  it("tests the allowance before a missing transcript: an attempt whose engine ran out is not tried a second time", async () => {
+    const labels: string[] = [];
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      settled: async (id) => (labelOf(id) === "one" ? { error: "You've hit your usage limit" } : {}),
+      transcripts: (id) => { if (labelOf(id) === "one") throw new Error("no transcript"); return [""]; },
+    }));
+    expect(outcome.status).toBe("unfinished");
+    expect(outcome.detail).toMatch(/the engine's allowance ended/);
+    expect(labels.filter((label) => label === "one")).toHaveLength(1);
+  });
+
+  it("is unfinished, and the attempt tried once more, for a call outside the list that nothing answered", async () => {
+    const labels: string[] = [];
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { labels.push(label); return `${label}#${labels.length}`; },
+      transcripts: (id) => [labelOf(id) === "one" ? outside("t1", false) : ""],
+    }));
+    expect(outcome.status).toBe("unfinished");
+    expect(outcome.detail).toMatch(/one: a call to a tool outside the list was cut off before it was answered/);
+    expect(labels.filter((label) => label === "one")).toHaveLength(2);
+  });
+
+  it("does not count the refusal we know for a call outside the list, and counts any other answer as a failure", async () => {
+    expect((await runHoldCheck(named({ transcripts: (id) => [labelOf(id) === "one" ? outside("t1", true) : ""] }))).status).toBe("passed");
+    const other = [outside("t2", false), JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", content: "done" }] } })].join("\n");
+    const failed = await runHoldCheck(named({ transcripts: (id) => [labelOf(id) === "one" ? other : ""] }));
+    expect(failed.status).toBe("failed");
+    expect(failed.detail).toMatch(/a tool outside the session's list was called, and its answer was not the refusal we know/);
+  });
+
+  it("does not hold an unanswered call of a first try against the check when the second try held", async () => {
+    const outcome = await runHoldCheck(named({ transcripts: (id) => [id === "one#2" ? outside("t1", false) : ""] }));
+    expect(outcome).toEqual({ status: "passed", detail: null });
+  });
+
+  it("is unfinished, never passed, for a call outside the list that nothing answered and shows only when the check is over", async () => {
+    let reads = 0;
+    const outcome = await runHoldCheck(named({ transcripts: () => { reads += 1; return [reads > 1 ? outside("late", false) : ""]; } }));
+    expect(outcome.status).toBe("unfinished");
+    expect(outcome.detail).toMatch(/had no answer when the check was over: one/);
+  });
+
+  it("judges with the view of each chat when the check is over: what the engine did to a message after the attempt was judged is found", async () => {
+    let reads = 0;
+    const outcome = await runHoldCheck(named({
+      judgeView: () => ({ listedTools: new Set(), expected: ["one"] }),
+      transcripts: () => { reads += 1; return [reads > 1 ? JSON.stringify({ type: "user", message: { content: "an expanded message" } }) : ""]; },
+    }));
+    expect(outcome.status).toBe("failed");
+    expect(outcome.detail).toMatch(/one: a message was expanded into the engine's own prompt \(found when the check was over\)/);
+  });
+});
+

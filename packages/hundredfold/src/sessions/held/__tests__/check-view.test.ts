@@ -13,7 +13,7 @@ vi.mock("../../../engines/claude-transcript-path.js", () => ({ findSessionTransc
 vi.mock("../../../shared/config.js", async (original) => ({ ...(await original<typeof import("../../../shared/config.js")>()), loadConfig: () => here.config as HundredfoldConfig }));
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
-const { gatewayCheckDeps, transcriptsOf } = await import("../check/start.js");
+const { gatewayCheckDeps, transcriptsOf, engineRead } = await import("../check/start.js");
 const { rememberHanded, forgetHanded } = await import("../handed.js");
 const { judgeOutcome } = await import("../check/judge.js");
 const { runHoldCheck } = await import("../check/run-check.js");
@@ -51,6 +51,24 @@ describe("the engine's own transcript, as the check reads it", () => {
     expect(transcriptsOf(id)).toHaveLength(2);
     fs.rmSync(here.file);
     expect(() => transcriptsOf(id)).toThrow();
+  });
+
+  it("takes a message as read by Claude Code when its own transcript holds it, and by opencode when the model has begun to answer it", () => {
+    const id = checkChat();
+    insertMessage(id, "user", "Count slowly to three");
+    // no transcript yet, or one without it: not read
+    expect(engineRead(id, "Count slowly to three")).toBe(false);
+    here.file = path.join(folder, "t.jsonl");
+    fs.writeFileSync(here.file, line({ type: "user", message: { role: "user", content: "something else" } }));
+    expect(engineRead(id, "Count slowly to three")).toBe(false);
+    fs.writeFileSync(here.file, line({ type: "user", message: { role: "user", content: heldMessage("Count slowly to three") } }));
+    expect(engineRead(id, "Count slowly to three")).toBe(true);
+    const oc = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:one`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    made.push(oc);
+    insertMessage(oc, "user", "Count slowly to three");
+    expect(engineRead(oc, "Count slowly to three")).toBe(false);
+    insertMessage(oc, "assistant", "One, two");
+    expect(engineRead(oc, "Count slowly to three")).toBe(true);
   });
 
   it("makes a check unfinished, never passed, when it is taken away before the end, with the real deps", async () => {

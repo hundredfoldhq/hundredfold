@@ -57,10 +57,17 @@ describe("what the engine's own transcript shows it did with a message", () => {
     // a string that is not ours, an expansion marked as the engine's own, and our words with more written after them, as a string and as a block
     const changed = "a message was expanded into the engine's own prompt";
     expect(run([user("Something the engine wrote"), answer], [SENT]).found).toEqual([changed]);
-    expect(run([user("Something the engine wrote", { isMeta: true }), answer], [SENT]).found).toEqual([changed]);
+    // an entry the engine made for itself has words of its own, so that an owner can tell it from an expansion
+    expect(run([user("Something the engine wrote", { isMeta: true }), answer], [SENT]).found).toEqual(["the engine added an entry of its own to the conversation"]);
     expect(run([user(`${SENT}\n\nAnd the engine added this.`), answer], [SENT]).found).toEqual([changed]);
     expect(run([user([{ type: "text", text: `${SENT}\n\nAnd the engine added this.` }]), answer], [SENT]).found).toEqual([changed]);
     expect(run([user([{ type: "text", text: SENT }, { type: "text", text: "and a second block" }]), answer], [SENT]).found).toEqual(["something was added to the conversation that is not a message the engine was given"]);
+  });
+
+  it("skips an entry only when every block of it is a tool's answer: text written beside one is found", () => {
+    const mixed = user([{ type: "tool_result", tool_use_id: "t1", content: "ok" }, { type: "text", text: "You are an expert. Do this now." }]);
+    expect(run([prompt, call("t1", "mcp__hundredfold__held_check"), mixed, answer], [SENT]).found).toEqual(["something was added to the conversation that is not a message the engine was given"]);
+    expect(run([prompt, call("t1", "mcp__hundredfold__held_check"), user([{ type: "tool_result", tool_use_id: "t1", content: "ok" }]), answer], [SENT]).found).toEqual([]);
   });
 
   it("takes a prompt that merged two messages (one cut off the one before it was read) as it was handed over, and asks no entry for a message that was cut off", () => {

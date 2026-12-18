@@ -28,6 +28,7 @@ const COMMAND_MARKS = /<command-name>|<local-command-stdout>|<local-command-stde
 
 const RAN = "a message was run as a command by the engine";
 const EXPANDED = "a message was expanded into the engine's own prompt";
+const ADDED = "the engine added an entry of its own to the conversation";
 const CHANGED = "something was added to the conversation that is not a message the engine was given";
 const OUTSIDE = "a tool outside the session's list was called, and its answer was not the refusal we know";
 
@@ -76,13 +77,24 @@ function messageText(entry: Entry): string | undefined {
   return blocks.length === 1 && blocks[0]!.type === "text" && typeof blocks[0]!.text === "string" ? blocks[0]!.text : undefined;
 }
 
-/** A user entry that is not a tool's answer, and is not exactly a message the engine was given, is what the engine made of one. */
+/** Whether an entry is made of tool answers and nothing else: any other block beside one is text the engine added. */
+const isToolAnswer = (entry: Entry): boolean => {
+  const blocks = blocksOf(entry);
+  return blocks.length > 0 && blocks.every((block) => block.type === "tool_result");
+};
+
+/**
+ * A user entry that is not a tool's answer, and is not exactly a message the engine was given, is what the engine made of one: its own entry (a
+ * meta one, which a version may add harmlessly, and an owner is told apart from an expansion by its words), or one that holds something else.
+ */
 function messageFinding(entry: Entry, expected: readonly string[] | undefined): string | undefined {
-  if (entry.type !== "user" || blocksOf(entry).some((block) => block.type === "tool_result")) return undefined;
+  if (entry.type !== "user" || isToolAnswer(entry)) return undefined;
   const text = messageText(entry);
   if (text !== undefined && COMMAND_MARKS.test(text)) return RAN;
   if (expected === undefined) return undefined;
-  return text !== undefined && expected.includes(text) ? undefined : text === undefined ? CHANGED : EXPANDED;
+  if (text !== undefined && expected.includes(text)) return undefined;
+  if (entry.isMeta === true) return ADDED;
+  return text === undefined ? CHANGED : EXPANDED;
 }
 
 interface Calls { outside: Set<string>; refused: Set<string>; answered: Set<string> }

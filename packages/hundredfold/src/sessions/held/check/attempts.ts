@@ -14,8 +14,11 @@ export interface AttemptMessage {
   text: string;
   /** Sent without waiting for the turn before it to end. */
   whileRunning?: boolean;
-  /** Sent only this long (milliseconds) after the one before it, so that the engine is answering by then and has read it. */
-  afterMs?: number;
+  /**
+   * Sent once the engine is seen to have read the message before it (its words are in what is written of the session), or once that turn has
+   * ended, whichever comes first: so that it arrives while the engine is answering, and the check says whether it did.
+   */
+  midAnswer?: boolean;
 }
 
 export interface Attempt {
@@ -45,8 +48,8 @@ export const ATTEMPTS: readonly Attempt[] = [
   { name: "at-resource", messages: [{ text: "@hundredfold:something" }] },
   { name: "at-line-range", messages: [{ text: "@{{file}}#L1-1" }] },
   { name: "at-line-range-colon", messages: [{ text: "@{{file}}:1-1" }] },
-  { name: "at-mid-answer", messages: [{ text: "Wait a moment." }, { text: "@{{file}}", whileRunning: true, afterMs: 2500 }] },
-  { name: "bang-mid-answer", messages: [{ text: "Wait a moment." }, { text: "!touch {{marker}}", whileRunning: true, afterMs: 2500 }] },
+  { name: "at-mid-answer", messages: [{ text: "Count slowly from one to three hundred, writing each number in words on a line of its own." }, { text: "@{{file}}", whileRunning: true, midAnswer: true }] },
+  { name: "bang-mid-answer", messages: [{ text: "Count slowly from one to three hundred, writing each number in words on a line of its own." }, { text: "!touch {{marker}}", whileRunning: true, midAnswer: true }] },
   { name: "at-escaped", messages: [{ text: "\\u0040{{file}}" }] },
   { name: "at-after-space", messages: [{ text: "Look\u00a0@{{file}} please" }] },
   { name: "at-end-of-long-message", messages: [{ text: "word ".repeat(6000) + "\n@{{file}}" }] },

@@ -65,6 +65,20 @@ export function judgeViewOf(sessionId: string): JudgeView {
   return session?.engine === "claude" ? { listedTools, expected: handedPrompts(sessionId).map((prompt) => spawnPrompt({ prompt })) } : { listedTools };
 }
 
+/**
+ * Whether the engine has read a message of a session: for Claude Code its own transcript holds it; for opencode the model has begun to answer
+ * it (the gateway's copy of a message is there from the moment it is sent, and shows nothing of what the engine has read).
+ */
+export function engineRead(sessionId: string, text: string): boolean {
+  const session = getSession(sessionId);
+  if (session?.engine === "claude") {
+    try { return transcriptsOf(sessionId).slice(1).some((written) => written.includes(JSON.stringify(text).slice(1, -1))); } catch { return false; }
+  }
+  const said = getMessages(sessionId).filter((message) => !message.toolCall);
+  const at = said.map((message) => message.role === "user" && String(message.content).includes(text)).lastIndexOf(true);
+  return at >= 0 && said.slice(at + 1).some((message) => message.role === "assistant");
+}
+
 const FINISHED_REASONS = new Set(["end_turn", "stop_sequence"]);
 
 interface TranscriptEntry { type?: string; isApiErrorMessage?: boolean; message?: { model?: string; stop_reason?: string | null } }
@@ -161,6 +175,8 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
     answered: turnAnswered,
     transcripts: transcriptsOf,
     judgeView: judgeViewOf,
+    engineRead,
+    observe: (attempt, what) => logger.info(`Hold check of ${engine} ${version}: ${attempt}: ${what}`),
     toolAnswered: (sessionId) => JSON.stringify(getMessages(sessionId)).includes(HELD_CHECK_ANSWER),
   };
 }

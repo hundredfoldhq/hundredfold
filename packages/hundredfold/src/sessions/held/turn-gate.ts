@@ -50,13 +50,24 @@ export function heldEngineMayRun(engine: string, config: HundredfoldConfig): boo
  */
 export function heldRunVerdict(engine: string, config: HundredfoldConfig): { ok: true } | { ok: false; waits: boolean; message: string } {
   // What can never hold a chat on this machine is refused as a Start is, and no check is started for it.
-  const reason = engineRefusal({ engine }, undefined, config);
-  if (reason) return { ok: false, waits: false, message: reason };
+  const facts = engineFacts(engine, undefined, config);
+  if (!facts.ok) return { ok: false, waits: false, message: facts.message };
+  return gateVerdict(engine, facts.version, startCheck, { run: true });
+}
+
+/**
+ * What must be true of an engine before any held turn may be asked of it, in the order it is asked, and the same words wherever it is asked (a Start, a
+ * chat's message, a run on the calendar): the engine can hold a chat on this machine, its version can be read, and that version is one the hold is
+ * built for. The version's own check is asked after this, by the one who asks.
+ */
+function engineFacts(engine: string, employee: Pick<Employee, "remoteHost"> | undefined, config: HundredfoldConfig): { ok: true; version: string } | { ok: false; message: string } {
+  const reason = engineRefusal({ engine }, employee, config);
+  if (reason) return { ok: false, message: reason };
   const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
   const version = readEngineVersion(engine as "claude" | "opencode", bin);
-  const old = version ? versionRefusal(engine, version) : undefined;
-  if (old) return { ok: false, waits: false, message: old };
-  return gateVerdict(engine, version, startCheck, { run: true });
+  if (!version) return { ok: false, message: "the engine's version could not be read" };
+  const old = versionRefusal(engine, version);
+  return old ? { ok: false, message: old } : { ok: true, version };
 }
 
 /** Why this session may not run on this engine at all, whatever its version: undefined when it may. */
@@ -86,14 +97,9 @@ function versionVerdict(hold: { person: string; toolset: string }, engine: strin
  * on, as a turn would. The turn asks again as it begins, so this only decides what the person is told first.
  */
 export function heldEngineRefusal(engine: string, employee: Pick<Employee, "remoteHost"> | undefined, config: HundredfoldConfig): string | undefined {
-  const reason = engineRefusal({ engine }, employee, config);
-  if (reason) return reason;
-  const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
-  const version = readEngineVersion(engine as "claude" | "opencode", bin);
-  if (!version) return "the engine's version could not be read";
-  const old = versionRefusal(engine, version);
-  if (old) return old;
-  const verdict = gateVerdict(engine, version, startCheck);
+  const facts = engineFacts(engine, employee, config);
+  if (!facts.ok) return facts.message;
+  const verdict = gateVerdict(engine, facts.version, startCheck);
   return verdict.ok ? undefined : verdict.message;
 }
 
@@ -119,13 +125,11 @@ export function heldTurnGate(
   const standing = holdStillApplies(initDb(), hold);
   // A removed member's employee takes no turn, held or not, whatever a file of its name is now.
   const removed = removedEmployeeRefusal(initDb(), getSession(session.id)?.employee);
-  const reason = removed ?? (standing.ok ? engineRefusal(session, employee, config) : standing.reason);
+  const reason = removed ?? (standing.ok ? undefined : standing.reason);
   if (reason) return refuse(reason);
-  const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[session.engine]?.bin;
-  const version = readEngineVersion(session.engine as "claude" | "opencode", bin);
-  if (!version) return refuse("the engine's version could not be read");
-  const old = versionRefusal(session.engine, version);
-  if (old) return refuse(old);
+  const facts = engineFacts(session.engine, employee, config);
+  if (!facts.ok) return refuse(facts.message);
+  const version = facts.version;
   const verdict = versionVerdict(hold, session.engine, version);
   if (!verdict.ok) return refuse(verdict.message, verdict.waits);
   return {

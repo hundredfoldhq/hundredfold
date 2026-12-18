@@ -16,6 +16,8 @@ import { spawnCwd } from "../../session-cwd.js";
 import { writeGate } from "../version-gate.js";
 import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
 import { allowMember } from "../member-allowance.js";
+import { forgetHanded, handedPrompts } from "../handed.js";
+import { HOLD_CHECK_PERSON } from "../held-sessions.js";
 
 const config = vi.hoisted(() => ({ value: { engines: { claude: { model: "sonnet" }, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
@@ -67,6 +69,24 @@ describe("every call of an engine for a held session", () => {
       expect(sent).toContain("\\@/a/file");
       expect(sent).toMatch(/ultra\\think/);
     }
+  });
+
+  it("records what the engine is handed, word for word, for the check's own chats only", async () => {
+    const engine = { name: "claude", run: vi.fn().mockResolvedValue(answered) };
+    const checking = createSession({ engine: "claude", source: "web", sourceRef: `central-${Math.random()}`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat" as const, tools: ["held_check"] } }).id;
+    made.push(checking);
+    writeGate("claude", "2.1.348", "checking");
+    await timedEngine(engine).run(opts(checking, { prompt: "look at @/a/file" }));
+    // what the engine gets, as it is given: not the prompt the caller made, and not a copy of it
+    const given = (engine.run.mock.calls[0]![0] as EngineRunOpts).prompt;
+    expect(handedPrompts(checking)).toEqual([given]);
+    expect(given).toBe(heldMessage("look at @/a/file"));
+    writeGate("claude", "2.1.348", "passed");
+    const members = chat();
+    await timedEngine(engine).run(opts(members, { prompt: "what a member wrote" }));
+    expect(handedPrompts(members)).toEqual([]);
+    forgetHanded(checking);
+    expect(handedPrompts(checking)).toEqual([]);
   });
 
   it("does not put the line in front twice, as when a turn is tried again after a usage limit", async () => {
