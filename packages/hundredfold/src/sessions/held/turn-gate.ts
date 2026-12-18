@@ -40,10 +40,19 @@ export function setHoldCheckStarter(next: StartCheck | undefined): void {
  * tried is started on, and the run waits for it, as it waits for an engine out of allowance.
  */
 export function heldEngineMayRun(engine: string, config: HundredfoldConfig): boolean {
-  if (!isHeldEngine(engine)) return false;
+  return heldRunVerdict(engine, config).ok;
+}
+
+/**
+ * The same question with its answer: whether a run on a member's calendar may start on this engine now, and if not whether it waits
+ * (a version being checked, or one whose check ended unfinished) or never will on this version (it failed, or the engine cannot be held),
+ * with the words the member is told. A version nobody has tried is started on.
+ */
+export function heldRunVerdict(engine: string, config: HundredfoldConfig): { ok: true } | { ok: false; waits: boolean; message: string } {
+  if (!isHeldEngine(engine)) return { ok: false, waits: false, message: NOT_AVAILABLE };
   const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
   const version = readEngineVersion(engine, bin);
-  return gateVerdict(engine, version, startCheck, { run: true }).ok;
+  return gateVerdict(engine, version, startCheck, { run: true });
 }
 
 /** Why this session may not run on this engine at all, whatever its version: undefined when it may. */

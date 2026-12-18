@@ -11,7 +11,7 @@ import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixtu
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 // A run on a member's calendar waits for the check of its engine's version (sessions/held); these runs are about everything else.
-vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true }));
+vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true, heldRunVerdict: () => ({ ok: true }) }));
 
 /** A run from its trigger to its record: what starts one, what holds it, what its session may do, and undoing it. */
 

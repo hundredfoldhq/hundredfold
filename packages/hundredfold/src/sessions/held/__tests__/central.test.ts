@@ -7,6 +7,7 @@ import { memberIdentity } from "../../../work-items/member-identity.js";
 import { createSession, deleteSession, deleteSessions } from "../../registry.js";
 import { timedEngine } from "../../run-timed.js";
 import { assertHeldClaudeTurn } from "../../../engines/claude-held.js";
+import { spawnPrompt } from "../../../engines/claude-interactive.js";
 import { HELD_CLAUDE_FLAGS } from "../flags.js";
 import { HELD_LINE, heldMessage } from "../line.js";
 import { heldFolderPath, removeHeldFolders } from "../folder.js";
@@ -51,6 +52,21 @@ describe("every call of an engine for a held session", () => {
     expect(given.platformContextRefresh).toBeUndefined();
     expect(given.cwd).not.toBe("/somewhere/else");
     expect(fs.existsSync(given.cwd)).toBe(true);
+  });
+
+  it("carries no typed text, whoever sent the message, so the engine's own words in it arrive marked: for a first try and a retry", async () => {
+    const id = chat();
+    const engine = { name: "claude", run: vi.fn().mockResolvedValue(answered) };
+    const words = "look at @/a/file and ultrathink about it";
+    await timedEngine(engine).run(opts(id, { prompt: words, typedText: words }));
+    await timedEngine(engine).run(opts(id, { prompt: heldMessage(words), typedText: words }));
+    for (const call of engine.run.mock.calls) {
+      const given = call[0] as EngineRunOpts;
+      expect(given.typedText).toBeUndefined();
+      const sent = spawnPrompt({ prompt: given.prompt, typedText: given.typedText });
+      expect(sent).toContain("\\@/a/file");
+      expect(sent).toMatch(/ultra\\think/);
+    }
   });
 
   it("does not put the line in front twice, as when a turn is tried again after a usage limit", async () => {

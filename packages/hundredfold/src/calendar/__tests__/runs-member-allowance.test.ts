@@ -8,7 +8,7 @@ import { home } from "../../gateway/__tests__/todo-route-harness.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
-vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true }));
+vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true, heldRunVerdict: () => ({ ok: true }) }));
 
 /**
  * T116, a scheduler run on a member's calendar (call C96): a member who was never allowed has the scheduler as it is. One who was

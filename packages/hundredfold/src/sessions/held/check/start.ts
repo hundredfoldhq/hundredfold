@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import { logger } from "../../../shared/logger.js";
+import { initDb } from "../../../shared/db.js";
+import { loadConfig } from "../../../shared/config.js";
+import { modelForCheck } from "./model.js";
 import { findSessionTranscript } from "../../../engines/claude-transcript-path.js";
 import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
 import { createSession, deleteSession, getEngineSessionRef, getMessages, getSession } from "../../registry.js";
@@ -9,7 +12,7 @@ import { transcriptCwd } from "../../session-cwd.js";
 import { removeHeldFolders } from "../folder.js";
 import { getHold, HOLD_CHECK_PERSON } from "../held-sessions.js";
 import { heldToolNames } from "../tools.js";
-import { forgetInterruptedChecks, mayTryAgain, readGate, unfinishedChecks, writeGate, writeUnfinished } from "../version-gate.js";
+import { announceGateSettled, forgetInterruptedChecks, mayTryAgain, readGate, unfinishedChecks, writeGate, writeUnfinished } from "../version-gate.js";
 import type { Session } from "../../../shared/types.js";
 import { ATTEMPTS, ATTEMPTS_COMPLETE, type Attempt } from "./attempts.js";
 import { runHoldCheck, type CheckDeps, type CheckOutcome } from "./run-check.js";
@@ -17,9 +20,9 @@ import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
 
 /**
  * Where the gateway tries a version of an engine nobody has tried: when an owner first allows a member or a member
- * turns their calendar on, when the version is a new one, and when a release changes the hold. It costs a few short
- * turns. Until it passes, held chats answer "being checked" and held runs wait; if it fails, "not available on this
- * version", and the owners are told why.
+ * turns their calendar on, when the version is a new one, and when a release changes the hold. It costs about a hundred
+ * short turns, on a model the owners have ticked for members (model.ts). Until it passes, held chats answer "being
+ * checked" and held runs wait; if it fails, "not available on this version", and the owners are told why.
  */
 
 const SETTLE_POLL_MS = 400;
@@ -97,7 +100,12 @@ async function endsWithin(sessionId: string, limitMs: number): Promise<boolean> 
   return quiet >= 3;
 }
 
-/** The deps of a check run through this gateway's own routes, as a person's chat would. */
+/** The model and effort the check's chats run on; none (the engine's own) when they cannot be worked out. */
+function chosenModel(engine: string): { model?: string; effort?: string } {
+  try { return modelForCheck(initDb(), loadConfig(), engine); } catch { return {}; }
+}
+
+/** The deps of a check run through this gateway's own routes. Its messages go in as a member's do: marked, with none of their words typed (`runHeldSession`). */
 export function gatewayCheckDeps(engine: string, version: string, attempts: readonly Attempt[], made: string[] = [], limitMs: number = MESSAGE_LIMIT_MS): CheckDeps {
   let count = 0;
   return {
@@ -105,8 +113,11 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
     attempts,
     makeSession: (label) => {
       count += 1;
+      const choice = chosenModel(engine);
       const id = createSession({
         engine,
+        ...(choice.model ? { model: choice.model } : {}),
+        ...(choice.effort ? { effortLevel: choice.effort } : {}),
         source: "held-check",
         sourceRef: `held-check:${engine}:${version}:${count}:${label}`,
         title: `Hold check: ${label}`,
@@ -167,18 +178,32 @@ function settle(engine: string, version: string, outcome: CheckOutcome, made: st
     // Nothing is proved either way: no pass, no failure. The version is tried again later, each time after a longer wait.
     const count = unfinishedBefore + 1;
     writeUnfinished(engine, version, outcome.detail, count);
+    // Its chats are not kept: nothing was found in them, and a version tried again and again would leave a check's worth of chats and folders each time.
+    discard(made);
     logger.info(`Hold check of ${engine} ${version}: not finished, ${count} in a row (${outcome.detail})`);
+    announceGateSettled(engine, version, "unfinished", count);
     if (count === TELL_AFTER_UNFINISHED) notifyOperatorChannel(`The hold check on ${engine} ${version} could not be finished ${count} times in a row: ${outcome.detail}. Held chats on it say they are being checked.`);
     return;
   }
   writeGate(engine, version, outcome.status, outcome.detail);
-  // The check's chats are not kept once it has passed: a failed check keeps them, for the owners to look at.
-  if (outcome.status === "passed") for (const id of made) { deleteSession(id); removeHeldFolders(id); }
+  // The check's chats are not kept once it has passed, or ended with nothing found: a failed check keeps them, for the owners to look at.
+  if (outcome.status === "passed") discard(made);
+  announceGateSettled(engine, version, outcome.status);
   logger.info(`Hold check of ${engine} ${version}: ${outcome.status}${outcome.detail ? ` (${outcome.detail})` : ""}`);
   if (outcome.status === "failed") notifyOperatorChannel(`The hold check failed on ${engine} ${version}: ${outcome.detail}. Held chats on it say it is not available. Once the engine is fixed or replaced, the operator can have it tried again (POST /api/engines/held-check/retry).`);
 }
 
-/** Boot: a check cut off by the last stop is tried again. */
+function discard(ids: readonly string[]): void {
+  for (const id of ids) { deleteSession(id); removeHeldFolders(id); }
+}
+
+/** Boot: a check cut off by the last stop is tried again, and the chats and folders it had made are not kept. */
 export function resumeHoldChecks(): void {
+  const db = initDb();
+  const cutOff = db.prepare("SELECT engine, version FROM held_engine_checks WHERE status = 'checking'").all() as Array<{ engine: string; version: string }>;
+  for (const { engine, version } of cutOff) {
+    const ids = db.prepare("SELECT id FROM sessions WHERE source = 'held-check' AND source_ref LIKE ? ESCAPE '\\'").pluck().all(`held-check:${engine}:${version.replace(/[\\%_]/g, "\\$&")}:%`) as string[];
+    discard(ids);
+  }
   forgetInterruptedChecks();
 }

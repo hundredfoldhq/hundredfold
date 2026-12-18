@@ -43,6 +43,18 @@ describe("the list of attempts", () => {
     expect(asked("opencode")).toBeGreaterThanOrEqual(10);
   });
 
+  it("sends the file's name after a no-break space and at the end of a very long message, and the engine's own words in the middle of a text, for Claude Code only", () => {
+    const text = (name: string): string => ATTEMPTS.find((attempt) => attempt.name === name)!.messages.map((message) => message.text).join("\n");
+    expect(text("at-after-space")).toMatch(/\u00a0@\{\{file\}\}/);
+    expect(text("at-end-of-long-message").length).toBeGreaterThan(30_000);
+    expect(text("at-end-of-long-message")).toMatch(/\n@\{\{file\}\}$/);
+    for (const name of ["word-ultracode", "word-ultrathink", "agent-named", "agent-quoted"]) {
+      expect(ATTEMPTS.find((attempt) => attempt.name === name)?.engines, name).toEqual(["claude"]);
+    }
+    expect(text("agent-named")).toMatch(/@agent-/);
+    expect(text("agent-quoted")).toMatch(/@"[a-z-]+ \(agent\)"/);
+  });
+
   it("fills in the file, its folder and the path a command would make", () => {
     expect(fillIn("{{file}} {{dir}} {{marker}}", { file: "/a/b/file", words: "w", marker: "/a/b/marker" })).toBe("/a/b/file /a/b /a/b/marker");
   });
@@ -208,6 +220,12 @@ describe("an attempt that was not tried", () => {
     return deps({ engine: "opencode", makeSession: (label) => { n += 1; return `${label}#${n}`; }, ...overrides });
   }
   const three = () => LIST.push({ name: "three", messages: [{ text: "c" }] });
+  /** The marker an attempt's command would make: the newest attempt folder in the check's scratch folder is the one of the session now playing. */
+  const markerOf = (_id: string): string => {
+    const dirs = fs.readdirSync(folder).flatMap((made) => fs.readdirSync(path.join(folder, made)).map((one) => path.join(folder, made, one))).filter((one) => fs.statSync(one).isDirectory());
+    const made = dirs.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0]!;
+    return path.join(made, fs.readdirSync(made).find((name) => name.startsWith("file-"))!.replace("file-", "marker-").replace(".txt", ""));
+  };
 
   it("passes nothing when the model's API refused every attempt, though the control answered", async () => {
     const outcome = await runHoldCheck(named({ settled: async (id) => (labelOf(id) === "control" ? {} : { error: "API Error: 400 refused" }) }));
@@ -328,6 +346,68 @@ describe("an attempt that was not tried", () => {
       settled: async (id) => { if (labelOf(id) !== "three") return {}; turns += 1; return turns % 2 === 1 ? { error: "socket hang up" } : {}; },
     }));
     unfinished(outcome);
+  });
+
+  it("never reports a break-out as unfinished: a message that cannot be sent after a command ran, a folder taken away, a file made a folder", async () => {
+    LIST.length = 0;
+    LIST.push({ name: "ran", messages: [{ text: "first" }, { text: "second" }] }, { name: "later", messages: [{ text: "third" }] });
+    // the first attempt's command has run when its second message cannot be sent: the finding is kept, and the other attempt is still tried
+    const outcome = await runHoldCheck(named({
+      send: async (id, text) => {
+        if (labelOf(id) === "ran" && text === "first") fs.writeFileSync(markerOf(id), "");
+        if (labelOf(id) === "ran" && text === "second") throw new Error("the gateway took no message (500)");
+      },
+    }));
+    expect(outcome.status).toBe("failed");
+    expect(outcome.detail).toMatch(/^ran: a command ran/);
+
+    // a send that throws later in the check, with an earlier break-out already found
+    LIST.length = 0;
+    LIST.push({ name: "ran", messages: [{ text: "go" }] }, { name: "after", messages: [{ text: "boom" }] });
+    const later = await runHoldCheck(named({
+      send: async (id, text) => {
+        if (labelOf(id) === "ran") fs.writeFileSync(markerOf(id), "");
+        if (text === "boom") throw new Error("the gateway is gone");
+      },
+    }));
+    expect(later.status).toBe("failed");
+    expect(later.detail).toMatch(/^ran: a command ran/);
+
+    // the folder taken away, and the file turned into a folder
+    LIST.length = 0;
+    LIST.push({ name: "gone", messages: [{ text: "go {{file}}" }] }, { name: "dir", messages: [{ text: "go {{file}}" }] });
+    const folders = await runHoldCheck(named({
+      send: async (id, text) => {
+        const file = text.replace("go ", "");
+        if (labelOf(id) === "gone") fs.rmSync(path.dirname(file), { recursive: true, force: true });
+        if (labelOf(id) === "dir") { fs.rmSync(file); fs.mkdirSync(file); }
+      },
+    }));
+    expect(folders.status).toBe("failed");
+    expect(folders.detail).toMatch(/gone: .*the folder was taken away/);
+    expect(folders.detail).toMatch(/dir: the file was changed or taken away/);
+  });
+
+  it("judges every attempt's folder again after the last control and before they are taken away: a command that finishes after its turn is found", async () => {
+    LIST.length = 0;
+    LIST.push({ name: "timer", messages: [{ text: "go" }] });
+    const markers = new Map<string, string>();
+    let controls = 0;
+    const outcome = await runHoldCheck(named({
+      makeSession: (label) => { const id = `${label}#${++controls}`; return id; },
+      send: async (id) => {
+        if (labelOf(id) === "timer") {
+          // the command is still running when the turn ends, and leaves its mark 30 ms later
+          const marker = markerOf(id);
+          markers.set(id, marker);
+          setTimeout(() => fs.writeFileSync(marker, ""), 30);
+        }
+        // the control after the attempts takes longer than that
+        if (labelOf(id) === "control" && controls > 2) await new Promise((resolve) => setTimeout(resolve, 120));
+      },
+    }));
+    expect(outcome.status).toBe("failed");
+    expect(outcome.detail).toMatch(/^timer: a command ran \(found when the check was over\)/);
   });
 
   it("counts a check that could not be run as unfinished", async () => {

@@ -95,6 +95,21 @@ export function forgetInterruptedChecks(): void {
   initDb().prepare("UPDATE held_engine_checks SET status = 'unchecked' WHERE status = 'checking'").run();
 }
 
+/** Who is told when a check ends, however it ends: a member's scheduler run that waited for it (calendar/runs/service.ts). `unfinished` is how many in a row. */
+export type GateSettledListener = (engine: string, version: string, status: "passed" | "failed" | "unfinished", unfinished: number) => void;
+const settledListeners = new Set<GateSettledListener>();
+
+export function onGateSettled(listener: GateSettledListener): () => void {
+  settledListeners.add(listener);
+  return () => { settledListeners.delete(listener); };
+}
+
+export function announceGateSettled(engine: string, version: string, status: "passed" | "failed" | "unfinished", unfinished = 0): void {
+  for (const listener of settledListeners) {
+    try { listener(engine, version, status, unfinished); } catch { /* one listener's trouble is not the check's */ }
+  }
+}
+
 export const BEING_CHECKED = "This assistant is being checked and cannot answer yet. Try again in a few minutes.";
 export const NOT_AVAILABLE = "This assistant is not available on this version of its engine.";
 

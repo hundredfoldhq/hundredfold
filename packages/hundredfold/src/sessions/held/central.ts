@@ -67,6 +67,9 @@ async function runHeldSession(
     ...opts,
     held: gate.turn,
     prompt: isHeldMessage(opts.prompt) ? opts.prompt : heldMessage(opts.prompt),
+    // Nothing of a held turn is the operator's own typing, whoever sent it (the check's messages go in through the operator's route): all of it is
+    // plain text to the engine, and its own words in it (`@`, `ultrathink`) are marked as such (shared/plain-prompt.ts).
+    typedText: undefined,
     platformContextRefresh: undefined,
     attachments: undefined,
     cwd: ensureHeldFolder(sessionId),

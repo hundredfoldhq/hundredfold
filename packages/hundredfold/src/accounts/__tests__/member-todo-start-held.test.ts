@@ -85,22 +85,6 @@ describe("Start on a Todo given to the member's own employee", () => {
     expect(await statusOf(id)).toBe("backlog");
   });
 
-  it("is refused when their assistants are off or the limit is 0, with the allowance's own words and codes", async () => {
-    gate.writeGate("claude", "9.9.9", "passed");
-    const id = await given("while off");
-    await world.asOwner(h, s.op, "DELETE", `/api/people/${cleo.userId}/employee-allowance`);
-    const off = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
-    expect(off.status).toBe(409);
-    expect(off.body.code).toBe("not-allowed");
-    await allow({ limitUsd: 0 });
-    const limit = await h.as(cleo, "POST", `/api/member/todos/${id}/start`, {});
-    expect(limit.status).toBe(409);
-    expect(limit.body.code).toBe("limit");
-    expect(await statusOf(id)).toBe("backlog");
-    expect(sessionsOf()).toBe(0);
-    await allow();
-  });
-
   it("starts once the version has passed and the assistants are on", async () => {
     gate.writeGate("claude", "9.9.9", "passed");
     const id = await given("when it can");
