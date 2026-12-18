@@ -8,13 +8,13 @@ import { useSkills } from '@/hooks/use-skills'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
 import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
 import {
-  COMPOSER_ATTACH_BUTTON_CLASS, COMPOSER_PLUS_GLYPH, COMPOSER_SEND_ARROW, COMPOSER_SEND_BASE_CLASS, COMPOSER_SEND_IDLE_CLASS,
+  COMPOSER_ATTACH_BUTTON_CLASS, COMPOSER_PLUS_GLYPH, COMPOSER_SEND_ARROW, COMPOSER_SEND_BASE_CLASS, InterruptGlyph, SendLaterGlyph, COMPOSER_SEND_IDLE_CLASS,
   COMPOSER_SEND_READY_CLASS, COMPOSER_TEXTAREA_CLASS, COMPOSER_TOOLBAR_CLASS, ComposerCard,
 } from './composer-parts'
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { refuseOversizeAttachments } from '@/lib/native-attachment-limit'
-import { ChevronUp, Clock, Send, X } from '@/components/ui/icon'
+import { Queue } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { canScheduleSend, scheduleHint, SCHEDULE_LONG_PRESS_MS, SCHEDULE_NEEDS_TEXT, SEND_BUTTON_HINT, SEND_BUTTON_LABEL, sendButtonMode, type SendButtonMode } from './send-button-mode'
@@ -849,7 +849,7 @@ export function ChatInput({
                 • idle      — empty field, nothing running (muted, inert)
                 • send      — a draft, nothing running (solid accent arrow)
                 • queue     — a draft while a turn runs, delivery `queue`
-                              (accent-tinted clock: waits, never red)
+                              (accent-tinted queue list: waits, never red)
                 • interrupt — a draft while a turn runs, delivery `now`
                               (red-ringed plane with a cross: cancels the turn)
                 • stop      — no draft, a turn running (solid red square)
@@ -926,22 +926,17 @@ export function ChatInput({
                     <rect x="4" y="4" width="16" height="16" rx="2" />
                   </svg>
                 </span>
-                {/* Queue: a clock, "this goes after the running turn" */}
+                {/* Queue: a list with a play mark, "this waits in line behind the running turn" (a clock is Send later's) */}
                 <span {...glyph('queue', ['queue'])}>
-                  <Clock size={24} />
+                  <Queue size={24} />
                 </span>
                 {/* Interrupt: the send plane with a cross badge, "cancel, then send" */}
                 <span {...glyph('interrupt', ['interrupt'])}>
-                  <span className="relative flex">
-                    <Send size={22} />
-                    <span className="absolute -bottom-1 -right-1.5 flex h-[14px] w-[14px] items-center justify-center rounded-full bg-[var(--danger)] text-[var(--danger-foreground)]">
-                      <X size={11} />
-                    </span>
-                  </span>
+                  <InterruptGlyph />
                 </span>
               </button>
-              {/* Schedule: the segment beside Send. A popover from the chevron on a pointer device, the sheet from the clock on
-                  touch (which also has the long press on Send and the + menu). */}
+              {/* Schedule: the segment beside Send. A popover from it on a pointer device, the sheet on
+                  touch; the same Send later glyph on both (touch also has the long press on Send and the + menu). */}
               {onSchedule && (touch ? (
                 <button
                   type="button"
@@ -955,7 +950,7 @@ export function ChatInput({
                   onClick={() => openSchedule('sheet')}
                   className={segmentClass}
                 >
-                  <Clock size={16} aria-hidden />
+                  <SendLaterGlyph on={canSchedule} />
                 </button>
               ) : (
                 <Popover open={scheduleShell === 'popover'} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
@@ -970,7 +965,7 @@ export function ChatInput({
                       onPointerDown={(e) => e.stopPropagation()}
                       className={segmentClass}
                     >
-                      <ChevronUp size={15} aria-hidden />
+                      <SendLaterGlyph size={18} on={canSchedule} />
                     </button>
                   </PopoverTrigger>
                   <PopoverContent
