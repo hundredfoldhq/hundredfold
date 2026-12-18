@@ -295,3 +295,30 @@ describe("one refused removal, and an owner who turns them on meanwhile", () => 
     appQueryClient.clear()
   })
 })
+
+describe("an employee whose file can no longer be read", () => {
+  it("is shown without a name, with Remove as its only action, and asked once more before it goes", async () => {
+    api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [own(), { name: "assistant-ab12cd", unreadable: true }] }))
+    api.removeMemberEmployee.mockResolvedValue({ deleted: "assistant-ab12cd", todos: [], chatsKept: true })
+    renderPage()
+    const card = await screen.findByTestId("employee-assistant-ab12cd")
+    expect(within(card).getByTestId("employee-unreadable").textContent).toBe("An employee that can no longer be read")
+    expect(card.textContent).not.toContain("assistant-ab12cd")
+    expect(within(card).queryByRole("button", { name: /Change|New chat|Start a chat/ })).toBeNull()
+    fireEvent.click(within(card).getByRole("button", { name: /^Remove/ }))
+    expect(within(card).getByRole("group").textContent).toContain("Its chats are kept")
+    fireEvent.click(within(within(card).getByRole("group")).getByRole("button", { name: "Remove" }))
+    await waitFor(() => expect(api.removeMemberEmployee).toHaveBeenCalledWith("assistant-ab12cd"))
+  })
+
+  it("says why a refusal happened on its own card", async () => {
+    api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [own(), { name: "assistant-ab12cd", unreadable: true }] }))
+    api.removeMemberEmployee.mockRejectedValue(new AccountsError(409, "This employee is working on TST-4 now.", undefined, "employee_working"))
+    renderPage()
+    const card = await screen.findByTestId("employee-assistant-ab12cd")
+    fireEvent.click(within(card).getByRole("button", { name: /^Remove/ }))
+    fireEvent.click(within(within(card).getByRole("group")).getByRole("button", { name: "Remove" }))
+    expect((await within(card).findByTestId("remove-employee-error")).textContent).toContain("is working on TST-4")
+    expect(within(screen.getByTestId("employee-sams-planner")).queryByTestId("remove-employee-error")).toBeNull()
+  })
+})

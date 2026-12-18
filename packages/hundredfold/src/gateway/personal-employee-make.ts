@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import {
-  acceptPersonalEmployeeChange, employeeStanding, fingerprintOf, freshPersonalEmployeeName, personalSlots, personIsActiveOwner, recordPersonalEmployee, removePersonalEmployee,
+  acceptPersonalEmployeeChange, employeeStanding, fingerprintOf, freshPersonalEmployeeName, isPersonalDepartmentOf, personalSlots, personIsActiveOwner, recordPersonalEmployee, removePersonalEmployee,
 } from "../calendar/privacy/personal-employees.js";
 import { operatorMode } from "../calendar/operator-mode.js";
 import { initDb } from "../shared/db.js";
@@ -152,6 +152,26 @@ export function unmakeOwnEmployee(host: BoardHost, name: string, department: str
   removePersonalEmployee(db, name);
   const file = employeeYamlPaths(path.join(resolveHundredfoldHome(), "org")).get(name);
   if (file) {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch (error) {
+      logger.warn(`personal employee ${name}: its file could not be removed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  refreshOrg(host.getConfig());
+  host.emit?.("company:changed", { entity: "department", action: "updated", id: department });
+}
+
+/**
+ * Take away a row of theirs whose file cannot be read (gone, broken, or moved out of their department), and the file it was made as in their own
+ * department: that file by that name and no other, so that a repaired file does not come back with no row behind it.
+ */
+export function unmakeUnreadableEmployee(host: BoardHost, name: string, department: string, person: string): void {
+  const db = initDb();
+  removePersonalEmployee(db, name);
+  const dir = path.join(resolveHundredfoldHome(), "org", department);
+  const file = path.join(dir, `${name}.yaml`);
+  if (isPersonalDepartmentOf(db, department, person) && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name) && path.dirname(file) === dir) {
     try {
       fs.rmSync(file, { force: true });
     } catch (error) {

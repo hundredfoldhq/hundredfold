@@ -469,6 +469,26 @@ export function personalEmployeesOf(db: DatabaseType, person: string): string[] 
   return names.filter((name) => personalEmployeeStanding(db, name)?.person === person);
 }
 
+/** The row of a personal employee, from the table alone: whose it is and the department its file was made in. */
+export function personalEmployeeRowOf(db: DatabaseType, employee: string): { person: string; department: string } | undefined {
+  const row = rowOf(db, employee);
+  return row ? { person: row.person, department: row.department } : undefined;
+}
+
+/**
+ * The rows of this person's that stand for no employee they can read: the file is gone, broken (so not on the roster), or no longer in their
+ * personal department. They count towards what a person may have, so the person has to be able to take them away.
+ */
+export function unreadableEmployeesOf(db: DatabaseType, person: string): string[] {
+  const names = db.prepare("SELECT employee FROM personal_employees WHERE person = ? ORDER BY employee").pluck().all(person) as string[];
+  return names.filter((name) => personalEmployeeStanding(db, name)?.person !== person);
+}
+
+/** Whether `department` is the personal department of this person's own board. */
+export function isPersonalDepartmentOf(db: DatabaseType, department: string, person: string): boolean {
+  return personalOwnerOf(db, department) === person;
+}
+
 /** Every employee named by the personal-employees table: the ones the organisation's route and bulk writes leave alone. */
 export function personalEmployeeNames(db: DatabaseType): Set<string> {
   return new Set(db.prepare("SELECT employee FROM personal_employees").pluck().all() as string[]);

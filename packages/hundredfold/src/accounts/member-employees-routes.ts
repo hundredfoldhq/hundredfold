@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
-import { changedOutside, isOwnEmployeeOf, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
+import { changedOutside, isOwnEmployeeOf, personalEmployeeRowPerson, personalEmployeesOf, unreadableEmployeesOf } from "../calendar/privacy/personal-employees.js";
 import { memberChoices, type MemberChoices } from "../gateway/member-employee-choice.js";
 import { memberMakeRefusal, MEMBER_EMPLOYEES_MAX, type MakeRefusal } from "../gateway/member-employees-rule.js";
 import { orgRegistry } from "../gateway/org-registry.js";
@@ -66,7 +66,9 @@ function list(ctx: MemberRouteContext): void {
   const person = memberIdentity(ctx.principal.userId);
   const roster = orgRegistry(configOf(ctx));
   const employees = personalEmployeesOf(db, person).flatMap((name) => roster.get(name) ?? []);
-  json(ctx.res, { employees: employees.map((employee) => viewOf(db, employee)), ...makeStanding(db, configOf(ctx), person) });
+  // A row whose file cannot be read is listed by its id and a flag and nothing else: it has no name to show, and Remove is all it has.
+  const unreadable = unreadableEmployeesOf(db, person).map((name) => ({ name, unreadable: true }));
+  json(ctx.res, { employees: [...employees.map((employee) => viewOf(db, employee)), ...unreadable], ...makeStanding(db, configOf(ctx), person) });
 }
 
 /** A JSON object with only the four fields, or undefined once the refusal is written. */
@@ -163,14 +165,15 @@ function stopChatsOf(ctx: MemberRouteContext, name: string): void {
 }
 
 async function remove(ctx: MemberRouteContext): Promise<void> {
-  if (!ownEmployee(ctx)) return;
+  const name = ctx.params.name ?? "";
+  const person = memberIdentity(ctx.principal.userId);
+  // Theirs by its row, which is what is left of an employee whose file is gone or cannot be read; anything else answers as a name nobody made.
+  if (personalEmployeeRowPerson(ctx.deps.accounts.getDb(), name) !== person) return notFound(ctx.res);
   const body = await readJsonBody(ctx.req, ctx.res, { allowEmpty: true, maxBytes: 1024 });
   if (!body.ok) return;
-  const current = ownEmployee(ctx);
-  if (!current) return;
-  const removed = removeOwnEmployee(hostOf(ctx), memberIdentity(ctx.principal.userId), current.name);
+  const removed = removeOwnEmployee(hostOf(ctx), person, name);
   if (!removed.ok) return "gone" in removed ? notFound(ctx.res) : json(ctx.res, removed.body, removed.status);
-  stopChatsOf(ctx, current.name);
+  stopChatsOf(ctx, name);
   json(ctx.res, { deleted: removed.deleted, todos: removed.todos, chatsKept: true });
 }
 

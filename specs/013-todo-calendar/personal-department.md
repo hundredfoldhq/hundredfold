@@ -672,6 +672,11 @@ are none of them a member, and `HELD_ROUTES` has none of these). They are the on
 - **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
   also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words: a chat of it reads `closed` with `employeeRemoved`, and the page says so and offers no place to write. An employee that is not
   theirs answers as a made-up name does: the same status and body.
+- **A row whose file can no longer be read** (deleted by hand, broken so it is not on the roster, or moved out of their department) still counts towards the ten, so it has to be removable.
+  `GET /api/member/employees` lists it as its id and `unreadable: true` and nothing else (the screen says "An employee that can no longer be read", with Remove as its only action), and
+  `PATCH` on it answers as a made-up name. `DELETE` takes it away through the same removal (409 while it works on a Todo, off the Todos in backlog and blocked and off calendars, running chats ended, chats
+  kept) and deletes its own file in the member's own personal department, that file by that name and no other, so a repaired file does not come back with no row behind it. Only a board member's own:
+  another member's, an owner's and an unknown name answer as a made-up name does.
 - **The file name has none of the member's words in it.** A member's employee is filed as `assistant-` and six random hex characters (`personal-employee-make.ts`, chosen inside the write by whether the
   person is an active owner, still through `freshPersonalEmployeeName`, so never a name a session has used), and an owner's still comes from theirs. The name is what the roster, the mentions and every bare
   employee name use, so a member's words in it could take over one that means something (the portal's mention) or show that a company employee of that name exists (`alice-2`). The member is shown the display name wherever a name belongs, never the file name: `GET /api/member/people` always names their own employees (so the app names one that holds no Todo yet), a Todo given to one they removed reads as given to no one, and a chat with one they removed is with "A removed employee".

@@ -384,6 +384,119 @@ describe("removing one", () => {
   });
 });
 
+describe("a row whose file can no longer be read", () => {
+  const fileOf = async (m: Member, name: string): Promise<string> =>
+    path.join(orgDir(), (await mine(m, "GET", "/api/member/boards/personal")).body.department as string, `${name}.yaml`);
+  const reload = async (): Promise<void> => (await import("./personal-world.js")).reloadOrg(h);
+  const gone = async (m: Member, name: string): Promise<void> => { fs.rmSync(await fileOf(m, name)); await reload(); };
+  const broken = async (m: Member, name: string): Promise<void> => { fs.writeFileSync(await fileOf(m, name), "name: [unclosed\n  - : :"); await reload(); };
+  const unreadableOf = (reply: { body: { employees: Array<Record<string, unknown>> } }, name: string) => reply.body.employees.find((one) => one.name === name);
+
+  for (const [how, spoil] of [["deleted by hand", gone], ["broken", broken]] as const) {
+    it(`lists one whose file is ${how} with its id and a flag and nothing else, answers PATCH as a made-up name, and removes it`, async () => {
+      const one = await made(cleo, { displayName: "Secret words in the name" });
+      const other = await made(cleo);
+      await spoil(cleo, one.name);
+      const list = await mine(cleo, "GET", "/api/member/employees");
+      expect(unreadableOf(list, one.name)).toEqual({ name: one.name, unreadable: true });
+      expect(unreadableOf(list, other.name)).toMatchObject({ displayName: GOOD.displayName });
+      expect(list.text).not.toContain("Secret words");
+      const [patch, reference] = [await mine(cleo, "PATCH", `/api/member/employees/${one.name}`, { persona: "x" }), await mine(cleo, "PATCH", "/api/member/employees/no-such-employee", { persona: "x" })];
+      expect({ status: patch.status, text: patch.text }).toEqual({ status: reference.status, text: reference.text });
+      const siblings = fs.readdirSync(path.dirname(await fileOf(cleo, other.name))).sort();
+      const removed = await mine(cleo, "DELETE", `/api/member/employees/${one.name}`);
+      expect(removed.status, removed.text).toBe(200);
+      expect(rows(personOf(cleo))).toBe(h.db.prepare("SELECT COUNT(*) FROM personal_employees WHERE person = ? AND employee <> ?").pluck().get(personOf(cleo), one.name));
+      expect(h.db.prepare("SELECT 1 FROM personal_employees WHERE employee = ?").get(one.name)).toBeUndefined();
+      // Its own file is gone with it and nothing else is: a repaired file does not come back with no row behind it.
+      expect(fs.existsSync(await fileOf(cleo, one.name))).toBe(false);
+      expect(fs.readdirSync(path.dirname(await fileOf(cleo, other.name))).sort()).toEqual(siblings.filter((file) => file !== `${one.name}.yaml`));
+      expect(unreadableOf(await mine(cleo, "GET", "/api/member/employees"), one.name)).toBeUndefined();
+      expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(404);
+      await mine(cleo, "DELETE", `/api/member/employees/${other.name}`);
+    });
+  }
+
+  it("is removed as any removal is: refused while it works on a Todo, then off the Todos in backlog and blocked, with its running chats ended and its chats kept", async () => {
+    const one = await made(cleo);
+    const board = (await mine(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+    const todo = async (title: string): Promise<string> => { const r = await mine(cleo, "POST", `/api/member/boards/${board}/todos`, { title }); return r.body.workItem?.id ?? r.body.todo?.id ?? r.body.id; };
+    const [working, waiting] = [await todo("Working"), await todo("Waiting")];
+    h.db.prepare("UPDATE work_items SET assignee = ?, status = 'executing' WHERE id = ?").run(one.name, working);
+    h.db.prepare("UPDATE work_items SET assignee = ?, status = 'backlog' WHERE id = ?").run(one.name, waiting);
+    const { createSession, updateSession } = await import("../../sessions/registry.js");
+    const chat = createSession({
+      engine: "claude", source: "web", sourceRef: `un:${Math.random()}`, sessionKey: `un:${Math.random()}`, employee: one.name, model: "sonnet", people: [personOf(cleo)],
+      held: { person: personOf(cleo), toolset: "held-chat", tools: ["held_check"] },
+    } as never).id;
+    updateSession(chat, { status: "running" });
+    await broken(cleo, one.name);
+    const refused = await mine(cleo, "DELETE", `/api/member/employees/${one.name}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: "employee_working", todos: [working] });
+    expect(refused.text).not.toContain("assistant-x");
+    expect(h.db.prepare("SELECT 1 FROM personal_employees WHERE employee = ?").get(one.name)).toBeTruthy();
+    h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(working);
+    kills.length = 0;
+    const removed = await mine(cleo, "DELETE", `/api/member/employees/${one.name}`);
+    expect(removed.status, removed.text).toBe(200);
+    expect(removed.body.todos).toEqual([waiting]);
+    expect(h.db.prepare("SELECT assignee FROM work_items WHERE id = ?").pluck().get(waiting)).toBeNull();
+    expect(kills).toEqual([chat]);
+    expect(h.db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(chat)).toBeTruthy();
+    h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(working);
+  });
+
+  it("is another member's, and answered as a made-up name, however broken it is; nothing of it is touched", async () => {
+    const theirs = await made(bo);
+    await broken(bo, theirs.name);
+    const file = await fileOf(bo, theirs.name);
+    const before = fs.readFileSync(file, "utf-8");
+    const reference = await mine(cleo, "DELETE", "/api/member/employees/no-such-employee");
+    const reply = await mine(cleo, "DELETE", `/api/member/employees/${theirs.name}`);
+    expect({ status: reply.status, text: reply.text }).toEqual({ status: reference.status, text: reference.text });
+    expect(h.db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(theirs.name)).toBe(personOf(bo));
+    expect(fs.readFileSync(file, "utf-8")).toBe(before);
+    expect(JSON.stringify(await mine(cleo, "GET", "/api/member/employees"))).not.toContain(theirs.name);
+    expect((await mine(bo, "DELETE", `/api/member/employees/${theirs.name}`)).status).toBe(200);
+  });
+
+  it("frees its place among the ten: at ten with one broken they are still at the limit, and removing it lets them make one", async () => {
+    const names: string[] = [];
+    for (let at = 0; at < 10; at++) names.push((await made(bo, { displayName: `Ten ${at}` })).name);
+    await broken(bo, names[3]);
+    expect((await mine(bo, "GET", "/api/member/employees")).body).toMatchObject({ mayMakeEmployees: false, makeRefusal: { code: "employees_at_limit" } });
+    expect((await mine(bo, "POST", "/api/member/employees", GOOD)).status).toBe(409);
+    expect((await mine(bo, "DELETE", `/api/member/employees/${names[3]}`)).status).toBe(200);
+    const eleventh = await mine(bo, "POST", "/api/member/employees", GOOD);
+    expect(eleventh.status, eleventh.text).toBe(201);
+    for (const name of [...names.filter((_, at) => at !== 3), eleventh.body.employee.name]) await mine(bo, "DELETE", `/api/member/employees/${name}`);
+  });
+
+  it("is never one of an owner's: the member's route does not remove a row that is an owner's", async () => {
+    const { makeOwnEmployee } = await import("../../gateway/personal-employee-make.js");
+    const host = { getConfig: () => h.context.getConfig(), emit: () => {} };
+    const board = (await mine(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+    const ownerMade = makeOwnEmployee(host as never, s.op.slot, board, { displayName: "Owners one", persona: "p", engine: "claude", model: "sonnet" });
+    expect(ownerMade.ok).toBe(true);
+    if (!ownerMade.ok) return;
+    fs.rmSync(path.join(orgDir(), board, `${ownerMade.name}.yaml`));
+    await reload();
+    const reply = await mine(cleo, "DELETE", `/api/member/employees/${ownerMade.name}`);
+    expect(reply.status).toBe(404);
+    expect(h.db.prepare("SELECT 1 FROM personal_employees WHERE employee = ?").get(ownerMade.name)).toBeTruthy();
+    // The shared removal itself holds the same line, whichever route asks: not another member's row, and not an owner's own (the owner's route is as it was).
+    const { removeOwnEmployee } = await import("../../gateway/personal-employee-remove.js");
+    const theirs = await made(bo);
+    fs.rmSync(path.join(orgDir(), (await mine(bo, "GET", "/api/member/boards/personal")).body.department as string, `${theirs.name}.yaml`));
+    await reload();
+    expect(removeOwnEmployee(host as never, personOf(cleo), theirs.name)).toMatchObject({ ok: false, status: 404, gone: true });
+    expect(removeOwnEmployee(host as never, s.op.slot, ownerMade.name)).toMatchObject({ ok: false, status: 404, gone: true });
+    expect(h.db.prepare("SELECT COUNT(*) FROM personal_employees WHERE employee IN (?, ?)").pluck().get(theirs.name, ownerMade.name)).toBe(2);
+    h.db.prepare("DELETE FROM personal_employees WHERE employee IN (?, ?)").run(ownerMade.name, theirs.name);
+  });
+});
+
 describe("an employee that is not theirs", () => {
   it("is answered exactly as a made-up name is, for change and for removal, and is left as it was", async () => {
     const theirs = await made(bo, { displayName: "Bos secret helper" });

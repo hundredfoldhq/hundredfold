@@ -210,6 +210,20 @@ export const MEMBER_EMPLOYEE_SCREENS = [
     ])),
     ...BLOCK_SW,
   },
+  {
+    name: 'member-employees-unreadable', title: 'Member, one whose file can no longer be read: no name, and Remove', url: () => '/employees', ready: 'Plan my week',
+    setup: async (page) => { await member(page); await withEmployees(standing({ employees: [OWN(PLANNER), { name: 'assistant-3f9a1c', unreadable: true }, OWN(RESEARCHER)] }))(page) },
+    prepare: async (page) => { await page.getByRole('button', { name: /^Remove An employee that can no longer be read/ }).click(); await page.getByRole('group').first().scrollIntoViewIfNeeded() },
+    ...BLOCK_SW,
+  },
+  {
+    name: 'member-employee-chat-removed', title: 'Member, a chat with an employee they removed: kept to read, no place to write', url: () => '/employees/chat-week', ready: 'You removed this employee',
+    setup: onlyChat(opened({ status: 'interrupted', closed: true, employeeRemoved: true, employeeName: 'A removed employee', stopped: { by: 'you', reason: 'removed', at: ago(2) } }, [
+      message('m1', 'user', 'What is on this week?'),
+      message('m2', 'assistant', 'Two meetings and the dentist on Friday.'),
+    ])),
+    ...BLOCK_SW,
+  },
   { name: 'people-employees-off', title: 'People, a member whose employees were never allowed', ...PEOPLE, setup: owner(null, MONTH, { ...USE, employees: [], chats: [] }), prepare: openEmployees },
   { name: 'people-employees', title: 'People, a member whose employees are allowed and in use', ...PEOPLE, setup: owner(ALLOWED, { ...MONTH, costUsd: 27.75, chatsCostUsd: 24.2, runsCostUsd: 3.55, chats: 5, runs: 12 }, USE), prepare: openEmployees },
   {

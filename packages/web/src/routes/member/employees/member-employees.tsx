@@ -11,9 +11,9 @@ import { accountsErrorText } from "@/components/people/errors"
 import { EmployeeForm } from "@/components/people/own-employees"
 import { RemoveControl } from "@/components/people/remove-control"
 import { engineDisplayName } from "@/lib/engine-names"
-import type { MemberChatListWire, MemberChatWire, MemberEmployeesWire, MemberOwnEmployeeWire } from "@/lib/accounts-api"
+import type { MemberChatListWire, MemberChatWire, MemberEmployeesWire, MemberOwnEmployeeWire, MemberUnreadableEmployeeWire } from "@/lib/accounts-api"
 import { formatRelativeTime } from "@/routes/todos/util"
-import { chatTitle, MACHINE_NOTICE, NONE_YET, NONE_YET_MAY, phaseOf, PHASE_LABEL, REMOVE_QUESTION, stoppedWords } from "./employee-words"
+import { chatTitle, MACHINE_NOTICE, NONE_YET, NONE_YET_MAY, phaseOf, PHASE_LABEL, REMOVE_QUESTION, stoppedWords, UNREADABLE_REMOVE_QUESTION, UNREADABLE_WORDS } from "./employee-words"
 import { firstChoice, memberEnginePicker } from "./engine-picker"
 import { useChatChanges, useMemberChatList } from "./use-member-chats"
 import { useEmployeeChanges, useMemberEmployees } from "./use-member-employees"
@@ -110,6 +110,22 @@ type Changes = ReturnType<typeof useEmployeeChanges>
 /** The mutations are shared by every card, so each says whose it was: an error is shown on the card it is about and on no other. */
 function failuresOf(changes: Changes, name: string): { removeFailed: boolean; changeFailed: boolean } {
   return { removeFailed: changes.remove.isError && changes.remove.variables === name, changeFailed: changes.change.isError && changes.change.variables?.name === name }
+}
+
+/** One whose file can no longer be read: no name, nothing to change or to chat with, and Remove, which takes the place back. */
+function UnreadableCard({ employee, changes }: { employee: MemberUnreadableEmployeeWire; changes: Changes }) {
+  const busy = changes.change.isPending || changes.remove.isPending
+  return (
+    <li data-testid={`employee-${employee.name}`} className="flex flex-col">
+      <div className="flex min-h-[64px] flex-wrap items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)]">
+        <div className="min-w-32 flex-1 text-[length:var(--text-subheadline)] text-[var(--text-secondary)]" data-testid="employee-unreadable">{UNREADABLE_WORDS}</div>
+        <RemoveControl name={UNREADABLE_WORDS} isSelf={false} busy={busy} onRemove={() => changes.remove.mutate(employee.name)} question={UNREADABLE_REMOVE_QUESTION} />
+      </div>
+      {changes.remove.isError && changes.remove.variables === employee.name && (
+        <p role="alert" data-testid="remove-employee-error" className={`px-[var(--space-4)] pb-[var(--space-3)] ${ERROR}`}>{accountsErrorText(changes.remove.error, "Couldn't remove it.")}</p>
+      )}
+    </li>
+  )
 }
 
 function EmployeeCard({ employee, picker, changes }: { employee: MemberOwnEmployeeWire; picker: ReturnType<typeof memberEnginePicker>; changes: Changes }) {
@@ -217,7 +233,7 @@ function Loaded({ standing, pages, more, loadingMore, onMore, archived, onArchiv
         <h2 className={HEAD}>Employees</h2>
         {standing.employees.length === 0
           ? <p data-testid="employees-none" className={`${CARD} px-[var(--space-4)] py-[var(--space-4)] ${NOTE}`}>{standing.mayMakeEmployees ? NONE_YET_MAY : NONE_YET}</p>
-          : <ul className={`flex flex-col divide-y divide-[var(--separator)] overflow-hidden ${CARD}`}>{standing.employees.map((employee) => <EmployeeCard key={employee.name} employee={employee} picker={picker} changes={changes} />)}</ul>}
+          : <ul className={`flex flex-col divide-y divide-[var(--separator)] overflow-hidden ${CARD}`}>{standing.employees.map((employee) => "unreadable" in employee ? <UnreadableCard key={employee.name} employee={employee} changes={changes} /> : <EmployeeCard key={employee.name} employee={employee} picker={picker} changes={changes} />)}</ul>}
       </section>
       <AddEmployee standing={standing} picker={picker} changes={changes} />
       <div className="flex items-center justify-between gap-2 px-[var(--space-2)]">

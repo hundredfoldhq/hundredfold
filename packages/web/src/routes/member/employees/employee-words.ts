@@ -20,6 +20,10 @@ export const REMOVE_QUESTION = (name: string): string =>
 /** What stands over a chat with an employee they removed: it is kept to read, and takes no more words. */
 export const EMPLOYEE_REMOVED_WORDS = "You removed this employee. The chat is kept so you can read it, but it takes no more words. Start a new chat with another employee."
 
+/** What stands where an employee's name would, for one whose file can no longer be read: it has no name to show, and Remove is all it has. */
+export const UNREADABLE_WORDS = "An employee that can no longer be read"
+export const UNREADABLE_REMOVE_QUESTION = "Remove this employee? Its chats are kept and can still be read, but it takes no more words. It comes off its Todos; one it is working on now has to stop first."
+
 /** Who ended a chat, and why, as the member reads it. `undefined` where nothing ended it. */
 export function stoppedWords(stop: MemberChatStopWire | null): string | undefined {
   if (!stop) return undefined

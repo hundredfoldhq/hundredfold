@@ -1063,6 +1063,8 @@ They may add one only while all of this holds, and when it does not the screen s
 - the engines have been checked on this machine (until then the answer is "being checked" and nobody can add one);
 - they have fewer than ten.
 
+An employee whose file was deleted or broken by hand still counts towards the ten; it is listed as "An employee that can no longer be read", and Remove takes it, and its file, away.
+
 Changing and removing stay possible when their employees are off, except to an engine or a model that was not ticked. Removing one takes it off its
 Todos in backlog and blocked, keeps its chats (which can still be read and take no more words), and is refused while it is working on a Todo.
 

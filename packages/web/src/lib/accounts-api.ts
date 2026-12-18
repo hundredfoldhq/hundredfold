@@ -264,9 +264,15 @@ export interface MemberOwnEmployeeWire {
   file?: { persona: string; engine: string; model: string | null }
 }
 
+/** One of theirs whose file can no longer be read (gone, broken or moved): only its id, which counts towards the most they may have, and Remove. */
+export interface MemberUnreadableEmployeeWire {
+  name: string
+  unreadable: true
+}
+
 /** Their employees, whether they may make one (and if not why), the most they may have, and what they may make one of. */
 export interface MemberEmployeesWire {
-  employees: MemberOwnEmployeeWire[]
+  employees: Array<MemberOwnEmployeeWire | MemberUnreadableEmployeeWire>
   mayMakeEmployees: boolean
   makeRefusal?: MemberMakeRefusalWire
   max: number
