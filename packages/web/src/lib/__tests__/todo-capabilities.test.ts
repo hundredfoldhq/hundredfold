@@ -13,8 +13,10 @@ function node(partial: Partial<WorkItemTreeNodeWire> & { id: string }, children:
 describe("member-only trees", () => {
   it("lets a member give, take off and start their own employee on their personal board only, where they collaborate", () => {
     for (const role of ["collaborator", "owner"] as const) {
-      expect(memberCapabilities(role, false, true).employee).toBe(true)
-      expect(memberCapabilities(role, false, false).employee).toBe(false)
+      expect(memberCapabilities(role, true, true).employee).toBe(true)
+      expect(memberCapabilities(role, true, false).employee).toBe(false)
+      // A company employee elsewhere in the tree: the gateway lets them only comment.
+      expect(memberCapabilities(role, false, true).employee).toBe(false)
     }
     expect(memberCapabilities("viewer", true, true).employee).toBe(false)
     expect(movedCapabilities(true).employee).toBe(false)
@@ -33,6 +35,15 @@ describe("member-only trees", () => {
   it("fails on one Todo the operator or an employee made, however deep", () => {
     expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2" }, [node({ id: "A-3", createdBy: "operator" })])]))).toBe(false)
     expect(isMemberOnlyTree(node({ id: "A-1", createdBy: "hundredfold-dev" }))).toBe(false)
+  })
+
+  it("on their own personal board keeps counting while every assignee is one of their own, whatever status their employee reached", () => {
+    const own = (name: string) => name === "mine"
+    const tree = node({ id: "A-1", assignee: "mine", status: "executing" }, [node({ id: "A-2", status: "in_review" }), node({ id: "A-3", assignee: "mine", status: "blocked" })])
+    expect(isMemberOnlyTree(tree, own)).toBe(true)
+    expect(isMemberOnlyTree(tree)).toBe(false)
+    expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", assignee: "company-dev" })]), own)).toBe(false)
+    expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", createdBy: "operator" })]), own)).toBe(false)
   })
 
   it("fails on an assignee anywhere in the tree", () => {

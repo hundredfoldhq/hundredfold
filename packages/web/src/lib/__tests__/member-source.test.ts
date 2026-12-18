@@ -331,6 +331,12 @@ describe("member request source", () => {
     expect(calls()).toEqual([{ path: "/api/member/todos/A-1", method: "PATCH", body: edited }])
   })
 
+  it("refuses an edit that takes the employee off and changes something else, rather than dropping the rest", async () => {
+    const res = await source("/api/work-items/A-1", { method: "PATCH", ...json, body: JSON.stringify({ assignee: null, title: "New", expectedVersion: 3, idempotencyKey: "k" }) })
+    expect(res.status).toBe(400)
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it("starts the Todo's employee on the member's start route with an empty body, and refuses a start for later", async () => {
     await source("/api/work-items/A-1/dispatch", { method: "POST", ...json, body: "{}" })
     expect(calls()).toEqual([{ path: "/api/member/todos/A-1/start", method: "POST", body: {} }])

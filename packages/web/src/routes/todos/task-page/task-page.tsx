@@ -29,7 +29,7 @@ import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
 import { MovedLabel } from "../moved-label"
-import { mayGive } from "../own-employees"
+import { isOwnEmployee, mayGive } from "../own-employees"
 import { MemberCreatorProvider } from "../pickers/picker-contents"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { isMemberIdentity } from "../attribution"
@@ -112,7 +112,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const member = useMember()
   const moved = item?.movedToAnotherBoard === true
   const canReopen = item?.status === "cancelled" && item.memberCanReopen === true
-  const baseCaps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null, item?.personalBoard === true)
+  const org = useOrg()
+  // Their own employees are the personal board's department's; the tree stays theirs to edit while every assignee in it is one of those.
+  const isOwn = useCallback((name: string) => isOwnEmployee(org.data?.employees ?? [], { department: item?.department ?? null, personalBoard: item?.personalBoard === true ? true : undefined }, name), [org.data?.employees, item?.department, item?.personalBoard])
+  const baseCaps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null, item?.personalBoard === true, isOwn)
   const memberGrants = useMemberGrants()
   const visibleToMembers = useVisibleToMembers(rootNode ? rootNode.department : item?.department, moved)
   // The operator changing who holds a Todo a board member made is told what that does to the member's access.
@@ -121,7 +124,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // While that root is open its creator reads everything written on it, wherever it now sits.
   const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? memberCreator.identity : null
 
-  const org = useOrg()
   // An employee "Added before" holds it as the company's: the gateway lets a member only comment there, so none of giving or starting is offered.
   const caps = useMemo(
     () => (baseCaps.employee && item && !mayGive(org.data?.employees ?? [], item, "member") ? { ...baseCaps, employee: false } : baseCaps),

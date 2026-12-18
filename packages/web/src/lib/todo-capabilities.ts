@@ -46,13 +46,14 @@ export const OPERATOR_CAPABILITIES: TodoCapabilities = {
  *  and none has been put to work. The tree wire carries no session link, so a status an agent
  *  reaches (executing, in review, blocked, cancelled) stands in for "an agent has been here";
  *  the gateway checks the real condition on each write. */
-export function isMemberOnlyTree(root: WorkItemTreeNodeWire | undefined): boolean {
+export function isMemberOnlyTree(root: WorkItemTreeNodeWire | undefined, isOwn?: (assignee: string) => boolean): boolean {
   if (!root) return false
+  // On their own personal board (`isOwn` given) the gateway counts the tree while every assignee in it is one of their own, and a
+  // status their employee reached is no mark against it; anywhere else an assignee or such a status ends it.
+  const held = (node: WorkItemTreeNodeWire): boolean =>
+    isOwn ? !node.assignee || isOwn(node.assignee) : !node.assignee && (node.status === "backlog" || node.status === "done")
   const only = (node: WorkItemTreeNodeWire): boolean =>
-    (memberIdOf(node.createdBy) !== null || node.createdBy === GENERIC_MEMBER)
-    && !node.assignee
-    && (node.status === "backlog" || node.status === "done")
-    && (node.children ?? []).every(only)
+    (memberIdOf(node.createdBy) !== null || node.createdBy === GENERIC_MEMBER) && held(node) && (node.children ?? []).every(only)
   return only(root)
 }
 
@@ -68,7 +69,7 @@ export function memberCapabilities(role: BoardRole | null | undefined, memberOnl
     close: contributes && memberOnly,
     person: contributes,
     schedule: contributes,
-    employee: contributes && personalBoard,
+    employee: contributes && personalBoard && memberOnly,
     operatorControls: false,
   }
 }

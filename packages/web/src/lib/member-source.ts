@@ -317,7 +317,7 @@ const RULES: Rule[] = [
   },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.
   { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => json(query(path).has("tree") ? EMPTY_SESSION_TREE : []) },
-  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? takeOff(m[1], init) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },
+  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? (onlyTakesOff(init) ? takeOff(m[1], init) : json({ error: "Take the employee off on its own, apart from other changes" }, 400)) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },
 ]
 
 /** Taking the employee off, answered as an edit is (the edit lane reads a `replayed` flag the assign route has no use for). */
@@ -332,6 +332,10 @@ function takesOffEmployee(init: RequestInit): boolean {
   const body = readBody(init)
   return "assignee" in body && body.assignee === null
 }
+
+/** Taking the employee off is the whole of the edit: nothing but the assignee and the edit's own fence. */
+const FENCE = new Set(["assignee", "expectedVersion", "idempotencyKey"])
+const onlyTakesOff = (init: RequestInit): boolean => Object.keys(readBody(init)).every((key) => FENCE.has(key))
 
 async function route(path: string, init: RequestInit): Promise<Response> {
   const verb = method(init)

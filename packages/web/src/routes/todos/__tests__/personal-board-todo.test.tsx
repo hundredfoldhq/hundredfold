@@ -35,11 +35,13 @@ const MASON: Employee = { name: "mason", displayName: "Mason", department: "plat
 /** One of the person's own: of the department the Todos under test sit in. */
 const ADA: Employee = { name: "ada", displayName: "Ada", department: "mine", rank: "employee", engine: "claude", model: "m", persona: "p" }
 const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn(), dispatchTodo: vi.fn() }))
+/** The Todo's relations tree: a member's tree counts as theirs by who made it and who holds it. */
+const relations = vi.hoisted(() => ({ root: { children: [] } as Record<string, unknown> }))
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   api: {
     ...calls,
-    getWorkItemTree: vi.fn().mockResolvedValue({ tree: { root: { children: [] }, totals: {}, spendUsd: 0 } }),
+    getWorkItemTree: vi.fn().mockImplementation(async () => ({ tree: { root: relations.root, totals: {}, spendUsd: 0 } })),
     listWorkItemSessions: vi.fn().mockResolvedValue([]),
     listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
     listLabels: vi.fn().mockResolvedValue({ labels: [] }),
@@ -67,6 +69,7 @@ const wrap = (view: React.ReactNode, at = "/todos/TSK-12") => render(
 )
 async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown) {
   calls.getWorkItem.mockResolvedValue(detailOf(over))
+  relations.root = { id: "TSK-12", createdBy: "user:u", assignee: over.assignee ?? null, status: over.status ?? "backlog", department: "mine", children: [] }
   tree.dispatch = dispatch
   wrap(<Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>)
   return within(await screen.findByTestId("task-props-rail"))
@@ -153,7 +156,7 @@ describe("the page of a Todo on a personal board", () => {
       const user = userEvent.setup()
       calls.assignWorkItem.mockResolvedValue({ workItem: { id: "TSK-12", version: 4 } })
       const rail = await openPage({ personalBoard: true }, REFUSED)
-      await user.click(rail.getByTestId("rail-assignee"))
+      await user.click(await rail.findByTestId("rail-assignee"))
       expect(await rail.findByTestId("assignee-option-ada")).toBeTruthy()
       expect(rail.queryByTestId("assignee-option-mason")).toBeNull()
       await user.click(rail.getByTestId("assignee-option-ada"))
@@ -182,6 +185,26 @@ describe("the page of a Todo on a personal board", () => {
       expect(working.queryByTestId("rail-dispatch")).toBeNull()
     })
 
+    it("keeps the page editable while their employee works and after it finishes", async () => {
+      // The title is editable (a button) rather than plain text once the tree is read as theirs.
+      for (const status of ["executing", "in_review"] as const) {
+        await openPage({ personalBoard: true, assignee: "ada", status }, REFUSED)
+        await waitFor(() => expect(screen.getByTestId("task-title").tagName).not.toBe("H1"))
+        cleanup()
+      }
+    })
+
+    it("offers no giving or starting while a company employee elsewhere in the tree holds a Todo", async () => {
+      const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
+      relations.root = { ...relations.root, children: [{ id: "TSK-13", createdBy: "user:u", assignee: "mason", status: "backlog", children: [] }] }
+      cleanup()
+      calls.getWorkItem.mockResolvedValue(detailOf({ personalBoard: true, assignee: "ada" }))
+      wrap(<Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>)
+      const again = within(await screen.findByTestId("task-props-rail"))
+      await waitFor(() => expect(again.queryByTestId("rail-dispatch")).toBeNull())
+      expect(rail).toBeTruthy()
+    })
+
     it("offers neither giving, taking off nor starting while an employee added before holds it", async () => {
       const rail = await openPage({ personalBoard: true, assignee: "mason" }, REFUSED)
       expect(rail.getByTestId("rail-assignee")).toBeTruthy()
@@ -195,7 +218,7 @@ describe("the page of a Todo on a personal board", () => {
       const { api } = await import("@/lib/api")
       vi.mocked(api.getOrg).mockImplementation(async () => ({ departments: ["platform"], employees: [MASON], hierarchy: { root: null, sorted: [], warnings: [] } }) as never)
       const rail = await openPage({ personalBoard: true }, REFUSED)
-      await userEvent.setup().click(rail.getByTestId("rail-assignee"))
+      await userEvent.setup().click(await rail.findByTestId("rail-assignee"))
       const link = await rail.findByTestId("none-of-your-own-link")
       expect(link.getAttribute("href")).toBe("/employees")
       expect(rail.queryByTestId("assignee-search")).toBeNull()

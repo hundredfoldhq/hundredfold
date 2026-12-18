@@ -20,10 +20,11 @@ export function useTodoCapabilitiesFor(
   root: WorkItemTreeNodeWire | undefined,
   moved: { canComment: boolean } | null = null,
   personalBoard = false,
+  isOwn?: (assignee: string) => boolean,
 ): TodoCapabilities {
   const member = useMember()
   const abilities = useBoardAbilities(department)
-  const memberOnly = isMemberOnlyTree(root)
+  const memberOnly = isMemberOnlyTree(root, personalBoard ? isOwn : undefined)
   const movedComment = moved?.canComment
   return useMemo(() => {
     if (!member) return OPERATOR_CAPABILITIES
