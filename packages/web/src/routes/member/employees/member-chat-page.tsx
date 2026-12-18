@@ -14,7 +14,7 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { useTheme } from "@/routes/providers"
 import { formatRelativeTime } from "@/routes/todos/util"
 import { chatTitle, mayWriteIn, phaseOf, PHASE_LABEL, stoppedWords } from "./employee-words"
-import { shownText, superseded, type LiveWords } from "./member-chat-live"
+import { shownText, type LiveWords } from "./member-chat-live"
 import { useChatChanges, useMemberChat, useMemberChatFeed } from "./use-member-chats"
 
 /* One chat of a board member's with their own employee, or the work such an employee does on a Todo (call C95): its words, a place to
@@ -213,8 +213,7 @@ function Missing() {
 export default function MemberChatPage() {
   const { chatId = "" } = useParams()
   const open = useMemberChat(chatId)
-  const heard = useMemberChatFeed(chatId)
-  const words = superseded(heard, open.data)
+  const words = useMemberChatFeed(chatId, open.data)
   const notFound = open.error instanceof AccountsError && open.error.status === 404
   return (
     <PageLayout>

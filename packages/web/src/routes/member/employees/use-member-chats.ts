@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import type { ChatChangedEvent, ChatStateWire, GatewayEvent } from "@hundredfold/gateway-events"
 import { useGateway } from "@/hooks/use-gateway"
 import { accountsApi, type MemberChatListWire, type MemberChatOpenWire, type MemberChatWire } from "@/lib/accounts-api"
-import { isRunning, NO_WORDS, withDelta, type LiveWords } from "./member-chat-live"
+import { isRunning, NO_WORDS, superseded, withDelta, type LiveWords } from "./member-chat-live"
 
 /* The member's own employees' chats, as the member routes give them (call C95). One key family, so a change anywhere reads the lists again.
  * Nothing polls: the socket tells the screens what changed (`chat:changed`, `chat:delta`), and they read again when it reconnects and
@@ -132,9 +132,9 @@ function takeFrame(qc: QueryClient, scheduler: ReturnType<typeof readScheduler>,
  * What the member's socket says of their own chats. Each frame is put where it is read: the rows and the open chat change at once, the
  * words of a running turn are joined as they come (returned for the chat that is open), and a request is made only for what a frame
  * cannot say (a chat not listed yet, the stored words of a turn that began or ended), once for a run of frames, never for a delta.
- * `open` is the chat on screen, if any.
+ * `open` is the chat on screen, if any, and `read` the latest read of it: once that read holds the words heard, they are let go for good.
  */
-export function useMemberChatFeed(open?: string): LiveWords {
+export function useMemberChatFeed(open?: string, read?: MemberChatRead): LiveWords {
   const queryClient = useQueryClient()
   const { subscribe, connectionSeq } = useGateway()
   const [, render] = useReducer((n: number) => n + 1, 0)
@@ -165,7 +165,10 @@ export function useMemberChatFeed(open?: string): LiveWords {
     void queryClient.invalidateQueries({ queryKey: ROOT })
   }, [connectionSeq, queryClient])
 
-  return heard.current.chat === open ? heard.current.words : NO_WORDS
+  if (heard.current.chat !== open) return NO_WORDS
+  // What a read holds is no longer live: dropped here, so that a later turn does not bring it back.
+  heard.current.words = superseded(heard.current.words, read)
+  return heard.current.words
 }
 
 /** What changing a chat does: the chat and every list read it again. */

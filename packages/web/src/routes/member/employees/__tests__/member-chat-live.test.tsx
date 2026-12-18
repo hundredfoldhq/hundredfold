@@ -110,6 +110,21 @@ describe("the words of a running turn, as they are written", () => {
     expect(screen.getByText("Partly done.")).toBeTruthy()
   }, 15000)
 
+  it("does not bring a finished turn's words back when the next turn runs and its first frame was missed", async () => {
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "Old words", streamBlock: 1, offset: 0 }))
+    api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1" }), messages: [stored("m1", "user", "Hi"), stored("m2", "assistant", "Old words and more")], hasOlder: false })
+    await act(async () => { reconnect() })
+    await waitFor(() => expect(screen.queryByTestId("chat-live")).toBeNull())
+    // The next turn runs, and the frame that said it began was never heard.
+    api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1", status: "running" }), messages: [stored("m1", "user", "Hi"), stored("m2", "assistant", "Old words and more")], hasOlder: false })
+    await send(delta({ content: "New words", streamBlock: 3, offset: 0 }))
+    await act(async () => { reconnect() })
+    await waitFor(() => expect(api.openMemberChat).toHaveBeenCalledTimes(3))
+    expect((await screen.findAllByTestId("live-words")).map((one) => one.textContent)).toEqual(["New words"])
+  })
+
   it("says a deleted chat is gone", async () => {
     renderAt("/employees/c1")
     await screen.findByTestId("chat-title")
