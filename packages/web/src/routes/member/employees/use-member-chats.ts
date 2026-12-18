@@ -111,6 +111,16 @@ const listedRow = (qc: QueryClient, id: string): MemberChatWire | undefined => {
   return undefined
 }
 
+/**
+ * What a changed chat needs read again, or undefined for nothing: the lists, for what a patch cannot do (a chat they do not hold yet, a
+ * turn that ended, one that moved between the active and archived lists however the frame names it), and the chat for new stored words.
+ */
+function readFor(row: MemberChatWire | undefined, action: string, state: ChatStateWire): { lists: boolean } | undefined {
+  const moved = !!row && row.archived !== state.archived
+  if (action === "updated" && !moved) return undefined
+  return { lists: !isRunning(state.status) || !row || moved || action === "created" }
+}
+
 /** A `chat:changed` frame put where it is read; returns what is heard of the open chat after it. */
 function takeChange(qc: QueryClient, scheduler: ReturnType<typeof readScheduler>, heard: Heard, payload: ChatChangedEvent): Heard {
   if (payload.action === "deleted") {
@@ -122,10 +132,8 @@ function takeChange(qc: QueryClient, scheduler: ReturnType<typeof readScheduler>
   const row = listedRow(qc, id)
   patchChat(qc, id, state)
   const over = !isRunning(state.status)
-  // The lists are read again for what a patch cannot do: a chat they do not hold yet, a turn that ended, or one that moved between the
-  // active and archived lists, however the frame names it.
-  const moved = row !== undefined && row.archived !== state.archived
-  if (action !== "updated" || moved) scheduler.read(id, over || !row || action === "created" || moved, over)
+  const again = readFor(row, action, state)
+  if (again) scheduler.read(id, again.lists, over)
   // A turn that is over, or begins, leaves its words on screen until a read sent after it has arrived.
   return id === heard.chat && (over || action === "started") ? { ...heard, words: ended(heard.words, Date.now()) } : heard
 }
