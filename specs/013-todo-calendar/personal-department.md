@@ -624,7 +624,12 @@ scheduler run's and has an employee. For `GET /api/member/chats` (the chats, and
 nobody made are answered alike: the same steps, the same `404` and body. A message waits behind a turn that runs and never cuts it off,
 and is asked of the allowance first, so a member whose employees are off or at the limit is told so and nothing waits. A member's next
 message starts a chat that was stopped. The socket they already have is sent `chat:changed` and `chat:delta` for these chats and for no
-other session; the terminal and voice sockets refuse. A `~` tag in a comment finds no member's chat and delivers nothing.
+other session; the terminal and voice sockets refuse. Both frames are in the shared registry (`packages/gateway-events`, `chat-frames.ts`): the gateway builds each
+from those types, and the browser's guard accepts exactly their fields, so neither can grow without a test failing. The member's
+screens follow them and nothing polls: `chat:changed` updates the rows and the open chat at once and reads again only what a frame
+cannot say; `chat:delta` shows the words of a running turn as they are written, joined by `streamBlock` and `offset` with the same
+rules as the operator's live chat, and the stored message replaces them when a read sent after the last word finds the turn over. A
+frame can be missed, so every screen reads again when the socket reconnects and when the page comes back into view. A `~` tag in a comment finds no member's chat and delivers nothing.
 
 ### Who pays, and what stops it (C96)
 
