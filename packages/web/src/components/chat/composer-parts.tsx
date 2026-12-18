@@ -56,22 +56,17 @@ export function InterruptGlyph({ size = 22 }: { size?: number }) {
   )
 }
 
-/** Send later: the Send arrow with a small clock badge ("an arrow that goes out at a set time"), so it reads as Send, not as the clock that
- *  Queue used to share. The one glyph for the control wherever it appears (the touch segment, the pointer segment). `on` is whether the
- *  segment under it is filled with the accent (the badge is cut out of the arrow in that fill). */
-export function SendLaterGlyph({ size = 20, on = true }: { size?: number; on?: boolean }) {
-  // The arrow is the Send arrow, drawn up and to the left; the clock sits low and to the right, on a disc in the segment's own fill so
-  // it reads as a clock and the two stay apart.
+/** Send later: the Send arrow with a small clock beside it ("an arrow that goes out at a set time"), so it reads as Send, not as the clock that
+ *  Queue used to share. The one glyph for the control wherever it appears (the touch segment, the pointer segment). The clock sits low and to
+ *  the right of the arrow and has no disc of its own, so it takes whatever fill the segment has (rest, hover, open, disabled). */
+export function SendLaterGlyph({ size = 20 }: { size?: number }) {
   const badge = Math.round(size * 0.65)
   return (
     <span className="relative inline-block" style={{ width: size, height: size }} data-glyph="send-later">
       <span className="absolute left-0 top-0 flex" style={{ marginLeft: -1, marginTop: -1 }}>
         <SendArrow size={Math.round(size * 0.9)} strokeWidth={2.6} />
       </span>
-      <span
-        className={`absolute -bottom-[3px] -right-[4px] flex items-center justify-center rounded-full ${on ? 'bg-[var(--accent)]' : 'bg-[var(--fill-tertiary)]'}`}
-        style={{ width: badge, height: badge }}
-      >
+      <span className="absolute -bottom-[3px] -right-[4px] flex items-center justify-center" style={{ width: badge, height: badge }}>
         <Clock size={badge} aria-hidden />
       </span>
     </span>

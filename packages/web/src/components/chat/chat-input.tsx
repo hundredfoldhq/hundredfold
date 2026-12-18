@@ -950,7 +950,7 @@ export function ChatInput({
                   onClick={() => openSchedule('sheet')}
                   className={segmentClass}
                 >
-                  <SendLaterGlyph on={canSchedule} />
+                  <SendLaterGlyph />
                 </button>
               ) : (
                 <Popover open={scheduleShell === 'popover'} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
@@ -965,7 +965,7 @@ export function ChatInput({
                       onPointerDown={(e) => e.stopPropagation()}
                       className={segmentClass}
                     >
-                      <SendLaterGlyph size={18} on={canSchedule} />
+                      <SendLaterGlyph size={18} />
                     </button>
                   </PopoverTrigger>
                   <PopoverContent
