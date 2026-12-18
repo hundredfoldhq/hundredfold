@@ -11,6 +11,16 @@ function node(partial: Partial<WorkItemTreeNodeWire> & { id: string }, children:
 }
 
 describe("member-only trees", () => {
+  it("lets a member give, take off and start their own employee on their personal board only, where they collaborate", () => {
+    for (const role of ["collaborator", "owner"] as const) {
+      expect(memberCapabilities(role, false, true).employee).toBe(true)
+      expect(memberCapabilities(role, false, false).employee).toBe(false)
+    }
+    expect(memberCapabilities("viewer", true, true).employee).toBe(false)
+    expect(movedCapabilities(true).employee).toBe(false)
+    expect(OPERATOR_CAPABILITIES.employee).toBe(true)
+  })
+
   it("holds when every Todo is person-made, unassigned and not worked", () => {
     expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", status: "done" }), node({ id: "A-3" })]))).toBe(true)
   })
@@ -95,8 +105,8 @@ describe("capabilities", () => {
 
 describe("a tree the member created that left their boards", () => {
   it("reads, and comments only where a role of theirs allows it, and never edits, closes or adds a sub-task", () => {
-    expect(movedCapabilities(true)).toEqual({ memberMode: true, comment: true, attach: true, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false })
-    expect(movedCapabilities(false)).toEqual({ memberMode: true, comment: false, attach: false, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false })
+    expect(movedCapabilities(true)).toEqual({ memberMode: true, comment: true, attach: true, create: false, edit: false, close: false, person: false, schedule: false, employee: false, operatorControls: false })
+    expect(movedCapabilities(false)).toEqual({ memberMode: true, comment: false, attach: false, create: false, edit: false, close: false, person: false, schedule: false, employee: false, operatorControls: false })
   })
 
   it("lets them edit and delete only their own comments", () => {

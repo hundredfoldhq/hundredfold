@@ -17,10 +17,12 @@ import { cardDispatchRow } from "./dispatch-row"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { preloadSubBoardDialog } from "./sub-board-dialog-lazy"
 import { moveOptionsOf, moveRows, type MoveOptions } from "./move-menu"
-import { AssignMenuItems, AssignSheet, type CardAssign } from "./assign-menu"
+import { AssignMenuItems, AssignSheet, OwnAssignSheet, type CardAssign } from "./assign-menu"
 import { AssignPopover } from "./assign-popover"
 import type { AssignSlot } from "../assignee-circles"
 import { canAssignFromBoard } from "./assign-triggers"
+import { mayGive } from "../own-employees"
+import { useViewer } from "../attribution"
 import { DispatchLaterDialog, DispatchLaterItems, type CardDispatchLater } from "./dispatch-later-menu"
 
 /* Right-click a board card for the actions the board has, without dragging it
@@ -71,6 +73,8 @@ export interface BoardCardMenuOptions {
   /** The cards as the board shows them now (an optimistic move included), by column. */
   itemsByStatus: Partial<Record<WorkItemStatusWire, WorkItemCompactWire[]>>
   enabled: boolean
+  /** A member's menu on their own personal board: a card there offers Open, Start and the Employee choice, and a card anywhere else offers no menu. */
+  ownOnly?: boolean
   openChildrenOf: (id: string) => number
   onOpen: (id: string, item: WorkItemCompactWire) => void
   /** The element holding this board's cards, where a card is looked up to put focus back on it. Absent = the page. */
@@ -102,16 +106,25 @@ const ASSIGN_TRIGGER = "data-assign-trigger"
 type LatestOptions = React.RefObject<BoardCardMenuOptions>
 type OpenMenu = (event: Event, card: HTMLElement | null, point: (card: HTMLElement) => MenuPoint, assign?: { trigger: HTMLElement; slot: AssignSlot }) => boolean
 
+/** Where the menu stays shut. A circle opens the assign choice only, and only where one can be made. A member's menu is for their own
+ *  personal board alone (a card on a shared board keeps the browser's), and their circle opens the employee choice only, where one
+ *  can be made: the person of a personal Todo is the board's owner. */
+function menuRefused(options: BoardCardMenuOptions, item: WorkItemCompactWire, circle?: { slot: AssignSlot }): boolean {
+  if (circle && !(options.assign && canAssignFromBoard(item))) return true
+  if (!options.ownOnly) return false
+  if (item.personalBoard !== true) return true
+  return circle !== undefined && !(circle.slot === "employee" && mayGive(options.assign?.employees ?? [], item, "member"))
+}
+
 /** Opens the menu on the card `card` is, where the board has menus and the Todo is one it shows. False = leave the event to the browser. */
 function useOpenMenu(latest: LatestOptions, setTarget: React.Dispatch<React.SetStateAction<MenuTarget | null>>): OpenMenu {
   return useCallback((event, card, point, assign) => {
-    const { enabled, itemsByStatus, anchors = BOARD_ANCHORS, assign: assignOptions } = latest.current
+    const { enabled, itemsByStatus, anchors = BOARD_ANCHORS } = latest.current
     if (!enabled || !card) return false
     const item = findCard(itemsByStatus, card.getAttribute(anchors.card) ?? "")
     // Anywhere but a card keeps the browser's own menu.
     if (!item) return false
-    // The circle opens the assign choice only, and only where one can be made.
-    if (assign && !(assignOptions && canAssignFromBoard(item))) return false
+    if (menuRefused(latest.current, item, assign)) return false
     event.preventDefault()
     const view = assign ? "slot" : "card"
     setTarget((last) => ({ item, point: point(card), seq: (last?.seq ?? 0) + 1, view, slot: assign?.slot, trigger: assign?.trigger }))
@@ -231,8 +244,9 @@ function useDispatchLaterDialog({ itemsByStatus, dispatchLater }: BoardCardMenuO
 function CardMenuHost({ target, options, onClose, onSheet, onPickTime }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void; onPickTime: (id: string) => void }) {
   const { item } = target
   const { assign } = options
-  if (target.view === "sheet" && assign) return <AssignSheet item={item} assign={assign} onClose={onClose} />
+  if (target.view === "sheet" && assign) return options.ownOnly ? <OwnAssignSheet item={item} assign={assign} onClose={onClose} /> : <AssignSheet item={item} assign={assign} onClose={onClose} />
   if (target.view === "slot" && assign && target.slot) return <AssignPopover item={item} slot={target.slot} assign={assign} point={target.point} onClose={onClose} />
+  if (options.ownOnly) return <OwnMenu target={target} options={options} onClose={onClose} onSheet={onSheet} />
   return <BoardCardMenu target={target} options={options} onClose={onClose} onSheet={onSheet} onPickTime={onPickTime} />
 }
 
@@ -310,9 +324,33 @@ function KeepItem({ item, onKeep }: { item: WorkItemCompactWire; onKeep: BoardCa
 }
 
 /** Dispatch, from the card's menu: the Todo page's button, shown only where it can be pressed or explained (cardDispatchRow). */
+/** A member's menu on their own personal board: Open, Start, and the Employee choice, and only while the Todo is no company employee's. */
+function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
+  const { item } = target
+  const { dispatch, assign } = options
+  const give = !!assign && canAssignFromBoard(item) && mayGive(assign.employees, item, "member")
+  return (
+    <PointMenu point={target.point} onOpenChange={(open) => { if (!open) onClose() }}>
+      <ContextMenuContent aria-label={`${item.id} actions`} className={MENU_CLASS} data-testid="board-card-menu">
+        <ContextMenuLabel className={MENU_LABEL_CLASS}>{item.id}</ContextMenuLabel>
+        <ContextMenuItem className={MENU_ITEM_CLASS} data-testid="board-card-open" onSelect={() => options.onOpen(item.id, item)}>
+          Open
+        </ContextMenuItem>
+        {give && dispatch && <DispatchItem item={item} dispatch={dispatch} keyboard={target.point.keyboard === true} scope={options.scope} />}
+        {give && assign && (
+          <>
+            <ContextMenuSeparator />
+            <AssignMenuItems item={item} assign={assign} onSheet={onSheet} ownOnly />
+          </>
+        )}
+      </ContextMenuContent>
+    </PointMenu>
+  )
+}
+
 function DispatchItem({ item, dispatch, keyboard, scope }: { scope?: () => ParentNode | null; item: WorkItemCompactWire; dispatch: NonNullable<BoardCardMenuOptions["dispatch"]>; keyboard: boolean }) {
   const zone = useTimeZone()
-  const row = cardDispatchRow(item, dispatch.pending.has(item.id), Date.now(), zone)
+  const row = cardDispatchRow(item, dispatch.pending.has(item.id), Date.now(), zone, useViewer())
   if (!row) return null
   return (
     <ContextMenuItem

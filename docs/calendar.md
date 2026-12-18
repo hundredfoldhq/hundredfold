@@ -1053,8 +1053,8 @@ in the app makes a member's employee yet; this is what the owners set first, in 
 
 ### A board member's chats with their employees
 
-Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`; the screens for it come later,
-and so does the route that makes a member's employee). A member lists, opens, starts, writes in, stops and archives the chats of their own
+Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`; its screens are under **Employees**,
+and the route that makes a member's employee comes later). A member lists, opens, starts, writes in, stops and archives the chats of their own
 employees that were held from the start. Any other chat, a scheduler run's included, is to them a chat that does not exist: the same answer
 as for an id nobody made. Search, the terminal, voice, files, attachments, copy and the queue's controls are not open to a member, and the
 socket they already have is sent only the words and changes of their own chats.

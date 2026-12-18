@@ -19,6 +19,7 @@ export function useTodoCapabilitiesFor(
   department: string | null | undefined,
   root: WorkItemTreeNodeWire | undefined,
   moved: { canComment: boolean } | null = null,
+  personalBoard = false,
 ): TodoCapabilities {
   const member = useMember()
   const abilities = useBoardAbilities(department)
@@ -26,8 +27,8 @@ export function useTodoCapabilitiesFor(
   const movedComment = moved?.canComment
   return useMemo(() => {
     if (!member) return OPERATOR_CAPABILITIES
-    return movedComment !== undefined ? movedCapabilities(movedComment) : memberCapabilities(abilities?.role, memberOnly)
-  }, [member, abilities?.role, memberOnly, movedComment])
+    return movedComment !== undefined ? movedCapabilities(movedComment) : memberCapabilities(abilities?.role, memberOnly, personalBoard)
+  }, [member, abilities?.role, memberOnly, movedComment, personalBoard])
 }
 
 export function TodoCapabilitiesProvider({ value, children }: { value: TodoCapabilities; children: ReactNode }) {
@@ -36,8 +37,9 @@ export function TodoCapabilitiesProvider({ value, children }: { value: TodoCapab
 
 type RowKey = "status" | "priority" | "assignee" | "person" | "labels" | "department" | "start" | "due" | "dispatchLater"
 
-/** The property rows a person may open: all of them for the operator; for a member priority where they may edit, and the person row where they collaborate on the board. */
+/** The property rows a person may open: all of them for the operator; for a member priority where they may edit, the person row where they
+ *  collaborate on the board, and the agent row where they may give their own employee a Todo. */
 export function restrictRows<R>(rowFor: (row: RowKey) => R | undefined, caps: TodoCapabilities): (row: RowKey) => R | undefined {
   if (caps.operatorControls) return rowFor
-  return (row) => ((row === "priority" && caps.edit) || (row === "person" && caps.person) ? rowFor(row) : undefined)
+  return (row) => ((row === "priority" && caps.edit) || (row === "person" && caps.person) || (row === "assignee" && caps.employee) ? rowFor(row) : undefined)
 }

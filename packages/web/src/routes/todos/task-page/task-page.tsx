@@ -29,6 +29,7 @@ import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
 import { MovedLabel } from "../moved-label"
+import { mayGive } from "../own-employees"
 import { MemberCreatorProvider } from "../pickers/picker-contents"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { isMemberIdentity } from "../attribution"
@@ -111,7 +112,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const member = useMember()
   const moved = item?.movedToAnotherBoard === true
   const canReopen = item?.status === "cancelled" && item.memberCanReopen === true
-  const caps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null)
+  const baseCaps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null, item?.personalBoard === true)
   const memberGrants = useMemberGrants()
   const visibleToMembers = useVisibleToMembers(rootNode ? rootNode.department : item?.department, moved)
   // The operator changing who holds a Todo a board member made is told what that does to the member's access.
@@ -121,6 +122,11 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? memberCreator.identity : null
 
   const org = useOrg()
+  // An employee "Added before" holds it as the company's: the gateway lets a member only comment there, so none of giving or starting is offered.
+  const caps = useMemo(
+    () => (baseCaps.employee && item && !mayGive(org.data?.employees ?? [], item, "member") ? { ...baseCaps, employee: false } : baseCaps),
+    [baseCaps, item, org.data?.employees],
+  )
   const byName = useEmployeesByName(org.data?.employees)
   const departments = useDepartments()
 
@@ -205,9 +211,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
       // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
       if (detail?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
-      announce(result.reused ? "Dispatcher is already working" : "Dispatcher started")
+      announce(caps.memberMode ? (result.reused ? "Already working" : "Started") : result.reused ? "Dispatcher is already working" : "Dispatcher started")
     },
-    onError: failWith("Couldn't start the Dispatcher"),
+    onError: failWith(caps.memberMode ? "Couldn't start it" : "Couldn't start the Dispatcher"),
   })
   // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
   // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
@@ -260,7 +266,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       idleSession={idleSession}
       sessionTree={sessionTree}
       dispatchPending={dispatchTodo.isPending}
-      onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+      onDispatch={caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined}
       onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}

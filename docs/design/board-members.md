@@ -191,6 +191,8 @@ are closed (4401) and the cookie stops being honoured from the next request.
 *(Spec 013, C94 to C97 built for the gateway.)* A member whose employee is held (spec 013, C91) may assign and start their own
 employees on their own personal board, with `POST /api/member/todos/:id/assign` and `POST /api/member/todos/:id/start`, and goes
 on editing the tree afterwards (see below). Chatting with them and reading those chats is C95. The table stands for every other board.
+The app offers it on that board alone: a card's menu and Employee circle, and the Todo page's Agent row and **Start** (a member's start is never
+"Dispatch", and has no "Dispatch later" or auto-dispatch). Where an employee added before holds the Todo it offers none of it.
 
 A **member-only tree** is a root Todo whose every Todo (root included) has a `user:`
 `created_by`, no assignee, and no linked session. It is checked over the root's whole tree at

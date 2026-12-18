@@ -184,7 +184,7 @@ export function useTaskPickers({
     if (!id || assignee === null) return patchField({ assignee })
     qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) => (current ? { ...current, workItem: { ...current.workItem, assignee, ...(assignee === OPERATOR_ASSIGNEE ? { humanAssignee: current.workItem.humanAssignee ?? OPERATOR_ASSIGNEE } : {}) } } : current))
     api.assignWorkItem(id, assignee)
-      .catch((error) => announce(operatorSafeTodoError(error, "Couldn't assign this Todo")))
+      .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't assign this Todo")))
       .finally(() => void invalidateTodoCaches(qc, id))
   }, [id, qc, announce, patchField])
 

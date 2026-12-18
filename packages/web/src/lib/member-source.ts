@@ -62,6 +62,8 @@ const CALENDAR = /^\/api\/calendar(?!\/google)(?:\/[^?]*)?(?:\?.*)?$/
 // Their own Google connection: the routes the gateway opens to a member, each by name. The address Google redirects to
 // (`/callback`) is served by nothing, so it is not one of them.
 const CALENDAR_GOOGLE = /^\/api\/calendar\/google(?:\/(?:status|start|finish|sync|disconnect))?(?:\?.*)?$/
+const ASSIGN = re(`/${ID}/assign`)
+const DISPATCH = re(`/${ID}/dispatch`)
 const SESSIONS = re(`/${ID}/sessions`)
 // A decision is answered on its own route, not under `/api/work-items`; the member route has the same body and answers.
 const DECISION_ANSWER = new RegExp(`^/api/decisions/${ID}/answer(?:\\?.*)?$`)
@@ -104,11 +106,26 @@ async function departmentsStub(): Promise<Response> {
   })
 }
 
+type OrgEmployee = { name: string; displayName?: string; emoji?: string; system?: boolean; department?: string }
+
+/** The member's own employees, as the gateway lists them for a chat. One line of that list is read: the employees ride along with it. */
+async function ownEmployees(): Promise<{ name: string; displayName: string }[]> {
+  const res = await gatewayTransport().request("/api/member/chats?limit=1", { method: "GET" })
+  if (!res.ok) return []
+  return ((await res.json()) as { employees?: { name: string; displayName: string }[] }).employees ?? []
+}
+
 async function orgStub(): Promise<Response> {
-  const [boards, peopleRes] = await Promise.all([memberBoards(), gatewayTransport().request("/api/member/people", { method: "GET" })])
-  const employees = peopleRes.ok
-    ? ((await peopleRes.json()) as { employees?: { name: string; displayName?: string; emoji?: string; system?: boolean; department?: string }[] }).employees ?? []
-    : []
+  const [boards, peopleRes, own] = await Promise.all([memberBoards(), gatewayTransport().request("/api/member/people", { method: "GET" }), ownEmployees()])
+  const seen: OrgEmployee[] = peopleRes.ok ? ((await peopleRes.json()) as { employees?: OrgEmployee[] }).employees ?? [] : []
+  // An own employee is filed under the member's personal board, which is how the screens tell it from a company employee the
+  // board was lent ("Added before"): the pickers offer the board's own department and nobody else.
+  const personal = boards.find((board) => board.personal === true)?.department
+  const mine = new Set(own.map((e) => e.name))
+  const employees: OrgEmployee[] = [
+    ...own.map((e) => ({ name: e.name, displayName: e.displayName, ...(personal ? { department: personal } : {}) })),
+    ...seen.filter((e) => !mine.has(e.name)),
+  ]
   return json({
     departments: boards.map((board) => board.department),
     employees: employees.map((e) => ({
@@ -284,6 +301,10 @@ const RULES: Rule[] = [
     handle: (m, path, init) => forward(mine(m[1], `/attachments${method(init) === "GET" ? withQuery(path) : ""}`), init),
   },
   { pattern: DECISION_ANSWER, verbs: ["POST"], handle: (m, _p, init) => forward(`/api/member/decisions/${m[1]}/answer`, init) },
+  // Giving a Todo to one of their own employees, taking it off, and starting it: the gateway decides who and where, and a start for
+  // later is the operator's alone (nothing a member starts runs on a timer or by the Dispatcher).
+  { pattern: ASSIGN, verbs: ["POST"], handle: (m, _p, init) => forward(mine(m[1], "/assign"), init, { body: { assignee: readBody(init).assignee } }) },
+  { pattern: DISPATCH, verbs: ["POST"], handle: (m, _p, init) => ("at" in readBody(init) ? refuse() : forward(mine(m[1], "/start"), init, { body: {} })) },
   { pattern: PERSON, verbs: ["PUT"], handle: (m, _p, init) => forward(mine(m[1], "/person"), init) },
   { pattern: SCHEDULE, verbs: ["GET", "PATCH"], handle: (m, _p, init) => forward(mine(m[1], "/schedule"), init) },
   { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
@@ -296,8 +317,21 @@ const RULES: Rule[] = [
   },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.
   { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => json(query(path).has("tree") ? EMPTY_SESSION_TREE : []) },
-  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init) },
+  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? takeOff(m[1], init) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },
 ]
+
+/** Taking the employee off, answered as an edit is (the edit lane reads a `replayed` flag the assign route has no use for). */
+async function takeOff(id: string, init: RequestInit): Promise<Response> {
+  const res = await forward(mine(id, "/assign"), init, { method: "POST", body: { assignee: null } })
+  if (!res.ok) return res
+  return json({ ...((await res.json()) as object), replayed: false })
+}
+
+/** The edit lane's way of taking the employee off a Todo (`assignee: null`, next to its version fence): the member's route for it is the assign one. */
+function takesOffEmployee(init: RequestInit): boolean {
+  const body = readBody(init)
+  return "assignee" in body && body.assignee === null
+}
 
 async function route(path: string, init: RequestInit): Promise<Response> {
   const verb = method(init)

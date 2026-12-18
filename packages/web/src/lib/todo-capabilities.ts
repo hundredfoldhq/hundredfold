@@ -23,6 +23,8 @@ export interface TodoCapabilities {
   person: boolean
   /** Change the scheduling fields, on any Todo on the board (call C9). The start and due dates are the operator's. */
   schedule: boolean
+  /** Give a Todo on their own personal board to one of their own employees, take it off, and start it. Nothing else of assignment or dispatch. */
+  employee: boolean
   /** Everything else on the page: pickers, assignment, dispatch, sessions, keep, runs. */
   operatorControls: boolean
 }
@@ -36,6 +38,7 @@ export const OPERATOR_CAPABILITIES: TodoCapabilities = {
   close: true,
   person: true,
   schedule: true,
+  employee: true,
   operatorControls: true,
 }
 
@@ -53,7 +56,7 @@ export function isMemberOnlyTree(root: WorkItemTreeNodeWire | undefined): boolea
   return only(root)
 }
 
-export function memberCapabilities(role: BoardRole | null | undefined, memberOnly: boolean): TodoCapabilities {
+export function memberCapabilities(role: BoardRole | null | undefined, memberOnly: boolean, personalBoard = false): TodoCapabilities {
   const contributes = role === "collaborator" || role === "owner"
   return {
     memberMode: true,
@@ -65,6 +68,7 @@ export function memberCapabilities(role: BoardRole | null | undefined, memberOnl
     close: contributes && memberOnly,
     person: contributes,
     schedule: contributes,
+    employee: contributes && personalBoard,
     operatorControls: false,
   }
 }
@@ -72,7 +76,7 @@ export function memberCapabilities(role: BoardRole | null | undefined, memberOnl
 /** A tree the member created that has left their boards: they read it, and comment where a role of theirs allows comments, and
  *  that is all. Never an edit, a status change or a sub-task. */
 export function movedCapabilities(canComment: boolean): TodoCapabilities {
-  return { memberMode: true, comment: canComment, attach: canComment, create: false, edit: false, close: false, person: false, schedule: false, operatorControls: false }
+  return { memberMode: true, comment: canComment, attach: canComment, create: false, edit: false, close: false, person: false, schedule: false, employee: false, operatorControls: false }
 }
 
 export interface CommentPowers {

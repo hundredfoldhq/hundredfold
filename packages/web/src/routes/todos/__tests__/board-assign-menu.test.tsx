@@ -24,6 +24,8 @@ vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: {
 const listWorkItems = vi.fn()
 const updateWorkItem = vi.fn()
 const assignWorkItem = vi.fn()
+const dispatchTodo = vi.fn()
+const getDepartments = vi.fn()
 const getOrg = vi.fn()
 const listPeople = vi.fn()
 
@@ -35,12 +37,13 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listWorkItems: (...args: unknown[]) => listWorkItems(...args),
       updateWorkItem: (...args: unknown[]) => updateWorkItem(...args),
       assignWorkItem: (...args: unknown[]) => assignWorkItem(...args),
+      dispatchTodo: (...args: unknown[]) => dispatchTodo(...args),
       getOrg: (...args: unknown[]) => getOrg(...args),
       getWorkItemTree: vi.fn().mockRejectedValue(new Error("no tree")),
       getWorkItemTrees: vi.fn().mockResolvedValue({ trees: {} }),
       getWorkItem: vi.fn().mockRejectedValue(Object.assign(new Error("nf"), { status: 404 })),
       getWorkItems: vi.fn().mockResolvedValue({ workItems: [] }),
-      getDepartments: vi.fn().mockResolvedValue({ departments: [] }),
+      getDepartments: (...args: unknown[]) => getDepartments(...args),
       createWorkItem: vi.fn(),
     },
   }
@@ -77,11 +80,11 @@ const PEOPLE = [
 
 let rows: Partial<Record<WorkItemStatusWire, WorkItemCompactWire[]>> = {}
 
-function renderBoard() {
+function renderBoard(board = "platform") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/todos/b/platform"]}>
+      <MemoryRouter initialEntries={[`/todos/b/${board}`]}>
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />
           <Route path="/todos/:todoId" element={<span data-testid="task-probe" />} />
@@ -140,6 +143,7 @@ beforeEach(() => {
     return Promise.resolve({ workItems: items, total: items.length, nextOffset: null })
   })
   getOrg.mockResolvedValue({ departments: [], employees: EMPLOYEES })
+  getDepartments.mockResolvedValue({ departments: [] })
   listPeople.mockResolvedValue(PEOPLE)
   sprintApi.listSprints.mockResolvedValue({ sprints: [] })
   assignWorkItem.mockImplementation((id: string, assignee: string) => Promise.resolve({ workItem: saved(id, { assignee, ...(assignee === "@operator" ? { humanAssignee: "@operator" } : {}) }) }))
@@ -311,6 +315,75 @@ describe("for a board member", () => {
     expect(within(card).queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
     expect(rightClick(card)).toBe(true)
     expect(screen.queryByTestId("assign-employee")).toBeNull()
+  })
+})
+
+describe("for a board member on their own personal board", () => {
+  const OWN = employee("own-bot", "Own Bot", "employee", { department: "personal" })
+  const PERSONAL = { slug: "personal", prefix: "ME", createdAt: "", todoCount: 1, private: true, personal: true, owned: true }
+  beforeEach(() => {
+    principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia Member" }, boards: [{ department: "personal", role: "owner" }] }
+    getDepartments.mockResolvedValue({ departments: [PERSONAL] })
+    getOrg.mockResolvedValue({ departments: [], employees: [OWN, ...EMPLOYEES] })
+    rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", humanAssignee: "user:me" })] }
+  })
+
+  it("opens a menu with Open and the Employee choice only, and gives the Todo to one of their own", async () => {
+    renderBoard("personal")
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    const menu = within(await screen.findByTestId("board-card-menu"))
+    expect(menu.getByTestId("board-card-open")).toBeTruthy()
+    expect(menu.getByText("Give to")).toBeTruthy()
+    for (const gone of ["assign-person", "board-card-dispatch", "board-card-auto-dispatch", "board-card-keep", "board-card-view-board"]) expect(menu.queryByTestId(gone), gone).toBeNull()
+    expect(menu.queryByText("Dispatch later…")).toBeNull()
+    fireEvent.click(menu.getByTestId("assign-employee"))
+    const flyout = within(await screen.findByTestId("assign-employee-flyout"))
+    expect(flyout.getByTestId("assign-employee-own-bot")).toBeTruthy()
+    expect(flyout.queryByTestId("assign-employee-ada-dev")).toBeNull()
+    fireEvent.click(flyout.getByTestId("assign-employee-own-bot"))
+    await waitFor(() => expect(assignWorkItem).toHaveBeenCalledWith("TSK-1", "own-bot"))
+    expect(dispatchTodo).not.toHaveBeenCalled()
+  })
+
+  it("offers Start, in those words, only once one of their own holds it, and starts it", async () => {
+    rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", assignee: "own-bot" })] }
+    dispatchTodo.mockResolvedValue({ workItemId: "TSK-1", status: "running", reused: false })
+    renderBoard("personal")
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    const start = await screen.findByTestId("board-card-dispatch")
+    expect(start.textContent).toBe("Start")
+    fireEvent.click(start)
+    await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-1"))
+  })
+
+  it("offers neither Start nor Give to, and no circle button, while a company employee added before holds it", async () => {
+    rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", assignee: "ada-dev" })] }
+    renderBoard("personal")
+    const card = await screen.findByTestId("board-card-TSK-1")
+    await act(async () => {})
+    expect(within(card).queryByTestId("assign-trigger-TSK-1-employee")).toBeNull()
+    rightClick(card)
+    const menu = within(await screen.findByTestId("board-card-menu"))
+    expect(menu.getByTestId("board-card-open")).toBeTruthy()
+    for (const gone of ["board-card-dispatch", "assign-employee"]) expect(menu.queryByTestId(gone), gone).toBeNull()
+  })
+
+  it("says where to add one when they have none, with a way there", async () => {
+    getOrg.mockResolvedValue({ departments: [], employees: EMPLOYEES })
+    renderBoard("personal")
+    fireEvent.click(await triggerOf("TSK-1", "employee"))
+    const picker = await screen.findByTestId("assign-picker-employee")
+    expect(picker.textContent).toContain("You have no employees of your own yet")
+    expect(within(picker).getByTestId("none-of-your-own-link").getAttribute("href")).toBe("/employees")
+  })
+
+  it("takes their employee off through the same route as giving it", async () => {
+    rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", assignee: "own-bot" })] }
+    renderBoard("personal")
+    rightClick(await screen.findByTestId("board-card-TSK-1"))
+    fireEvent.click(await screen.findByTestId("assign-employee"))
+    fireEvent.click(await screen.findByTestId("assign-employee-none"))
+    await waitFor(() => expect(updateWorkItem).toHaveBeenCalledWith("TSK-1", expect.objectContaining({ patch: { assignee: null } })))
   })
 })
 

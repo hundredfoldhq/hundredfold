@@ -605,6 +605,21 @@ operator's planner. This is where it stops being free:
 - A board hook, a cron job, the board walk, the Todo Dispatcher and auto-start never do.
 - A colleague's Todo on the member's calendar is planned as now: placing it starts nothing.
 
+**As built (the screens).** On their own personal board a member gives a Todo to one of their own employees, takes it off, and starts it,
+from a card's menu, the Employee circle on a card or row, and the Todo page's Agent row, chip and Start button (`web: routes/todos`). Each
+goes through the one member source (`lib/member-source.ts`): `POST /api/work-items/:id/assign` and `/dispatch` become `…/api/member/todos/:id/assign`
+and `/start`, taking the employee off by the edit lane's `assignee: null` is the same assign route, and a start for later is refused in the
+browser, since nothing a member starts runs on a timer. The employees offered are the member's own, read from the employees of `GET /api/member/chats`
+and filed in the org under their personal board's department, so every picker (card menu, circle, Todo page, phone sheet) offers that board's own
+employees and nobody else, by display name; on any other board a member's pickers are as before. With none of their own the picker says so and leads
+to **Employees**. The control is *Start*, and is there only while a Todo of theirs is held by one of their own employees and is not being
+worked or closed. **An employee "Added before" holds the Todo as the company's:** the screen offers no giving, taking off or starting there (the
+card's menu is Open alone, the circle is not a button, the Agent row shows who and opens nothing), and where a refusal does come it is shown in the
+gateway's own words. **The repeating Todo editor is unchanged:** the gateway refuses a member `template.assignee` and `template.autoStart`
+(`G/calendar/series-routes.ts`, "the operator's to set"), so a member can still only turn the start switch off. **The calendar's scheduler:** a
+member's planner is refused by the gateway (`planner_not_for_members`), so the planner row says the scheduler plans without an employee of its own and
+leads to **Employees**; the gateway's own refusal text still says "come later".
+
 ### Member chat (C95)
 
 A member may list, open, start, write in, stop and archive chats with **their own employees that were held from the
