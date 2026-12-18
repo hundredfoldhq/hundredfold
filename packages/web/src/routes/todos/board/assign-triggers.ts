@@ -10,8 +10,10 @@ export const canAssignFromBoard = (item: Pick<WorkItemCompactWire, "status">): b
 
 /** Whether a member's press on an employee circle has a choice behind it: not where a company employee holds the Todo ("Added before"),
  *  which the gateway lets a member only comment on. The operator's circle always has one. */
-export const circleHasChoice = (item: Pick<WorkItemCompactWire, "assignee" | "department" | "personalBoard">, byName: ReadonlyMap<string, { department?: string }>, member: boolean): boolean => {
+export const circleHasChoice = (item: Pick<WorkItemCompactWire, "assignee" | "department" | "personalBoard" | "status">, byName: ReadonlyMap<string, { department?: string }>, member: boolean): boolean => {
   if (!member) return true
+  // In progress it cannot be taken off, and a second holder would start nothing: nothing to choose.
+  if (item.status === "executing") return false
   const agent = item.assignee && item.assignee !== "@operator" ? item.assignee : null
   return agent === null || (item.personalBoard === true && byName.get(agent)?.department === item.department)
 }

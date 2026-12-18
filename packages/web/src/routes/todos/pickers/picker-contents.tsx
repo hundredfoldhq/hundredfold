@@ -111,7 +111,7 @@ export function AssigneePickerContent({
   const personal = detail.workItem.personalBoard === true
   const current = heldInPicker(detail.workItem.assignee, offerOperator)
   const viewer = useViewer()
-  const offered = useMemo(() => offeredEmployees(employees, detail.workItem), [employees, detail.workItem, viewer])
+  const offered = useMemo(() => offeredEmployees(employees, detail.workItem), [employees, detail.workItem])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return offered

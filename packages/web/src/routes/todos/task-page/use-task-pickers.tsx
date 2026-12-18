@@ -154,7 +154,7 @@ export function useTaskPickers({
     [id, commitStatus],
   )
 
-  const sendEdit = useQueuedTodoEdit(id, (error) => announce(operatorSafeTodoError(error, "Couldn't save this Todo")))
+  const sendEdit = useQueuedTodoEdit(id, (error) => announce(operatorSafeTodoError(error, memberMode && error instanceof ApiError ? error.message : "Couldn't save this Todo")))
 
   /** `shown` is what the page draws until the gateway answers, where that differs from what it is sent. */
   const patchField = useCallback(

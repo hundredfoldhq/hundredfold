@@ -209,7 +209,7 @@ export function PropsRail({
       </div>}
 
       {/* Dispatch: who holds the Todo now, Open / Detach, or the button that starts it; and whether the board walk may. */}
-      {showDispatch && <RailKicker later>Dispatch</RailKicker>}
+      {showDispatch && <RailKicker later>{viewer === "member" ? "Start" : "Dispatch"}</RailKicker>}
       <div data-testid="rail-dispatch-group">
         {showHolder && railSession && (
           <button

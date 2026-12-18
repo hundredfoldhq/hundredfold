@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Employee, WorkItemCompactWire, WorkItemDetailWire, WorkItemFullWire } from "@/lib/api"
+import { ApiError, type Employee, type WorkItemCompactWire, type WorkItemDetailWire, type WorkItemFullWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { workItemNode } from "./fixtures/task-wire"
 import { AutoDispatchOffMark, AutoDispatchStateMark, autoDispatchApplies } from "../auto-dispatch-mark"
@@ -34,7 +34,7 @@ vi.mock("@/lib/session-tree-api", async (importOriginal) => ({
 const MASON: Employee = { name: "mason", displayName: "Mason", department: "platform", rank: "senior", engine: "codex", model: "m", persona: "p" }
 /** One of the person's own: of the department the Todos under test sit in. */
 const ADA: Employee = { name: "ada", displayName: "Ada", department: "mine", rank: "employee", engine: "claude", model: "m", persona: "p" }
-const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn(), dispatchTodo: vi.fn() }))
+const calls = vi.hoisted(() => ({ getWorkItem: vi.fn(), createWorkItem: vi.fn(), assignWorkItem: vi.fn(), dispatchTodo: vi.fn(), updateWorkItem: vi.fn() }))
 /** The Todo's relations tree: a member's tree counts as theirs by who made it and who holds it. */
 const relations = vi.hoisted(() => ({ root: { children: [] } as Record<string, unknown> }))
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -185,6 +185,35 @@ describe("the page of a Todo on a personal board", () => {
       expect(working.queryByTestId("rail-dispatch")).toBeNull()
     })
 
+    it("offers no Start for a Todo in progress, done or cancelled, and no giving or taking off while it is in progress", async () => {
+      for (const status of ["executing", "done", "cancelled"] as const) {
+        const rail = await openPage({ personalBoard: true, assignee: "ada", status }, REFUSED)
+        await rail.findByTestId("rail-assignee")
+        expect(rail.queryByTestId("rail-dispatch"), status).toBeNull()
+        if (status === "executing") expect(rail.queryByTestId("rail-assignee-clear")).toBeNull()
+        cleanup()
+      }
+      const open = await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
+      expect((await open.findByTestId("rail-dispatch")).textContent).toBe("Start")
+      expect(open.getByTestId("rail-assignee-clear")).toBeTruthy()
+    })
+
+    it("heads the start row Start for a member, never Dispatch", async () => {
+      const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
+      await rail.findByTestId("rail-dispatch")
+      expect(rail.queryByText("Dispatch")).toBeNull()
+      expect(rail.getByText("Start", { selector: "span,div,h3,h4,p" })).toBeTruthy()
+    })
+
+    it("shows the gateway's words when taking the employee off is refused", async () => {
+      const user = userEvent.setup()
+      calls.updateWorkItem.mockRejectedValue(new ApiError(409, "cannot unassign it while it is executing"))
+      const rail = await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
+      await user.click(await rail.findByTestId("rail-assignee-clear"))
+      await waitFor(() => expect(calls.updateWorkItem).toHaveBeenCalled())
+      expect((await screen.findByTestId("task-callout")).textContent).toMatch(/cannot unassign it while it is executing/)
+    })
+
     it("keeps the page editable while their employee works and after it finishes", async () => {
       // The title is editable (a button) rather than plain text once the tree is read as theirs.
       for (const status of ["executing", "in_review"] as const) {
@@ -322,6 +351,9 @@ describe("whom a Todo may be given to", () => {
     const todo = { department: "mine", personalBoard: true as const }
     expect(mayGive(roster, todo, "member")).toBe(true)
     expect(mayGive(roster, { ...todo, assignee: "ada" }, "member")).toBe(true)
+    // In progress: the gateway refuses taking it off, and a second holder would start nothing.
+    expect(mayGive(roster, { ...todo, assignee: "ada", status: "executing" }, "member")).toBe(false)
+    expect(mayGive(roster, { ...todo, assignee: "ada", status: "executing" }, "operator")).toBe(true)
     // "Added before": a company employee holds it, so the gateway lets the member only comment.
     expect(mayGive(roster, { ...todo, assignee: "mason" }, "member")).toBe(false)
     expect(mayGive(roster, { department: "platform", assignee: null }, "member")).toBe(false)

@@ -242,8 +242,7 @@ export function personalEmployeePerson(db: DatabaseType, employee: string | null
 
 /**
  * Why this employee is started by no route, or undefined. A stray (a file in the department with no row) and a personal
- * employee whose person is not an active owner account are started by none: a board member's own employees are held and started only by their person, with
- * limits this does not build, and a disabled account's employees do nothing.
+ * employee whose person is not an active owner account are started by none (a board member's own employees are started only by their person, within their limits), and a disabled account's employees do nothing.
  */
 export function personalEmployeeStartRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
   const standing = employeeStanding(db, employee);

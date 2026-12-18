@@ -18,6 +18,7 @@ import { todoStatusMutationOptions } from "../todo-status-mutation"
 import type { BoardId } from "./board-route"
 import { boardKey } from "./board-route"
 import { focusCardSoon } from "./card-menu"
+import { useViewer } from "../attribution"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatWhen } from "@/lib/schedule-time"
 import { invalidateTodoCaches } from "../todo-edit-request"
@@ -390,6 +391,7 @@ export function useKeepWorkItem(announce: (message: string) => void) {
  *  same tick (a double click, Enter twice) find it set before React has re-rendered. `pending` lists the Todos in flight. */
 export function useDispatchWorkItem(announce: (message: string) => void) {
   const qc = useQueryClient()
+  const member = useViewer() === "member"
   const inFlight = useRef(new Set<string>())
   /** Todos whose menu was opened from the keyboard: their card gets the focus back once the board shows it where it went. */
   const refocus = useRef(new Map<string, (() => ParentNode | null) | undefined>())
@@ -397,8 +399,8 @@ export function useDispatchWorkItem(announce: (message: string) => void) {
   const mutation = useMutation({
     mutationKey: TODO_WRITE_KEY,
     mutationFn: (id: string) => api.dispatchTodo(id),
-    onSuccess: (result, id) => announce(result.reused ? `${id}: Dispatcher is already working` : `${id}: Dispatcher started`),
-    onError: (error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't start the Dispatcher")),
+    onSuccess: (result, id) => announce(member ? (result.reused ? `${id}: Already working` : `${id}: Started`) : result.reused ? `${id}: Dispatcher is already working` : `${id}: Dispatcher started`),
+    onError: (error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : member ? "Couldn't start it" : "Couldn't start the Dispatcher")),
     onSettled: async (_data, _error, id) => {
       inFlight.current.delete(id)
       setPending(new Set(inFlight.current))

@@ -32,6 +32,11 @@ import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { isOwnEmployeeOf, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
 import { assignWorkItem } from "../work-items/assignment.js";
+import { attemptActivity } from "../work-items/recovery-controller.js";
+import { orgRegistry } from "../gateway/org-registry.js";
+import { checkMemberTurn } from "../sessions/held/allowance-check.js";
+import { modelOfTurn } from "../sessions/held/allowance-turn.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
 
@@ -218,12 +223,38 @@ export async function patchTodo(ctx: MemberRouteContext): Promise<void> {
 const mayReopen = (db: DatabaseType, userId: string, current: WorkItem): boolean =>
   current.status === "done" || isOwnSkipped(db, userId, current);
 
-/** The one move a member makes: `backlog → done`, or a reopening to backlog (which carries `human: true`, never `cascade`, `manual` or `bounce`). */
+/** What a member may take back on their own personal board: a Todo their employee holds or has finished or stopped on. */
+const TAKEN_BACK = new Set(["executing", "in_review", "blocked"]);
+
+/**
+ * Takes a Todo on their own personal board back to backlog or on to done, from in progress, in review or blocked: an employee may only hand
+ * a Todo to In review, so without this one it finishes is never finished. Only while nothing runs or waits on it (read in the
+ * transaction), since a running employee would go on working on a Todo that has moved. In review has no edge to backlog, so it goes by
+ * blocked, as one move.
+ */
+function takeBack(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: "backlog" | "done"): WorkItem {
+  const personal = personalBoardFor(db, memberIdentity(ctx.principal.userId));
+  if (personal === undefined || boardOfTodo(current) !== personal) {
+    throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
+  }
+  if (attemptActivity(current.id).inFlight) {
+    throw new TransitionError("conflict", "This Todo is being worked on. Stop its employee in their chat first, then move it.");
+  }
+  const actor = actorOf(ctx);
+  if (target === "backlog" && current.status === "in_review") transition(current.id, "blocked", actor);
+  return transition(current.id, target, actor).item;
+}
+
+/**
+ * The moves a member makes: `backlog → done`; on their own personal board, from in progress, in review or blocked to backlog or done, while
+ * nothing runs on it; and a reopening to backlog (which carries `human: true`, never `cascade`, `manual` or `bounce`).
+ */
 function moveStatus(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: string): WorkItem {
   if (current.status === target) return current;
   const actor = actorOf(ctx);
   if (current.status === "backlog" && target === "done") return transition(current.id, "done", actor).item;
   if (target === "backlog" && mayReopen(db, ctx.principal.userId, current)) return transition(current.id, "backlog", actor, { human: true }).item;
+  if (TAKEN_BACK.has(current.status) && (target === "backlog" || target === "done")) return takeBack(ctx, db, current, target);
   throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
 }
 
@@ -297,7 +328,9 @@ export async function assignTodo(ctx: MemberRouteContext): Promise<void> {
   if (refusal) return void json(ctx.res, refusal.body, refusal.status);
   try {
     const assigned = holdLiveSignalsUntilCommit(() => db.transaction(() => {
-      assertWritableTodo(db, ctx.principal.userId, granted.item.id);
+      const current = assertWritableTodo(db, ctx.principal.userId, granted.item.id);
+      // Read here, in the transaction: while it is in progress, who holds it is not changed (nothing would start the new holder).
+      if (current.status === "executing") throw new TransitionError("conflict", "This Todo is in progress. Put it back to To do before changing who holds it.");
       return assignWorkItem(granted.item.id, body.assignee as string | null, granted.board, actorOf(ctx), { announcesMove: false });
     }).immediate());
     if (!assigned) return notFound(ctx.res);
@@ -328,6 +361,14 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
   const by = starterOfMember(db, ctx.principal.userId);
   const refused = dispatchRefusal(db, item, item.assignee, by);
   if (refused) return void json(ctx.res, { error: refused.message, code: refused.code }, 409);
+  // Asked before anything starts, as before a chat: assistants off, no limit left, or an engine or model no longer ticked would only turn the Todo blocked
+  // a moment later, with the reason where the member does not look.
+  const config = ctx.deps.getConfig() as HundredfoldConfig;
+  const employee = orgRegistry(config).get(item.assignee);
+  const verdict = employee && checkMemberTurn(db, config, {
+    person: memberIdentity(ctx.principal.userId), toolset: "held-chat", engine: employee.engine, model: modelOfTurn(config, { engine: employee.engine, model: employee.model ?? null }, {}),
+  });
+  if (verdict && !verdict.ok) return void json(ctx.res, { error: verdict.message, code: verdict.reason }, 409);
   const started = start(item, {
     actor: actorOf(ctx), userId: ctx.principal.userId, by,
     emitProjectionEvent: (id, action) => announce(ctx, id, action),

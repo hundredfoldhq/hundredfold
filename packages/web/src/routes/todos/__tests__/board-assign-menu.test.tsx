@@ -354,6 +354,21 @@ describe("for a board member on their own personal board", () => {
     expect(start.textContent).toBe("Start")
     fireEvent.click(start)
     await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-1"))
+    // The board says Started, never the Dispatcher; and the gateway's refusal, or "Couldn't start it" with none.
+    expect(await screen.findByText("TSK-1: Started")).toBeTruthy()
+    expect(screen.queryByText(/Dispatcher/)).toBeNull()
+  })
+
+  it("offers neither giving, taking off nor Start while the Todo is in progress, on the menu and the circle", async () => {
+    rows = { executing: [compact("TSK-1", "executing", { personalBoard: true, department: "personal", assignee: "own-bot" })] }
+    renderBoard("personal")
+    const card = await screen.findByTestId("board-card-TSK-1")
+    await act(async () => {})
+    expect(within(card).queryByTestId("assign-trigger-TSK-1-employee")).toBeNull()
+    rightClick(card)
+    const menu = within(await screen.findByTestId("board-card-menu"))
+    expect(menu.getByTestId("board-card-open")).toBeTruthy()
+    for (const gone of ["board-card-dispatch", "assign-employee"]) expect(menu.queryByTestId(gone), gone).toBeNull()
   })
 
   it("offers neither Start nor Give to, and no circle button, while a company employee added before holds it", async () => {

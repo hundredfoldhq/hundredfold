@@ -323,7 +323,6 @@ function KeepItem({ item, onKeep }: { item: WorkItemCompactWire; onKeep: BoardCa
   )
 }
 
-/** Dispatch, from the card's menu: the Todo page's button, shown only where it can be pressed or explained (cardDispatchRow). */
 /** A member's menu on their own personal board: Open, Start, and the Employee choice, and only while the Todo is no company employee's. */
 function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; options: BoardCardMenuOptions; onClose: () => void; onSheet: () => void }) {
   const { item } = target
@@ -348,6 +347,7 @@ function OwnMenu({ target, options, onClose, onSheet }: { target: MenuTarget; op
   )
 }
 
+/** Dispatch, from the card's menu: the Todo page's button, shown only where it can be pressed or explained (cardDispatchRow). */
 function DispatchItem({ item, dispatch, keyboard, scope }: { scope?: () => ParentNode | null; item: WorkItemCompactWire; dispatch: NonNullable<BoardCardMenuOptions["dispatch"]>; keyboard: boolean }) {
   const zone = useTimeZone()
   const row = cardDispatchRow(item, dispatch.pending.has(item.id), Date.now(), zone, useViewer())
