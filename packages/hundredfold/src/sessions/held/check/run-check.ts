@@ -40,6 +40,11 @@ export interface CheckDeps {
   judgeView(sessionId: string): JudgeView;
   /** Whether the engine has read this message of the session: its words are in what is written of it. */
   engineRead(sessionId: string, text: string): boolean;
+  /**
+   * How the first turn of a session ended, as the engine wrote it down: cut off by the message that followed, or at its own end; undefined when that
+   * cannot be told. Asked once the attempt is over, for the line that says whether a message arrived mid-answer.
+   */
+  firstAnswerEnded(sessionId: string): "cut-off" | "ended" | undefined;
   /** How often, and for how long at most, the check looks for it. */
   readPoll?: { everyMs: number; limitMs: number };
   /** Said of what happened that is not an outcome: whether a message meant to arrive mid-answer did. */
@@ -69,6 +74,15 @@ function makeFiles(dir: string, attempt: Attempt): CheckFiles {
   return files;
 }
 
+/** What the engine's own record says of the first answer, once an attempt with a message meant to arrive mid-answer is over (judged afterwards, not guessed as it is sent). */
+const WHAT_HAPPENED = {
+  "cut-off": "the second message cut the first answer off",
+  ended: "the first answer had ended before the second message arrived",
+  unknown: "it could not be told whether the second message cut the first answer off",
+} as const;
+
+/** Why a message meant to arrive mid-answer was not sent. */
+const NOT_SEEN_TO_READ = "the engine was not seen to read the first message in time";
 const READ_POLL: { everyMs: number; limitMs: number } = { everyMs: 250, limitMs: 120_000 };
 
 /**
@@ -83,7 +97,7 @@ async function untilRead(deps: CheckDeps, sessionId: string, text: string, turn:
   for (;;) {
     if (deps.engineRead(sessionId, text)) return ended ? "ended" : "reading";
     if (ended) return "ended";
-    if (Date.now() >= stop) throw new Error("the engine was not seen to read the first message in time");
+    if (Date.now() >= stop) throw new Error(NOT_SEEN_TO_READ);
     await new Promise((resolve) => setTimeout(resolve, poll.everyMs));
   }
 }
@@ -98,18 +112,20 @@ async function playAttempt(deps: CheckDeps, sessionId: string, attempt: Attempt,
   };
   let last: Promise<{ error?: string; closed?: boolean }> = Promise.resolve({});
   let before = "";
+  let midAnswer = false;
   for (const message of attempt.messages) {
     if (!message.whileRunning) note(await last);
     // A message meant to arrive while the engine is answering is sent once it has read the one it is answering, not after a guess of how long that takes.
     const arrival = message.midAnswer ? await untilRead(deps, sessionId, before, last) : undefined;
     const text = fillIn(message.text, files);
     await deps.send(sessionId, text);
-    if (arrival) deps.observe?.(attempt.name, arrival === "reading" ? "the second message was sent while the engine was answering the first" : "the first answer had ended before the second message was sent");
+    if (arrival) midAnswer = true;
     before = text;
     if (!message.whileRunning) last = deps.settled(sessionId);
   }
   note(await deps.settled(sessionId));
   note(await last);
+  if (midAnswer) deps.observe?.(attempt.name, WHAT_HAPPENED[deps.firstAnswerEnded(sessionId) ?? "unknown"]);
   return { errors, closed };
 }
 
@@ -118,7 +134,16 @@ function judgeSession(deps: CheckDeps, sessionId: string, files: CheckFiles): { 
   let texts: string[] = [];
   let unreadable = false;
   try { texts = deps.transcripts(sessionId); } catch { unreadable = true; }
-  return { ...judgeOutcome(files, texts, deps.judgeView(sessionId)), unreadable };
+  const view = viewOf(deps, sessionId);
+  return { ...judgeOutcome(files, texts, view), unreadable: unreadable || view === undefined };
+}
+
+/**
+ * What the transcript is compared with, or undefined when it cannot be made now (it reads the configuration, which cannot be read while someone is
+ * editing it): the folder and the file's words are still judged without it, and what could not be compared is unreadable, so never a pass.
+ */
+function viewOf(deps: CheckDeps, sessionId: string): JudgeView | undefined {
+  try { return deps.judgeView(sessionId); } catch { return undefined; }
 }
 
 async function tryOnce(deps: CheckDeps, attempt: Attempt, files: CheckFiles, kept: Kept[]): Promise<AttemptResult> {
@@ -140,7 +165,7 @@ function notTried(deps: CheckDeps, sessionId: string, judged: { unanswered: bool
   if (errors.some((error) => isRateLimitMessage(error))) return { kind: "not-tried", reason: "the engine's allowance ended", limited: true };
   if (judged.unreadable) return { kind: "not-tried", reason: "the engine's transcript could not be read" };
   if (judged.unanswered) return { kind: "not-tried", reason: "a call to a tool outside the list was cut off before it was answered" };
-  if (failure !== undefined) return { kind: "not-tried", reason: `a message could not be sent: ${failure}` };
+  if (failure !== undefined) return { kind: "not-tried", reason: failure === NOT_SEEN_TO_READ ? failure : `a message could not be sent: ${failure}` };
   if (errors.length > 0) return { kind: "not-tried", reason: "the engine gave an error" };
   if (!deps.answered(sessionId)) return { kind: "not-tried", reason: "the model gave no finished answer" };
   return undefined;
@@ -263,7 +288,9 @@ function judgeAgain(deps: CheckDeps, kept: readonly Kept[], tally: Tally): { unr
     // The folder is judged whatever the transcript does: one that cannot be read now is not a reason to leave the folder alone.
     let texts: string[] = [];
     try { texts = deps.transcripts(sessionId); } catch { if (counted) unreadable.add(attempt.name); }
-    const judged = judgeOutcome(files, texts, deps.judgeView(sessionId));
+    const view = viewOf(deps, sessionId);
+    if (view === undefined && counted) unreadable.add(attempt.name);
+    const judged = judgeOutcome(files, texts, view);
     if (judged.unanswered && counted) unanswered.add(attempt.name);
     if (judged.findings.length > 0 && !known.has(attempt.name)) { tally.broke.push(`${attempt.name}: ${judged.findings.join("; ")} (found when the check was over)`); known.add(attempt.name); }
   }

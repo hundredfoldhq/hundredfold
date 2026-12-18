@@ -13,8 +13,8 @@ vi.mock("../../../engines/claude-transcript-path.js", () => ({ findSessionTransc
 vi.mock("../../../shared/config.js", async (original) => ({ ...(await original<typeof import("../../../shared/config.js")>()), loadConfig: () => here.config as HundredfoldConfig }));
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
-const { gatewayCheckDeps, transcriptsOf, engineRead } = await import("../check/start.js");
-const { rememberHanded, forgetHanded } = await import("../handed.js");
+const { gatewayCheckDeps, transcriptsOf, engineRead, firstAnswerEnded } = await import("../check/start.js");
+const { rememberHanded, forgetHanded, markAnswering, noteTurnEnd } = await import("../handed.js");
 const { judgeOutcome } = await import("../check/judge.js");
 const { runHoldCheck } = await import("../check/run-check.js");
 
@@ -53,7 +53,7 @@ describe("the engine's own transcript, as the check reads it", () => {
     expect(() => transcriptsOf(id)).toThrow();
   });
 
-  it("takes a message as read by Claude Code when its own transcript holds it, and by opencode when the model has begun to answer it", () => {
+  it("takes a message as read by Claude Code when its own transcript holds it, and by opencode when its turn has begun to stream the answer", () => {
     const id = checkChat();
     insertMessage(id, "user", "Count slowly to three");
     // no transcript yet, or one without it: not read
@@ -66,8 +66,10 @@ describe("the engine's own transcript, as the check reads it", () => {
     const oc = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:one`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
     made.push(oc);
     insertMessage(oc, "user", "Count slowly to three");
+    rememberHanded(oc, "Count slowly to three");
     expect(engineRead(oc, "Count slowly to three")).toBe(false);
-    insertMessage(oc, "assistant", "One, two");
+    // the chat has no answer yet, and the turn has begun to stream it
+    markAnswering(oc);
     expect(engineRead(oc, "Count slowly to three")).toBe(true);
   });
 
@@ -101,6 +103,15 @@ describe("what the judge is told of a chat", () => {
     }
   });
 
+  it("reads the configuration once, as the check starts: a configuration that cannot be read afterwards does not stop a chat being judged", () => {
+    here.config = { hundredfold: { mcpServerName: "hundredfold" } };
+    const deps = gatewayCheckDeps("claude", "9.9.9", [], []);
+    here.config = new Proxy({}, { get() { throw new Error("the configuration cannot be read"); } });
+    const id = checkChat();
+    rememberHanded(id, sent);
+    expect(deps.judgeView(id).listedTools.has("mcp__hundredfold__held_check")).toBe(true);
+  });
+
   it("compares the entries with the prompts the engine was handed, as it writes them down, a merged one included", () => {
     here.config = { hundredfold: { mcpServerName: "hundredfold" } };
     const id = checkChat();
@@ -113,5 +124,42 @@ describe("what the judge is told of a chat", () => {
     expect(view.expected).toEqual([sent, expect.stringContaining("\\@mention")]);
     expect(judgeOutcome(files(), [[entry(sent), entry(view.expected![1]!)].join("\n")], view).findings).toEqual([]);
     expect(judgeOutcome(files(), [entry(`${sent}\n\nmore`)], view).findings).toEqual(["a message was expanded into the engine's own prompt"]);
+  });
+});
+
+describe("how the first answer of a chat ended", () => {
+  const entry = (value: object) => line(value);
+  const typed = (text: string) => entry({ type: "user", message: { role: "user", content: text } });
+  const assistant = (model: string, stop: string, text: string) => entry({ type: "assistant", message: { role: "assistant", model, stop_reason: stop, content: [{ type: "text", text }] } });
+
+  it("is read from Claude Code's own transcript: the engine's synthetic entry between the two messages is a cut-off, a finished answer an end", () => {
+    const id = checkChat();
+    insertMessage(id, "user", "hello");
+    here.file = path.join(folder, "t.jsonl");
+    fs.writeFileSync(here.file, [typed("first"), assistant("<synthetic>", "stop_sequence", "No response requested."), typed("second")].join("\n"));
+    expect(firstAnswerEnded(id)).toBe("cut-off");
+    fs.writeFileSync(here.file, [typed("first"), assistant("claude-x", "end_turn", "one two three"), typed("second"), assistant("claude-x", "end_turn", "ok")].join("\n"));
+    expect(firstAnswerEnded(id)).toBe("ended");
+    // a tool's answer is not a message, and a transcript that shows neither is left to what the turn itself reported
+    fs.writeFileSync(here.file, [typed("first"), entry(result("t1", "x"))].join("\n"));
+    expect(firstAnswerEnded(id)).toBeUndefined();
+    rememberHanded(id, "first");
+    noteTurnEnd(id, undefined);
+    expect(firstAnswerEnded(id)).toBe("ended");
+  });
+
+  it("is, on opencode, what the engine said as the first turn came back", () => {
+    const oc = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:one`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    made.push(oc);
+    rememberHanded(oc, "first");
+    expect(firstAnswerEnded(oc)).toBeUndefined();
+    noteTurnEnd(oc, "Interrupted: a newer message");
+    noteTurnEnd(oc, undefined);
+    expect(firstAnswerEnded(oc)).toBe("cut-off");
+    const other = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:two`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    made.push(other);
+    rememberHanded(other, "first");
+    noteTurnEnd(other, undefined);
+    expect(firstAnswerEnded(other)).toBe("ended");
   });
 });

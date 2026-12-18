@@ -16,7 +16,7 @@ import { spawnCwd } from "../../session-cwd.js";
 import { writeGate } from "../version-gate.js";
 import { closeHold, getHold, isHeldSession } from "../held-sessions.js";
 import { allowMember } from "../member-allowance.js";
-import { forgetHanded, handedPrompts } from "../handed.js";
+import { forgetHanded, handedPrompts, turnEnds } from "../handed.js";
 import { HOLD_CHECK_PERSON } from "../held-sessions.js";
 
 const config = vi.hoisted(() => ({ value: { engines: { claude: { model: "sonnet" }, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
@@ -81,10 +81,16 @@ describe("every call of an engine for a held session", () => {
     const given = (engine.run.mock.calls[0]![0] as EngineRunOpts).prompt;
     expect(handedPrompts(checking)).toEqual([given]);
     expect(given).toBe(heldMessage("look at @/a/file"));
+    // how the turn came back is kept with it: ended, and cut off when the engine says it was interrupted
+    expect(turnEnds(checking)).toEqual(["ended"]);
+    engine.run.mockResolvedValueOnce({ sessionId: "e", result: "", error: "Interrupted: a newer message" });
+    await timedEngine(engine).run(opts(checking, { prompt: "again" }));
+    expect(turnEnds(checking)).toEqual(["ended", "cut-off"]);
     writeGate("claude", "2.1.348", "passed");
     const members = chat();
     await timedEngine(engine).run(opts(members, { prompt: "what a member wrote" }));
     expect(handedPrompts(members)).toEqual([]);
+    expect(turnEnds(members)).toEqual([]);
     forgetHanded(checking);
     expect(handedPrompts(checking)).toEqual([]);
   });

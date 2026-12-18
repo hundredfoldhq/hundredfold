@@ -248,6 +248,7 @@ function serve() {
 
   function endText(s, item, text, ordinal = 0) {
     item.content.push({ type: "text", text });
+    publish("session.text.delta", { sessionID: s.id, assistantMessageID: item.id, ordinal, delta: text });
     publish("session.text.ended", { sessionID: s.id, assistantMessageID: item.id, ordinal, text });
   }
 

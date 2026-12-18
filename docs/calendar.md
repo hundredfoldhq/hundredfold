@@ -1077,7 +1077,9 @@ finishes late is found.
   A scheduler run on their calendar **waits**: its row says "the engine it runs on is being checked, and the run starts by itself when that is done", it stays
   owed (also across a restart of the gateway), and it starts when the check passes, asked again then whether their runs are on and what their allowance says.
   One run is owed to a calendar at a time. A run on an engine that can never hold a chat on this machine (opencode out of server mode or too old, any other
-  engine) is not owed and starts no check: its row says why, in the words a Start gets.
+  engine) is not owed and starts no check: its row says why, in the words a Start gets. When the engine's version cannot be read (its binary does not answer),
+  a chat and a Start say "the engine's version could not be read", and a run stays owed and is asked again after ten minutes, with no check started; its row says
+  "the version of the engine it runs on could not be read, and the run is tried again by itself".
 - **If it fails.** A chat, a message and Start on a Todo say "This assistant is not available on this version of its engine"; a run that waited is given up (judged on the
   version installed when it is asked again, so a failed check of an older one does not drop it) and its row says "this version of the engine it runs on is not available". The owners are told on the operator channel which engine and version
   failed and why, and nothing of what was said. The check's chats are kept for them to read. **Retry** (`POST /api/engines/held-check/retry`) tries a failed

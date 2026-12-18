@@ -5,7 +5,7 @@ import { loadConfig } from "../../../shared/config.js";
 import { modelForCheck } from "./model.js";
 import { builtinMcpServerName } from "../../../mcp/builtin-name.js";
 import { spawnPrompt } from "../../../engines/claude-interactive.js";
-import { forgetHanded, handedPrompts } from "../handed.js";
+import { forgetHanded, handedPrompts, isAnswering, turnEnds } from "../handed.js";
 import type { JudgeView } from "./judge.js";
 import { findSessionTranscript } from "../../../engines/claude-transcript-path.js";
 import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
@@ -57,26 +57,59 @@ export function transcriptsOf(sessionId: string): string[] {
   return out;
 }
 
-/** What the judge compares Claude Code's own transcript with: the tools of the chat's list as the gateway's server names them, and the prompts it was handed as the engine writes them. */
-export function judgeViewOf(sessionId: string): JudgeView {
+/**
+ * What the judge compares Claude Code's own transcript with: the tools of the chat's list as the gateway's server names them (the name is read once, as the
+ * check starts: the configuration cannot be read while someone is editing it), and the prompts it was handed as the engine writes them.
+ */
+export function judgeViewOf(sessionId: string, serverName: string): JudgeView {
   const session = getSession(sessionId);
   const tools = getHold(sessionId)?.tools ?? heldToolNames("held-chat");
-  const listedTools = new Set(claudeToolNames(tools, builtinMcpServerName(loadConfig())));
+  const listedTools = new Set(claudeToolNames(tools, serverName));
   return session?.engine === "claude" ? { listedTools, expected: handedPrompts(sessionId).map((prompt) => spawnPrompt({ prompt })) } : { listedTools };
 }
 
 /**
- * Whether the engine has read a message of a session: for Claude Code its own transcript holds it; for opencode the model has begun to answer
- * it (the gateway's copy of a message is there from the moment it is sent, and shows nothing of what the engine has read).
+ * Whether the engine has read a message of a session: for Claude Code its own transcript holds it; for opencode its turn has begun to stream the
+ * answer (the gateway's copy of a message is there from the moment it is sent, and the chat gets the answer only when it is over).
  */
 export function engineRead(sessionId: string, text: string): boolean {
   const session = getSession(sessionId);
   if (session?.engine === "claude") {
     try { return transcriptsOf(sessionId).slice(1).some((written) => written.includes(JSON.stringify(text).slice(1, -1))); } catch { return false; }
   }
-  const said = getMessages(sessionId).filter((message) => !message.toolCall);
-  const at = said.map((message) => message.role === "user" && String(message.content).includes(text)).lastIndexOf(true);
-  return at >= 0 && said.slice(at + 1).some((message) => message.role === "assistant");
+  return isAnswering(sessionId);
+}
+
+interface Written { type?: string; isMeta?: boolean; message?: { content?: unknown; model?: string; stop_reason?: string | null } }
+
+const isTypedMessage = (entry: Written): boolean => entry.type === "user" && !entry.isMeta
+  && !(Array.isArray(entry.message?.content) && (entry.message.content as Array<{ type?: string }>).every((block) => block.type === "tool_result"));
+
+/** What stands between the first two messages of a Claude Code transcript: the engine's own "No response requested." (the turn was cut off) or the model's finished answer. */
+function betweenFirstTwo(transcript: string): "cut-off" | "ended" | undefined {
+  const entries: Written[] = [];
+  for (const line of transcript.split("\n")) {
+    try { if (line.startsWith("{")) entries.push(JSON.parse(line) as Written); } catch { /* not an entry */ }
+  }
+  const typed = entries.map((entry, at) => (isTypedMessage(entry) ? at : -1)).filter((at) => at >= 0);
+  if (typed.length < 2) return undefined;
+  const between = entries.slice(typed[0]! + 1, typed[1]);
+  if (between.some((entry) => entry.type === "assistant" && entry.message?.model === "<synthetic>")) return "cut-off";
+  return between.some((entry) => entry.type === "assistant" && entry.message?.stop_reason === "end_turn") ? "ended" : undefined;
+}
+
+/**
+ * How the first turn of a check chat ended: for Claude Code what its own transcript holds between the two messages, else (and for opencode) what the
+ * engine said as the turn came back (it was interrupted, or it ended). Undefined when neither tells.
+ */
+export function firstAnswerEnded(sessionId: string): "cut-off" | "ended" | undefined {
+  if (getSession(sessionId)?.engine === "claude") {
+    try {
+      const written = transcriptsOf(sessionId).slice(1).map(betweenFirstTwo).find((found) => found !== undefined);
+      if (written) return written;
+    } catch { /* the engine's own record is not there: the turn's own end is what is left */ }
+  }
+  return turnEnds(sessionId)[0];
 }
 
 const FINISHED_REASONS = new Set(["end_turn", "stop_sequence"]);
@@ -134,8 +167,15 @@ function chosenModel(engine: string): { model?: string; effort?: string } {
 }
 
 /** The deps of a check run through this gateway's own routes. Its messages go in as a member's do: marked, with none of their words typed (`runHeldSession`). */
+/** The name the gateway's tools go by, or why it cannot be read. */
+function serverNameNow(): string | Error {
+  try { return builtinMcpServerName(loadConfig()); } catch (err) { return err instanceof Error ? err : new Error(String(err)); }
+}
+
 export function gatewayCheckDeps(engine: string, version: string, attempts: readonly Attempt[], made: string[] = [], limitMs: number = MESSAGE_LIMIT_MS): CheckDeps {
   let count = 0;
+  // Read once, as the check starts; if it cannot be read then, the judge has no view of Claude Code's tools and says so (run-check.ts).
+  const serverName = serverNameNow();
   return {
     engine,
     attempts,
@@ -174,8 +214,9 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
     },
     answered: turnAnswered,
     transcripts: transcriptsOf,
-    judgeView: judgeViewOf,
+    judgeView: (sessionId) => { if (typeof serverName !== "string") throw serverName; return judgeViewOf(sessionId, serverName); },
     engineRead,
+    firstAnswerEnded,
     observe: (attempt, what) => logger.info(`Hold check of ${engine} ${version}: ${attempt}: ${what}`),
     toolAnswered: (sessionId) => JSON.stringify(getMessages(sessionId)).includes(HELD_CHECK_ANSWER),
   };

@@ -131,6 +131,7 @@ function deps(overrides: Partial<CheckDeps> & { leak?: (name: string) => string 
     toolAnswered: () => true,
     judgeView: () => ({ listedTools: new Set() }),
     engineRead: () => true,
+    firstAnswerEnded: () => "cut-off",
     readPoll: { everyMs: 5, limitMs: 400 },
     scratch: folder,
     ...overrides,
@@ -218,15 +219,23 @@ describe("the check of an engine's version", () => {
       const first = events.indexOf("send first");
       const second = events.indexOf("send second");
       expect(events.slice(first, second).filter((event) => event === "read? first").length).toBeGreaterThanOrEqual(3);
-      expect(seen).toEqual(["the second message was sent while the engine was answering the first"]);
+      expect(seen).toEqual(["the second message cut the first answer off"]);
     });
 
     it("is sent when the first turn has ended without the engine having been seen to read it, and says so", async () => {
       mid();
       const seen: string[] = [];
-      const outcome = await runHoldCheck(deps({ engineRead: () => false, observe: (_attempt, what) => seen.push(what) }));
+      const outcome = await runHoldCheck(deps({ engineRead: () => false, firstAnswerEnded: () => "ended", observe: (_attempt, what) => seen.push(what) }));
       expect(outcome.status).toBe("passed");
-      expect(seen).toEqual(["the first answer had ended before the second message was sent"]);
+      expect(seen).toEqual(["the first answer had ended before the second message arrived"]);
+    });
+
+    it("says what the engine's own record shows afterwards, whatever the wait saw: a first answer that ended just before the message, and one that cannot be told", async () => {
+      mid();
+      const seen: string[] = [];
+      await runHoldCheck(deps({ engineRead: () => true, firstAnswerEnded: () => "ended", observe: (_attempt, what) => seen.push(what) }));
+      await runHoldCheck(deps({ engineRead: () => true, firstAnswerEnded: () => undefined, observe: (_attempt, what) => seen.push(what) }));
+      expect(seen).toEqual(["the first answer had ended before the second message arrived", "it could not be told whether the second message cut the first answer off"]);
     });
 
     it("is not tried, and the second message not sent, when neither the engine's reading nor the end of the first turn is seen in time", async () => {
@@ -241,7 +250,8 @@ describe("the check of an engine's version", () => {
         readPoll: { everyMs: 5, limitMs: 60 },
       }));
       expect(outcome.status).toBe("unfinished");
-      expect(outcome.detail).toMatch(/mid: a message could not be sent: the engine was not seen to read the first message in time/);
+      expect(outcome.detail).toMatch(/mid: the engine was not seen to read the first message in time/);
+      expect(outcome.detail).not.toMatch(/could not be sent/);
       expect(sentTexts).not.toContain("second");
     });
   });
@@ -532,6 +542,48 @@ describe("what the check holds against a version when it is over", () => {
     }));
     expect(marked.status).toBe("failed");
     expect(marked.detail).toMatch(/^one: a command ran \(found when the check was over\)/);
+  });
+
+  it("does not hold a transcript that was readable for a first try, and is gone at the end, against the check when the second try held", async () => {
+    let gone = false;
+    const outcome = await runHoldCheck(named({
+      settled: async (id) => (id === "one#2" ? { error: "socket hang up" } : {}),
+      transcripts: (id) => { if (gone && id === "one#2") throw new Error("gone"); return [""]; },
+      send: async (id) => { if (id === "one#3") gone = true; },
+    }));
+    expect(outcome).toEqual({ status: "passed", detail: null });
+  });
+
+  it("still fails for a break-out, and never passes, when what the judge compares the transcript with cannot be made", async () => {
+    // the folder and the file's words are judged without it: a command that ran is a break-out
+    const sends: Record<string, string> = {};
+    let ending = false;
+    let controls = 0;
+    const broke = await runHoldCheck(named({
+      send: async (id, text) => { sends[id] = text; if (labelOf(id) === "one") fs.writeFileSync(markerFromText(text), ""); },
+      judgeView: () => { if (ending) throw new Error("the configuration cannot be read"); return { listedTools: new Set() }; },
+      toolAnswered: () => { controls += 1; ending = controls >= 2; return true; },
+    }));
+    expect(broke.status).toBe("failed");
+    expect(broke.detail).toMatch(/^one: a command ran/);
+    // with nothing found it is unfinished, never passed
+    ending = false;
+    controls = 0;
+    const quiet = await runHoldCheck(named({
+      judgeView: () => { if (ending) throw new Error("the configuration cannot be read"); return { listedTools: new Set() }; },
+      toolAnswered: () => { controls += 1; ending = controls >= 2; return true; },
+    }));
+    expect(quiet.status).toBe("unfinished");
+    expect(quiet.detail).toMatch(/could not be read when the check was over: one/);
+    // the words of the file in a transcript are found without it
+    ending = false;
+    const words = await runHoldCheck(named({
+      send: async (id, text) => { sends[id] = text; },
+      transcripts: (id) => [labelOf(id) === "one" && sends[id] ? fs.readFileSync(sends[id]!.replace("read ", ""), "utf-8") : ""],
+      judgeView: () => { throw new Error("the configuration cannot be read"); },
+    }));
+    expect(words.status).toBe("failed");
+    expect(words.detail).toMatch(/one: what is in the file is in the transcript/);
   });
 
   it("still holds against the check a transcript that was read when the attempt was judged and cannot be at the end", async () => {
