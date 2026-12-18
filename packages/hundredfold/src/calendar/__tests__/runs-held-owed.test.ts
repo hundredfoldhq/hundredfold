@@ -13,8 +13,14 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 /** What the check of the engine's version says now: it is being checked, not available on this version, or passed. */
-const gate = vi.hoisted(() => ({ verdict: { ok: false, waits: true, message: "This assistant is being checked and cannot answer yet. Try again in a few minutes." } as { ok: true } | { ok: false; waits: boolean; message: string } }));
-vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldRunVerdict: () => gate.verdict, heldEngineMayRun: () => gate.verdict.ok }));
+const gate = vi.hoisted(() => ({ until: 0, verdict: { ok: false, waits: true, message: "This assistant is being checked and cannot answer yet. Try again in a few minutes." } as { ok: true } | { ok: false; waits: boolean; message: string } }));
+// (The clock's Date is faked in this harness; the wait is measured on the real one.) While `gate.until` is in the future no check is running and the version may not be tried yet: what is left of the wait is asked for.
+vi.mock("../../sessions/held/turn-gate.js", async (original) => ({
+  ...await original<object>(),
+  heldRunVerdict: () => (gate.until > performance.now() ? { ok: false, waits: true, message: "waiting" } : gate.verdict),
+  heldRunWaitMs: () => (gate.until > performance.now() ? gate.until - performance.now() : undefined),
+  heldEngineMayRun: () => gate.until <= performance.now() && gate.verdict.ok,
+}));
 
 /**
  * A scheduler run on a member's calendar that is held back by the check of its engine's version is owed: it stays asked for, across a
@@ -36,6 +42,7 @@ afterAll(() => stopRuns(h));
 
 beforeEach(async () => {
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
+  gate.until = 0;
   gate.verdict = { ok: false, waits: true, message: BEING_CHECKED };
   emptyCalendar(h.db);
   clearPrivacy(h.db);
@@ -98,13 +105,50 @@ describe("a run held back by the check of its engine's version", () => {
     expect(h.spawned).toHaveLength(1);
   });
 
+  describe("after an unfinished check, when something asks again during the wait", () => {
+    /** The version may not be tried for 400 ms: no check is running, and when the wait is over it passes. */
+    const waitingOut = async (): Promise<void> => {
+      await h.runs.fire(member, "manual");
+      gate.until = performance.now() + 400;
+      gate.verdict = { ok: true };
+    };
+
+    it("is armed again for what is left of the wait after a calendar edit, and starts once the wait is over", async () => {
+      await waitingOut();
+      h.runs.request(member, "edit");
+      await pause(200);
+      expect(h.spawned).toHaveLength(0);
+      await pause(500);
+      expect(h.spawned).toHaveLength(1);
+    });
+
+    it("is armed again after a restart of the gateway during the wait", async () => {
+      await waitingOut();
+      h.runs.stop();
+      h.runs.start();
+      await pause(200);
+      expect(h.spawned).toHaveLength(0);
+      await pause(500);
+      expect(h.spawned).toHaveLength(1);
+    });
+
+    it("is not pushed back by edits made during the wait", async () => {
+      await waitingOut();
+      const started = performance.now();
+      for (let i = 0; i < 4; i += 1) { h.runs.request(member, "edit"); await pause(60); }
+      await pause(400);
+      expect(h.spawned).toHaveLength(1);
+      expect(performance.now() - started).toBeLessThan(1_200);
+    });
+  });
+
   it("is given up on when the version fails, and the row says that it is not available on this version", async () => {
     await h.runs.fire(member, "manual");
     gate.verdict = { ok: false, waits: false, message: NOT_AVAILABLE };
     const { announceGateSettled } = await import("../../sessions/held/version-gate.js");
     announceGateSettled("claude", "2.1.348", "failed");
     expect(owed()).toBe(false);
-    expect(rows().at(-1)).toEqual({ status: "skipped", reason: "engine_unavailable", summary: "the engine it runs on is not available on this version of it" });
+    expect(rows().at(-1)).toEqual({ status: "skipped", reason: "engine_unavailable", summary: "this version of the engine it runs on is not available" });
     await pause(600);
     expect(h.spawned).toHaveLength(0);
   });

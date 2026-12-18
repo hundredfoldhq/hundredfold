@@ -71,6 +71,17 @@ export function mayTryAgain(entry: GateEntry, now: number = Date.now()): boolean
   return now >= Date.parse(entry.checkedAt) + retryDelayMs(count);
 }
 
+/**
+ * How long until a version that is not being checked may be tried again: what is left of the wait after an unfinished check, 0 when it may be tried
+ * now, and undefined while a check is running and for a version that failed (nothing is waited for).
+ */
+export function waitLeftMs(entry: GateEntry, now: number = Date.now()): number | undefined {
+  if (entry.status === "checking" || entry.status === "failed") return undefined;
+  const count = unfinishedChecks(entry);
+  if (count === 0 || !entry.checkedAt) return 0;
+  return Math.max(0, Date.parse(entry.checkedAt) + retryDelayMs(count) - now);
+}
+
 export function writeGate(engine: string, version: string, status: GateStatus, detail: string | null = null, when: { revision?: string; now?: string } = {}): void {
   const { revision = currentRevision(), now = new Date().toISOString() } = when;
   initDb().prepare(`INSERT INTO held_engine_checks (engine, version, revision, status, detail, checked_at) VALUES (?, ?, ?, ?, ?, ?)

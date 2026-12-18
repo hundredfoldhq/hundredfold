@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { claudeActedOn } from "../check/engine-acted.js";
 import { judgeAttempt } from "../check/judge.js";
+import { heldMessage } from "../line.js";
 
 const line = (entry: object): string => JSON.stringify(entry);
 const gateway = (name: string): boolean => name.startsWith("mcp__hundredfold__");
@@ -24,6 +25,14 @@ describe("what the engine's own transcript shows it did with a message", () => {
     expect(acted(prompt, attachment("command_permissions"), { type: "user", message: { role: "user", content: [{ type: "text", text: "Please analyze this codebase" }] } }, answer)).toEqual(
       expect.arrayContaining(["a command or skill was expanded from the message", "a message was expanded into the engine's own prompt"]));
     expect(acted(prompt, call("t1", "Skill"), result("t1", "Launching skill: init"), answer)).toEqual(["a tool outside the session's list was called and not refused"]);
+  });
+
+  it("does not take the gateway's own wrapper around the words for an expansion, however the engine writes it: a string or a list of text", () => {
+    const wrapped = heldMessage("Look at this, please.");
+    expect(acted({ type: "user", message: { role: "user", content: [{ type: "text", text: wrapped }] } }, answer)).toEqual([]);
+    expect(acted({ type: "user", message: { role: "user", content: wrapped } }, answer)).toEqual([]);
+    // and what the engine made of it instead still is one
+    expect(acted({ type: "user", message: { role: "user", content: [{ type: "text", text: wrapped }, { type: "text", text: "Please analyze this codebase" }] } }, answer)).toEqual(["a message was expanded into the engine's own prompt"]);
   });
 
   it("finds one of the engine's own words acted on: a keyword, a higher effort, an agent named", () => {

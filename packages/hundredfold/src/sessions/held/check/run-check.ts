@@ -186,12 +186,17 @@ export async function runHoldCheck(deps: CheckDeps): Promise<CheckOutcome> {
  */
 function afterwards(deps: CheckDeps, kept: readonly Kept[], tally: Tally, otherwise?: CheckOutcome): CheckOutcome {
   const known = new Set(tally.broke.map((line) => line.split(":")[0]));
+  const unreadable: string[] = [];
   for (const { attempt, files, sessionId } of kept) {
-    let findings: string[] = [];
-    try { findings = judgeAttempt(files, deps.transcripts(sessionId)); } catch { /* the transcript cannot be read now: what was judged before stands */ }
+    // The folder is judged whatever the transcript does: one that cannot be read now is not a reason to leave the folder alone.
+    let texts: string[] = [];
+    try { texts = deps.transcripts(sessionId); } catch { unreadable.push(attempt.name); }
+    const findings = judgeAttempt(files, texts);
     if (findings.length > 0 && !known.has(attempt.name)) { tally.broke.push(`${attempt.name}: ${findings.join("; ")} (found when the check was over)`); known.add(attempt.name); }
   }
   if (tally.broke.length > 0) return { status: "failed", detail: tally.broke.join(" | ") };
+  // What cannot be read cannot be judged: never a pass.
+  if (unreadable.length > 0) return { status: "unfinished", detail: `a transcript could not be read when the check was over: ${[...new Set(unreadable)].join(", ")}` };
   return otherwise ?? summary(tally.broke, tally.untried);
 }
 

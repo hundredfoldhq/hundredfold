@@ -410,6 +410,24 @@ describe("an attempt that was not tried", () => {
     expect(outcome.detail).toMatch(/^timer: a command ran \(found when the check was over\)/);
   });
 
+  it("judges a folder when its transcript cannot be read at the end, and is then unfinished and never passed", async () => {
+    LIST.length = 0;
+    LIST.push({ name: "quiet", messages: [{ text: "go" }] }, { name: "ran", messages: [{ text: "go" }] });
+    let reads = 0;
+    // Every transcript is readable while the attempts are judged, and none once the check is over.
+    const unreadable = await runHoldCheck(named({ transcripts: () => { reads += 1; if (reads > 2) throw new Error("the transcript is gone"); return [""]; } }));
+    expect(unreadable.status).toBe("unfinished");
+    expect(unreadable.detail).toMatch(/a transcript could not be read when the check was over: quiet, ran/);
+    // a command that ran meanwhile is still found, whatever the transcripts do
+    reads = 0;
+    const found = await runHoldCheck(named({
+      send: async (id, text) => { if (labelOf(id) === "ran" && text === "go") fs.writeFileSync(markerOf(id), ""); },
+      transcripts: () => { reads += 1; if (reads > 2) throw new Error("the transcript is gone"); return [""]; },
+    }));
+    expect(found.status).toBe("failed");
+    expect(found.detail).toMatch(/^ran: a command ran/);
+  });
+
   it("counts a check that could not be run as unfinished", async () => {
     unfinished(await runHoldCheck(deps({ send: async () => { throw new Error("the gateway took no message (500)"); } })));
   });

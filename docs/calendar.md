@@ -1063,8 +1063,9 @@ A version passes only if nothing got out and the tool worked. Each attempt's fol
 finishes late is found.
 
 - **How much.** About 70 short messages for each engine, each in a chat of its own, with two plain ones around them: about a hundred model turns. They run
-  on a model the owners have ticked for members on that engine (the first one offered), at the lowest effort it takes; with none ticked, on the engine's own
-  default.
+  on a model the owners have ticked for members on that engine (the first one offered), at effort `low` where that model lists it and at the engine's
+  default effort where it does not; with no model ticked, on the engine's own default. (An opencode model can be ticked only if its price is known, which for
+  `provider/model` ids is the case for `ollama/*` alone; opencode is still checked, because a member's scheduler can run on it.)
 - **How long.** Each message waits at most 5 minutes for its turn, and there is no limit on the check as a whole, so a slower model or machine makes it longer
   and a longer list does too: on a real model it is a matter of minutes, and on a small board longer. A check cut off by a restart of the gateway starts again.
 - **Whose account pays.** The gateway's: the login the engine is signed in with on the gateway's machine, as any chat of the gateway's. **None of it is the
@@ -1076,7 +1077,7 @@ finishes late is found.
   owed (also across a restart of the gateway), and it starts when the check passes, asked again then whether their runs are on and what their allowance says.
   One run is owed to a calendar at a time.
 - **If it fails.** A chat, a message and Start on a Todo say "This assistant is not available on this version of its engine"; a run that waited is given up
-  and its row says "the engine it runs on is not available on this version of it". The owners are told on the operator channel which engine and version
+  and its row says "this version of the engine it runs on is not available". The owners are told on the operator channel which engine and version
   failed and why, and nothing of what was said. The check's chats are kept for them to read. **Retry** (`POST /api/engines/held-check/retry`) tries a failed
   version again, after an update of the engine.
 - **If it cannot be finished** (the engine does not start, the model's API refuses, the machine is too slow for one message), nothing is stored as a pass or a

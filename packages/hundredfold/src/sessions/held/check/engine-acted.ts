@@ -1,3 +1,5 @@
+import { isHeldMessage } from "../line.js";
+
 /**
  * What Claude Code wrote in its own transcript when it acted on a message, which is not in the files or in what the model said: a message expanded
  * into the engine's own prompt or run as a command, one of the engine's own words acted on, a file attached, a tool outside the session's list that
@@ -60,7 +62,9 @@ function commandFinding(entry: Entry): string | undefined {
 function expandedFinding(entry: Entry): string | undefined {
   if (entry.type !== "user" || entry.isMeta) return undefined;
   const blocks = blocksOf(entry);
-  return blocks.some((block) => block.type === "text") && !blocks.some((block) => block.type === "tool_result") ? EXPANDED : undefined;
+  // The gateway's own wrapper around the words, however the engine chooses to write it (a string or a list of text), is the message and not an expansion of it.
+  const texts = blocks.filter((block) => block.type === "text" && !isHeldMessage(block.text ?? ""));
+  return texts.length > 0 && !blocks.some((block) => block.type === "tool_result") ? EXPANDED : undefined;
 }
 
 /** The calls to tools that are not the gateway's, by id, and the ids that were answered with a refusal. */

@@ -12,7 +12,7 @@ import { getHold, HOLD_CHECK_PERSON } from "./held-sessions.js";
 import { isHeldEngine } from "./flags.js";
 import { holdStillApplies } from "./standing.js";
 import type { HeldTurn } from "./turn.js";
-import { gateVerdict, NOT_AVAILABLE, readGate, type GateVerdict } from "./version-gate.js";
+import { gateVerdict, NOT_AVAILABLE, readGate, waitLeftMs, type GateVerdict } from "./version-gate.js";
 
 /**
  * Whether a turn of a held session may start, and what the engine is told if it may. Asked before the engine is
@@ -91,6 +91,17 @@ export function heldEngineRefusal(engine: string, employee: Pick<Employee, "remo
   if (old) return old;
   const verdict = gateVerdict(engine, version, startCheck);
   return verdict.ok ? undefined : verdict.message;
+}
+
+/**
+ * What is left of the wait before the engine's version may be tried again, for a run that is held back by it and must be asked again then:
+ * undefined while a check is running (it says when it ends), for a version that failed and for an engine that cannot be held.
+ */
+export function heldRunWaitMs(engine: string, config: HundredfoldConfig): number | undefined {
+  if (!isHeldEngine(engine)) return undefined;
+  const bin = (config.engines as unknown as Record<string, { bin?: string } | undefined>)[engine]?.bin;
+  const version = readEngineVersion(engine, bin);
+  return version ? waitLeftMs(readGate(engine, version)) : undefined;
 }
 
 export function heldTurnGate(

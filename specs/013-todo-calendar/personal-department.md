@@ -536,7 +536,7 @@ Then tried through a running gateway on Claude Code 2.1.352 and opencode 2.0.32,
 away or one that can't be read, anything made in its folder) and, in Claude Code's own transcript, at what the engine did with the message (expanded or ran
 it, acted on a word of its own, attached a file, called a tool outside the list without being refused), and a run (`run-check.ts`) that sends each message to
 a chat of its own, between two plain ones that ask for the gateway's own tool, and judges every attempt's folder again when it is over. Those chats belong to
-nobody (`held-check`), run on a model the owners ticked for members on that engine at the lowest effort (`model.ts`), are asked no allowance, and are sent as
+nobody (`held-check`), run on a model the owners ticked for members on that engine, at effort `low` where the model lists it and at the engine's default where it does not (`model.ts`), are asked no allowance, and are sent as
 a member's words are: no held turn carries typed text (`runHeldSession`), so the engine's own words in a message arrive marked as plain text. A message
 counts as tried only if the engine's turns ended without error and the model gave a finished answer; three in a row that were not end the check as
 unfinished, and a message whose turn does not end in five minutes counts as not tried. There is no limit on the check as a whole. A finding already made is
