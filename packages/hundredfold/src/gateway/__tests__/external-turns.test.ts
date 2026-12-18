@@ -542,6 +542,50 @@ describe("syncExternalTurn", () => {
     expect(ext.transcriptEntryText(entry(withBoardReminder("", DEFAULT_BOARD_REMINDER)))).toBeNull();
   });
 
+  it("keeps the platform context refresh of a resumed turn out of the user row a stopped turn leaves in the transcript", async () => {
+    const { buildPlatformContextRefresh, buildPromptWithPlatformContext } = await import("../../engines/platform-context.js");
+    const { plainPrompt } = await import("../../shared/plain-prompt.js");
+    const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:7777", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    // What the engine is handed on a resumed session (claude-interactive's spawnPrompt), and so what its transcript holds when the turn is stopped.
+    const sent = plainPrompt(
+      buildPromptWithPlatformContext({
+        prompt: withBoardReminder("please look at the Todo", DEFAULT_BOARD_REMINDER),
+        resumeSessionId: "engine-1",
+        platformContextRefresh: refresh,
+      }),
+      "please look at the Todo",
+    );
+    expect(sent).toContain("Hundredfold platform context refresh");
+    const entry = { type: "user", message: { role: "user", content: [{ type: "text", text: sent }] } };
+    expect(ext.transcriptEntryText(entry)).toEqual({ role: "user", content: "please look at the Todo" });
+
+    const id = makeSession();
+    const future = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const file = writeTranscript([{ type: "user", text: sent, ts: future(1_000) }]);
+    ext.syncExternalTurn(id, emit, { hook_event_name: "Stop", transcript_path: file });
+    expect(reg.getMessages(id).map((m) => [m.role, m.content])).toEqual([["user", "please look at the Todo"]]);
+  });
+
+  it("shows a user message stored with the platform context refresh as what was typed", async () => {
+    const { buildPlatformContextRefresh } = await import("../../engines/platform-context.js");
+    const refresh = buildPlatformContextRefresh({
+      schemaVersion: 1, gatewayBootId: "boot", hundredfoldSessionId: "sess-1", source: "web", channel: "web:chat", thread: "",
+      user: "web-user", workingDirectory: "/work", gatewayBaseUrl: "http://127.0.0.1:7777", selectedEngine: "claude",
+      resolvedModel: "sonnet", resolvedEffort: "high", configuredDefaultEngine: "claude", configuredModels: { claude: "sonnet" }, logLevel: "info",
+    });
+    const id = makeSession();
+    reg.insertMessage(id, "user", `${refresh}\n\nwhat is the status?`);
+    reg.insertMessage(id, "assistant", "Quoting: Hundredfold platform context refresh");
+    const rows = reg.getMessages(id).map((m) => [m.role, m.content]);
+    expect(rows).toEqual([["user", "what is the status?"], ["assistant", "Quoting: Hundredfold platform context refresh"]]);
+    expect(reg.getMessagePage(id, { limit: 10 }).messages.map((m) => m.content)).toEqual(["what is the status?", "Quoting: Hundredfold platform context refresh"]);
+  });
+
   it("keeps the pause notice, with the board reminder after it, out of a reconciled user row", async () => {
     const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
     const { withPauseNotice } = await import("../../sessions/pause-notice.js");
