@@ -234,6 +234,14 @@ describe('on touch', () => {
     await waitFor(() => expect(screen.queryByTestId('plus-menu')).toBeNull())
   })
 
+  it('the button beside Send is the Send later glyph (an up-arrow with a clock badge), never a bare clock, and keeps its accessible name', () => {
+    render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
+    draft('hello')
+    const button = screen.getByTestId('schedule-clock')
+    expect(Array.from(button.querySelectorAll('[data-icon]')).map((i) => i.getAttribute('data-icon'))).toEqual(['SendArrow', 'Clock'])
+    expect(button.getAttribute('aria-label')).toBe('Schedule message…')
+  })
+
   it('opens the sheet from the clock beside Send once there is a draft', async () => {
     render(<ChatInput {...base} onSend={vi.fn()} onSchedule={vi.fn()} />)
     draft('hello')

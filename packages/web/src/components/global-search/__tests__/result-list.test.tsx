@@ -29,7 +29,7 @@ describe("ResultList", () => {
     const { container } = renderList()
 
     const heads = [...container.querySelectorAll("[role='presentation']")].map(node => node.textContent)
-    expect(heads).toEqual(["Todos", "Sessions", "Notes", "Pages"])
+    expect(heads).toEqual(["Todos", "Chats", "Notes", "Pages"])
   })
 
   it("keeps the server's row order inside and across the groups", () => {
