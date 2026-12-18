@@ -247,7 +247,7 @@ export function personalEmployeePerson(db: DatabaseType, employee: string | null
  */
 export function personalEmployeeStartRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
   const standing = employeeStanding(db, employee);
-  if (standing.kind === "stray") return `"${employee}" is not one of a person's employees now (it is a file left over from one, or its person is not its owner), and is started by nothing`;
+  if (standing.kind === "stray") return `"${employee}" is not one of its person's employees now (a file left over from a removed one, or one not made for them), and is started by nothing`;
   if (standing.kind === "personal" && !standing.activeOwner) return `"${employee}" belongs to a person who is not an active owner account, and is started by nothing`;
   return undefined;
 }
