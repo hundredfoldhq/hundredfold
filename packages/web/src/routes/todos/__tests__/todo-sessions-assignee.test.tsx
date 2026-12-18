@@ -10,14 +10,16 @@ import { useTodoSessions } from "../task-page/use-todo-sessions"
 
 const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>
 
-describe("what Dispatch would do, read from the session tree", () => {
-  it("is read again once the Todo is given to somebody, since whom it starts decides whether Dispatch starts anything", async () => {
+describe("the Todo's session tree", () => {
+  it("is read once however the Todo is given to somebody, since the Dispatch verdict rides on the Todo itself", async () => {
     calls.sessions.mockResolvedValue([])
-    calls.tree.mockResolvedValueOnce({ dispatch: { allowed: false } }).mockResolvedValue({ dispatch: { allowed: true } })
+    calls.tree.mockResolvedValue({ dispatch: { allowed: true } })
     const { result, rerender } = renderHook(({ assignee }) => useTodoSessions("TSK-1", { status: "backlog", assignee }), { wrapper, initialProps: { assignee: null as string | null } })
-    await waitFor(() => expect(result.current.tree).toEqual({ dispatch: { allowed: false } }))
-    rerender({ assignee: "ada" })
     await waitFor(() => expect(result.current.tree).toEqual({ dispatch: { allowed: true } }))
-    expect(calls.tree).toHaveBeenCalledTimes(2)
+    rerender({ assignee: "ada" })
+    // The tree stays on screen across the change rather than blanking while it is read again.
+    expect(result.current.tree).toEqual({ dispatch: { allowed: true } })
+    expect(result.current.treeUpdatedAt).toBeGreaterThan(0)
+    expect(calls.tree).toHaveBeenCalledTimes(1)
   })
 })

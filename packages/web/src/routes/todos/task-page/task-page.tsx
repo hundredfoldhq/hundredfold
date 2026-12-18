@@ -26,6 +26,7 @@ import { PropsRail } from "./props-rail"
 import { invalidateTodoCaches } from "../todo-edit-request"
 import { SessionDirectoryProvider } from "./session-ref"
 import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
+import { freshestDispatch } from "./dispatch-verdict"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
 import { MovedLabel } from "../moved-label"
@@ -125,7 +126,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const departments = useDepartments()
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
-  const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
+  const { tree: sessionTree, treeUpdatedAt, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── The tab row: Comments for each Todo, and again when a move into Blocked asks for the composer ──
   const [tab, setTab] = useState<TaskTabId>("comments")
@@ -259,6 +260,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       railSession={railSession}
       idleSession={idleSession}
       sessionTree={sessionTree}
+      dispatch={freshestDispatch(detail, detailQuery.dataUpdatedAt, sessionTree, treeUpdatedAt)}
       dispatchPending={dispatchTodo.isPending}
       onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
       onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}

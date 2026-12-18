@@ -2924,7 +2924,9 @@ export async function handleApiRequest(
       if (!requireTodoRouteId(res, params.id)) return;
       const item = getWorkItem(params.id);
       if (!item) return notFound(res);
-      return json(res, fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee));
+      // Additive: the Dispatch verdict the rail renders, carried here so the controls draw with the Todo rather than after the
+      // session tree, whose whole-table read is the slow part of the page.
+      return json(res, { ...fullWorkItemPayload(item, decisionReaderOfHeaders(req.headers), requestVisibility(req, context).canSee), dispatch: todoDispatchVerdict(item) });
     }
 
     // PATCH /api/work-items/:id — the metadata pen. Authority is per-field and
