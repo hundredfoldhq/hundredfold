@@ -302,8 +302,10 @@ export interface MemberChatWire {
   lastActivity: string
   archived: boolean
   stopped: MemberChatStopWire | null
-  /** The hold on it failed and it is closed for good. */
+  /** It is closed for good: the hold on it failed, or its employee was removed. */
   closed: boolean
+  /** Its employee was removed: the chat is kept and read, and takes no more words. */
+  employeeRemoved?: boolean
   error?: string
   kind: "chat" | "todo-work"
   /** The Todo the work is on; its title only where the member may read the Todo. */

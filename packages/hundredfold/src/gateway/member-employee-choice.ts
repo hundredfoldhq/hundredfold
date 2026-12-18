@@ -15,13 +15,25 @@ export interface MemberChoices {
   engines: Array<{ engine: HeldEngine; models: string[] }>;
 }
 
+/**
+ * The engine's own ids for the models the owners ticked. An owner ticks from the price table (`claude-sonnet-5-5`), and the engine names the same model
+ * its own way (`sonnet`), which is the only spelling an employee can be saved with, so that is what is offered: each one once, whatever spellings the
+ * engine lists it under.
+ */
+function ticked(offered: readonly string[], allowed: readonly string[]): string[] {
+  const kept: string[] = [];
+  for (const id of offered) {
+    if (allowed.some((one) => sameModel(id, one)) && !kept.some((have) => sameModel(have, id))) kept.push(id);
+  }
+  return kept;
+}
+
 export function memberChoices(config: HundredfoldConfig, allowance: MemberAllowance | undefined): MemberChoices {
   if (!allowance?.on) return { engines: [] };
   const registry = getModelRegistry(config);
   return {
     engines: allowance.engines.filter(isHeldEngine).flatMap((engine) => {
-      const offered = registry[engine]?.models ?? [];
-      const models = allowance.models.filter((ticked) => offered.some((model) => sameModel(model.id, ticked)));
+      const models = ticked(registry[engine]?.models.map((model) => model.id) ?? [], allowance.models);
       return models.length > 0 ? [{ engine, models }] : [];
     }),
   };

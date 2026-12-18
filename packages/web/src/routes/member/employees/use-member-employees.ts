@@ -8,8 +8,12 @@ export const MEMBER_EMPLOYEES_KEY = ["member", "employees"] as const
 /** The chats' own key family (use-member-chats.ts), by its prefix: a change here is a change there. */
 const CHATS = ["member", "chats"] as const
 
+/**
+ * Read again each time the page opens and each time it comes back into view: whether they may make one is the owners' to change, off this page,
+ * and the app's usual five minutes of "fresh" would keep showing "ask an owner" after an owner has said yes.
+ */
 export function useMemberEmployees() {
-  return useQuery({ queryKey: MEMBER_EMPLOYEES_KEY, queryFn: accountsApi.listMemberEmployees, retry: false })
+  return useQuery({ queryKey: MEMBER_EMPLOYEES_KEY, queryFn: accountsApi.listMemberEmployees, retry: false, staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always" })
 }
 
 export function useEmployeeChanges() {

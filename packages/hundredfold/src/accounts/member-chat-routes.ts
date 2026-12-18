@@ -15,7 +15,7 @@ import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
 import { REMOVED_EMPLOYEE } from "../gateway/own-employee-words.js";
 import { makeStanding } from "./member-employees-routes.js";
-import { chatKind, chatState } from "./member-chat-view.js";
+import { chatKind, chatState, employeeIsRemoved } from "./member-chat-view.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
 
 /**
@@ -44,6 +44,7 @@ function chatView(ctx: MemberRouteContext, session: Session): Record<string, unk
     createdAt: session.createdAt,
     ...chatKind(ctx.deps.accounts.getDb(), ctx.principal.userId, session),
     ...chatState(ctx.deps.accounts.getDb(), session),
+    ...(employeeIsRemoved(ctx.deps.accounts.getDb(), session) ? { employeeRemoved: true } : {}),
   };
 }
 

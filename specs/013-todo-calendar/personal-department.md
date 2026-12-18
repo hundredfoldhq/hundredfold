@@ -668,9 +668,9 @@ are none of them a member, and `HELD_ROUTES` has none of these). They are the on
   (`employees_not_allowed`, `employees_off`), the operator's account is settled (`operator_account_unset`, the refusal an owner gets), the list of attempts
   is complete (`employees_being_checked`, through `attemptsComplete()` in `version-gate.ts`; `ATTEMPTS_COMPLETE` is not changed here, so members stay shut until it is) and
   they have fewer than ten (`employees_at_limit`). A refusal is a 409 with its code and plain words, and `GET /api/member/employees` and `GET /api/member/chats`
-  carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with its ticked models; no prices, no account names).
+  carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with the engine's own ids for the ticked models, each model once: an owner ticks from the price table and the engine names the same model its own way, which is the only spelling an employee can be saved with; no prices, no account names).
 - **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
-  also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words. An employee that is not
+  also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words: a chat of it reads `closed` with `employeeRemoved`, and the page says so and offers no place to write. An employee that is not
   theirs answers as a made-up name does: the same status and body.
 - **The file name has none of the member's words in it.** A member's employee is filed as `assistant-` and six random hex characters (`personal-employee-make.ts`, chosen inside the write by whether the
   person is an active owner, still through `freshPersonalEmployeeName`, so never a name a session has used), and an owner's still comes from theirs. The name is what the roster, the mentions and every bare

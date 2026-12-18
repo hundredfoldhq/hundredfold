@@ -90,6 +90,18 @@ describe("one chat of a member's with their own employee", () => {
     expect(screen.queryByTestId("chat-composer")).toBeNull()
   })
 
+  it.each([
+    ["one that was stopped when it was removed", { closed: true, employeeRemoved: true, stopped: { by: "you" as const, reason: "removed" as const, at: "2026-01-01T00:00:00Z" }, status: "interrupted" as const }],
+    ["one that was idle when it was removed", { closed: true, employeeRemoved: true }],
+  ])("says the employee was removed, and offers no composer and no 'send a message', for %s", async (_name, over) => {
+    api.openMemberChat.mockResolvedValue(opened(over))
+    renderChat()
+    expect((await screen.findByTestId("chat-employee-removed")).textContent).toContain("You removed this employee")
+    expect(screen.queryByTestId("chat-composer")).toBeNull()
+    expect(screen.queryByTestId("chat-closed")).toBeNull()
+    expect(screen.queryByText(/Send a message to start it again/)).toBeNull()
+  })
+
   it("names the Todo of Todo work, and its title only where they may read the Todo", async () => {
     api.openMemberChat.mockResolvedValue(opened({ kind: "todo-work", title: null, todo: { id: "TST-7", title: null } }))
     renderChat()

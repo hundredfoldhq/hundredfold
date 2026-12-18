@@ -17,6 +17,9 @@ export const NONE_YET_MAY = "You have no employees yet. Add one below."
 export const REMOVE_QUESTION = (name: string): string =>
   `Remove ${name}? Its chats are kept and can still be read, but it takes no more words. It comes off its Todos; one it is working on now has to stop first.`
 
+/** What stands over a chat with an employee they removed: it is kept to read, and takes no more words. */
+export const EMPLOYEE_REMOVED_WORDS = "You removed this employee. The chat is kept so you can read it, but it takes no more words. Start a new chat with another employee."
+
 /** Who ended a chat, and why, as the member reads it. `undefined` where nothing ended it. */
 export function stoppedWords(stop: MemberChatStopWire | null): string | undefined {
   if (!stop) return undefined

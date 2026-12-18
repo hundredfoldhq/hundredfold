@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isOwnEmployeeOf } from "../calendar/privacy/personal-employees.js";
 import { getHold } from "../sessions/held/held-sessions.js";
 import { getWorkItem } from "../work-items/store.js";
 import { todoAccess } from "./member-access.js";
@@ -17,6 +18,12 @@ export const withoutPaths = (text: string): string => text.replace(/(?:\/[\w.@~+
 const errorOf = (session: Session): { error?: string } =>
   session.status === "error" && session.lastError ? { error: withoutPaths(session.lastError).slice(0, 500) } : {};
 
+/** Whether the chat is with an employee that is no longer the member's: they removed it. Its chat is kept and read, and takes no more words. */
+export function employeeIsRemoved(db: DatabaseType, session: Session): boolean {
+  const hold = getHold(session.id);
+  return !!session.employee && hold !== undefined && !isOwnEmployeeOf(db, session.employee, hold.person);
+}
+
 /** The changing part of a chat: its status, when it was last used, whether it is put away, who ended it, and whether it is closed for good. */
 export function chatState(db: DatabaseType, session: Session): Record<string, unknown> {
   const stop = chatStopOf(db, session.id);
@@ -27,7 +34,8 @@ export function chatState(db: DatabaseType, session: Session): Record<string, un
     archived: !!session.archivedAt,
     // "you", or "owner" when an owner ended it: they are never told which owner.
     stopped: stop ? { by: stop.by === "owner" ? "owner" : "you", reason: stop.reason, at: stop.at } : null,
-    closed: getHold(session.id)?.closedAt != null,
+    // Closed for good: the hold failed, or its employee was removed. Neither takes another message (`ownChatToWriteIn` judges the same).
+    closed: getHold(session.id)?.closedAt != null || employeeIsRemoved(db, session),
     ...errorOf(session),
   };
 }

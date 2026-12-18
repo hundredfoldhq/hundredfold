@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
+import { queryClient as appQueryClient } from "@/lib/query-client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountsError } from "@/lib/accounts-api"
 import { ALLOWED, chat, listOf, own, standingOf } from "./fixtures"
@@ -261,5 +262,36 @@ describe("changing and removing one", () => {
     api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [own({ changedOutside: true, file: { persona: "Somebody else's words", engine: "claude", model: null } })] }))
     renderPage()
     expect((await screen.findByText("Changed outside the app")).closest("details")?.textContent).toContain("Somebody else's words")
+  })
+})
+
+describe("one refused removal, and an owner who turns them on meanwhile", () => {
+  it("shows the refusal on the card it is about and on no other", async () => {
+    api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [own({ name: "a-one", displayName: "Alpha" }), own({ name: "b-two", displayName: "Beta" }), own({ name: "c-three", displayName: "Gamma" })] }))
+    api.removeMemberEmployee.mockRejectedValue(new AccountsError(409, "Beta is working on TST-4 now.", undefined, "employee_working"))
+    renderPage()
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Beta" }))
+    fireEvent.click(within(await screen.findByRole("group")).getByRole("button", { name: "Remove" }))
+    await screen.findAllByTestId("remove-employee-error")
+    expect(screen.getAllByTestId("remove-employee-error")).toHaveLength(1)
+    expect(within(screen.getByTestId("employee-b-two")).getByTestId("remove-employee-error")).toBeTruthy()
+    expect(within(screen.getByTestId("employee-a-one")).queryByTestId("remove-employee-error")).toBeNull()
+  })
+
+  it("reads the answer again on opening, with the app's own query client: the app keeps queries fresh for minutes, and the owners' yes is not made on this page", async () => {
+    api.listMemberEmployees.mockResolvedValueOnce(standingOf({ employees: [] }))
+    const page = (key: string) => (
+      <QueryClientProvider client={appQueryClient}>
+        <MemoryRouter initialEntries={["/employees"]}><Routes><Route path="/employees" element={<MemberEmployees key={key} />} /></Routes></MemoryRouter>
+      </QueryClientProvider>
+    )
+    const first = render(page("one"))
+    expect((await screen.findByTestId("employees-none")).textContent).toContain("An owner has to allow them first")
+    first.unmount()
+    // An owner turns employees on; the member comes back to the page.
+    api.listMemberEmployees.mockResolvedValue(standingOf({ ...ALLOWED, makeRefusal: undefined, employees: [] }))
+    render(page("two"))
+    expect(await screen.findByTestId("add-employee-button")).toBeTruthy()
+    appQueryClient.clear()
   })
 })

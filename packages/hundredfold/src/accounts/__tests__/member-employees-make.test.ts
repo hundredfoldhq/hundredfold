@@ -18,6 +18,7 @@ vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await
  * tested from both sides so that taking it out fails one of these.
  */
 
+const kills: string[] = [];
 let h: BoardHarness;
 let world: typeof import("./operator-world.js");
 let s: PersonalWorld;
@@ -37,6 +38,8 @@ beforeAll(async () => {
   await allow(cleo);
   await allow(bo);
   await w.reloadOrg(h);
+  // The gateway's engine, which records the turns it is told to end.
+  for (const engine of h.context.sessionManager.getEngines().values()) (engine as { kill: (id: string) => void }).kill = (id: string) => { kills.push(id); };
 }, 120_000);
 afterAll(async () => { await h?.close(); });
 
@@ -160,6 +163,29 @@ describe("making one", () => {
     const reply = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, model: "opus" });
     expect(reply.status, reply.text).toBe(201);
     await mine(cleo, "DELETE", `/api/member/employees/${reply.body.employee.name}`);
+    await allow(cleo);
+  });
+
+  it("offers the engine's own ids for what the owners ticked from the price table, each once, and every one offered makes an employee", async () => {
+    const { pricedModels } = await import("../../shared/model-pricing.js");
+    const { sameModel } = await import("../../sessions/held/member-allowance.js");
+    // What the owner's screen offers to tick is the price table's own ids, never the engine's short names.
+    const priced = pricedModels().filter((model) => ["sonnet", "opus"].some((alias) => sameModel(alias, model)));
+    expect(priced.length).toBeGreaterThan(0);
+    for (const ticked of [priced, [...priced, "sonnet", "opus"]]) {
+      await allow(cleo, { engines: ["claude"], models: ticked });
+      const offered = (await mine(cleo, "GET", "/api/member/employees")).body.choices.engines[0].models as string[];
+      expect(offered.length).toBeGreaterThan(0);
+      for (const id of offered) expect(priced, `${id} is the engine's own id, not the table's`).not.toContain(id);
+      for (const [at, id] of offered.entries()) for (const other of offered.slice(at + 1)) expect(sameModel(id, other), `${id} and ${other} are one model`).toBe(false);
+      for (const model of offered) {
+        const reply = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, model });
+        expect(reply.status, `${model}: ${reply.text}`).toBe(201);
+        // And the pair it was made with can be changed to another that is offered, and back.
+        for (const other of offered) expect((await mine(cleo, "PATCH", `/api/member/employees/${reply.body.employee.name}`, { model: other })).status, `${model} to ${other}`).toBe(200);
+        await mine(cleo, "DELETE", `/api/member/employees/${reply.body.employee.name}`);
+      }
+    }
     await allow(cleo);
   });
 
@@ -325,6 +351,29 @@ describe("removing one", () => {
     expect(write.body.status).toBe("not_delivered");
     expect(h.db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(chat)).toBeTruthy();
     h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(review);
+  });
+
+  it("ends a chat of it that is running, and leaves every chat of it closed, with no word more taken, whether it ran or was idle", async () => {
+    const one = await made(cleo);
+    const { createSession, updateSession } = await import("../../sessions/registry.js");
+    const chatOf = (): string => createSession({
+      engine: "claude", source: "web", sourceRef: `rm:${Math.random()}`, sessionKey: `rm:${Math.random()}`, employee: one.name, model: "sonnet", people: [personOf(cleo)],
+      held: { person: personOf(cleo), toolset: "held-chat", tools: ["held_check"] },
+    } as never).id;
+    const [running, idle] = [chatOf(), chatOf()];
+    updateSession(running, { status: "running" });
+    expect((await mine(cleo, "GET", `/api/member/chats/${idle}`)).body.chat).toMatchObject({ closed: false });
+    kills.length = 0;
+    expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
+    // The removal ended the turn that was running, and only that one.
+    expect(kills).toEqual([running]);
+    for (const id of [running, idle]) {
+      const chat = (await mine(cleo, "GET", `/api/member/chats/${id}`)).body.chat;
+      expect(chat, id).toMatchObject({ closed: true, employeeRemoved: true });
+      const write = await mine(cleo, "POST", `/api/member/chats/${id}/message`, { message: "hello" });
+      expect(write.status, id).toBe(409);
+    }
+    expect((await mine(cleo, "GET", "/api/member/chats")).body.chats.every((chat: { closed: boolean }) => chat.closed)).toBe(true);
   });
 
   it("is possible when the allowance is off, and at ten", async () => {

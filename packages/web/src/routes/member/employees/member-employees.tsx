@@ -107,9 +107,15 @@ function StartChat({ employee, onDone }: { employee: Pick<MemberOwnEmployeeWire,
 
 type Changes = ReturnType<typeof useEmployeeChanges>
 
+/** The mutations are shared by every card, so each says whose it was: an error is shown on the card it is about and on no other. */
+function failuresOf(changes: Changes, name: string): { removeFailed: boolean; changeFailed: boolean } {
+  return { removeFailed: changes.remove.isError && changes.remove.variables === name, changeFailed: changes.change.isError && changes.change.variables?.name === name }
+}
+
 function EmployeeCard({ employee, picker, changes }: { employee: MemberOwnEmployeeWire; picker: ReturnType<typeof memberEnginePicker>; changes: Changes }) {
   const [mode, setMode] = useState<"chat" | "change" | null>(null)
   const busy = changes.change.isPending || changes.remove.isPending
+  const { removeFailed, changeFailed } = failuresOf(changes, employee.name)
   return (
     <li data-testid={`employee-${employee.name}`} className="flex flex-col">
       <div className="flex min-h-[64px] flex-wrap items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)]">
@@ -137,7 +143,7 @@ function EmployeeCard({ employee, picker, changes }: { employee: MemberOwnEmploy
           )}
         </details>
       )}
-      {changes.remove.isError && <p role="alert" data-testid="remove-employee-error" className={`px-[var(--space-4)] pb-[var(--space-3)] ${ERROR}`}>{accountsErrorText(changes.remove.error, "Couldn't remove it.")}</p>}
+      {removeFailed && <p role="alert" data-testid="remove-employee-error" className={`px-[var(--space-4)] pb-[var(--space-3)] ${ERROR}`}>{accountsErrorText(changes.remove.error, "Couldn't remove it.")}</p>}
       {mode === "chat" && <StartChat employee={employee} onDone={() => setMode(null)} />}
       {mode === "change" && (
         <div className="px-[var(--space-4)] pb-[var(--space-4)]">
@@ -145,7 +151,7 @@ function EmployeeCard({ employee, picker, changes }: { employee: MemberOwnEmploy
             employee={employee}
             picker={picker}
             busy={busy}
-            error={changes.change.isError ? accountsErrorText(changes.change.error, "Couldn't save it.") : null}
+            error={changeFailed ? accountsErrorText(changes.change.error, "Couldn't save it.") : null}
             onSave={(fields) => (Object.keys(fields).length === 0 ? setMode(null) : changes.change.mutate({ name: employee.name, fields }, { onSuccess: () => setMode(null) }))}
             onCancel={() => { changes.change.reset(); setMode(null) }}
           />
