@@ -27,8 +27,8 @@ export function isOwnEmployee(employees: readonly Pick<Employee, "name" | "depar
  *  screen offers none of it. The operator is always offered what the gateway then decides. */
 export function mayGive(employees: readonly Pick<Employee, "name" | "department">[], todo: OfferedTo & { assignee?: string | null; status?: string }, viewer: "operator" | "member"): boolean {
   if (viewer === "operator") return true
-  // While it is in progress the gateway refuses to take it off (and nothing would start a second holder), and a member cannot move it
-  // to backlog or blocked first: so neither is offered.
+  // While it is in progress the gateway refuses both giving and taking off (put it back to To do first, which the member can do once nothing
+  // runs on it), so neither is offered on the screen.
   return todo.status !== "executing" && heldByNoCompanyEmployee(employees, todo)
 }
 

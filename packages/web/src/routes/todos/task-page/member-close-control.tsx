@@ -3,9 +3,7 @@ import { Check, RotateCcw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import type { WorkItemStatusWire } from "@/lib/api"
 
-/** A member's status moves, in the only trees they may write: To do → Done and Done → To do, and back to To do from
- *  a Todo skipped on their own calendar, which is the gateway's to say (`canReopen`). It stands in for the status
- *  picker, which offers edges a member does not have. Done is refused while sub-tasks are open: members have no cascade. */
+/** The statuses a member finishes or puts back by hand on their own personal board. */
 const TAKEN: ReadonlySet<WorkItemStatusWire> = new Set(["executing", "in_review", "blocked"])
 
 /** What is offered for this status: Mark done (closing) or Reopen, whether it is the one for review, and Back to To do. Nothing (undefined) where there is none. */
@@ -15,6 +13,10 @@ function closeActions(status: WorkItemStatusWire, canReopen: boolean, taken: boo
   return status === "done" || canReopen ? { closing: false, review: false, back: false } : undefined
 }
 
+/** A member's status buttons, in the only trees they may write: Mark done from To do, and on their own personal board from in progress, in review or
+ *  blocked; Back to To do from in progress or blocked (from review they press Start again); Reopen from Done, and from a Todo skipped on their own
+ *  calendar, which is the gateway's to say (`canReopen`). It stands in for the status picker, which offers edges a member does not have. Done is
+ *  refused while sub-tasks are open: members have no cascade. */
 export function MemberCloseControl({
   status,
   openChildren,

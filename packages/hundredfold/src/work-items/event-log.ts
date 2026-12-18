@@ -371,6 +371,7 @@ export function latestOperatorResumeAt(workItemId: string): string | undefined {
       `SELECT created_at FROM work_item_events
        WHERE work_item_id = ? AND kind = 'status_change' AND from_status IN ('blocked', 'in_review') AND to_status = 'executing'
          AND (actor = ? OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.operatorLane') END = 1
+              OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.memberMove') END = 1
               OR CASE WHEN json_valid(detail) THEN json_extract(detail, '$.bounce') END = 1)
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
