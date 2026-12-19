@@ -18,7 +18,7 @@ export function CommentHeader({ comment, byName }: { comment: WorkItemCommentWir
   return (
     <header data-testid={`comment-header-${comment.id}`} data-operator={operator || undefined} className="flex items-start gap-2">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--text-primary)]"><CommentAuthor comment={comment} byName={byName} /></span>
+        <span className={`min-w-0 ${comment.authorLabel ? "" : "truncate "}text-[12.5px] font-semibold text-[var(--text-primary)]`}><CommentAuthor comment={comment} byName={byName} /></span>
         <RoleChip comment={comment} byName={byName} />
         {edited && <span className="text-[11px] text-[var(--text-secondary)]">(edited)</span>}
       </div>
@@ -30,6 +30,8 @@ export function CommentHeader({ comment, byName }: { comment: WorkItemCommentWir
 function useRoleName(comment: WorkItemCommentWire): string {
   const viewer = useViewer()
   if (comment.authorKind === "operator") return "Operator"
+  // A member's employee is an employee, whatever the row it writes under is stored as.
+  if (comment.authorLabel) return "Employee"
   if (isMemberComment(comment, viewer)) return "Member"
   return comment.authorKind === "employee" ? "Employee" : "System"
 }
@@ -40,7 +42,7 @@ function RoleChip({ comment, byName }: { comment: WorkItemCommentWire; byName: M
   return (
     <span className={ROLE_CHIP}>
       {role}
-      {comment.sessionId && (
+      {comment.sessionId && !comment.authorLabel && (
         <>
           <span aria-hidden>·</span>
           <WritingSession sessionId={comment.sessionId} byName={byName} />

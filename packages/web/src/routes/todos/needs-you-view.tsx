@@ -60,7 +60,7 @@ function WorkRef({ item }: { item: WorkItemCompactWire }) {
       </span>
     )
   }
-  if (isMemberIdentity(item.createdBy)) return <MemberProvenance identity={item.createdBy!} />
+  if (isMemberIdentity(item.createdBy)) return <MemberProvenance identity={item.createdBy!} label={item.createdByLabel} />
   return <ProvChip source={item.source} sourceRef={item.sourceRef} />
 }
 

@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
+import { getComment } from "../../work-items/comments.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { orgRegistry } from "../org-registry.js";
 import { labelName } from "../own-employee-words.js";
@@ -27,8 +28,16 @@ export function heldCreatorLabel(db: DatabaseType, item: { sourceRef?: string | 
   return heldAuthorLabel(db, heldSessionOfRef(item.sourceRef));
 }
 
-/** Who did an event, when a held session did (its edit of a Todo records the session in its detail). */
-export function heldEventLabel(db: DatabaseType, event: { detail?: Record<string, unknown> | null }): string | undefined {
+/**
+ * Who did an event, when a held session did. Every event a held session causes records the session in its detail (`actorSession()`,
+ * work-items/origin.ts), except a comment's: that is read from the comment the event names, which keeps its own session, and
+ * only for `comment_added`, since a later edit or deletion of it may be the member's own hand.
+ */
+export function heldEventLabel(db: DatabaseType, event: { kind?: string; detail?: Record<string, unknown> | null }): string | undefined {
+  if (event.kind === "comment_added") {
+    const id = event.detail?.commentId;
+    return typeof id === "string" ? heldAuthorLabel(db, getComment(id)?.sessionId) : undefined;
+  }
   const session = event.detail?.actorSessionId;
   return typeof session === "string" ? heldAuthorLabel(db, session) : undefined;
 }

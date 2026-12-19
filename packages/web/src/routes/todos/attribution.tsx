@@ -74,9 +74,39 @@ export function MemberChip({ identity, size = 14, className }: { identity: strin
   )
 }
 
+/* A board member's employee writes as its member (`user:<id>`) with the session kept beside it, and the gateway sends the words
+ * that say so: "Pat (for Mia, a board member)", as `authorLabel` on a comment, `actorLabel` on an event and `createdByLabel` on a
+ * Todo. Wherever the wire has them they are what is shown, whoever reads, the member included: this is the one place that decides
+ * it. They are the member's own text, drawn as plain text only, and they wrap: a name is never cut off before "(for …". */
+
+/** An employee's face on the Todo page: the same for every such employee, since the page is told the words and not which employee it is, and a face
+ *  hashed from the words would differ from the one the member sees for that employee elsewhere. */
+export const MEMBER_EMPLOYEE_EMOJI = "\u{1F916}"
+
+/** The words for a board member's employee. */
+export function EmployeeForMember({ label, className = "" }: { label: string; className?: string }) {
+  return <span data-testid="employee-for-member" className={`min-w-0 whitespace-normal [overflow-wrap:anywhere] ${className}`}>{label}</span>
+}
+
+/** An employee's face and the words for it, as a person's chip is. The face is the employee's, never the member's photo or initials. */
+export function EmployeeForMemberChip({ label, size = 14, className }: { label: string; size?: number; className?: string }) {
+  return (
+    <span className={`inline-flex min-w-0 items-start gap-1.5 ${className ?? ""}`}>
+      <EmployeeAvatar name={label} fallback={MEMBER_EMPLOYEE_EMOJI} size={size} fontSize={Math.round(size * 0.56)} className="mt-px bg-[var(--fill-secondary)]" />
+      <EmployeeForMember label={label} />
+    </span>
+  )
+}
+
+/** Who a comment is shown as: the words for a member's employee where it has them, else who wrote it. */
+export const shownAuthorOf = (comment: Pick<WorkItemCommentWire, "author" | "authorLabel">): string => comment.authorLabel ?? comment.author
+
 /** Operator comments avatar as the reserved "operator" actor, not an employee. */
 export function CommentAvatar({ comment, size = 18 }: { comment: WorkItemCommentWire; size?: number }) {
   const viewer = useViewer()
+  if (comment.authorLabel) {
+    return <EmployeeAvatar name={comment.authorLabel} fallback={MEMBER_EMPLOYEE_EMOJI} size={size} fontSize={Math.round(size * 0.56)} className="bg-[var(--fill-secondary)]" />
+  }
   if (isMemberComment(comment, viewer)) return <MemberAvatar identity={comment.author} size={size} />
   const operator = comment.authorKind === "operator"
   return (
@@ -92,6 +122,7 @@ export function CommentAvatar({ comment, size = 18 }: { comment: WorkItemComment
 
 export function CommentAuthor({ comment, byName }: { comment: WorkItemCommentWire; byName: Map<string, Employee> }) {
   const viewer = useViewer()
+  if (comment.authorLabel) return <EmployeeForMember label={comment.authorLabel} />
   if (comment.authorKind === "operator") return <>{viewer === "member" ? "Operator" : "You"}</>
   if (isMemberComment(comment, viewer)) return <MemberName identity={comment.author} />
   const word = activityActorWord(comment.author, viewer)
@@ -100,9 +131,10 @@ export function CommentAuthor({ comment, byName }: { comment: WorkItemCommentWir
   return <SessionActor actor={comment.author} byName={byName}>{label}</SessionActor>
 }
 
-/** The actor of an audit line. `children` is what a non-member actor reads as. */
-export function EventActor({ actor, byName, children }: { actor: string | null; byName: Map<string, Employee>; children: ReactNode }) {
+/** The actor of an audit line. `children` is what a non-member actor reads as; `label` is the gateway's words for a member's employee. */
+export function EventActor({ actor, label, byName, children }: { actor: string | null; label?: string; byName: Map<string, Employee>; children: ReactNode }) {
   const viewer = useViewer()
+  if (label) return <EmployeeForMember label={label} />
   if (!actor || !isMemberIdentity(actor, viewer)) return <SessionActor actor={actor} byName={byName}>{children}</SessionActor>
   return <MemberChip identity={actor} />
 }
@@ -124,25 +156,31 @@ export function withCreatorActor(
   return events.map((event) => (event.kind === "created" ? { ...event, detail: { ...facts, ...event.detail } } : event))
 }
 
-/** The most recent member to write on a Todo, from its audit trail; null when the last hand was not a member's. */
-export function lastMemberToucher(events: WorkItemEventWire[], viewer: Viewer = "operator"): string | null {
+/** The newest audit line, when a member's hand (or their employee's) wrote it; null when the last hand was not a member's. */
+function lastMemberEvent(events: WorkItemEventWire[], viewer: Viewer): WorkItemEventWire | null {
   const last = [...events].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-  return last?.actor && isMemberIdentity(last.actor, viewer) ? last.actor : null
+  return last?.actor && isMemberIdentity(last.actor, viewer) ? last : null
 }
 
-/** "last touched by <name>" on the Todo page, only when the newest audit line is a member's. */
+/** The most recent member to write on a Todo, from its audit trail; null when the last hand was not a member's. */
+export function lastMemberToucher(events: WorkItemEventWire[], viewer: Viewer = "operator"): string | null {
+  return lastMemberEvent(events, viewer)?.actor ?? null
+}
+
+/** "last touched by <name>" on the Todo page, only when the newest audit line is a member's, or their employee's. */
 export function LastTouchedBy({ events }: { events: WorkItemEventWire[] }) {
-  const toucher = lastMemberToucher(events, useViewer())
-  if (!toucher) return null
+  const last = lastMemberEvent(events, useViewer())
+  if (!last) return null
   return (
     <span data-testid="last-touched-by" className="text-[12px] font-normal text-[var(--text-quaternary)]">
-      last touched by <MemberName identity={toucher} />
+      last touched by {last.actorLabel ? <EmployeeForMember label={last.actorLabel} /> : <MemberName identity={last.actor!} />}
     </span>
   )
 }
 
 /** Where an unassigned member-made Todo came from. It is stored as a connector's, so the source alone
  *  would read "Connector"; it reads as the person instead. */
-export function MemberProvenance({ identity }: { identity: string }) {
-  return <MemberChip identity={identity} className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]" />
+export function MemberProvenance({ identity, label }: { identity: string; label?: string }) {
+  const className = "text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
+  return label ? <EmployeeForMemberChip label={label} className={className} /> : <MemberChip identity={identity} className={className} />
 }

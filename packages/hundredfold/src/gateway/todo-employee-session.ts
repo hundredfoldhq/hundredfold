@@ -10,6 +10,7 @@ import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-ove
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
+import { actorSession } from "../work-items/origin.js";
 import { deliveryRefused, dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, personalSenderRefusal, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
@@ -106,6 +107,8 @@ export interface WakeOnTodoInput extends TodoSessionDelivery {
   role: WorkItemLinkRole;
   /** The actor the link event records. */
   actor: string;
+  /** The session behind that actor, when it is not the session's own name (a board member's employee starts as its member): kept beside it on the link event. */
+  actorSessionId?: string;
   title: string;
   /** The account a new session is attributed to (the one who woke it); none leaves it unattributed. A delivery into a live session changes nothing. */
   userId?: string;
@@ -188,7 +191,7 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
   });
   const item = getWorkItem(input.workItemId);
   recordRequester(initDb(), session.id, item && dispatchRequester(item));
-  linkSession(input.workItemId, session.id, input.actor, input.role);
+  linkSession(input.workItemId, session.id, input.actor, input.role, actorSession(input.actorSessionId));
   return session;
 }
 

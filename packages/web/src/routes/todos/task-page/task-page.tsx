@@ -124,7 +124,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const creatorIdentity = !member && rootNode && isMemberIdentity(rootNode.createdBy) ? rootNode.createdBy ?? null : null
   const memberCreator = useMemberCreator(creatorIdentity, rootNode?.id)
   // While that root is open its creator reads everything written on it, wherever it now sits.
-  const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? memberCreator.identity : null
+  const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? { identity: memberCreator.identity, byEmployee: rootNode.createdByLabel !== undefined } : null
 
   // An employee "Added before" holds it as the company's: the gateway lets a member only comment there, so none of giving or starting is offered.
   const caps = useMemo(
@@ -416,7 +416,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               {(visibleToMembers || creatorReader) && (
                 <div className="mt-2 flex flex-col gap-0.5">
                   {visibleToMembers && <VisibleToMembersHint testId="task-visibility-hint" />}
-                  {creatorReader && <VisibleToCreatorHint identity={creatorReader} testId="task-creator-hint" />}
+                  {creatorReader && <VisibleToCreatorHint reader={creatorReader} testId="task-creator-hint" />}
                 </div>
               )}
 

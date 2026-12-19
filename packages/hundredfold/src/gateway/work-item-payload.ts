@@ -425,6 +425,7 @@ function treeNodePayload(node: WorkItemTreeNode, dateOnly: Map<string, DateOnlyF
     ...node,
     ...dateOnlyFields(node, dateOnly.get(node.id)),
     ...personalBoardField(personal),
+    ...heldCreatorField(node),
     reviewAddressee: parent ? addresseeOfParent(parent) : reviewAddressee(node),
     children: node.children.map((child) => treeNodePayload(child, dateOnly, personal, node)),
   };

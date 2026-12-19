@@ -10,6 +10,7 @@ import { getWorkItem } from "../work-items/store.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
 import { clearWorkItemRecovery } from "../work-items/recovery-rows.js";
 import { markMemberStart } from "../work-items/event-log.js";
+import { actorSession } from "../work-items/origin.js";
 import { orgRegistry } from "./org-registry.js";
 import { checkMemberTurn } from "../sessions/held/allowance-check.js";
 import { modelOfTurn } from "../sessions/held/allowance-turn.js";
@@ -78,7 +79,7 @@ export function startPuttingInProgress(item: WorkItem, context: ApiContext, opts
   const moves = item.status === "in_review" || item.status === "blocked";
   // The brief is written before the move, so it is told the status the start is about to make.
   const started = startTodoDispatcher(item, context, { ...opts, ...(moves ? { briefStatus: "executing" } : {}) });
-  if (started.ok && moves) putInProgress(item.id, opts.actor ?? "gateway", item.status);
+  if (started.ok && moves) putInProgress(item.id, opts.actor ?? "gateway", item.status, opts.actorSessionId);
   return started;
 }
 
@@ -89,12 +90,12 @@ export function startPuttingInProgress(item: WorkItem, context: ApiContext, opts
  * decision that answers whatever the runs before it left, so the recovery row goes with it. The mark is no evidence floor: the run this start
  * made is older than the move, and a floor would hide it.
  */
-function putInProgress(id: string, actor: string, was: string): void {
+function putInProgress(id: string, actor: string, was: string, actorSessionId: string | undefined): void {
   clearWorkItemRecovery(id);
   const now = getWorkItem(id)?.status;
   if (now === was) {
     try {
-      transition(id, "executing", actor, { detail: { memberStart: true } });
+      transition(id, "executing", actor, { detail: { memberStart: true, ...actorSession(actorSessionId) } });
     } catch (err) {
       if (!(err instanceof TransitionError)) throw err;
     }
