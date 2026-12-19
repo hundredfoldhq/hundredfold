@@ -23,15 +23,9 @@ interface Press {
   follows: boolean
 }
 
-/**
- * A day pager's swipe: the layer follows the finger across, and on lifting either leaves the way it was going and the next day
- * arrives from the other side, or, for a short swipe, settles back. Whether a swipe steps is `isSwipe`, as it is everywhere else
- * on the phone's calendar. The layer is moved by the element's own style, not by state, so a drag draws no renders, and it is
- * left with no style at rest. With reduced motion nothing slides: the next day fades in.
- */
-export function useSlideSwipe(step: (by: 1 | -1) => void) {
+/** What moves the layer: it leaves, the next day arrives, or it settles back. It is moved by the element's own style, not by state, so a drag draws no renders, and it is left with no style at rest. */
+function useSlides(step: (by: 1 | -1) => void) {
   const layer = useRef<HTMLDivElement>(null)
-  const press = useRef<Press | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   /** Finishes what is moving at once, for a finger that lands while it does. */
   const finish = useRef<(() => void) | null>(null)
@@ -50,7 +44,6 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
     Object.assign(element.style, style)
     void element.offsetWidth
   }
-
   /** The new day, drawn at once, then brought in from where `from` is. */
   const arrive = (element: HTMLElement, by: 1 | -1, from: Partial<CSSStyleDeclaration>, to: Partial<CSSStyleDeclaration>, ms: number) => {
     flushSync(() => stepRef.current(by))
@@ -59,7 +52,6 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
     finish.current = rest
     timer.current = setTimeout(rest, ms)
   }
-
   const commit = (element: HTMLElement, by: 1 | -1) => {
     if (calm()) return arrive(element, by, { opacity: "0" }, { opacity: "1" }, FADE_MS)
     const width = element.clientWidth || window.innerWidth
@@ -73,12 +65,22 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
     finish.current = land
     timer.current = setTimeout(land, LEAVE_MS)
   }
-
   const snapBack = (element: HTMLElement) => {
     move(element, { transition: `transform ${SNAP_MS}ms ${EASE}`, transform: "translateX(0px)" })
     finish.current = rest
     timer.current = setTimeout(rest, SNAP_MS)
   }
+  return { layer, stepRef, finish, rest, commit, snapBack }
+}
+
+/**
+ * A day pager's swipe: the layer follows the finger across, and on lifting either leaves the way it was going and the next day
+ * arrives from the other side, or, for a short swipe, settles back. Whether a swipe steps is `isSwipe`, as it is everywhere else
+ * on the phone's calendar. With reduced motion nothing slides: the next day fades in.
+ */
+export function useSlideSwipe(step: (by: 1 | -1) => void) {
+  const { layer, stepRef, finish, rest, commit, snapBack } = useSlides(step)
+  const press = useRef<Press | null>(null)
 
   return {
     layer,
