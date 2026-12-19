@@ -64,17 +64,25 @@ export function startWindowChrome(): () => void {
     runWindowKeyAction(action, controls)
   }
   window.addEventListener('keydown', onKeyDown)
-  const onResize = () => setCorners('rounded')
-  onResize()
-  window.addEventListener('resize', onResize)
   let alive = true
+  let asked = 0
   const read = () => {
+    const question = ++asked
     void controls.state().then((state) => {
-      if (!alive) return
+      // A newer question is on its way: this answer may be from before the window changed.
+      if (!alive || question !== asked) return
       setCorners(state.maximized || state.fullscreen ? 'square' : 'rounded')
       publish(state)
     }, () => {})
   }
+  // The page hears of a resize on its own, before or after the shell does, so it asks again itself: the answer that
+  // counts is always one given after the corners were rounded.
+  const onResize = () => {
+    setCorners('rounded')
+    if (controls.roundedCorners) read()
+  }
+  window.addEventListener('resize', onResize)
+  setCorners('rounded')
   read()
   void controls.onState(read).then((unlisten) => { if (alive) stop = unlisten; else unlisten() }, () => {})
   return () => {
