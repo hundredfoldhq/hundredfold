@@ -73,18 +73,23 @@ export function gatewayFileKind(mime: string | null | undefined, name: string): 
 }
 
 /**
- * The `srcdoc` for the sandboxed preview of an HTML file: the file's own text under a policy of its own, which holds
- * wherever the viewer runs. The frame is also `sandbox=""` (see `HtmlPreview`), so the page has an opaque origin and
- * no script; this policy is the second lock and also keeps the page off the network: it may draw inline styles and
- * `data:` pictures and fonts, and nothing else (no fetch, no remote picture, no frame, form or base). It is the
- * first thing in the document, after a doctype when the file has one, so it covers all of the file.
+ * The `srcdoc` for the sandboxed preview of an HTML file: the file's own text under a policy of its own. The frame is
+ * also `sandbox=""` (see `HtmlPreview`), so the page has an opaque origin and no script; this policy is the second
+ * lock. It blocks every subresource the page could fetch (script, picture, stylesheet, font, media, frame, object,
+ * form, base): only inline styles and `data:` pictures, fonts and media draw. It does not stop the page following a
+ * link the reader clicks (a sandbox without `allow-top-navigation` can still navigate itself), nor a browser's own
+ * hints such as a prerender link, which no policy governs; a followed link shows the page it points to in the frame,
+ * still with no script or access to the app, and the app's own policy (the native shell's) restricts it further.
+ *
+ * The policy is always the first thing in a document of ours that begins with a doctype: that makes the meta a child
+ * of the head, where it counts, whatever the file begins with. (A file that starts with a character the HTML parser
+ * does not take for whitespace, such as a no-break space, would otherwise push a meta placed after its own doctype
+ * into the body, where it is ignored.) The file's own doctype, if it has one, is then a stray one the parser skips; a
+ * file written for quirks mode is drawn in standards mode.
  */
-export const HTML_PREVIEW_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'none'"
+export const HTML_PREVIEW_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; script-src 'none'"
 export function htmlPreviewDocument(html: string): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}">`
-  const doctype = /^\uFEFF?\s*<!doctype[^>]*>/i.exec(html)
-  if (!doctype) return `<!doctype html>${meta}${html}`
-  return `${doctype[0]}${meta}${html.slice(doctype[0].length)}`
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}">${html}`
 }
 
 /** The Prism language for a text file's name ("text" when it has none registered). */

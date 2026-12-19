@@ -19,7 +19,7 @@ import { useTheme } from "@/routes/providers"
  * fetched is put in an `<object>`, `<embed>`, `dangerouslySetInnerHTML` or a blob document: a blob URL inherits the
  * app's origin (in the native shell, the bridge), so an HTML or SVG file framed that way would be script in the app.
  * The one framed thing is an HTML file's preview (`HtmlPreview`), and only as a `sandbox=""` `srcdoc` frame: an opaque
- * origin with no script, no parent access and no storage, under a policy of its own that also keeps it off the network.
+ * origin with no script, no parent access and no storage, under a policy of its own that blocks every subresource.
  * A file that is none of those kinds is a card with Save/Share.
  */
 
@@ -243,7 +243,7 @@ function HtmlBody({ file, text }: { file: GatewayFileRef; text: string }) {
             data-testid={`gateway-file-html-mode-${value}`}
             aria-pressed={mode === value}
             onClick={() => setMode(value)}
-            className={`focus-outline inline-flex h-8 items-center rounded-full px-3 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
+            className={`focus-outline inline-flex h-10 items-center rounded-full px-4 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
           >
             {label}
           </button>

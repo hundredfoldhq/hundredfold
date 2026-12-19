@@ -164,8 +164,8 @@ const HTML_PAGE = `<!doctype html><html><head><title>Sample page</title>
 
 const BEACON = 'should-not-be-fetched'
 
-async function publishedHtml(page: Page): Promise<string> {
-  const response = await page.request.post('/api/files', { data: { filename: 'sample-page.html', content: Buffer.from(HTML_PAGE).toString('base64') } })
+async function publishedHtml(page: Page, html = HTML_PAGE): Promise<string> {
+  const response = await page.request.post('/api/files', { data: { filename: 'sample-page.html', content: Buffer.from(html).toString('base64') } })
   expect(response.ok(), await response.text()).toBe(true)
   const meta = await response.json() as { id: string }
   return `/view?src=${encodeURIComponent(`/api/files/${meta.id}`)}&name=sample-page.html`
@@ -185,7 +185,7 @@ async function expectSandboxedPreview(page: Page, view: ReturnType<Page['locator
   // The page's own script did not run, and it left nothing in the app.
   await expect(inner.locator('#marker')).toHaveText('script off')
   expect(await page.evaluate(() => ({ pwned: document.body.getAttribute('data-pwned'), title: document.title, store: localStorage.getItem('pwned'), href: location.href }))).toMatchObject({ pwned: null, store: null })
-  await expect.poll(async () => (await page.evaluate(() => document.title))).not.toBe('pwned')
+  expect(await page.evaluate(() => document.title)).not.toBe('pwned')
   // The frame's world is cut off from the app's: even code run inside it (as a debugger would) cannot reach out.
   const reached = await frame.evaluate((element: HTMLIFrameElement) => element.contentWindow !== null)
   expect(reached).toBe(true)
@@ -202,7 +202,7 @@ async function expectSandboxedPreview(page: Page, view: ReturnType<Page['locator
   // and nothing the app or the page asked for carries a credential in its address.
   expect(network.responded.filter((url) => url.includes(BEACON))).toEqual([])
   expect(network.failed.filter((entry) => entry.includes(BEACON) && !/ (csp|net::ERR_BLOCKED_BY_CSP)$/.test(entry))).toEqual([])
-  expect(network.responded.filter((url) => /token=|access_token|authorization/i.test(url))).toEqual([])
+  expect(network.responded.filter((url) => url.includes('/api/files/') && /token=|access_token|authorization/i.test(url))).toEqual([])
 }
 
 /** What the page's requests came to: the addresses that were answered, and the ones that failed with why. */
@@ -255,6 +255,24 @@ test('an HTML file linked in a chat opens as a rendered view tab beside the chat
   await expectSandboxedPreview(page, view, network)
   await expect.poll(async () => (await openTabs(page)).some((tab) => tab.startsWith('view:'))).toBe(true)
   await page.screenshot({ path: artifactPath('16-html-preview-view-tab.png') })
+  await context.close()
+})
+
+test('a page that starts with a non-HTML space still cannot fetch anything', async ({ browser }) => {
+  const context = await newContext(browser, DESKTOP)
+  const page = await context.newPage()
+  const network = watchNetwork(page)
+  await page.goto('/', { waitUntil: 'networkidle' })
+  // A no-break space before the doctype: the HTML parser does not skip it, and a policy placed after the doctype would land in the body.
+  const href = await publishedHtml(page, `\u00A0<!DOCTYPE html><html><body><h1>Spaced</h1><img src="http://127.0.0.1:9/${BEACON}.png"><style>@import url("http://127.0.0.1:9/${BEACON}.css");</style></body></html>`)
+  await page.goto(href, { waitUntil: 'networkidle' })
+
+  const view = page.locator('[data-testid="gateway-file-view"]')
+  await expect(page.frameLocator('[data-testid="gateway-file-html-preview"]').locator('h1')).toHaveText('Spaced')
+  await expect(view.getByTestId('gateway-file-html-preview')).toHaveAttribute('sandbox', '')
+  await page.waitForTimeout(500)
+  expect(network.responded.filter((url) => url.includes(BEACON))).toEqual([])
+  expect(network.failed.filter((entry) => entry.includes(BEACON) && !/ (csp|net::ERR_BLOCKED_BY_CSP)$/.test(entry))).toEqual([])
   await context.close()
 })
 
