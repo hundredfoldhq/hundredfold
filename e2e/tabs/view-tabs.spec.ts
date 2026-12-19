@@ -1,3 +1,5 @@
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { artifactPath, DESKTOP } from '../chat-grid-drop/chat-grid-drop.context'
 import { gatewayToken, seededSessionIds } from '../chat-grid-drop/chat-grid-drop.helpers'
@@ -27,7 +29,8 @@ async function newContext(browser: Browser, viewport: { width: number; height: n
   const context = await browser.newContext({
     viewport,
     screen: viewport,
-    ...(phone ? { isMobile: true, hasTouch: true } : {}),
+    // Firefox has no mobile emulation; the phone layout follows the viewport there.
+    ...(phone ? { hasTouch: true, ...(browser.browserType().name() === 'firefox' ? {} : { isMobile: true }) } : {}),
     extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` },
     recordVideo: { dir: artifactPath('videos'), size: viewport },
   })
@@ -288,5 +291,93 @@ test('on the phone an HTML file is a rendered page full screen', async ({ browse
   await expect(view).toBeVisible()
   await expectSandboxedPreview(page, view, network)
   await page.screenshot({ path: artifactPath('15-phone-html-preview.png') })
+  await context.close()
+})
+
+/** A listener nothing should ever reach: every connection and request to it is recorded. */
+async function beaconServer(): Promise<{ origin: string; connections: () => number; hits: string[]; server: Server }> {
+  const hits: string[] = []
+  let connections = 0
+  const server = createServer((request, response) => {
+    hits.push(request.url ?? '')
+    response.writeHead(200, { 'content-type': 'text/plain' })
+    response.end('')
+  })
+  server.on('connection', () => { connections++ })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, connections: () => connections, hits, server }
+}
+
+/** A page that tries every way of fetching or connecting on open, with no click and no script. */
+function beaconPage(origin: string): string {
+  return `<!doctype html><html><head><title>Beacons</title>
+<link rel="preconnect" href="${origin}/preconnect"><link rel="dns-prefetch" href="${origin}/dns-prefetch">
+<link rel="prefetch" href="${origin}/prefetch"><link rel="preload" as="image" href="${origin}/preload">
+<link rel="preload" as="image" imagesrcset="${origin}/imagesrcset 1x"><link rel="stylesheet" href="${origin}/stylesheet">
+<meta http-equiv="refresh" content="1;url=${origin}/refresh"><meta name="referrer" content="unsafe-url">
+<style>@import url("${origin}/import"); body { background: url(${origin}/background); }</style></head>
+<body><h1>Beacons</h1>
+<img alt="" srcset="${origin}/srcset 1x"><img alt="" srcset="${origin}/srcset-w 100w" sizes="100px">
+<picture><source srcset="${origin}/source"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></picture>
+<img alt="" src="${origin}/img"><video poster="${origin}/poster" src="${origin}/video"></video>
+<noscript><p title="</noscript><img srcset=${origin}/noscript 1x>">fallback</p></noscript>
+<iframe srcdoc="<img srcset=${origin}/nested-srcset>"></iframe>
+<svg width="10" height="10"><image href="${origin}/svg-image"/></svg>
+<a href="${origin}/link" ping="${origin}/ping">a link nobody clicks</a>
+</body></html>`
+}
+
+test('opening an HTML page fetches and connects to nothing it names', async ({ browser }) => {
+  const beacon = await beaconServer()
+  const context = await newContext(browser, DESKTOP)
+  const page = await context.newPage()
+  try {
+    await page.goto('/', { waitUntil: 'networkidle' })
+    const href = await publishedHtml(page, beaconPage(beacon.origin))
+    // A browser's speculative work races the page's policy, so a single open can pass by luck: open it a few times.
+    for (let open = 0; open < 4; open++) {
+      await page.goto(href, { waitUntil: 'networkidle' })
+      await expect(page.frameLocator('[data-testid="gateway-file-html-preview"]').locator('h1')).toHaveText('Beacons')
+      await page.waitForTimeout(1500)
+    }
+    expect(beacon.hits).toEqual([])
+    expect(beacon.connections()).toBe(0)
+  } finally {
+    await context.close()
+    await new Promise((resolve) => beacon.server.close(resolve))
+  }
+})
+
+test('an in-page link scrolls the preview, and the viewer keys still work after a click in it', async ({ browser }) => {
+  const context = await newContext(browser, DESKTOP)
+  const page = await context.newPage()
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const href = await publishedHtml(page, `<!doctype html><html><body><h1>Contents</h1><p><a id="toc" href="#results">Go to results</a> <a id="relative" href="other.html">Elsewhere</a></p>
+<div style="height: 3000px"></div><h2 id="results">Results</h2></body></html>`)
+  await page.goto(href, { waitUntil: 'networkidle' })
+  const inner = page.frameLocator('[data-testid="gateway-file-html-preview"]')
+  await expect(inner.locator('h1')).toHaveText('Contents')
+
+  await inner.locator('#toc').click()
+  // The page is still the page, scrolled to the heading, rather than the app's own address loaded into the frame.
+  await expect(inner.locator('#results')).toBeInViewport()
+  await expect(inner.locator('h1')).toHaveText('Contents')
+  const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame())!
+  expect(frame.url()).toMatch(/^about:srcdoc/)
+
+  // A relative link has no address to go to in a preview, so it is no longer a link: clicking it leaves the page be.
+  await expect(inner.locator('#relative')).not.toHaveAttribute('href')
+  await inner.locator('#relative').click()
+  await page.waitForTimeout(300)
+  await expect(inner.locator('h1')).toHaveText('Contents')
+
+  // A click in the page does not keep the keyboard: focus comes back to the viewer, so its keys are heard. (Playwright's
+  // Firefox never tells the app that focus went into the frame, as a browser does, so this half is Chromium's.)
+  if (browser.browserType().name() !== 'firefox') {
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('gateway-file-html')
+    await page.evaluate(() => { window.addEventListener('keydown', (event) => { (window as { heard?: string }).heard = event.key }) })
+    await page.keyboard.press('Escape')
+    expect(await page.evaluate(() => (window as { heard?: string }).heard)).toBe('Escape')
+  }
   await context.close()
 })
