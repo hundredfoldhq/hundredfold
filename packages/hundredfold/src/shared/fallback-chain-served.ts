@@ -40,17 +40,18 @@ export function employeeUnservedProblems(employee: Employee, registry: ModelRegi
   return employee.remoteHost ? [] : unservedLinkProblems("fallback", employee.fallback, registry);
 }
 
-// Warn once per message: the refresh that calls this runs every few hours and on every config reload.
-const warned = new Set<string>();
+// A message is warned about once while it stays true: the refresh that calls this runs every few hours and on
+// every config reload. One that was fixed and later comes back is warned about again.
+let warned = new Set<string>();
 
 /** Warn about every written chain, the engines' and the roster's, that names a model its engine does not serve. */
 export function warnUnservedLinks(config: HundredfoldConfig, registry: ModelRegistry, roster: Iterable<Employee>, warn: (message: string) => void = (message) => logger.warn(message)): void {
+  const current = new Set<string>();
   const report = (owner: string, problems: string[]): void => {
     for (const problem of problems) {
       const message = `Fallback chain of ${owner}: ${problem}. Fix the model or remove the link.`;
-      if (warned.has(message)) continue;
-      warned.add(message);
-      warn(message);
+      current.add(message);
+      if (!warned.has(message)) warn(message);
     }
   };
   for (const [engine, section] of Object.entries(config.engines as unknown as Record<string, { fallback?: FallbackChainEntry[]; accounts?: Record<string, { fallback?: FallbackChainEntry[] }> } | undefined>)) {
@@ -60,4 +61,5 @@ export function warnUnservedLinks(config: HundredfoldConfig, registry: ModelRegi
     }
   }
   for (const employee of roster) report(`employee ${employee.name}`, employeeUnservedProblems(employee, registry));
+  warned = current;
 }

@@ -13,7 +13,7 @@ import {
   type AccountPick, type FallbackChainEntry, type FallbackChainSource, type FallbackChainSubject, type FallbackChainsResponse, type FallbackProfileOption, type ResolvedFallbackLink,
 } from "./fallback-chain-wire.js";
 import { duplicateProblemsByChain } from "./fallback-chain-load.js";
-import { unservedLinkProblems } from "./fallback-chain-served.js";
+import { employeeUnservedProblems, unservedLinkProblems } from "./fallback-chain-served.js";
 import { ENGINE_NAMES } from "./models.js";
 import { opencodeCatalogue, opencodeClones } from "./opencode-catalogue.js";
 import { opencodeChainContext, opencodeChainProblems } from "./opencode-accounts.js";
@@ -96,6 +96,11 @@ function advisoryProblems(env: FallbackChainEnv, where: string, chain: readonly 
   return [...unservedLinkProblems(where, chain, env.registry), ...opencodeProblems(env, where, chain)];
 }
 
+/** An employee's own chain: as above, except that one on a remote host is not judged against the gateway's catalog. */
+function employeeAdvisoryProblems(env: FallbackChainEnv, employee: Employee): string[] {
+  return [...employeeUnservedProblems(employee, env.registry), ...opencodeProblems(env, "fallback", employee.fallback)];
+}
+
 /** The opencode links of a written chain that name a model or account opencode does not serve, or an account with no key. Advisory: the catalogue is not known at load. */
 function opencodeProblems(env: FallbackChainEnv, where: string, chain: readonly FallbackChainEntry[] | undefined): string[] {
   return opencodeChainProblems(where, chain, opencodeChainContext(env.config, opencodeCatalogue(), opencodeAccountKeyEnvironment(), opencodeClones()));
@@ -142,7 +147,7 @@ export function employeeSubject(env: FallbackChainEnv, employee: Employee, scope
   const where = sourceOf(inherited);
   const spec: FallbackChainSpec = { own, ownAccount, claudeAccount: accountForEmployee(employee, "claude"), entries, mode, scope };
   const subject = { ...subjectOf(env, { kind: "employee", id: employee.name }, spec, employee.fallback, { pickSource: where.source }), ...where };
-  const problems = [...(employee.fallbackProblems ?? []), ...advisoryProblems(env, "fallback", employee.fallback)];
+  const problems = [...(employee.fallbackProblems ?? []), ...employeeAdvisoryProblems(env, employee)];
   return problems.length > 0 ? { ...subject, problems } : subject;
 }
 

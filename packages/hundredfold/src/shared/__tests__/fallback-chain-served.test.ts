@@ -75,8 +75,11 @@ describe("a link naming a model its engine does not serve", () => {
     expect(employeeSubject(env, employee({ fallback: [{ engine: "claude", model: "haiku" }] as Employee["fallback"] }), { scoped: false, remote: false }).problems).toBeUndefined();
   });
 
-  it("is left to the remote host's own catalog for a remote employee", () => {
+  it("is left to the remote host's own catalog for a remote employee, in the chains view too", () => {
     setDiscoveredClaudeModelsForTest(CATALOGUE);
+    const env = { config, registry: registry(), health: {}, limits: undefined } as never;
+    const remote = employee({ remoteHost: "build.example", fallback: chain as Employee["fallback"] });
+    expect(employeeSubject(env, remote, { scoped: false, remote: true }).problems).toBeUndefined();
     expect(employeeUnservedProblems(employee({ remoteHost: "build.example", fallback: chain as Employee["fallback"] }), registry())).toEqual([]);
     expect(employeeUnservedProblems(employee({ fallback: chain as Employee["fallback"] }), registry())).toHaveLength(1);
   });
@@ -93,5 +96,14 @@ describe("a link naming a model its engine does not serve", () => {
     expect(warnings[0]).toContain('"ghost-model"');
     expect(warnings[1]).toContain("employee writer");
     expect(warnings[1]).toContain('"claude-haiku-9"');
+  });
+
+  it("warns again about a link that was fixed and later comes back", () => {
+    setDiscoveredClaudeModelsForTest(CATALOGUE);
+    const warnings: string[] = [];
+    const bad = [employee({ name: "flip", fallback: [{ engine: "claude", model: "ghost" }] as Employee["fallback"] })];
+    const fixed = [employee({ name: "flip", fallback: [{ engine: "claude", model: "opus" }] as Employee["fallback"] })];
+    for (const roster of [bad, bad, fixed, bad]) warnUnservedLinks(config, registry(), roster, (message) => warnings.push(message));
+    expect(warnings).toHaveLength(2);
   });
 });
