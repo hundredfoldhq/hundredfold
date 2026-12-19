@@ -85,8 +85,8 @@ each limit back and refuses to call a host enforced if it did not take.
 
 ## R7. Docker needs one step from an administrator
 
-**Decision**: containers started with `docker run` under a grant are labelled and capped at the grant's size, with no setup.
-A shared ceiling over all of them needs one slice created once by an administrator; Hundredfold prints that command and
+**Decision**: each container started with `docker run` under a grant is labelled and capped at the grant's size, with no setup.
+That is per container: three of them can use three times the grant. A shared ceiling over all of them needs one slice created once by an administrator; Hundredfold prints that command and
 never runs it. Compose, image builds and tools that call the Docker API themselves are covered only if the administrator also
 makes that slice Docker's default, which affects every container on the machine. The page shows which level a host has.
 
