@@ -140,10 +140,24 @@ describe('the planner', () => {
     expect(await screen.findByText(/Runs use the engine and model of the employee you chose, and count against your monthly limit/)).toBeTruthy()
   })
 
+  it("does not say the runs use the chosen employee while the config file has problems that hold them", async () => {
+    planner = { employee: 'pat', offer: false, unavailable: 'board_member', member: { allowance: 'on', notUsed: null, choices: [{ name: 'pat', displayName: 'Pat', engine: 'claude', model: 'sonnet', refusal: 'it runs on the model sonnet, which your owners have not allowed' }] } }
+    const issue = { message: 'employee pat runs on the model sonnet, which this person\'s owners have not allowed', key: 'employee', line: 2 }
+    gateway.handle.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/calendar/config')) return reply({ ...FILE, allowed: undefined, problems: [issue.message], issues: [issue], settings: { ...SETTINGS, employee: 'pat' } })
+      if (url.startsWith('/api/calendar/settings')) return reply({ owner: '@operator', enabled: true, timeZone: 'Europe/London', defaultScheduleId: 'sch_a', planner })
+      return reply({ schedules: [] })
+    })
+    show()
+    await screen.findByRole('combobox', { name: 'Scheduler employee' })
+    expect(screen.queryByText(/Runs use the engine and model of the employee you chose/)).toBeNull()
+    expect(screen.getByText(/Pat cannot run your scheduler: it runs on the model sonnet/)).toBeTruthy()
+  })
+
   it('says why the scheduler goes on without the employee the file names, and leads to Your employees where they have none', async () => {
     planner = { employee: 'pat', offer: false, unavailable: 'board_member', member: { allowance: 'on', notUsed: 'employee pat is not used: it was removed, so runs go without one', choices: [] } }
     show()
-    expect((await screen.findByTestId('planner-not-used')).textContent).toMatch(/plans without pat: it was removed, so runs go without one/)
+    expect((await screen.findByTestId('planner-not-used')).textContent).toMatch(/plans without the employee its file names: it was removed, so runs go without one/)
     expect(within(screen.getByTestId('planner-unavailable')).getByRole('link', { name: 'Your employees' }).getAttribute('href')).toBe('/employees')
   })
 

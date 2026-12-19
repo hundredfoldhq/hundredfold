@@ -21,6 +21,8 @@ let s: PersonalWorld;
 let cleo: Member;
 let dee: Member;
 let ned: Member;
+let deeTwo: Member;
+const dee2 = (): Member => deeTwo;
 
 beforeAll(async () => {
   world = await import("./operator-world.js");
@@ -30,6 +32,8 @@ beforeAll(async () => {
   cleo = await h.join("cleo-sched@example.test", "viewer", "ops", "Cleo");
   dee = await h.join("dee-sched@example.test", "viewer", "ops", "Dee");
   ned = await h.join("ned-sched@example.test", "viewer", "ops", "Ned");
+  deeTwo = await h.join("dee2-sched@example.test", "viewer", "ops", "Dee Two");
+  await allow(deeTwo);
   await allow(cleo);
   await allow(ned);
   for (const who of [cleo, dee, ned]) expect((await h.as(who, "PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
@@ -119,5 +123,38 @@ describe("choosing one", () => {
     const removed = await mine(cleo, "DELETE", `/api/member/employees/${pat}`);
     expect(removed.status, removed.text).toBe(200);
     expect(await planner(cleo)).toMatchObject({ employee: null, member: { allowance: "on", choices: [] } });
+  });
+});
+
+describe("what the chosen employee's problems and removal do", () => {
+  it("says why the employee the file names cannot run it once its model is no longer ticked, though the file has the problem already", async () => {
+    const pat = await made(ned);
+    expect((await choose(ned, pat.name)).status).toBe(200);
+    await allow(ned, { models: ["haiku"] });
+    try {
+      const row = (await planner(ned)).member;
+      expect(row.choices.find((choice: { name: string }) => choice.name === pat.name)).toMatchObject({ refusal: "it runs on the model sonnet, which your owners have not allowed" });
+    } finally {
+      await allow(ned);
+    }
+  });
+
+  it("ends a scheduler run that runs as the removed employee, and one that runs as another is left", async () => {
+    const pat = await made(dee2());
+    const other = await made(dee2(), { displayName: "Second" });
+    const registry = await import("../../sessions/registry.js");
+    const person = `user:${deeTwo.userId}`;
+    const hold = { person, toolset: "calendar-run" as const, tools: ["calendar_run_context", "calendar_run_submit"] };
+    const run = (employee: string) => {
+      const id = registry.createSession({ engine: "claude", source: "calendar", sourceRef: `run-${Math.random()}`, sessionKey: `run-${Math.random()}`, employee, held: hold, people: [person] } as never).id;
+      registry.updateSession(id, { status: "running" } as never);
+      return id;
+    };
+    const [removed, kept] = [run(pat.name), run(other.name)];
+    const removal = await mine(deeTwo, "DELETE", `/api/member/employees/${pat.name}`);
+    expect(removal.status, removal.text).toBe(200);
+    const statusOf = (id: string) => h.db.prepare("SELECT status FROM sessions WHERE id = ?").pluck().get(id);
+    expect(statusOf(removed)).not.toBe("running");
+    expect(statusOf(kept)).toBe("running");
   });
 });

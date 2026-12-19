@@ -86,7 +86,10 @@ function choicesOf(db: DatabaseType, config: HundredfoldConfig, owner: string, p
     const employee = roster.get(name);
     if (!employee) return [];
     const after = editConfigText(text, named(name)) ?? `---\nemployee: ${name}\n---\n`;
-    const problems = newProblems(config, owner, text, after);
+    // The employee the file names now is judged by the file as it is: what holds the runs back is its problem, though the file already has it.
+    const problems = ownerSettings(owner).employee === name
+      ? checkConfigText(config, text, owner).issues.filter((issue) => issue.key === "employee").map((issue) => issue.message)
+      : newProblems(config, owner, text, after);
     // Said to the member about their own employee: the slug and "this person's" are the file's words, not theirs.
     const refusal = problems[0]?.replace(`employee ${name} `, "it ").replace("this person's owners", "your owners") ?? null;
     return [{ name, displayName: employee.displayName, engine: employee.engine, model: employee.model ?? null, refusal }];

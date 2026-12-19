@@ -33,8 +33,8 @@ let n = 0;
 
 const member = (): string => memberIdentity(createUser(initDb(), { email: `turn-${Math.random()}@example.test`, displayName: "Mel", passwordHash: null, createdBy: "test" }).id);
 const allowed = (extra: Partial<typeof GOOD> = {}): string => { const person = member(); allowMember(initDb(), person, { ...GOOD, ...extra }, "@operator", new Date(Date.now() - 60_000).toISOString()); return person; };
-const chat = (person: string, toolset: "held-chat" | "calendar-run" = "held-chat"): string => {
-  const created = createSession({ engine: "claude", source: "web", sourceRef: `turn-${Math.random()}`, held: { person, toolset, tools: ["held_check"] } } as never);
+const chat = (person: string, toolset: "held-chat" | "calendar-run" = "held-chat", employee?: string): string => {
+  const created = createSession({ engine: "claude", source: "web", sourceRef: `turn-${Math.random()}`, held: { person, toolset, tools: ["held_check"] }, ...(employee ? { employee } : {}) } as never);
   made.push(created.id);
   return created.id;
 };
@@ -263,5 +263,22 @@ describe("the check before every turn of a member's employee", () => {
     expect(await timedEngine(engine).run(opts(run))).toMatchObject({ result: "ok" });
     spend(person, 2);
     expect(await timedEngine(engine).run(opts(run))).toMatchObject({ error: expect.stringMatching(/allowance/) });
+  });
+
+  it("asks a scheduler run's turn that runs as one of their employees as a chat is asked, and a run with none as before", async () => {
+    const person = allowed();
+    const asEmployee = chat(person, "calendar-run", "some-employee");
+    const plain = chat(person, "calendar-run");
+    const engine = answers();
+    const unticked = { ...opts(asEmployee), model: "claude-haiku-4-5" };
+    // The model the owners did not tick: refused for the employee's run, let through for a run with no employee.
+    expect(await timedEngine(engine).run(unticked)).toMatchObject({ result: "", error: expect.stringMatching(/model your owners have not allowed/) });
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(await timedEngine(engine).run({ ...unticked, sessionId: plain })).toMatchObject({ result: "ok" });
+    expect(await timedEngine(engine).run(opts(asEmployee))).toMatchObject({ result: "ok" });
+    // Turned off: the employee's run stops at its next turn, a run with none goes on within its limit.
+    turnOffMember(initDb(), person, "@operator");
+    expect(await timedEngine(engine).run(opts(asEmployee))).toMatchObject({ error: expect.stringMatching(/not turned on/) });
+    expect(await timedEngine(engine).run(opts(plain))).toMatchObject({ result: "ok" });
   });
 });

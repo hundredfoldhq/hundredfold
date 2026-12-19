@@ -1140,7 +1140,7 @@ socket they already have is sent only the words and changes of their own chats.
   in a list, a search, the cost report, a feed or a socket.
 - **An owner can stop** one chat, or every chat of the member's that runs or waits. The member is told it was an owner; a stop where nothing runs or waits records nothing.
 - **Turning their employees off, disabling the account and deleting it** each end what is running and start nothing. Turning them off keeps
-  the chats and the scheduler goes on without an employee (the one they chose is used again when they are turned back on); disabling and switching on again finds everything as it was; deleting takes the
+  the chats, and the scheduler goes on without an employee (a run going on as one of them ends; the one they chose is used again when they are turned back on); disabling and switching on again finds everything as it was; deleting takes the
   employees away and leaves the chats stored, which nobody can open.
 - **A member made an owner** has their held chats stopped. They read them in their own list, as any chat, and cannot write in them: a new chat
   is free. **An owner made a member** has what runs of theirs stopped, and the chats they had as an owner do not open for them.

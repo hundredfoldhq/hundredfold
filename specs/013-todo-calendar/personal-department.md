@@ -710,7 +710,7 @@ and anyone else's stay refused, whatever `calendar.runs.allowed.employees` lists
   counted as the employee's chat).
 - **Never allowed, turned off, or the employee removed:** the scheduler goes on without an employee, as today. The file is left as it is, no
   problem is raised, and a warning says why. A removal by the member clears the file's name in the same action; a file that could not be edited
-  keeps the name and it is ignored, with the same warning. The planner row says which of these it is. Turning employees back on finds the choice as it was.
+  keeps the name and it is ignored, with the same warning. A run that is already going on as the employee ends with it: turning their employees off stops the runs that run as one of them (a run with none goes on), and removing the employee stops the runs that run as it. The planner row says which of these it is. Turning employees back on finds the choice as it was.
 
 ### Making, changing and removing one (C88)
 

@@ -14,7 +14,7 @@ import { readCalendarOwner } from "./store.js";
 /** How each reason a planner was not made is answered: its status and code. */
 const REFUSED: Readonly<Record<Exclude<PlannerOutcome, { made: true }>["reason"], readonly [status: number, code: string, message: string]>> = {
   operator_account_unset: [409, "operator_account_unset", "Several owner accounts still share the operator: say which one is the operator before anyone makes an employee of their own"],
-  board_member: [403, "planner_not_for_members", "No planner is made for a board member. While their owners have their employees on, they choose one of their own employees to run the scheduler, in the calendar's settings"],
+  board_member: [403, "planner_not_for_members", "A board member's scheduler plans without an employee of its own"],
   named: [409, "planner_not_needed", "This calendar's file already names the employee that runs the scheduler. Change it in the settings"],
   uneditable: [422, "calendar_config_uneditable", "The calendar file cannot be changed without touching the rest of it, or has problems to put right first. Name the planner in the file itself, or fix it and ask again"],
   no_engine: [409, "planner_no_engine", "No engine a scheduler run can be confined on is allowed here (calendar.runs.allowed.engines), so a planner could not run"],

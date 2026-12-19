@@ -249,3 +249,54 @@ describe("the allowance is asked as the run's own turn begins", () => {
     expect(checkMemberTurn(h.db, config, turn)).toEqual({ ok: true });
   });
 });
+
+describe("a run that the owners' ticks or the employees' end stop", () => {
+  it("skips a run whose job names a model the owners did not tick, whatever the file says, and says why", async () => {
+    await allow();
+    const pat = await ownEmployee();
+    await nameInFile(pat);
+    const options = (h.runs as unknown as { options: { job?: () => { model?: string } } }).options;
+    options.job = () => ({ model: "claude-haiku-4-5" });
+    try {
+      expect((await check()).problems).toEqual([]);
+      const fired = await h.runs.fire(member, "manual");
+      expect(h.spawned).toHaveLength(0);
+      expect(JSON.stringify(fired)).toMatch(/model your owners have not allowed/);
+      expect(rows().at(-1)).toMatchObject({ status: "skipped" });
+    } finally {
+      options.job = undefined;
+    }
+  });
+
+  /** A run that is going on as the employee, its session held as the gateway holds it and marked running. */
+  async function runningOnEmployee(employee: string | null): Promise<string> {
+    const { getHold, recordHold } = await import("../../sessions/held/held-sessions.js");
+    const { updateSession } = await import("../../sessions/registry.js");
+    await h.runs.fire(member, "manual");
+    const { input, session } = h.spawned.at(-1)!;
+    expect(input.employee ?? null).toBe(employee);
+    // The stand-in spawn makes a session as the registry does, which holds a member's employee as a chat; the gateway's own spawn passes the run's hold.
+    if (getHold(session.id)) h.db.prepare("UPDATE held_sessions SET toolset = 'calendar-run' WHERE session_id = ?").run(session.id);
+    else recordHold(h.db, session.id, input.held!);
+    updateSession(session.id, { status: "running" } as never);
+    return session.id;
+  }
+  const statusOf = (id: string) => h.db.prepare("SELECT status FROM sessions WHERE id = ?").pluck().get(id) as string;
+
+  it("ends a run that runs as their employee when their employees are turned off, and leaves one that runs with none", async () => {
+    await allow();
+    const pat = await ownEmployee();
+    await nameInFile(pat);
+    const asEmployee = await runningOnEmployee(pat);
+    const { endMemberChatsOf } = await import("../../gateway/member-chat-ends.js");
+    expect(endMemberChatsOf(h.context as never, member, "turned-off")).toBe(1);
+    expect(statusOf(asEmployee)).not.toBe("running");
+    // With none: the same call for a run that has no employee ends nothing of it.
+    emptyRuns(h);
+    await nameInFile(null);
+    await giveTodo("Another one");
+    const plain = await runningOnEmployee(null);
+    expect(endMemberChatsOf(h.context as never, member, "turned-off")).toBe(0);
+    expect(statusOf(plain)).toBe("running");
+  });
+});

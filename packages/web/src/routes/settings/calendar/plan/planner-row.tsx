@@ -31,7 +31,7 @@ const MEMBER_OFF = "Your employees are turned off, so your scheduler plans your 
 /** What each refusal says, and what to do about it. */
 const REFUSED: Record<string, string> = {
   operator_account_unset: UNAVAILABLE.operator_account_unset,
-  planner_not_for_members: "No planner is made for a board member. Choose one of your own employees to run your scheduler, once an owner has allowed them.",
+  planner_not_for_members: UNAVAILABLE.board_member,
   planner_not_needed: "The config file already names the employee that runs the scheduler. Change it in the file.",
   calendar_config_uneditable: "The config file has problems, or can't be changed without touching the rest of it. Put them right, or name an employee in the file yourself, and ask again.",
   planner_no_engine: "No engine that scheduler runs can be held to is allowed, so a planner could never run. Allow one under calendar.runs.allowed.engines in config.yaml.",
@@ -105,7 +105,7 @@ const optionLabel = (choice: MemberPlannerWire["choices"][number]): string =>
  * A board member's scheduler (calls C86 and C96): while their owners have their employees on, they choose one of their own to run it, and
  * its runs count against their monthly limit; never allowed or turned off, it plans without one, and the row says which.
  */
-function MemberRow({ member, named, settings, locked, onChange }: { member: MemberPlannerWire; named: string | null; settings: PlanSettings; locked: boolean; onChange: (change: PlanChange) => void }) {
+function MemberRow({ member, settings, locked, onChange }: { member: MemberPlannerWire; settings: PlanSettings; locked: boolean; onChange: (change: PlanChange) => void }) {
   if (member.allowance !== "on") {
     return (
       <FieldBlock>
@@ -133,7 +133,7 @@ function MemberRow({ member, named, settings, locked, onChange }: { member: Memb
       </FieldRow>
       {member.notUsed && (
         <FieldBlock>
-          <p className={NOTE} data-testid="planner-not-used">Your scheduler plans without {named ?? "it"}: {member.notUsed.replace(/^employee \S+ is not used: /, "")}</p>
+          <p className={NOTE} data-testid="planner-not-used">Your scheduler plans without the employee its file names: {member.notUsed.replace(/^employee \S+ is not used: /, "")}</p>
         </FieldBlock>
       )}
       {member.choices.length === 0 && (
@@ -166,7 +166,7 @@ export function PlannerRow({ planner, owner, settings, locked = false, onChange 
   onChange?: (change: PlanChange) => void
 }) {
   if (!planner) return null
-  if (planner.member && settings && onChange) return <MemberRow member={planner.member} named={planner.employee} settings={settings} locked={locked} onChange={onChange} />
+  if (planner.member && settings && onChange) return <MemberRow member={planner.member} settings={settings} locked={locked} onChange={onChange} />
   if (planner.employee) return <Present name={planner.employee} />
   if (planner.offer) return <Offer owner={owner} />
   if (planner.unavailable) {
