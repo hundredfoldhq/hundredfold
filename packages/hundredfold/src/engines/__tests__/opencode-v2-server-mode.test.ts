@@ -615,7 +615,7 @@ describe("steering an input into a running turn", { timeout: 30_000 }, () => {
     expect(await steerPosts(h)).toHaveLength(1);
   });
 
-  it("is steered, not withdrawn, when the turn ends and the input is no longer in the inbox", async () => {
+  it("is next-turn, not withdrawn, when the turn ends and the input is no longer in the inbox", async () => {
     const h = harness();
     const id = await sessionWithServer(h);
     const turn = h.engine.run(runOpts({ resumeSessionId: id, prompt: "HANG until stopped" }));
@@ -627,7 +627,7 @@ describe("steering an input into a running turn", { timeout: 30_000 }, () => {
     await call(h, `/api/session/${id}/inbox/${steerId}`, { method: "DELETE" });
     h.engine.kill("sess-1", USER_STOP_INTERRUPTION_REASON);
     await turn;
-    expect(await outcome).toBe("steered");
+    expect(await outcome).toBe("next-turn");
     // The engine did not try to cancel what was already gone.
     expect((await logOf(h)).filter((e) => e.method === "DELETE" && e.path.endsWith(`/inbox/${steerId}`))).toHaveLength(1);
   });
@@ -726,7 +726,7 @@ describe("steering an input into a running turn", { timeout: 30_000 }, () => {
   // only an input found gone from the inbox was taken, anything else must still run.
   describe.each([
     ["the input is still listed", "listed", "withdrawn"],
-    ["the server took the input after all", "taken", "steered"],
+    ["the server took the input after all", "taken", "next-turn"],
     ["the inbox cannot be read afterwards either", "unreadable", "withdrawn"],
   ] as const)("a failed delete of an undelivered steer when %s", (_name, mode, expected) => {
     it(`is ${expected}`, async () => {
