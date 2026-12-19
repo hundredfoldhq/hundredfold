@@ -267,6 +267,47 @@ describe("blocks", () => {
     ]) expect(reply.body.code).toBe("calendar_fixed_block");
   });
 
+  it("drops a fixed time's missed block once the fixed time is cleared, so the Todo has only its planned block", async () => {
+    const id = await createTodo({ title: "standup" });
+    await schedule(id, { fixedStart: at(MONDAY, "08:30"), fixedDurationMin: 45 });
+    expect(spans(await blocksOf(id))).toEqual(["04 08:30-09:15"]);
+
+    // The fixed time has passed with nothing done on it, then the Todo is switched to a preferred time.
+    vi.setSystemTime(new Date(at(MONDAY, "10:00")));
+    await schedule(id, { fixedStart: null, preferredTime: "14:00", preferredFlexMin: 30, autoSchedule: true });
+    await settle();
+
+    const blocks = await blocksOf(id);
+    expect(blocks.filter((block) => block.source === "fixed")).toEqual([]);
+    expect(blocks.length).toBeGreaterThan(0);
+  });
+
+  it("lets a person move or remove a fixed block its Todo no longer stands on", async () => {
+    const id = await createTodo({ title: "worked" });
+    await schedule(id, { fixedStart: at(MONDAY, "08:30"), fixedDurationMin: 60 });
+    const [block] = await blocksOf(id);
+    // Work done on it keeps it as a record, past the fixed time.
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { doneMin: 30 }), 200);
+    vi.setSystemTime(new Date(at(MONDAY, "10:00")));
+    await schedule(id, { fixedStart: null, autoSchedule: false });
+    await settle();
+    expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: block!.id, source: "fixed", doneMin: 30 })]);
+
+    expect(await expectStatus(call("DELETE", `/api/calendar/blocks/${block!.id}`), 200)).toMatchObject({ deleted: true });
+    expect(await blocksOf(id)).toEqual([]);
+
+    // A leftover of an earlier fixed time is removable while the Todo's current one stays refused.
+    const other = await createTodo({ title: "moved on" });
+    await schedule(other, { fixedStart: at("2027-01-05", "09:00"), fixedDurationMin: 30 });
+    const [current] = await blocksOf(other);
+    db.prepare(
+      `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, reason, version, created_at, updated_at)
+       SELECT ?, todo_id, owner, ?, ?, 'fixed', 1, 0, reason, 1, created_at, updated_at FROM calendar_work_blocks WHERE id = ?`,
+    ).run("leftover-block", at(MONDAY, "08:00"), at(MONDAY, "08:30"), current!.id);
+    expect((await call("DELETE", `/api/calendar/blocks/${current!.id}`)).body.code).toBe("calendar_fixed_block");
+    await expectStatus(call("DELETE", "/api/calendar/blocks/leftover-block"), 200);
+  });
+
   it("deletes a block", async () => {
     const id = await createTodo({ title: "by hand" });
     const made = await expectStatus(

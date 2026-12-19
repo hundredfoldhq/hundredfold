@@ -108,11 +108,15 @@ function namedBlock(write: Write): WorkBlock | undefined {
   return write.r.deps.refuseDetached(block.todoId) ? undefined : block;
 }
 
-/** A fixed block is its Todo's fixed time: placed by repair, so only the Todo's own field moves it. */
-function refuseFixed(block: WorkBlock): void {
-  if (block.source === "fixed") {
-    throw new CalendarError(409, "calendar_fixed_block", "That block is the Todo's fixed time: change fixedStart on the Todo");
-  }
+/**
+ * A fixed block is its Todo's fixed time: placed by repair, so only the Todo's own field moves it. A fixed block the Todo
+ * no longer stands on (its fixed time was cleared or moved on) is a leftover, and a person may move or remove it.
+ */
+function refuseFixed(db: DatabaseType, block: WorkBlock): void {
+  if (block.source !== "fixed") return;
+  const { fixedStart } = readScheduleFields(db, block.todoId);
+  if (fixedStart === null || Date.parse(fixedStart) !== Date.parse(block.start)) return;
+  throw new CalendarError(409, "calendar_fixed_block", "That block is the Todo's fixed time: change fixedStart on the Todo");
 }
 
 /** Where the body puts the block: a start alone keeps the length, an end alone resizes. */
@@ -131,7 +135,7 @@ function patchedBlock(write: Write, block: WorkBlock): WorkBlock {
   const { pinned, doneMin } = write.body;
   if (pinned !== undefined && typeof pinned !== "boolean") throw invalid("pinned must be a boolean");
   const { start, end, moved } = newSpan(write, block);
-  if (moved || pinned === false) refuseFixed(block);
+  if (moved || pinned === false) refuseFixed(write.db, block);
   const length = minutesBetween(start, end);
   const done = doneMin === undefined ? block.doneMin : readInteger(doneMin, "doneMin", 0, length);
   if (done > length) throw invalid("the block would be shorter than what is marked done on it");
@@ -162,7 +166,7 @@ async function removeBlock(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r, true);
   const block = write && namedBlock(write);
   if (!write || !block) return;
-  refuseFixed(block);
+  refuseFixed(write.db, block);
   const reason = readReason(write.body.reason ?? r.route.url.searchParams.get("reason"));
   commitChangeSet(write.db, block.owner, authorOf(write.caller, block.owner, reason), (set) => deleteBlock(write.db, set, block));
   json(r.res, { deleted: true, version: block.version + 1 });
