@@ -60,9 +60,8 @@ CPU used per grant and per group, the order they ran in, and the delay of a smal
 ### User Story 2 - Agents use grants without having to remember (Priority: P1)
 
 An agent types `pnpm test`, as it always has. On an engine where Hundredfold sees commands before they run, the command goes
-through a grant by itself. On through a grant by itself. On any engine, if a heavy command slips past, it runs inside the
-session's small allowance: slow
-for that agent, harmless to the rest. Containers are the exception: see User Story 6.
+through a grant by itself. On any engine, if a heavy command slips past, it runs inside the session's small allowance: slow for
+that agent, harmless to the rest. Containers are the exception: see User Story 6.
 
 **Why this priority**: a queue that agents forget to join does nothing.
 
@@ -343,9 +342,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
    it was started, including long-running ones that have nothing to do with agents. It needs `sudo` once and one Docker
    restart, which stops running containers. Recommended: yes. Other: leave containers unlimited and only show what they use.
 4. **Which page design?** See `concepts/`.
-5. **How should this relate to Auto-Dispatch?** Recommended: Auto-Dispatch still goes by model allowance and can see the
-load, but is
-   never held back by it. Other: add a hard rule that stops new starts while a host's queue is long.
+5. **How should this relate to Auto-Dispatch?** Recommended: Auto-Dispatch still goes by model allowance and can see
+   the load, but is never held back by it. Other: add a hard rule that stops new starts while a host's queue is long.
 6. **What does the existing external command look like?** Needed before its backend is fitted to it: how it is called, whether it
    has its own queue, how the files get to the remote machine, and whether stopping it stops the remote work. Recommended order:
    build the enforced backend first, and test the command backend against a stand-in script until the answers are in.
