@@ -282,7 +282,7 @@ describe("blocks", () => {
     expect(blocks.length).toBeGreaterThan(0);
   });
 
-  it("lets a person move or remove a fixed block its Todo no longer stands on", async () => {
+  it("lets a person remove a fixed block its Todo no longer stands on, but not move it", async () => {
     const id = await createTodo({ title: "worked" });
     await schedule(id, { fixedStart: at(MONDAY, "08:30"), fixedDurationMin: 60 });
     const [block] = await blocksOf(id);
@@ -293,6 +293,7 @@ describe("blocks", () => {
     await settle();
     expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: block!.id, source: "fixed", doneMin: 30 })]);
 
+    expect((await call("PATCH", `/api/calendar/blocks/${block!.id}`, { start: at(MONDAY, "15:00") })).body.code).toBe("calendar_fixed_block");
     expect(await expectStatus(call("DELETE", `/api/calendar/blocks/${block!.id}`), 200)).toMatchObject({ deleted: true });
     expect(await blocksOf(id)).toEqual([]);
 
