@@ -228,12 +228,6 @@ that is more, because a stopped turn is counted after its run has closed.
 
 Changes whose actor is not the owner appear in the owner's "recent changes" with undo.
 
-### `calendar_change_sessions` (call C93)
-| column | type | notes |
-|---|---|---|
-| change_id | text PK | The change. No foreign key: a row without a change is ignored |
-| session_id | text | The session of a board member's employee that made it. Kept for those alone: `actor` names the employee by its slug (`employee:<slug>`, one prefix, as for any employee) and says nothing of whose it is. The change is read with the words a Todo's events use ("Pat (for Mia, a board member)", `actorLabel`), also after the employee is removed |
-
 ## Google
 
 ### `calendar_connections`

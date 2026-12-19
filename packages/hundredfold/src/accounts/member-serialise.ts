@@ -452,8 +452,8 @@ function memberEventDetail(event: WorkItemEvent, viewer: Viewer): WorkItemEvent[
   return memberDetailValue(picked, viewer) as WorkItemEvent["detail"];
 }
 
-/** An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here. */
 /**
+ * An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here.
  * A write by a board member's employee is stored as the member's, but one that goes through the calendar names the employee
  * by its slug, as any employee's is: the words are the label, and the actor is the generic `agent`, never a slug the reader has no use for.
  */

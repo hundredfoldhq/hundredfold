@@ -12,6 +12,9 @@ import { labelName } from "../own-employee-words.js";
  * session that wrote it is kept beside it. How it is shown comes from that session: "Sam's planner (for Sam, a board member)".
  */
 
+/** How the calendar names an employee in who made a change. */
+const EMPLOYEE_ACTOR = "employee:";
+
 /** What the author of a write by a held session is shown as, or undefined when the session is not a held one's. */
 export function heldAuthorLabel(db: DatabaseType, sessionId: string | null | undefined): string | undefined {
   if (!sessionId) return undefined;
@@ -43,20 +46,18 @@ export function heldEventLabel(db: DatabaseType, event: { kind?: string; detail?
 }
 
 /**
- * Who made each calendar change, when a held session did: the words a Todo's events use (call C93), by change id. A change by a
- * board member's employee is stored under the employee's slug with its session beside it (`calendar_change_sessions`), so the
- * words are still the employee's and the member's after the employee is removed. A change with no such session has no entry:
- * the member's own, a placer's, and every other employee's.
+ * Who made each calendar change, when a board member's employee did: the words a Todo's events use (call C93), by the actor as the
+ * change stores it (`employee:<slug>`). Whose the employee is comes from the sessions held as it, which are kept when it is
+ * removed, and its name is never given to another, so the words are the same afterwards. An actor with no such session has no
+ * entry: the member's own, a placer's, and every other employee's.
  */
-export function heldChangeLabels(db: DatabaseType, changeIds: readonly string[]): Map<string, string> {
+export function heldChangeLabels(db: DatabaseType, actors: readonly string[]): Map<string, string> {
   const labels = new Map<string, string>();
-  if (changeIds.length === 0) return labels;
-  const rows = db.prepare(
-    "SELECT change_id AS id, session_id AS session FROM calendar_change_sessions WHERE change_id IN (SELECT value FROM json_each(?))",
-  ).all(JSON.stringify(changeIds)) as Array<{ id: string; session: string }>;
-  for (const { id, session } of rows) {
-    const label = heldAuthorLabel(db, session);
-    if (label) labels.set(id, label);
+  const session = db.prepare("SELECT s.session_id FROM personal_employee_sessions s JOIN held_sessions h ON h.session_id = s.session_id WHERE s.employee = ? LIMIT 1").pluck();
+  for (const actor of new Set(actors)) {
+    if (!actor.startsWith(EMPLOYEE_ACTOR)) continue;
+    const label = heldAuthorLabel(db, session.get(actor.slice(EMPLOYEE_ACTOR.length)) as string | undefined);
+    if (label) labels.set(actor, label);
   }
   return labels;
 }

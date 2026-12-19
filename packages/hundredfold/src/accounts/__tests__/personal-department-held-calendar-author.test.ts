@@ -12,7 +12,7 @@ vi.mock("../../engines/engine-version.js", async (original) => ({ ...await origi
 
 /**
  * What a calendar change by a board member's employee is stored as, and what its member is told (call C93): the change is
- * recorded under the employee's plain slug, once prefixed, with its session beside it; the member reads it as "Pat (for Mia, a
+ * recorded under the employee's plain slug, once prefixed; the member reads it as "Pat (for Mia, a
  * board member)" in recent changes and in what changed since they last looked, also after the employee is removed; what a hook
  * is told of it is the member's, as it was; and nobody else can read the calendar to be told differently.
  */
@@ -84,8 +84,6 @@ async function onCleosCalendar(title: string): Promise<string> {
 interface Stored { id: string; actor: string }
 const storedFor = (todo: string): Stored[] =>
   h.db.prepare("SELECT id, actor FROM calendar_changes WHERE entity_id IN (SELECT id FROM calendar_work_blocks WHERE todo_id = ?) OR entity_id = ? ORDER BY rowid").all(todo, todo) as Stored[];
-const sessionOfChange = (id: string): string | undefined =>
-  h.db.prepare("SELECT session_id FROM calendar_change_sessions WHERE change_id = ?").pluck().get(id) as string | undefined;
 
 interface Row { id: string; actor: string; actorLabel?: string; entityId: string; todoId?: string }
 const recent = async (): Promise<{ status: number; text: string; rows: Row[] }> => {
@@ -96,22 +94,18 @@ const book = async (session: string, todo: string, hour: number) =>
   as(session, "POST", "/api/calendar/blocks", { todoId: todo, start: `2031-06-0${hour}T10:00:00.000Z`, end: `2031-06-0${hour}T10:30:00.000Z` });
 
 describe("a calendar change by a board member's employee", () => {
-  it("is stored under the employee's slug with one prefix, the session beside it; the member's own is stored as theirs, with no session", async () => {
+  it("is stored under the employee's slug with one prefix; the member's own is stored as theirs", async () => {
     const planner = heldSession(PLANNER);
     const todo = await onCleosCalendar("Stored as who");
     const booked = await book(planner, todo, 2);
     expect(booked.status, booked.text).toBeLessThan(300);
     const made = storedFor(todo).filter((row) => row.actor !== "@operator" && !row.actor.startsWith("user:"));
     expect(made.length).toBeGreaterThan(0);
-    for (const row of made) {
-      expect(row.actor).toBe(`employee:${PLANNER}`);
-      expect(sessionOfChange(row.id)).toBe(planner);
-    }
+    for (const row of made) expect(row.actor).toBe(`employee:${PLANNER}`);
     const own = await h.as(cleo, "POST", "/api/calendar/blocks", { todoId: todo, start: "2031-06-03T10:00:00.000Z", end: "2031-06-03T10:30:00.000Z" });
     expect(own.status, own.text).toBeLessThan(300);
     const hers = h.db.prepare("SELECT id, actor FROM calendar_changes WHERE entity_id = ?").all(own.body.block.id) as Stored[];
     expect(hers.map((row) => row.actor)).toEqual([MEMBER()]);
-    for (const row of hers) expect(sessionOfChange(row.id)).toBeUndefined();
   });
 
   it("is told to its member as the employee for them, with the actor a generic word and no slug or session id; their own change carries no label", async () => {

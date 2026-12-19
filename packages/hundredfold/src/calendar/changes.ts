@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { HookActor } from "../board-hooks/types.js";
-import { isHeldWriter } from "../sessions/held/author.js";
 import { logger } from "../shared/logger.js";
 import { keepSides, type Held } from "./privacy/words.js";
 
@@ -127,13 +126,6 @@ function insertChange(db: DatabaseType, change: CalendarChange): void {
     json(change.before), json(change.after), change.reason);
 }
 
-/** A board member's employee's change keeps its session beside it (`calendar_change_sessions`): `actor` names only the employee. */
-function keepSession(db: DatabaseType, changeId: string, sessionId: string | undefined): void {
-  if (sessionId && isHeldWriter(sessionId)) {
-    db.prepare("INSERT OR REPLACE INTO calendar_change_sessions (change_id, session_id) VALUES (?, ?)").run(changeId, sessionId);
-  }
-}
-
 function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, changes: CalendarChange[]): ChangeSet {
   const at = new Date().toISOString();
   return {
@@ -151,7 +143,6 @@ function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, cha
         reason: (author.reason ?? why) ?? null,
       };
       insertChange(db, change);
-      keepSession(db, change.id, author.sessionId);
       changes.push(change);
       if (held) keepSides(db, change, held);
       return changeVersion(db, entity, entityId);

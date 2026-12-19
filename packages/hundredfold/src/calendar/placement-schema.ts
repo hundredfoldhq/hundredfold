@@ -165,22 +165,6 @@ export const BUSY_KIND_TABLES: ReadonlyArray<{ name: string; tableDdl: string; d
   { name: "calendar_busy_kinds", tableDdl: CALENDAR_BUSY_KINDS_TABLE_DDL, ddl: `${CALENDAR_BUSY_KINDS_TABLE_DDL};` },
 ];
 
-/**
- * The session behind a calendar change, kept for a board member's employee alone (call C93). `calendar_changes.actor` names such an
- * employee by its slug, as it does any employee's, and says nothing of whose it is: the session says that, and with it who the
- * change is shown as after the employee has been removed. A side table, as `calendar_busy_kinds` is: `calendar_changes` keeps its shape.
- */
-export const CALENDAR_CHANGE_SESSIONS_TABLE_DDL = `
-CREATE TABLE IF NOT EXISTS calendar_change_sessions (
-  change_id  TEXT PRIMARY KEY,
-  session_id TEXT NOT NULL
-)`;
-
-/** Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
-export const CHANGE_SESSION_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
-  { name: "calendar_change_sessions", tableDdl: CALENDAR_CHANGE_SESSIONS_TABLE_DDL, ddl: `${CALENDAR_CHANGE_SESSIONS_TABLE_DDL};` },
-];
-
 const isInstant = (value: string): boolean => Number.isFinite(Date.parse(value));
 
 const CLOCK = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
