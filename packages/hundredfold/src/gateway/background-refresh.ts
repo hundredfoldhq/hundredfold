@@ -24,7 +24,10 @@ import {
   refreshPiModels,
   refreshOpencodeModels,
   refreshMusecodeModels,
+  getModelRegistry,
 } from "../shared/models.js";
+import { warnUnservedLinks } from "../shared/fallback-chain-served.js";
+import { scanOrg } from "./org.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 
 /**
@@ -45,6 +48,15 @@ export interface BackgroundRefreshes {
   stop: () => void;
 }
 
+/** Once the models are discovered: warn about a fallback link naming a model its engine does not serve. Advisory; it never throws. */
+function warnAboutUnservedLinks(config: HundredfoldConfig): void {
+  try {
+    warnUnservedLinks(config, getModelRegistry(config), scanOrg(config).values());
+  } catch (error) {
+    logger.warn(`Fallback chain check failed: ${String(error)}`);
+  }
+}
+
 export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emit: GatewayEmit): BackgroundRefreshes {
   // Fire-and-forget: the registry serves known/synthesized fallbacks until the
   // snapshots land, then the web UI invalidates its cache via engines:updated.
@@ -60,7 +72,7 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
       refreshMusecodeModels(config),
       refreshHermesModels(config),
     ])
-      .finally(() => emit("engines:updated", {}));
+      .finally(() => { emit("engines:updated", {}); warnAboutUnservedLinks(config); });
   };
 
   // Reading a limit already writes a fully-spent quota window through to the

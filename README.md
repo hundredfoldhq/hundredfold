@@ -228,7 +228,7 @@ Hundredfold detects installed agent CLIs and lets each employee or session choos
 | **musecode** | [Muse Code](https://dev.meta.ai) - Meta's terminal coding agent, driven over its session protocol | `curl -fsSL https://dev.meta.ai/install.sh \| bash` (then `muse login` or set `META_API_KEY`) | Chat (batch, one `muse serve` per turn) | minimal / low / medium / high / xhigh |
 | **hermes** | NousResearch Hermes - open-source, model-agnostic agent | `curl -fsSL https://hermes-agent.nousresearch.com/install.sh \| bash` | Chat (ACP streaming) · CLI (xterm view) | - |
 
-Fallback labels include **Opus (Latest)**, **Sonnet (Latest)**, **Fable (Latest)**, **GPT-5.5 Codex**, **Grok Build**, and **Gemini 3.5 Flash Medium / High / Low**. Pi and Hermes report their models at session start; Muse Code lists its own catalog (`muse-spark-1.3`, `muse-spark-1.2` and their contributor variants offline).
+Fallback labels include **Opus (Latest)**, **Sonnet (Latest)**, **Fable (Latest)**, **Haiku (Latest)**, **GPT-5.5 Codex**, **Grok Build**, and **Gemini 3.5 Flash Medium / High / Low**. Pi and Hermes report their models at session start; Muse Code lists its own catalog (`muse-spark-1.3`, `muse-spark-1.2` and their contributor variants offline).
 
 > **Hermes cost note.** Unlike the subscription-wrapped engines, Hermes owns its own model loop and bills **per token** on the provider configured in `~/.hermes`. It streams over the Agent Client Protocol (ACP) and runs fully auto-approved. See [`docs/engines-hermes.md`](docs/engines-hermes.md).
 

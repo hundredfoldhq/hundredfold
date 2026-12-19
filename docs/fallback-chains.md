@@ -97,6 +97,16 @@ chain falls back from, an unknown engine, an undeclared profile and a bad model
 are still load errors; in an employee's YAML they drop that employee's chain
 (it inherits) and are reported as `problems`.
 
+A link naming a model its engine does not serve is never an error, because the
+catalog is not known when a file loads, but it can never run: the chain skips it
+as `model-not-served`. Once an engine's models have been discovered (at startup,
+every six hours and on a config reload), the gateway warns about each such link
+once, naming the chain's owner; the chain's `problems` in `GET /api/fallback-chains`
+and an employee's `fallbackProblems` in `GET /api/org/employees/<name>` list it.
+An employee on a remote host is not judged against the gateway's catalog. The
+Claude family aliases `opus`, `sonnet`, `fable` and `haiku` each stand for the
+latest model of their family, so a link naming one is served wherever that family is.
+
 ### Balanced groups
 
 An entry may instead be a **group**: a set of Claude accounts the gateway
