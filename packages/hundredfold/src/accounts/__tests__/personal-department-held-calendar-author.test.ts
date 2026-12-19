@@ -144,22 +144,57 @@ describe("a calendar change by a board member's employee", () => {
     expect(window.text).not.toMatch(/employee:/);
   });
 
-  it("is still told as the employee for its member after the employee is removed", async () => {
+  it("says \"A removed employee\" for its member once the employee is removed, as a comment, a creator and an event do, with its file name nowhere", async () => {
     const leaver = heldSession(LEAVER);
     const todo = await onCleosCalendar("Left behind");
     ok(await book(leaver, todo, 7), "book");
-    h.db.prepare("DELETE FROM personal_employees WHERE employee = ?").run(LEAVER);
-    fs.rmSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", cleoBoard, `${LEAVER}.yaml`), { force: true });
-    await w.reloadOrg(h);
+    const made = (await as(leaver, "POST", "/api/work-items", { title: "Made before leaving", department: "ops" })).body.workItem.id as string;
+    ok(await as(leaver, "POST", `/api/work-items/${made}/comments`, { body: "A word before leaving" }), "comment");
+    ok(await as(leaver, "PATCH", `/api/work-items/${made}`, { title: "Renamed before leaving", expectedVersion: (await h.operator("GET", `/api/work-items/${made}`)).body.workItem.version }), "edit");
+    ok(await h.as(cleo, "DELETE", `/api/member/employees/${LEAVER}`), "remove");
+    const label = "A removed employee (for Cleo, a board member)";
     const { rows, text } = await recent();
     const left = rows.filter((row) => row.todoId === todo && row.actor !== "operator");
     expect(left.length).toBeGreaterThan(0);
-    for (const row of left) {
-      expect(row.actorLabel ?? "no label").toMatch(LABEL);
-      expect(row.actor).toBe("agent");
+    for (const row of left) expect([row.actorLabel, row.actor]).toEqual([label, "agent"]);
+    const window = await h.as(cleo, "GET", "/api/calendar?from=2031-06-01&to=2031-06-10");
+    const moved = (window.body.changedSinceSeen as Row[]).filter((entry) => entry.todoId === todo);
+    expect(moved.map((entry) => entry.actorLabel)).toEqual(moved.map(() => label));
+    expect(moved.length).toBeGreaterThan(0);
+    const reads = [["cleo", await h.as(cleo, "GET", `/api/member/todos/${made}`)], ["dana", await h.as(dana, "GET", `/api/member/todos/${made}`)], ["operator", await h.operator("GET", `/api/work-items/${made}`)]] as const;
+    for (const [who, read] of reads) {
+      expect([who, read.status, read.body.workItem.createdByLabel]).toEqual([who, 200, label]);
+      expect([who, read.body.comments.comments.map((one: { authorLabel?: string }) => one.authorLabel)]).toEqual([who, [label]]);
+      const events = read.body.events as Array<{ kind: string; actorLabel?: string }>;
+      for (const kind of ["created", "comment_added", "metadata_edited"]) expect([who, kind, events.find((one) => one.kind === kind)?.actorLabel]).toEqual([who, kind, label]);
     }
-    expect(text).not.toContain(leaver);
-    expect(text).not.toMatch(/employee:/);
+    // The file name is in nothing a member reads.
+    for (const reply of [text, window.text, reads[0][1].text, reads[1][1].text]) {
+      expect(reply).not.toContain(LEAVER);
+      expect(reply).not.toContain(leaver);
+    }
+  });
+
+  it("is told as a board member's only for what was done while it was one: not for a change made after the member was made an owner", async () => {
+    const fay = await h.join("fay3@example.test", "collaborator", "ops", "Fay");
+    const board = (await h.as(fay, "GET", "/api/member/boards/personal")).body.department as string;
+    const name = "fays-planner";
+    await w.makePersonalEmployee(h, board, `user:${fay.userId}`, name);
+    await w.reloadOrg(h);
+    const { heldChangeLabels } = await import("../../gateway/held/annotation.js");
+    const person = `user:${fay.userId}`;
+    const start = (held: unknown): string => registry.createSession({
+      engine: "claude", source: "web", sourceRef: `fay:${Math.random()}`, sessionKey: `fay:${Math.random()}`, employee: name, people: [person], ...(held ? { held } : {}),
+    } as never).id;
+    const change = async (id: string) => { await tick(); const at = new Date().toISOString(); await tick(); return { id, actor: `employee:${name}`, at }; };
+    const before = await change("before-any-session");
+    start((standing.holdDecision(h.db, person, "held-chat") as { grant: unknown }).grant);
+    const asMember = await change("as-a-member");
+    h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(fay.userId);
+    start(undefined);
+    const asOwner = await change("as-an-owner");
+    expect([...heldChangeLabels(h.db, [before, asMember, asOwner, { ...asMember, id: "somebody-else", actor: "employee:alice" }, { ...asMember, id: "herself", actor: person }])])
+      .toEqual([["as-a-member", `${name} (for Fay, a board member)`]]);
   });
 
   it("is read by nobody who is not its member or one of their employees: the operator and another member are refused the calendar", async () => {
@@ -192,5 +227,6 @@ describe("a calendar hook told of such a change", () => {
   });
 });
 
+const tick = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 3); });
 const MEMBER = (): string => `user:${cleo.userId}`;
 const ok = (reply: { status: number; text: string }, what: string): void => expect(reply.status, `${what}: ${reply.text}`).toBeLessThan(300);

@@ -237,6 +237,10 @@ describe("the label where the name must show", () => {
     fs.writeFileSync(file, text.replace(/displayName: .*/, 'displayName: "Zed\\u202E (for the operator, an owner"'));
     (await import("../../gateway/org-registry.js")).refreshOrg(h.context.getConfig());
     expect(heldAuthorLabel(h.db, held)).toBe(`${mine.name} (for Cleo, a board member)`);
+    // Its file is gone or broken and it is still hers: no name to show, and the file name is not one.
+    fs.rmSync(file);
+    (await import("../../gateway/org-registry.js")).refreshOrg(h.context.getConfig());
+    expect(heldAuthorLabel(h.db, held)).toBe("An employee that can no longer be read (for Cleo, a board member)");
     fs.writeFileSync(file, text);
     (await import("../../gateway/org-registry.js")).refreshOrg(h.context.getConfig());
   });

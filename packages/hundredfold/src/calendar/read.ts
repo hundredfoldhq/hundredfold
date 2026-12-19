@@ -121,7 +121,7 @@ function movedEntry({ first, last }: Netted, labels: ReadonlyMap<string, string>
   return {
     kind, blockId: last.entityId, todoId: image.todoId, start: image.start, end: image.end,
     from: kind === "moved" ? { start: before!.start, end: before!.end } : null,
-    reason: last.reason, actor: last.actor, ...(labels.has(last.actor) ? { actorLabel: labels.get(last.actor) } : {}), at: last.at,
+    reason: last.reason, actor: last.actor, ...(labels.has(last.id) ? { actorLabel: labels.get(last.id) } : {}), at: last.at,
   };
 }
 
@@ -131,7 +131,7 @@ export function changedSinceSeen(db: DatabaseType, owner: string, now: number) {
   const oldest = new Date(now - SEEN_WINDOW_MS).toISOString();
   const since = seen && seen > oldest ? seen : oldest;
   const netted = netByBlock(blockChangesSince(db, owner, since), owner);
-  const labels = heldChangeLabels(db, netted.map(({ last }) => last.actor));
+  const labels = heldChangeLabels(db, netted.map(({ last }) => last));
   const entries = netted.map((net) => movedEntry(net, labels)).filter((entry) => entry !== undefined);
   const titles = titlesOf(db, entries.map((entry) => entry.todoId));
   return entries.map((entry) => ({ ...entry, title: titles.get(entry.todoId) ?? null }));

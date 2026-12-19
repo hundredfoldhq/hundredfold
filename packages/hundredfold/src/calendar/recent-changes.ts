@@ -113,7 +113,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
   ).all(query.owner, query.since ?? "", own, query.source, query.source).map(parseChange);
   const page = rows.filter((change) => !isRepeated(change) && mayReadChange(db, visibility, change)).slice(0, query.limit);
   const kept = wordsOfChanges(db, page.map((change) => change.id));
-  const labels = heldChangeLabels(db, page.map((change) => change.actor));
+  const labels = heldChangeLabels(db, page);
   return page.map((change) => {
     const { id, at, actor, source, entity, entityId } = change;
     const todoId = todoOfChange(change);
@@ -121,7 +121,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
     return {
       id, at, actor, source, entity, entityId,
       // Who a board member's employee was, in the words a Todo's events use; the actor stays the employee's slug.
-      ...(labels.has(actor) ? { actorLabel: labels.get(actor) } : {}),
+      ...(labels.has(id) ? { actorLabel: labels.get(id) } : {}),
       ...told(db, visibility, change, held, heard), undoable: isUndoable(db, change),
       // Named apart from the actor, which a member reads as a plain word.
       ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
