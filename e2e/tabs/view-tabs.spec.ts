@@ -364,6 +364,7 @@ test('an in-page link scrolls the preview, and the viewer keys still work after 
   await expect(inner.locator('h1')).toHaveText('Contents')
   const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame())!
   expect(frame.url()).toMatch(/^about:srcdoc/)
+  await page.screenshot({ path: artifactPath('17-html-preview-in-page-link.png') })
 
   // A relative link has no address to go to in a preview, so it is no longer a link: clicking it leaves the page be.
   await expect(inner.locator('#relative')).not.toHaveAttribute('href')
