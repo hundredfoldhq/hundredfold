@@ -178,6 +178,20 @@ export interface PlacementView {
   unplaced: Map<string, UnplacedWhy>;
   /** Todos holding a block that has not ended. */
   held: Set<string>;
+  /** When each Todo's next unfinished block that has not ended starts: one already begun is the next, and a Todo with none is absent. */
+  nextBlock: Map<string, string>;
+}
+
+/** The first start of each Todo's blocks that have work left and have not ended. */
+function nextBlocks(blocks: readonly PlacerBlock[], now: number): Map<string, string> {
+  const next = new Map<string, string>();
+  for (const block of blocks) {
+    const length = (Date.parse(block.end) - Date.parse(block.start)) / MINUTE_MS;
+    if (Date.parse(block.end) <= now || block.doneMin >= length) continue;
+    const seen = next.get(block.todoId);
+    if (seen === undefined || Date.parse(block.start) < Date.parse(seen)) next.set(block.todoId, block.start);
+  }
+  return next;
 }
 
 /** The end of a repeat's period is no deadline of anybody's: an occurrence on track for it is not said to be (C66). */
@@ -209,6 +223,7 @@ export function placementView(query: PlacementQuery): PlacementView {
     unplaced: new Map((result?.unplaced ?? []).map((item) => [item.todoId, item.why])),
     // Time another calendar keeps by hand for this one's Todos is planned work too.
     held: new Set([...snapshot.blocks, ...(snapshot.elsewhere ?? [])].filter((block) => block.end > at).map((block) => block.todoId)),
+    nextBlock: nextBlocks(snapshot.blocks, now),
   };
 }
 
