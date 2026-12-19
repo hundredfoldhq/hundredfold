@@ -32,10 +32,13 @@ export function contextWindowOf(record: Record<string, unknown>): number | undef
   return typeof context === "number" && Number.isFinite(context) && context > 0 ? context : undefined;
 }
 
-/** What a record says the model costs, in USD per million tokens: 1.x gives `cost` as one object, 2.x as a list of tiers whose first is
- *  the base price. Undefined when it states no input and output price: such a model's price is not known, which is not free. */
+/** What a record says the model costs, in USD per million tokens: 1.x gives `cost` as one object, 2.x as a list of tiers, of which the base
+ *  price is the entry with no `tier` (else the first, whatever order the list comes in, so a tier for long prompts never prices the model).
+ *  Undefined when it states no input and output price: such a model's price is not known, which is not free. */
 export function costOfRecord(record: Record<string, unknown>): { input: number; output: number } | undefined {
-  const cost = costFromRecord(Array.isArray(record.cost) ? record.cost[0] : record.cost);
+  const list = Array.isArray(record.cost) ? record.cost : undefined;
+  const base = list?.find((entry) => typeof entry === "object" && entry !== null && !("tier" in entry)) ?? list?.[0];
+  const cost = costFromRecord(list ? base : record.cost);
   return cost ? { input: cost.input, output: cost.output } : undefined;
 }
 

@@ -229,10 +229,11 @@ describe("parseOpencodeApiModels", () => {
     const costs = parseOpencodeApiModels(list(
       { providerID: "p", id: "tiered", cost: tiers },
       { providerID: "p", id: "free", cost: [{ input: 0, output: 0 }] },
+      { providerID: "p", id: "reordered", cost: [{ tier: { type: "context", size: 200000 }, input: 9, output: 9 }, { input: 0.2, output: 0.4 }] },
       { providerID: "p", id: "empty", cost: [] },
       { providerID: "p", id: "absent" },
     )).map((model) => [model.id, model.cost]);
-    expect(costs).toEqual([["p/empty", undefined], ["p/free", { input: 0, output: 0 }], ["p/tiered", { input: 0.1, output: 0.5 }], ["p/absent", undefined]].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)));
+    expect(costs).toEqual([["p/empty", undefined], ["p/free", { input: 0, output: 0 }], ["p/reordered", { input: 0.2, output: 0.4 }], ["p/tiered", { input: 0.1, output: 0.5 }], ["p/absent", undefined]].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)));
   });
 
   it("keeps the whole id when the model half has its own slashes", () => {
