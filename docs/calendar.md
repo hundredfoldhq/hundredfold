@@ -415,7 +415,8 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
   repeats with no set time), and in the calendar's reply a preview of one has no `start` and `end` but `startsAt`.
 - On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
   (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
-  starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.
+  starts only that member's own employee. Nobody can set one up yet (a member may not name an employee on a repeat, and the operator may not
+  use a member's calendar), so a repeat there makes its Todos and starts nobody.
 - If the Todo has been moved to a board its person may not write on, or given to another person's own employee, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own employee cannot make a repeat that starts it either (`409 personal_employee`).
 - It acts for nobody, as every start by a schedule does.
 

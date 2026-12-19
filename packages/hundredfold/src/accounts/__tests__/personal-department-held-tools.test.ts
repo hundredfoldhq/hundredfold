@@ -2,11 +2,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-held-tools-"));
+
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
+// The engine's version has passed its check: a start on one that has not is refused first (member-todo-start-held.test.ts).
+vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => "9.9.9" }));
 
 /**
  * T114 (call C93). What a board member's own employee, held, may do: every route of the gateway asked by one, from the source and
@@ -40,6 +44,9 @@ beforeAll(async () => {
   h = await world.startWorld();
   s = await w.seedPersonal(h, await world.seedWorld(h));
   cleo = await h.join("cleo@example.test", "collaborator", "ops", "Cleo");
+  (await import("../../sessions/held/version-gate.js")).writeGate("claude", "9.9.9", "passed");
+  // A start is asked about the member's assistants first, as a chat is.
+  expect((await world.asOwner(h, s.op, "PUT", `/api/people/${cleo.userId}/employee-allowance`, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
   cleoBoard = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
   await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, PLANNER);
   await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, SCRIBE);

@@ -43,8 +43,8 @@ export function memberStartRefusal(db: DatabaseType, userId: string, item: WorkI
 
 /**
  * Why a member's own employee could not take the turn a start would give it, or undefined: their assistants off, no limit left, a model no longer
- * ticked, or an engine whose version is being checked or not available. Asked by everything that starts one for them, before a Todo is made, given or
- * moved: the member's Start, and a colleague of that employee who starts or delegates to it. Started all the same it would only turn the Todo blocked a
+ * ticked, or an engine whose version is being checked or not available. Asked by every start of a Todo made for them, before the Todo is made, given
+ * or moved: the member's Start, and a colleague of that employee who starts or delegates to it. Started all the same it would only turn the Todo blocked a
  * moment later, with the reason on that employee's chat and not where the start was made. The words are the ones a chat says.
  */
 export function ownEmployeeRefusal(db: DatabaseType, config: HundredfoldConfig, person: string, assignee: string): StartRefusal | undefined {
