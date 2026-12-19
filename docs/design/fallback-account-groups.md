@@ -237,7 +237,7 @@ interface AccountPick {
 ```
 
 - `SessionFallbackChainView.pick?: AccountPick`, from `transportMeta.accountPick`.
-- `FallbackChainSubject.startPick?: AccountPick`: for an employee or engine
+- `FallbackChainSubject.startPick?: AccountPick`: for an agent or engine
   subject whose chain has a home group, what a new session would pick now.
 - A department-scoped caller reading its own session gets `pick` without
   `headroomPercent`, `tightest`, `readingAt`, `weight` and `sharePercent`

@@ -5,7 +5,7 @@ description: Delegate tracked work and coordinate child sessions through Hundred
 
 # Delegation Skill
 
-Use this skill when another employee or engine is a better fit for a bounded piece of work, or when you want extra hands. Delegate through Hundredfold: across roles to the fitting agent, and inside your own role by spawning another session of your own agent. Do not use the engine's native sub-agents (Claude Code's Agent and Task tools, OpenCode's task tool, Explore and similar): they are switched off by default (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`), and work they did would have no session, Todo or cost of its own. Prefer the chain of command for multi-layer work, while keeping every brief and stop condition explicit.
+Use this skill when another agent or engine is a better fit for a bounded piece of work, or when you want extra hands. Delegate through Hundredfold: across roles to the fitting agent, and inside your own role by spawning another session of your own agent. Do not use the engine's native sub-agents (Claude Code's Agent and Task tools, OpenCode's task tool, Explore and similar): they are switched off by default (`engines.claude.disableSubagents`, `engines.opencode.disableSubagents`), and work they did would have no session, Todo or cost of its own. Prefer the chain of command for multi-layer work, while keeping every brief and stop condition explicit.
 
 ## Instead of a native sub-agent
 

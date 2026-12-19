@@ -456,7 +456,7 @@ async function ledgerSeen(database: Database.Database, lo: number, hi: number, p
   };
 
   const groups = await groupsSeen(hops, pause);
-  const noEmployee = hops.exists("employee IS NULL")() || hops.exists("agent = ''")();
+  const noEmployee = hops.exists("employee IS NULL")() || hops.exists("employee = ''")();
   return { groups, employees: [...(await values("employee")), ...(noEmployee ? [null] : [])], sources: await values("source") };
 }
 

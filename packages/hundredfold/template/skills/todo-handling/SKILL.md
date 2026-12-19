@@ -81,7 +81,7 @@ A Todo's comments are its conversation: questions, decisions, handoffs and evide
 
 Who a comment wakes:
 
-- **`@employee`** wakes that agent on this Todo, in a comment or a reply. If they already have a session on it, even an idle one from days ago, the comment is delivered there; otherwise one is started, with your comment as its brief. A tagged agent is consulted, not handed the work: the claim stays with whoever holds the Todo.
+- **`@agent`** wakes that agent on this Todo, in a comment or a reply. If they already have a session on it, even an idle one from days ago, the comment is delivered there; otherwise one is started, with your comment as its brief. A tagged agent is consulted, not handed the work: the claim stays with whoever holds the Todo.
 - **A reply** reaches the session that wrote the comment it answers. Reply to the comment itself (its own `parentCommentId`), not the thread root, or it goes to the root's author. Reply when the thread needs something from you, not to acknowledge: replies between sessions on one Todo are capped.
 - **The portal's name** (`@coo` for a portal named COO), from the operator only, wakes the org root on this Todo when no agent heads the org. An agent cannot tag it: to put something in front of a person, comment what is needed, tagging the person it waits on (the person responsible `get_work_item` shows, else `@operator`), then block the Todo.
 - **A person.** `@operator`, or a board member by the tag `get_work_item` shows beside their name (`@usr_` and twelve hex digits), hands the comment to that person. It wakes no session; the person reads it on the Todo.

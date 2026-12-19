@@ -19,7 +19,7 @@ const SRC = path.resolve(__dirname, "..", "..");
 /** Where a read is allowed, and how many, with the reason. */
 const ALLOWED: Record<string, { count: number; why: string }> = {
   "shared/remote-target.ts": { count: 1, why: "employeeRemoteTarget itself" },
-  "gateway/org-department-check.ts": { count: 1, why: "validates a scoped agent's work area when the roster loads; builds no target" },
+  "gateway/org-department-check.ts": { count: 1, why: "validates a scoped employee's work area when the roster loads; builds no target" },
   "sessions/context/department-scope.ts": { count: 2, why: "names the work area in a scoped session's prompt; builds no target" },
   "board-walk/route-turn.ts": { count: 1, why: "strips the remote fields so the walk turn runs locally; builds no target" },
   "calendar/runs/confine.ts": { count: 1, why: "strips the remote fields so a scheduler run's turn runs locally; builds no target" },
@@ -28,7 +28,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
 
 const READS = [
   /\bemployee\w*[?!]?\.remoteCwd\b/g,
-  /\{[^}]*\bremoteCwd\b[^}]*\}\s*=\s*[\w.?!]*agent\w*\b/g,
+  /\{[^}]*\bremoteCwd\b[^}]*\}\s*=\s*[\w.?!]*employee\w*\b/g,
 ];
 
 function sources(dir: string): string[] {
@@ -43,7 +43,7 @@ function count(text: string): number {
   return READS.reduce((sum, pattern) => sum + (text.match(pattern) ?? []).length, 0);
 }
 
-describe("reads of an agent's remoteCwd", () => {
+describe("reads of an employee's remoteCwd", () => {
   const found = new Map<string, number>();
   for (const file of sources(SRC)) {
     const n = count(fs.readFileSync(file, "utf-8"));

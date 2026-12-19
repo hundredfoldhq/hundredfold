@@ -524,7 +524,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const comment: HundredfoldMcpTool = {
     name: "comment_work_item",
-    description: "Comment on a Todo; @employee wakes them.",
+    description: "Comment on a Todo; @agent wakes them.",
     inputSchema: {
       type: "object",
       properties: {

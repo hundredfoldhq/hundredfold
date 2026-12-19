@@ -191,7 +191,7 @@ authoring session. For `todo.created` the event row records only the source kind
 A Todo an agent closed with `asOperator`, on the operator's word in a chat the
 operator opened with it, is the operator's close: `kind` is `operator`, and `employee`
 names the agent that carried it out. `match: { actor: operator }` matches it, and so
-does `match: { actor: <that employee> }`.
+does `match: { actor: <that agent> }`.
 
 ## Loop guard
 

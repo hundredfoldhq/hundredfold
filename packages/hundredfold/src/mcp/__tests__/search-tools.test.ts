@@ -162,7 +162,7 @@ describe("search tools — unit (stub gateway)", () => {
     );
     await expect(tool("search_sessions").handler({ text: "z".repeat(10_000) }, ctx)).rejects.toThrow(/text is too long/);
     await expect(tool("search_messages").handler({ query: "ok", employee: "e".repeat(300) }, ctx)).rejects.toThrow(
-      /agent is too long/,
+      /employee is too long/,
     );
     expect(calls).toHaveLength(0);
     // At the cap is fine.

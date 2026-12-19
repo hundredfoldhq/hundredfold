@@ -314,7 +314,7 @@ describe("whose calendar it is decides how much a hook is told", () => {
     });
   }
   const cases = (names: string[], events: Event[]) => names.flatMap((name) => events.map((event) => [event, name] as const));
-  const byAgents = cases(["an agent", "an hourly run"], ALL);
+  const byAgents = cases(["an employee", "an hourly run"], ALL);
   const passing = cases(["time passing"], ["calendar.at_risk_changed"]);
   const listen = () => { hookConfig = [spawnHook("agent", ALL), commandHook("out", ALL)]; };
 

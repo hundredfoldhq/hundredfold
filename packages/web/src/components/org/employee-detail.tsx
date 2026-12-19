@@ -33,7 +33,7 @@ function RankBadge({ rank }: { rank: string }) {
     <span
       className={`rounded-full px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 font-[var(--weight-semibold)] capitalize ${RANK_TONE[rank] ?? RANK_TONE.employee}`}
     >
-      {rank}
+      {rank === "employee" ? "agent" : rank}
     </span>
   );
 }

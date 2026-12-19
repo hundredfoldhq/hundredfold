@@ -76,7 +76,7 @@ Threads run newest first, as main already orders them. A thread sits at the time
 - **Day headings** ("Today", "Yesterday", then dates), each followed by a hairline rule.
 - **Grouping.** Consecutive field changes collapse into one expandable row, for example "5 field changes" with "created, assignee, labels, sprint, status" under it. Consecutive comments collapse the same way ("2 comments" with the names). Expanding a group lists its items as flat rows in the same surface.
 - **Links.** A session linked to the Todo is a row with the session as a chip link.
-- **Runs.** A run is one bordered card. Its header is "<employee> worked on this", the session chip, a status pill (Completed, Failed, Running) and the time. Its body is a key/value list (Summary, then any other fields the run handoff carries) when that data exists.
+- **Runs.** A run is one bordered card. Its header is "<agent> worked on this", the session chip, a status pill (Completed, Failed, Running) and the time. Its body is a key/value list (Summary, then any other fields the run handoff carries) when that data exists.
 
 ## Reference
 

@@ -7,7 +7,7 @@ description: Sync the latest conversation with an agent into your context
 
 ## Trigger
 
-This skill activates when the user sends `/sync @employee-name`. It pulls in the most recent conversation with the specified agent so you can respond with full awareness of what was discussed.
+This skill activates when the user sends `/sync @agent-name`. It pulls in the most recent conversation with the specified agent so you can respond with full awareness of what was discussed.
 
 ## How It Works
 
@@ -45,7 +45,7 @@ After fetching and reading the conversation:
 
 ## Edge Cases
 
-- **No sessions found**: If no sessions exist for that agent, tell the user: "I don't see any recent conversations with @employee-name."
+- **No sessions found**: If no sessions exist for that agent, tell the user: "I don't see any recent conversations with @agent-name."
 - **Empty messages**: If the session exists but has no messages, note that the session was created but no conversation happened yet.
 - **Agent not found**: If the name doesn't match any sessions, use `list_employees` or `find_employees` to suggest valid agent slugs.
 - **Very long conversations**: Read the capped recent slice first. If that is insufficient, ask the agent to summarize or write a report file instead of pulling an unbounded transcript.

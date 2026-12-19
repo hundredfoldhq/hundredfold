@@ -45,7 +45,7 @@ describe("board-walk.md settings", () => {
   it("reports what is wrong instead of guessing", () => {
     const rules = parseRules("---\nemployee: 7\nactions:\n  dispatch: no-thanks\n  launch: true\n---\n");
     expect(rules.problems).toEqual([
-      "agent must be a string (got number)",
+      "employee must be a string (got number)",
       "actions.dispatch must be true or false",
       expect.stringContaining("actions.launch is not an action"),
     ]);

@@ -1305,7 +1305,7 @@ An account with the Owner role counts as the operator, so every such account see
 shown" below. A run can be read only by the person whose calendar it planned, in the app: on the operator's calendar as on a
 member's. No agent's session opens one, not even one of the person's own agents, and a connector does not either; that
 holds for runs made before this rule, since it is decided from the run's own record. A copy of a run is refused, a `~` tag does
-not reach it, and nobody else messages it. An owner can stop one, and sees only its employee, engine, cost and times. The run's
+not reach it, and nobody else messages it. An owner can stop one, and sees only its agent, engine, cost and times. The run's
 record (which blocks it moved, and its reasons) is read as before, by whoever may open the calendar and is on every board the
 run carried. If it read a Todo on a private board, sessions that are not on that board cannot read it.
 

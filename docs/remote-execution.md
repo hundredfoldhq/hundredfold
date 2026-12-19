@@ -804,7 +804,7 @@ Two deliberate asymmetries:
   agent's turns too.
 
 `hundredfold remote status` reports what a turn would find right now, without waking
-anything. `hundredfold remote wake <employee>` brings a host up without queueing work
+anything. `hundredfold remote wake <agent>` brings a host up without queueing work
 into it. Neither is on the turn path — a turn wakes and verifies its own host,
 because making that depend on somebody remembering to run a command would put
 "the session silently never started" back on the table.

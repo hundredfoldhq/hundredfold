@@ -357,7 +357,7 @@ loop guard, so a different ordering between two resolutions can neither skip a
 member nor revisit one.
 
 A group at the head of a chain that holds the subject's own account is that
-subject's **home group**. For an employee or engine subject with one,
+subject's **home group**. For an agent or engine subject with one,
 `GET /api/fallback-chains` reports `startPick`: the member a new session would
 be balanced onto now, why (`weighted`, `only-candidate`, `no-readings`,
 `all-exhausted`) and the candidates by headroom with their `weight` and
@@ -601,7 +601,7 @@ A session's own target is normally its agent's Claude login. A session created w
   `?employee=<name>` adds that agent's chain, with the `source` it comes from.
   The route is the operator's: a department-scoped caller is refused.
   A group entry appears whole in `configured`; its members appear in `effective`
-  with `group`; an employee or engine subject with a home group also carries
+  with `group`; an agent or engine subject with a home group also carries
   `startPick` (`AccountPick`).
 - Engine and account chains are written through `PUT /api/config`; an
   agent's through `PATCH /api/org/employees/<name>` with `fallback` (a list,

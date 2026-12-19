@@ -388,7 +388,7 @@ No new block starts before 10:00, and the record of the run cites the rule.
 
 **Acceptance Scenarios**:
 
-1. **Given** the config sets the employee, engine and model, **When** the scheduler runs,
+1. **Given** the config sets the agent, engine and model, **When** the scheduler runs,
    **Then** the session uses them. With none set, it runs as a plain session with no
    agent.
 2. **Given** an edit to the config file, **When** the next run starts, **Then** the run

@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ModelSelectorRow, type SelectorValue } from "@/components/chat/model-selector-row"
+import { rankLabel } from "@/lib/rank-label"
 
 const RANKS = ["executive", "manager", "senior", "employee"] as const
 const NONE = "__none__"
@@ -223,7 +224,7 @@ export function EmployeeEditor({
       <div className="grid grid-cols-2 gap-[var(--space-3)]">
         <Field label="Rank">
           {isSystem ? (
-            <ReadonlyValue testId="system-readonly-rank">{rank.charAt(0).toUpperCase() + rank.slice(1)}</ReadonlyValue>
+            <ReadonlyValue testId="system-readonly-rank">{rankLabel(rank)}</ReadonlyValue>
           ) : <Select value={rank} onValueChange={(v) => setRank(v as Employee["rank"])}>
             <SelectTrigger aria-label="Rank">
               <SelectValue />
@@ -231,7 +232,7 @@ export function EmployeeEditor({
             <SelectContent>
               {RANKS.map((r) => (
                 <SelectItem key={r} value={r}>
-                  {r.charAt(0).toUpperCase() + r.slice(1)}
+                  {rankLabel(r)}
                 </SelectItem>
               ))}
             </SelectContent>

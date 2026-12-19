@@ -85,7 +85,7 @@ itself cannot be removed.
 
 **What the operator clicks.** A **Dispatch** button on the Todo. It spawns a Todo Dispatcher
 session bound to that Todo. The Dispatcher reads the Todo, the roster, and the enabled workflow
-list, then returns one constrained result: `assign <employee>`, `start-workflow <id>`,
+list, then returns one constrained result: `assign <agent>`, `start-workflow <id>`,
 `hire <proposal>`, `ask` (escalate to the COO), or `hold`. The gateway performs that effect
 deterministically — the model chooses, the gateway acts, so a rambling answer cannot half-start
 something. **Request update** sends a follow-up into the same Dispatcher session, which looks up

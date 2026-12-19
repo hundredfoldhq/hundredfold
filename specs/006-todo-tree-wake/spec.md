@@ -175,7 +175,7 @@ child, and carries the tree to completion. Only the root goes to the operator.
    recovery classifier gives it lane `manager` with a reason naming the addressee. The
    operator's Needs-you list and its "N waiting" count leave it out (the web filter and
    the server's `needsAttentionFor` query agree, so counts and paging match). Board columns
-   list root Todos only, so the "for <employee>" chip goes where children are shown: the
+   list root Todos only, so the "for <agent>" chip goes where children are shown: the
    card's tree tray and the Todo page's status header (tree nodes carry
    `reviewAddressee`). If the parent owner never acts, the parent trips the ordinary 4 h
    stall check and reaches the operator that way. The root Todo, and any child whose

@@ -49,7 +49,7 @@ Not changed:
 - **FR-015.** A marked session writes to its private store only. A personal agent therefore never writes to
   the company store. Company memory is a standing place that everyone reads, like a shared note.
 - **Deposits** (FR-012 to FR-014). Any session acting for the person may still file something for them.
-- **FR-036**, `@<employee>` in a connector message. It is the natural way to reach a personal agent from a
+- **FR-036**, `@<agent>` in a connector message. It is the natural way to reach a personal agent from a
   phone: only the person's own connector reaches theirs (C85).
 - **A board member's agent** (C93) has no memory tool in the first version, so neither it nor anything it starts
   reads or writes a store. When phase 3 is built it may read its person's own store, and no other.
