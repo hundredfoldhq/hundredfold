@@ -78,7 +78,7 @@ export function checkHeldClaudeRequest(url: string | undefined, body: Buffer, ex
 
 /**
  * The check of a session confined to a purpose-built toolset but not held (a scheduler run's, the board walk's): the
- * conversation's first request must carry tools. One with none would be paid for and could do nothing. Once a request
+ * conversation's first request must carry the gateway's tools. One without would be paid for and could do nothing. Once a request
  * has had them the engine has them for good, and what it sends later (a compaction, say) is not read.
  */
 export function firstRequestHasTools(): (url: string | undefined, body: Buffer) => HeldRequestVerdict {
@@ -87,7 +87,7 @@ export function firstRequestHasTools(): (url: string | undefined, body: Buffer) 
     if (seen || NO_MODEL_ROUTES.has(pathOf(url))) return { ok: true };
     const read = readRequest(body);
     if (typeof read === "string" || !systemHasMark(read.system)) return { ok: true };
-    seen = read.names.length > 0;
-    return seen ? { ok: true } : { ok: false, kind: "missing", reason: "the first request carried no tools" };
+    seen = read.names.some((name) => name.startsWith("mcp__"));
+    return seen ? { ok: true } : { ok: false, kind: "missing", reason: "the first request carried none of the gateway's tools" };
   };
 }

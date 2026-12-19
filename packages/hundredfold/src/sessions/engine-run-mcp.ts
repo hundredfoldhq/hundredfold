@@ -39,12 +39,17 @@ export function resolveEngineRunMcp(opts: {
   if (Object.keys(mcpConfig.mcpServers).length === 0) return {};
 
   // A department-scoped session's server offers the scoped tool profile and holds file paths to its roots.
-  const announces = isHeldSession(opts.sessionId) || (opts.engine === "claude" && opts.employee?.toolset !== undefined);
-  const resolvedMcp = attachSessionIdentity(mcpConfig, opts.sessionId, { ...departmentMcpEnv(opts.sessionId), ...(announces ? { [ANNOUNCE_TOOLS_ENV]: "1" } : {}) });
+  const resolvedMcp = attachSessionIdentity(mcpConfig, opts.sessionId, { ...departmentMcpEnv(opts.sessionId), ...announceEnv(opts) });
   return {
     resolvedMcp,
     ...(opts.engine === "claude" ? { mcpConfigPath: writeMcpConfigFile(resolvedMcp, opts.sessionId) } : {}),
   };
+}
+
+/** Has the server say when the engine has its tools, for a session whose message waits for them (sessions/held/handover.ts). */
+function announceEnv({ sessionId, engine, employee }: { sessionId: string; engine: string; employee?: Employee }): Record<string, string> {
+  const waits = isHeldSession(sessionId) || (engine === "claude" && employee?.toolset !== undefined);
+  return waits ? { [ANNOUNCE_TOOLS_ENV]: "1" } : {};
 }
 
 /** Confine to the department, naming any server the employee's own `mcp` list asked for that the department does not allow. */

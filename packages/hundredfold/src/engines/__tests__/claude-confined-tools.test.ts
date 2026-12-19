@@ -85,6 +85,7 @@ describe("a turn confined to a purpose-built toolset", () => {
     const ask = (mark: string, tools?: string[]) => check("/v1/messages", Buffer.from(JSON.stringify({ system: mark, ...(tools ? { tools: tools.map((name) => ({ name })) } : {}) })));
     expect(ask("a title for this")).toEqual({ ok: true });
     expect(ask(MAIN_AGENT_SENTINEL)).toMatchObject({ ok: false, kind: "missing" });
+    expect(ask(MAIN_AGENT_SENTINEL, ["ToolSearch"])).toMatchObject({ ok: false, kind: "missing" });
     expect(ask(MAIN_AGENT_SENTINEL, ["mcp__hundredfold__calendar_run_context"])).toEqual({ ok: true });
     expect(ask(MAIN_AGENT_SENTINEL)).toEqual({ ok: true });
   });
