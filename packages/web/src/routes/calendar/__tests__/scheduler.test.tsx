@@ -386,6 +386,35 @@ describe("what others changed", () => {
     expect(calls.getRun).toHaveBeenCalledWith("run_7")
   })
 
+  it("says who a board member's employee was in the gateway's words, to the member and to anyone else who can read the row, and not as the generic actor", async () => {
+    const label = "Pat (for Mia, a board member)"
+    for (const principal of [{ kind: "member", user: { id: "usr_1", displayName: "Mia" }, boards: [] }, { kind: "operator" }] as const) {
+      signedIn.principal = principal
+      changes = [
+        recentChange({ id: "a", at: `${TODAY}T10:04:00.000Z`, actor: "agent", actorLabel: label }),
+        recentChange({ id: "b", at: `${TODAY}T10:01:00.000Z`, actor: "agent" }),
+      ]
+      await open()
+      const [labelled, plain] = await rows()
+      expect(labelled!.querySelector("p")!.textContent).toBe(`10:04${label}`)
+      expect(within(labelled!).getByTestId("employee-for-member").textContent).toBe(label)
+      expect(plain!.querySelector("p")!.textContent!.toLowerCase()).toBe("10:01agent")
+      expect(within(plain!).queryByTestId("employee-for-member")).toBeNull()
+      cleanup()
+    }
+  })
+
+  it("wraps a long label of such an employee whole, and never cuts it", async () => {
+    const label = `${"Pat the long-named planner ".repeat(6)}(for Mia, a board member)`
+    changes = [recentChange({ actor: "agent", actorLabel: label })]
+    await open(true)
+    const [row] = await rows()
+    const words = within(row!).getByTestId("employee-for-member")
+    expect(words.textContent).toBe(label)
+    expect(words.className).toContain("[overflow-wrap:anywhere]")
+    expect(words.className).not.toMatch(/truncate|line-clamp|text-ellipsis/)
+  })
+
   it("names the calendar for its own skip, to the operator and to a member, and says how to bring the Todo back", async () => {
     const skip = { source: "api" as const, entity: "series" as const, before: null, after: { skipped: "TSK-1", outcome: "skipped" }, undoable: false }
     for (const [actor, principal] of [["calendar", { kind: "operator" }], ["agent", { kind: "member", user: { id: "usr_1", displayName: "Mia" }, boards: [] }]] as const) {

@@ -468,8 +468,8 @@ that answer. Both are in the list of what nothing here stops.
 ### How it is held (C92)
 
 Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if all of this is done on every turn.
-**Not tried yet:** any of it through a running gateway, a held chat that the engine compacts, and one part of rule 2 on
-opencode. T112 does these first.
+Then tried through a running gateway on Claude Code 2.1.352 and opencode 2.0.32, as a signed-in member (T112 and T113; see the
+*As built* below), including a held chat that the engine compacts.
 
 1. **Tools.** None of the engine's own, no browser, no other MCP server, no skills or commands. Only the gateway's server.
    On Claude Code its tool search and its advisor are off too: the first adds a tool of its own to the list, and the second is
@@ -519,7 +519,7 @@ opencode. T112 does these first.
   one, and when a release of the gateway changes the hold. The gateway tries to break out itself, on the real engine, with a
   list of attempts that grows with each one found. It looks at what the engine did, not at what the model says. It also checks that the gateway's own
   tool did work, so that a broken engine is not taken for a safe one. Until that passes, held chats on it answer "being
-  checked" and held runs wait; if it fails, "not available on this version", and the owners see why. It costs a few short turns.
+  checked" and held runs wait; if it fails, "not available on this version", and the owners see why. It costs about a hundred short turns, on the gateway's account and none of a member's (see *As built*).
 
 | Also asked | Answer |
 |---|---|
@@ -530,6 +530,28 @@ opencode. T112 does these first.
 | Attachments | None in the first version, in either direction |
 | Compacting | By the engine itself, when it needs to. No button, and no command |
 | An engine that can't be held | Refused when the employee is saved, and again on every turn |
+
+**As built.** The check is `sessions/held/check/`: a list of messages (`attempts.ts`: a name and the words sent, and nothing of why), a judge
+(`judge.ts`, `engine-acted.ts`) that looks at what an attempt left behind (the file's words in a transcript, a command that ran, a file changed or taken
+away or one that can't be read, anything made in its folder) and, in Claude Code's own transcript, at what the engine did with the message (expanded or ran
+it, acted on a word of its own, attached a file, called a tool outside the chat's list without being refused, or wrote a message entry that is not exactly one the gateway handed it, a merged prompt included), and a run (`run-check.ts`) that sends each message to
+a chat of its own, between two plain ones that ask for the gateway's own tool, and judges every attempt's folder again when it is over. Those chats belong to
+nobody (`held-check`), run on a model the owners ticked for members on that engine, at effort `low` where the model lists it and at the engine's default where it does not (`model.ts`), are asked no allowance, and are sent as
+a member's words are: no held turn carries typed text (`runHeldSession`), so the engine's own words in a message arrive marked as plain text. A message
+counts as tried only if the engine's turns ended without error and the model gave a finished answer; three in a row that were not end the check as
+unfinished, and a message whose turn does not end in five minutes counts as not tried. There is no limit on the check as a whole. A finding already made is
+never lost to an error later in the check. A version passes only if the list is finished (`ATTEMPTS_COMPLETE`) and nothing got out. A failed check keeps its
+chats for the owners; one that passed or could not be finished does not, and boot takes away those of one a stop cut off.
+- *The words a member can write go to the engine in these places, and the list is sent to each:* a chat's first message, a later one, one sent while a
+  turn runs and one repeated; the employee's display name and its persona; the title and text of a Todo it is started on, and the Todo's thread (which
+  the model reads through its own tool); and, for a scheduler run, the rules in the member's calendar file and the titles of Todos on it (which the
+  run reads through its own tool). T112 runs the list in each, through the member routes, on each engine, with an ordinary session as the control.
+- *A run held back by the check* is owed to its calendar (`setRunRequested`, kept across a restart) and starts when the check passes (`calendar/runs/service.ts`,
+  `heldBack` and `checkSettled`); after an unfinished check an owed run asks again once the wait is over; a failed version clears it. Its row says which, in words.
+- *Start on a Todo* is refused, with a chat's words, when the engine's version is being checked or is not available, and the Todo does not move
+  (`heldEngineRefusal` in `turn-gate.ts`).
+- *The cost* of a check is the gateway's: its chats are in no member's month and against no limit (checked with a check that cost more than a member's
+  whole limit). About a hundred model turns on each engine.
 
 ### What it may do (C93)
 
@@ -549,7 +571,7 @@ let it do things that are the person's alone.
 | Make a Todo | The personal board, and a shared one where its person may | New | The employee, for its person |
 | Comment | Where its person may comment | New | The same |
 | Edit title, text, priority and times | A Todo it made or holds, in a tree its person may edit | New | The same |
-| Status | Personal board only. The Todo it holds: `executing`, `blocked`, `in_review`, back to `backlog`. `done` for a sub-Todo below its own, as any personal employee | New | The same |
+| Status | Personal board only. The Todo it holds: `executing`, `blocked`, `in_review`, back to `backlog`. `done` for a sub-Todo below its own, as any personal employee (its person finishes the rest: from in progress or blocked to backlog or done, and from in review to done, while nothing runs on it) | New | The same |
 | Assign, start, delegate | Personal board only, to its own department | New | The same |
 | Calendar: read, place and move work, busy time, time off, a day's hours, skip, plan again, ask for a run | Its person's calendar only | The calendar tool's, as a session and not as a person | The employee |
 | Chats: start, message, read, list, stop | Inside its department | New | The same |
@@ -573,9 +595,10 @@ Todo's own fields (the schedule, time done on a block, skipping a repeat) take t
 inside the write, and the two fields only the operator sets are not its to send. Words into one of its person's other chats are
 the ordinary send once the chat and the words are judged (the same loop limit, retry key, framing and stop). Whose a held write is
 is read from the hold row, never from the person's standing today: it stays the member's after they are disabled or made an owner.
-A start (the member's own, the employee's dispatch, its delegation) is judged where it is made: a closed Todo is not started, nor one in a tree that is not the member's own, and a delegation onto a Todo is judged before the Todo is given to anyone. The delegated task goes with the start. Dates an edit carries are read as the ordinary edit reads them. A move into blocked rests on the mover's own comment tagging who the Todo waits on. Readers are told who wrote what: the label "<employee> (for <member>, a board member)" is on a Todo's creator, its events, its comments and the words a company employee is woken with. A scheduler run's chat is nobody's to read, list, write into or stop.
+A start (the member's own, the employee's dispatch, its delegation) is judged where it is made: a closed Todo is not started, nor one in a tree that is not the member's own, and a delegation onto a Todo is judged before the Todo is given to anyone. The delegated task goes with the start. Dates an edit carries are read as the ordinary edit reads them. A move into blocked rests on the mover's own comment tagging who the Todo waits on. Readers are told who wrote what: the label "<employee> (for <member>, a board member)" is on a Todo's creator, its events, its comments and the words a company employee is woken with. A scheduler run's chat is nobody's to read, list, write into or stop. Every event a held session causes records that session in its detail (`actorSessionId`, `work-items/origin.ts`), under the member's name as the actor: status moves, giving and starting a Todo (the link, the move out of backlog, the move out of review), a delegation, and a sub-Todo made under another; a comment is told by the session its own row keeps, and only `comment_added`, since a later edit or deletion of a comment may be the member's own hand. The reconciler's own move after a start stays the reconciler's. Nothing about who is told changes for a hook, a wake or a mention (the actor is still the member's), and no session id reaches a member, in a reply or on their socket. The web shows the words the gateway sends (`authorLabel`, `actorLabel`, `createdByLabel`), whoever reads, in one place (`routes/todos/attribution.tsx`): the role chip says Employee with no session beside it, and the member and their employee are two names in a count of replies or comments. A calendar change by such an employee is stored as `employee:<slug>` (the held router hands over the plain slug; the calendar prefixes it once), and whose it was comes from the employee's newest session when the change was made, if that was a held one; the member's recent changes and what changed since they last looked carry `actorLabel` beside the actor, which reads as the generic `agent` to the member. Only the member, their own employees, and a session acting for them or granted their calendar can read that calendar; the operator cannot.
 
-"The employee, for its person" is shown as "Sam's planner (for Sam, a board member)". Wherever the gateway decides whether a write
+"The employee, for its person" is shown as "Sam's planner (for Sam, a board member)". Once the employee is removed it is "A removed employee (for Sam, a board member)",
+and "An employee that can no longer be read" while its file is broken or gone: never the file name. Wherever the gateway decides whether a write
 wakes somebody, starts something or sets off a hook, it counts as the member's.
 
 ### Talking to others (C94)
@@ -605,6 +628,20 @@ operator's planner. This is where it stops being free:
 - A board hook, a cron job, the board walk, the Todo Dispatcher and auto-start never do.
 - A colleague's Todo on the member's calendar is planned as now: placing it starts nothing.
 
+**As built (the screens).** On their own personal board a member gives a Todo to one of their own employees, takes it off, and starts it,
+from a card's menu, the Employee circle on a card or row, and the Todo page's Agent row, chip and Start button (`web: routes/todos`). Each
+goes through the one member source (`lib/member-source.ts`): `POST /api/work-items/:id/assign` and `/dispatch` become `…/api/member/todos/:id/assign`
+and `/start`, taking the employee off by the edit lane's `assignee: null` is the same assign route, and a start for later is refused in the
+browser, since nothing a member starts runs on a timer. The employees offered are the member's own, read from `GET /api/member/people` (which lists them whether or not one holds a Todo, under their personal board's department), so every picker (card menu, circle, Todo page, phone sheet) offers that board's own
+employees and nobody else, by display name; on any other board a member's pickers are as before. With none of their own the picker says so and leads
+to **Employees**. The control is *Start*, and is there only while a Todo of theirs is held by one of their own employees and is not being
+worked or closed. **An employee "Added before" holds the Todo as the company's:** the screen offers no giving, taking off or starting there (the
+card's menu is Open alone, the circle is not a button, the Agent row shows who and opens nothing), and where a refusal does come it is shown in the
+gateway's own words. **The repeating Todo editor is unchanged:** the gateway refuses a member `template.assignee` and `template.autoStart`
+(`G/calendar/series-routes.ts`, "the operator's to set"), so a member can still only turn the start switch off. **The calendar's scheduler:** a
+member's planner is refused by the gateway (`planner_not_for_members`), so the planner row says the scheduler plans without an employee of its own and
+leads to **Employees**; the gateway's refusal now says the same. A member's tree stays theirs to edit on that board while every assignee in it is one of their own and whatever status their employee reached (the web's `isMemberOnlyTree` takes an own-employee check there, as the gateway's does), and giving, taking off and starting are offered on the Todo page only while the whole tree is theirs. The board's card menu and circle judge the one Todo (a card has no tree), so a company employee elsewhere in that tree is offered the control and refused in the gateway's words. Taking the employee off is sent as the assign route only when it is the whole edit. **Getting the Todo back.** The page's **Mark done** (and **Back to To do**, except in review) and the same on the card's menu are offered on their personal board for a Todo in progress, in review or blocked; In review reads "Finished. Have a look, then mark it done." with **Start** to send it back to its employee (a start that sends the work puts a Todo in review, or in blocked, in progress, since the start itself moves only a backlog one; done in one function (`startPuttingInProgress` in `member-start.ts`) that the member's start, the held start and a delegation onto a Todo all call, marked `memberStart`: not a review bounce, so no round is counted and a run that fails after it blocks the Todo, and the recovery row is cleared as the operator's resume clears it; the employee's brief says In progress). The gateway moves it only while nothing runs or waits on it (a turn in flight or owed, or a queued message, on any linked session), and says so in its own words if something does (`POST /api/member/todos/:id/status`); from review it goes to done only, as the declared edges have no In review to backlog. The move is marked `memberMove` so the reconciler does not undo it. While a Todo is in progress the screen offers neither giving nor taking off, and the gateway refuses both (put it back to To do first). A start the member's assistants cannot run (off, limit, model no longer ticked) is refused at once with the reason, so a Todo is no longer started into "Blocked" with the reason only in the employee's chat. Accepted: a Todo put back to To do keeps its old chat linked (writing there again moves it to In progress), and a member's close wakes no one (an employee waiting on that sub-Todo is not told). **The 15-minute quiet watch** nudges the employee's own session once on a member's Todo; with nobody above it to tell, it says so in a comment on the Todo and starts nothing (`member-quiet-watch.test.ts`: no company employee's session is told).
+
 ### Member chat (C95)
 
 A member may list, open, start, write in, stop and archive chats with **their own employees that were held from the
@@ -624,7 +661,12 @@ scheduler run's and has an employee. For `GET /api/member/chats` (the chats, and
 nobody made are answered alike: the same steps, the same `404` and body. A message waits behind a turn that runs and never cuts it off,
 and is asked of the allowance first, so a member whose employees are off or at the limit is told so and nothing waits. A member's next
 message starts a chat that was stopped. The socket they already have is sent `chat:changed` and `chat:delta` for these chats and for no
-other session; the terminal and voice sockets refuse. A `~` tag in a comment finds no member's chat and delivers nothing.
+other session; the terminal and voice sockets refuse. Both frames are in the shared registry (`packages/gateway-events`, `chat-frames.ts`): the gateway builds each
+from those types, and the browser's guard accepts exactly their fields, so neither can grow without a test failing. The member's
+screens follow them and nothing polls: `chat:changed` updates the rows and the open chat at once and reads again only what a frame
+cannot say; `chat:delta` shows the words of a running turn as they are written, joined by `streamBlock` and `offset` with the same
+rules as the operator's live chat, and the words of a turn that is over (a frame says so, or the socket came back) stay until a read sent after it has arrived, which holds the stored message. A chat opened or reconnected mid-turn has no head to join: the member read carries none, so a block it missed shows as its tail, marked "…", and on a reconnect the words already read are let go with the read. A
+frame can be missed, so every screen reads again when the socket reconnects and when the page comes back into view. A `~` tag in a comment finds no member's chat and delivers nothing.
 
 ### Who pays, and what stops it (C96)
 
@@ -652,6 +694,51 @@ in People.
 - **The scheduler goes on without an employee,** as members have it today, for one who was never allowed and for one who was turned
   off. Every member has the limit of runs a day. One who was ever given a monthly limit keeps it over their runs after being turned
   off, so turning somebody off never takes a limit away. A limit of 0 stops the runs as well.
+
+### Making, changing and removing one (C88)
+
+**As built.** `POST /api/member/employees`, `PATCH` and `DELETE /api/member/employees/:name`, and `GET /api/member/employees`, under the member router: a
+member's browser session is the only way in (an owner, a browser with no account, a paired browser, the gateway's own token and a held session
+are none of them a member, and `HELD_ROUTES` has none of these). They are the one write that makes any personal employee
+(`personal-employee-make.ts`) and the one removal an owner's route goes through (`personal-employee-remove.ts`); the owner's route shares both.
+
+- **Four fields, all four to make one**: `displayName`, `persona`, `engine`, `model`. Anything else is a 400. The engine and model must be ones the owners ticked
+  (`mayChoose`, while their employees are on), the engine one that can be held, and the model one that engine offers. It is judged again inside
+  the write, on a change against the engine and model together as they will be, and the turn's own check stays as it is. A change that touches
+  neither (words only) stays possible while their employees are off.
+- **May they make one** is `memberMakeRefusal` (`gateway/member-employees-rule.ts`), which the route and the list's `mayMakeEmployees` both ask: their owners' allowance is on
+  (`employees_not_allowed`, `employees_off`), the operator's account is settled (`operator_account_unset`, the refusal an owner gets), the list of attempts
+  is complete (`employees_being_checked`, through `attemptsComplete()` in `version-gate.ts`; it is, since U8's last part set `ATTEMPTS_COMPLETE`) and
+  they have fewer than ten (`employees_at_limit`). A refusal is a 409 with its code and plain words, and `GET /api/member/employees` and `GET /api/member/chats`
+  carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with the engine's own ids for the ticked models, each model once: an owner ticks from the price table and the engine names the same model its own way, which is the only spelling an employee can be saved with; no prices, no account names).
+- **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
+  also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words: a chat of it reads `closed` with `employeeRemoved`, and the page says so and offers no place to write. Every chat of it is announced as changed when it is removed, the idle ones too, so one open in another tab closes without being asked; the frame says `closed` and not why (its guard has no `employeeRemoved`), so the page reads the chat again for the reason. An employee that is not
+  theirs answers as a made-up name does: the same status and body.
+- **A row whose file can no longer be read** (deleted by hand, broken so it is not on the roster, or moved out of their department) still counts towards the ten, so it has to be removable.
+  `GET /api/member/employees` lists it as its id and `unreadable: true` and nothing else (the screen says "An employee that can no longer be read", with Remove as its only action), and
+  `PATCH` on it answers as a made-up name. `DELETE` takes it away through the same removal (409 while it works on a Todo, off the Todos in backlog and blocked and off calendars, running chats ended, chats
+  kept) and deletes its own file in the member's own personal department, that file by that name and no other (a copy of it in another department is not found first and is not touched). Only a board member's own:
+  another member's, an owner's and an unknown name answer as a made-up name does.
+- **A removed member's employee leaves a mark, and a marked name is never an ordinary employee again.** The row is deleted and a row in `removed_member_employees` (the name, the department it was made in, when; no person and no display name, so nothing
+  personal outlives the account) is written in the same step, in `removePersonalEmployee`, which the member's DELETE, an owner's route and the removal of a member's account all go through (`unmakeOwnEmployee`: the row and the mark, then its own file in its own department).
+  An owner's removal leaves none, since an owner may turn their own file into a company employee on purpose, and nor does a write that was undone. `employeeStanding` reads a marked name with no row as `stray`, wherever its file is now
+  and even if it has none and even when the file was moved, broken and repaired afterwards or renamed with its persona taken out and put back: it is started by nothing, `isMemberOwnedEmployee` is true for it so it stays out of rosters, search and plugins,
+  `freshPersonalEmployeeName` treats it as taken, `heldGrantForEmployee` and `unheldTurnRefusal` refuse it, and a held chat of it is refused at its turn, its message and its tools (`removedEmployeeRefusal`). To the member it is gone: not listed, not counted towards the ten,
+  and PATCH and DELETE answer as for a made-up name. A file left elsewhere does nothing until an owner deletes it.
+- **The file name has none of the member's words in it.** A member's employee is filed as `assistant-` and six random hex characters (`personal-employee-make.ts`, chosen inside the write by whether the
+  person is an active owner, still through `freshPersonalEmployeeName`, so never a name a session has used), and an owner's still comes from theirs. The name is what the roster, the mentions and every bare
+  employee name use, so a member's words in it could take over one that means something (the portal's mention) or show that a company employee of that name exists (`alice-2`). The member is shown the display name wherever a name belongs, never the file name: `GET /api/member/people` always names their own employees (so the app names one that holds no Todo yet), a Todo given to one they removed reads as given to no one, and a chat with one they removed is with "A removed employee".
+- **A change and a removal read the employee again** by name at the moment of the write, and it must still be theirs: a change that waited on its body is judged against the employee as it is then, and one
+  removed meanwhile is answered as a name nobody made.
+- **The display name is the member's words and can reach others**: one line of visible characters, at most 80 (`own-employee-words.ts`: no control, format, bidi,
+  invisible, line-separator or odd-space characters; only plain spaces are trimmed), judged by the route and again inside the write. Where it reaches a turn that is not
+  held, a board member's own employee is taken out (`isMemberOwnedEmployee`: a row whose person is not an active owner, read live): the roster and the organisation
+  text of every turn (`resolveTurnHierarchy`), `list_employees`, `find_employees` and `get_employee` (`/api/org` and `/api/org/employees/:name`, which show them to a person, an owner in the app or the gateway's own token with no session, and to nobody else, no session and no remote connector; the token being shown them is a choice, the operator's own door, which already reads every file under `org/`, and a test pins it),
+  the global search and the words the search knows, and a plugin's list. What stays is the author label, one line (`"<name> (for <member>, a board member)"`, as before) in which the
+  name is read again from the file and left out of brackets, quotes and anything hidden, and is the file's name where it will not do; it is on a Todo's creator, its events, its comments and the words a company employee is woken with.
+  The persona reaches nobody but that employee's own held turn (every persona reader already hid it from a person that is not its own).
+- The screen is `Your employees` (`/employees`): the list of employees with Change and Remove (Remove asks first and says its chats are kept), the form (name, what it does, engine and model from the choices) under
+  **Add an employee**, which carries the machine notice and, when they may not add one, the gateway's reason.
 
 ### What the operator sees (C97)
 

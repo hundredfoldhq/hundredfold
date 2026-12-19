@@ -1,11 +1,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-held-writes-"));
+
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
+// The engine's version has passed its check: a start on one that has not is refused first (member-todo-start-held.test.ts).
+vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => "9.9.9" }));
 
 /**
  * T114 (call C93), the writes a held session makes that its member's own routes judge by role, or by who made a thing: a held
@@ -37,6 +41,9 @@ beforeAll(async () => {
   h = await world.startWorld();
   s = await w.seedPersonal(h, await world.seedWorld(h));
   cleo = await h.join("cleo2@example.test", "collaborator", "ops", "Cleo");
+  (await import("../../sessions/held/version-gate.js")).writeGate("claude", "9.9.9", "passed");
+  // A start is asked about the member's assistants first, as a chat is.
+  expect((await world.asOwner(h, s.op, "PUT", `/api/people/${cleo.userId}/employee-allowance`, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
   dana = await h.join("dana2@example.test", "collaborator", "ops", "Dana");
   cleoBoard = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
   await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, PLANNER);
@@ -480,18 +487,24 @@ describe("who a reader is told wrote it", () => {
     expect(seen.status, seen.text).toBe(200);
     expect(seen.body.workItem.createdByLabel, "creator").toMatch(label);
     expect(seen.body.workItem.createdByLabel).toMatch(/for Cleo, a board member/);
-    const comments = seen.body.comments.comments as Array<{ body: string; authorLabel?: string }>;
+    const comments = seen.body.comments.comments as Array<{ id: string; body: string; authorLabel?: string }>;
     expect(comments.find((c) => c.body === "A word from the planner")?.authorLabel).toMatch(/for Cleo, a board member/);
     expect(comments.find((c) => c.body === "Cleo's own word")?.authorLabel).toBeUndefined();
-    const events = seen.body.events as Array<{ kind: string; actorLabel?: string }>;
+    const events = seen.body.events as Array<{ kind: string; actorLabel?: string; detail?: { commentId?: string } }>;
     expect(events.find((e) => e.kind === "created")?.actorLabel).toMatch(/for Cleo/);
-    expect(events.filter((e) => e.kind !== "created" && e.actorLabel).length).toBeGreaterThan(0);
+    // Each of the planner's own events is told as the planner's, and the member's own comment is told as hers alone.
+    const commentEvent = (word: string) => events.find((e) => e.kind === "comment_added" && e.detail?.commentId === comments.find((c) => c.body === word)?.id);
+    expect(commentEvent("A word from the planner")?.actorLabel, "the planner's comment").toMatch(/for Cleo, a board member/);
+    expect(commentEvent("Cleo's own word")?.actorLabel, "the member's own comment").toBeUndefined();
+    expect(events.find((e) => e.kind === "metadata_edited")?.actorLabel, "the planner's rename").toMatch(/for Cleo, a board member/);
     // The list of a board names the creator too.
     const row = (await h.as(dana, "GET", "/api/member/boards/ops/todos?limit=200")).body.workItems.find((one: { id: string }) => one.id === made);
     expect(row.createdByLabel).toMatch(/for Cleo/);
     // The operator's.
     const operator = await h.operator("GET", `/api/work-items/${made}`);
     expect(operator.body.workItem.createdByLabel).toMatch(/for Cleo/);
+    // The tree it is the root of says so too: the page words the line for the owner from it.
+    expect((await h.operator("GET", `/api/work-items/${made}/tree`)).body.tree.root.createdByLabel).toMatch(/for Cleo/);
     expect((operator.body.events as Array<{ kind: string; actorLabel?: string }>).find((e) => e.kind === "created")?.actorLabel).toMatch(/for Cleo/);
     // A company employee the Todo is then given to is woken with who wrote the body; the employee's own start of it is too.
     const { dispatcherPrompt } = await import("../../gateway/todo-dispatch.js");

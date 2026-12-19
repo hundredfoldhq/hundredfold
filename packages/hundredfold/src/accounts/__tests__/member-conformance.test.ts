@@ -178,8 +178,8 @@ describe("member", () => {
     const operator = await h.operator("GET", `/api/work-items/${todoId}`);
     expect(member.status).toBe(200);
     // `members` is additive and only present when the Todo names a member, which this one does.
-    // Session and run fields are removed for members, and every cost figure is null.
-    expect(keys(member.body).filter((key) => key !== "members")).toEqual(keys(operator.body).filter((key) => !["members", "runs", "dispatchConfig"].includes(key)));
+    // Session and run fields are removed for members, with the Dispatch verdict (the Dispatcher is not theirs), and every cost figure is null.
+    expect(keys(member.body).filter((key) => key !== "members")).toEqual(keys(operator.body).filter((key) => !["members", "runs", "dispatchConfig", "dispatch"].includes(key)));
     expect(member.body.spendUsd).toBeNull();
     expect((await h.as(collab, "GET", `/api/member/todos/${todoId}/tree`)).body.tree.spendUsd).toBeNull();
     expect(JSON.stringify(member.body)).not.toMatch(/sessionId|session:/);

@@ -1,18 +1,19 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { requestPerson } from "../accounts/request-account.js";
 import { declaredModelOf } from "../calendar/own-employee.js";
-import { releaseEmployee, runModelOf } from "../calendar/planner.js";
+import { runModelOf } from "../calendar/planner.js";
 import { personOf, type BoardActor } from "../calendar/privacy/boards.js";
-import { acceptPersonalEmployeeChange, changedOutside, employeeStanding, personalEmployeesOf, personalSlots } from "../calendar/privacy/personal-employees.js";
+import { changedOutside, employeeStanding, personalEmployeesOf, personalSlots } from "../calendar/privacy/personal-employees.js";
 import { initDb } from "../shared/db.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
+import { DISPLAY_NAME_MAX, PERSONA_MAX } from "./own-employee-words.js";
 import { readJsonBody } from "./http-helpers.js";
 import { operatorActor, personalBoard, type BoardHost } from "./private-boards.js";
-import { updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
-import { checkedNewEmployee, makeOwnEmployee, OPERATOR_ACCOUNT_UNSET, operatorIsShared, unmakeOwnEmployee, type NewFields } from "./personal-employee-make.js";
-import { takeOffTodos, workingOn, workingWords } from "./personal-employee-todos.js";
-import { orgRegistry, refreshOrg } from "./org-registry.js";
+import type { EmployeeUpdate } from "./org-yaml-files.js";
+import { changeOwnEmployee, checkedNewEmployee, makeOwnEmployee, OPERATOR_ACCOUNT_UNSET, operatorIsShared, type NewFields } from "./personal-employee-make.js";
+import { removeOwnEmployee } from "./personal-employee-remove.js";
+import { orgRegistry } from "./org-registry.js";
 import { validateEmployeeUpdate } from "./org.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
@@ -28,12 +29,10 @@ import type { ApiContext } from "./api.js";
  *                                           comes off the Todos it holds in backlog or blocked (`todos`); 409 while it is working on one
  *
  * Only the person, and only where `@operator` is one account: where several owners share it, whose employee it would be is not
- * settled (`409 operator_account_unset`). A board member is refused: theirs come later, with limits this does not build. It is
+ * settled (`409 operator_account_unset`). A board member is refused here: theirs are made on their own route, held and limited. It is
  * the operator's surface (control-plane-routes.ts), so neither an agent session nor a member reaches it.
  */
 
-const DISPLAY_NAME_MAX = 80;
-const PERSONA_MAX = 20_000;
 const FIELDS = ["displayName", "persona", "engine", "model"] as const;
 
 /** The employee as the person's board shows it: with `changedOutside` where its file is not what they last saved. */
@@ -125,15 +124,18 @@ async function make(ask: Ask): Promise<true> {
   const fields = await newFields(ask, department);
   if (!fields) return true;
   const made = makeOwnEmployee(ask.host, ask.person, department, fields);
-  if (!made.ok) return json(ask.res, { error: made.error }, 500), true;
+  if (!made.ok) return json(ask.res, { error: made.error }, made.status ?? 500), true;
   json(ask.res, view(initDb(), ask.context.getConfig(), made.employee, rowCreatedAt(initDb(), made.name)), 201);
   return true;
 }
 
 /** The changes asked for an employee of theirs, or undefined once a 400 has been written. */
-async function changedFields(ask: Ask, current: Employee): Promise<EmployeeUpdate | undefined> {
+async function changedFields(ask: Ask, name: string): Promise<EmployeeUpdate | undefined> {
   const body = await readFields(ask.req, ask.res);
   if (!body) return undefined;
+  // The body took time: the employee is read again, as it is now.
+  const current = theirs(ask, name);
+  if (!current) return notFound(ask.res), undefined;
   const long = textTooLong(body);
   if (long) return badRequest(ask.res, long), undefined;
   const checked = validateEmployeeUpdate(ask.context.getConfig(), current, body);
@@ -144,34 +146,22 @@ async function changedFields(ask: Ask, current: Employee): Promise<EmployeeUpdat
 }
 
 async function change(ask: Ask, name: string): Promise<true> {
-  const current = theirs(ask, name);
-  if (!current) return notFound(ask.res), true;
-  const updates = await changedFields(ask, current);
+  if (!theirs(ask, name)) return notFound(ask.res), true;
+  const updates = await changedFields(ask, name);
   if (!updates) return true;
-  // The route that made it is the only writer of its file, and the fingerprint moves with what it saved.
-  if (!updateEmployeeYaml(name, updates, { personal: true })) return json(ask.res, { error: "the employee's file could not be written" }, 500), true;
-  refreshOrg(ask.context.getConfig());
-  const next = orgRegistry(ask.context.getConfig()).get(name) ?? { ...current, ...updates } as Employee;
+  const changed = changeOwnEmployee(ask.host, ask.person, name, updates);
+  if (!changed.ok) return (changed.gone ? notFound(ask.res) : json(ask.res, { error: changed.error }, changed.status)), true;
   const db = initDb();
-  acceptPersonalEmployeeChange(db, next);
-  ask.context.emit("company:changed", { entity: "department", action: "updated", id: current.department });
-  json(ask.res, view(db, ask.context.getConfig(), next, rowCreatedAt(db, name)));
+  json(ask.res, view(db, ask.context.getConfig(), changed.employee, rowCreatedAt(db, name)));
   return true;
 }
 
 function remove(ask: Ask, name: string): true {
   const current = theirs(ask, name);
   if (!current) return notFound(ask.res), true;
-  // One it is working on stops the whole removal, and nothing is taken off any Todo.
-  const working = workingOn(name);
-  if (working.length > 0) return json(ask.res, { error: workingWords(current.displayName, working), code: "employee_working", todos: working }, 409), true;
-  const released = takeOffTodos(name, ask.person);
-  if ("failed" in released) return json(ask.res, { error: `${current.displayName} could not be taken off ${released.failed}, so nothing was changed; try again`, code: "todos_not_released", todos: [released.failed] }, 409), true;
-  const taken = released.taken;
-  // A calendar that named it as the scheduler's employee names none from now on, in the same action: they asked for it to go.
-  const calendars = releaseEmployee(initDb(), ask.person, name);
-  unmakeOwnEmployee(ask.host, name, current.department);
-  json(ask.res, { deleted: name, calendars, todos: taken });
+  const removed = removeOwnEmployee(ask.host, ask.person, name);
+  if (!removed.ok) return ("gone" in removed ? notFound(ask.res) : json(ask.res, removed.body, removed.status)), true;
+  json(ask.res, { deleted: removed.deleted, calendars: removed.calendars, todos: removed.todos });
   return true;
 }
 

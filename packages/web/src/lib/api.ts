@@ -457,6 +457,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   sessionRef?: WorkItemSessionRefWire | null
   /** Todos v2 (optional: older gateways omit them). */
   createdBy?: string
+  /** Set when a board member's employee made the Todo, whose `createdBy` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  createdByLabel?: string
   parentId?: string | null
   rootId?: string
   depth?: number
@@ -531,6 +533,8 @@ export interface WorkItemFullWire {
   budgetUsd: number | null
   /** Todos v2 (optional: older gateways omit them). */
   createdBy?: string
+  /** Set when a board member's employee made the Todo, whose `createdBy` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  createdByLabel?: string
   parentId?: string | null
   rootId?: string
   depth?: number
@@ -574,6 +578,8 @@ export interface WorkItemEventWire {
   actor: string | null
   detail: Record<string, unknown> | null
   createdAt: string
+  /** Set when a board member's employee did it, whose `actor` is its member (`Pat (for Mia, a board member)`); never for the member's own. */
+  actorLabel?: string
 }
 
 /** One node of GET /api/work-items/:id/tree — a full row plus nested children

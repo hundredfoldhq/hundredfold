@@ -13,7 +13,7 @@ import type { HeldContext } from "./context.js";
 /**
  * A held session's calendar (call C93): its person's calendar only, and nothing of the calendar that is the person's own to
  * decide. The calendar's own routes answer it as they answer any employee that acts for a person: it reads as them and
- * writes as the employee. What it never reaches is not in the list of paths (`held-router.ts`): the rules and settings, the
+ * writes as the employee (the calendar prefixes the slug itself, `sessionActor`). What it never reaches is not in the list of paths (`held-router.ts`): the rules and settings, the
  * Google account and every other calendar; and a move of a Todo off a private board is not one it may confirm.
  */
 /** What its member's own routes take where the calendar writes a Todo (accounts/member-calendar*.ts): the same, read again at each write. */
@@ -43,7 +43,7 @@ function depsOf(held: HeldContext): CalendarApiDeps {
   return {
     getConfig: context.getConfig,
     todoWrites: writeRules(held),
-    caller: () => ({ kind: "session", calendars: sessionCalendars(db, reader), actor: `employee:${employee}`, sessionId: session.id }),
+    caller: () => ({ kind: "session", calendars: sessionCalendars(db, reader), actor: employee, sessionId: session.id }),
     visibility: () => new Visibility(db, () => reader),
     refuseDetached: () => false,
     mayClose: () => true,

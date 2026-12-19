@@ -207,6 +207,7 @@ describe("the fake OpenCode 2 server", { timeout: 20_000 }, () => {
       "session.inbox.delivered",
       "session.step.started",
       "session.text.started",
+      "session.text.delta",
       "session.text.ended",
       "session.step.streamed",
       "session.step.ended",

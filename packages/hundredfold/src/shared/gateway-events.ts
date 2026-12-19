@@ -6,12 +6,20 @@
  * source builds still compile against the single workspace contract.
  */
 export type {
+  ChatChangedEvent,
+  ChatChangeAction,
+  ChatDeltaEvent,
+  ChatDeltaType,
+  ChatStateWire,
   CompanyChangedEvent,
   GatewayEmit,
   GatewayEvent,
   GatewayEventMap,
   GatewayEventName,
 } from "@hundredfold/gateway-events";
+
+// The frames a board member's socket is sent of their own chats: the gateway builds them from these, and the browser's guard accepts these fields only.
+export { CHAT_CHANGE_ACTIONS, CHAT_DELTA_TYPES } from "@hundredfold/gateway-events";
 
 // The comment token rules (`@` and `~` tags): one implementation the page shares.
 export { parseSessionTags, SESSION_TAG_LENGTH, withoutCode } from "@hundredfold/gateway-events";

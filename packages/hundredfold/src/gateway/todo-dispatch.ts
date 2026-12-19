@@ -14,6 +14,7 @@ import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
 import { getWorkItem, linkSession, STICKY_STATUSES, type WorkItem } from "../work-items/store.js";
+import { actorSession } from "../work-items/origin.js";
 import { transitionDerived } from "../work-items/transitions.js";
 import { canMessageSession } from "../work-items/employee-sessions.js";
 import { liveWorkItemClaim } from "../work-items/claims.js";
@@ -69,6 +70,8 @@ export interface StartTodoDispatcherOptions {
    *  when that should steer the routing (the board walk passes its reason and
    *  any engine it prefers). */
   promptSuffix?: string;
+  /** The status the employee's brief names, where the start is about to move the Todo to it (a member's start from review or blocked): the brief is written before that move. */
+  briefStatus?: string;
   /** Stamped on the Dispatcher's session, so the registry can say what started
    *  it (the board walk marks its own starts this way). */
   transportMeta?: Record<string, string>;
@@ -86,6 +89,8 @@ export interface StartTodoDispatcherOptions {
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
    *  a hook session made. */
   actor?: string;
+  /** The session behind the start, when `actor` is not its own name (a board member's employee starts as its member): kept beside the actor on every event the start writes. */
+  actorSessionId?: string;
 }
 
 /** Everything a spawn needs, resolved and claimed, before a session exists. */
@@ -297,11 +302,11 @@ function personalStartRefusal(item: WorkItem, by: Starter): ReturnType<typeof di
   return dispatchRefusal(initDb(), item, assignee, by);
 }
 
-function personalPrompt(item: WorkItem, suffix: string | undefined): string {
+function personalPrompt(item: WorkItem, suffix: string | undefined, status: string = item.status): string {
   return [
     `Todo ${item.id} is yours to work on.`,
     `Title: ${item.title}`,
-    `Status: ${item.status}`,
+    `Status: ${status}`,
     ...madeBy(item),
     item.body ? `Body:\n${item.body}` : "Body: (none)",
     ...(suffix ? [suffix] : []),
@@ -311,10 +316,10 @@ function personalPrompt(item: WorkItem, suffix: string | undefined): string {
 /** The wake that starts a person's own employee on the Todo. */
 function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatcherOptions): Parameters<typeof wakeEmployeeOnTodo>[1] {
   return {
-    workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", title: `Dispatch ${item.id}`,
+    workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
     ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
-    message: personalPrompt(item, opts.promptSuffix), displayMessage: `Dispatch ${item.id}: ${item.title}`,
+    message: personalPrompt(item, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };
 }
 
@@ -322,12 +327,12 @@ function personalWake(item: WorkItem, employee: Employee, opts: StartTodoDispatc
  * A live session of this Todo that Dispatch gave the work to becomes its executor, and the Todo shows as being worked: a session
  * woken by a mention is linked as a consultation, which leaves the Todo where it was and lets the next press send the work again.
  */
-function becomeExecutor(item: WorkItem, session: Session, actor: string | undefined): void {
+function becomeExecutor(item: WorkItem, session: Session, actor: string | undefined, actorSessionId: string | undefined): void {
   const linked = getSession(session.id);
   if (!linked) return;
   try {
-    if (!isExecutionAttempt(linked)) linkSession(item.id, session.id, actor, "execute", { via: "dispatch" });
-    if (getWorkItem(item.id)?.status === "backlog") transitionDerived(item.id, "executing", actor ?? "operator", { dispatch: true });
+    if (!isExecutionAttempt(linked)) linkSession(item.id, session.id, actor, "execute", { via: "dispatch", ...actorSession(actorSessionId) });
+    if (getWorkItem(item.id)?.status === "backlog") transitionDerived(item.id, "executing", actor ?? "operator", { dispatch: true, ...actorSession(actorSessionId) });
   } catch (error) {
     logger.warn(`Dispatch of ${item.id} could not make ${session.id} its executor: ${error instanceof Error ? error.message : error}`);
   }
@@ -347,7 +352,7 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
   }
   claimed.claim.bind(woke.session.id);
   // A session this Todo already had as a consultation (a mention woke it) becomes its executor: Dispatch gave it the work.
-  becomeExecutor(item, woke.session, opts.actor);
+  becomeExecutor(item, woke.session, opts.actor, opts.actorSessionId);
   try {
     reconcileWorkItem(item.id);
   } catch (error) {

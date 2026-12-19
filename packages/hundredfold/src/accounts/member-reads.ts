@@ -10,6 +10,7 @@ import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, listComments } from
 import { memberIdentity } from "../work-items/member-identity.js";
 import { WORK_ITEM_STATUS_VALUES, ensureDepartmentRegistered, getWorkItem, getWorkItemTree, queryWorkItems, type WorkItem, type WorkItemPage, type WorkItemTotals } from "../work-items/store.js";
 import { isOwnSkipped } from "../calendar/series-reopen.js";
+import { isPersonalDepartment, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
 import { personSlots, privateBoards, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
@@ -172,7 +173,8 @@ export function listMemberPeople(ctx: MemberRouteContext): void {
       people.push({ id: user.id, displayName: user.displayName, initials: initialsOf(user.displayName) });
     }
   }
-  const employees = employeesOnTrees(ctx, boards, movedRootIds(ctx));
+  const own = personalEmployeesOf(db, memberIdentity(ctx.principal.userId));
+  const employees = employeesOnTrees(ctx, boards, movedRootIds(ctx), own);
   json(ctx.res, { people, employees });
 }
 
@@ -182,8 +184,16 @@ export function listMemberPeople(ctx: MemberRouteContext): void {
  */
 interface MemberEmployee { name: string; displayName: string; emoji?: string; system?: true; department?: string }
 
-/** The employees on the member's boards, and on the open trees they created that have left them. */
-function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[]): MemberEmployee[] {
+/** Whether an employee is shown with its department: one on a board of the member's, and a personal department only for the person's own (the file put back for a removed one is no employee of theirs). */
+function namedDepartment(name: string, department: string, boards: readonly string[], own: readonly string[]): boolean {
+  return boards.includes(department) && (own.includes(name) || !isPersonalDepartment(initDb(), department));
+}
+
+/**
+ * The employees on the member's boards, and on the open trees they created that have left them, and their own employees whether or not
+ * one holds a Todo yet: the app names an employee by what this says, and an employee of theirs it did not name would be shown by its file name.
+ */
+function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots: string[], own: readonly string[]): MemberEmployee[] {
   if (boards.length === 0) return [];
   const marks = boards.map(() => "?").join(", ");
   const rootMarks = movedRoots.map(() => "?").join(", ");
@@ -195,13 +205,13 @@ function employeesOnTrees(ctx: MemberRouteContext, boards: string[], movedRoots:
   ).pluck().all(...boards, ...movedRoots) as string[];
   const roster = orgRegistry(ctx.deps.getConfig() as Parameters<typeof orgRegistry>[0]);
   const out: MemberEmployee[] = [];
-  for (const name of [...new Set(names)].sort()) {
+  for (const name of [...new Set([...names, ...own])].sort()) {
     const employee = roster.get(name);
     if (!employee) continue;
     out.push({
       name: employee.name, displayName: employee.displayName ?? employee.name,
       ...(employee.emoji ? { emoji: employee.emoji } : {}), ...(employee.system ? { system: true as const } : {}),
-      ...(boards.includes(employee.department) ? { department: employee.department } : {}),
+      ...(namedDepartment(employee.name, employee.department, boards, own) ? { department: employee.department } : {}),
     });
   }
   return out;

@@ -141,6 +141,23 @@ function rowOf(db: DatabaseType, employee: string): Row | undefined {
     .get(employee) as Row | undefined;
 }
 
+/** The mark a removed board member's employee left, or undefined: its department, and when. Nothing of the person. */
+export function removedMemberEmployee(db: DatabaseType, employee: string): { department: string; removedAt: string } | undefined {
+  return db.prepare("SELECT department, removed_at AS removedAt FROM removed_member_employees WHERE employee = ?").get(employee) as { department: string; removedAt: string } | undefined;
+}
+
+/** What a marked name with no row is: a stray, wherever its file is now. Undefined for one that has a row, or no mark. */
+function removedStanding(db: DatabaseType, employee: string, row: Row | undefined): EmployeeStanding | undefined {
+  const marked = row ? undefined : removedMemberEmployee(db, employee);
+  return marked ? { kind: "stray", department: marked.department } : undefined;
+}
+
+/** Why a marked name is not started, or undefined when it is not marked (or still has its row): the employee was removed and its name is never an ordinary employee's. */
+export function removedEmployeeRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
+  if (!employee || rowOf(db, employee) || !removedMemberEmployee(db, employee)) return undefined;
+  return "this employee was removed";
+}
+
 /**
  * What `employee` is. A null or unknown employee is an ordinary one. One that has a row is personal only while its file still
  * names the department of that row and that board's owner is the row's person: a file moved out of the department, or
@@ -149,6 +166,9 @@ function rowOf(db: DatabaseType, employee: string): Row | undefined {
 export function employeeStanding(db: DatabaseType, employee: string | null | undefined): EmployeeStanding {
   if (!employee) return ORDINARY;
   const row = rowOf(db, employee);
+  // A board member's employee that was removed has no row and is marked: wherever its file is now, or if it has none, it is a stray and never an ordinary employee.
+  const removed = removedStanding(db, employee, row);
+  if (removed) return removed;
   const department = employeeDepartment(employee);
   const owner = department ? personalOwnerOf(db, department) : undefined;
   if (department === undefined || owner === undefined) return row ? { kind: "stray", department: row.department } : ORDINARY;
@@ -205,6 +225,16 @@ export function personalEmployeeRowPerson(db: DatabaseType, employee: string | n
   return db.prepare("SELECT person FROM personal_employees WHERE employee = ?").pluck().get(employee) as string | undefined;
 }
 
+/**
+ * Whether this employee is one of a person's own whose person is not an active owner: a board member's, or an account that is disabled or gone.
+ * Read from the row alone, so a file that was moved or removed does not make it look ordinary, and a database error is not taken for "no".
+ */
+export function isMemberOwnedEmployee(db: DatabaseType, employee: string | null | undefined): boolean {
+  const person = personalEmployeeRowPerson(db, employee);
+  if (person === undefined) return !!employee && removedMemberEmployee(db, employee) !== undefined;
+  return !personIsActiveOwner(db, person);
+}
+
 /** The person slot whose personal employee this is, or undefined. */
 export function personalEmployeePerson(db: DatabaseType, employee: string | null | undefined): string | undefined {
   return personalEmployeeStanding(db, employee)?.person;
@@ -212,12 +242,11 @@ export function personalEmployeePerson(db: DatabaseType, employee: string | null
 
 /**
  * Why this employee is started by no route, or undefined. A stray (a file in the department with no row) and a personal
- * employee whose person is not an active owner account are started by none: board members' own employees come later, with
- * limits this does not build, and a disabled account's employees do nothing.
+ * employee whose person is not an active owner account are started by none (a board member's own employees are started only by their person, within their limits), and a disabled account's employees do nothing.
  */
 export function personalEmployeeStartRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
   const standing = employeeStanding(db, employee);
-  if (standing.kind === "stray") return `"${employee}" is in a personal department without being one of its person's employees, and is started by nothing`;
+  if (standing.kind === "stray") return `"${employee}" is not one of its person's employees now (a file left over from a removed one, or one not made for them), and is started by nothing`;
   if (standing.kind === "personal" && !standing.activeOwner) return `"${employee}" belongs to a person who is not an active owner account, and is started by nothing`;
   return undefined;
 }
@@ -257,6 +286,7 @@ export function recordPersonalEmployee(
 export function freshPersonalEmployeeName(db: DatabaseType, wanted: string, inRoster: (name: string) => boolean): string {
   const taken = (name: string): boolean => inRoster(name)
     || db.prepare("SELECT 1 FROM personal_employees WHERE employee = ?").get(name) !== undefined
+    || db.prepare("SELECT 1 FROM removed_member_employees WHERE employee = ?").get(name) !== undefined
     || db.prepare("SELECT 1 FROM sessions WHERE employee = ? LIMIT 1").get(name) !== undefined;
   for (let n = 1; ; n++) {
     const name = n === 1 ? wanted : `${wanted}-${n}`;
@@ -265,8 +295,16 @@ export function freshPersonalEmployeeName(db: DatabaseType, wanted: string, inRo
 }
 
 /** Take the row away: the employee stops being one at once, whatever its file says. */
-export function removePersonalEmployee(db: DatabaseType, employee: string): void {
-  db.prepare("DELETE FROM personal_employees WHERE employee = ?").run(employee);
+export function removePersonalEmployee(db: DatabaseType, employee: string, options: { mark?: boolean } = {}): void {
+  db.transaction(() => {
+    const row = rowOf(db, employee);
+    // A board member's employee leaves a mark in the same step: no person and no display name, only the name, where it was made and when. An owner's does not
+    // (an owner may turn their own file into a company employee on purpose), and nor does one that never was (a write that was undone).
+    if (row && options.mark !== false && !personIsActiveOwner(db, row.person)) {
+      db.prepare("INSERT OR IGNORE INTO removed_member_employees (employee, department, removed_at) VALUES (?, ?, ?)").run(employee, row.department, new Date().toISOString());
+    }
+    db.prepare("DELETE FROM personal_employees WHERE employee = ?").run(employee);
+  })();
 }
 
 /** A person saved a change to their employee: the fingerprint moves with it, and the label goes. */
@@ -458,6 +496,21 @@ export function memberWrittenIntoRefusal(db: DatabaseType, person: string, targe
 export function personalEmployeesOf(db: DatabaseType, person: string): string[] {
   const names = db.prepare("SELECT employee FROM personal_employees WHERE person = ? ORDER BY employee").pluck().all(person) as string[];
   return names.filter((name) => personalEmployeeStanding(db, name)?.person === person);
+}
+
+/** The row of a personal employee, from the table alone: whose it is and the department its file was made in. */
+export function personalEmployeeRowOf(db: DatabaseType, employee: string): { person: string; department: string } | undefined {
+  const row = rowOf(db, employee);
+  return row ? { person: row.person, department: row.department } : undefined;
+}
+
+/**
+ * The rows of this person's that stand for no employee they can read: the file is gone, broken (so not on the roster), or no longer in their
+ * personal department. They count towards what a person may have, so the person has to be able to take them away.
+ */
+export function unreadableEmployeesOf(db: DatabaseType, person: string): string[] {
+  const names = db.prepare("SELECT employee FROM personal_employees WHERE person = ? ORDER BY employee").pluck().all(person) as string[];
+  return names.filter((name) => personalEmployeeStanding(db, name)?.person !== person);
 }
 
 /** Every employee named by the personal-employees table: the ones the organisation's route and bulk writes leave alone. */

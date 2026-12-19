@@ -3,7 +3,7 @@ import { ChevronRight, Link2, MessageSquare, Pencil } from "@/components/ui/icon
 import type { Employee, WorkItemCommentWire } from "@/lib/api"
 import { sessionIdFromActor } from "@/lib/session-tree-api"
 import { stripMarkdown } from "@/lib/strip-markdown"
-import { CommentAuthor } from "../attribution"
+import { CommentAuthor, shownAuthorOf } from "../attribution"
 import { formatRelativeTime } from "../util"
 import { stripCommentMarkers, type ActivityItem, type ActivityRow, type GroupKind } from "./activity-feed"
 import { FeedLine } from "./feed-line"
@@ -72,11 +72,12 @@ function ItemRow({ item, byName, isDark }: RowContext & { item: ActivityItem }) 
 function GroupSummary({ items, byName }: { items: ActivityItem[]; byName: Map<string, Employee> }) {
   const fields = items.flatMap((item) => (item.kind === "field" ? fieldWords(item.event) : []))
   if (fields.length > 0) return <>{[...new Set(fields)].join(", ")}</>
-  const authors = new Map(items.flatMap((item) => (item.kind === "comment" ? [[item.comment.author, item.comment] as const] : [])))
+  // Each is named once as it is shown: a member and their employee are two names.
+  const authors = new Map(items.flatMap((item) => (item.kind === "comment" ? [[shownAuthorOf(item.comment), item.comment] as const] : [])))
   return (
     <>
-      {[...authors.values()].map((comment, index) => (
-        <span key={comment.author}>{index > 0 && ", "}<AuthorName comment={comment} byName={byName} /></span>
+      {[...authors.entries()].map(([shown, comment], index) => (
+        <span key={shown}>{index > 0 && ", "}<AuthorName comment={comment} byName={byName} /></span>
       ))}
     </>
   )

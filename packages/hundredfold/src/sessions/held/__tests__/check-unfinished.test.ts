@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initDb } from "../../../shared/db.js";
-import { createSession, deleteSession, insertMessage, updateSession } from "../../registry.js";
-import { BEING_CHECKED, forgetInterruptedChecks, gateVerdict, mayTryAgain, readGate, retryDelayMs, unfinishedChecks, writeGate } from "../version-gate.js";
+import { createSession, deleteSession, getSession, insertMessage, updateSession } from "../../registry.js";
+import { BEING_CHECKED, forgetInterruptedChecks, gateVerdict, onGateSettled, mayTryAgain, readGate, retryDelayMs, unfinishedChecks, writeGate } from "../version-gate.js";
 import type { CheckOutcome } from "../check/run-check.js";
 
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 const told = vi.hoisted(() => [] as string[]);
 vi.mock("../../operator-notification.js", () => ({ notifyOperatorChannel: (message: string) => { told.push(message); } }));
 
-const { gatewayCheckDeps, startHoldCheck, turnAnswered } = await import("../check/start.js");
+const { gatewayCheckDeps, resumeHoldChecks, startHoldCheck, turnAnswered } = await import("../check/start.js");
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const row = () => readGate("claude", "2.1.348");
@@ -138,4 +138,52 @@ describe("whether a turn ended with a finished answer", () => {
   });
 
   it("removes what it made", () => { for (const id of made.splice(0)) deleteSession(id); });
+});
+
+describe("what a check leaves behind", () => {
+  /** Runs a check that makes two chats, as the check does, and ends as `outcome` says. */
+  const withChats = async (outcome: CheckOutcome): Promise<string[]> => {
+    const ids: string[] = [];
+    startHoldCheck("claude", "2.1.348", { run: async (deps) => { ids.push(deps.makeSession("a"), deps.makeSession("b")); return outcome; } });
+    await settle();
+    return ids;
+  };
+
+  it("keeps the chats of a failed check for the owners, and takes away those of a passed one and of one that could not be finished", async () => {
+    const failed = await withChats({ status: "failed", detail: "one: the hold failed" });
+    expect(failed.map((id) => getSession(id) !== undefined)).toEqual([true, true]);
+    initDb().exec("DELETE FROM held_engine_checks");
+    const passed = await withChats({ status: "passed", detail: null });
+    expect(passed.map((id) => getSession(id))).toEqual([undefined, undefined]);
+    initDb().exec("DELETE FROM held_engine_checks");
+    const unfinished = await withChats({ status: "unfinished", detail: "x" });
+    expect(unfinished.map((id) => getSession(id))).toEqual([undefined, undefined]);
+    for (const id of failed) deleteSession(id);
+  });
+
+  it("takes away the chats of a check that a stop of the gateway cut off, and none of a failed one", async () => {
+    const cut = createSession({ engine: "claude", source: "held-check", sourceRef: "held-check:claude:2.1.348:1:one", title: "Hold check: one" }).id;
+    const other = createSession({ engine: "claude", source: "held-check", sourceRef: "held-check:claude:9.9.9:1:one", title: "Hold check: one" }).id;
+    writeGate("claude", "2.1.348", "checking");
+    writeGate("claude", "9.9.9", "failed", "x");
+    resumeHoldChecks();
+    expect(getSession(cut)).toBeUndefined();
+    expect(getSession(other)).toBeDefined();
+    expect(readGate("claude", "2.1.348").status).toBe("unchecked");
+    deleteSession(other);
+  });
+
+  it("says how every check ended to those waiting for it, with how many unfinished in a row", async () => {
+    const heard: string[] = [];
+    const stop = onGateSettled((engine, version, status, unfinished) => heard.push(`${engine} ${version} ${status} ${unfinished}`));
+    await tryOnce({ status: "unfinished", detail: "x" });
+    waitOver();
+    await tryOnce({ status: "unfinished", detail: "x" });
+    waitOver();
+    await tryOnce({ status: "passed", detail: null });
+    initDb().exec("DELETE FROM held_engine_checks");
+    await tryOnce({ status: "failed", detail: "y" });
+    stop();
+    expect(heard).toEqual(["claude 2.1.348 unfinished 1", "claude 2.1.348 unfinished 2", "claude 2.1.348 passed 0", "claude 2.1.348 failed 0"]);
+  });
 });

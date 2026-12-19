@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
+import { decodeGatewayEvent } from "@hundredfold/gateway-events";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
@@ -81,7 +82,7 @@ const plainChat = (employee: string, people: string[] = ["@operator"]): string =
   registry.createSession({ engine: "claude", source: "web", sourceRef: `plain-socket:${Math.random()}`, sessionKey: `plain-socket:${Math.random()}`, employee, people } as never).id;
 
 /** Everything a gateway event can carry that a member is never to be sent. */
-const EXTRA = { cwd: "/srv/where/it/runs", engineSessionId: "engine-1234", cost: 4.2, meta: { fromSessionId: "elsewhere" }, input: "secret-input", toolName: "Bash", promptExcerpt: "excerpt" };
+const EXTRA = { cwd: "/srv/where/it/runs", engineSessionId: "engine-1234", cost: 7.31337, meta: { fromSessionId: "elsewhere" }, input: "secret-input", toolName: "Bash", promptExcerpt: "excerpt" };
 
 describe("a member's socket, told of their own chat", () => {
   it("hears what happened to it, and how it stands now, in frames made field by field", () => {
@@ -94,8 +95,26 @@ describe("a member's socket, told of their own chat", () => {
     expect(socket.frames.map((frame) => frame.payload.action)).toEqual(["created", "started", "updated", "completed", "interrupted", "stopped", "archived", "queued", "message"]);
     expect(socket.frames[0]!.payload).toMatchObject({ id: chat, status: "idle", archived: false, stopped: null, closed: false });
     expect(Object.keys(socket.frames[0]!.payload).sort()).toEqual(["action", "archived", "closed", "id", "lastActivity", "status", "stopped", "title"]);
+    // Every frame is one the shared registry decodes, whose guard accepts these fields and no others.
+    for (const frame of socket.frames) expect(decodeGatewayEvent(frame), JSON.stringify(frame)).not.toBeNull();
     const everything = socket.raw.join("");
-    for (const secret of ["/srv/where", "engine-1234", "4.2", "elsewhere", "secret-input", "Bash", "excerpt"]) expect(everything, secret).not.toContain(secret);
+    for (const secret of ["/srv/where", "engine-1234", "7.31337", "elsewhere", "secret-input", "Bash", "excerpt"]) expect(everything, secret).not.toContain(secret);
+    h.rt.memberSockets.remove(socket);
+  });
+
+  it("is told a chat that waits for the check is idle with no error, and any other error as an error", async () => {
+    const { BEING_CHECKED } = await import("../../sessions/held/version-gate.js");
+    const waiting = heldChat(cleo, PLANNER);
+    const failing = heldChat(cleo, PLANNER);
+    registry.updateSession(waiting, { status: "error", lastError: BEING_CHECKED });
+    registry.updateSession(failing, { status: "error", lastError: "The engine stopped: out of credit" });
+    const socket = listen(cleo);
+    hear("session:completed", { sessionId: waiting });
+    hear("session:completed", { sessionId: failing });
+    expect(socket.frames[0]!.payload).toMatchObject({ id: waiting, status: "idle" });
+    expect(socket.frames[0]!.payload).not.toHaveProperty("error");
+    expect(socket.frames[1]!.payload).toMatchObject({ id: failing, status: "error", error: "The engine stopped: out of credit" });
+    for (const frame of socket.frames) expect(decodeGatewayEvent(frame), JSON.stringify(frame)).not.toBeNull();
     h.rt.memberSockets.remove(socket);
   });
 
@@ -108,6 +127,7 @@ describe("a member's socket, told of their own chat", () => {
     expect(socket.frames).toHaveLength(3);
     expect(socket.frames[0]!.payload).toEqual({ id: chat, type: "text", content: "Good ", streamBlock: 2, offset: 0 });
     expect(socket.frames[2]!.payload.content).toBe("could not run …");
+    for (const frame of socket.frames) expect(decodeGatewayEvent(frame), JSON.stringify(frame)).not.toBeNull();
     expect(socket.raw.join("")).not.toContain("/srv/where");
     h.rt.memberSockets.remove(socket);
   });

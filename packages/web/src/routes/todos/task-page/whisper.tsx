@@ -2,7 +2,7 @@ import { ChevronRight, CornerDownRight, Flag, Link2, Paperclip, Pencil, Plus, Ro
 import type { Employee, WorkItemEventWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
 import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "../util"
-import { EventActor, MemberChip, useViewer } from "../attribution"
+import { EmployeeForMemberChip, EventActor, MemberChip, useViewer } from "../attribution"
 import { activityActorWord, describeCreation } from "./activity-words"
 import { FeedLine } from "./feed-line"
 import { SessionRef } from "./session-ref"
@@ -209,12 +209,12 @@ export function actorLabel(actor: string | null, byName: Map<string, Employee>, 
 }
 
 /** The words of a Todo's making, which name a session only as a link, and only for a reader who may open it. */
-function CreationText({ made, byName }: { made: ReturnType<typeof describeCreation>; byName: Map<string, Employee> }) {
+function CreationText({ made, label, byName }: { made: ReturnType<typeof describeCreation>; label?: string; byName: Map<string, Employee> }) {
   const viewer = useViewer()
   const session = (id: string | null | undefined, label: string) => (id ? <SessionRef sessionId={id} byName={byName} inline label={label} /> : label)
   switch (made.kind) {
     case "operator": return <>{viewer === "member" ? "Operator" : "You"} created this Todo</>
-    case "member": return <><MemberChip identity={made.identity} /> created this Todo</>
+    case "member": return <>{label ? <EmployeeForMemberChip label={label} /> : <MemberChip identity={made.identity} />} created this Todo</>
     case "employee": {
       const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An employee"
       return <>{who} created this Todo {made.how === "from a session" ? <>from {session(made.sessionId, "a session")}</> : made.how}</>
@@ -230,7 +230,7 @@ function CreatedLine({ event, byName }: { event: WorkItemEventWire; byName: Map<
   const made = describeCreation({ source: text(detail.source) ?? event.actor ?? "", sourceRef: text(detail.sourceRef), createdBy: text(detail.createdBy) }, useViewer())
   return (
     <FeedLine icon={<Plus size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
-      <span className="font-semibold text-[var(--text-secondary)]"><CreationText made={made} byName={byName} /></span>
+      <span className="font-semibold text-[var(--text-secondary)]"><CreationText made={made} label={event.actorLabel} byName={byName} /></span>
     </FeedLine>
   )
 }
@@ -247,7 +247,7 @@ export function WhisperLine({ event, byName, children }: {
   return (
     <FeedLine icon={<whisper.Icon size={12} aria-hidden />} at={event.createdAt} testId={`whisper-${event.id}`}>
       <span className={`font-semibold ${whisper.tinted ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"}`}>
-        <EventActor actor={event.actor} byName={byName}>{actorLabel(event.actor, byName, viewer)}</EventActor>
+        <EventActor actor={event.actor} label={event.actorLabel} byName={byName}>{actorLabel(event.actor, byName, viewer)}</EventActor>
       </span>{" "}
       {whisper.text}
       {children}

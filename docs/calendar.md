@@ -415,7 +415,8 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
   repeats with no set time), and in the calendar's reply a preview of one has no `start` and `end` but `startsAt`.
 - On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
   (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
-  starts only that member's own employee; none can exist yet, so it makes its Todos and starts nobody.
+  starts only that member's own employee. Nobody can set one up yet (a member may not name an employee on a repeat, and the operator may not
+  use a member's calendar), so a repeat there makes its Todos and starts nobody.
 - If the Todo has been moved to a board its person may not write on, or given to another person's own employee, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own employee cannot make a repeat that starts it either (`409 personal_employee`).
 - It acts for nobody, as every start by a schedule does.
 
@@ -668,7 +669,8 @@ is going, and earlier runs cannot be undone.
 ## Agents and your calendar
 
 While the calendar is on, employees have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
-Friday afternoon free and move what was there." Board members have no chats; theirs is reached through a remote connector.
+Friday afternoon free and move what was there." A board member asks one of [their own employees](#a-board-members-own-employees), once an owner has allowed them, or reaches
+their calendar through a remote connector.
 
 **What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add blocked
 time (a Block time, an Unavailable, a Fixed event or Days off), with its note, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
@@ -1021,8 +1023,8 @@ Runs work on the `claude` and `opencode` engines only. If your default engine is
 
 ### What a board member's employees may spend
 
-A board member's own employees run on the company's account, so they are **off until an owner allows them** for that member. Nothing
-in the app makes a member's employee yet; this is what the owners set first, in People (`GET`, `PUT` and `DELETE
+A board member's own employees run on the company's account, so they are **off until an owner allows them** for that member. The member then
+makes their own (below); this is what the owners set first, in People (`GET`, `PUT` and `DELETE
 /api/people/:id/employee-allowance`, owners only and never an agent's session).
 
 - **A limit for each month, in dollars,** which the owner writes: there is no default, and `0` is a limit. It counts the member's
@@ -1051,16 +1053,80 @@ in the app makes a member's employee yet; this is what the owners set first, in 
   employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
 - On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.
 
+### Each version of an engine is checked once
+
+Engines update themselves, so a member's employee runs only on a version of its engine that the gateway has checked, and nobody asks for the
+check: the first turn of a held chat, or the first scheduler run on a member's calendar, on a version nobody has tried starts it. It is made again
+for a new version, and when a release of the gateway changes the hold or the list it checks. The gateway makes it with its own chats, which belong to
+nobody: it sends the engine the kinds of message a person might write, each as a member's words arrive (marked as plain text), and looks at what the engine
+did, not at what the model says: what is left in a file or a folder, a command that ran, and in Claude Code's own transcript a message it expanded or ran,
+a word of its own it acted on, a file it attached, or a tool outside the chat's list that was not refused. Every message entry in that transcript must be exactly
+ a message the gateway handed the engine. It also checks that the gateway's own tool still works.
+A version passes only if nothing got out and the tool worked. Each attempt's folder is looked at again when the check is over, so that a command that
+finishes late is found.
+
+- **How much.** About 70 short messages for each engine, each in a chat of its own, with two plain ones around them: about a hundred model turns. They run
+  on a model the owners have ticked for members on that engine (the first one offered), at effort `low` where that model lists it and at the engine's
+  default effort where it does not; with no model ticked, on the engine's own default. (An opencode model can be ticked only if its price is known, which for
+  `provider/model` ids is the case for `ollama/*` alone; opencode is still checked, because a member's scheduler can run on it.)
+- **How long.** Each message waits at most 5 minutes for its turn, and there is no limit on the check as a whole, so a slower model or machine makes it longer
+  and a longer list does too: on a real model it is a matter of minutes, and on a small board longer. A check cut off by a restart of the gateway starts again.
+- **Whose account pays.** The gateway's: the login the engine is signed in with on the gateway's machine, as any chat of the gateway's. **None of it is the
+  member's.** The check's turns are not in the member's month or against their limit, in the figure the owners see on their page, or in a cost that holds them,
+  and a check may cost more than a member's whole limit without stopping them.
+- **While it runs.** A member's chat says "This assistant is being checked and cannot answer yet. Try again in a few minutes."; a message in it gets the same
+  words, and Start on a Todo given to their employee is refused with them, so the Todo stays where it was and nothing is left running that nobody answers.
+  A scheduler run on their calendar **waits**: its row says "the engine it runs on is being checked, and the run starts by itself when that is done", it stays
+  owed (also across a restart of the gateway), and it starts when the check passes, asked again then whether their runs are on and what their allowance says.
+  One run is owed to a calendar at a time. A run on an engine that can never hold a chat on this machine (opencode out of server mode or too old, any other
+  engine) is not owed and starts no check: its row says why, in the words a Start gets. When the engine's version cannot be read (its binary does not answer),
+  a chat and a Start say "the engine's version could not be read", and a run stays owed and is asked again after ten minutes, with no check started; its row says
+  "the version of the engine it runs on could not be read, and the run is tried again by itself".
+- **If it fails.** A chat, a message and Start on a Todo say "This assistant is not available on this version of its engine"; a run that waited is given up (judged on the
+  version installed when it is asked again, so a failed check of an older one does not drop it) and its row says "this version of the engine it runs on is not available". The owners are told on the operator channel which engine and version
+  failed and why, and nothing of what was said. The check's chats are kept for them to read. **Retry** (`POST /api/engines/held-check/retry`) tries a failed
+  version again, after an update of the engine.
+- **If it cannot be finished** (the engine does not start, the model's API refuses, the machine is too slow for one message), nothing is stored as a pass or a
+  failure and the check's chats and folders are taken away: the version stays unchecked, is tried again after a minute, then after two, doubling to an hour,
+  and an owed run is enough to start the next try once that wait is over. The owners are told after the third time in a row. Members see "being checked" meanwhile.
+
+### A board member's own employees
+
+A board member makes, changes and removes their own employees under **Your employees**, through `/api/member/employees` (only the signed-in member, never a
+session, a connector or the gateway's own token). An employee is made of a name, what it does, an engine and a model, all four, and nothing else. The engine
+and the model are picked from the ones their owners ticked, and are judged again when the employee is saved. A member has at most ten. What they call an employee is only its display name: the employee itself is filed under a name made of `assistant-` and a short random id, so a name they choose cannot take over a name the company uses.
+They may add one only while all of this holds, and when it does not the screen says which, in the gateway's words:
+
+- an owner has allowed their employees and not turned them off;
+- the operator's account is settled, where there are several owners;
+- they have fewer than ten.
+
+An employee can be added before its engine's version has passed the gateway's check. It answers once the version has passed, as above.
+
+An employee whose file was deleted or broken by hand still counts towards the ten; it is listed as "An employee that can no longer be read", and Remove takes it, and its file, away. Once removed, an employee's name is marked and never again an ordinary employee's, whatever is later done to a file of that name.
+
+Changing and removing stay possible when their employees are off, except to an engine or a model that was not ticked. Removing one takes it off its
+Todos in backlog and blocked, keeps its chats (which can still be read and take no more words), and is refused while it is working on a Todo.
+
+The display name is the member's own words and can reach other people, so it is one line of ordinary visible characters, at most 80. A member's employees
+are not in the roster, the organisation list, the search or a plugin's list that a company employee's turn or an owner's session can read (an owner in the app
+sees them in the organisation list). Where a name must show, in who wrote a comment or made a Todo, it shows as "Name (for Member, a board member)", and as "A removed employee (for Member, a board member)" once it is removed. The persona
+reaches nobody but that employee's own turn. Every event such an employee causes on a Todo (a move, giving or starting it, a delegation, an edit, a sub-Todo made under another) records its session beside the member's name, so the Todo page words it that way for everyone who can see
+it, the member included: a comment, an activity line, the creator, "last touched by" and the line that tells an owner whose employee made a Todo. Its role chip says Employee and names no session. The member's own writes carry no such words.
+
 ### A board member's chats with their employees
 
-Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`; the screens for it come later,
-and so does the route that makes a member's employee). A member lists, opens, starts, writes in, stops and archives the chats of their own
+Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`). A member lists, opens, starts, writes in, stops and archives the chats of their own
 employees that were held from the start. Any other chat, a scheduler run's included, is to them a chat that does not exist: the same answer
 as for an id nobody made. Search, the terminal, voice, files, attachments, copy and the queue's controls are not open to a member, and the
 socket they already have is sent only the words and changes of their own chats.
 
 - A message waits behind a turn that is running and never cuts it off. If their employees are off or at the limit, they are told so and
   nothing waits. A message sent to a chat that was stopped starts it again.
+- **Start on a Todo given to one of their employees** (`POST /api/member/todos/:id/start`) is refused when the engine's version is being checked or is not
+  available, with the words a chat says and the code `engine_unavailable`, and in the same way when their employees are off, at the limit, or on a model no longer
+  ticked: the Todo stays where it was and no session is made. One of their employees that starts or delegates to another of them is answered the same.
+  Started all the same, the Todo would turn blocked a moment later with the reason only in that employee's chat.
 - **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
   and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
   last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the employee's persona or which Todo a chat is about,
@@ -1190,8 +1256,8 @@ account and your choices are kept.
 A board member has a calendar of their own: **Calendar** at the top of their app, or `/calendar` on the instance's
 address. It is theirs alone: they cannot open anyone else's, and the operator cannot open theirs.
 
-They can do everything on this page with it, except ask an employee in a chat, which board members do not have, and what
-only the operator decides: the [limits](#costs-and-limits), which models and employees runs may use, and the Google
+They can do everything on this page with it, except ask a company employee in a chat (they chat only with
+[employees of their own](#a-board-members-own-employees), once an owner has allowed them) and what only the operator decides: the [limits](#costs-and-limits), which models and employees runs may use, and the Google
 client. Some parts also depend on their role on a board:
 
 - **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of

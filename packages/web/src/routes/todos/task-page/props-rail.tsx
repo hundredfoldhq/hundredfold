@@ -1,4 +1,5 @@
 import { ArrowUpRight, Calendar, CalendarClock, Clock, LoaderCircle, Send, UserRound } from "@/components/ui/icon"
+import { NO_DISPATCH } from "../board/dispatch-row"
 import type { Employee, LinkedSessionWire, WorkItemDetailWire } from "@/lib/api"
 import type { DepartmentRowWire } from "@/lib/department-api"
 import { useOpenSession } from "@/components/chat/file-open-context"
@@ -52,6 +53,7 @@ export interface RailPickers {
 }
 
 const LIVE_RAIL_STATES = new Set(["running", "waiting"])
+const NO_START = NO_DISPATCH
 
 export function PropsRail({
   detail,
@@ -107,15 +109,17 @@ export function PropsRail({
   // The board walk starts nothing on a personal board, whatever the switch says.
   const offersAutoStart = operatorControls && !item.personalBoard
   const showHolder = !!railSession && railSession.id !== holderId
-  const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || offersAutoStart || !!armed
+  // A member's own employee is started from their own route, which the session tree they have none of cannot say: the Todo being at rest is the offer.
+  const startsOwn = viewer === "member" && !!onDispatch && agentOf(item.assignee) !== null && !NO_START.has(item.status)
+  const showDispatch = showHolder || (!!dispatch && !dispatch.allowed) || (!!dispatch?.allowed && !!onDispatch) || offersAutoStart || !!armed || startsOwn
 
   const pick = (row: Parameters<NonNullable<RailPickers["rowFor"]>>[0]) => rowFor?.(row)
 
   const statusPick = pick("status")
   const prioPick = pick("priority")
   const assigneePick = pick("assignee")
-  // A board member has no employee of their own to give a personal Todo to yet, so the row is theirs only while one holds it.
-  const showAgent = !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null
+  // On their personal board a member's Agent row is theirs to change while they may give it; otherwise they see it only while one holds it.
+  const showAgent = !(item.personalBoard && viewer === "member") || agentOf(item.assignee) !== null || !!assigneePick
   const personPick = personRowFor(pick, item, viewer)
   const removeLabel = removePersonLabel(item, viewer)
   const agent = agentOf(item.assignee)
@@ -125,7 +129,7 @@ export function PropsRail({
   const duePick = pick("due")
   const dispatchLaterPick = pick("dispatchLater")
   // An armed Todo still has a future start date, which the gateway refuses a plain Dispatch for; pressing it there means now.
-  const dispatchOffered = !!onDispatch && (!!dispatch?.allowed || (!!armed && dispatch?.code === "TODO_START_DATE_AHEAD"))
+  const dispatchOffered = !!onDispatch && (!!dispatch?.allowed || startsOwn || (!!armed && dispatch?.code === "TODO_START_DATE_AHEAD"))
   const dispatchLaterOffered = !armed && item.status === "backlog" && !!dispatchLaterPick && (!!dispatch?.allowed || dispatch?.code === "TODO_START_DATE_AHEAD")
 
   return (
@@ -205,7 +209,7 @@ export function PropsRail({
       </div>}
 
       {/* Dispatch: who holds the Todo now, Open / Detach, or the button that starts it; and whether the board walk may. */}
-      {showDispatch && <RailKicker later>Dispatch</RailKicker>}
+      {showDispatch && <RailKicker later>{viewer === "member" ? "Start" : "Dispatch"}</RailKicker>}
       <div data-testid="rail-dispatch-group">
         {showHolder && railSession && (
           <button
@@ -278,7 +282,7 @@ export function PropsRail({
                 className="focus-outline relative -mx-2 flex min-h-[34px] items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left text-[length:var(--text-subheadline)] font-medium text-[var(--text-primary)] outline-none hover:bg-[var(--fill-quaternary)] disabled:cursor-wait disabled:text-[var(--text-tertiary)] max-md:min-h-11"
               >
                 {dispatchPending ? <LoaderCircle size={14} aria-hidden className="animate-spin text-[var(--text-tertiary)]" /> : <Send size={14} aria-hidden className="text-[var(--text-tertiary)]" />}
-                {dispatchPending ? "Starting Dispatcher…" : armed ? "Dispatch now" : "Dispatch"}
+                {viewer === "member" ? (dispatchPending ? "Starting…" : "Start") : dispatchPending ? "Starting Dispatcher…" : armed ? "Dispatch now" : "Dispatch"}
               </button>
             )}
             {dispatchLaterOffered && dispatchLaterPick && (

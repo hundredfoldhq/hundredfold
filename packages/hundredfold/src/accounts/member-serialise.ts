@@ -21,6 +21,7 @@ import { initDb } from "../shared/db.js";
 import { readDateOnlyOf, withDateOnly } from "../calendar/precision.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { TODO_ID_PATTERN } from "../work-items/id.js";
+import { MEMBER_NAME_PREFIX } from "../gateway/own-employee-words.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { boardOfTodo, creatorAccess, isClosedStatus, roleAtLeast } from "./member-access.js";
 import { openDecisionField } from "../gateway/work-item-payload.js";
@@ -225,10 +226,19 @@ export function memberHuman(person: string | null, viewer: Viewer): string | nul
   return memberIdOf(person) !== undefined ? memberWho(person, viewer) : null;
 }
 
+/**
+ * The employee a Todo is given to as a member reads it. A member's own employee that they removed, whose Todo in review or done keeps it, is
+ * no one: the app names an employee by what the roster says, and would show the file's name where its name was. Anything else is as it was.
+ */
+function memberAgent(assignee: string | null): string | null {
+  return assignee !== null && assignee.startsWith(MEMBER_NAME_PREFIX) && !isEmployee(assignee) ? null : assignee;
+}
+
 /** A Todo as a member reads it: the operator's row without the session-bearing `sourceRef`, budget, session creator or another board's name. */
 export function memberWorkItem<T extends WorkItem>(item: T, viewer: Viewer): T {
   return {
     ...item, sourceRef: null, budgetUsd: null, createdBy: memberWho(item.createdBy, viewer), department: memberDepartment(item.department, viewer),
+    assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
     ...creatorLabelOf(item),
     ...movedMarker(item, viewer),
@@ -272,6 +282,7 @@ function memberCompact(item: WorkItem, extras: CompactExtras, viewer: Viewer): R
     ...memberWaitingOn(waitingOn as string[] | undefined, viewer),
     labels: memberLabels(row.labels as Label[], viewer),
     createdBy: memberWho(item.createdBy, viewer),
+    assignee: memberAgent(item.assignee),
     humanAssignee: memberHuman(item.humanAssignee, viewer),
     department: memberDepartment(item.department, viewer),
     sourceRef: null,
@@ -441,12 +452,17 @@ function memberEventDetail(event: WorkItemEvent, viewer: Viewer): WorkItemEvent[
   return memberDetailValue(picked, viewer) as WorkItemEvent["detail"];
 }
 
-/** An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here. */
+/**
+ * An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here.
+ * A write by a board member's employee is stored as the member's, but one that goes through the calendar names the employee
+ * by its slug, as any employee's is: the words are the label, and the actor is the generic `agent`, never a slug the reader has no use for.
+ */
 function memberEvent(event: WorkItemEvent, createdBy: string, viewer: Viewer, creatorLabel?: string): WorkItemEvent {
   const label = event.kind === "created" ? creatorLabel : heldEventLabel(initDb(), event);
   return {
     id: event.id, workItemId: event.workItemId, kind: event.kind, fromStatus: event.fromStatus, toStatus: event.toStatus,
-    actor: memberEventActor(event, createdBy, viewer), detail: memberEventDetail(event, viewer), createdAt: event.createdAt,
+    actor: label && event.kind !== "created" && event.actor && !isMemberIdentity(event.actor) ? "agent" : memberEventActor(event, createdBy, viewer),
+    detail: memberEventDetail(event, viewer), createdAt: event.createdAt,
     ...(label ? { actorLabel: label } : {}),
   } as WorkItemEvent;
 }

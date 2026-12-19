@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { CHAT_DELTA_TYPES, type ChatChangeAction, type ChatChangedEvent, type ChatDeltaEvent, type ChatDeltaType } from "../shared/gateway-events.js";
 import { chatPersonOf } from "../sessions/held/member-chats.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf } from "./member-chat-access.js";
@@ -14,18 +15,21 @@ import { chatState, withoutPaths } from "./member-chat-view.js";
  */
 
 type ChatEvent =
-  | { kind: "changed"; sessionId: string; action: string }
-  | { kind: "delta"; sessionId: string; type: string; content: string; streamBlock?: number; offset?: number };
+  | { kind: "changed"; sessionId: string; action: ChatChangeAction }
+  | { kind: "delta"; sessionId: string; type: ChatDeltaType; content: string; streamBlock?: number; offset?: number };
+
+/** A frame a member's socket is sent, built as the shared registry types it: the browser's guard accepts these fields and no others. */
+export type ChatFrame = { event: "chat:changed"; payload: ChatChangedEvent } | { event: "chat:delta"; payload: ChatDeltaEvent };
 
 /** The session events that say something happened to a chat, and what the frame calls it. */
-const CHANGES: Readonly<Record<string, string>> = {
+const CHANGES: Readonly<Record<string, ChatChangeAction>> = {
   "session:created": "created", "session:started": "started", "session:updated": "updated", "session:completed": "completed",
   "session:interrupted": "interrupted", "session:stopped": "stopped", "session:archived": "archived", "session:deleted": "deleted",
   "queue:updated": "queued", "session:notification": "message",
 };
 
 /** The words an employee writes, and what went wrong: the only deltas a member is sent. */
-const DELTAS = new Set(["text", "text_snapshot", "error"]);
+const DELTAS: ReadonlySet<string> = new Set(CHAT_DELTA_TYPES);
 
 /** The fields of a delta that place it in its block, when it has them. */
 function placement(record: Record<string, unknown>): { streamBlock?: number; offset?: number } {
@@ -40,7 +44,7 @@ export function readChatEvent(event: string, payload: unknown): ChatEvent | unde
   if (typeof record.sessionId !== "string") return undefined;
   if (event === "session:delta") {
     if (typeof record.type !== "string" || !DELTAS.has(record.type) || typeof record.content !== "string") return undefined;
-    return { kind: "delta", sessionId: record.sessionId, type: record.type, content: record.content, ...placement(record) };
+    return { kind: "delta", sessionId: record.sessionId, type: record.type as ChatDeltaType, content: record.content, ...placement(record) };
   }
   const action = CHANGES[event];
   return action ? { kind: "changed", sessionId: record.sessionId, action } : undefined;
@@ -50,7 +54,7 @@ export function readChatEvent(event: string, payload: unknown): ChatEvent | unde
  * The frame this member is sent for a chat event, or undefined when it is not about their own chat. A deleted chat has no row left to read, so
  * it is theirs by its hold alone, and the frame says only that it is gone.
  */
-export function chatFrameFor(db: DatabaseType, userId: string, chat: ChatEvent): { event: string; payload: Record<string, unknown> } | undefined {
+export function chatFrameFor(db: DatabaseType, userId: string, chat: ChatEvent): ChatFrame | undefined {
   if (chatPersonOf(db, chat.sessionId) !== memberIdentity(userId)) return undefined;
   if (chat.kind === "changed" && chat.action === "deleted") return { event: "chat:changed", payload: { id: chat.sessionId, action: "deleted" } };
   const session = ownChatOf(db, userId, chat.sessionId);

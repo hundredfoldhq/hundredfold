@@ -108,7 +108,7 @@ describe("where none may be made", () => {
     expect(reply.body.planner).toEqual({ employee: null, offer: false, unavailable: "board_member" });
     expect([rows(), employeeFiles()]).toEqual(before);
     expect(fs.readFileSync(calendarFile({ slot: `user:${member.userId}` }), "utf-8")).toBe(template());
-    // Nor is one offered, or made by asking: the member's own come later.
+    // Nor is one offered, or made by asking: a member's scheduler plans without one.
     expect([(await mel("POST", "/api/calendar/planner", {})).status >= 400, rows()]).toEqual([true, before[0]]);
   });
 

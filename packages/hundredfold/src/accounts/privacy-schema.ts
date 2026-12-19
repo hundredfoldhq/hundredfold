@@ -69,6 +69,17 @@ CREATE TABLE IF NOT EXISTS personal_employees (
 )`;
 
 /**
+ * The employees of a board member's that were removed (call C88): a mark, so that the name is never an ordinary employee again whatever is done to a file
+ * of that name afterwards. No person and no display name: nothing personal outlives the account. A new table: nothing existing changes.
+ */
+export const REMOVED_MEMBER_EMPLOYEES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS removed_member_employees (
+  employee   TEXT PRIMARY KEY,
+  department TEXT NOT NULL,
+  removed_at TEXT NOT NULL
+)`;
+
+/**
  * The sessions started as a person's own employee, with whose employee it was then: what lets a chat of one that has since
  * been removed, or moved out of its department, keep reading nothing. A new table: nothing existing changes.
  */
@@ -108,6 +119,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_board_privacy_personal_owner ON board_priva
   { name: "session_requesters", tableDdl: SESSION_REQUESTERS_TABLE_DDL, ddl: `${SESSION_REQUESTERS_TABLE_DDL};` },
   { name: "session_private_marks", tableDdl: SESSION_PRIVATE_MARKS_TABLE_DDL, ddl: `${SESSION_PRIVATE_MARKS_TABLE_DDL};` },
   { name: "personal_employees", tableDdl: PERSONAL_EMPLOYEES_TABLE_DDL, ddl: `${PERSONAL_EMPLOYEES_TABLE_DDL};` },
+  { name: "removed_member_employees", tableDdl: REMOVED_MEMBER_EMPLOYEES_TABLE_DDL, ddl: `${REMOVED_MEMBER_EMPLOYEES_TABLE_DDL};` },
   { name: "personal_employee_sessions", tableDdl: PERSONAL_EMPLOYEE_SESSIONS_TABLE_DDL, ddl: `${PERSONAL_EMPLOYEE_SESSIONS_TABLE_DDL};` },
   { name: "session_people", tableDdl: SESSION_PEOPLE_TABLE_DDL, ddl: `${SESSION_PEOPLE_TABLE_DDL};` },
 ];

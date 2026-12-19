@@ -105,6 +105,18 @@ function spendRefusal(db: DatabaseType, allowance: MemberAllowance, person: stri
   return undefined;
 }
 
+/** What stops a member's next turn for money, in words for the owner reading that member's page in People: the refusal's own are the member's. */
+export function holdForOwner(db: DatabaseType, person: string, refusal: TurnRefusal): string {
+  const day = formatDay(refusal.startsAgain);
+  if (refusal.reason === "limit") {
+    return readAllowance(db, person)?.limitUsd === 0
+      ? "Their limit is $0, so nothing of theirs starts. Raise it to let them start."
+      : `They have used this month's allowance, so nothing of theirs starts until ${day}. Raise the limit to let them start sooner.`;
+  }
+  if (refusal.reason === "cost-unknown") return `What one of their turns cost this month is not known, so nothing of theirs starts until you save this, or until ${day}.`;
+  return refusal.message;
+}
+
 /**
  * Why a scheduler run on a member's calendar did not start, in words for whoever reads the run: the real reason, whatever skip
  * reason the run is filed under (the run table has none for these). Anything but the two a run can be stopped for is the refusal's own.

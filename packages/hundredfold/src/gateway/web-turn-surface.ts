@@ -91,7 +91,9 @@ export function createWebTurnSurface(options: WebTurnSurfaceOptions): TurnSurfac
       await (options.cronFire ? deliverCronAnswer : deliverConnectorReply)(session, text, options.connectors);
     },
     async waiting() {
-      // The dashboard reads the waiting state off the session row directly.
+      // The dashboard reads the waiting state off the session row directly. A screen that follows the socket and does not poll
+      // (a board member's) is told it changed: a retry that fails again puts the row back to `waiting` after the last frame it was sent.
+      emit("session:updated", { sessionId });
     },
     async settled(receipt: TurnReceipt) {
       emit("session:completed", {

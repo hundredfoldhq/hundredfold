@@ -1057,7 +1057,8 @@ describe("every way of writing into a session records who wrote", () => {
   const CALLERS_SAY_WHO: Record<string, string[]> = {
     "spawnSession(": ["gateway/api.ts", "gateway/held/chats.ts", "gateway/member-chats.ts", "board-hooks/actions.ts", "calendar/hooks/actions.ts", "calendar/runs/session.ts", "plugins/runtime.ts"],
     "runCronJob(": ["cron/scheduler.ts", "gateway/cron-api.ts"],
-    "startTodoDispatcher(": ["gateway/api.ts", "gateway/todo-redispatch.ts", "board-walk/walk.ts", "gateway/held/todos.ts", "gateway/member-start.ts"],
+    "startTodoDispatcher(": ["gateway/api.ts", "gateway/todo-redispatch.ts", "board-walk/walk.ts", "gateway/member-start.ts"],
+    "startPuttingInProgress(": ["gateway/held/todos.ts", "gateway/member-start.ts"],
     "wakeEmployeeOnTodo(": ["gateway/todo-comment-routing.ts", "decisions/service.ts", "gateway/todo-dispatch.ts"],
     "deliverIntoSessionOutcome(": ["gateway/todo-comment-routing.ts", "gateway/todo-session-tags.ts", "gateway/todo-employee-session.ts"],
   };

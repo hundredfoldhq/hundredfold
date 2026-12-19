@@ -17,7 +17,8 @@ import type { CreatorKeeps, MemberCreator } from "@/hooks/use-member-creator-kee
 import { PickerNote, PickerRow } from "./picker-shell"
 import { heldInPicker, OperatorAssignRow } from "./operator-assign-row"
 import { OPERATOR_ASSIGNEE } from "../util"
-import { noneOfYourOwn, offeredEmployees } from "../own-employees"
+import { offeredEmployees } from "../own-employees"
+import { NoneOfYourOwn } from "../none-of-your-own"
 
 /* Todos v2 slice 6 — the picker CONTENTS (design-doc §7.3): one component per
  * property, rendered by either shell (popover desktop / bottom sheet mobile).
@@ -87,7 +88,7 @@ export function PriorityPickerContent({
 
 /** Why no agent is listed, when none is. */
 function NoAgentsNote({ none, query, viewer }: { none: boolean; query: string; viewer: "operator" | "member" }) {
-  if (none) return <PickerNote><span className="text-[var(--text-secondary)]">{noneOfYourOwn(viewer)}</span></PickerNote>
+  if (none) return <PickerNote><span className="text-[var(--text-secondary)]"><NoneOfYourOwn viewer={viewer} /></span></PickerNote>
   return <PickerNote>No agent matches "{query.trim()}".</PickerNote>
 }
 
@@ -110,7 +111,7 @@ export function AssigneePickerContent({
   const personal = detail.workItem.personalBoard === true
   const current = heldInPicker(detail.workItem.assignee, offerOperator)
   const viewer = useViewer()
-  const offered = useMemo(() => offeredEmployees(employees, detail.workItem, viewer), [employees, detail.workItem, viewer])
+  const offered = useMemo(() => offeredEmployees(employees, detail.workItem), [employees, detail.workItem])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return offered

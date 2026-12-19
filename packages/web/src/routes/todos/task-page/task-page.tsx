@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useLocation, useNavigate, useParams } from "react-router-dom"
+import { agentOf } from "../assignee-circles"
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
@@ -30,6 +31,7 @@ import { freshestDispatch } from "./dispatch-verdict"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
 import { MovedLabel } from "../moved-label"
+import { isOwnEmployee, mayGive } from "../own-employees"
 import { MemberCreatorProvider } from "../pickers/picker-contents"
 import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
 import { isMemberIdentity } from "../attribution"
@@ -112,16 +114,23 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const member = useMember()
   const moved = item?.movedToAnotherBoard === true
   const canReopen = item?.status === "cancelled" && item.memberCanReopen === true
-  const caps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null)
+  const org = useOrg()
+  // Their own employees are the personal board's department's; the tree stays theirs to edit while every assignee in it is one of those.
+  const isOwn = useCallback((name: string) => isOwnEmployee(org.data?.employees ?? [], { department: item?.department ?? null, personalBoard: item?.personalBoard === true ? true : undefined }, name), [org.data?.employees, item?.department, item?.personalBoard])
+  const baseCaps = useTodoCapabilitiesFor(item?.department, rootNode, moved ? { canComment: item?.memberCanComment === true } : null, item?.personalBoard === true, isOwn)
   const memberGrants = useMemberGrants()
   const visibleToMembers = useVisibleToMembers(rootNode ? rootNode.department : item?.department, moved)
   // The operator changing who holds a Todo a board member made is told what that does to the member's access.
   const creatorIdentity = !member && rootNode && isMemberIdentity(rootNode.createdBy) ? rootNode.createdBy ?? null : null
   const memberCreator = useMemberCreator(creatorIdentity, rootNode?.id)
   // While that root is open its creator reads everything written on it, wherever it now sits.
-  const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? memberCreator.identity : null
+  const creatorReader = memberCreator && memberCreator.keeps !== "none" && rootNode && rootNode.status !== "done" && rootNode.status !== "cancelled" ? { identity: memberCreator.identity, byEmployee: rootNode.createdByLabel !== undefined } : null
 
-  const org = useOrg()
+  // An employee "Added before" holds it as the company's: the gateway lets a member only comment there, so none of giving or starting is offered.
+  const caps = useMemo(
+    () => (baseCaps.employee && item && !mayGive(org.data?.employees ?? [], item, "member") ? { ...baseCaps, employee: false } : baseCaps),
+    [baseCaps, item, org.data?.employees],
+  )
   const byName = useEmployeesByName(org.data?.employees)
   const departments = useDepartments()
 
@@ -206,9 +215,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
       // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
       if (detail?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
-      announce(result.reused ? "Dispatcher is already working" : "Dispatcher started")
+      announce(caps.memberMode ? "Started" : result.reused ? "Dispatcher is already working" : "Dispatcher started")
     },
-    onError: failWith("Couldn't start the Dispatcher"),
+    // A member is told in the gateway's own plain words, not the operator's "message their session".
+    onError: (error) => announce(caps.memberMode && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : caps.memberMode ? "Couldn't start it" : "Couldn't start the Dispatcher")),
   })
   // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
   // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
@@ -262,7 +272,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       sessionTree={sessionTree}
       dispatch={freshestDispatch(detail, sessionTree)}
       dispatchPending={dispatchTodo.isPending}
-      onDispatch={caps.operatorControls ? () => dispatchTodo.mutate() : undefined}
+      onDispatch={caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined}
       onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}
@@ -406,7 +416,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               {(visibleToMembers || creatorReader) && (
                 <div className="mt-2 flex flex-col gap-0.5">
                   {visibleToMembers && <VisibleToMembersHint testId="task-visibility-hint" />}
-                  {creatorReader && <VisibleToCreatorHint identity={creatorReader} testId="task-creator-hint" />}
+                  {creatorReader && <VisibleToCreatorHint reader={creatorReader} testId="task-creator-hint" />}
                 </div>
               )}
 
@@ -423,7 +433,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                 />
               )}
               {detail && caps.memberMode && (caps.close || canReopen) && (
-                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} onSet={pickers.transitionTo} />
+                <MemberCloseControl status={detail.workItem.status} canReopen={canReopen} openChildren={closeGate.openChildren} taken={detail.workItem.personalBoard === true} onSet={pickers.transitionTo} />
               )}
 
               {narrow && rail && <FoldedProperties open={properties.open} onToggle={properties.toggle} mobile={mobile}>{rail}</FoldedProperties>}
@@ -480,7 +490,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     ),
                     sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
                       ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
-                      : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>),
+                      : (member && agentOf(item.assignee) !== null && isOwn(item.assignee!)
+                        ? <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">Nothing shows here for an employee of your own. Its work, and the reason if it could not start, is in its chats under <Link to="/employees" className="underline">Employees</Link>.</p>
+                        : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>)),
                     files: () => (
                       <div className="pt-2">
                         <AttachmentsSection

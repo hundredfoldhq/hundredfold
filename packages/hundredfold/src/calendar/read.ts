@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { heldChangeLabels } from "../gateway/held/annotation.js";
 import { isPlaced } from "./apply.js";
 import { blockChangesSince, type CalendarChange } from "./changes.js";
 import { ignoredCalendars, listEvents, readExternalEvents } from "./google/events-store.js";
@@ -111,7 +112,7 @@ function movedKind(before: Image | null, after: Image | null): "added" | "remove
   return before.start === after.start && before.end === after.end ? null : "moved";
 }
 
-function movedEntry({ first, last }: Netted) {
+function movedEntry({ first, last }: Netted, labels: ReadonlyMap<string, string>) {
   const before = first.before as Image | null;
   const after = last.after as Image | null;
   const kind = movedKind(before, after);
@@ -120,7 +121,7 @@ function movedEntry({ first, last }: Netted) {
   return {
     kind, blockId: last.entityId, todoId: image.todoId, start: image.start, end: image.end,
     from: kind === "moved" ? { start: before!.start, end: before!.end } : null,
-    reason: last.reason, actor: last.actor, at: last.at,
+    reason: last.reason, actor: last.actor, ...(labels.has(last.id) ? { actorLabel: labels.get(last.id) } : {}), at: last.at,
   };
 }
 
@@ -129,7 +130,9 @@ export function changedSinceSeen(db: DatabaseType, owner: string, now: number) {
   const seen = db.prepare("SELECT changes_seen_at FROM calendar_owners WHERE owner = ?").pluck().get(owner) as string | null | undefined;
   const oldest = new Date(now - SEEN_WINDOW_MS).toISOString();
   const since = seen && seen > oldest ? seen : oldest;
-  const entries = netByBlock(blockChangesSince(db, owner, since), owner).map(movedEntry).filter((entry) => entry !== undefined);
+  const netted = netByBlock(blockChangesSince(db, owner, since), owner);
+  const labels = heldChangeLabels(db, netted.map(({ last }) => last));
+  const entries = netted.map((net) => movedEntry(net, labels)).filter((entry) => entry !== undefined);
   const titles = titlesOf(db, entries.map((entry) => entry.todoId));
   return entries.map((entry) => ({ ...entry, title: titles.get(entry.todoId) ?? null }));
 }

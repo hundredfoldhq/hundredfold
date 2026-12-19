@@ -7,7 +7,7 @@ import { isDepartmentArchived, usableDefaultDepartment } from './department-arch
 import { departmentBefore } from './board-of.js';
 import { notifyTodoChanged } from './live-events.js';
 import { announceTreeBelow } from './tree-announce.js';
-import type { WriteOrigin } from './origin.js';
+import { actorSession, type WriteOrigin } from './origin.js';
 import {
   appendWorkItemEvent,
   ensureDepartmentRegistered,
@@ -39,6 +39,8 @@ interface Assignment {
   actor?: string | null;
   /** The employee behind a `session:` actor, when the caller knows it. */
   actorEmployee?: string;
+  /** The session behind the write, when the actor is not its own name (a board member's employee writes as its member). */
+  actorSessionId?: string;
   origin?: WriteOrigin;
   /** Self-started sessions the reassignment took off the Todo. */
   releasedSessions?: string[];
@@ -48,7 +50,7 @@ interface Assignment {
  *  a status change. */
 function assignmentEvent(
   item: WorkItem,
-  { assignee, department, actor, actorEmployee, origin, releasedSessions = [] }: Assignment,
+  { assignee, department, actor, actorEmployee, actorSessionId, origin, releasedSessions = [] }: Assignment,
 ): AppendWorkItemEventInput {
   return {
     workItemId: item.id,
@@ -60,6 +62,7 @@ function assignmentEvent(
       assignee,
       department,
       ...(actorEmployee ? { actorEmployee } : {}),
+      ...actorSession(actorSessionId),
       ...(origin ? { origin } : {}),
       ...(releasedSessions.length > 0 ? { releasedSessions } : {}),
       todoProvenance: todoProvenanceSnapshot({ source: item.source, department, assignee }),
@@ -76,6 +79,8 @@ export interface AssignWorkItemOptions {
   origin?: WriteOrigin;
   /** The employee behind a `session:` actor, when the caller knows it. */
   actorEmployee?: string;
+  /** The session behind the write, when `actor` is not its own name (a board member's employee writes as its member): kept on the audit row. */
+  actorSessionId?: string;
   /** The caller announces the Todo's change itself, with where its board was (the assign route does), so the move is not announced twice. */
   announcesMove?: boolean;
 }
@@ -145,7 +150,7 @@ export function assignWorkItem(
   assignee: string | null,
   assigneeDepartment: string | null,
   actor?: string | null,
-  { origin, actorEmployee, announcesMove }: AssignWorkItemOptions = {},
+  { origin, actorEmployee, actorSessionId, announcesMove }: AssignWorkItemOptions = {},
 ): WorkItem | undefined {
   const db = initDb();
   /** The department a root's board was in before this assignment moved it, for a board member's feed. */
@@ -174,7 +179,7 @@ export function assignWorkItem(
     // keep the new owner's dispatch refused and keep deriving the Todo's status.
     settleOwnershipAfterAssign(db, item, assignee, department, actor);
     const releasedSessions = releaseSelfStartedLinks(db, id, { exceptEmployee: assignee ?? undefined });
-    const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, origin, releasedSessions }));
+    const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, actorSessionId, origin, releasedSessions }));
     leftBoard = departmentBefore(item) !== department ? departmentBefore(item) : undefined;
     return { item: getWorkItem(id)!, escalated: false, event };
   });

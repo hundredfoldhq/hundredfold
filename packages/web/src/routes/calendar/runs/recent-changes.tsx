@@ -34,7 +34,9 @@ function Heading({ change, byName }: { change: RecentChangeWire; byName: ByName 
     <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12.5px] font-semibold tabular-nums">
       {whenText(change.at, at)}
       <span className="min-w-0 break-words font-normal text-[var(--text-secondary)]">
-        {namedWho(change) ?? <EventActor actor={change.actor} byName={byName}>{nameOf(change.actor, byName, viewer)}</EventActor>}
+        {change.actorLabel
+          ? <EventActor actor={change.actor} label={change.actorLabel} byName={byName}>{null}</EventActor>
+          : namedWho(change) ?? <EventActor actor={change.actor} byName={byName}>{nameOf(change.actor, byName, viewer)}</EventActor>}
       </span>
     </p>
   )

@@ -286,6 +286,14 @@ describe("the operator assigning or moving a Todo a member created", () => {
     await waitFor(() => expect(within(picker).getByTestId("picker-member-creator-note").textContent).toBe(WARNING))
   })
 
+  it("says whose employee made an open Todo the member reads, when it did", async () => {
+    principal = { kind: "operator" }
+    setup(full("PLT-1", { department: null, createdByLabel: "Pat (for Mia Member, a board member)" }))
+    await waitFor(() => expect(screen.getByTestId("task-creator-hint").textContent).toBe("Visible to Mia Member, whose employee created it"))
+    await openTaskTab("Comments")
+    expect(screen.getByTestId("composer-creator-hint").textContent).toBe("Visible to Mia Member, whose employee created it")
+  })
+
   it("tells the operator who reads an open Todo a member created, wherever it sits, and not once it is closed", async () => {
     principal = { kind: "operator" }
     const first = setup(full("PLT-1", { department: null }))

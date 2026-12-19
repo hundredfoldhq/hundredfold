@@ -253,6 +253,8 @@ export interface BlockChangeWire {
   reason: string | null
   reasonWithheld?: true
   actor: string
+  /** As on `RecentChangeWire`. The status panel names nobody, so nothing draws it. */
+  actorLabel?: string
   at: string
 }
 
@@ -267,6 +269,8 @@ export interface RecentChangeWire {
   at: string
   /** `user:<id>`, `@operator`, `employee:<slug>`, `session:<id>`, `placer`, `run:<id>` or `google`; a member reads plainer words. */
   actor: string
+  /** Who made it, when a board member's employee did, in the words a Todo's activity uses ("Pat (for Mia, a board member)"). The words are drawn as given. */
+  actorLabel?: string
   source: ChangeSourceWire
   entity: ChangeEntityWire
   entityId: string

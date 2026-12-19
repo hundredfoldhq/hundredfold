@@ -17,6 +17,7 @@ import { createWorkItemIdempotent } from "../../work-items/create-idempotency.js
 import { holdLiveSignalsUntilCommit } from "../../work-items/live-events.js";
 import { isTodoId } from "../../work-items/id.js";
 import { memberSourceRef } from "../../work-items/member-identity.js";
+import { actorSession } from "../../work-items/origin.js";
 import { writeTodoPerson } from "../../work-items/todo-people.js";
 import {
   WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemBySourceRef, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
@@ -28,11 +29,11 @@ import { workItemTreePayload } from "../work-item-payload.js";
 import { readStartAtField, readStoredDate, readWorkItemQueryParams } from "../work-item-query.js";
 import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
-import { preSpawnRefusal, startTodoDispatcher } from "../todo-dispatch.js";
+import { preSpawnRefusal } from "../todo-dispatch.js";
 import { BLOCKED_NEEDS_COMMENT, blockedNeedsTag, blockerCommentFor } from "../../work-items/blocker-comment.js";
 import { blockerAddressee } from "../../work-items/blocker-addressee.js";
 import { parseMentions } from "../../work-items/mentions.js";
-import { memberStartRefusal } from "../member-start.js";
+import { memberStartRefusal, ownEmployeeRefusal, startPuttingInProgress } from "../member-start.js";
 import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { listSessionsByWorkItem } from "../../sessions/registry.js";
@@ -211,6 +212,7 @@ function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWo
     ...(input.parentId ? {} : { department: board, createdOnBoard: board }),
     source: "connector" as const, sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`),
     parentId: input.parentId, ...(input.priority !== undefined ? { priority: input.priority } : {}), createdBy: actorOfHeld(held),
+    ...actorSession(held.session.id),
   };
 }
 
@@ -432,7 +434,7 @@ export async function setStatus(held: HeldContext): Promise<void> {
       const blocker = blockerFor(held, getWorkItem(item.id) ?? item, to, body.blockKind);
       if ("error" in blocker) throw new BlockerRefusedError(blocker.error);
       return transition(item.id, to as never, actorOfHeld(held), {
-        agent: true, callerSessionId: held.session.id, ...(blocker.blockerCommentId ? { detail: { blockerCommentId: blocker.blockerCommentId } } : {}),
+        agent: true, callerSessionId: held.session.id, detail: { ...(blocker.blockerCommentId ? { blockerCommentId: blocker.blockerCommentId } : {}), ...actorSession(held.session.id) },
         ...(typeof body.blockKind === "string" ? { blockKind: body.blockKind as never } : {}),
       });
     }).immediate());
@@ -469,7 +471,7 @@ export async function assignTodo(held: HeldContext): Promise<void> {
   try {
     const assigned = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       assertWritableTodo(db, held.userId, found.item.id);
-      return assignWorkItem(found.item.id, body.assignee as string, boardOfTodo(found.item), actorOfHeld(held), { actorEmployee: held.employee, announcesMove: false });
+      return assignWorkItem(found.item.id, body.assignee as string, boardOfTodo(found.item), actorOfHeld(held), { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false });
     }).immediate());
     if (!assigned) return notFound(held.res);
     emitTodoProjectionEvent(held.context, found.item.id, "assigned");
@@ -479,6 +481,17 @@ export async function assignTodo(held: HeldContext): Promise<void> {
   }
 }
 
+/** Why the colleague this session would start could not take the turn: asked as the member's own Start asks it, before anything is made or moved. */
+const cannotRun = (held: HeldContext, employee: string | null | undefined) =>
+  (employee ? ownEmployeeRefusal(held.db, held.context.getConfig(), held.person, employee) : undefined);
+
+/** Why this session may not start the Todo's employee now, or undefined: out of its reach, a Todo that is not started, or one that could not take the turn. */
+function startRefused(held: HeldContext, item: WorkItem): { status: number; body: object } | undefined {
+  const unreached = dispatchRefusal(held.db, item, item.assignee ?? null, starterOf(held));
+  if (unreached) return { status: 409, body: { error: unreached.message, code: unreached.code } };
+  return memberStartRefusal(held.db, held.userId, item) ?? cannotRun(held, item.assignee);
+}
+
 export async function startTodo(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
@@ -486,12 +499,10 @@ export async function startTodo(held: HeldContext): Promise<void> {
   if (body.at !== undefined) return json(held.res, { error: "A later start is not available to this assistant" }, 403);
   const item = found.item;
   if (!onPersonalBoard(held, item)) return json(held.res, { error: "A Todo is started on its person's personal board only" }, 403);
-  const refused = dispatchRefusal(held.db, item, item.assignee ?? null, starterOf(held));
-  if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
-  const barred = memberStartRefusal(held.db, held.userId, item);
-  if (barred) return json(held.res, barred.body, barred.status);
-  const started = startTodoDispatcher(item, held.context, {
-    actor: actorOfHeld(held), by: starterOf(held), behind: behindOf(held),
+  const refused = startRefused(held, item);
+  if (refused) return json(held.res, refused.body, refused.status);
+  const started = startPuttingInProgress(item, held.context, {
+    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held),
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
   });
   json(held.res, started.body, started.status);
@@ -550,13 +561,15 @@ function startJudged(held: HeldContext, item: WorkItem, employee: string): boole
   return false;
 }
 
-/** The Todo a delegation works on (none for a new one), once the employee is judged reachable; undefined (answered) when it is not. */
+/** The Todo a delegation works on (none for a new one), once the employee is judged reachable and able to take the turn; undefined (answered) when it is not. */
 function delegatedAt(held: HeldContext, request: DelegateRequest, personal: string): { item: WorkItem | undefined } | undefined {
   const item = request.workItemId === undefined ? undefined : namedTodo(held, request.workItemId);
   if (request.workItemId !== undefined && !item) return undefined;
   const unreached = dispatchRefusal(held.db, item ?? { id: "", rootId: "", department: personal }, request.employee, starterOf(held));
   if (unreached) return void json(held.res, { error: unreached.message, code: unreached.code }, 409);
-  return item && !startJudged(held, item, request.employee) ? undefined : { item };
+  if (item && !startJudged(held, item, request.employee)) return undefined;
+  const unrunnable = cannotRun(held, request.employee);
+  return unrunnable ? void json(held.res, unrunnable.body, unrunnable.status) : { item };
 }
 
 /** A delegation sent again with the key of one that was made is answered as the first was: the Todo it made and the session it started, and nothing more. */
@@ -592,10 +605,10 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
     const target = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       if (item) assertWritableTodo(db, held.userId, item.id);
       const base = item ?? newDelegatedTodo(held, request, personal, db);
-      return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, announcesMove: false }) ?? base;
+      return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false }) ?? base;
     }).immediate());
-    const started = startTodoDispatcher(target, held.context, {
-      actor, by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+    const started = startPuttingInProgress(target, held.context, {
+      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);

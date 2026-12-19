@@ -8,6 +8,8 @@ import type { PersonalWorld } from "./personal-world.js";
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-chat-routes-"));
 
 vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
+// This file is about chats: with the list of attempts unfinished a member cannot make an employee, and the list says so (the open state is in member-employees-make.test.ts).
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: false }));
 
 /**
  * T117, the routes (call C95): a board member lists, opens, starts, writes in, stops and archives the chats of their own employees that
@@ -156,7 +158,7 @@ describe("a member's own chats", () => {
     expect(read.status, read.text).toBe(200);
     expect(read.body.chats.map((chat: { id: string }) => chat.id)).toContain(mel);
     expect(read.body.employees.map((employee: { name: string }) => employee.name).sort()).toEqual([PLANNER, SCRIBE]);
-    // Members cannot make an employee yet, and the list is where the screen is told so.
+    // With the list of attempts unfinished (set above) they cannot make an employee, and the list is where the screen is told so.
     expect(read.body.mayMakeEmployees).toBe(false);
     for (const chat of read.body.chats) expect([PLANNER, SCRIBE]).toContain(chat.employee);
     const ids = new Set(read.body.chats.map((chat: { id: string }) => chat.id));
@@ -221,6 +223,39 @@ describe("a member's own chats", () => {
     expect(opened.body.messages.map((m: { role: string; content: string }) => [m.role, m.content])).toEqual([["user", "What is on today?"], ["assistant", "A quiet day."]]);
     expect(opened.text).not.toContain("private reasoning");
     expect(opened.body.chat).toMatchObject({ id, employee: PLANNER, archived: false, stopped: null });
+  });
+
+  it("read as an ordinary answer, not as an error, while the check has not let the employee answer yet, and still after it has", async () => {
+    const { BEING_CHECKED } = await import("../../sessions/held/version-gate.js");
+    // As the gateway leaves a turn the check refused: the stored refusal with its "⛔ ", and the session in `error` with the same words.
+    const refuse = (id: string, words: string): void => {
+      registry.insertMessage(id, "user", "What is on today?");
+      registry.insertMessage(id, "assistant", `⛔ ${words}`);
+      registry.updateSession(id, { status: "error", lastError: words });
+    };
+    const waiting = heldChat(cleo, PLANNER);
+    refuse(waiting, BEING_CHECKED);
+    const failing = heldChat(cleo, PLANNER);
+    refuse(failing, "The engine stopped: out of credit");
+    for (const [label, read] of [["opened", async (id: string) => (await mine("GET", `/api/member/chats/${id}`)).body.chat],
+      ["listed", async (id: string) => (await mine("GET", "/api/member/chats?limit=200")).body.chats.find((chat: { id: string }) => chat.id === id)]] as const) {
+      const chat = await read(waiting);
+      expect([label, chat.status, chat.error]).toEqual([label, "idle", undefined]);
+      expect(chat.closed).toBe(false);
+      const other = await read(failing);
+      expect([label, other.status, other.error]).toEqual([label, "error", "The engine stopped: out of credit"]);
+    }
+    const words = (id: string) => mine("GET", `/api/member/chats/${id}`).then((opened) => opened.body.messages.map((m: { role: string; content: string }) => [m.role, m.content]));
+    expect(await words(waiting)).toEqual([["user", "What is on today?"], ["assistant", BEING_CHECKED]]);
+    // Any other refusal keeps its "⛔ ".
+    expect(await words(failing)).toEqual([["user", "What is on today?"], ["assistant", "⛔ The engine stopped: out of credit"]]);
+    // The session's own row is as it was: an owner reads the error.
+    expect(registry.getSession(waiting)).toMatchObject({ status: "error", lastError: BEING_CHECKED });
+    expect(h.db.prepare("SELECT content FROM messages WHERE session_id = ? AND role = 'assistant'").pluck().get(waiting)).toBe(`⛔ ${BEING_CHECKED}`);
+    // After the check passes the next turn ends well: the chat says idle, and the earlier answer stays an answer.
+    registry.updateSession(waiting, { status: "idle", lastError: null });
+    expect((await mine("GET", `/api/member/chats/${waiting}`)).body.chat).toMatchObject({ status: "idle" });
+    expect(await words(waiting)).toEqual([["user", "What is on today?"], ["assistant", BEING_CHECKED]]);
   });
 
   it("are started with one of their own employees, which holds the chat from the start and has the member alone behind it", async () => {
