@@ -669,7 +669,8 @@ is going, and earlier runs cannot be undone.
 ## Agents and your calendar
 
 While the calendar is on, employees have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
-Friday afternoon free and move what was there." Board members have no chats; theirs is reached through a remote connector.
+Friday afternoon free and move what was there." A board member asks one of [their own employees](#a-board-members-own-employees), once an owner has allowed them, or reaches
+their calendar through a remote connector.
 
 **What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add blocked
 time (a Block time, an Unavailable, a Fixed event or Days off), with its note, change one day's hours, skip one Todo of a repeating one, make a Google event a Todo, unlink or ignore
@@ -1255,8 +1256,8 @@ account and your choices are kept.
 A board member has a calendar of their own: **Calendar** at the top of their app, or `/calendar` on the instance's
 address. It is theirs alone: they cannot open anyone else's, and the operator cannot open theirs.
 
-They can do everything on this page with it, except ask an employee in a chat, which board members do not have, and what
-only the operator decides: the [limits](#costs-and-limits), which models and employees runs may use, and the Google
+They can do everything on this page with it, except ask a company employee in a chat (they chat only with
+[employees of their own](#a-board-members-own-employees), once an owner has allowed them) and what only the operator decides: the [limits](#costs-and-limits), which models and employees runs may use, and the Google
 client. Some parts also depend on their role on a board:
 
 - **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of
