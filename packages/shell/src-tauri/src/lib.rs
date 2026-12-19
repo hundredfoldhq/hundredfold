@@ -14,6 +14,8 @@ mod ios;
 mod linux_keys;
 #[cfg(target_os = "linux")]
 mod linux_media;
+#[cfg(target_os = "linux")]
+mod linux_resize;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
@@ -40,6 +42,7 @@ const BRIDGE_SCRIPT: &str = r#"
 (() => {
   const internals = window.__TAURI_INTERNALS__;
   if (!internals || window.__HUNDREDFOLD_NATIVE__) return;
+  /*corners*/
   // A Tauri channel numbers what it sends, and a message over 8 KB (a terminal snapshot) reaches the page by
   // a fetch that finishes after the small messages sent behind it. Tauri's own JS channel puts them back in
   // order by that number; this one has to, or a console's `ready` and first output would arrive ahead of the
@@ -145,12 +148,14 @@ const NOTICE_METHODS: &str = "";
 /// (window_chrome.rs). Desktop only, and through the window plugin's own commands: the main
 /// window's capability grants exactly the ones used here. `state()` reads the real maximised and
 /// fullscreen state; `onState` calls back whenever the window is resized, which is every time either
-/// changes, and resolves to the function that stops listening.
+/// changes, and resolves to the function that stops listening. `roundedCorners` asks the page to round the
+/// window's corners, where the OS does not (window_chrome.rs).
 #[cfg(desktop)]
 const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
         minimize: () => internals.invoke('plugin:window|minimize'),
         toggleMaximize: () => internals.invoke('plugin:window|toggle_maximize'),
         close: () => internals.invoke('plugin:window|close'),
+        roundedCorners: /*rounded*/,
         state: async () => ({
           maximized: await internals.invoke('plugin:window|is_maximized'),
           fullscreen: await internals.invoke('plugin:window|is_fullscreen'),
@@ -169,6 +174,10 @@ const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
 #[cfg(not(desktop))]
 const WINDOW_METHODS: &str = "";
 
+/// Marks the document rounded before its first paint: WebKitGTK keeps a corner that was once painted on screen, so the
+/// page cannot add the clip later (window-chrome-state.ts follows the window from there).
+const ROUND_FROM_THE_START: &str = "document.documentElement?.setAttribute('data-window-corners', 'rounded');";
+
 /// The OS the shell runs on, which the page reads to decide Command or Control as the primary modifier
 /// (a WebView's user agent names its engine, not always the OS). One of `macos`, `windows`, `linux`, `ios`, `android`.
 const PLATFORM: &str = std::env::consts::OS;
@@ -179,12 +188,14 @@ fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
     tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS
 }
 
-fn bridge_script() -> String {
+fn bridge_script(page_rounds_corners: bool) -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
         .replace("/*voice*/", VOICE_METHODS)
         .replace("/*notices*/", NOTICE_METHODS)
         .replace("/*window*/", WINDOW_METHODS)
+        .replace("/*rounded*/", if page_rounds_corners { "true" } else { "false" })
+        .replace("/*corners*/", if page_rounds_corners { ROUND_FROM_THE_START } else { "" })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -272,9 +283,13 @@ pub fn run() {
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(390.0, 480.0);
             #[cfg(desktop)]
-            let builder = window_chrome::apply(builder);
+            let page_rounds_corners = window_chrome::page_rounds_corners();
+            #[cfg(not(desktop))]
+            let page_rounds_corners = false;
+            #[cfg(desktop)]
+            let builder = window_chrome::apply(builder, page_rounds_corners);
             let window = builder
-                .initialization_script(bridge_script())
+                .initialization_script(bridge_script(page_rounds_corners))
                 .on_navigation(move |url| match navigation::decide(url) {
                     navigation::NavigationDecision::Local => true,
                     navigation::NavigationDecision::External => {
@@ -297,6 +312,8 @@ pub fn run() {
                 {
                     linux_keys::install(&window);
                     linux_media::install(&window);
+                    linux_resize::install(&window);
+                    window_chrome::follow_full_screen(&window);
                 }
                 if probe::requested() {
                     probe::open(app.handle())?;
@@ -315,7 +332,7 @@ mod tests {
 
     #[test]
     fn the_bridge_exposes_voice_on_mobile_only() {
-        let script = bridge_script();
+        let script = bridge_script(false);
         assert!(
             script.contains("stream:"),
             "the common entries are always there"
@@ -330,10 +347,21 @@ mod tests {
 
     #[test]
     fn the_bridge_exposes_window_controls_on_desktop_only() {
-        let script = bridge_script();
+        let script = bridge_script(false);
         assert_eq!(script.contains("windowControls"), cfg!(desktop));
         assert_eq!(script.contains("plugin:window|toggle_maximize"), cfg!(desktop));
         assert!(!script.contains("/*window*/"));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn the_bridge_says_whether_the_page_rounds_the_corners() {
+        let (rounded, square) = (bridge_script(true), bridge_script(false));
+        assert!(rounded.contains("roundedCorners: true,"));
+        assert!(rounded.contains(super::ROUND_FROM_THE_START), "before the page's first paint");
+        assert!(square.contains("roundedCorners: false,"));
+        assert!(!square.contains("data-window-corners"));
+        assert!(!rounded.contains("/*corners*/") && !square.contains("/*corners*/"));
     }
 
     #[cfg(desktop)]
@@ -351,7 +379,7 @@ mod tests {
 
     #[test]
     fn the_bridge_names_the_os_the_page_reads_its_modifier_from() {
-        let script = bridge_script();
+        let script = bridge_script(false);
         assert!(
             script.contains(&format!("platform: '{}'", std::env::consts::OS)),
             "the bridge carries the OS"

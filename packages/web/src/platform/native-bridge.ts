@@ -69,6 +69,8 @@ export interface NativeWindowControls {
   minimize(): Promise<void>
   toggleMaximize(): Promise<void>
   close(): Promise<void>
+  /** The page rounds the window's corners: the OS does not, and the window behind them is transparent (Linux). */
+  roundedCorners?: boolean
   state(): Promise<NativeWindowState>
   onState(onChange: () => void): Promise<() => void>
 }

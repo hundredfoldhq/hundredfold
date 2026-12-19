@@ -159,9 +159,9 @@ describe('WindowControls', () => {
     const narrow = render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')!
     expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
     expect(narrow.getAttribute('data-tauri-drag-region')).toBe('')
-    // Below 64rem the phone layout clears the row through its top inset; above it the cutout shows.
-    expect(chromeCss).toMatch(/@media \(max-width: 63\.999rem\) \{\s*html\[data-window-chrome="custom-controls"\],\s*html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);/)
-    expect(chromeCss).toMatch(/@media \(min-width: 64rem\) \{[^@]*\[data-window-controls-cutout\] \{\s*display: block;/)
+    // Below 701px the phone layout clears the row through its top inset; above it the cutout shows.
+    expect(chromeCss).toMatch(/@media \(max-width: 700\.99px\) \{\s*html\[data-window-chrome="custom-controls"\],\s*html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);/)
+    expect(chromeCss).toMatch(/@media \(min-width: 701px\) \{[^@]*\[data-window-controls-cutout\] \{\s*display: block;/)
   })
 
   it('lays the narrow strip over the phone headers that paint the row, and under dialogs and sheets', async () => {

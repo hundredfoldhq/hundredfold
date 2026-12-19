@@ -128,7 +128,7 @@ describe("bundled Tauri shell", () => {
     const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
     const chrome = readFileSync(resolve(here, "src-tauri/src/window_chrome.rs"), "utf8")
     // The one place the main window's builder is configured for its frame, behind desktop only.
-    expect(library).toContain("window_chrome::apply(builder)")
+    expect(library).toContain("window_chrome::apply(builder, page_rounds_corners)")
     expect(chrome).toContain(".decorations(settings().decorations)")
     expect(chrome).toContain("tauri::TitleBarStyle::Overlay")
     expect(chrome).toContain(".hidden_title(true)")

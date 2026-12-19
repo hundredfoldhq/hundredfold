@@ -38,7 +38,7 @@ const PALETTE = [
   "flex flex-col overflow-hidden p-0 gap-0 border-0",
   // `sm:max-w-lg` is in the dialog's own base class, so the wide cap needs the
   // same breakpoint to win — a bare max-width loses to it above 640px.
-  "top-[88px] translate-y-0 w-[880px] max-w-[calc(100%-2rem)] sm:max-w-[880px] h-[560px]",
+  "top-[88px] translate-y-0 w-[880px] max-w-[calc(100%-2rem)] sm:max-w-[min(880px,calc(100%-2rem))] h-[560px]",
   "rounded-[var(--radius-2xl)]",
   "max-[480px]:top-0 max-[480px]:left-0 max-[480px]:translate-x-0",
   "max-[480px]:h-[100dvh] max-[480px]:w-full max-[480px]:max-w-full max-[480px]:rounded-none",

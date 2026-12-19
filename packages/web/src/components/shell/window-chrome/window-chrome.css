@@ -6,16 +6,30 @@
  *   html[data-window-chrome="macos-overlay"]   the native window buttons sit in the page's top left, which it keeps clear
  *   html[data-window-chrome="custom-controls"] the page draws minimise / maximise / close at the top right
  *   html[data-window-fullscreen]               macOS hides its buttons in native fullscreen
+ *   html[data-window-corners="rounded"]        the page rounds the window's corners now (Linux, not maximised)
+ *
+ * The workspace is the phone's layout below 701px and the panes' from there up: in this window `md` and `lg` both
+ * start at 701px (globals.css), as lib/tab-layout-width.ts does.
  *
  * --window-top-row-height is the page's top row: the 8px the panes are inset from the window's edge plus their
  * 34px bars, whose middle is 25px down. The shell's window_chrome.rs mirrors both (TOP_ROW_HEIGHT, TOP_ROW_MIDDLE)
  * to put the macOS buttons on that middle; a shell test keeps the two in step.
  */
 :root {
+  --window-corner-radius: 12px;
   --window-top-row-height: 42px;
   --window-controls-inset-right: 0px;
   --window-controls-inset-left: 0px;
   --window-controls-notch: 0px;
+}
+
+/*
+ * Linux draws a window with no frame as the bare rectangle, so the page rounds it: the window is transparent and the
+ * clip on the root leaves its corners out, dialogs and fixed layers included. A window that fills the screen is square
+ * (window-chrome-state.ts, which also says why the clip must come before the first paint).
+ */
+html[data-window-corners="rounded"] {
+  clip-path: inset(0 round var(--window-corner-radius));
 }
 
 /*
@@ -31,7 +45,7 @@
 html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
   --window-controls-inset-left: calc(64px + 16px);
 }
-@media (min-width: 64rem) {
+@media (min-width: 701px) {
   html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
     --window-controls-notch: calc(var(--window-controls-inset-left) - 3.5rem);
   }
@@ -48,11 +62,11 @@ html[data-window-chrome="custom-controls"] {
 }
 
 /*
- * Below 64rem the workspace is the phone's, edge to edge, and its headers fill the top row. The controls get a row of
+ * Below 701px the workspace is the phone's, edge to edge, and its headers fill the top row. The controls get a row of
  * their own there, on macOS's left as on Windows' and Linux's right: the phone's top inset, which every phone surface
  * already clears for a notch, becomes that row.
  */
-@media (max-width: 63.999rem) {
+@media (max-width: 700.99px) {
   html[data-window-chrome="custom-controls"],
   html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
     --safe-top: var(--window-top-row-height);
@@ -65,7 +79,7 @@ html[data-window-chrome="custom-controls"] {
  * row stops a gutter short of them with a rounded corner, and the pane picks up again below them with another
  * (the cutout's shape is in window-controls.tsx). The pane's row leaves the cutout's width free.
  */
-@media (min-width: 64rem) {
+@media (min-width: 701px) {
   html[data-window-chrome="custom-controls"] {
     /* A lone pane is the sheet, which has no ring; split panes carry theirs, accented on the focused one (globals.css). */
     --window-controls-cutout-ring: transparent;
@@ -95,7 +109,7 @@ html[data-window-chrome="custom-controls"] {
  * one piece with it. The bar's divider (globals.css, [data-pane-bar]) is an inset shadow, which stops at the border,
  * so here it is drawn as a 1px line over the whole box and runs on under the corner as well.
  */
-@media (min-width: 64rem) {
+@media (min-width: 701px) {
   html[data-window-chrome="macos-overlay"]:has([data-chat-list-column="closed"]) [data-pane-top-left] [data-window-top-row] {
     border-left: var(--window-controls-notch) solid transparent;
   }
@@ -110,8 +124,8 @@ html[data-window-chrome="custom-controls"] {
 }
 
 /* The sidebar's header is a row of its own with the 8px inset above it: its middle is the bars' middle too. (The phone
-   list below 64rem keeps its top inset, which clears the controls' row.) */
-@media (min-width: 64rem) {
+   list below 701px keeps its top inset, which clears the controls' row.) */
+@media (min-width: 701px) {
   html[data-window-chrome] [data-chat-list-controls] {
     padding-top: 0;
   }

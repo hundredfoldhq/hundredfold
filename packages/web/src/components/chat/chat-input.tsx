@@ -14,6 +14,7 @@ import {
 import { useChatDraft } from './use-chat-draft'
 import { isCoarsePointer } from '@/lib/terminal-input'
 import { refuseOversizeAttachments } from '@/lib/native-attachment-limit'
+import { mdMinWidth } from '@/lib/tab-layout-width'
 import { Queue } from '@/components/ui/icon'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -264,7 +265,7 @@ export function ChatInput({
   useEffect(() => {
     if (!isActive || !focusTrigger || focusTrigger <= handledFocusTriggerRef.current) return
     handledFocusTriggerRef.current = focusTrigger
-    if (window.innerWidth < 768) return
+    if (window.innerWidth < mdMinWidth()) return
     // A remounted composer replays its chat's last request; the keyboard walking a tab strip keeps the focus.
     const raf = requestAnimationFrame(() => { if (!keyboardOnTabStrip(document.activeElement)) textareaRef.current?.focus() })
     return () => cancelAnimationFrame(raf)

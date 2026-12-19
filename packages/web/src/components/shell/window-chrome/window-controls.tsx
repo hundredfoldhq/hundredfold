@@ -76,7 +76,7 @@ function WindowControlsCutout() {
 
 /**
  * The top of a screen that has no top row of its own: an empty strip that moves the window, clear of the window
- * controls. The pairing screen has it at every width. The workspace has it only where it is narrower than 64rem
+ * controls. The pairing screen has it at every width. The workspace has it only where it is narrower than 701px
  * (`narrowOnly`): its phone layout leaves the top row empty for the controls (window-chrome.css), but the phone
  * headers paint that inset at z-10, so the strip sits above them (45, over the chrome and below dialogs and sheets;
  * overlay-layers.ts). On a wide window the sidebar header and pane strips are the drag space. In macOS's native

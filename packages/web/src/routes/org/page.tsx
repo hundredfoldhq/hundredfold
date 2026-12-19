@@ -187,8 +187,8 @@ export default function OrgPage() {
 
         {/* Detail panel: it floats over the map, so it is an overlay, inset from the tab's edges from sm up. */}
         {panelOpen && (
-          <div className="absolute top-0 right-0 bottom-0 left-0 sm:left-auto sm:top-[var(--space-3)] sm:right-[var(--space-3)] sm:bottom-[var(--space-3)] z-30">
-            <div className="w-full sm:w-[420px] lg:w-[468px] xl:w-[520px] max-w-[100vw] h-full overflow-y-auto bg-overlay flex flex-col shadow-overlay sm:rounded-[var(--radius-xl)]">
+          <div className="absolute top-0 right-0 bottom-0 left-0 sm:left-auto sm:top-[var(--space-3)] sm:right-[var(--space-3)] sm:bottom-[var(--space-3)] sm:max-w-[calc(100%-2*var(--space-3))] z-30">
+            <div className="w-full sm:w-[420px] lg:w-[468px] xl:w-[520px] max-w-full h-full overflow-y-auto bg-overlay flex flex-col shadow-overlay sm:rounded-[var(--radius-xl)]">
               {/* Close button */}
               <div className="sticky top-0 z-10 flex items-center justify-end px-[var(--space-4)] py-[var(--space-3)] bg-overlay">
                 <Button

@@ -10,8 +10,14 @@
   --mobile-session-tabs-height: 44px;
 }
 
+/* The mobile layout: below lg, which in the desktop app's window is 701px (globals.css). */
 @media (max-width: 63.999rem) {
-  .chat-pills-layout:has([data-mobile-session-tabs-row]) {
+  :root:not([data-window-chrome]) .chat-pills-layout:has([data-mobile-session-tabs-row]) {
+    --chat-header-band: calc(72px + var(--mobile-session-tabs-height));
+  }
+}
+@media (max-width: 700.99px) {
+  :root[data-window-chrome] .chat-pills-layout:has([data-mobile-session-tabs-row]) {
     --chat-header-band: calc(72px + var(--mobile-session-tabs-height));
   }
 }
