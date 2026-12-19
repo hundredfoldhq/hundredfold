@@ -42,6 +42,8 @@ export class OpencodeTurn {
   private endedInError = false;
   /** The model said something or ran a tool: the session is alive. */
   private producedOutput = false;
+  /** The model produced something: an answer, a tool call or reasoning. Unlike `producedOutput`, reasoning counts, and nothing else reads it: it only tells a turn that reported no usage from one that never reached a model. */
+  private modelSpoke = false;
   /** Model round trips. A turn that called tools has more than one. */
   private steps = 0;
   /** Why the last finished step ended: `tool-calls` means another step was due. */
@@ -114,6 +116,7 @@ export class OpencodeTurn {
     this.resultText = text;
     this.endedInError = false;
     this.producedOutput = true;
+    this.modelSpoke = true;
     this.textSinceStepFinish = true;
     if (onStream) onStream({ type: "text", content: text });
   }
@@ -122,11 +125,13 @@ export class OpencodeTurn {
    *  changes nothing about how the turn ends. */
   private readReasoning(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     const text = typeof part.text === "string" ? part.text : "";
+    if (text.trim()) this.modelSpoke = true;
     if (text.trim() && onStream) onStream({ type: "thinking", content: text });
   }
 
   private readToolUse(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     this.producedOutput = true;
+    this.modelSpoke = true;
     if (!onStream) return;
     const identity = toolIdentity(part);
     const state = asRecord(part.state) ?? {};
@@ -208,9 +213,10 @@ export class OpencodeTurn {
   }
 
   /** The turn's step accounting, as far as it went. */
-  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "usage" | "contextTokens"> {
+  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "usage" | "contextTokens" | "producedWithoutUsage"> {
     const usage = mergeTokenUsage(this.stepUsage);
     return {
+      ...(this.modelSpoke && !usage && !(this.cost > 0) ? { producedWithoutUsage: true as const } : {}),
       ...(this.steps > 0 ? { numTurns: this.steps } : {}),
       ...(this.cost > 0 ? { cost: this.cost } : {}),
       ...usageField(usage),

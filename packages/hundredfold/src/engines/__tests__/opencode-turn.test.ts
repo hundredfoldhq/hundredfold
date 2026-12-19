@@ -234,3 +234,37 @@ describe("OpencodeTurn — a tool call's detail", () => {
     expect(JSON.stringify(deltas)).not.toContain("hunter2");
   });
 });
+
+describe("OpencodeTurn — a turn that produced something and reported no usage", () => {
+  const lines = (...parts: Array<Record<string, unknown>>) => parts.map((part) => JSON.stringify({ sessionID: SES, ...part }));
+  const resultOf = (events: string[], outcome: { code: number | null } = { code: 0 }) => {
+    const turn = new OpencodeTurn("");
+    for (const line of events) turn.readLine(line, null);
+    return turn.result({ ...outcome, terminationReason: null, stderr: "" });
+  };
+  const text = { type: "text", part: { type: "text", text: "an answer" } };
+  const tool = { type: "tool_use", part: { type: "tool", tool: "held_check", callID: "c1", state: { status: "completed", input: {}, output: "ok" } } };
+  const reasoning = { type: "reasoning", part: { type: "reasoning", text: "thinking it over" } };
+  const finish = (tokens: unknown, cost: number) => ({ type: "step_finish", part: { type: "step-finish", reason: "stop", tokens, cost } });
+  const none = { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
+
+  it("says so for an answer, a tool call or reasoning with a step that reported nothing", () => {
+    for (const output of [text, tool, reasoning]) {
+      expect(resultOf(lines(output, finish(none, 0)), { code: 0 }).producedWithoutUsage).toBe(true);
+    }
+    // And when the turn ended on an error after the model spoke.
+    expect(resultOf(lines(reasoning, { type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }), { code: 1 })).toMatchObject({ producedWithoutUsage: true, error: expect.any(String) });
+  });
+
+  it("does not for a turn that produced nothing and failed", () => {
+    const failed = resultOf(lines({ type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }), { code: 1 });
+    expect(failed.error).toBeDefined();
+    expect(failed).not.toHaveProperty("producedWithoutUsage");
+  });
+
+  it("does not for a turn that reported tokens or a cost", () => {
+    const tokens = { total: 120, input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } };
+    expect(resultOf(lines(text, finish(tokens, 0))).producedWithoutUsage).toBeUndefined();
+    expect(resultOf(lines(text, finish(none, 0.5))).producedWithoutUsage).toBeUndefined();
+  });
+});

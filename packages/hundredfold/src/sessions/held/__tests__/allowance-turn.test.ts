@@ -9,6 +9,7 @@ import { accountingOf } from "../../turn/accounting.js";
 import { applyTurnCost } from "../../../engines/claude-turn-cost.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
+import { unknownTurnsOf } from "../allowance-check.js";
 import { allowMember, turnOffMember } from "../member-allowance.js";
 import { writeGate } from "../version-gate.js";
 
@@ -28,7 +29,7 @@ vi.mock("../../operator-notification.js", () => ({
 
 const made: string[] = [];
 const MODEL = "claude-sonnet-4-5";
-const GOOD = { limitUsd: 10, engines: ["claude" as const], models: [MODEL], account: null };
+const GOOD = { limitUsd: 10, engines: ["claude"] as Array<"claude" | "opencode">, models: [MODEL], account: null };
 let n = 0;
 
 const member = (): string => memberIdentity(createUser(initDb(), { email: `turn-${Math.random()}@example.test`, displayName: "Mel", passwordHash: null, createdBy: "test" }).id);
@@ -54,6 +55,56 @@ function spend(person: string, cost: number | null, at = Date.now()): void {
 
 beforeEach(() => { initDb().exec("DELETE FROM held_engine_checks"); writeGate("claude", "2.1.348", "passed"); told.messages.length = 0; });
 afterEach(() => { for (const id of made.splice(0)) { deleteSession(id); removeHeldFolders(id); } });
+
+describe("an opencode turn that produced something and reported no usage", () => {
+  const FREE = "ollama/llama3";
+  const opencodeChat = (person: string): string => {
+    const created = createSession({ engine: "opencode", source: "web", sourceRef: `oc-${Math.random()}`, held: { person, toolset: "held-chat", tools: ["held_check"] } } as never);
+    made.push(created.id);
+    return created.id;
+  };
+  const silent: EngineResult = { sessionId: "e", result: "an answer", producedWithoutUsage: true };
+  const engineOf = (result: EngineResult) => ({ name: "opencode", run: vi.fn().mockResolvedValue(result) });
+  const runOn = (person: string, model: string, result: EngineResult) => {
+    const session = opencodeChat(person);
+    return timedEngine(engineOf(result)).run({ ...opts(session), model });
+  };
+  beforeEach(() => { writeGate("opencode", "2.1.348", "passed"); });
+
+  it("holds the member's next turn when the model is priced above 0, as tokens with no cost do", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL, FREE] });
+    expect(await runOn(person, MODEL, silent)).toMatchObject({ result: "an answer" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
+    expect(await runOn(person, MODEL, answered)).toMatchObject({ error: expect.stringMatching(/not known/) });
+  });
+
+  it("holds when the turn failed after the model had produced something", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    await runOn(person, MODEL, { ...silent, result: "", error: "Upstream unavailable" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
+  });
+
+  it("does not hold when the model is free", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL, FREE] });
+    expect(await runOn(person, FREE, silent)).toMatchObject({ result: "an answer" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    expect(await runOn(person, FREE, answered)).toMatchObject({ result: "ok" });
+  });
+
+  it("does not hold for a failed turn that produced nothing, whatever the model", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    await runOn(person, MODEL, { sessionId: "e", result: "", error: "Upstream unavailable" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    expect(await runOn(person, MODEL, answered)).toMatchObject({ result: "ok" });
+  });
+
+  it("is not judged for another engine's turn", async () => {
+    const person = allowed({ engines: ["claude"], models: [MODEL] });
+    const session = chat(person);
+    await timedEngine({ name: "claude", run: vi.fn().mockResolvedValue(silent) }).run(opts(session));
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+  });
+});
 
 describe("the check before every turn of a member's employee", () => {
   it("lets a turn start within the limit, on an engine and a model that were ticked", async () => {

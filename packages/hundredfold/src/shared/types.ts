@@ -419,6 +419,9 @@ export interface EngineResult {
   numTurns?: number;
   /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
   unpricedTurns?: number;
+  /** opencode only: the model produced something (an answer, a tool call or reasoning) and the engine reported no tokens and no cost. On a
+   *  model priced above 0 that is a turn nobody could cost, not one that reached no model. */
+  producedWithoutUsage?: true;
   /** What counting this cost leaves counted of the conversation. Recorded with the cost, so a later turn starts from it. */
   costMark?: import("./cost-mark.js").CostMarkUpdate;
   /** What this turn's own requests cost, when `cost` can also cover what the session spent before it. */

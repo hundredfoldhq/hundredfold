@@ -1047,7 +1047,8 @@ makes their own (below); this is what the owners set first, in People (`GET`, `P
   when it gets its turn, and then runs.
 - **A turn whose cost is not known** (it reached a model and reported tokens with no cost and the model has no price, or the engine itself said it could not
   cost it. opencode leaves a turn's cost out when it is 0, so on opencode a model whose listed price is above 0 that reports tokens and no
-  cost is one of these, and a model whose listed price is 0 is not: its turns are counted as costing nothing; a turn that failed before anything ran, or that the allowance refused, is not one) is not free. Nothing of the member's
+  cost is one of these, and so is a turn of such a model that produced an answer, a tool call or reasoning and reported no tokens and no cost
+  at all; a model whose listed price is 0 is not: its turns are counted as costing nothing; a turn that failed before anything ran, or that the allowance refused, is not one) is not free. Nothing of the member's
   starts until the month ends, and the owners are told once. **An owner saving the member's allowance clears it**, raising the
   limit or saving it as it is: what ran before the save counts at zero, a later unknown turn holds again, and the owners are told
   again. Nothing else clears it, and the member can't. The allowance's page says that a turn of unknown cost holds them and that
