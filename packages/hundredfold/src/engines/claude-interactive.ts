@@ -4295,7 +4295,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   /**
    * Moving a running Bash to the background is what Ctrl+B does, so a soft interrupt keeps the command: Esc
    * alone SIGTERMs it. Claude Code 2.1.330 never backgrounds on Esc, and pasting a message into a turn that
-   * is running a command only queues it until the command ends (claude-soft-interrupt.ts has the findings).
+   * is running a command queues it, and moves the command to the background some seconds later (see steer).
    */
   readonly softInterruptPreservesForegroundWork = true;
 
