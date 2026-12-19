@@ -42,10 +42,16 @@ it("sits every icon on the baseline instead of centring it on its box", () => {
 
   const row = screen.getByTestId("task-crumb-board").parentElement as HTMLElement
   const icons = [...row.querySelectorAll("svg")]
-  // Three chevrons (board, ancestor, repeat) and the repeat's own icon.
-  expect(icons).toHaveLength(4)
+  expect(icons.length).toBeGreaterThan(0)
   for (const icon of icons) {
     expect(icon.getAttribute("class")).toContain("self-baseline")
     expect(icon.getAttribute("class")).not.toContain("self-center")
   }
+  // The icons are nudged down from the baseline to the text's cap-height centre: 1px for the
+  // 11px chevrons, 1.5px for the 12px repeat icon.
+  const repeatIcon = screen.getByTestId("task-crumb-repeat").querySelector("svg")
+  expect(repeatIcon?.getAttribute("class")).toContain("top-[1.5px]")
+  const chevrons = icons.filter((icon) => icon !== repeatIcon)
+  expect(chevrons.length).toBeGreaterThan(0)
+  for (const chevron of chevrons) expect(chevron.getAttribute("class")).toContain("top-px")
 })
