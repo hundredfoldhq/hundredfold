@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CallsInMessage } from "../claude-calls-in-message.js";
-import { viewportShowsQueuedMessage } from "../claude-soft-interrupt.js";
+import { viewportShowsQueued } from "../claude-soft-interrupt.js";
 
 const toolUse = (id: string) => ({ type: "content_block_start", content_block: { type: "tool_use", id, name: "Bash" } }) as never;
 const event = (type: string) => ({ type }) as never;
@@ -27,10 +27,27 @@ describe("CallsInMessage", () => {
   });
 });
 
-describe("viewportShowsQueuedMessage", () => {
-  it("is true once the newest message is queued, not while its hook runs", () => {
-    const sent = "❯ also add a word";
-    expect(viewportShowsQueuedMessage([sent, "✽ Effecting… (running UserPromptSubmit hook · 24s)", "❯ Press up to edit queued messages"])).toBe(false);
-    expect(viewportShowsQueuedMessage([sent, "  ⎿  Queued · ctrl+x ctrl+s to send now", "✽ Effecting… (24s)"])).toBe(true);
+describe("viewportShowsQueued", () => {
+  const QUEUED = "  ⎿  Queued · ctrl+x ctrl+s to send now";
+
+  it("is true once the message is queued, not while its hook runs", () => {
+    expect(viewportShowsQueued(["❯ also add a word", "✽ Effecting… (running UserPromptSubmit hook · 24s)", "❯ Press up to edit queued messages"], "also add a word")).toBe(false);
+    expect(viewportShowsQueued(["❯ also add a word", QUEUED, "", "✽ Effecting… (24s)"], "also add a word")).toBe(true);
+  });
+
+  it("is not taken in by a command's output, nor by another message's line", () => {
+    const screen = ['● Bash(echo "Queued for delivery")', "  ⎿  Queued for delivery", "❯ also add a word"];
+    expect(viewportShowsQueued(screen, "also add a word")).toBe(false);
+    expect(viewportShowsQueued([...screen, QUEUED], "also add a word")).toBe(true);
+    expect(viewportShowsQueued(["❯ the first", QUEUED, "❯ the second"], "the second")).toBe(false);
+  });
+
+  it("knows a message that is wrapped, styled, cut short or partly scrolled away", () => {
+    const message = "📨 From a colleague:\n\nthe **first** line, which is long enough to wrap\nline two\nline three";
+    const rows = ["❯ 📨 From a colleague:", "  the first line, which is long", "  enough to wrap"];
+    expect(viewportShowsQueued([...rows, "  line two", "  line three", QUEUED], message)).toBe(true);
+    expect(viewportShowsQueued([...rows, "  … +2 lines", QUEUED], message)).toBe(true);
+    expect(viewportShowsQueued(["  line two", "  line three", QUEUED], message)).toBe(true);
+    expect(viewportShowsQueued([...rows, QUEUED], message)).toBe(false);
   });
 });

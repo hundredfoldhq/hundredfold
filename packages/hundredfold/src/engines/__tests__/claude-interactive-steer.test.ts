@@ -153,7 +153,7 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
   });
 
   describe("between two calls", () => {
-    const QUEUED = "  ⎿  Queued · ctrl+x ctrl+s to send now\r\n";
+    const QUEUED = `❯ ${STEER}\r\n  ⎿  Queued · ctrl+x ctrl+s to send now\r\n`;
     const call = (id: string, event: string, toolUseId: string) => deliver(id, { hook_event_name: event, tool_name: "Bash", tool_use_id: toolUseId });
     /** The state of a promise, without waiting for it. */
     const watch = (p: unknown) => {
@@ -190,6 +190,20 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
       await vi.advanceTimersByTimeAsync(200);
       expect([hook.settled, outcome.value]).toEqual([true, "steered"]);
       await end("b-hold", turn);
+    });
+
+    it("is not let go by a command's output that reads like the queued line", async () => {
+      const { turn, outcome } = await waitingInput("b-output");
+      ptys[0]!.emit('● Bash(echo "Queued for delivery")\r\n  ⎿  Queued for delivery\r\n');
+      const hook = watch(call("b-output", "PostToolUse", "t1"));
+      await vi.advanceTimersByTimeAsync(400);
+      deliver("b-output", { hook_event_name: "UserPromptSubmit", prompt: ` ${STEER}` });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect([hook.settled, outcome.settled]).toEqual([false, false]);
+      ptys[0]!.emit(QUEUED);
+      await vi.advanceTimersByTimeAsync(200);
+      expect([hook.settled, outcome.value]).toEqual([true, "steered"]);
+      await end("b-output", turn);
     });
 
     it("is not held up by a sub-agent's call, and waits for every call running side by side", async () => {

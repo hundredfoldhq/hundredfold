@@ -148,10 +148,29 @@ export function viewportShowsTurnRunning(viewport: readonly string[]): boolean {
   return viewport.some((row) => /esc to interrupt/i.test(row));
 }
 
-/** Under the newest message sent while a turn runs, Claude Code shows "⎿  Queued" from the moment it is in the queue (2.1.353);
- *  while the message's UserPromptSubmit hook runs, the line is not there. */
-export function viewportShowsQueuedMessage(viewport: readonly string[]): boolean {
-  return viewport.some((row) => /^\s*⎿\s+Queued\b/.test(row));
+/** Letters and digits only: how the terminal wraps, indents or styles a message does not matter. */
+const lettersOf = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, "");
+
+/**
+ * Whether Claude Code shows `message`, sent while a turn runs, as being in its queue. It draws the message from a "❯"
+ * row, a long one cut short with "… +N lines", and "⎿  Queued" right under it (2.1.353); while the message's
+ * UserPromptSubmit hook runs that line is not there. A command's output is drawn with the same "⎿", so a line like it
+ * counts only under this message.
+ */
+export function viewportShowsQueued(viewport: readonly string[], message: string): boolean {
+  const rows = viewport.filter((row) => row.trim());
+  const sent = lettersOf(message);
+  return rows.some((row, i) => {
+    if (!/^\s*⎿\s+Queued\b/.test(row)) return false;
+    const start = rows.slice(0, i).map((r) => r.trimStart().startsWith("❯")).lastIndexOf(true);
+    const block = rows.slice(Math.max(start, 0), i);
+    const cutShort = /^\s*… \+\d+ lines?\b/.test(block.at(-1) ?? "");
+    const shown = lettersOf((cutShort ? block.slice(0, -1) : block).join(""));
+    if (!shown) return false;
+    // Its first rows may have scrolled off a small screen.
+    if (start < 0) return sent.includes(shown);
+    return cutShort ? sent.startsWith(shown) : sent === shown;
+  });
 }
 
 /** What the composer needs to be emptied of a turn's prompt put back there: Ctrl+U per line, twice over. */

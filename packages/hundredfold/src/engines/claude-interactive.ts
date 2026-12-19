@@ -27,7 +27,7 @@ import { BackgroundTaskStore, launchedBackgroundTask, launchedSubagentId } from 
 import { finishedTaskNotificationIds } from "./task-notifications.js";
 import {
   BACKGROUND_ACK_MS, BACKGROUND_KEY, BACKGROUND_RETRY_MS, INTERRUPT_KEY, INTERRUPT_SETTLE_MS, SOFT_INTERRUPT_POLL_MS,
-  ForegroundCalls, backgroundedByPostToolUse, composerClearKeys, viewportShowsQueuedMessage, viewportShowsTurnRunning,
+  ForegroundCalls, backgroundedByPostToolUse, composerClearKeys, viewportShowsQueued, viewportShowsTurnRunning,
 } from "./claude-soft-interrupt.js";
 import type { BackgroundTaskWait, BackgroundTasksReport, BackgroundTasksSource } from "../shared/session-waits.js";
 import { isCompactCommand, isNativeClaudeCommand, neutralizeForPaste } from "../shared/skill-commands.js";
@@ -1606,6 +1606,8 @@ const HAND_OVER_HOLD_MS = 10_000;
 interface SteerInFlight {
   /** promptFingerprint of the pasted text: what its UserPromptSubmit and its transcript entry are matched by. */
   needle: string;
+  /** The text typed in. */
+  text: string;
   /** Lines the composer holds while the text is unsent, for clearing it. */
   lines: number;
   /** Claude Code accepted the message: its UserPromptSubmit fired. It fires when the message is sent
@@ -4191,7 +4193,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   private async finishOnceQueued(sessionId: string, entry: ActiveTurn, steer: SteerInFlight): Promise<void> {
     let queued = false;
     await this.pollUntil(async () => {
-      queued = await this.screenMatches(sessionId, viewportShowsQueuedMessage);
+      queued = await this.screenMatches(sessionId, (viewport) => viewportShowsQueued(viewport, steer.text));
       return queued || steer.done || !entry.handingOver;
     }, HAND_OVER_HOLD_MS);
     if (queued && entry.handingOver) steer.finish("steered");
@@ -4213,6 +4215,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     return new Promise<SteerOutcome>((resolve) => {
       const steer: SteerInFlight = {
         needle,
+        text,
         takenFrom: 0,
         betweenCalls: opts?.betweenCalls === true,
         lines: Math.max(1, neutralizeForPaste(text).split("\n").length),
