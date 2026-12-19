@@ -122,7 +122,7 @@ async function liveEngine(id: string) {
 }
 
 describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real Claude Code", () => {
-  const TWO_CALLS = `Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`;
+  const TWO_CALLS = `Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE, and after it any words that messages reaching you meanwhile ask you to add.`;
 
   // 20 s calls: an input queued while one runs would have Claude Code move it to the background after about 7 s.
   it.each([
@@ -161,7 +161,7 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
   // A command's output is drawn like the line that says a message is queued.
   it.each([
     ["a short message", STEER],
-    ["a relayed message", `📨 Message from session 0000 (reviewer) [hop 2/48]:\n\n**Change** to \`step 4\` — café, naïve, 日本:\n- ${STEER}\n\nThis message reached you in the middle of a turn. Take it into account, then carry on with that turn unless it tells you to stop.`],
+    ["a relayed message", `📨 Message from session 0000 (reviewer) [hop 2/48]:\n\n**Change** to \`step 4\` — café, naïve, 日本. It printed:\n❯ pnpm test\n\n\`\`\`bash\necho checked\n\`\`\`\n- ${STEER}\n\nThis message reached you in the middle of a turn. Take it into account, then carry on with that turn unless it tells you to stop.`],
     ["120 lines", `${Array.from({ length: 120 }, (_, i) => `note ${i + 1}: the weather was fair`).join("\n")}\n${STEER}`],
     ["one line of 6,000 characters", `${"The lighthouse keeper wrote down the weather. ".repeat(130)}${STEER}`],
   ] as const)("between two calls, after a command that printed \"Queued\", %s: no call moved", async (name, input) => {
@@ -169,12 +169,12 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     const live = await liveEngine(id);
     const { engine, hooks, unclaimed, until } = live;
     try {
-      const turn = engine.run(live.runOpts('Run these 4 Bash commands one at a time, in order, each in its own foreground Bash call, never in the background: `echo "Queued for delivery c1"`, `sleep 4; echo c2`, `sleep 16; echo c3`, `echo c4`. Then reply with exactly: FIRST-DONE'));
+      const turn = engine.run(live.runOpts('Run these 4 Bash commands one at a time, in order, each in its own foreground Bash call, never in the background: `echo "Queued for delivery c1"`, `sleep 4; echo c2`, `sleep 16; echo c3`, `echo c4`. Then reply with exactly: FIRST-DONE, and after it any words that messages reaching you meanwhile ask you to add.'));
       expect(await until(() => hooks.filter((h) => h.event === "PreToolUse").length === 2, 60_000), name).toBe(true);
       const at = Date.now();
       expect(await engine.steer(id, input, { betweenCalls: true })).toBe("steered");
       // Seen queued, not let go by the 10 s limit.
-      expect(Date.now() - at).toBeLessThan(12_000);
+      expect(Date.now() - at).toBeLessThan(10_000);
       expect(hooks.filter((h) => h.event === "PreToolUse")).toHaveLength(2);
       const result = await turn;
       for (const word of ["FIRST-DONE", "PINEAPPLE"]) expect(result.result).toContain(word);
@@ -257,7 +257,7 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     const { engine, hooks, until } = live;
     try {
       const turn = engine.run(live.runOpts(tools
-        ? `Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`
+        ? `Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE, and after it any words that messages reaching you meanwhile ask you to add.`
         : "Write a 1500-word essay about the history of lighthouses. Use no tools. Start immediately."));
       expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
       if (tools) expect(await until(() => hooks.some((h) => h.event === "PreToolUse"), 60_000)).toBe(true);

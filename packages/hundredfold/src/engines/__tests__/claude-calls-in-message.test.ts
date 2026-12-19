@@ -50,4 +50,19 @@ describe("viewportShowsQueued", () => {
     expect(viewportShowsQueued(["  line two", "  line three", QUEUED], message)).toBe(true);
     expect(viewportShowsQueued([...rows, QUEUED], message)).toBe(false);
   });
+
+  it("knows a message with a code block, whose language is not drawn, and one with a line that starts with the prompt sign", () => {
+    const code = "Please check with:\n```bash\npnpm test\n```\nand report";
+    expect(viewportShowsQueued(["❯ Please check with:", "  pnpm test", "  and report", QUEUED], code)).toBe(true);
+    expect(viewportShowsQueued(["❯ Please check with:", "  pnpm test", "  … +1 line", QUEUED], code)).toBe(true);
+    const quoted = "It printed:\n❯ pnpm test\nand stopped";
+    expect(viewportShowsQueued(["❯ the task", "● Bash(pnpm test)", "❯ It printed:", "  ❯ pnpm test", "  and stopped", QUEUED], quoted)).toBe(true);
+  });
+
+  it("tells two messages that begin alike apart", () => {
+    const [first, second] = ["📨 From a colleague:\nuse plan one", "📨 From a colleague:\nuse plan two"];
+    const screen = ["❯ the task", "❯ 📨 From a colleague:", "  use plan one", QUEUED];
+    expect(viewportShowsQueued(screen, first)).toBe(true);
+    expect(viewportShowsQueued(screen, second)).toBe(false);
+  });
 });
