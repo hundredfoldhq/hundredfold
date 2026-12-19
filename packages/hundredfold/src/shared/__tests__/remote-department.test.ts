@@ -24,7 +24,7 @@ function employee(overrides: Partial<Employee> = {}): Employee {
 
 const scoped: RemoteScope = { departmentOf: () => "side-project", remoteRoot: "/srv/root" };
 
-describe("employeeRemoteTarget for a scoped employee", () => {
+describe("employeeRemoteTarget for a scoped agent", () => {
   it("runs in the department's stage directory, keeps the work area, and passes host, user and profile through", () => {
     expect(employeeRemoteTarget(employee(), scoped)).toEqual({
       remoteHost: "build-box", remoteUser: "ci", remoteCwd: STAGE, remoteClaudeConfigDir: "/srv/profiles/a",
@@ -38,7 +38,7 @@ describe("employeeRemoteTarget for a scoped employee", () => {
     expect(target).toMatchObject({ remoteDepartment: "side-project", remoteWorkArea: "/srv/root/work" });
   });
 
-  it("leaves an unscoped employee's target without the department keys", () => {
+  it("leaves an unscoped agent's target without the department keys", () => {
     const target = employeeRemoteTarget(employee(), { ...scoped, departmentOf: () => null })!;
     expect(target).toEqual({ remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/srv/root/work", remoteClaudeConfigDir: "/srv/profiles/a" });
     expect("remoteDepartment" in target).toBe(false);
@@ -163,7 +163,7 @@ describe("validateRemoteTarget and the department stage directories", () => {
   const config = { root: "/srv/root", mount: "/mnt/hundredfold" } as RemoteExecutionConfig;
   const target = (remoteCwd: string, remoteDepartment?: string) => ({ remoteHost: "build-box", remoteCwd, ...(remoteDepartment ? { remoteDepartment } : {}) });
 
-  it("refuses any employee whose remoteCwd is, or lies inside, the departments root", () => {
+  it("refuses any agent whose remoteCwd is, or lies inside, the departments root", () => {
     for (const cwd of ["/srv/root/.hundredfold-departments", "/srv/root/.hundredfold-departments/", "/srv/root/.hundredfold-departments/side-project", "/srv/root/.hundredfold-departments/side-project/x"]) {
       expect(validateRemoteTarget(target(cwd), config)?.error, cwd).toMatch(/lies in "\/srv\/root\/\.hundredfold-departments"/);
     }

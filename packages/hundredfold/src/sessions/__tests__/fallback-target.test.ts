@@ -255,12 +255,12 @@ describe("childFallbackTarget", () => {
       setEmployeeDepartmentResolver(null);
     });
 
-    it("keeps the parent's target for an employee who may use it", () => {
+    it("keeps the parent's target for an agent who may use it", () => {
       expect(childFallbackTarget(config, parent, undefined, { employee: "free-worker" })).toEqual(target);
       expect(childFallbackTarget(config, parent, undefined, { employee: null })).toEqual(target);
     });
 
-    it("drops it for a department-scoped employee, whose target must stay on claude, and keeps a claude one", () => {
+    it("drops it for a department-scoped agent, whose target must stay on claude, and keeps a claude one", () => {
       setDepartmentScopeResolver((d) => (d === "ops" ? "scoped" : "open"));
       setEmployeeDepartmentResolver((name) => (name === "scoped-worker" ? "ops" : undefined));
       expect(childFallbackTarget(config, parent, undefined, { employee: "scoped-worker" })).toBeUndefined();

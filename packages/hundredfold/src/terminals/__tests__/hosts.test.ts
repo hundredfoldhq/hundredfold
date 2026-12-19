@@ -17,7 +17,7 @@ describe("listTerminalHosts", () => {
     expect(list.problems).toEqual([]);
   });
 
-  it("derives one host per distinct employee destination, starting in remote.root", () => {
+  it("derives one host per distinct agent destination, starting in remote.root", () => {
     const list = listTerminalHosts({ remote }, [
       employee("senior", { remoteHost: "10.0.0.5", remoteCwd: "/srv/agents/main" }),
       employee("junior", { remoteHost: "10.0.0.5", remoteCwd: "/srv/agents/main" }),
@@ -90,7 +90,7 @@ describe("listTerminalHosts", () => {
     expect(listTerminalHosts({ terminal: "yes" as never }, []).hosts).toHaveLength(1);
   });
 
-  it("offers nothing when disabled, and can skip employee hosts", () => {
+  it("offers nothing when disabled, and can skip agent hosts", () => {
     expect(listTerminalHosts({ terminal: { enabled: false } }, [])).toMatchObject({ enabled: false, hosts: [], problems: [] });
     const list = listTerminalHosts({ remote, terminal: { employeeHosts: false } }, [employee("s", { remoteHost: "10.0.0.5", remoteCwd: "/srv/agents" })]);
     expect(list.hosts.map((h) => h.id)).toEqual(["local"]);

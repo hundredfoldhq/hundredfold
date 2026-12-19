@@ -30,7 +30,7 @@ type TodoRef = Pick<WorkItem, "id" | "rootId" | "department">;
 
 const personalBoard = (id: string): DispatchRefusal => ({
   code: PERSONAL_BOARD_CODE,
-  message: `Todo ${id} is on a personal board: only its owner's own employees take it, and no other employee, by any route`,
+  message: `Todo ${id} is on a personal board: only its owner's own agents take it, and no other agent, by any route`,
 });
 
 const employeeIsMemberOfPersonal = (db: DatabaseType, employee: string): boolean => {
@@ -47,7 +47,7 @@ const unreachable = (message: string): DispatchRefusal => ({ code: PERSONAL_EMPL
  * them (call C83, rule 6 of the child that builds it).
  */
 function personalRule(db: DatabaseType, item: TodoRef | undefined, employee: string, standing: EmployeeStanding, by: Starter): DispatchRefusal | undefined {
-  if (standing.kind === "stray") return unreachable(`"${employee}" is not one of its person's employees now (a file left over from a removed one, or one not made for them), and is started by nothing`);
+  if (standing.kind === "stray") return unreachable(`"${employee}" is not one of its person's agents now (a file left over from a removed one, or one not made for them), and is started by nothing`);
   if (standing.kind !== "personal") return undefined;
   if (!standing.activeOwner && !standing.activeMember) return unreachable(`"${employee}" belongs to a person who is not an active owner account, and is started by nothing`);
   const board = item ? privateBoardOfTodo(db, item) : undefined;
@@ -64,7 +64,7 @@ function personalRule(db: DatabaseType, item: TodoRef | undefined, employee: str
 function heldSenderRule(db: DatabaseType, employee: string | null | undefined, by: Starter): DispatchRefusal | undefined {
   const person = heldStarterPerson(db, by);
   if (person === undefined || isOwnEmployeeOf(db, employee, person)) return undefined;
-  return unreachable("a board member's employee reaches its member and the member's own employees, and no one else: no message, delegation, start, assignment, tag or answer to a company employee or anybody else's");
+  return unreachable("a board member's agent reaches its member and the member's own agents, and no one else: no message, delegation, start, assignment, tag or answer to a company agent or anybody else's");
 }
 
 /**
@@ -112,9 +112,9 @@ function boardRefusal(db: DatabaseType, item: TodoRef, board: PrivateBoard, empl
   const ownEmployee = standing?.kind === "personal" && employeeIsMember(db, employee!, board);
   if (board.personalOwner !== null && !ownEmployee) return personalBoard(item.id);
   if (employee !== null && employeeIsMember(db, employee, board)) return undefined;
-  const who = employee === null ? "a session with no employee" : `"${employee}"`;
+  const who = employee === null ? "a session with no agent" : `"${employee}"`;
   const granted = db.prepare("SELECT employee FROM board_employee_grants WHERE department = ? ORDER BY employee").pluck().all(board.department) as string[];
-  const members = `an employee of the "${board.department}" department${granted.length > 0 ? ` or one granted the board (${granted.join(", ")})` : " or one granted the board"}`;
+  const members = `an agent of the "${board.department}" department${granted.length > 0 ? ` or one granted the board (${granted.join(", ")})` : " or one granted the board"}`;
   return {
     code: NOT_A_BOARD_MEMBER_CODE,
     message: `Todo ${item.id} is on the private board "${board.department}": only ${members} takes it, not ${who}`,
@@ -135,7 +135,7 @@ export function moveRefusal(
   if (board === null || board === item.department || !isPrivateBoard(db, board) || seen.canReadBoard(board)) return undefined;
   return {
     code: MOVE_OFF_SIGHT_CODE,
-    message: `Todo ${item.id} cannot be given to that employee: it would move to a board you are not on, and you could no longer see it`,
+    message: `Todo ${item.id} cannot be given to that agent: it would move to a board you are not on, and you could no longer see it`,
   };
 }
 
@@ -144,7 +144,7 @@ export function mintRefusal(
   db: DatabaseType, board: string | null | undefined, seen: Visibility,
 ): { code: typeof MOVE_OFF_SIGHT_CODE; message: string } | undefined {
   if (!board || !isPrivateBoard(db, board) || seen.canReadBoard(board)) return undefined;
-  return { code: MOVE_OFF_SIGHT_CODE, message: "That employee works on a board you are not on: a Todo made for them would be one you could not see" };
+  return { code: MOVE_OFF_SIGHT_CODE, message: "That agent works on a board you are not on: a Todo made for them would be one you could not see" };
 }
 
 /**

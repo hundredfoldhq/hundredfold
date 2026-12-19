@@ -1,6 +1,6 @@
-# Data Model: Department-Scoped Employees and Per-Employee Claude Profiles
+# Data Model: Department-Scoped Agents and Per-Agent Claude Profiles
 
-Scope is part of a department's definition, in YAML beside its employees (Q3, D1). The
+Scope is part of a department's definition, in YAML beside its agents (Q3, D1). The
 registry keeps what it already keeps (`work_items.department`, the `departments` prefix table)
 and gains one small table for last good scopes, plus one `sessions` column for the binding.
 
@@ -31,7 +31,7 @@ instructions: department      # department | department+company (FR-029)
 **Scan.** `gateway/department-registry.ts` follows the shape of `refreshOrg`
 (`packages/hundredfold/src/gateway/org-registry.ts:42`). It runs with the org scan, at boot and from
 the existing `org/` watcher (`packages/hundredfold/src/gateway/watcher.ts:130`). The org walker keeps
-skipping `department.yaml` as an employee file (`packages/hundredfold/src/gateway/org.ts:31`). FR-001
+skipping `department.yaml` as an agent file (`packages/hundredfold/src/gateway/org.ts:31`). FR-001
 sets the rules:
 
 - **Identity problems** refuse the file: YAML that does not parse, a `name` that does not
@@ -73,7 +73,7 @@ writing `scope: open`, which upserts `open`.
 
 ```sql
 -- sessions: add-column-if-missing path (packages/hundredfold/src/sessions/migrate.ts:342)
-ALTER TABLE sessions ADD COLUMN scope_department TEXT;   -- enforcement binding; set ONLY for sessions of scoped employees
+ALTER TABLE sessions ADD COLUMN scope_department TEXT;   -- enforcement binding; set ONLY for sessions of scoped agents
 CREATE INDEX IF NOT EXISTS idx_sessions_scope_department ON sessions(scope_department);
 ```
 
@@ -88,14 +88,14 @@ CREATE INDEX IF NOT EXISTS idx_sessions_scope_department ON sessions(scope_depar
 No new event kind. A department change already records through the metadata edit. When a Todo
 leaves D while a scoped session is working it, an `escalated` event is written as well.
 
-## Employee YAML
+## Agent YAML
 
 ```yaml
 # org/side-project/side-dev.yaml
 name: side-dev
 department: side-project            # optional: defaults to the directory; must match it when either is non-open
 engine: claude
-claudeConfigDir: /Users/operator/.claude-friend   # optional, local employees only (FR-050)
+claudeConfigDir: /Users/operator/.claude-friend   # optional, local agents only (FR-050)
 mcp: false                          # optional: no third-party MCP servers; the hundredfold server still attaches
 persona: ...
 ```
@@ -105,15 +105,15 @@ persona: ...
 - Scope is read from the top-level directory under `org/`. When that directory, the
   immediate directory or the `department` field names a non-open department, all three must
   agree (FR-007).
-- A scoped employee must use the `claude` engine (FR-026). It may set `remoteHost`; until
+- A scoped agent must use the `claude` engine (FR-026). It may set `remoteHost`; until
   Phase 5 that is refused. Its `remoteCwd` must not be, contain or lie inside
   `<remote.root>/.hundredfold-departments` or `remote.mount`, nor (checked at spawn) the per-host
   stage root (FR-061).
 - `claudeConfigDir` must be absolute, must not start with `~`, must not lie inside
   `$HUNDREDFOLD_HOME`, must not equal the default profile's directory, and is refused alongside
   `remoteHost` (FR-050). It is canonicalised at load: no trailing slash, no `.` or `..`. It
-  does not depend on the employee's department (FR-059).
-- A cron job cannot target a scoped employee.
+  does not depend on the agent's department (FR-059).
+- A cron job cannot target a scoped agent.
 - A PATCH that changes `department` into or out of a non-open department is refused through
   the API; the move is made by hand, by moving the YAML under `org/<slug>` (FR-007).
 
@@ -167,8 +167,8 @@ keyed store uses that helper.
 ## Derived values
 
 - **A Todo's scope department**: the department of its root.
-- **Department members**: the employees whose resolved department is that slug.
-- **Scoped caller**: a capability-verified session whose employee's department is not open.
+- **Department members**: the agents whose resolved department is that slug.
+- **Scoped caller**: a capability-verified session whose agent's department is not open.
   Its D is `sessions.scope_department`.
 - **Department spend**: `SUM(sessions.total_cost)` over sessions linked to the department's
   Todos, read live (`packages/hundredfold/src/work-items/store.ts:865`).
@@ -198,7 +198,7 @@ type DepartmentDefinitionWire = {
 // Additive, nullable:
 // session list / tree wire:
 scopeDepartment: string | null;
-// Employee wire:
+// Agent wire:
 claudeProfile: { path: string; key: string } | null;
 
 // GET /api/engine-limits gains (additive; engines.claude stays the default account):
@@ -222,7 +222,7 @@ engines:
     fallback: [codex]            # the default account's chain, unchanged
     accounts:                    # optional; an undeclared named profile has no fallback
       friend:
-        configDir: /Users/operator/.claude-friend    # matched to employees' claudeConfigDir
+        configDir: /Users/operator/.claude-friend    # matched to agents' claudeConfigDir
         fallback: []             # wait for its own reset
       work2:
         configDir: /Users/operator/.claude-work2

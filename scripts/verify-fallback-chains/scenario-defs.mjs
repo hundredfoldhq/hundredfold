@@ -75,11 +75,11 @@ async function employeeOverride(h) {
   const employee = h.layout.employees.override;
   await h.putConfig({ engines: { claude: { fallback: [opencodeX] } } });
   const patched = await h.api("PATCH", `/api/org/employees/${employee}`, { fallback: [opencodeY] });
-  expectEqual("PATCH employee fallback", patched.status, 200);
+  expectEqual("PATCH agent fallback", patched.status, 200);
   h.writeScenario({ claude: { "default|opus": "rate-limit" }, opencode: { "*": "ok" } });
   const tag = h.newTag();
   const session = await h.settled(await h.startSession({ employee, tag }));
-  expectEqual("the employee's chain ran, not the engine's", walkOf(h.rowsFor(tag)), "claude/default/opus:rate-limit -> opencode/y-provider/model-y:ok");
+  expectEqual("the agent's chain ran, not the engine's", walkOf(h.rowsFor(tag)), "claude/default/opus:rate-limit -> opencode/y-provider/model-y:ok");
   expectEqual("chain source", session.fallback?.chain?.source, "employee");
 }
 
@@ -379,7 +379,7 @@ export const SCENARIOS = [
   { id: "a", title: "four-link chain walks hop by hop, each hop on its own profile and model", run: fourLinkWalk },
   { id: "b", title: "every link limited: each target once, then the session waits on its own", run: everyLinkLimited },
   { id: "c", title: "loop guard: a cycle of legacy entries never retries a target", run: loopGuard },
-  { id: "d", title: "an employee chain overrides the engine default", run: employeeOverride },
+  { id: "d", title: "an agent chain overrides the engine default", run: employeeOverride },
   { id: "e", title: "a legacy string-only config behaves as on main", run: legacyParity },
   { id: "f", title: "PUT /api/config refuses a duplicate and a self-referencing link", run: duplicateRefused },
   { id: "g", title: "a profile hop starts fresh with the conversation; a model hop resumes the thread", run: contextAcrossHops },

@@ -180,7 +180,7 @@ describe("a calendar event and private boards (FR-073)", () => {
     expect(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'calendar_hook_runs'").pluck().get()).not.toMatch(/payload\s/);
   });
 
-  it("never gives a Todo on a personal board to an employee, a member of the board's grants or not", async () => {
+  it("never gives a Todo on a personal board to an agent, a member of the board's grants or not", async () => {
     const secret = privateTodo("walrus diary", "diary", "user:ada");
     grantEmployee(db, "diary", "household-worker");
     hookConfig = [spawnHook("insider", "calendar.block_changed", "household-worker")];
@@ -314,7 +314,7 @@ describe("whose calendar it is decides how much a hook is told", () => {
     });
   }
   const cases = (names: string[], events: Event[]) => names.flatMap((name) => events.map((event) => [event, name] as const));
-  const byAgents = cases(["an employee", "an hourly run"], ALL);
+  const byAgents = cases(["an agent", "an hourly run"], ALL);
   const passing = cases(["time passing"], ["calendar.at_risk_changed"]);
   const listen = () => { hookConfig = [spawnHook("agent", ALL), commandHook("out", ALL)]; };
 

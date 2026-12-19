@@ -805,7 +805,7 @@ export async function startGateway(
 
   // Build employee registry
   let employeeRegistry = orgRegistry(config);
-  logger.info(`Loaded ${employeeRegistry.size} employee(s) from org directory`);
+  logger.info(`Loaded ${employeeRegistry.size} agent(s) from org directory`);
   const sessionManager = new SessionManager(config, engines, bootId);
 
   // Start connectors — one normalized list covers both config forms.
@@ -898,7 +898,7 @@ export async function startGateway(
   // onOrgChange watcher.
   const reloadOrg = () => {
     employeeRegistry = refreshOrg(currentConfig).registry;
-    logger.info(`Org directory changed, reloaded ${employeeRegistry.size} employee(s)`);
+    logger.info(`Org directory changed, reloaded ${employeeRegistry.size} agent(s)`);
     // GRS-017e-fix (finding 1): an employee YAML gaining/losing `hundredfoldMcp: true`
     // changes whether the hundredfold-attachment smoke gate must be armed — re-arm on
     // every org reload. Fail-closed while the probe is in flight (finding 2),

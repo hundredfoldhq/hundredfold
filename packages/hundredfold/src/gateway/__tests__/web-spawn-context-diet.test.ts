@@ -29,7 +29,7 @@ fs.mkdirSync(path.join(tmpHome, "knowledge"), { recursive: true });
 fs.writeFileSync(path.join(tmpHome, "knowledge", "seeded-diet-fixture.md"), "# Fixture\n\nbody\n");
 fs.writeFileSync(
   path.join(tmpHome, "org", "qa-emp.yaml"),
-  ["name: qa-emp", "department: qa", "engine: codex", "model: gpt-5.5", "persona: QA employee for diet tests", ""].join("\n"),
+  ["name: qa-emp", "department: qa", "engine: codex", "model: gpt-5.5", "persona: QA agent for diet tests", ""].join("\n"),
 );
 
 type Api = typeof import("../api.js");

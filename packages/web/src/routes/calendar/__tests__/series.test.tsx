@@ -460,7 +460,7 @@ describe("the series editor", () => {
     expect(calls.patchSeries.mock.calls[1]![1].template).toMatchObject({ assignee: null })
   })
 
-  it("starts an employee on each one: the switch names whom, says what a change does, and sends both", async () => {
+  it("starts an agent on each one: the switch names whom, says what a change does, and sends both", async () => {
     calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada" } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
@@ -468,7 +468,7 @@ describe("the series editor", () => {
     expect((start as HTMLInputElement).checked).toBe(false)
     expect(within(dialog).getByText(/A change starts nobody at that moment\. A Must-do starts every one it missed while the gateway was off, up to its stack limit; a Skippable one starts only the current one\./)).toBeTruthy()
     fireEvent.click(start)
-    expect(within(dialog).getByRole("combobox", { name: "Employee to start" }).textContent).toContain("Ada")
+    expect(within(dialog).getByRole("combobox", { name: "Agent to start" }).textContent).toContain("Ada")
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
     expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: "ada", autoStart: true })
@@ -479,7 +479,7 @@ describe("the series editor", () => {
     const dialog = await openEditor(/Weekly review, repeating\./)
     fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
-    expect(await within(dialog).findByText("Choose the employee to start")).toBeTruthy()
+    expect(await within(dialog).findByText("Choose the agent to start")).toBeTruthy()
     expect(calls.patchSeries).not.toHaveBeenCalled()
   })
 
@@ -506,10 +506,10 @@ describe("the series editor", () => {
     await refetched([seriesFixture({ template: { title: "Weekly review", assignee: "ada", autoStart: true } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
     expect((within(dialog).getByRole("switch", { name: "Start them on each one" }) as HTMLInputElement).checked).toBe(true)
-    expect(within(dialog).queryByRole("combobox", { name: "Employee to start" })).toBeNull()
+    expect(within(dialog).queryByRole("combobox", { name: "Agent to start" })).toBeNull()
   })
 
-  it("puts the hand-them-to-nobody row away while the repeat starts its employee, and has it back otherwise", async () => {
+  it("puts the hand-them-to-nobody row away while the repeat starts its agent, and has it back otherwise", async () => {
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada" } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
     expect(within(dialog).getByRole("button", { name: "Hand them to nobody" })).toBeTruthy()
@@ -519,19 +519,19 @@ describe("the series editor", () => {
     expect(within(dialog).getByRole("button", { name: "Hand them to nobody" })).toBeTruthy()
   })
 
-  it("offers a repeat on a personal board that board's own employees and nobody else's", async () => {
+  it("offers a repeat on a personal board that board's own agents and nobody else's", async () => {
     show(<SidebarDay />, [seriesFixture({ board: "mine", template: { title: "Weekly review" } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
     fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Employee to start" }))
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Agent to start" }))
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Mia"])
   })
 
-  it("offers a repeat on an ordinary board any employee, Bo as well as Ada", async () => {
+  it("offers a repeat on an ordinary board any agent, Bo as well as Ada", async () => {
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review" } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
     fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Employee to start" }))
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Agent to start" }))
     expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Ada", "Bo", "Mia"])
   })
 
@@ -599,7 +599,7 @@ describe("a repeat's days to come, before there is a Todo", () => {
   })
 })
 
-describe("a repeat that starts its employee: a line on its day, never a block", () => {
+describe("a repeat that starts its agent: a line on its day, never a block", () => {
   const SATURDAY = "2026-03-07"
   const start = (patch: Partial<StartWire> = {}): StartWire =>
     ({ todoId: "TSK-30", title: "Water the plants", employee: "ada", at: `${SATURDAY}T09:30:00.000Z`, dateOnly: false, ...patch })

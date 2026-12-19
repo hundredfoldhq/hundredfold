@@ -32,7 +32,7 @@ const OLD_FRONTMATTER = [
   "# Who the walk's one turn per tick runs as. It always runs on Claude, on the",
   "# gateway, with no tools: the walk decides and the gateway acts.",
   "employee: assistant",
-  "# Claude model for that turn. Empty = the employee's own, or Claude's default.",
+  "# Claude model for that turn. Empty = the agent's own, or Claude's default.",
   "model: sonnet",
   "# Hard switches. false means the gateway refuses that action whatever the prose",
   "# below says. The prose can narrow what a switch allows; it cannot widen it.",

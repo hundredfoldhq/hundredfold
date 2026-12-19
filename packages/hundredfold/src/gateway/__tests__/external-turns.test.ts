@@ -97,8 +97,8 @@ describe("readTranscriptTail", () => {
       { type: "user", text: "<command-name>/compact</command-name>", ts: iso(12_000) },
       { type: "user", text: "<local-command-stdout>Compacted</local-command-stdout>", ts: iso(11_000) },
       { type: "user", text: "<task-notification><result>done</result></task-notification>", ts: iso(10_000), originKind: "task-notification" },
-      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_500) },
-      { type: "user", text: "⚠️ Employee \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_400) },
+      { type: "user", text: "📩 Agent \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_500) },
+      { type: "user", text: "⚠️ Agent \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_400) },
       { type: "user", text: "📩 Thread \"worker\" reported back.\n\nReply preview:\ndone\n\nTo follow up, delegate to this thread via /api/delegations.", ts: iso(9_300) },
       { type: "user", text: "tool result text", ts: iso(9_000), sourceTool: true },
       { type: "user", text: "system continuation", ts: iso(8_000), promptSource: "system" },
@@ -661,7 +661,7 @@ describe("syncExternalTurn", () => {
     reg.insertMessage(id, "assistant", "I read the child reply and here is the summary.");
     const future = (ms: number) => new Date(Date.now() + ms).toISOString();
     const file = writeTranscript([
-      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: future(1_000) },
+      { type: "user", text: "📩 Agent \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: future(1_000) },
       { type: "assistant", text: "I read the child reply and here is the summary.", ts: future(2_000) },
     ]);
     const n = ext.syncExternalTurn(id, emit, {
@@ -944,7 +944,7 @@ describe("syncExternalTurn — waking the parent", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not wake anyone for a session without a parent, nor when the employee has alwaysNotify: false", async () => {
+  it("does not wake anyone for a session without a parent, nor when the agent has alwaysNotify: false", async () => {
     const orphan = makeSession({ engineSessionId: "no-such-claude-session" });
     expect(ext.syncExternalTurn(orphan, emit, { hook_event_name: "Stop", transcript_path: path.join(tmp, "missing.jsonl"), last_assistant_message: "typed in the terminal" })).toBe(1);
 

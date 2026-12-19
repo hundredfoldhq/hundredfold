@@ -173,8 +173,8 @@ export function validateNewSessionSelection(
           return {
             ok: false,
             error:
-              `employee "${defaults.employee}" is configured with model "${model}", which engine "${engine}" does not know ` +
-              `(known: ${known || "none"}). Fix: set a known model${suggested ? ` (e.g. model: ${suggested})` : ""} in the employee's ` +
+              `agent "${defaults.employee}" is configured with model "${model}", which engine "${engine}" does not know ` +
+              `(known: ${known || "none"}). Fix: set a known model${suggested ? ` (e.g. model: ${suggested})` : ""} in the agent's ` +
               `org YAML (org/${defaults.employee}.yaml), or register "${model}" for engine "${engine}" in config.yaml.`,
           };
         }
@@ -203,9 +203,9 @@ export function validateNewSessionSelection(
     if (valid.length === 0 && !unknown) {
       if (!effortFromBody) {
         logger.warn(
-          `Ignoring employee default effortLevel "${effortLevel}" for engine "${engine}"` +
+          `Ignoring agent default effortLevel "${effortLevel}" for engine "${engine}"` +
           `${effectiveModel ? ` model "${effectiveModel}"` : ""}` +
-          `${defaults.employee ? ` on employee "${defaults.employee}"` : ""}: model does not support effort levels`,
+          `${defaults.employee ? ` on agent "${defaults.employee}"` : ""}: model does not support effort levels`,
         );
         effortLevel = undefined;
       } else {
@@ -215,9 +215,9 @@ export function validateNewSessionSelection(
     if (effortLevel !== undefined && !unknown && !valid.includes(effortLevel)) {
       if (!effortFromBody) {
         logger.warn(
-          `Ignoring invalid employee default effortLevel "${effortLevel}" for engine "${engine}"` +
+          `Ignoring invalid agent default effortLevel "${effortLevel}" for engine "${engine}"` +
           `${effectiveModel ? ` model "${effectiveModel}"` : ""}` +
-          `${defaults.employee ? ` on employee "${defaults.employee}"` : ""} (valid: ${valid.join(", ")})`,
+          `${defaults.employee ? ` on agent "${defaults.employee}"` : ""} (valid: ${valid.join(", ")})`,
         );
         effortLevel = undefined;
       } else {

@@ -65,8 +65,8 @@ holds, or when they start, exists anywhere.
 
 **Decision**: three signals, any marks the operator seen, live for `idleMinutes` after:
 (a) activity on an operator-driven session — top-level (`parentSessionId` null), source not
-`cron`/`workflow` and no Workflow provenance, employee not a system employee — which is the
-common case of the operator mid-conversation with the COO or an employee via the dashboard or
+`cron`/`workflow` and no Workflow provenance, agent not a system agent — which is the
+common case of the operator mid-conversation with the COO or an agent via the dashboard or
 Telegram, turn finished, reading and typing (review round 2); (b) statusline snapshot mtime;
 (c) five-hour used share rising by ≥ `usageDeltaPercent`
 between two readings of the same window while no Hundredfold session was active in between — usage
@@ -104,8 +104,8 @@ are the bounds that do exist.
 
 **Found** (review round 1): yes, two ways. A Todo's dispatch override can pin its next attempt
 to `opencode` (`work-items/dispatch-config.ts`), which puts the Dispatcher itself on OpenCode;
-and the Dispatcher's routing can pick an OpenCode employee (`junior-developer` in this org).
+and the Dispatcher's routing can pick an OpenCode agent (`junior-developer` in this org).
 
 **Decision**: pinned Todos are skipped (FR-011); the Dispatcher's prompt carries the purpose
-of the start and asks for a Claude-engine employee (FR-003); the remaining discretion is
+of the start and asks for a Claude-engine agent (FR-003); the remaining discretion is
 recorded as Open Decision 2.

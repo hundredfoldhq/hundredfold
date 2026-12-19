@@ -311,7 +311,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         employee: {
           type: "string",
           description:
-            "Employee slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.",
+            "Agent slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.",
         },
         engine: { type: "string" },
         model: { type: "string" },

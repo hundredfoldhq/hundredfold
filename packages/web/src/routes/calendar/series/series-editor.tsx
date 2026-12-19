@@ -179,9 +179,9 @@ function StartWhom({ named, onChange, board, personal }: { named: string; onChan
   const employees = offeredEmployees(org.data?.employees ?? [], { department: board, ...(personal ? { personalBoard: true as const } : {}) })
   const kept = named && !employees.some((employee) => employee.name === named) ? [{ name: named, displayName: named }] : []
   return (
-    <Field label="Employee">
+    <Field label="Agent">
       <Select value={named || undefined} onValueChange={onChange}>
-        <SelectTrigger aria-label="Employee to start" className="w-full"><SelectValue placeholder={employees.length === 0 ? "No employee to start" : "Choose an employee"} /></SelectTrigger>
+        <SelectTrigger aria-label="Agent to start" className="w-full"><SelectValue placeholder={employees.length === 0 ? "No agent to start" : "Choose an agent"} /></SelectTrigger>
         <SelectContent>
           {[...kept, ...employees].map((employee) => <SelectItem key={employee.name} value={employee.name}>{employee.displayName}</SelectItem>)}
         </SelectContent>

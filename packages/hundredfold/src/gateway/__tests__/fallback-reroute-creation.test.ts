@@ -137,7 +137,7 @@ function expectRerouted(session: Session): void {
   expect(Date.parse(String(record!.until))).toBe(RESET.getTime());
 }
 
-describe("an employee session created while its engine is out of allowance", () => {
+describe("an agent session created while its engine is out of allowance", () => {
   it("records the way back when spawned", async () => {
     const spawned = await spawnSession(context, { prompt: "spawned brief", employee: "a-worker" });
     expect(spawned.ok).toBe(true);
@@ -169,7 +169,7 @@ describe("an employee session created while its engine is out of allowance", () 
     expect(Object.keys(session.transportMeta ?? {}).length).toBeGreaterThan(1);
   });
 
-  it("starts on the employee's own engine, with no record, while its allowance holds", async () => {
+  it("starts on the agent's own engine, with no record, while its allowance holds", async () => {
     fs.rmSync(HEALTH_PATH, { force: true });
     const spawned = await spawnSession(context, { prompt: "healthy brief", employee: "a-worker" });
     const session = registry.getSession((spawned as { session: Session }).session.id)!;

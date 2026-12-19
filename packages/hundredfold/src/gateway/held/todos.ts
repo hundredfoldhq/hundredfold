@@ -455,8 +455,8 @@ function onPersonalBoard(held: HeldContext, item: WorkItem): boolean {
 
 /** Why this Todo may not be given to this employee by this session, or undefined: its own employees only, on the personal board, by the reach rule. */
 function assignRefusal(held: HeldContext, item: WorkItem, assignee: unknown): { status: number; body: Record<string, unknown> } | undefined {
-  if (typeof assignee !== "string" || !isOwnEmployeeOf(held.db, assignee, held.person)) return { status: 403, body: { error: "A Todo is given to the member's own employees only", code: "personal_employee" } };
-  if (!onPersonalBoard(held, item)) return { status: 403, body: { error: "A Todo is given to an employee on its person's personal board only" } };
+  if (typeof assignee !== "string" || !isOwnEmployeeOf(held.db, assignee, held.person)) return { status: 403, body: { error: "A Todo is given to the member's own agents only", code: "personal_employee" } };
+  if (!onPersonalBoard(held, item)) return { status: 403, body: { error: "A Todo is given to an agent on its person's personal board only" } };
   const unreached = dispatchRefusal(held.db, item, assignee, starterOf(held));
   return unreached ? { status: 409, body: { error: unreached.message, code: unreached.code } } : undefined;
 }
@@ -519,7 +519,7 @@ function delegateRequest(held: HeldContext, body: Record<string, unknown>): Dele
   const { task, employee, title, workItemId, idempotencyKey } = body;
   if (typeof task !== "string" || !task.trim() || task.length > 64 * 1024) return void badRequest(held.res, "task is required and must be a non-empty string");
   if (typeof employee !== "string" || !isOwnEmployeeOf(held.db, employee, held.person)) {
-    return void json(held.res, { error: "Work is delegated to the member's own employees only: name one", code: "personal_employee" }, 403);
+    return void json(held.res, { error: "Work is delegated to the member's own agents only: name one", code: "personal_employee" }, 403);
   }
   return { task, employee, title, workItemId, key: idempotencyKey };
 }

@@ -172,7 +172,7 @@ describe("every 400", () => {
     ["a blank filter value among others", `${OK}&engine=claude&engine=%20`, /engine must not be empty/],
     ["a control character in a filter", `${OK}&model=a%00b`, /model must not be empty or hold control characters/],
     ["an empty account", `${OK}&account=`, /account must not be empty/],
-    ["an overlong filter value", `${OK}&employee=${"x".repeat(201)}`, /employee values are at most 200 characters/],
+    ["an overlong filter value", `${OK}&employee=${"x".repeat(201)}`, /agent values are at most 200 characters/],
     ["too many filter values", `${OK}&${Array.from({ length: 51 }, (_, i) => `source=v${i}`).join("&")}`, /source takes at most 50 values/],
   ];
 

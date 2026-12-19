@@ -1,4 +1,4 @@
-# System employees, Todo dispatch, shipped workflows
+# System agents, Todo dispatch, shipped workflows
 
 Brainstorm round. No product code. Base SHA `23df25ed`.
 
@@ -17,18 +17,18 @@ the Todos half. Every "shipped" row below cites a path that resolves at the base
 | Sub-issues | Shipped | `packages/hundredfold/src/work-items/store.ts` (`parent_id` / `root_id`) |
 | Relations between Todos | Shipped | `packages/hundredfold/src/work-items/relations.ts` |
 | Labels, priority | Shipped | `packages/hundredfold/src/work-items/labels.ts` |
-| Hide employee-created noise, see only my own | Shipped | `packages/web/src/routes/todos/board/` — Home = `kept=true` + `rootsOnly`, filled by the operator's pin alone |
-| System employees that cannot be deleted or altered | **Missing** | `scanOrg()` in `packages/hundredfold/src/gateway/org.ts:44` treats every YAML alike; the constructed `Employee` has no system or protected field |
+| Hide agent-created noise, see only my own | Shipped | `packages/web/src/routes/todos/board/` — Home = `kept=true` + `rootsOnly`, filled by the operator's pin alone |
+| System agents that cannot be deleted or altered | **Missing** | `scanOrg()` in `packages/hundredfold/src/gateway/org.ts:44` treats every YAML alike; the constructed `Employee` has no system or protected field |
 | Todo Dispatcher + a Dispatch button | **Missing** | no dispatch affordance on any Todo surface; `delegate_task` exists but is agent-invoked, not a Todo action |
 | Request-update button | **Missing** | — |
 | Shipped system workflows, disableable | **Missing** | `packages/hundredfold/template/` ships `org/`, `skills/`, `knowledge/`, `docs/`, `migrations/` — no `workflows/` |
 
-**So the unbuilt request is three things:** system employees, Todo dispatch (plus request
+**So the unbuilt request is three things:** system agents, Todo dispatch (plus request
 update), and shipped system workflows.
 
 ### Primitives dispatch should sit on top of, not beside
 
-- `delegate_task` / `spawn_session` already create a child session bound to an employee with a
+- `delegate_task` / `spawn_session` already create a child session bound to an agent with a
   chosen engine, model, and effort. Dispatch does not need a new session mechanism.
 - The workflow runner (`packages/hundredfold/src/workflows/runner.ts`) already executes multi-node
   procedures with typed step outputs and approval gates. The `hundredfold-build` pipeline this very
@@ -39,11 +39,11 @@ update), and shipped system workflows.
 
 ### Two facts that constrain every variant
 
-1. **There is no DELETE route for employees.** `api.ts` exposes `GET` and `PATCH` on
-   `/api/org/employees/:name` and nothing else. Employees are removed by deleting the YAML file
+1. **There is no DELETE route for agents.** `api.ts` exposes `GET` and `PATCH` on
+   `/api/org/employees/:name` and nothing else. Agents are removed by deleting the YAML file
    on disk. Any "cannot be deleted" guarantee enforced at the API layer therefore guards the
    PATCH path only — `rm` still works.
-2. **Workflows live in SQLite, employees live in YAML.** These have different upgrade stories.
+2. **Workflows live in SQLite, agents live in YAML.** These have different upgrade stories.
    A file already written to `~/.hundredfold/org` is never revisited by an upgrade; a DB row can be
    re-seeded by version. That asymmetry is the main thing separating the variants below.
 
@@ -52,13 +52,13 @@ update), and shipped system workflows.
 ## 2. The three decisions that need the operator
 
 **a. How strong is "cannot be deleted or altered"?**
-Options run from *structurally impossible* (the employee is code, there is no file to delete)
+Options run from *structurally impossible* (the agent is code, there is no file to delete)
 to *refused by the API* (a flag the write paths check) to *convention* (shipped, editable, we
 just do not encourage it). Recommendation: structurally impossible for the entry, editable for
 the runtime knobs the Todo itself asks to be changeable (engine, model, effort).
 
-**b. Does Dispatch pick an employee or a workflow, and who decides?**
-The Todo describes an employee picker, but the operator also asks how the dispatcher handles
+**b. Does Dispatch pick an agent or a workflow, and who decides?**
+The Todo describes an agent picker, but the operator also asks how the dispatcher handles
 "a workflow right now for building stuff efficiently". Both are valid targets for the same
 button. Recommendation: one button, and the routing choice belongs to the Dispatcher, with a
 label match as a strong prior rather than a hard rule.
@@ -72,10 +72,10 @@ that already knows the history.
 
 ## 3. Variants
 
-Three different bets on where a system employee *lives*. Each states its persistence model,
+Three different bets on where a system agent *lives*. Each states its persistence model,
 what the operator clicks, upgrade behaviour, and one named failure mode.
 
-### Variant A — System employees are code
+### Variant A — System agents are code
 
 **Persistence.** A built-in registry compiled into the shipped bundle. `scanOrg()` starts from
 the built-ins and merges `~/.hundredfold/org/*.yaml` on top. Nothing is written to disk at init, so
@@ -104,14 +104,14 @@ there is no file to open and no prompt to tweak — the fix is a Hundredfold rel
 
 ---
 
-### Variant B — System employees are seeded, protected files
+### Variant B — System agents are seeded, protected files
 
 **Persistence.** `packages/hundredfold/template/org/system/*.yaml`, copied into `~/.hundredfold/org/system/`
 at init, each carrying `system: true`. `scanOrg()` reads the flag; the PATCH route refuses to
-edit a system employee and the UI renders it locked.
+edit a system agent and the UI renders it locked.
 
 **What the operator clicks.** Identical surface to A — Dispatch and Request update behave the
-same, because the Dispatcher is still a real employee with a real session. The difference is
+same, because the Dispatcher is still a real agent with a real session. The difference is
 that its persona is a file on disk the operator can read, diff, and, if they choose, unlock.
 
 **Upgrade.** The weak point. Once a file is written it is never revisited, so a Dispatcher
@@ -130,30 +130,30 @@ what a given install actually runs.
 
 ---
 
-### Variant C — No new employee kind; Dispatch is a shipped system workflow
+### Variant C — No new agent kind; Dispatch is a shipped system workflow
 
 The minimal option, stated honestly as such.
 
 **Persistence.** Nothing new. System workflows are seeded `workflow_definitions` rows carrying a
 `system` origin and a version, re-seeded on upgrade unless the operator has forked them. They are
-disabled with the existing `disable_workflow`. No changes to `scanOrg()`, no new employee
+disabled with the existing `disable_workflow`. No changes to `scanOrg()`, no new agent
 concept, no new protection semantics.
 
 **What the operator clicks.** **Dispatch** starts a `todo-dispatch` workflow run on the Todo.
 Node 1 is a deterministic routing check (label to workflow map); node 2 is an LLM step that
-picks an employee when no workflow matches; node 3 performs the delegation. The run appears on
+picks an agent when no workflow matches; node 3 performs the delegation. The run appears on
 the Todo like any other workflow run, with the approval gates already built.
 
 **Upgrade.** The cleanest of the three, because workflow definitions are already versioned rows
 and the runner already handles blueprint versions.
 
 **Routing question.** Answered most explicitly of the three, and deterministically: a label to
-workflow map is consulted first, employee assignment is the fallback branch. Adding a route
+workflow map is consulted first, agent assignment is the fallback branch. Adding a route
 means editing the blueprint rather than persuading a model.
 
 **Named failure mode.** *There is no colleague.* The Todo asks for "a new session with a default
-System employee whose name might be Todo Dispatcher" and for Request-update to "send a follow-up
-message to the Todo Dispatcher employee session". A workflow run is not a durable conversational
+System agent whose name might be Todo Dispatcher" and for Request-update to "send a follow-up
+message to the Todo Dispatcher agent session". A workflow run is not a durable conversational
 thread, so Request-update has nowhere natural to land — it becomes "start a second run", which
 loses the history that made the feature worth having.
 
@@ -173,10 +173,10 @@ its first-pass prior, so the common case never depends on model judgement.
 
 Thin vertical slices in the shape Todos v2 used, each independently mergeable.
 
-1. **Built-in registry.** `scanOrg()` merges compiled-in system employees under user YAML; a
+1. **Built-in registry.** `scanOrg()` merges compiled-in system agents under user YAML; a
    `system` marker on `Employee`; PATCH refuses non-knob fields; the org UI renders the lock.
-   One shipped employee: Todo Dispatcher. No Todo surface changes.
-2. **Dispatch, employees only.** Button on the Todo, Dispatcher session with the constrained
+   One shipped agent: Todo Dispatcher. No Todo surface changes.
+2. **Dispatch, agents only.** Button on the Todo, Dispatcher session with the constrained
    output contract, gateway performs `assign` / `hire` / `ask` / `hold`. Workflow routing not
    yet wired.
 3. **Workflow routing.** Add `start-workflow` to the contract plus the label-to-workflow prior;
@@ -202,7 +202,7 @@ between themselves in chat; a Dispatcher that steps in cuts across what they agr
 
 - **No wake.** A delegate's replies, errors and rate-limit notices, and the hourly child check, are not delivered to a
   Dispatcher whose hand-off is spent. Comment mentions and replies already skip system
-  employees.
+  agents.
 - **No messages.** `send_to_session` from a spent Dispatcher is refused, to the delegate and
   to anyone else. `delegate_task`, `dispatch_work_item`, status and assignee changes on that
   Todo were already refused.

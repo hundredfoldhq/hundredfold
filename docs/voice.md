@@ -8,7 +8,7 @@ Voice mode is **off by default**. With no `voice:` block, or `enabled: false`, t
 
 The speech itself runs on the gateway's machine by default (Parakeet for speech-to-text, in one of two versions you can choose between, Kokoro for text-to-speech, Silero for voice activity detection), costs nothing and needs no key. OpenAI and any server that speaks the OpenAI audio API can be used instead, per direction.
 
-Voice mode is for the operator. Board members do not have it, in the chats with their own employees either: the voice routes answer them "Not available to board members", and a member sees no voice control.
+Voice mode is for the operator. Board members do not have it, in the chats with their own agents either: the voice routes answer them "Not available to board members", and a member sees no voice control.
 
 ## Pre-installation steps
 

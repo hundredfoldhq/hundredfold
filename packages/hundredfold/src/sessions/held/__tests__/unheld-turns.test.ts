@@ -53,7 +53,7 @@ afterEach(() => {
 const answered: EngineResult = { sessionId: "e", result: "ok" };
 const opts = (sessionId: string): EngineRunOpts => ({ prompt: "hello", cwd: "/somewhere", sessionId });
 
-describe("a person's own employee's chat with no hold", () => {
+describe("a person's own agent's chat with no hold", () => {
   it("runs while its person is an owner", async () => {
     const owner = account("owner");
     const { id } = chatOf(memberIdentity(owner.id));
@@ -101,7 +101,7 @@ describe("a person's own employee's chat with no hold", () => {
     expect(engine.run).toHaveBeenCalledTimes(1);
   });
 
-  it("is judged from the employee's row alone: a file that names nobody's department changes nothing", async () => {
+  it("is judged from the agent's row alone: a file that names nobody's department changes nothing", async () => {
     const person = account("member");
     const { id } = chatOf(memberIdentity(person.id));
     const engine = { name: "claude", run: vi.fn().mockResolvedValue(answered) };
@@ -109,8 +109,8 @@ describe("a person's own employee's chat with no hold", () => {
   });
 });
 
-describe("a held chat of a member's own employee", () => {
-  it("is let through to the hold's own checks, and an ordinary employee's chat is left alone", async () => {
+describe("a held chat of a member's own agent", () => {
+  it("is let through to the hold's own checks, and an ordinary agent's chat is left alone", async () => {
     const person = memberIdentity(account("member").id);
     // A member's employees take turns only once their owners have allowed them.
     allowMember(db(), person, { limitUsd: 100, engines: ["claude"], models: ["sonnet"], account: null }, "@operator");

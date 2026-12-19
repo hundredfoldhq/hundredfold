@@ -14,7 +14,7 @@ Say what you want in `op`, whose calendar in `owner`, the op's own fields in `ar
 ## Whose calendar
 
 - Leave `owner` out to use the calendar of the person you act for.
-- `@operator` is open to every employee. Another user (`user:<id>`) is open only when you act for
+- `@operator` is open to every agent. Another user (`user:<id>`) is open only when you act for
   them, or they granted you on their personal board. The gateway decides; asking again will not help.
 - Each person turns on their own calendar, in the app under **Calendar**, and you cannot do it for them.
   Until they do, only `op: "read"` and `op: "set_todo"` work on it, and nothing is planned. When a reply says a calendar
@@ -76,7 +76,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
   (`edit_work_item`) and `autoSchedule: true`. Place a block yourself only for a time someone asked for.
 - **Estimates.** Yours is stored as suggested until the owner confirms it. Send `confirm: true` only
   when they told you it is right.
-- **Pins.** Nothing but a person or an employee moves a pinned block. Unpin it with `pinned: false`
+- **Pins.** Nothing but a person or an agent moves a pinned block. Unpin it with `pinned: false`
   to let it be planned again. Moving a block pins it.
 - **Skipping** cancels that one Todo, so skip only what you were asked to. You are refused one that is
   in review, that somebody else is working on, or that has open sub-Todos, its own or further down.
@@ -93,9 +93,9 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 - `{ op: "repeat" }` lists them, each with its id, rule, board, open Todos and next day; `args: { board }` narrows it, and `args: { parentId }` lists only the ones that make their Todos under that Todo. A repeat on a private board is listed only when you name that board and are allowed on it.
 - To make one, give `board`, `template` (`title`, and if wanted `body`, `priority`, `estimateMin`, `deadlineKind`, `minChunkMin`, `noChunks`, `dailyCapMin`, `scheduleId`, `assignee`, `preferredTime` with `preferredFlexMin` (every Todo it makes is aimed at that time, as above), and `autoStart` with an `assignee`), `rule` and `kind` (`"must_do"` or `"skippable"`). Also `fixedTime` (`"10:00"`, `null` for none; a repeat has a `fixedTime` or a `preferredTime`, and setting one clears the other), `stackLimit`, `leadMin`, `startsOn`, `endsOn`, `paused`. The rule is `{ freq: "daily" | "weekly" | "monthly", interval: 1, days: ["mon"], monthDay: 15 }`. The owner's calendar must be turned on.
 - `parentId` (a Todo's id) makes each Todo as a sub-Todo of that Todo, on its board, so `board` may be left out (a different one is refused). The Todo must be open, readable and addable-to by the calendar's owner, and not at the deepest level of sub-Todos, else it is refused when you save. `parentId: null` takes the repeat off its parent and leaves it on the board it was on. When the parent is closed, can no longer be read, or is moved too deep to take sub-Todos, the repeat is paused (`Stuck: Paused: its parent Todo is closed`) and makes none until it is given another parent, or none. Moving the parent to another board moves the repeat with it.
-- With its `id` and the fields to change it changes that one: what you leave out stays, and a change applies to the Todos it makes from now on, not to ones already made; the exception is a repeat that starts its employee, whose time, employee and switch also move the Todos already made that have not been started (a block you pinned and a time you set by hand stay yours), and a change starts nobody at that moment. `paused: true` stops it making Todos until `paused: false`. It stays on its calendar, and you may move it to another board only as you may move a Todo.
+- With its `id` and the fields to change it changes that one: what you leave out stays, and a change applies to the Todos it makes from now on, not to ones already made; the exception is a repeat that starts its agent, whose time, agent and switch also move the Todos already made that have not been started (a block you pinned and a time you set by hand stay yours), and a change starts nobody at that moment. `paused: true` stops it making Todos until `paused: false`. It stays on its calendar, and you may move it to another board only as you may move a Todo.
 - `remove: true` with its `id` ends it. It makes no more Todos, and its open Todos are left open (`closeOpen: false`) or closed with it (`closeOpen: true`), except any that have open sub-Todos, that somebody is working on or that are on a board you may not change. You are asked which when it has open Todos, and the answer says how many were closed and how many stayed.
-- `autoStart: true` (with an `assignee`) starts that employee on each Todo it makes, at its `fixedTime` or as its day begins, through the same dispatch-for-later a person arms by hand. Such a Todo takes none of the person's time: it has no block and is not auto-scheduled, and shows as a line on its day. On a personal board the `assignee` must be an employee of that department (else `409 personal_board`). It is judged again each time a start comes due: if the employee, its department, its person or the Todo no longer allow it, the Todo is made all the same, nobody is started, and the Todo says why. The calendar of a board member starts only that member's own employee. A cron job cannot do this for a person's own employee; this is the way.
+- `autoStart: true` (with an `assignee`) starts that agent on each Todo it makes, at its `fixedTime` or as its day begins, through the same dispatch-for-later a person arms by hand. Such a Todo takes none of the person's time: it has no block and is not auto-scheduled, and shows as a line on its day. On a personal board the `assignee` must be an agent of that department (else `409 personal_board`). It is judged again each time a start comes due: if the agent, its department, its person or the Todo no longer allow it, the Todo is made all the same, nobody is started, and the Todo says why. The calendar of a board member starts only that member's own agent. A cron job cannot do this for a person's own agent; this is the way.
 - A repeat has one time of day. Three times a day is three repeats.
 - A repeat on a private board is refused or withheld as it is in the app (who may read it is the app's rule), and the private-board note below says what you carry. A scheduler run has no `calendar` tool.
 
@@ -123,7 +123,7 @@ words, which you do not write.
 - `{ op: "settings", args: { set: { "runs.enabled": false } } }` changes some: the same write the screen makes, so the file's
   comments, rules and unknown lines stay. A change that is refused says why, each problem with its line, and whether the value was
   the fault or the file already had a mistake (then it is the owner's to put right first). `null` turns off a setting that may be off.
-  Only a session that acts for the calendar's owner may write them. An employee the owner granted, one that acts for nobody, and a
+  Only a session that acts for the calendar's owner may write them. An agent the owner granted, one that acts for nobody, and a
   scheduler run may not. Change only what you were asked to, and say what you changed.
 - `runs.enabled: false` stops every AI run of that calendar and so what it costs; placement goes on. Missing means on.
 - The instance's limits are the operator's: `{ op: "settings", args: { limits: { monthlyUsd: null } } }`, written only by the operator or a
@@ -136,7 +136,7 @@ words, which you do not write.
 
 | setting | what it is | may be |
 |---|---|---|
-| `employee` | Who runs the scheduler's sessions; null is a plain session. Only an employee the operator allows (calendar.runs.allowed.employees). | a name, or null |
+| `employee` | Who runs the scheduler's sessions; null is a plain session. Only an agent the operator allows (calendar.runs.allowed.employees). | a name, or null |
 | `engine` | The engine a run uses; null is the instance's default. Only one the operator allows. | a name, or null |
 | `model` | The model a run uses; null is the engine's default. Only one the operator allows. | a name, or null |
 | `effort` | How hard the model thinks on a run; null is the model's default. | a name, or null |

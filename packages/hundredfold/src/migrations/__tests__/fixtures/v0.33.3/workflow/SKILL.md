@@ -11,8 +11,8 @@ Use this skill for repeatable, scheduled, event-driven, or multi-step automation
 
 - Use `list_workflows` and `get_workflow` to inspect canonical definitions.
 - `create_workflow` creates a disabled draft from `id`, `title`, and optional `description`.
-- Save a complete graph with `update_workflow`, passing the current `expectedRevision`. The canonical node types are trigger, employee, workflow-call, condition, merge, approval, wait, and end.
-- A strong review flow is PLAN -> IMPLEMENT -> VERIFY. State evidence and stop conditions in Employee prompts.
+- Save a complete graph with `update_workflow`, passing the current `expectedRevision`. The canonical node types are trigger, agent, workflow-call, condition, merge, approval, wait, and end.
+- A strong review flow is PLAN -> IMPLEMENT -> VERIFY. State evidence and stop conditions in Agent prompts.
 - Definitions must have one Trigger and at least one End before they can be enabled. Use the enable_workflow or disable_workflow tool with the current revision.
 - Use `duplicate_workflow` for a new identity and `retire_workflow` for obsolete definitions. Never delete run evidence.
 
@@ -32,7 +32,7 @@ Start a manual run with `start_workflow_run`:
 
 Use one deterministic `idempotencyKey` per logical request. Track with `list_workflow_runs` and `get_workflow_run`; do not busy-poll. Mutating tools return activity receipts, so report the canonical Workflow id, run id, terminal status, and evidence.
 
-Use `rerun_workflow_run` with `definition: "original"` or `"current"`. Use `retry_workflow_node` only for an eligible failed Employee node.
+Use `rerun_workflow_run` with `definition: "original"` or `"current"`. Use `retry_workflow_node` only for an eligible failed Agent node.
 
 ## Triggers and approvals
 
@@ -44,9 +44,9 @@ A `todo-status` trigger BINDS its run to the Todo that fired it: no new Todo is 
 
 A `todo-status` trigger fires for every Todo reaching `status` unless you narrow it with the optional `actor`, `label`, `department`, `assignee`, `unlabeled`, `unassigned`, `rootOnly`, `selfAssigned`, and `autoStart` filters. Every filter you set must match; an omitted one matches everything. `label` accepts a label id or a label name, matched against the Todo's labels as they stand when the trigger fires. `unlabeled`, `unassigned`, and `rootOnly` are set only to `true` and likewise read the Todo as it stands then — no labels at all, no assignee, and no parent respectively. Setting both `unlabeled` and `label` is rejected: a Todo carrying no labels can never carry the one named.
 
-`actor: "operator"` is also satisfied by an employee named in `workflows.armingDelegates`, when that employee moves the Todo to `assigned` as itself — the operator delegating the arming of a pipeline without anyone impersonating the operator. The event still records the session that made the move. Set `"delegates": false` on the trigger for a workflow that must stay armed by the operator alone.
+`actor: "operator"` is also satisfied by an agent named in `workflows.armingDelegates`, when that agent moves the Todo to `assigned` as itself — the operator delegating the arming of a pipeline without anyone impersonating the operator. The event still records the session that made the move. Set `"delegates": false` on the trigger for a workflow that must stay armed by the operator alone.
 
-`selfAssigned: false` and `autoStart: true` are the filters an auto-start Workflow needs so it does not spawn a second session on a Todo that already has one. The event carries `actorEmployee` — the employee behind the session that made the move (null for the operator and for derived moves) — and `selfAssigned: false` refuses the event when that employee is the Todo's assignee: an employee that created and claimed a Todo from the session already working it. `autoStart: true` refuses a Todo whose dispatch config carries `autoStart: false` (set with `create_work_item` or `set_work_item_dispatch`). Both are also in the trigger payload, as `payload.actorEmployee` and `payload.autoStart`, for a condition node that wants to branch rather than skip.
+`selfAssigned: false` and `autoStart: true` are the filters an auto-start Workflow needs so it does not spawn a second session on a Todo that already has one. The event carries `actorEmployee` — the agent behind the session that made the move (null for the operator and for derived moves) — and `selfAssigned: false` refuses the event when that agent is the Todo's assignee: an agent that created and claimed a Todo from the session already working it. `autoStart: true` refuses a Todo whose dispatch config carries `autoStart: false` (set with `create_work_item` or `set_work_item_dispatch`). Both are also in the trigger payload, as `payload.actorEmployee` and `payload.autoStart`, for a condition node that wants to branch rather than skip.
 
 The `assigned` status does NOT imply an assignee: assigning a Todo is its own action, and moving a Todo's status straight to `assigned` leaves it unassigned. So `{ "status": "assigned", "assignee": "some-employee" }` silently never fires for a Todo armed that way. Filter on `assignee` only for a status that assignment itself produces.
 

@@ -137,12 +137,12 @@ describe.each(WRITERS)("%s and the department boundary", (_name, write) => {
 describe("a dedicated department", () => {
   beforeEach(() => loadOrg("dedicated"));
 
-  it("refuses a move into it that would leave an unscoped employee holding one of its Todos", () => {
+  it("refuses a move into it that would leave an unscoped agent holding one of its Todos", () => {
     const root = createWorkItem({ title: "root", department: "engineering", assignee: "eng-dev" });
     expect(() => updateWorkItem(root.id, { department: "side-project" }, "operator")).toThrow(/held by eng-dev/);
   });
 
-  it("refuses an unscoped employee as the assignee", () => {
+  it("refuses an unscoped agent as the assignee", () => {
     const item = createWorkItem({ title: "dedicated", department: "side-project" });
     expect(() => conditional(item.id, { assignee: "eng-dev" })).toThrow(/dedicated department "side-project"/);
     expect(conditional(item.id, { assignee: "side-dev" })?.item.assignee).toBe("side-dev");
@@ -158,7 +158,7 @@ describe("creates and links", () => {
     expect(createWorkItem({ title: "child", parentId: root.id, assignee: "side-dev" }).assignee).toBe("side-dev");
   });
 
-  it("binds only a scoped employee's session", () => {
+  it("binds only a scoped agent's session", () => {
     expect(createSession({ engine: "claude", source: "web", sourceRef: "web:a", employee: "eng-dev" }).scopeDepartment).toBeNull();
     expect(createSession({ engine: "claude", source: "web", sourceRef: "web:b" }).scopeDepartment).toBeNull();
     expect(createSession({ engine: "claude", source: "web", sourceRef: "web:c", employee: "side-dev" }).scopeDepartment).toBe("side-project");
@@ -171,7 +171,7 @@ describe("creates and links", () => {
     expect(getSession(session.id)?.workItemId).toBeNull();
   });
 
-  it("refuses an execute link for an employee who may not hold the Todo, and allows a review link", () => {
+  it("refuses an execute link for an agent who may not hold the Todo, and allows a review link", () => {
     writeDepartmentFile("side-project", "name: side-project\nscope: dedicated\n");
     refreshOrg();
     const item = createWorkItem({ title: "dedicated", department: "side-project" });

@@ -69,7 +69,7 @@ describe("board hooks and private boards", () => {
     expect([spawnMock.mock.calls.length, ran(), sent]).toEqual([0, [], []]);
   });
 
-  it("spawn only an employee on a private board, told that it is private", async () => {
+  it("spawn only an agent on a private board, told that it is private", async () => {
     makePrivate(db, "household");
     grantEmployee(db, "household", "insider");
     await review();
@@ -90,7 +90,7 @@ describe("board hooks and private boards", () => {
     expect([marks("on-open-board"), marks("on-private-board")]).toEqual([[], ["household"]]);
   });
 
-  it("start a person's own employee on that person's personal board, and nowhere else", async () => {
+  it("start a person's own agent on that person's personal board, and nowhere else", async () => {
     const { setEmployeeDepartmentResolver } = await import("../../work-items/department-scope.js");
     const { recordPersonalEmployee } = await import("../../calendar/privacy/personal-employees.js");
     setEmployeeDepartmentResolver((name) => (name === "planner" ? "household" : undefined));

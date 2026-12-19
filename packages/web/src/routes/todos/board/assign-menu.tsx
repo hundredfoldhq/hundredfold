@@ -92,7 +92,7 @@ function EmployeeEntry({ item, assign }: { item: WorkItemCompactWire; assign: Ca
   return (
     <ContextMenuSub>
       <ContextMenuSubTrigger className={MENU_ITEM_CLASS} data-testid="assign-employee">
-        Employee
+        Agent
         {heldName && <Held>{heldName}</Held>}
       </ContextMenuSubTrigger>
       <EmployeeFlyout item={item} assign={assign} />
@@ -139,10 +139,10 @@ function EmployeeFlyout({ item, assign }: { item: WorkItemCompactWire; assign: C
   return (
     <ContextMenuSubContent
       className={SUBMENU_CLASS}
-      aria-label={`Assign ${item.id} to an employee`}
+      aria-label={`Assign ${item.id} to an agent`}
       data-testid="assign-employee-flyout"
-      empty={<EmptyNote>{none ? <NoneOfYourOwn viewer={viewer} /> : `No employee matches "${query.trim()}".`}</EmptyNote>}
-      search={none ? undefined : { value: query, onChange: setQuery, label: "Search employees", placeholder: "Search employees…", inputClassName: SEARCH_CLASS }}
+      empty={<EmptyNote>{none ? <NoneOfYourOwn viewer={viewer} /> : `No agent matches "${query.trim()}".`}</EmptyNote>}
+      search={none ? undefined : { value: query, onChange: setQuery, label: "Search agents", placeholder: "Search agents…", inputClassName: SEARCH_CLASS }}
     >
       {held !== null && <ClearRow testId="assign-employee-none" onPick={() => pick(null)} />}
       {shown.map((employee) => (
@@ -270,7 +270,7 @@ export function AssignSheet({ item, assign, onClose }: { item: WorkItemCompactWi
         <>
           <PickerRow
             sheet
-            label="Employee"
+            label="Agent"
             sub={heldName}
             trailing={<ChevronRight size={16} className="text-[var(--text-tertiary)]" aria-hidden />}
             onSelect={() => setView("employee")}

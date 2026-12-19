@@ -45,7 +45,7 @@ describe("board-walk.md settings", () => {
   it("reports what is wrong instead of guessing", () => {
     const rules = parseRules("---\nemployee: 7\nactions:\n  dispatch: no-thanks\n  launch: true\n---\n");
     expect(rules.problems).toEqual([
-      "employee must be a string (got number)",
+      "agent must be a string (got number)",
       "actions.dispatch must be true or false",
       expect.stringContaining("actions.launch is not an action"),
     ]);
@@ -65,7 +65,7 @@ describe("board-walk.md settings", () => {
     expect(missing.problems).toEqual(["board-walk.md does not exist"]);
   });
 
-  it("an empty model means the employee's own", () => {
+  it("an empty model means the agent's own", () => {
     expect(parseRules("---\nmodel: \"\"\n---\n").settings.model).toBeUndefined();
     expect(splitFrontmatter("no frontmatter here").frontmatter).toBeNull();
   });

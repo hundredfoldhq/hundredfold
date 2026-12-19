@@ -36,7 +36,7 @@ REST API for session management, configuration, and health checks. Also serves t
 Pushes live events (session updates, engine output, cron results) to connected clients.
 
 ### Session Manager
-Central router. Receives messages from connectors, resolves the target employee and engine, creates or reuses sessions, and delivers responses back through the originating connector.
+Central router. Receives messages from connectors, resolves the target agent and engine, creates or reuses sessions, and delivers responses back through the originating connector.
 
 ### Engine Abstraction
 Uniform adapters support the canonical engines: claude, codex, antigravity, grok, pi, hermes, opencode, musecode. Each adapter owns its engine-specific session and tool integration while the gateway keeps routing uniform.
@@ -54,12 +54,12 @@ Uses `node-cron` to run scheduled AI jobs. Watches `cron/jobs.json` for hot-relo
 Uses `chokidar` to watch parts of `~/.hundredfold/` and trigger appropriate reloads:
 - `config.yaml` changes → re-read the configuration in memory (see `self-modification.md` for what a reload does not apply)
 - `cron/jobs.json` changes → reschedule cron jobs
-- `org/` changes → rebuild employee registry
+- `org/` changes → rebuild agent registry
 - `skills/` (top level only) → a skill folder added or removed re-syncs the `.claude/skills/` and `.agents/skills/` links and notifies clients
 - `plugins/` → rescan installed plugins
 
 ### SQLite Session Registry
-Stores session metadata (id, engine, employee, connector source, timestamps) in `sessions/registry.db`.
+Stores session metadata (id, engine, agent, connector source, timestamps) in `sessions/registry.db`.
 
 ### Restart record
 A gateway restart interrupts every running session. The outgoing gateway marks each one `interrupted`, and the next boot nudges each of them to continue (up to a cap, staggered) unless `gateway.resumeInterruptedSessions: false`. Two kinds of session that were not running are nudged too, each with its own message, because the restart killed what they were waiting on:
@@ -81,7 +81,7 @@ A claude session's Claude Code process can also end while the gateway keeps runn
 
 1. Connector receives an external message (e.g., Slack message)
 2. Connector normalizes the message and calls session manager
-3. Session manager resolves the target employee and engine
+3. Session manager resolves the target agent and engine
 4. Session manager creates or reuses a session for the source reference
 5. The selected engine adapter processes the message
 6. Engine streams or returns the result

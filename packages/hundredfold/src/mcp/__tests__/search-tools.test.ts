@@ -162,7 +162,7 @@ describe("search tools — unit (stub gateway)", () => {
     );
     await expect(tool("search_sessions").handler({ text: "z".repeat(10_000) }, ctx)).rejects.toThrow(/text is too long/);
     await expect(tool("search_messages").handler({ query: "ok", employee: "e".repeat(300) }, ctx)).rejects.toThrow(
-      /employee is too long/,
+      /agent is too long/,
     );
     expect(calls).toHaveLength(0);
     // At the cap is fine.
@@ -386,7 +386,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("search tools — integration against the real routes/registry", () => {
-  it("the operator headline: seed a decision in one session → find it → pull its context → find the session by employee+status", async () => {
+  it("the operator headline: seed a decision in one session → find it → pull its context → find the session by agent+status", async () => {
     const ctx = ctxFor();
     const decisionSession = seedSession({ employee: "alpha-dev", engine: "codex", title: "Pricing decision" });
     registry.insertMessage(decisionSession, "user", "what did we decide on the axolotl pricing tier?");

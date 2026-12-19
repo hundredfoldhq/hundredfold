@@ -2,7 +2,7 @@
 
 Status: design, settled. Builds on [fallback chains](../fallback-chains.md).
 Sections 1 to 9 shipped first (Claude accounts on the gateway); sections 10
-and 11 extend the same pick to opencode accounts and to remote employees.
+and 11 extend the same pick to opencode accounts and to remote agents.
 
 ## Problem
 
@@ -55,7 +55,7 @@ Opt-in: a chain with no group parses, resolves and walks exactly as before.
   de-duplicated at load, refused on save, as today).
 - The self-link rule is relaxed for groups only: a group may list the chain's
   own account. That is how balancing is switched on.
-- Allowed in employee chains, `engines.claude.fallback` and
+- Allowed in agent chains, `engines.claude.fallback` and
   `engines.claude.accounts.<name>.fallback`. A group of opencode accounts is
   section 10; any other engine in a group is a load error.
 - Wire: `FallbackChainEntry = string | FallbackLink | FallbackGroupEntry`,
@@ -90,12 +90,12 @@ The balancer picks a session's own account only when all of these hold:
   (`engine: "claude:<name>"` pins that account, no balancing). A caller that
   names `engine: "claude"` or a model is still balanced: every member is Claude,
   so the named engine and model are honoured either way;
-- the session's chain (employee, else account, else engine default, as
+- the session's chain (agent, else account, else engine default, as
   today) has a group as its **first entry**, and that group contains the
-  account the session would otherwise run as (its employee's login: the
-  default login, or the declared account whose directory is the employee's
-  `claudeConfigDir`; for an employee-less session, the default login);
-- the session runs on the gateway, or on a remote employee's host with the
+  account the session would otherwise run as (its agent's login: the
+  default login, or the declared account whose directory is the agent's
+  `claudeConfigDir`; for an agent-less session, the default login);
+- the session runs on the gateway, or on a remote agent's host with the
   rules of section 11.
 
 Anywhere else a group is a block of fallback links, ordered by headroom when
@@ -103,8 +103,8 @@ the chain is resolved.
 
 A member that cannot serve the session (the existing skip reasons: `remote`,
 `scoped`, `profile-unknown`, `not-installed`) is not a candidate. The default
-login member is not a candidate for an employee whose own login is a named
-profile (the session row has no way to say "default login" over an employee's
+login member is not a candidate for an agent whose own login is a named
+profile (the session row has no way to say "default login" over an agent's
 profile); it stays a fallback member.
 
 ### 4. The pick: a split weighted by headroom
@@ -172,7 +172,7 @@ refresh writes) and its engine-health record.
 
 - The pick is stored where a chosen profile already is: the session's
   `claudeConfigDir` column (`sessions/primary-profile.ts`, read by
-  `session-account.ts`). A pick equal to the employee's own login stores
+  `session-account.ts`). A pick equal to the agent's own login stores
   nothing there, so that session's row is byte-identical to today's.
 - The pick is recorded in `transportMeta.accountPick` (shape in 8) for the chip
   and the API.
@@ -206,8 +206,8 @@ are unchanged.
 
 The return to the own target after a reset (engine override `originalAccount`,
 held overrides, stand-in waits) uses the session's own account: the pinned
-account, never the employee's login and never the group's first member. Every
-place that computes the original account from the employee
+account, never the agent's login and never the group's first member. Every
+place that computes the original account from the agent
 (`accountForEmployee`) on a session path must read the session's own account
 instead.
 
@@ -286,16 +286,16 @@ engines:
   no nesting, no strings. An opencode member with no profile is refused ("an
   opencode group member names its account with profile").
 - Valid only in a chain whose own target runs on opencode: an opencode
-  employee's `fallback` and `engines.opencode.fallback`. Elsewhere it is a load
+  agent's `fallback` and `engines.opencode.fallback`. Elsewhere it is a load
   error ("an opencode group balances an opencode session's own model; put it in
-  an opencode employee's chain or engines.opencode.fallback"), because a member
+  an opencode agent's chain or engines.opencode.fallback"), because a member
   has no model of its own to run.
 - Validation sentences live in `fallback-chain-wire.ts`, shared with the editor,
   which is given the opencode account names beside the Claude ones.
 
 **Own account and model key.** The session's own account is the declared
 opencode account whose `provider` is the provider of its subject's own model
-(the employee's `model`, else `engines.opencode.model`). The model key is that
+(the agent's `model`, else `engines.opencode.model`). The model key is that
 model without its provider: `opencode-go/glm-5` gives `glm-5`. A subject whose
 model's provider is not a declared account has no own account and is never
 balanced (declare the built-in provider as an account to include it, as `go-a`
@@ -313,14 +313,14 @@ health key `opencode/<provider>`; `ResolvedFallbackLink.account` stays
 changes meaning.
 
 **When balancing applies.** As in 3, with "Claude" read as "opencode": the
-session starts on opencode; its chain (employee, else
+session starts on opencode; its chain (agent, else
 `engines.opencode.fallback`) has an opencode group as its first entry that
 holds the own account; and the caller did not choose an account. Naming a
 model on the own account (`opencode-go/kimi`) is still balanced, across the
 members that serve `kimi`. Naming a model on any other account
 (`opencode-go-b/glm-5` for a subject on `go-a`) chooses that account: no
 balancing, the opencode counterpart of `engine: "claude:<name>"`. Start paths
-that pass the employee's own model are therefore balanced.
+that pass the agent's own model are therefore balanced.
 
 **Headroom readings.** The engine-health refresh (every 15 minutes) already
 computes, per opencode provider, the windows it writes to health
@@ -366,20 +366,20 @@ deliberate switch naming `engine: opencode` and no model re-picks; one naming a
 model uses it and clears `accountPick`. A balanced session keeps the chain the
 group came from (`accountPick.source`), read for the session's engine.
 
-**Remote opencode employees** are balanced the same way: the pick is a model
+**Remote opencode agents** are balanced the same way: the pick is a model
 id, and the readings are taken by the gateway (the provider's meter by key, the
 ledger), not on the host. A member the host does not serve (its facts) is
 skipped as for any link.
 
-### 11. Balancing a remote employee's sessions
+### 11. Balancing a remote agent's sessions
 
-A remote employee's Claude runs on its host as that host's login, or as a
+A remote agent's Claude runs on its host as that host's login, or as a
 declared remote account on the same `user@host`
 (`engines.claude.accounts.<name>.remoteHost`). Both questions the first release
 left open already have an answer in the code:
 
 **How the host reports headroom: it does not need to.** The engine-health
-refresh reads every remote login (each remote employee's own, and every
+refresh reads every remote login (each remote agent's own, and every
 declared remote account) over SSH every 15 minutes
 (`engines/remote-account-usage.ts`) and appends the reading to that account's
 usage history under its key, `claude@<user>@<host>[:<profile key>]`. The pick
@@ -388,12 +388,12 @@ not answer keeps its last sample, which turns stale after 30 minutes (half
 weight) and is then outweighed by any fresh member; nothing is probed at pick
 time.
 
-**Candidates.** The home group's members the employee can run as on its
+**Candidates.** The home group's members the agent can run as on its
 host: its own login (a member naming no profile, or the declared remote
 account of its own directory) and declared remote accounts on its
 `user@host`. A local profile or an account on another host keeps the existing
 `remote` skip. The chain is the one a remote session resolves today (its
-employee's, else `engines.claude.fallback`).
+agent's, else `engines.claude.fallback`).
 
 **Where the pin lives: `transportMeta.remoteAccountPin`.**
 
@@ -405,15 +405,15 @@ interface RemoteAccountPin {
 ```
 
 - Written at creation (and on a re-picking switch) when the pick is not the
-  employee's own login; a pick equal to the own login writes nothing, so that
+  agent's own login; a pick equal to the own login writes nothing, so that
   row is byte-identical to today's (a re-picking switch onto the own login
   removes it).
 - Never `sessions.claude_config_dir`: that column holds a directory on the
   gateway, and a remote session ignores it by design. Putting a remote path
-  there would make a session whose employee later turns local read it as a
+  there would make a session whose agent later turns local read it as a
   local profile.
-- Honoured only while the employee's current `user@host` is the one in
-  `account`; otherwise ignored, and the session runs as its employee's login,
+- Honoured only while the agent's current `user@host` is the one in
+  `account`; otherwise ignored, and the session runs as its agent's login,
   as before. Undeclaring the account does not unpin a running session: the
   directory is in the record, as a local pin's is in its column.
 
@@ -423,23 +423,23 @@ profile directory from one target, `sessionRemoteTarget` /
 folder-trust seed, the department sync, the turn, the terminal attach, the
 background-session stop. That function's precedence becomes: a standing
 account override's `substituteConfigDir`, else the pin's `configDir`, else the
-employee's own (`remoteClaudeConfigDir`, else `remote.claudeConfigDir`). So the
+agent's own (`remoteClaudeConfigDir`, else `remote.claudeConfigDir`). So the
 host gets `CLAUDE_CONFIG_DIR=<pinned dir>` on every launch with nothing new on
 the host. The session's own account (`ownClaudeAccount`, hence `threadSlot`,
 health and the signed-in watch) is `pin.account`. Code that derives a remote
-session's directory or own account from the employee directly moves onto these
+session's directory or own account from the agent directly moves onto these
 two functions (known today: `claude-auth-watch.ts`, `remoteLaunch` in
 `substitute-launch.ts`, `originalAccountOf` in `fallback-reroute.ts`); a guard
 test fails if a session path calls `resolveRemoteClaudeConfigDir` on an
-employee outside them.
+agent outside them.
 
 **Stickiness, switch and return** are 5 to 7 unchanged: the pin is the own
 target, a limit walks the other members by headroom, and the return at the
-reset goes back to the pinned account's directory, never the employee's.
+reset goes back to the pinned account's directory, never the agent's.
 
 **Live verification (part I).** Part G proved the above with SessionManager tests that answer ssh with a local shell. The
 fake-provider harness (`scripts/verify-fallback-chains.sh`, scenarios `rp`, `rr`, `rt`, `ru`) now runs it on a throwaway
-instance: a remote employee whose target is `user@127.0.0.1`, reached through an `ssh` stand-in placed first on the instance's
+instance: a remote agent whose target is `user@127.0.0.1`, reached through an `ssh` stand-in placed first on the instance's
 PATH, which runs the host's commands in a local `sh -c` under a temporary host home with the fake `claude` first on its PATH.
 The real gateway stages that host, opens its reverse tunnel and launches there; the scenarios assert
 `transportMeta.remoteAccountPin`, `transportMeta.accountPick` and the `CLAUDE_CONFIG_DIR` each turn ran with.
@@ -452,12 +452,12 @@ anything or if the network guard's log is not empty.
 Not covered by the live run, because the harness cannot make it real without a real host: the gateway's own 15-minute
 read of a remote account's usage over SSH (the fake profiles hold no token, so nothing is read; the scenarios seed the
 histories the pick reads, as the Claude and opencode ones do), the terminal attach (`-tt` with a person at it), and a remote
-opencode employee (the fake `opencode` is not on the host's PATH). The usage read has its own unit tests
+opencode agent (the fake `opencode` is not on the host's PATH). The usage read has its own unit tests
 (`remote-account-usage`); the other two are exercised by no scenario here (the third is §10's "remote opencode
 employees", not run).
-The first live run found a gap in the start paths: a new chat or spawn of a remote employee recorded the pick but dropped the
+The first live run found a gap in the start paths: a new chat or spawn of a remote agent recorded the pick but dropped the
 pin (`spawn-session.ts` copied `accountPick` and `claudeConfigDir` from the validated selection and not
-`remoteAccountPin`), so the session ran as the employee's own login. Fixed in the same change, with a test that fails without it.
+`remoteAccountPin`), so the session ran as the agent's own login. Fixed in the same change, with a test that fails without it.
 
 ## The follow-up in parts
 
@@ -484,7 +484,7 @@ session on Claude. The board walk's view of which account a Todo would run on
 ## Release note (operators)
 
 Existing chains keep working unchanged and get no balancing. To balance,
-operators must edit their fallback chains (each employee's `fallback`, and
+operators must edit their fallback chains (each agent's `fallback`, and
 `engines.claude.fallback` / `engines.claude.accounts.<name>.fallback`) to put
 the accounts in a group as the first entry, as in the before/after above.
 
@@ -514,16 +514,16 @@ engines:
 ```
 
 ```yaml
-# remote employee, before: the group only ranks fallback links; every session starts on the host's login
+# remote agent, before: the group only ranks fallback links; every session starts on the host's login
 fallback:
   - group:
-      - { engine: claude }                       # the employee's own login on its host
+      - { engine: claude }                       # the agent's own login on its host
       - { engine: claude, profile: host-spare }  # declared with remoteHost: the same user@host
 # after: the same chain; new sessions are now spread across both logins by headroom
 ```
 
 Account groups have not been released yet (they sit under Unreleased in the
-changelog), so no released config holds a remote employee's group that was
+changelog), so no released config holds a remote agent's group that was
 fallback-only: this is opt-in like the rest of the feature. The changelog's
 existing group entry is updated in place (its "Not covered" line goes, the two
 examples are added); it gets no second entry.

@@ -38,7 +38,7 @@ beforeAll(async () => {
 const attach = (caller: ReturnType<typeof as>, file: string) => caller("POST", `/api/work-items/${todo.id}/attachments`, { path: file });
 
 describe("the JSON {path} attachment route for a scoped session", () => {
-  it("refuses a remote employee's session any path, one inside its department's local roots included, naming attach_to_work_item", async () => {
+  it("refuses a remote agent's session any path, one inside its department's local roots included, naming attach_to_work_item", async () => {
     const refused = await attach(as(remoteId), work.file);
     expect(refused.status).toBe(403);
     expect(refused.body.error).toContain("attach_to_work_item");

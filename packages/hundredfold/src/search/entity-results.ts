@@ -169,7 +169,7 @@ const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: st
   { id: "page-todos", title: "Todos", url: "/todos", keywords: "todos work items board kanban ledger" },
   { id: "page-calendar", title: "Calendar", url: "/calendar", keywords: "calendar schedule day week plan deadlines" },
   { id: "page-notes", title: "Notes", url: "/notes", keywords: "notes knowledge documents" },
-  { id: "page-org", title: "Organization", url: "/org", keywords: "org employees roster people departments" },
+  { id: "page-org", title: "Organization", url: "/org", keywords: "org agents roster people departments" },
   { id: "page-cron", title: "Cron", url: "/cron", keywords: "cron schedule jobs" },
   { id: "page-limits", title: "Engines", url: "/limits", keywords: "engines limits usage quota" },
   { id: "page-statistics", title: "Statistics", url: "/statistics", keywords: "statistics usage tokens spend cost analytics accounts" },

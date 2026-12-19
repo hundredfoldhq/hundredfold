@@ -26,7 +26,7 @@ export function ChatEmployeePicker({
         employees={employees}
         selected={selectedEmployee}
         onSelect={onSelect}
-        label="Employees"
+        label="Agents"
         lead={{
           label: portalName,
           content: (

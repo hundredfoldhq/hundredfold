@@ -29,7 +29,7 @@ export const COMMAND_CATALOG: readonly CommandMeta[] = [
   { id: 'new-chat', title: 'New Chat', category: 'Actions', keybindings: [one('n')] },
   { id: 'next-session', title: 'Next Session', category: 'Navigation', keybindings: [one('j')] },
   { id: 'prev-session', title: 'Previous Session', category: 'Navigation', keybindings: [one('k')] },
-  { id: 'next-employee', title: 'Next Employee', category: 'Navigation', keybindings: [one('e')] },
+  { id: 'next-employee', title: 'Next Agent', category: 'Navigation', keybindings: [one('e')] },
   { id: 'delete-session', title: 'Delete Session', category: 'Actions', keybindings: [one('Backspace')] },
   { id: 'delete-session-forward', title: 'Delete Session', category: 'Actions', palette: false, keybindings: [one('Delete')] },
   { id: 'copy-chat', title: 'Copy Chat', category: 'Actions', keybindings: [one('c')] },

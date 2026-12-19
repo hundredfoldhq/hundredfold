@@ -1124,7 +1124,7 @@ for dir in ${FARM_FILTERED_DIRS.join(" ")}; do
   done
 done
 # The company's operating rules, where the SESSION will actually look for them.
-# A local employee gets these free: its cwd IS the gateway home, so Claude Code
+# A local agent gets these free: its cwd IS the gateway home, so Claude Code
 # reads CLAUDE.md from it. A remote session's cwd is the workspace instead, so
 # without this the rules are simply absent.
 #

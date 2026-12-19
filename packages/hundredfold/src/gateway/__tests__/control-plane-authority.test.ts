@@ -415,7 +415,7 @@ describe("control-plane writes require operator authority", () => {
     { method: "PUT", path: "/api/cron/existing", body: { enabled: true }, label: "cron update" },
     { method: "DELETE", path: "/api/cron/existing", body: undefined, label: "cron delete" },
     { method: "POST", path: "/api/cron/existing/trigger", body: {}, label: "cron manual trigger" },
-    { method: "PATCH", path: "/api/org/employees/platform-worker", body: { displayName: "Renamed Worker" }, label: "org employee update" },
+    { method: "PATCH", path: "/api/org/employees/platform-worker", body: { displayName: "Renamed Worker" }, label: "org agent update" },
     { method: "DELETE", path: "/api/skills/sample-skill", body: undefined, label: "skill removal" },
     { method: "POST", path: "/api/engines/refresh", body: {}, label: "engine registry refresh" },
     { method: "POST", path: "/api/engine-limits/refresh", body: {}, label: "engine limits refresh" },
@@ -465,7 +465,7 @@ describe("control-plane writes require operator authority", () => {
   });
 });
 
-describe("portal fallback is a virtual root, not employee authority", () => {
+describe("portal fallback is a virtual root, not agent authority", () => {
   it("breaks the config-spoof-to-root-standing chain at both the config write and the virtual root", async () => {
     writeConfig();
     const blockedConfig = await call("PUT", "/api/config", { portal: { portalName: collidingPortalName } }, toolHeaders(worker));

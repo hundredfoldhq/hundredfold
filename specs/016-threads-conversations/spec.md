@@ -14,7 +14,7 @@ This file records the design decisions. Each part's acceptance criteria live wit
 - **No box inside a box.** A thread, a comment or an exchange is one surface. Rows within it are separated by a hairline divider, not nested cards. Todo comments are the exception: they are bubbles with no surface around them (section 2).
 - Icons come from the web app's icon set (`components/ui/icons`), never Unicode glyphs. Use no gradient text and no glows.
 - Light and dark mode, desktop and phone (375px). Nothing clips, overlaps or scrolls sideways. Text and controls meet WCAG AA contrast.
-- Reuse the existing session link (`SessionLink`, which opens the chat in the app tabs), the employee chip and avatar, `formatMessage`, and the attachment cards. Don't fork them.
+- Reuse the existing session link (`SessionLink`, which opens the chat in the app tabs), the agent chip and avatar, `formatMessage`, and the attachment cards. Don't fork them.
 
 ## 1. Messages between chats: one exchange design
 

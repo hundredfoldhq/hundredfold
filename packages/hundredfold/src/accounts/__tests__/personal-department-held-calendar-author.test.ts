@@ -93,8 +93,8 @@ const recent = async (): Promise<{ status: number; text: string; rows: Row[] }> 
 const book = async (session: string, todo: string, hour: number) =>
   as(session, "POST", "/api/calendar/blocks", { todoId: todo, start: `2031-06-0${hour}T10:00:00.000Z`, end: `2031-06-0${hour}T10:30:00.000Z` });
 
-describe("a calendar change by a board member's employee", () => {
-  it("is stored under the employee's slug with one prefix; the member's own is stored as theirs", async () => {
+describe("a calendar change by a board member's agent", () => {
+  it("is stored under the agent's slug with one prefix; the member's own is stored as theirs", async () => {
     const planner = heldSession(PLANNER);
     const todo = await onCleosCalendar("Stored as who");
     const booked = await book(planner, todo, 2);
@@ -108,7 +108,7 @@ describe("a calendar change by a board member's employee", () => {
     expect(hers.map((row) => row.actor)).toEqual([MEMBER()]);
   });
 
-  it("is told to its member as the employee for them, with the actor a generic word and no slug or session id; their own change carries no label", async () => {
+  it("is told to its member as the agent for them, with the actor a generic word and no slug or session id; their own change carries no label", async () => {
     const planner = heldSession(PLANNER);
     const todo = await onCleosCalendar("Told to the member");
     ok(await book(planner, todo, 4), "book");
@@ -144,7 +144,7 @@ describe("a calendar change by a board member's employee", () => {
     expect(window.text).not.toMatch(/employee:/);
   });
 
-  it("says \"A removed employee\" for its member once the employee is removed, as a comment, a creator and an event do, with its file name nowhere", async () => {
+  it("says \"A removed agent\" for its member once the agent is removed, as a comment, a creator and an event do, with its file name nowhere", async () => {
     const leaver = heldSession(LEAVER);
     const todo = await onCleosCalendar("Left behind");
     ok(await book(leaver, todo, 7), "book");
@@ -152,7 +152,7 @@ describe("a calendar change by a board member's employee", () => {
     ok(await as(leaver, "POST", `/api/work-items/${made}/comments`, { body: "A word before leaving" }), "comment");
     ok(await as(leaver, "PATCH", `/api/work-items/${made}`, { title: "Renamed before leaving", expectedVersion: (await h.operator("GET", `/api/work-items/${made}`)).body.workItem.version }), "edit");
     ok(await h.as(cleo, "DELETE", `/api/member/employees/${LEAVER}`), "remove");
-    const label = "A removed employee (for Cleo, a board member)";
+    const label = "A removed agent (for Cleo, a board member)";
     const { rows, text } = await recent();
     const left = rows.filter((row) => row.todoId === todo && row.actor !== "operator");
     expect(left.length).toBeGreaterThan(0);
@@ -197,7 +197,7 @@ describe("a calendar change by a board member's employee", () => {
       .toEqual([["as-a-member", `${name} (for Fay, a board member)`]]);
   });
 
-  it("is read by nobody who is not its member or one of their employees: the operator and another member are refused the calendar", async () => {
+  it("is read by nobody who is not its member or one of their agents: the operator and another member are refused the calendar", async () => {
     const named = `owner=${encodeURIComponent(`user:${cleo.userId}`)}`;
     const operator = await h.operator("GET", `/api/calendar/changes?${named}`);
     expect([403, 404], operator.text).toContain(operator.status);
@@ -209,7 +209,7 @@ describe("a calendar change by a board member's employee", () => {
 });
 
 describe("a calendar hook told of such a change", () => {
-  it("is told it was the member's, with the employee's session, and an ordinary employee's change names the slug alone", async () => {
+  it("is told it was the member's, with the agent's session, and an ordinary agent's change names the slug alone", async () => {
     const planner = heldSession(PLANNER);
     const heard: Array<ReturnType<typeof hookActors.causeOfSet>> = [];
     const stop = changes.onCalendarChanges((set) => { if (set.sessionId === planner) heard.push(hookActors.causeOfSet(set)); });

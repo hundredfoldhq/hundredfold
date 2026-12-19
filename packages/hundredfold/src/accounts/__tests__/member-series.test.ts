@@ -190,7 +190,7 @@ describe("a member's way back from a skip (plan call C40)", () => {
     expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(todoId)).toBe(0);
   });
 
-  it("is closed to one assigned to an employee, whose reopening is the operator's and starts nobody either", async () => {
+  it("is closed to one assigned to an agent, whose reopening is the operator's and starts nobody either", async () => {
     const { member, todoId } = await ownerOf("assigned");
     await skip(member, todoId);
     h.db.prepare("UPDATE work_items SET assignee = 'alice' WHERE id = ?").run(todoId);

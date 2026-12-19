@@ -101,7 +101,7 @@ describe("turns that never move", () => {
   });
 });
 
-describe("remote employees keep main's rule", () => {
+describe("remote agents keep main's rule", () => {
   it("walk engines only, limited to those their host can run", () => {
     expect(choose("claude@box", { remoteHost: "box" })).toBeUndefined();
     const piFirst = { ...config, engines: { ...config.engines, claude: { ...config.engines.claude, fallback: ["claude:friend", "codex", "pi"] } } } as HundredfoldConfig;

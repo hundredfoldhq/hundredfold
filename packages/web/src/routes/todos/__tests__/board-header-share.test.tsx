@@ -123,7 +123,7 @@ describe("a private board on the header", () => {
     expect(screen.getByTestId("board-share")).toBeTruthy()
   })
 
-  it("shows whoever owns it its employees, and a personal board those alone", () => {
+  it("shows whoever owns it its agents, and a personal board those alone", () => {
     const shows = (kind: "operator" | "member", more: Partial<DepartmentRowWire>) => {
       const { unmount } = open(kind, more)
       const said = screen.queryByTestId("board-share")?.dataset.shows
@@ -131,15 +131,15 @@ describe("a private board on the header", () => {
       return said
     }
     for (const kind of ["operator", "member"] as const) {
-      expect(shows(kind, { private: true, owned: true })).toBe("people employees")
-      expect(shows(kind, { private: true, owned: true, personal: true })).toBe("employees personal")
+      expect(shows(kind, { private: true, owned: true })).toBe("people agents")
+      expect(shows(kind, { private: true, owned: true, personal: true })).toBe("agents personal")
       // Not private: employees are granted on no such board.
       expect(shows(kind, {})).toBe("people")
     }
     expect(shows("operator", { private: true })).toBeUndefined()
   })
 
-  it("drops the employees with the role, before the board list says the board is no longer theirs", () => {
+  it("drops the agents with the role, before the board list says the board is no longer theirs", () => {
     role = "viewer"
     try {
       open("member", { private: true, owned: true })
@@ -149,7 +149,7 @@ describe("a private board on the header", () => {
     }
   })
 
-  it("shows the operator its employees where there are no accounts to invite", () => {
+  it("shows the operator its agents where there are no accounts to invite", () => {
     auth = { authState: {}, principal: null }
     renderHeader({ kind: "department", slug: "design" }, design({ private: true, owned: true }))
     expect(screen.getByTestId("board-share").dataset.shows).toBe("employees")

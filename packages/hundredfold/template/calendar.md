@@ -1,5 +1,5 @@
 ---
-# Who runs your scheduler sessions. null = a plain session with no employee.
+# Who runs your scheduler sessions. null = a plain session with no agent.
 employee: null
 # engine, model and effort of a run; null = the instance's defaults. A value your operator has not
 # allowed holds your runs until it is changed.

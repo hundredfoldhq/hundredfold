@@ -191,7 +191,7 @@ export function EmployeeEditor({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <h2 className="m-0 text-[length:var(--text-title3)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
-            Edit employee
+            Edit agent
           </h2>
           {isSystem && (
             <span className="rounded-full bg-default px-2 text-[length:var(--text-caption2)] leading-5 font-[var(--weight-semibold)] text-default-foreground">
@@ -292,7 +292,7 @@ export function EmployeeEditor({
         </Select>}
       </Field>
 
-      <Field label="Engine · Model · Effort" hint="Applies to new sessions for this employee.">
+      <Field label="Engine · Model · Effort" hint="Applies to new sessions for this agent.">
         <div className="rounded-[var(--radius-md)] bg-surface-secondary px-[var(--space-3)] py-[var(--space-2)]">
           <ModelSelectorRow mode="new" value={selector} onChange={setSelector} />
         </div>
@@ -355,7 +355,7 @@ export function EmployeeEditor({
           <DialogContent className="max-w-[420px] border-0" overlayClassName="bg-[var(--scrim)]" showCloseButton={false} role="alertdialog">
             <DialogTitle>Apply the fallback to children?</DialogTitle>
             <DialogDescription data-testid="fallback-scope-question">
-              Apply to just this employee, or to all {reports.length} {reports.length === 1 ? "child" : "children"} as well?
+              Apply to just this agent, or to all {reports.length} {reports.length === 1 ? "child" : "children"} as well?
             </DialogDescription>
             <ul className="m-0 max-h-40 list-none overflow-y-auto p-0 text-[length:var(--text-caption1)] font-[family-name:var(--font-mono)] text-[var(--text-tertiary)]" aria-label="Children">
               {reports.map((name) => <li key={name}>{name}</li>)}
