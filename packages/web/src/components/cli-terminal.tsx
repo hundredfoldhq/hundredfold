@@ -688,7 +688,10 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
           aria-hidden="true"
           style={{
             position: "absolute",
-            inset: `calc(${TOP_INSET} - 4px) 0 0 0`,
+            // Start at the same top inset as the xterm container: offsetting
+            // the ring above it left a visible gap above the first row while
+            // the bottom stayed flush.
+            inset: `${TOP_INSET} 0 0 0`,
             borderRadius: 6,
             boxShadow: `inset 0 0 0 1px ${focused ? "var(--accent)" : "transparent"}`,
             transition: "box-shadow 120ms ease-out",
