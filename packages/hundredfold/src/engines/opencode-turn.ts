@@ -134,8 +134,9 @@ export class OpencodeTurn {
    *  changes nothing about how the turn ends. */
   private readReasoning(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     const text = typeof part.text === "string" ? part.text : "";
-    if (typeof part.id === "string" && this.streamedReasoning.has(part.id)) return;
-    if (text.trim() && onStream) onStream({ type: "thinking", content: text });
+    // Reasoning already shown as it was written is not shown again.
+    const streamed = typeof part.id === "string" && this.streamedReasoning.has(part.id);
+    if (text.trim() && onStream && !streamed) onStream({ type: "thinking", content: text });
   }
 
   private readToolUse(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
