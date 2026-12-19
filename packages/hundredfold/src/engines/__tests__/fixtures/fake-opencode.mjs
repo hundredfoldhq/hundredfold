@@ -16,6 +16,7 @@
 //               first reply exists (so a client that subscribes meanwhile
 //               sees that reply from its start)
 //   SLOW        the answer takes 600 ms
+//   STREAMWORDS the reasoning and the answer are written word by word (`message.part.delta`), then complete
 //   PERMISSION  the turn asks for a permission and waits (1.5 s at most) for a reply
 //   PERMWAIT    the same, but waits a minute: a prompt blocked on a human
 //   QUESTION    the turn asks the user a question (unless the prompt turned the
@@ -217,10 +218,21 @@ function serve() {
   const part = (sessionID, turn, fields) => {
     const p = { id: newId("prt"), sessionID, messageID: turn.reply.info.id, ...fields };
     const parts = turn.reply.parts;
-    const open = parts.findIndex((q) => q.type === "text" && p.type === "text" && !q.time?.end);
-    if (open >= 0) parts[open] = p;
+    const open = parts.findIndex((q) => q.type === p.type && (p.type === "text" || p.type === "reasoning") && !q.time?.end);
+    // A part keeps its id as it is written, as the real server's does.
+    if (open >= 0) { p.id = parts[open].id; parts[open] = p; }
     else parts.push(p);
     publish("message.part.updated", { sessionID, part: turn.wire(p), time: Date.now() });
+    return p;
+  };
+  // The words of a part the server is still writing, one event each (`message.part.delta`, as 1.x sends them).
+  const writeWords = async (sessionID, turn, type, words) => {
+    const started = part(sessionID, turn, { type, text: "", time: { start: 1 } });
+    for (const word of words) {
+      publish("message.part.delta", { sessionID, messageID: turn.reply.info.id, partID: started.id, field: "text", delta: word });
+      await sleep(15);
+    }
+    part(sessionID, turn, { type, text: words.join(""), time: { start: 1, end: 2 } });
   };
   const waitReply = (sessionID, requestId, ms) => new Promise((resolve) => {
     const timer = setTimeout(() => { sessions.get(sessionID)?.pending.delete(requestId); resolve("unanswered"); }, ms);
@@ -351,8 +363,12 @@ function serve() {
       turn.reply.info.error = { name: "APIError", data: { message: "upstream exploded" } };
       return;
     }
-    part(sessionID, turn, { type: "text", text: "partial", time: { start: 1 } });
-    part(sessionID, turn, {
+    // STREAMWORDS: the reasoning and then the answer are written word by word, as a live model's are.
+    if (text.includes("STREAMWORDS")) {
+      await writeWords(sessionID, turn, "reasoning", ["Let ", "me ", "think."]);
+      await writeWords(sessionID, turn, "text", ["Streaming ", "the ", "answer."]);
+    } else part(sessionID, turn, { type: "text", text: "partial", time: { start: 1 } });
+    if (!text.includes("STREAMWORDS")) part(sessionID, turn, {
       type: "text",
       text: `answer:${turn.shown ?? text}${body.model ? ` model=${body.model.providerID}/${body.model.modelID}` : ""}${body.agent ? ` agent=${body.agent}` : ""}`,
       time: { start: 1, end: 2 },

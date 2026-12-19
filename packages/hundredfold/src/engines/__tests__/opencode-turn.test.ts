@@ -234,3 +234,54 @@ describe("OpencodeTurn — a tool call's detail", () => {
     expect(JSON.stringify(deltas)).not.toContain("hunter2");
   });
 });
+
+describe("OpencodeTurn: words shown as they are written", () => {
+  const chunk = (kind: "text" | "reasoning", id: string, text: string) => JSON.stringify({ type: `${kind}_chunk`, sessionID: SES, part: { id, text } });
+  const whole = (type: "text" | "reasoning", id: string, text: string) => JSON.stringify({ type, sessionID: SES, part: { id, type, text, time: { end: 2 } } });
+  const run = (lines: string[]) => {
+    const turn = new OpencodeTurn("");
+    const deltas: Array<{ type: string; content: string }> = [];
+    for (const line of lines) turn.readLine(line, (d) => deltas.push({ type: d.type, content: d.content }));
+    return { turn, deltas };
+  };
+  const end = { code: 0, terminationReason: null, stderr: "" } as const;
+
+  it("emits each chunk as it comes, and the complete text then replaces what was shown", () => {
+    const { turn, deltas } = run([chunk("text", "p1", "Hel"), chunk("text", "p1", "lo"), whole("text", "p1", "Hello")]);
+    expect(deltas).toEqual([
+      { type: "text", content: "Hel" },
+      { type: "text", content: "lo" },
+      { type: "text_snapshot", content: "Hello" },
+    ]);
+    expect(turn.result(end).result).toBe("Hello");
+  });
+
+  it("still emits a part nobody streamed as plain text, as a `run` turn does", () => {
+    const { deltas } = run([whole("text", "p1", "Hello")]);
+    expect(deltas).toEqual([{ type: "text", content: "Hello" }]);
+  });
+
+  it("replaces only the part that was streamed", () => {
+    const { deltas } = run([chunk("text", "p1", "One"), whole("text", "p1", "One"), whole("text", "p2", "Two")]);
+    expect(deltas.map((d) => d.type)).toEqual(["text", "text_snapshot", "text"]);
+  });
+
+  it("keeps reasoning chunks as thinking, never as text, and does not repeat them when the reasoning ends", () => {
+    const { turn, deltas } = run([chunk("reasoning", "r1", "Let me "), chunk("reasoning", "r1", "think."), whole("reasoning", "r1", "Let me think.")]);
+    expect(deltas).toEqual([{ type: "thinking", content: "Let me " }, { type: "thinking", content: "think." }]);
+    expect(turn.result(end).result).toBe("");
+  });
+
+  it("decides nothing about the turn from chunks: with no complete part the turn is as empty as one that wrote nothing", () => {
+    const { turn } = run([chunk("text", "p1", "Hel")]);
+    const empty = new OpencodeTurn("").result(end);
+    expect(turn.result(end).result).toBe("");
+    expect(turn.result(end).error).toBe(empty.error);
+  });
+
+  it("ignores a chunk with no words or no part to belong to, and says nothing without a listener", () => {
+    const { deltas } = run([chunk("text", "p1", ""), chunk("text", "", "words")]);
+    expect(deltas).toEqual([]);
+    expect(() => new OpencodeTurn("").readLine(chunk("text", "p1", "x"), null)).not.toThrow();
+  });
+});
