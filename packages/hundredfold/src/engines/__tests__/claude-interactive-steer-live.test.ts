@@ -239,7 +239,8 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     }
   }, 240_000);
 
-  it.each(["at a tool boundary", "while it is only writing"] as const)("a turn cut %s with an input still queued: the input is not lost", async (when) => {
+  // A session on another host is not cut.
+  it.skipIf(REMOTE !== undefined).each(["at a tool boundary", "while it is only writing"] as const)("a turn cut %s with an input still queued: the input is not lost", async (when) => {
     const tools = when === "at a tool boundary";
     const id = tools ? "steer-live-cut-tool" : "steer-live-cut-text";
     const live = await liveEngine(id);
