@@ -453,11 +453,16 @@ function memberEventDetail(event: WorkItemEvent, viewer: Viewer): WorkItemEvent[
 }
 
 /** An event as a member reads it, built field by field: nothing the operator's row carries passes unless it is named here. */
+/**
+ * A write by a board member's employee is stored as the member's, but one that goes through the calendar names the employee
+ * by its slug, as any employee's is: the words are the label, and the actor is the generic `agent`, never a slug the reader has no use for.
+ */
 function memberEvent(event: WorkItemEvent, createdBy: string, viewer: Viewer, creatorLabel?: string): WorkItemEvent {
   const label = event.kind === "created" ? creatorLabel : heldEventLabel(initDb(), event);
   return {
     id: event.id, workItemId: event.workItemId, kind: event.kind, fromStatus: event.fromStatus, toStatus: event.toStatus,
-    actor: memberEventActor(event, createdBy, viewer), detail: memberEventDetail(event, viewer), createdAt: event.createdAt,
+    actor: label && event.kind !== "created" && event.actor && !isMemberIdentity(event.actor) ? "agent" : memberEventActor(event, createdBy, viewer),
+    detail: memberEventDetail(event, viewer), createdAt: event.createdAt,
     ...(label ? { actorLabel: label } : {}),
   } as WorkItemEvent;
 }

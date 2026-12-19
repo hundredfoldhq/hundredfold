@@ -41,3 +41,22 @@ export function heldEventLabel(db: DatabaseType, event: { kind?: string; detail?
   const session = event.detail?.actorSessionId;
   return typeof session === "string" ? heldAuthorLabel(db, session) : undefined;
 }
+
+/**
+ * Who made each calendar change, when a held session did: the words a Todo's events use (call C93), by change id. A change by a
+ * board member's employee is stored under the employee's slug with its session beside it (`calendar_change_sessions`), so the
+ * words are still the employee's and the member's after the employee is removed. A change with no such session has no entry:
+ * the member's own, a placer's, and every other employee's.
+ */
+export function heldChangeLabels(db: DatabaseType, changeIds: readonly string[]): Map<string, string> {
+  const labels = new Map<string, string>();
+  if (changeIds.length === 0) return labels;
+  const rows = db.prepare(
+    "SELECT change_id AS id, session_id AS session FROM calendar_change_sessions WHERE change_id IN (SELECT value FROM json_each(?))",
+  ).all(JSON.stringify(changeIds)) as Array<{ id: string; session: string }>;
+  for (const { id, session } of rows) {
+    const label = heldAuthorLabel(db, session);
+    if (label) labels.set(id, label);
+  }
+  return labels;
+}

@@ -93,20 +93,24 @@ function writable(ctx: MemberRouteContext, todoId: string): boolean {
   }
 }
 
-/** Who a calendar change is recorded as, in the words the Todo routes use for the same people. */
-const changeAuthor = (actor: string, viewer: Viewer): string =>
-  memberWho(actor === "@operator" ? "operator" : actor.replace(/^employee:/, ""), viewer);
+/**
+ * Who a calendar change is recorded as, in the words the Todo routes use for the same people. One by a board member's employee
+ * says who in `actorLabel` and is the generic `agent` here, as an employee the reader cannot see is: its slug is not theirs to have.
+ */
+const changeAuthor = (actor: string, viewer: Viewer, label?: string): string =>
+  label !== undefined ? "agent" : memberWho(actor === "@operator" ? "operator" : actor.replace(/^employee:/, ""), viewer);
 
 /** A change's author, named as the rest of the member API names one. */
 function memberChanges(ctx: MemberRouteContext, body: Buffer | string): string {
-  const reply = JSON.parse(String(body)) as { changedSinceSeen?: Array<{ actor: string }> };
+  const reply = JSON.parse(String(body)) as { changedSinceSeen?: Array<{ actor: string; actorLabel?: string }> };
   if (!reply.changedSinceSeen) return String(body);
   const viewer = viewerOf(ctx);
-  return JSON.stringify({ ...reply, changedSinceSeen: reply.changedSinceSeen.map((entry) => ({ ...entry, actor: changeAuthor(entry.actor, viewer) })) });
+  return JSON.stringify({ ...reply, changedSinceSeen: reply.changedSinceSeen.map((entry) => ({ ...entry, actor: changeAuthor(entry.actor, viewer, entry.actorLabel) })) });
 }
 
 interface RecentChange {
   actor: string;
+  actorLabel?: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
 }
@@ -119,7 +123,7 @@ function memberRecentChanges(ctx: MemberRouteContext, body: Buffer | string): st
     ...value,
     ...(typeof value.owner === "string" ? { owner: memberHuman(value.owner, viewer) } : {}),
   };
-  const changes = reply.changes.map((row) => ({ ...row, actor: changeAuthor(row.actor, viewer), before: image(row.before), after: image(row.after) }));
+  const changes = reply.changes.map((row) => ({ ...row, actor: changeAuthor(row.actor, viewer, row.actorLabel), before: image(row.before), after: image(row.after) }));
   return JSON.stringify({ ...reply, changes });
 }
 
