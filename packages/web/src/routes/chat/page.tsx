@@ -892,7 +892,7 @@ function ChatPage() {
     activateTab((chatTabs.activeIndex + direction + count) % count)
   }, [chatTabs, groupTabs, groupShownTab, selectGroupTab, activateTab])
 
-  // The desktop app's browser-style keys (Mod+T, Mod+Shift+T, Ctrl+Tab, Mod+1-9): bindings in desktop-tab-shortcuts.ts.
+  // The desktop app's browser-style keys (Mod+N, Mod+Shift+T, Ctrl+Tab, Mod+1-9): bindings in desktop-tab-shortcuts.ts.
   const reopenClosedTab = useCallback(() => {
     const reopened = workingSet.reopenClosed(() => true)
     if (reopened?.kind === 'chat') handleSelect(reopened.sessionId)
