@@ -1,4 +1,5 @@
 import { Fragment, useId, useState } from "react"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Check } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { OptionPills } from "@/components/ui/option-pills"
@@ -21,7 +22,7 @@ function Row({ checked, touch, onToggle, children, title }: { checked: boolean; 
         title={title}
         className={`flex ${touch ? "min-h-11" : "min-h-9"} cursor-pointer items-center gap-2.5 rounded-[var(--radius-md)] px-2 text-[length:var(--text-footnote)] text-[var(--text-primary)] hover:bg-[var(--fill-tertiary)]`}
       >
-        <input type="checkbox" checked={checked} onChange={onToggle} className="focus-outline size-4 flex-none accent-[var(--accent)]" />
+        <Checkbox checked={checked} onChange={onToggle} />
         {children}
       </label>
     </li>
