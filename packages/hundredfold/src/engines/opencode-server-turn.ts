@@ -1300,7 +1300,10 @@ export class OpencodeServerTurn {
   /** A part's event whose message has not said whose it is yet: held until it does. */
   private holdUntilClassified(messageId: string, event: ServerEvent): void {
     const waiting = this.pendingParts.get(messageId) ?? [];
-    if (waiting.length < 500) waiting.push(event);
+    // Words never decide the turn, so they have a cap of their own and can never crowd out a part, which does.
+    const isDelta = event.type === "message.part.delta";
+    const held = waiting.filter((e) => (e.type === "message.part.delta") === isDelta).length;
+    if (held < (isDelta ? 200 : 500)) waiting.push(event);
     this.pendingParts.set(messageId, waiting);
   }
 

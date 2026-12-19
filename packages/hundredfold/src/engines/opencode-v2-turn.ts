@@ -960,7 +960,7 @@ export class OpencodeV2ServerTurn {
 
   /** Every line an event makes, in order. */
   private feedEvent(event: V2Event): void {
-    // The check of a version needs to know that a held turn is answering while it does (the text itself reaches the chat when it has ended).
+    // The check of a version needs to know that a held turn is answering while it does (the words reach the chat as they are written).
     if (this.opts.held && (event.type === "session.text.delta" || event.type === "session.reasoning.delta")) markAnswering(this.opts.held.sessionId);
     for (const line of this.lines.linesFor(event)) this.feed(line);
   }

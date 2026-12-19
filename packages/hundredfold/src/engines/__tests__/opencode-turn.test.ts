@@ -261,6 +261,11 @@ describe("OpencodeTurn: words shown as they are written", () => {
     expect(deltas).toEqual([{ type: "text", content: "Hello" }]);
   });
 
+  it("shows no chunk that arrives after its part is complete", () => {
+    const { deltas } = run([chunk("text", "p1", "Hel"), whole("text", "p1", "Hello."), chunk("text", "p1", "lo.")]);
+    expect(deltas).toEqual([{ type: "text", content: "Hel" }, { type: "text_snapshot", content: "Hello." }]);
+  });
+
   it("replaces only the part that was streamed", () => {
     const { deltas } = run([chunk("text", "p1", "One"), whole("text", "p1", "One"), whole("text", "p2", "Two")]);
     expect(deltas.map((d) => d.type)).toEqual(["text", "text_snapshot", "text"]);

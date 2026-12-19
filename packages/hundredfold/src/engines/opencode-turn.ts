@@ -58,6 +58,8 @@ export class OpencodeTurn {
    *  (text) or adds nothing (reasoning) rather than saying it twice. */
   private readonly streamedText = new Set<string>();
   private readonly streamedReasoning = new Set<string>();
+  /** Text parts whose complete text has come: a chunk reported after it is out of order and is not shown. */
+  private readonly completedText = new Set<string>();
   /** Calls already announced as a `tool_use`, so a call reported again at its end is not announced twice. */
   private readonly announcedTools = new Set<string>();
   /** opencode assigns this; until it speaks, the id we asked it to resume. */
@@ -117,6 +119,7 @@ export class OpencodeTurn {
     if (!onStream) return;
     // Words already shown as they were written: the whole part is the authority, and replaces them.
     const streamed = typeof part.id === "string" && this.streamedText.has(part.id);
+    if (typeof part.id === "string") this.completedText.add(part.id);
     onStream({ type: streamed ? "text_snapshot" : "text", content: text });
   }
 
@@ -125,7 +128,7 @@ export class OpencodeTurn {
   private readChunk(type: "text" | "thinking", part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     const chunk = typeof part.text === "string" ? part.text : "";
     const id = typeof part.id === "string" ? part.id : "";
-    if (!chunk || !id || !onStream) return;
+    if (!chunk || !id || !onStream || this.completedText.has(id)) return;
     (type === "text" ? this.streamedText : this.streamedReasoning).add(id);
     onStream({ type, content: chunk });
   }
