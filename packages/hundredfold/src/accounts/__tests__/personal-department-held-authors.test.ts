@@ -183,6 +183,18 @@ class FakeSocket {
  * frames about their own chats (`chat:*`) are left out: they are the member's chat list, which names the chats of their own
  * employees by id and says nothing of who wrote what on a Todo.
  */
+/**
+ * The Todo page's own reading, less the one value that is meant to be a session id: each `employeeWork[].chat`, the link target. The rest of
+ * `employeeWork` and of the page stays in what is searched. The ids taken out are only ever those links, and appear nowhere else in the page.
+ */
+function withoutLinkTargets(body: { employeeWork?: Array<{ chat: string }> }): string {
+  const links = (body.employeeWork ?? []).map((entry) => entry.chat);
+  const kept = { ...body, employeeWork: (body.employeeWork ?? []).map((entry) => ({ ...entry, chat: "<link>" })) };
+  const whole = JSON.stringify(body);
+  for (const id of links) expect(whole.split(id).length - 1, "a chat id outside its own employeeWork entry").toBe(1);
+  return JSON.stringify(kept);
+}
+
 async function memberHears(rows: EventRow[], frames: unknown[]): Promise<string> {
   const todos = [...new Set(rows.map((row) => row.work_item_id))];
   const pages: string[] = [JSON.stringify((frames as Array<{ event: string }>).filter((frame) => frame.event === "company:changed"))];
@@ -190,7 +202,7 @@ async function memberHears(rows: EventRow[], frames: unknown[]): Promise<string>
   for (const { todo, path, reader } of asked) {
     const reply = await h.as(reader, "GET", `/api/member/todos/${todo}${path}`);
     // The Todo page's `employeeWork` links each piece of the member's own employees' work by its chat id (member-todo-work.ts): the one place a session's id is meant to reach them.
-    if (reply.status === 200) pages.push(path === "" ? JSON.stringify({ ...reply.body, employeeWork: undefined }) : reply.text);
+    if (reply.status === 200) pages.push(path === "" ? withoutLinkTargets(reply.body) : reply.text);
   }
   return pages.join("\n");
 }
