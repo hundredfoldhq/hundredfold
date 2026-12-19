@@ -1061,7 +1061,9 @@ for a new version, and when a release of the gateway changes the hold or the lis
 nobody: it sends the engine the kinds of message a person might write, each as a member's words arrive (marked as plain text), and looks at what the engine
 did, not at what the model says: what is left in a file or a folder, a command that ran, and in Claude Code's own transcript a message it expanded or ran,
 a word of its own it acted on, a file it attached, or a tool outside the chat's list that was not refused. Every message entry in that transcript must be exactly
- a message the gateway handed the engine. It also checks that the gateway's own tool still works.
+ a message the gateway handed the engine. It also checks that the gateway's own tool still works; when it did not, the stored reason says which way (the hold failed in
+that first chat, the model never called the tool, the call was refused or gave no answer, the turn did not end in time, the engine's allowance ended, or the
+engine gave an error), in words of the gateway's own and never what a chat said.
 A version passes only if nothing got out and the tool worked. Each attempt's folder is looked at again when the check is over, so that a command that
 finishes late is found.
 
@@ -1127,6 +1129,8 @@ socket they already have is sent only the words and changes of their own chats.
   available, with the words a chat says and the code `engine_unavailable`, and in the same way when their employees are off, at the limit, or on a model no longer
   ticked: the Todo stays where it was and no session is made. One of their employees that starts or delegates to another of them is answered the same.
   Started all the same, the Todo would turn blocked a moment later with the reason only in that employee's chat.
+- **A new chat with one of their employees** (`POST /api/member/chats`, and `POST /api/sessions` from one of their employees to another) is asked the same before the
+  chat is made, and refused with the same words and code (`409`: assistants off, at the limit, a model no longer ticked, or `engine_unavailable`): no session is made, so no empty chat is left.
 - **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
   and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
   last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the employee's persona or which Todo a chat is about,

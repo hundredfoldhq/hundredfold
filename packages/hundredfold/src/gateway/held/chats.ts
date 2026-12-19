@@ -7,6 +7,7 @@ import { getMessages, getSession, listChildSessions } from "../../sessions/regis
 import type { Session } from "../../shared/types.js";
 import { readJsonBody } from "../http-helpers.js";
 import { badRequest, json, notFound } from "../route-helpers.js";
+import { ownEmployeeRefusal } from "../member-start.js";
 import { stopSession } from "../session-stop.js";
 import { spawnSession } from "../spawn-session.js";
 import { behindOf, HAND_ON, starterOf, type HeldContext } from "./context.js";
@@ -54,6 +55,9 @@ export async function startChat(held: HeldContext): Promise<void> {
   if (!ownEmployee(held, employee)) return json(held.res, { error: "A chat is started with the member's own employees only: name one", code: "personal_employee" }, 403);
   const refused = reachRefusalFor(held.db, employee, starterOf(held));
   if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
+  // The member's allowance is asked as their own Start asks it, before the chat is made: a refused start leaves no empty chat behind.
+  const unable = ownEmployeeRefusal(held.db, held.context.getConfig(), held.person, employee);
+  if (unable) return json(held.res, unable.body, unable.status);
   const spawned = await spawnSession(held.context, {
     prompt, employee, parentSessionId: held.session.id, starter: starterOf(held), behind: behindOf(held),
     requester: { person: held.person, source: "started", scopeBoard: null },
