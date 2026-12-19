@@ -125,7 +125,7 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
 export function Scheduler({ settings, locked, onChange, allowed, planner }: Props & { allowed: CalendarConfigWire["allowed"]; planner?: PlannerWire }) {
   return (
     <Section title="Scheduler">
-      <PlannerRow planner={planner} />
+      <PlannerRow planner={planner} settings={settings} locked={locked} onChange={onChange} />
       <fieldset disabled={locked} className="contents">
         <SwitchRow
           label="AI runs"
@@ -144,7 +144,9 @@ export function Scheduler({ settings, locked, onChange, allowed, planner }: Prop
         {allowed ? <Runner settings={settings} allowed={allowed} onChange={onChange} /> : (
           <FieldBlock>
             <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-              Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below.
+              {planner?.member?.allowance === "on" && !locked && settings.employee !== null && planner.member.notUsed === null
+                ? "Runs use the engine and model of the employee you chose, and count against your monthly limit."
+                : "Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below."}
             </p>
           </FieldBlock>
         )}

@@ -38,9 +38,9 @@ async function offer(r: CalendarRequest): Promise<void> {
   const outcome = makePlanner({ getConfig: r.deps.getConfig, emit: r.deps.emit }, owner);
   if (!outcome.made) {
     const [status, code, error] = REFUSED[outcome.reason];
-    return json(r.res, { error, code, ...(outcome.problems ? { problems: outcome.problems } : {}), planner: plannerState(db, owner) }, status);
+    return json(r.res, { error, code, ...(outcome.problems ? { problems: outcome.problems } : {}), planner: plannerState(db, owner, r.deps.getConfig()) }, status);
   }
-  json(r.res, { made: true, employee: outcome.employee, planner: plannerState(db, owner) }, 201);
+  json(r.res, { made: true, employee: outcome.employee, planner: plannerState(db, owner, r.deps.getConfig()) }, 201);
 }
 
 export const PLANNER_ROUTES: readonly CalendarRoute[] = [

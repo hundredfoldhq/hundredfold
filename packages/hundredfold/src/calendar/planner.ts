@@ -5,11 +5,14 @@ import { ownerPersonalBoard, type BoardHost } from "../gateway/private-boards.js
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { personIsActiveOwner } from "./privacy/personal-employees.js";
+import { readAllowance } from "../sessions/held/member-allowance.js";
+import { standingOf } from "../sessions/held/standing.js";
+import { orgRegistry } from "../gateway/org-registry.js";
+import { personalEmployeesOf, personIsActiveOwner } from "./privacy/personal-employees.js";
 import { calendarPersonOf } from "./own-employee.js";
 import { editConfigText } from "./runs/config-edit.js";
 import { inspectConfig, ownerSettings, readConfigText, readsExactly, writeConfigText } from "./runs/config.js";
-import { allowList, checkConfig, checkConfigText, resolveRunner } from "./runs/gates.js";
+import { allowList, checkConfig, checkConfigText, memberEmployeeNotUsed, resolveRunner } from "./runs/gates.js";
 import { readCalendarOwner } from "./store.js";
 
 /**
@@ -40,6 +43,29 @@ export function plannerUnavailable(db: DatabaseType, owner: string): PlannerUnav
   return personIsActiveOwner(db, calendarPersonOf(db, owner)) ? undefined : "board_member";
 }
 
+/** One of a board member's own employees, as the planner row offers it: whether it may run their scheduler now, and if not why. */
+export interface PlannerChoice {
+  name: string;
+  displayName: string;
+  engine: string;
+  model: string | null;
+  /** Why the scheduler could not run on it as the calendar is now, or null where it can. */
+  refusal: string | null;
+}
+
+/**
+ * What the planner row says to a board member, whose scheduler runs on one of their own employees while their owners have their employees on
+ * (call C96) and without one otherwise.
+ */
+export interface MemberPlanner {
+  /** Whether their owners have never allowed their employees, have turned them off, or have them on. */
+  allowance: "never" | "off" | "on";
+  /** Why the scheduler goes on without the employee the file names (it names one), or null where it runs on it or none is named. */
+  notUsed: string | null;
+  /** Their own employees: only while the allowance is on. */
+  choices: PlannerChoice[];
+}
+
 /** What the settings page says of the planner. */
 export interface PlannerState {
   /** What the calendar file names as the scheduler's employee, or null. */
@@ -48,12 +74,43 @@ export interface PlannerState {
   offer: boolean;
   /** Why none may be made now, or null where one may. */
   unavailable: PlannerUnavailable | null;
+  /** Only for a board member's calendar, and only where the gateway's config was passed. */
+  member?: MemberPlanner;
 }
 
-export function plannerState(db: DatabaseType, owner: string): PlannerState {
+/** The member's own employees and whether each may run their scheduler, judged as the calendar file would be were it to name it. */
+function choicesOf(db: DatabaseType, config: HundredfoldConfig, owner: string, person: string): PlannerChoice[] {
+  const roster = orgRegistry(config);
+  const text = readConfigText(owner) ?? "";
+  return personalEmployeesOf(db, person).flatMap((name) => {
+    const employee = roster.get(name);
+    if (!employee) return [];
+    const after = editConfigText(text, named(name)) ?? `---\nemployee: ${name}\n---\n`;
+    // The employee the file names now is judged by the file as it is: what holds the runs back is its problem, though the file already has it.
+    const problems = ownerSettings(owner).employee === name
+      ? checkConfigText(config, text, owner).issues.filter((issue) => issue.key === "employee").map((issue) => issue.message)
+      : newProblems(config, owner, text, after);
+    // Said to the member about their own employee: the slug and "this person's" are the file's words, not theirs.
+    const refusal = problems[0]?.replace(`employee ${name} `, "it ").replace("this person's owners", "your owners").replace(/ \(calendar\.runs\.allowed\.\w+\)/, "").replace("the operator does not allow", "this instance does not allow for scheduler runs") ?? null;
+    return [{ name, displayName: employee.displayName, engine: employee.engine, model: employee.model ?? null, refusal }];
+  });
+}
+
+function memberPlanner(db: DatabaseType, config: HundredfoldConfig, owner: string, employee: string | null): MemberPlanner {
+  const allowance = readAllowance(db, owner);
+  const state = allowance === undefined ? "never" : allowance.on ? "on" : "off";
+  return {
+    allowance: state,
+    notUsed: employee === null ? null : memberEmployeeNotUsed(owner, employee) ?? null,
+    choices: state === "on" ? choicesOf(db, config, owner, owner) : [],
+  };
+}
+
+export function plannerState(db: DatabaseType, owner: string, config?: HundredfoldConfig): PlannerState {
   const unavailable = plannerUnavailable(db, owner) ?? null;
   const employee = ownerSettings(owner).employee;
-  return { employee, unavailable, offer: readCalendarOwner(db, owner)?.enabled === true && employee === null && unavailable === null };
+  const member = config !== undefined && standingOf(db, owner) === "member" ? { member: memberPlanner(db, config, owner, employee) } : {};
+  return { employee, unavailable, offer: readCalendarOwner(db, owner)?.enabled === true && employee === null && unavailable === null, ...member };
 }
 
 /** What making a planner did, as the settings reply says it: made, or why not. */
