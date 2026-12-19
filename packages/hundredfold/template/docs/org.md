@@ -53,7 +53,7 @@ The `remote*` fields need a `remote` block in `config.yaml`. A bad remote target
 By default every local Claude session runs on the gateway's own Claude Code login. `claudeConfigDir` puts one agent on another login, for example a friend's account that the friend lets you use for their side project.
 
 1. Sign the profile in once, on the gateway's machine: run `CLAUDE_CONFIG_DIR=/Users/<you>/.claude-friend claude`, then `/login`. On macOS the login is kept in its own Keychain item, so it does not replace yours.
-2. Set the same path on the agent: `claudeConfigDir: /Users/<you>/.claude-friend`. Write it exactly as you signed it in. Claude Code names the login after the exact string, so `/Users/<you>/.claude-friend/` with a trailing slash is a different login. The gateway removes a trailing slash and any `.` or `..` segments when it loads the file, so sign in with that form.
+2. Set the same path on the employee: `claudeConfigDir: /Users/<you>/.claude-friend`. Write it exactly as you signed it in. Claude Code names the login after the exact string, so `/Users/<you>/.claude-friend/` with a trailing slash is a different login. The gateway removes a trailing slash and any `.` or `..` segments when it loads the file, so sign in with that form.
 
 The path must be absolute, must not start with `~`, must not lie inside the instance home, and must not be the gateway's own profile. A bad value skips that one agent at load, as a bad remote target does. The field is YAML-only. The org chart shows a profile badge on the agent, and the agent panel shows the path read-only.
 
@@ -279,7 +279,7 @@ A Todo's ID never changes when it moves: it keeps the prefix of the department i
 | **executive** | Full access. Can message any agent, modify org structure, create departments. {{portalName}} holds this rank. |
 | **manager** | Can message agents in their department. Can assign and review department Todos. |
 | **senior** | Can message agents in their department. Can update tasks assigned to them. |
-| **agent** | Can update tasks assigned to them. |
+| **employee** | Can update tasks assigned to them. The lowest rank; the dashboard shows it as "Agent". |
 
 ## Communication
 

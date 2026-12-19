@@ -354,7 +354,7 @@ ${portalName} orchestrates Claude Code and Codex as AI engines.
 function defaultAgentsMd(portalName: string) {
   return `# ${portalName} Agents
 
-Agents are configured via agents in the org/ directory.
+Agents are configured as YAML files in the org/ directory.
 `;
 }
 

@@ -95,7 +95,7 @@ leaves D while a scoped session is working it, an `escalated` event is written a
 name: side-dev
 department: side-project            # optional: defaults to the directory; must match it when either is non-open
 engine: claude
-claudeConfigDir: /Users/operator/.claude-friend   # optional, local agents only (FR-050)
+claudeConfigDir: /Users/operator/.claude-friend   # optional, local employees only (FR-050)
 mcp: false                          # optional: no third-party MCP servers; the hundredfold server still attaches
 persona: ...
 ```
@@ -222,7 +222,7 @@ engines:
     fallback: [codex]            # the default account's chain, unchanged
     accounts:                    # optional; an undeclared named profile has no fallback
       friend:
-        configDir: /Users/operator/.claude-friend    # matched to agents' claudeConfigDir
+        configDir: /Users/operator/.claude-friend    # matched to employees' claudeConfigDir
         fallback: []             # wait for its own reset
       work2:
         configDir: /Users/operator/.claude-work2

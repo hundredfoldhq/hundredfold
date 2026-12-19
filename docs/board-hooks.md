@@ -43,7 +43,7 @@ hooks:
       department: platform
       label: auto-merge           # the Todo carries (any of) these labels
       assignee: senior-developer  # current assignee; "operator" matches the operator
-      actor: [operator, employee] # operator | system | agent | <agent slug>
+      actor: [operator, employee] # operator | system | employee | <employee slug>
       reviewAddressee: operator   # operator | employee: who the Todo's review is addressed to
     allowReentry: false           # default false; see "Loop guard"
     action:                       # at least one of spawn / command / notify

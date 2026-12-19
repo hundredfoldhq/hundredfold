@@ -16,7 +16,7 @@ Required agent fields:
 - `name`: unique kebab-case id matching the filename.
 - `displayName`: human-readable name.
 - `department`: parent directory name.
-- `rank`: executive, manager, senior, or agent.
+- `rank`: executive, manager, senior, or employee (the lowest rank; the dashboard shows it as "Agent").
 - `engine`: one of claude, codex, antigravity, grok, pi, hermes, opencode, musecode.
 - `model`: optional engine-compatible model override.
 - `persona`: focused role, expertise, boundaries, and reporting behavior.
