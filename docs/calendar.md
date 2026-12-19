@@ -1110,7 +1110,8 @@ Todos in backlog and blocked, keeps its chats (which can still be read and take 
 The display name is the member's own words and can reach other people, so it is one line of ordinary visible characters, at most 80. A member's employees
 are not in the roster, the organisation list, the search or a plugin's list that a company employee's turn or an owner's session can read (an owner in the app
 sees them in the organisation list). Where a name must show, in who wrote a comment or made a Todo, it shows as "Name (for Member, a board member)". The persona
-reaches nobody but that employee's own turn.
+reaches nobody but that employee's own turn. Every event such an employee causes on a Todo (a move, giving or starting it, a delegation, an edit, a sub-Todo made under another) records its session beside the member's name, so the Todo page words it that way for everyone who can see
+it, the member included: a comment, an activity line, the creator, "last touched by" and the line that tells an owner whose employee made a Todo. Its role chip says Employee and names no session. The member's own writes carry no such words.
 
 ### A board member's chats with their employees
 

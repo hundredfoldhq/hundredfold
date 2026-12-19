@@ -10,7 +10,7 @@ import { operatorSafeTodoError } from "@/lib/todos"
 import { readUnreportedImages } from "@/platform"
 import { CommentAuthor } from "../attribution"
 import { useAddTodoComment } from "../use-todo-comment"
-import { VisibleToCreatorHint, VisibleToMembersHint } from "../visibility-hint"
+import { VisibleToCreatorHint, VisibleToMembersHint, type CreatorReader } from "../visibility-hint"
 import { useCommentDraft } from "./comment-draft"
 
 /* The box a comment or a reply is written in. The Comments tab has one for new comments (at the
@@ -30,7 +30,7 @@ interface ComposerProps {
   byName: Map<string, Employee>
   announce: (message: string) => void
   visibleToMembers: boolean
-  creatorReader: string | null
+  creatorReader: CreatorReader | null
   /** The Todo is on a personal board, where nobody can be started on it. */
   personal: boolean
   /** The box under the comment it answers, on desktop. */
@@ -175,7 +175,7 @@ function ReaderHints({ visibleToMembers, creatorReader }: Pick<ComposerProps, "v
   return (
     <div data-composer-keep className="flex flex-col gap-0.5 px-1 pb-0.5">
       {visibleToMembers && <VisibleToMembersHint testId="composer-visibility-hint" />}
-      {creatorReader && <VisibleToCreatorHint identity={creatorReader} testId="composer-creator-hint" />}
+      {creatorReader && <VisibleToCreatorHint reader={creatorReader} testId="composer-creator-hint" />}
     </div>
   )
 }

@@ -21,6 +21,7 @@ import { useCommentDraft } from "./comment-draft"
 import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { useMember } from "@/hooks/use-principal"
+import type { CreatorReader } from "../visibility-hint"
 
 /* The Comments tab: the composer on desktop, then every thread, newest first; a thread's replies,
  * at every depth, run newest first among siblings, each under the comment it answers. (The file
@@ -53,7 +54,7 @@ export function CommentsSection({
   /** The board has members: what is written here is read by them. */
   visibleToMembers?: boolean
   /** An open Todo a board member created: they read what is written here, wherever the Todo now sits. */
-  creatorReader?: string | null
+  creatorReader?: CreatorReader | null
   /** A comment to bring into view on arrival (the Files tab's link to the comment that carries a file). */
   focusCommentId?: string | null
   /** Called once the comment was brought into view, or turned out not to be in the thread. */
