@@ -349,19 +349,20 @@ function checkFixedTimeFits(series: Series): void {
 /**
  * Whom a repeat hands its Todos to, and starts, is the operator's to say. A board member names only their own employee, on their own
  * personal board, and may switch the start on only for one they name there: any other (a company employee, another person's, one the
- * repeat already had from before) stays refused in the words it always was. What the body leaves out is already on the series, and is not asked.
+ * repeat already had from before) stays refused in the words it always was. What the body leaves out is already on the series, and is not asked,
+ * unless moving the series would carry their own employee to a board that is not their personal one.
  */
 function checkMemberTemplate(write: Write, was: Series, next: Series): void {
   const { template } = next;
   const { assignee } = template;
   if (!assignee) return;
   const own = isOwnOnOwnBoard(write.db, next, assignee);
-  // One the body names, even the one it already has; what the body leaves out stays as it was.
+  // One the body names, even the one it already has; what the body leaves out stays as it was. And one of their own employees carried to a board
+  // that is not their personal one by moving the series: it would be given the Todos there, which naming it there is refused.
   const named = isObject(write.body.template) && write.body.template.assignee !== undefined;
-  if (named && !own) throw invalid("template.assignee is the operator's to set");
-  // Switched on, or carried to another board with a personal employee in it (which a repeat starts on its person's own board only).
-  const turnsOn = was.template.autoStart !== true || (next.board !== was.board && personalEmployeePerson(write.db, assignee) !== undefined);
-  if (template.autoStart === true && turnsOn && !own) throw invalid("template.autoStart is the operator's to set");
+  const carried = next.board !== was.board && personalEmployeePerson(write.db, assignee) !== undefined;
+  if ((named || carried) && !own) throw invalid("template.assignee is the operator's to set");
+  if (template.autoStart === true && was.template.autoStart !== true && !own) throw invalid("template.autoStart is the operator's to set");
 }
 
 /** Whether this employee is the series' person's own, and the series is on that person's own personal board. */

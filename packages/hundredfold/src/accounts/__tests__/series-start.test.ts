@@ -456,6 +456,45 @@ describe("a board member's own employee on their own repeating Todo", () => {
   });
 });
 
+describe("a board member who may write on a shared board", () => {
+  let collab: Awaited<ReturnType<BoardHarness["join"]>>;
+  let own: string;
+  let personal: string;
+  const as = (method: string, url: string, body?: unknown) => h.as(collab, method, url, body);
+  const shape = (autoStart: boolean) => ({
+    board: personal, template: { title: "Read", assignee: own, autoStart }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
+  });
+
+  beforeAll(async () => {
+    collab = await h.join("dana-series@example.test", "collaborator", "ops", "Dana");
+    await allowAssistants(collab.userId);
+    await w.reloadOrg(h);
+    const made = await as("POST", "/api/member/employees", { displayName: "Reader", persona: "Reads.", engine: "claude", model: "sonnet" });
+    expect(made.status, made.text).toBe(201);
+    own = made.body.employee.name;
+    personal = (await as("GET", "/api/member/boards/personal")).body.department;
+    expect((await as("PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+  }, 60_000);
+
+  it.each([[false], [true]])("cannot carry their own employee to the shared board by moving the repeat (start %s)", async (autoStart) => {
+    const made = await as("POST", "/api/calendar/series", shape(autoStart));
+    expect(made.status, made.text).toBe(201);
+    const moved = await as("PATCH", `/api/calendar/series/${made.body.series.id}`, { board: "ops", confirm: true });
+    expect([moved.status, moved.body.error]).toEqual([400, "template.assignee is the operator's to set"]);
+    const kept = (await as("GET", "/api/calendar/series")).body.series.find((one: { id: string }) => one.id === made.body.series.id);
+    expect(kept.board).toBe(personal);
+  });
+
+  it("may move it with the employee taken off, and is refused naming theirs on the shared board", async () => {
+    const made = await as("POST", "/api/calendar/series", shape(false));
+    const named = await as("POST", "/api/calendar/series", { ...shape(false), board: "ops" });
+    expect([named.status, named.body.error]).toEqual([400, "template.assignee is the operator's to set"]);
+    const moved = await as("PATCH", `/api/calendar/series/${made.body.series.id}`, { board: "ops", confirm: true, template: { assignee: null } });
+    expect(moved.status, moved.text).toBe(200);
+    expect(moved.body.series.board).toBe("ops");
+  });
+});
+
 describe("a chat that may not reach a personal employee", () => {
   const path = (id?: string) => (id ? `/api/calendar/series/${id}` : "/api/calendar/series");
   async function chatBehind(rows: "none" | "unrecorded" | "operator"): Promise<Record<string, string>> {
