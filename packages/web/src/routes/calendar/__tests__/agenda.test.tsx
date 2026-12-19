@@ -111,12 +111,25 @@ describe("the first page", () => {
     expect(reads()).toEqual([["2026-02-27", "2026-04-07"]])
   })
 
-  it("opens at today, whichever day another view was left on", async () => {
-    setCalendarUi({ anchor: "2026-03-20" })
+  it("opens at today when another view was left on a day before it, and leaves that day as it was", async () => {
+    setCalendarUi({ anchor: "2026-03-02" })
     showAgenda((from, to) => busyDays(from, to))
     await list()
     await screen.findByTestId(`agenda-day-${TODAY}`)
     expect(layout.scrollTop()).toBe(0)
+    expect(calendarUiNow().mode).toBe("agenda")
+    expect(calendarUiNow().anchor).toBe("2026-03-02")
+    // Next goes from today, and not from the day the other view was left on.
+    fireEvent.click(screen.getByRole("button", { name: "Next week" }))
+    await waitFor(() => expect(calendarUiNow().anchor).toBe("2026-03-13"))
+  })
+
+  it("opens at a later day another view was left on", async () => {
+    setCalendarUi({ anchor: "2026-03-20" })
+    showAgenda((from, to) => busyDays(from, to))
+    await screen.findByTestId("agenda-day-2026-03-20")
+    await waitFor(() => expect(layout.scrollTop()).toBeGreaterThan(0))
+    expect(calendarUiNow().mode).toBe("agenda")
   })
 
   it("holds a day at a time, and draws only the days near the screen", async () => {
@@ -374,10 +387,35 @@ describe("Show in calendar", () => {
     expect(await screen.findByTestId("block-detail", undefined, { timeout: 4000 })).toBeTruthy()
   })
 
-  it("opens a block of a past day in Day", async () => {
+  it("opens a block of a past day in Day, and shows it there", async () => {
     setCalendarUi({ anchor: "2026-03-02", focusBlock: "old" })
-    showAgenda(() => ({ blocks: [work("old", "2026-03-02", "09:00", "10:00")] }))
+    showAgenda(() => ({ blocks: [work("old", "2026-03-02", "09:00", "10:00", { title: "Last week" })] }), <><DesktopCalendar withLists={false} />{probe()}</>)
     await waitFor(() => expect(calendarUiNow().mode).toBe("day"))
     expect(calendarUiNow().anchor).toBe("2026-03-02")
+    expect(await screen.findByTestId("block-detail", undefined, { timeout: 4000 })).toBeTruthy()
+    expect(screen.getByTestId("focus").textContent).toBe("spent")
+  })
+
+  it("reads a page that has not come, to show a block on it, and stays in the Agenda", async () => {
+    setCalendarUi({ anchor: "2026-05-20", focusBlock: "late" })
+    showAgenda((from, to) => ({ ...busyDays(from, to), blocks: [...busyDays(from, to).blocks!, ...(from <= "2026-05-20" && to >= "2026-05-20" ? [work("late", "2026-05-20", "13:00", "14:00", { title: "Months away" })] : [])] }), <><DesktopCalendar withLists={false} />{probe()}</>)
+    expect(await screen.findByTestId("block-detail", undefined, { timeout: 4000 })).toBeTruthy()
+    expect(calendarUiNow().mode).toBe("agenda")
+    expect(reads().some(([from, to]) => from! <= "2026-05-20" && to! >= "2026-05-20")).toBe(true)
+    expect(screen.getByTestId("focus").textContent).toBe("spent")
+  })
+
+  it("opens a block past the end of the list in Day", async () => {
+    setCalendarUi({ anchor: "2026-12-01", focusBlock: "beyond" })
+    showAgenda(() => ({ blocks: [work("beyond", "2026-12-01", "09:00", "10:00")] }))
+    await waitFor(() => expect(calendarUiNow().mode).toBe("day"))
+    expect(calendarUiNow().anchor).toBe("2026-12-01")
+  })
+
+  it("goes to the end of the list for a day alone that is past it", async () => {
+    setCalendarUi({ anchor: "2026-12-01" })
+    showAgenda((from, to) => busyDays(from, to))
+    await screen.findByTestId("agenda-day-2026-09-04", undefined, { timeout: 4000 })
+    expect(calendarUiNow().mode).toBe("agenda")
   })
 })

@@ -8,6 +8,7 @@ import { dayFull, dayLong } from "../time"
 import { useToday } from "../use-calendar"
 import { useEmployeeNamer } from "../use-employee-namer"
 import { useSeries } from "../use-series"
+import { lastDayOf } from "./pages"
 import { agendaPlan, dayModels, indexOfDay, spanOf, type AgendaEntry, type AgendaPlan } from "./plan"
 import { DaySection, OverdueSection, QuietLine, type AgendaContext } from "./rows"
 import { useAgendaPages } from "./use-agenda-pages"
@@ -99,33 +100,51 @@ function useNextPage(pages: ReturnType<typeof useAgendaPages>, ready: boolean, e
   }, [ready, pages, end, count])
 }
 
-/** Whether a day asked for is later than the last day read. */
-const isBeyond = (anchor: string | undefined, today: string, last: string | undefined): boolean =>
-  anchor !== undefined && anchor > today && last !== undefined && anchor > last
+/** Where the tab was asked to go: Day opens on a day (what the list has no place for), or the list goes to a day in it. */
+function whereTo(anchor: string | undefined, today: string, end: string, focusing: boolean): { day: string; inList: boolean } {
+  const inList = anchor !== undefined && anchor >= today && anchor <= end
+  if (inList) return { day: anchor, inList }
+  // A block to show on a day the list has no place for is Day's to show; a day alone goes to today or to the end.
+  return { day: focusing && anchor !== undefined ? anchor : anchor !== undefined && anchor > end ? end : today, inList }
+}
 
 /**
- * Goes to a day when asked (Today, Next and Previous, Show in calendar, a day picked elsewhere), once for each ask. The list opens at today,
- * whatever day another view was left on; only a block that is to be shown (Show in calendar) takes it to its day as it opens.
+ * Goes where the tab was asked to go, once for each ask (Today, Next and Previous, Show in calendar, a day another view was left on).
+ * The list is always from today on, and a day before today has no place in it:
+ * - no day, or a day before today, with no block to show: the list stays at today, and the stored day is left as it is;
+ * - today or a later day: the list scrolls to it, reading as far as it first;
+ * - a block to show (Show in calendar) on a day before today or past the end of the list: Day opens on that day and shows it;
+ * - a block to show on a day in the list: the list reads as far as the day, scrolls to it, and `focusBlock` is spent by the card once it is there;
+ * - a day alone past the end: the end of the list.
  */
 function useGoTo(
   { plan, virtualizer, pages, onOpenDay }: { plan: AgendaPlan | undefined; virtualizer: Virtualizer<HTMLDivElement, Element>; pages: ReturnType<typeof useAgendaPages>; onOpenDay: (day: string) => void },
 ) {
   const { today } = useToday()
   const { anchor, moved, focusBlock } = useCalendarUi()
-  const went = useRef(focusBlock === undefined ? moved : -1)
+  const went = useRef(-1)
   const { last } = pages
+  const end = lastDayOf(today)
   useEffect(() => {
-    if (!plan || went.current === moved) return
+    if (went.current === moved) return
+    const to = whereTo(anchor, today, end, focusBlock !== undefined)
+    // Day has the block and nothing here can have it: no need to wait for the list.
+    if (focusBlock !== undefined && !to.inList && anchor !== undefined) {
+      went.current = moved
+      onOpenDay(anchor)
+      return
+    }
+    if (!plan) return
+    const day = to.day
     // A day beyond what has been read: read as far as it, and go once it is there.
-    if (isBeyond(anchor, today, last)) {
-      pages.reach(anchor!)
+    if (last !== undefined && day > last) {
+      pages.reach(day)
       return
     }
     went.current = moved
-    if (anchor !== undefined && anchor < today) onOpenDay(anchor)
-    else if (anchor === undefined || anchor === today) virtualizer.scrollToOffset(0)
-    else virtualizer.scrollToIndex(indexOfDay(plan.entries, anchor, today), { align: "start" })
-  }, [plan, anchor, moved, today, last]) // oxlint-disable-line react-hooks/exhaustive-deps
+    if (day === today) virtualizer.scrollToOffset(0)
+    else virtualizer.scrollToIndex(indexOfDay(plan.entries, day, today), { align: "start" })
+  }, [plan, anchor, moved, today, last, focusBlock]) // oxlint-disable-line react-hooks/exhaustive-deps
 }
 
 export function AgendaView({ owner, sheet, onOpenDay }: Props) {
