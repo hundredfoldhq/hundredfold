@@ -137,6 +137,7 @@ export const TABLE_RULES: Readonly<Record<string, { rule: TableRule; note: strin
   calendar_private_words: { rule: "follows", note: "Live words follow the thing they are about, and gain the personal board's; held words belong to changes, which stay" },
   calendar_runs: { rule: "never", note: "Never moved: its owner decides who reads the transcript" },
   calendar_changes: { rule: "kept", note: "Not moved, as it holds words; one `config` row lists what moved. Undoing an earlier change is refused afterwards" },
+  calendar_change_sessions: { rule: "kept", note: "Not moved: it belongs to the changes, which stay" },
   calendar_notices: { rule: "kept", note: "A log: not moved" },
   calendar_hook_runs: { rule: "kept", note: "A log: not moved" },
   calendar_causes: { rule: "adjusted", note: "`repair` and `owed` rows are deleted, `series:` rows follow their series, `run:` rows stay" },

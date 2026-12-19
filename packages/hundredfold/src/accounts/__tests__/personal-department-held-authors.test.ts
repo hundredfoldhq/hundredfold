@@ -114,10 +114,10 @@ function caused(): EventRow[] {
   return rows;
 }
 const detailOf = (row: EventRow): Record<string, unknown> => (row.detail ? JSON.parse(row.detail) : {});
-/** The events of a write that are told as somebody's: by the member (or the employee the calendar names), or a Todo's creation. */
-const toldAsSomebody = (row: EventRow): boolean => row.actor === MEMBER() || !!row.actor?.startsWith("employee:") || row.kind === "created";
+/** The events of a write that are told as somebody's: by the member (or the employee, which is how the calendar names it, bare or prefixed), or a Todo's creation. */
+const toldAsSomebody = (row: EventRow): boolean => row.actor === MEMBER() || row.actor === PLANNER || row.actor === `employee:${PLANNER}` || row.kind === "created";
 
-interface WireEvent { id: string; kind: string; actorLabel?: string }
+interface WireEvent { id: string; kind: string; actor?: string | null; detail?: unknown; actorLabel?: string }
 type Reader = "operator" | "cleo" | "dana";
 async function eventsFor(reader: Reader, todo: string): Promise<Map<string, WireEvent>> {
   const reply = reader === "operator" ? await h.operator("GET", `/api/work-items/${todo}`) : await h.as(reader === "cleo" ? cleo : dana, "GET", `/api/member/todos/${todo}`);
@@ -145,6 +145,8 @@ async function expectToldTo({ row, reader, onShared }: { row: EventRow; reader: 
   const where = `${what}: ${row.kind} of ${row.work_item_id} (${row.actor}) read by ${reader}`;
   if (reader !== "operator" && NOT_ON_A_MEMBERS_TIMELINE.has(row.kind)) return expect(wire, where).toBeUndefined();
   expect(wire, where).toBeDefined();
+  // The employee's slug is nobody's to read but the operator's: a member is told the words, and the actor is as generic as any employee's they cannot see.
+  if (labelled && reader !== "operator") expect(JSON.stringify({ actor: wire!.actor, detail: wire!.detail }), where).not.toContain(PLANNER);
   if (labelled) expect(wire!.actorLabel ?? `no label: ${where}`).toMatch(LABEL);
   else expect(wire!.actorLabel, where).toBeUndefined();
 }

@@ -23,7 +23,7 @@ import { CALENDAR_TABLES, calendarRowsAreSound } from "../calendar/schema.js";
 import { CALENDAR_HOOK_TABLES, hookRowsAreSound } from "../calendar/hooks/schema.js";
 import { CALENDAR_OPERATOR_TABLES } from "../calendar/operator-account.js";
 import { PREFERRED_TIME_TABLES, preferredTimeRowsAreSound } from "../calendar/preferred-time.js";
-import { BUSY_KIND_TABLES, PLACEMENT_TABLES, placementRowsAreSound, PRIVATE_WORDS_TABLES } from "../calendar/placement-schema.js";
+import { BUSY_KIND_TABLES, CHANGE_SESSION_TABLES, PLACEMENT_TABLES, placementRowsAreSound, PRIVATE_WORDS_TABLES } from "../calendar/placement-schema.js";
 import { CALENDAR_RUN_TABLES, runRowsAreSound } from "../calendar/runs/schema.js";
 import { CALENDAR_SERIES_TABLES, SERIES_PARENT_TABLES, seriesRowsAreSound } from "../calendar/series-schema.js";
 import { migrateRetiredWorkItemData } from "./retired-approvals.js";
@@ -554,6 +554,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ...BUSY_KIND_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...PREFERRED_TIME_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...SERIES_PARENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
+  ...CHANGE_SESSION_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
 ]);
 
 /** Tables added additively AFTER the v2 rebuild first shipped, in ship order. A v2 database whose
@@ -602,6 +603,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   BUSY_KIND_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   PREFERRED_TIME_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   SERIES_PARENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
+  CHANGE_SESSION_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
 );
 /**
  * Copy a shadow-column table's `approval_*` values into `work_item_approvals`,

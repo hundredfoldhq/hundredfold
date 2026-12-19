@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { heldChangeLabels } from "../gateway/held/annotation.js";
 import { getWorkItem } from "../work-items/store.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { CHANGE_SELECT } from "./change-log.js";
@@ -112,12 +113,15 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
   ).all(query.owner, query.since ?? "", own, query.source, query.source).map(parseChange);
   const page = rows.filter((change) => !isRepeated(change) && mayReadChange(db, visibility, change)).slice(0, query.limit);
   const kept = wordsOfChanges(db, page.map((change) => change.id));
+  const labels = heldChangeLabels(db, page.map((change) => change.id));
   return page.map((change) => {
     const { id, at, actor, source, entity, entityId } = change;
     const todoId = todoOfChange(change);
     const held = kept.get(id);
     return {
       id, at, actor, source, entity, entityId,
+      // Who a board member's employee was, in the words a Todo's events use; the actor stays the employee's slug.
+      ...(labels.has(id) ? { actorLabel: labels.get(id) } : {}),
       ...told(db, visibility, change, held, heard), undoable: isUndoable(db, change),
       // Named apart from the actor, which a member reads as a plain word.
       ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
