@@ -16,12 +16,17 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
  *   CLAUDE_STEER_LIVE=1 CLAUDE_BIN=~/.local/bin/claude \
  *   CLAUDE_STEER_CONFIG_DIR=<the signed-in Claude config directory, e.g. ~/.claude> \
  *   CLAUDE_STEER_CWD=<a directory Claude Code already trusts> \
- *   [CLAUDE_STEER_MODEL=haiku] \
+ *   [CLAUDE_STEER_MODEL=haiku] [CLAUDE_STEER_REMOTE=localhost] \
  *   pnpm exec vitest run src/engines/__tests__/claude-interactive-steer-live.test.ts
  *
  * The hooks reach a real HookRegistry through a small HTTP relay, as they reach
  * the gateway's in production. The suite replaces CLAUDE_CONFIG_DIR so no test
  * reaches real credentials; this one names the account on purpose.
+ *
+ * With CLAUDE_STEER_REMOTE the same turns run as those of a session on another
+ * host: claude behind a real `ssh -tt` to that name, its transcript followed over
+ * a second ssh. The name has to lead back to this machine with key-only login;
+ * only what staging a real host would write there is stood in for.
  */
 const LIVE = process.env.CLAUDE_STEER_LIVE === "1";
 const BIN = process.env.CLAUDE_BIN ?? "claude";
@@ -29,7 +34,19 @@ const CWD = process.env.CLAUDE_STEER_CWD ?? process.cwd();
 const MODEL = process.env.CLAUDE_STEER_MODEL ?? "haiku";
 const CONFIG_DIR = process.env.CLAUDE_STEER_CONFIG_DIR;
 
-const hoisted = vi.hoisted(() => ({ settingsPath: "" }));
+const REMOTE = process.env.CLAUDE_STEER_REMOTE;
+
+const hoisted = vi.hoisted(() => ({ settingsPath: "", envFilePath: "", tunnelPort: 0 }));
+vi.mock("../remote-stage.js", async (importOriginal) => {
+  const facts = { home: "/", stageDir: "/", nodeBin: process.execPath, claudeBin: process.env.CLAUDE_BIN, hundredfoldVersion: "0", entryDir: "/" };
+  return {
+    ...(await importOriginal<typeof import("../remote-stage.js")>()),
+    ensureRemoteReady: async () => ({ ready: true, facts }),
+    cachedRemoteFacts: () => facts,
+    gatherFacts: async () => facts,
+    prepareRemoteSession: async () => ({ destination: process.env.CLAUDE_STEER_REMOTE, tunnelPort: hoisted.tunnelPort, sessionHome: "/nonexistent", settingsPath: hoisted.settingsPath, envFilePath: hoisted.envFilePath }),
+  };
+});
 vi.mock("../../shared/claude-settings.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/claude-settings.js")>()),
   writeSessionSettings: () => hoisted.settingsPath,
@@ -85,9 +102,14 @@ async function liveEngine(id: string) {
   fs.writeFileSync(hoisted.settingsPath, JSON.stringify({
     hooks: Object.fromEntries(["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "PreToolUse", "PostToolUse", "Notification", "PostCompact"].map((e) => [e, [{ hooks: [cmd] }]])),
   }));
+  hoisted.envFilePath = path.join(dir, "env.sh");
+  fs.writeFileSync(hoisted.envFilePath, ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "DISABLE_AUTOUPDATER", "DISABLE_INSTALLATION_CHECKS"]
+    .map((name) => `export ${name}='${process.env[name]}'\n`).join(""));
+  hoisted.tunnelPort = 42_000 + Math.floor(Math.random() * 2_000);
   const lifecycle = new PtyLifecycleManager({ maxLivePtys: 4 });
-  const engine = new InteractiveClaudeEngine(lifecycle, registry);
-  const runOpts = (prompt: string) => ({ sessionId: id, prompt, cwd: CWD, bin: BIN, model: MODEL, claudeProfile: claudeProfileFromDir(CONFIG_DIR!) }) as any;
+  const engine = new InteractiveClaudeEngine(lifecycle, registry, { gatewayPort: () => port, remote: () => ({ root: CWD, mount: "/nonexistent" }) as never });
+  const target = REMOTE ? { remoteHost: REMOTE, remoteCwd: CWD, remoteClaudeConfigDir: CONFIG_DIR } : {};
+  const runOpts = (prompt: string) => ({ sessionId: id, prompt, cwd: CWD, bin: BIN, model: MODEL, claudeProfile: claudeProfileFromDir(CONFIG_DIR!), ...target }) as any;
   const until = async (done: () => boolean, ms: number) => {
     const deadline = Date.now() + ms;
     while (!done() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
@@ -105,7 +127,7 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     const live = await liveEngine(id);
     const { engine, lifecycle, hooks, unclaimed, until } = live;
     try {
-      const turn = engine.run(live.runOpts(`Run exactly this Bash command: ${SLEEP}  Then run it a second time in a separate Bash call. Then reply with exactly: FIRST-DONE`));
+      const turn = engine.run(live.runOpts(`Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`));
       // Not steerable until the turn's own prompt is running.
       expect(engine.canSteer(id)).toBe(false);
       expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
@@ -142,7 +164,7 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     const live = await liveEngine(id);
     const { engine, hooks, unclaimed, until } = live;
     try {
-      const turn = engine.run(live.runOpts(`Run exactly this Bash command: ${SLEEP}  Then run it a second time in a separate Bash call. Then reply with exactly: FIRST-DONE`));
+      const turn = engine.run(live.runOpts(`Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`));
       expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
       expect(await until(() => hooks.some((h) => h.event === "PreToolUse"), 60_000)).toBe(true);
       const outcome = await engine.steer(id, "/notacommand STEER-C: also add the word PAPAYA\n  `inline code`\n```js\nconst x = 1;\n```\n@file !bang trailing   ");
@@ -165,7 +187,7 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     const live = await liveEngine(id);
     const { engine, hooks, unclaimed, until } = live;
     try {
-      const turn = engine.run(live.runOpts(`Run exactly this Bash command: ${SLEEP}  Then run it a second time in a separate Bash call. Then reply with exactly: FIRST-DONE`));
+      const turn = engine.run(live.runOpts(`Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`));
       expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
       expect(await until(() => hooks.some((h) => h.event === "PreToolUse"), 60_000)).toBe(true);
       // Claude Code may merge the two into one message; either way each was delivered.

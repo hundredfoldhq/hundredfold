@@ -10,6 +10,7 @@
 // sender of an internal row had no way to.
 import { initDb } from '../shared/db.js';
 import { parseDispatchPayload } from './queue-dispatch.js';
+import { steerInFlight } from './steered-deliveries.js';
 
 type Db = ReturnType<typeof initDb>;
 
@@ -31,7 +32,7 @@ export function parseLateralSendKey(dedupeKey: string): { callerSessionId: strin
 
 export type SupersedeOutcome =
   | { outcome: 'withdrawn'; queueItemId: string; messageId: string | null }
-  /** The row had already left `pending`: the receiver took it, or a stop cancelled it. */
+  /** The row had already left `pending` (the receiver took it, or a stop cancelled it), or is on its way into the running turn. */
   | { outcome: 'too-late'; queueItemId: string };
 
 /** Whether `queueItemId` is a send from the caller to the target, in any state. */
@@ -92,7 +93,8 @@ export function withdrawOwnSend(db: Db, callerSessionId: string, targetSessionId
   ).get(queueItemId, targetSessionId, lateralSendPrefix(callerSessionId, targetSessionId)) as { messageId: string | null; payload: string | null } | undefined;
   // A row other sends were folded into is the turn that cut the running one: it now carries
   // those sends too, so taking it back would drop them unread. It is read as it stands.
-  if (!row || (parseDispatchPayload(row.payload)?.foldedMessageIds?.length ?? 0) > 0) return { outcome: 'too-late', queueItemId };
+  // Nor can a row being handed to the running turn, which may have read it already.
+  if (!row || steerInFlight(queueItemId) || (parseDispatchPayload(row.payload)?.foldedMessageIds?.length ?? 0) > 0) return { outcome: 'too-late', queueItemId };
   db.prepare("UPDATE queue_items SET status = 'cancelled' WHERE id = ? AND status = 'pending'").run(queueItemId);
   if (row.messageId) db.prepare('DELETE FROM messages WHERE id = ?').run(row.messageId);
   return { outcome: 'withdrawn', queueItemId, messageId: row.messageId };
@@ -122,9 +124,11 @@ export function foldParkedLateralSends(sessionKey: string, intoId: string): stri
     const own = db.prepare('SELECT dedupe_key AS dedupeKey FROM queue_items WHERE id = ? AND session_key = ?').get(intoId, sessionKey) as { dedupeKey: string | null } | undefined;
     const sender = own?.dedupeKey ? parseLateralSendKey(own.dedupeKey) : undefined;
     if (!sender) return [];
-    const rows = db.prepare(
+    const parked = db.prepare(
       "SELECT id, prompt, position, message_id AS messageId FROM queue_items WHERE session_key = ? AND status = 'pending' AND instr(dedupe_key, ?) = 1 ORDER BY position ASC, created_at ASC, rowid ASC",
     ).all(sessionKey, lateralSendPrefix(sender.callerSessionId, sender.targetSessionId)) as Array<{ id: string; prompt: string; position: number; messageId: string | null }>;
+    // One already being handed to the running turn is read there; folded too, it would be read twice.
+    const rows = parked.filter((row) => row.id === intoId || !steerInFlight(row.id));
     if (rows.length < 2 || !rows.some((row) => row.id === intoId)) return [];
     const folded = rows.filter((row) => row.id !== intoId);
     db.prepare("UPDATE queue_items SET prompt = ?, dispatch_payload = ?, position = ? WHERE id = ? AND status = 'pending'").run(

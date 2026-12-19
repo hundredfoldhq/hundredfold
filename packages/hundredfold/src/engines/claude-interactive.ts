@@ -59,6 +59,7 @@ import {
   type RemoteFacts,
   type RemoteClaudeStaging,
 } from "./remote-stage.js";
+import { followRemoteTranscript } from "./remote-transcript-tail.js";
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
@@ -1563,8 +1564,8 @@ interface ActiveTurn {
   cancelSubmitConfirm?: () => void;
   /** This turn's transcript, as any of its hooks reports it. */
   transcriptPath?: string;
-  /** The session runs on another host: its transcript is not readable here. */
-  remote?: boolean;
+  /** The session runs on another host, this ssh destination: its transcript is read there. */
+  remote?: string;
   /** The tool calls this turn has running in the foreground. */
   foreground: ForegroundCalls;
   /** Foreground calls Claude Code moved to the background, by tool call id: what a soft interrupt reports. */
@@ -1574,7 +1575,7 @@ interface ActiveTurn {
   /** Inputs handed to this turn with steer() whose fate is not yet known. */
   steers?: SteerInFlight[];
   /** Watches this turn's transcript for the entries that show it took a steered input in. */
-  steerWatch?: { offset: number; taken: string[]; timer: NodeJS.Timeout };
+  steerWatch?: SteerWatch;
   /** The model has written something of this turn that Esc would keep: streamed text, a tool call, or a tool result.
    *  Before that, Esc takes the turn's own prompt back out of the conversation (verified on 2.1.331: cut during the
    *  first second or two, the resumed session no longer knows it), so no cut is made. Set only by the turn's own
@@ -1582,6 +1583,16 @@ interface ActiveTurn {
   producedOutput?: boolean;
   /** Callers of interruptAtToolBoundary waiting for the turn to have no call running; each is run after every hook and when the turn ends. */
   boundaryWatchers?: Set<() => void>;
+}
+
+interface SteerWatch {
+  /** Where the next read of a local transcript starts; a remote one is followed on its host. */
+  offset: number;
+  /** Fingerprints of the prompts seen taken in. */
+  taken: string[];
+  /** Entries written from here on will be seen: at once for a local transcript. */
+  ready?: Promise<void>;
+  stop: () => void;
 }
 
 /** One input handed to a running turn (see InteractiveClaudeEngine.steer). */
@@ -2862,7 +2873,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       promptLines: neutralizeForPaste(spawnPrompt(opts)).split("\n").length,
       gated: gateOnPromptSubmit,
       native: nativeCommand,
-      remote: isRemoteTarget(opts),
+      ...(isRemoteTarget(opts) ? { remote: sshDestination(opts) } : {}),
       // Only the warm-PTY paste has to earn this flag. The cold-spawn path carries
       // the prompt in argv, so it is submitted by construction; native commands are
       // exempt because no acknowledgement is expected for them (see injectPrompt
@@ -4070,11 +4081,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * Whether a turn that can take a message is running in this session now: its
    * own prompt is the one running (not one waiting behind a background re-run or
    * a turn typed into the terminal), the TUI is not blocked on a dialog, and the
-   * transcript that shows a message was taken in is readable here.
+   * transcript that shows a message was taken in is known. A session on another
+   * host takes one too: its terminal is the PTY here, and its transcript is
+   * followed there (remote-transcript-tail.ts).
    */
   canSteer(sessionId: string): boolean {
     const entry = this.active.get(sessionId);
-    if (!entry || entry.native || entry.remote || entry.held || entry.holdingPaste || !entry.transcriptPath) return false;
+    if (!entry || entry.native || entry.held || entry.holdingPaste || !entry.transcriptPath) return false;
     const { resolver } = entry;
     if (resolver.isSettled || resolver.stopFailure || resolver.promptSubmittedAt === undefined || resolver.awaitingBackgroundRerun) return false;
     // Somebody typed into the terminal during this turn: a second queued message
@@ -4115,15 +4128,17 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (!entry || !this.canSteer(sessionId)) return "withdrawn";
     // The rewind menu takes a CR as "confirm rewind" and drops the paste; a
     // safety dialog is the operator's to answer.
-    if (await this.screenShowsRewindMenu(sessionId) || await this.screenShowsSafetyPrompt(sessionId)) return "withdrawn";
+    // On another host the follow has to be up before the message can be taken in, so it comes first.
+    await this.watchSteerTranscript(entry);
+    if (await this.screenShowsRewindMenu(sessionId) || await this.screenShowsSafetyPrompt(sessionId)) return this.steerNotSent(entry);
     // The turn can end, or the terminal can change hands, during that read.
     const proc = this.active.get(sessionId) === entry && this.canSteer(sessionId) ? this.steerTarget(sessionId, entry) : undefined;
-    if (!proc || !entry.transcriptPath) return "withdrawn";
+    if (!proc || !entry.transcriptPath) return this.steerNotSent(entry);
     // Never typed into this chat: a comment that mentions the employee, or a spoken message.
     const text = neutralizeImagePathsForPaste(plainPrompt(prompt));
     const needle = steerFingerprint(text);
     // Nothing to deliver, and nothing that could be told apart in the transcript.
-    if (!needle) return "withdrawn";
+    if (!needle) return this.steerNotSent(entry);
     return new Promise<SteerOutcome>((resolve) => {
       const steer: SteerInFlight = {
         needle,
@@ -4142,7 +4157,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         },
       };
       (entry.steers ??= []).push(steer);
-      this.watchSteerTranscript(entry);
+      // Again: the watch may have stopped with an earlier input while this one read the screen.
+      void this.watchSteerTranscript(entry);
       steer.takenFrom = entry.steerWatch?.taken.length ?? 0;
       logger.info(`InteractiveClaudeEngine: handing an input to the running turn of ${sessionId}`);
       steer.cancelSubmit = pasteAndSubmit({
@@ -4173,21 +4189,38 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * input in, until none is outstanding. Starts from the end of the file as it
    * is now: the entry is written after the input was sent.
    */
-  private watchSteerTranscript(entry: ActiveTurn): void {
-    if (entry.steerWatch || !entry.transcriptPath) return;
+  private async watchSteerTranscript(entry: ActiveTurn): Promise<void> {
+    if (!entry.transcriptPath) return;
+    entry.steerWatch ??= entry.remote ? this.followSteerTranscript(entry, entry.remote, entry.transcriptPath) : this.pollSteerTranscript(entry, entry.transcriptPath);
+    await entry.steerWatch.ready;
+  }
+
+  private pollSteerTranscript(entry: ActiveTurn, transcriptPath: string): SteerWatch {
     let offset = 0;
-    try { offset = fs.statSync(entry.transcriptPath).size; } catch { /* not written yet: from the start */ }
+    try { offset = fs.statSync(transcriptPath).size; } catch { /* not written yet: from the start */ }
     const timer = setInterval(() => this.lookForSteerFolds(entry), STEER_FOLD_POLL_MS);
     timer.unref?.();
-    entry.steerWatch = { offset, taken: [], timer };
+    return { offset, taken: [], stop: () => clearInterval(timer) };
+  }
+
+  /** The same on the session's own host. Should the connection fail, an input is settled when the turn ends (settleSteers), as one nobody saw taken in. */
+  private followSteerTranscript(entry: ActiveTurn, destination: string, transcriptPath: string): SteerWatch {
+    const follow = followRemoteTranscript(destination, transcriptPath, (text) => this.noteSteersTakenIn(entry, text));
+    return { offset: 0, taken: [], ready: follow.ready, stop: follow.close };
   }
 
   private lookForSteerFolds(entry: ActiveTurn): void {
     const watch = entry.steerWatch;
-    if (!watch || !entry.transcriptPath) return;
+    if (!watch || entry.remote || !entry.transcriptPath) return;
     const { text, next } = readAppendedLines(entry.transcriptPath, watch.offset);
     watch.offset = next;
-    if (text) watch.taken.push(...queuedPromptsTakenIn(text));
+    this.noteSteersTakenIn(entry, text);
+  }
+
+  private noteSteersTakenIn(entry: ActiveTurn, appended: string): void {
+    const watch = entry.steerWatch;
+    if (!watch) return;
+    if (appended) watch.taken.push(...queuedPromptsTakenIn(appended));
     for (const steer of entry.steers ?? []) {
       if (steer.done) continue;
       // Merged messages are one entry holding each input.
@@ -4197,9 +4230,15 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     }
   }
 
+  /** An input that was never written: nothing is left to watch for. */
+  private steerNotSent(entry: ActiveTurn): SteerOutcome {
+    this.stopSteerWatchIfIdle(entry);
+    return "withdrawn";
+  }
+
   private stopSteerWatchIfIdle(entry: ActiveTurn): void {
     if (!entry.steerWatch || entry.steers?.some((s) => !s.done)) return;
-    clearInterval(entry.steerWatch.timer);
+    entry.steerWatch.stop();
     entry.steerWatch = undefined;
   }
 

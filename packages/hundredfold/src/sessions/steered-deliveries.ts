@@ -15,6 +15,13 @@ import { completePendingQueueItem, getQueueItem } from "./queue-item-registry.js
  *   of its own, when its slot comes.
  */
 const steered = new Map<string, Promise<SteerOutcome>>();
+/** The hand-overs whose outcome is not known yet. */
+const inFlight = new Map<string, Promise<SteerOutcome>>();
+
+/** The hand-over of this row that is still under way. Until it settles the running turn may read the row at any moment, so it can be neither taken back nor folded into another. */
+export function steerInFlight(queueItemId: string): Promise<SteerOutcome> | undefined {
+  return inFlight.get(queueItemId);
+}
 
 /** How long a slot waits for an outcome that is still unknown once its row is reached. */
 export const STEER_SETTLE_TIMEOUT_MS = 30_000;
@@ -30,7 +37,11 @@ export function registerSteeredDelivery(queueItemId: string, outcome: Promise<St
   forgetDeadRows();
   const settled = outcome.catch(() => "withdrawn" as const);
   steered.set(queueItemId, settled);
-  void settled.then((result) => onOutcome(queueItemId, result));
+  inFlight.set(queueItemId, settled);
+  void settled.then((result) => {
+    inFlight.delete(queueItemId);
+    onOutcome(queueItemId, result);
+  });
 }
 
 /**

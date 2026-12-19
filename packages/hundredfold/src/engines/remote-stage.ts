@@ -86,7 +86,7 @@ export function shq(value: string): string {
  *  - StrictHostKeyChecking is deliberately NOT relaxed to `accept-new`: silently
  *    trusting a new host key on the operator's behalf is a security downgrade,
  *    and the failure it would paper over is one they should see once. */
-function controlSshOpts(connectTimeoutSeconds: number): string[] {
+export function controlSshOpts(connectTimeoutSeconds: number): string[] {
   return [
     "-o", "BatchMode=yes",
     "-o", `ConnectTimeout=${connectTimeoutSeconds}`,
