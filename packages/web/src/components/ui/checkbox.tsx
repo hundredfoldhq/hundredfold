@@ -18,7 +18,7 @@ function Checkbox({ className, ...props }: CheckboxProps) {
       <input
         type="checkbox"
         {...props}
-        className="focus-outline peer m-0 size-4 cursor-[inherit] appearance-none rounded-[4px] border-[1.5px] border-[var(--text-tertiary)] bg-transparent transition-colors checked:border-[var(--accent)] checked:bg-[var(--accent)] hover:border-[var(--text-secondary)] checked:hover:border-[var(--accent-hover)] checked:hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight]"
+        className="focus-outline peer m-0 size-4 cursor-[inherit] appearance-none rounded-[4px] border-[1.5px] border-[var(--text-tertiary)] bg-transparent transition-colors checked:border-[var(--accent)] checked:bg-[var(--accent)] hover:border-[var(--text-secondary)] checked:hover:border-[var(--accent-hover)] checked:hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 forced-colors:checked:border-[Highlight] forced-colors:checked:bg-[Highlight] forced-colors:checked:hover:border-[Highlight] forced-colors:checked:hover:bg-[Highlight]"
       />
       <CheckIcon
         aria-hidden
