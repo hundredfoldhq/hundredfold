@@ -162,7 +162,9 @@ describe("reads are scoped to the member's boards, and an unheld board is a 404,
     const operator = await h.operator("GET", `/api/work-items/${rootId}`);
     expect(member.status).toBe(200);
     // The operator's detail minus the session and run fields (`runs`, `dispatchConfig`) and the Dispatch verdict (`dispatch`, left out for a member by design), with every cost figure null.
-    expect(Object.keys(member.body).sort()).toEqual(Object.keys(operator.body).filter((key) => !["runs", "dispatchConfig", "dispatch"].includes(key)).sort());
+    // `employeeWork` is additive: the member's own employees' work on the Todo, each linked by its chat id (member-todo-work.ts).
+    expect(Object.keys(member.body).sort()).toEqual([...Object.keys(operator.body).filter((key) => !["runs", "dispatchConfig", "dispatch"].includes(key)), "employeeWork"].sort());
+    expect(member.body.employeeWork).toEqual([]);
     expect(member.body.workItem).toMatchObject({ id: rootId, sourceRef: null, budgetUsd: null });
     expect(member.body.comments.comments.map((c: any) => c.body)).toContain("from an agent");
     expect(member.body.events.length).toBeGreaterThan(0);

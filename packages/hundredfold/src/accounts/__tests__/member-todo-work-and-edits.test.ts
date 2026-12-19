@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
-import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-todo-work-"));
 
@@ -18,7 +17,6 @@ vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await
 let h: BoardHarness;
 let world: typeof import("./operator-world.js");
 let w: typeof import("./personal-world.js");
-let s: PersonalWorld;
 let cleo: Member;
 let bo: Member;
 let registry: typeof import("../../sessions/registry.js");
@@ -31,7 +29,7 @@ beforeAll(async () => {
   world = await import("./operator-world.js");
   w = await import("./personal-world.js");
   h = await world.startWorld();
-  s = await w.seedPersonal(h, await world.seedWorld(h));
+  await w.seedPersonal(h, await world.seedWorld(h));
   cleo = await h.join("cleo-work@example.test", "viewer", "ops", "Cleo");
   bo = await h.join("bo-work@example.test", "collaborator", "ops", "Bo");
   for (const [m, name] of [[cleo, PLANNER], [bo, BOS]] as const) {

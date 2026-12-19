@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { agentOf } from "../assignee-circles"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
@@ -490,8 +491,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     ),
                     sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
                       ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
-                      : (member && detail?.employeeWork
-                        ? <EmployeeWork work={detail.employeeWork} />
+                      : (member && agentOf(item.assignee) !== null && isOwn(item.assignee!)
+                        ? <EmployeeWork work={detail?.employeeWork ?? []} />
                         : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>)),
                     files: () => (
                       <div className="pt-2">

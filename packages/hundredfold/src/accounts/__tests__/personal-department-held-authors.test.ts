@@ -189,7 +189,8 @@ async function memberHears(rows: EventRow[], frames: unknown[]): Promise<string>
   const asked = todos.flatMap((todo) => ["", "/tree", "/comments"].flatMap((path) => [cleo, dana].map((reader) => ({ todo, path, reader }))));
   for (const { todo, path, reader } of asked) {
     const reply = await h.as(reader, "GET", `/api/member/todos/${todo}${path}`);
-    if (reply.status === 200) pages.push(reply.text);
+    // The Todo page's `employeeWork` links each piece of the member's own employees' work by its chat id (member-todo-work.ts): the one place a session's id is meant to reach them.
+    if (reply.status === 200) pages.push(path === "" ? JSON.stringify({ ...reply.body, employeeWork: undefined }) : reply.text);
   }
   return pages.join("\n");
 }
