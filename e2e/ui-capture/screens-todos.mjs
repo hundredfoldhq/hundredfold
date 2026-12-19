@@ -47,6 +47,20 @@ export const TODOS_SCREENS = [
     ready: 'Draft the release checklist',
   },
   {
+    // The sprint filter open with two choices ticked: the checkboxes are the app's own, not the platform's.
+    name: 'board-sprint-filter-open',
+    title: 'Todos board, sprint filter open',
+    viewports: ['desktop'],
+    url: () => '/todos?sprint=none&sprint=active',
+    ready: 'Draft the release checklist',
+    prepare: async (page) => {
+      await page.getByTestId('filter-chip-sprint').locator('visible=true').first().click()
+      await page.getByRole('checkbox', { name: /Backlog/ }).waitFor({ state: 'visible', timeout: 10_000 })
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(600)
+    },
+  },
+  {
     name: 'board-sprint-backlog',
     title: 'Todos board, Backlog',
     url: () => '/todos?sprint=none',
