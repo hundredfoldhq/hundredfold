@@ -59,7 +59,8 @@ function ensureCommentMetaTable(db: DatabaseType): void {
       if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
     }
   }
-  ready.add(db);
+  // Remembered only outside a transaction: inside one the ALTER can still be rolled back, and the handle would then be trusted without the column.
+  if (!db.inTransaction) ready.add(db);
 }
 
 /** Records who edited a comment, or clears it (null) when its own writer edited it again. Creates the row when the comment has none. */

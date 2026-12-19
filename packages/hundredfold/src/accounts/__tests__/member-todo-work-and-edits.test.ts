@@ -107,6 +107,17 @@ describe("the work of a member's own employee, on their Todo", () => {
     }
   });
 
+  it("tells a session that waits for the engine check as the chat it opens does: idle, not an error", async () => {
+    const todo = await ownTodo("Waiting for the check");
+    const waiting = heldChat(cleo, PLANNER);
+    link(waiting, todo);
+    const { BEING_CHECKED } = await import("../../sessions/held/version-gate.js");
+    registry.updateSession(waiting, { status: "error", lastError: BEING_CHECKED });
+    const read = await mine("GET", `/api/member/todos/${todo}`);
+    expect(read.body.employeeWork[0]).toMatchObject({ chat: waiting, status: "idle" });
+    expect((await mine("GET", `/api/member/chats/${waiting}`)).body.chat.status).toBe("idle");
+  });
+
   it("is an empty list for a Todo no employee of theirs worked", async () => {
     const todo = await ownTodo("Nobody on it");
     const read = await mine("GET", `/api/member/todos/${todo}`);

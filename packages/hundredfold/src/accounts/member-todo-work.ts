@@ -1,7 +1,7 @@
 import { orgRegistry } from "../gateway/org-registry.js";
 import { REMOVED_EMPLOYEE, UNREADABLE_EMPLOYEE_NAME } from "../gateway/own-employee-words.js";
 import { listSessionsByWorkItem } from "../sessions/registry.js";
-import { chatEmployeeStanding } from "./member-chat-view.js";
+import { chatEmployeeStanding, chatState } from "./member-chat-view.js";
 import { ownChatOf } from "./member-chat-access.js";
 import type { MemberRouteContext } from "./member-context.js";
 
@@ -30,7 +30,8 @@ export function memberTodoWork(ctx: MemberRouteContext, todoId: string): MemberT
     return [{
       chat: own.id,
       employeeName: employee?.displayName ?? (standing === "unreadable" ? UNREADABLE_EMPLOYEE_NAME : REMOVED_EMPLOYEE),
-      status: own.status,
+      // As the chat it opens says it: a session waiting for the engine check reads idle there, not as an error.
+      status: chatState(db, own).status,
       lastActivity: own.lastActivity,
     }];
   });
