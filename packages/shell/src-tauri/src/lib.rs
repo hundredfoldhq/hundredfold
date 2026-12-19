@@ -313,6 +313,7 @@ pub fn run() {
                     linux_keys::install(&window);
                     linux_media::install(&window);
                     linux_resize::install(&window);
+                    window_chrome::follow_full_screen(&window);
                 }
                 if probe::requested() {
                     probe::open(app.handle())?;

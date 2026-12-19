@@ -63,6 +63,33 @@ pub fn page_rounds_corners() -> bool {
     false
 }
 
+/// Keeps `is_fullscreen` true to the window on Linux. The toolkit remembers only the full screen the app asked for, so
+/// one the person gets from the window manager (its menu, a shortcut) went unseen and the page left the corners round.
+/// Asking for the state the window already has changes nothing but that record; the page then reads it again.
+#[cfg(target_os = "linux")]
+pub fn follow_full_screen<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use gtk::{gdk::WindowState, glib, prelude::*};
+    let Ok(gtk_window) = window.gtk_window() else {
+        eprintln!("The window's full screen state could not be followed");
+        return;
+    };
+    let target = window.clone();
+    gtk_window.connect_window_state_event(move |_, event| {
+        if event.changed_mask().contains(WindowState::FULLSCREEN) {
+            let full_screen = event.new_window_state().contains(WindowState::FULLSCREEN);
+            if target.is_fullscreen().is_ok_and(|known| known != full_screen) {
+                let followed = target
+                    .set_fullscreen(full_screen)
+                    .and_then(|()| target.eval("window.dispatchEvent(new Event('resize'))"));
+                if let Err(error) = followed {
+                    eprintln!("The window's full screen state could not be followed: {error}");
+                }
+            }
+        }
+        glib::Propagation::Proceed
+    });
+}
+
 #[cfg(desktop)]
 pub fn apply<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder: tauri::webview::WebviewWindowBuilder<'a, R, M>,
