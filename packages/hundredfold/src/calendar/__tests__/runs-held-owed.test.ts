@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyRuns, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
+import { emptyRuns, resetSettings, settings, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
 import { at, call, emptyCalendar, expectStatus, MONDAY, planned, settle } from "./placement-harness.js";
 import { clearPrivacy } from "./private-boards-fixture.js";
 import { home } from "../../gateway/__tests__/todo-route-harness.js";
@@ -42,6 +42,7 @@ beforeAll(async () => {
 afterAll(() => stopRuns(h));
 
 beforeEach(async () => {
+  resetSettings();
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   gate.until = 0;
   gate.wait = undefined;
@@ -65,6 +66,13 @@ const rows = () => h.db.prepare("SELECT status, skip_reason AS reason, summary F
 const owed = () => (h.db.prepare("SELECT run_requested_at FROM calendar_owners WHERE owner = ?").pluck().get(member) as string | null) !== null;
 const WAITING = "the engine it runs on is being checked, and the run starts by itself when that is done";
 
+/** The member's calendar file names another engine now: that alone asks for no run. */
+async function movedToOpencode(): Promise<void> {
+  const { configPathOf } = await import("../config-path.js");
+  settings.calendar = { ...settings.calendar, runs: { ...settings.calendar.runs, allowed: { engines: ["claude", "opencode"], models: ["sonnet"] } } };
+  fs.writeFileSync(path.join(home, configPathOf(member)), "---\nengine: opencode\n---\nKeep the mornings free\n");
+}
+
 describe("a run held back by the check of its engine's version", () => {
   it("is owed, and says in words that it waits, once however often it is asked", async () => {
     const first = await h.runs.fire(member, "manual");
@@ -83,6 +91,27 @@ describe("a run held back by the check of its engine's version", () => {
     await pause(300);
     expect(h.spawned).toHaveLength(1);
     expect(owed()).toBe(false);
+  });
+
+  it("starts when the check that held it back passes though its calendar was put on another engine while it waited", async () => {
+    await h.runs.fire(member, "manual");
+    await movedToOpencode();
+    gate.verdict = { ok: true };
+    const { announceGateSettled } = await import("../../sessions/held/version-gate.js");
+    announceGateSettled("claude", "2.1.348", "passed");
+    await pause(300);
+    expect(h.spawned).toHaveLength(1);
+    expect(h.spawned[0]).toMatchObject({ input: { engine: "opencode" } });
+  });
+
+  it("is asked again at once, and not after the wait, when the check that ended unfinished is of an engine it no longer runs on", async () => {
+    await h.runs.fire(member, "manual");
+    await movedToOpencode();
+    gate.verdict = { ok: true };
+    const { announceGateSettled } = await import("../../sessions/held/version-gate.js");
+    announceGateSettled("claude", "2.1.348", "unfinished", 1);
+    await pause(250);
+    expect(h.spawned).toHaveLength(1);
   });
 
   it("is not started when the member's runs were turned off while it waited", async () => {

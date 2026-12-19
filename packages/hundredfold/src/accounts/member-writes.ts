@@ -35,10 +35,7 @@ import { assignWorkItem } from "../work-items/assignment.js";
 import { hasAttemptInFlight } from "../work-items/attempt-evidence.js";
 import { gatewayOwesTurn } from "../sessions/owed-turns.js";
 import { listSessionsByWorkItem } from "../sessions/registry.js";
-import { orgRegistry } from "../gateway/org-registry.js";
-import { checkMemberTurn } from "../sessions/held/allowance-check.js";
-import { modelOfTurn } from "../sessions/held/allowance-turn.js";
-import { heldEngineRefusal } from "../sessions/held/turn-gate.js";
+import { ownEmployeeRefusal } from "../gateway/member-start.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
@@ -360,8 +357,8 @@ function startRefusal(ctx: MemberRouteContext, db: DatabaseType, item: WorkItem)
   }
   const refused = dispatchRefusal(db, item, item.assignee, starterOfMember(db, ctx.principal.userId));
   if (refused) return { status: 409, body: { error: refused.message, code: refused.code } };
-  const unrunnable = assistantsRefusal(ctx, db, item.assignee);
-  return unrunnable ? { status: 409, body: unrunnable } : undefined;
+  const unrunnable = ownEmployeeRefusal(db, ctx.deps.getConfig() as HundredfoldConfig, memberIdentity(ctx.principal.userId), item.assignee);
+  return unrunnable ? { status: unrunnable.status, body: { ...unrunnable.body } } : undefined;
 }
 
 /**
@@ -386,23 +383,6 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
     emitProjectionEvent: (id, action) => announce(ctx, id, action),
   });
   json(ctx.res, toldOfStart(started.body), started.status);
-}
-
-/**
- * Asked before anything starts, as before a chat: assistants off, no limit left, a model no longer ticked, or an engine whose version is being checked or not available would only turn the Todo blocked a moment
- * later, with the reason where the member does not look. The refusal's words and reason, or undefined.
- */
-function assistantsRefusal(ctx: MemberRouteContext, db: DatabaseType, assignee: string): { error: string; code: string } | undefined {
-  const config = ctx.deps.getConfig() as HundredfoldConfig;
-  const employee = orgRegistry(config).get(assignee);
-  if (!employee) return undefined;
-  const verdict = checkMemberTurn(db, config, {
-    person: memberIdentity(ctx.principal.userId), toolset: "held-chat", engine: employee.engine, model: modelOfTurn(config, { engine: employee.engine, model: employee.model ?? null }, {}),
-  });
-  if (!verdict.ok) return { error: verdict.message, code: verdict.reason };
-  // The engine's version too: one being checked or not available would fail the turn where a member cannot read it. A held turn is made from the employee's four fields only, so what its file says of a remote host is not asked about.
-  const unavailable = heldEngineRefusal(employee.engine, undefined, config);
-  return unavailable ? { error: unavailable, code: "engine_unavailable" } : undefined;
 }
 
 /** What became of a start, as a member is told: never which session it is, as no member route names one. */

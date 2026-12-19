@@ -14,8 +14,9 @@ vi.mock("../../engines/engine-version.js", async (original) => ({ ...await origi
 
 /**
  * A member who presses Start on a Todo given to their own employee is told at once when that employee could not take a turn: their
- * assistants off, the limit reached, the engine being checked or not available. They have no route that reads the session a start
- * makes, so a start that only failed in it would leave the Todo running and nobody answering. Nothing moves and nothing starts.
+ * assistants off, the limit reached, the engine being checked or not available. A start that only failed in its session would turn the
+ * Todo blocked a moment later, with the reason in that employee's chat alone. Nothing moves and nothing starts. One of their employees
+ * that starts or delegates to another of them is answered the same.
  */
 
 let h: BoardHarness;
@@ -98,5 +99,69 @@ describe("Start on a Todo given to the member's own employee", () => {
     expect(reply.status, reply.text).toBeLessThan(300);
     expect(await statusOf(id)).toBe("executing");
     expect(sessionsOf()).toBe(1);
+  });
+});
+
+describe("the same Todo started by another of the member's employees", () => {
+  let colleague: string;
+  let asking: string;
+  let headers: (id: string) => Record<string, string>;
+  const held = (method: string, url: string, body: unknown) => h.request(method, url, { bearer: true, headers: headers(asking), body });
+  const sessionsFor = (name: string): number => h.db.prepare("SELECT COUNT(*) FROM sessions WHERE employee = ?").pluck().get(name) as number;
+  const todos = (): number => h.db.prepare("SELECT COUNT(*) FROM work_items").pluck().get() as number;
+  const holder = (id: string): string | null => h.db.prepare("SELECT assignee FROM work_items WHERE id = ?").pluck().get(id) as string | null;
+
+  beforeAll(async () => {
+    const made = await h.as(cleo, "POST", "/api/member/employees", { displayName: "Scribe", persona: "Writes things down.", engine: "claude", model: "sonnet" });
+    expect(made.status, made.text).toBe(201);
+    colleague = made.body.employee.name;
+    const { createSession } = await import("../../sessions/registry.js");
+    const { holdDecision } = await import("../../sessions/held/standing.js");
+    const identity = await import("../../mcp/identity.js");
+    const person = `user:${cleo.userId}`;
+    const { grant } = holdDecision(h.db, person, "held-chat") as { grant: { person: string; toolset: "held-chat"; tools: string[] } };
+    asking = createSession({ engine: "claude", source: "web", sourceRef: "start-held:asking", sessionKey: "start-held:asking", employee, held: grant, people: [person] } as never).id;
+    headers = (id) => ({
+      [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE, [identity.CALLER_SESSION_HEADER]: id,
+      [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+    });
+  });
+
+  /** What stops the colleague, the code it is refused with, and how it is put right again. */
+  const STOPS: Array<[string, string, () => Promise<unknown>]> = [
+    ["its version is being checked", "engine_unavailable", async () => gate.writeGate("claude", "9.9.9", "checking")],
+    ["its version failed", "engine_unavailable", async () => gate.writeGate("claude", "9.9.9", "failed", "a tool outside the list")],
+    ["its model is no longer ticked", "model", async () => allow({ models: ["opus"] })],
+    ["the limit is reached", "limit", async () => allow({ limitUsd: 0 })],
+  ];
+  const putRight = async (): Promise<void> => { gate.writeGate("claude", "9.9.9", "passed"); await allow(); };
+
+  it.each(STOPS)("is refused as the member's own Start is when %s: by a start and by a delegation, from To do and In review, and for a new Todo", async (why, code, stop) => {
+    for (const status of ["backlog", "in_review"]) {
+      const mine = await given(`${why}, held by the colleague, ${status}`, status);
+      h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(colleague, mine);
+      const other = await given(`${why}, to delegate, ${status}`, status);
+      await stop();
+      const own = await h.as(cleo, "POST", `/api/member/todos/${mine}/start`, {});
+      expect([own.status, own.body.code], own.text).toEqual([409, code]);
+      const before = todos();
+      const answers = [
+        await held("POST", `/api/work-items/${mine}/dispatch`, {}),
+        await held("POST", "/api/delegations", { task: "Do it", employee: colleague, workItemId: other }),
+        await held("POST", "/api/delegations", { task: "Something new", employee: colleague }),
+      ];
+      for (const reply of answers) expect([reply.status, reply.body.code, reply.body.error], reply.text).toEqual([409, code, own.body.error]);
+      expect([await statusOf(mine), await statusOf(other)]).toEqual([status, status]);
+      expect([holder(mine), holder(other)]).toEqual([colleague, employee]);
+      expect([todos(), sessionsFor(colleague)]).toEqual([before, 0]);
+      await putRight();
+    }
+  });
+
+  it("goes ahead when it can take the turn: a delegation from In review puts the Todo in progress", async () => {
+    const id = await given("can be delegated", "in_review");
+    const reply = await held("POST", "/api/delegations", { task: "Do it", employee: colleague, workItemId: id });
+    expect(reply.status, reply.text).toBe(201);
+    expect([await statusOf(id), holder(id), sessionsFor(colleague)]).toEqual(["executing", colleague, 1]);
   });
 });

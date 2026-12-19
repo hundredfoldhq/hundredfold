@@ -32,7 +32,7 @@ import { preSpawnRefusal } from "../todo-dispatch.js";
 import { BLOCKED_NEEDS_COMMENT, blockedNeedsTag, blockerCommentFor } from "../../work-items/blocker-comment.js";
 import { blockerAddressee } from "../../work-items/blocker-addressee.js";
 import { parseMentions } from "../../work-items/mentions.js";
-import { memberStartRefusal, startPuttingInProgress } from "../member-start.js";
+import { memberStartRefusal, ownEmployeeRefusal, startPuttingInProgress } from "../member-start.js";
 import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { listSessionsByWorkItem } from "../../sessions/registry.js";
@@ -479,6 +479,17 @@ export async function assignTodo(held: HeldContext): Promise<void> {
   }
 }
 
+/** Why the colleague this session would start could not take the turn: asked as the member's own Start asks it, before anything is made or moved. */
+const cannotRun = (held: HeldContext, employee: string | null | undefined) =>
+  (employee ? ownEmployeeRefusal(held.db, held.context.getConfig(), held.person, employee) : undefined);
+
+/** Why this session may not start the Todo's employee now, or undefined: out of its reach, a Todo that is not started, or one that could not take the turn. */
+function startRefused(held: HeldContext, item: WorkItem): { status: number; body: object } | undefined {
+  const unreached = dispatchRefusal(held.db, item, item.assignee ?? null, starterOf(held));
+  if (unreached) return { status: 409, body: { error: unreached.message, code: unreached.code } };
+  return memberStartRefusal(held.db, held.userId, item) ?? cannotRun(held, item.assignee);
+}
+
 export async function startTodo(held: HeldContext): Promise<void> {
   const found = readable(held);
   const body = found && (await readBody(held));
@@ -486,10 +497,8 @@ export async function startTodo(held: HeldContext): Promise<void> {
   if (body.at !== undefined) return json(held.res, { error: "A later start is not available to this assistant" }, 403);
   const item = found.item;
   if (!onPersonalBoard(held, item)) return json(held.res, { error: "A Todo is started on its person's personal board only" }, 403);
-  const refused = dispatchRefusal(held.db, item, item.assignee ?? null, starterOf(held));
-  if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
-  const barred = memberStartRefusal(held.db, held.userId, item);
-  if (barred) return json(held.res, barred.body, barred.status);
+  const refused = startRefused(held, item);
+  if (refused) return json(held.res, refused.body, refused.status);
   const started = startPuttingInProgress(item, held.context, {
     actor: actorOfHeld(held), by: starterOf(held), behind: behindOf(held),
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
@@ -550,13 +559,15 @@ function startJudged(held: HeldContext, item: WorkItem, employee: string): boole
   return false;
 }
 
-/** The Todo a delegation works on (none for a new one), once the employee is judged reachable; undefined (answered) when it is not. */
+/** The Todo a delegation works on (none for a new one), once the employee is judged reachable and able to take the turn; undefined (answered) when it is not. */
 function delegatedAt(held: HeldContext, request: DelegateRequest, personal: string): { item: WorkItem | undefined } | undefined {
   const item = request.workItemId === undefined ? undefined : namedTodo(held, request.workItemId);
   if (request.workItemId !== undefined && !item) return undefined;
   const unreached = dispatchRefusal(held.db, item ?? { id: "", rootId: "", department: personal }, request.employee, starterOf(held));
   if (unreached) return void json(held.res, { error: unreached.message, code: unreached.code }, 409);
-  return item && !startJudged(held, item, request.employee) ? undefined : { item };
+  if (item && !startJudged(held, item, request.employee)) return undefined;
+  const unrunnable = cannotRun(held, request.employee);
+  return unrunnable ? void json(held.res, unrunnable.body, unrunnable.status) : { item };
 }
 
 /** A delegation sent again with the key of one that was made is answered as the first was: the Todo it made and the session it started, and nothing more. */

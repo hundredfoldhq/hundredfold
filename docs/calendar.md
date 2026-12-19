@@ -1121,8 +1121,9 @@ socket they already have is sent only the words and changes of their own chats.
 - A message waits behind a turn that is running and never cuts it off. If their employees are off or at the limit, they are told so and
   nothing waits. A message sent to a chat that was stopped starts it again.
 - **Start on a Todo given to one of their employees** (`POST /api/member/todos/:id/start`) is refused when the engine's version is being checked or is not
-  available, with the words a chat says and the code `engine_unavailable`: the Todo stays where it was and no session is made. A member has no route that
-  reads the session a start makes, so a start that failed only there would leave a Todo running that nobody answers.
+  available, with the words a chat says and the code `engine_unavailable`, and in the same way when their employees are off, at the limit, or on a model no longer
+  ticked: the Todo stays where it was and no session is made. One of their employees that starts or delegates to another of them is answered the same.
+  Started all the same, the Todo would turn blocked a moment later with the reason only in that employee's chat.
 - **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
   and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
   last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the employee's persona or which Todo a chat is about,

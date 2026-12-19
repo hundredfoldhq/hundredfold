@@ -10,6 +10,11 @@ import { getWorkItem } from "../work-items/store.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
 import { clearWorkItemRecovery } from "../work-items/recovery-rows.js";
 import { markMemberStart } from "../work-items/event-log.js";
+import { orgRegistry } from "./org-registry.js";
+import { checkMemberTurn } from "../sessions/held/allowance-check.js";
+import { modelOfTurn } from "../sessions/held/allowance-turn.js";
+import { heldEngineRefusal } from "../sessions/held/turn-gate.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 
 /** What a board member's hand asks of a start: who they are is the whole of who is behind it. */
 export type MemberStart = (item: WorkItem, opts: Omit<StartTodoDispatcherOptions, "behind" | "userId"> & { userId: string }) => StartTodoDispatcherResult;
@@ -34,6 +39,24 @@ export function memberStartRefusal(db: DatabaseType, userId: string, item: WorkI
     if (err instanceof NotMemberEditableError) return { status: 403, body: { error: err.message, code: "todo_not_member_editable" } };
     throw err;
   }
+}
+
+/**
+ * Why a member's own employee could not take the turn a start would give it, or undefined: their assistants off, no limit left, a model no longer
+ * ticked, or an engine whose version is being checked or not available. Asked by everything that starts one for them, before a Todo is made, given or
+ * moved: the member's Start, and a colleague of that employee who starts or delegates to it. Started all the same it would only turn the Todo blocked a
+ * moment later, with the reason on that employee's chat and not where the start was made. The words are the ones a chat says.
+ */
+export function ownEmployeeRefusal(db: DatabaseType, config: HundredfoldConfig, person: string, assignee: string): StartRefusal | undefined {
+  const employee = orgRegistry(config).get(assignee);
+  if (!employee) return undefined;
+  const verdict = checkMemberTurn(db, config, {
+    person, toolset: "held-chat", engine: employee.engine, model: modelOfTurn(config, { engine: employee.engine, model: employee.model ?? null }, {}),
+  });
+  if (!verdict.ok) return { status: 409, body: { error: verdict.message, code: verdict.reason } };
+  // A held turn is made from the employee's four fields only, so what its file says of a remote host is not asked about.
+  const unavailable = heldEngineRefusal(employee.engine, undefined, config);
+  return unavailable ? { status: 409, body: { error: unavailable, code: "engine_unavailable" } } : undefined;
 }
 
 /**

@@ -473,20 +473,23 @@ export class CalendarRuns {
     return this.skip(owner, trigger, "engine_unavailable", fingerprint, why);
   }
 
-  /** The board members whose runs wait for a check of this engine: owed a run, their runs on, and a planner that runs on it. */
-  private waitingFor(engine: string): string[] {
+  /** The board members who are owed a run and have their runs on. */
+  private owedMembers(): string[] {
     const db = initDb();
-    const config = this.options.config();
-    const runsOn = (owner: string): boolean => resolveRunner(config, checkConfig(config, owner).settings, this.options.job?.()).engine === engine;
-    return requestedOwners(db).filter((owner) => standingOf(db, owner) === "member" && !this.runsOff(owner) && runsOn(owner));
+    return requestedOwners(db).filter((owner) => standingOf(db, owner) === "member" && !this.runsOff(owner));
   }
 
-  /** A check of an engine ended. The member runs it held back go ahead on a pass and wait out the delay on an unfinished one; on a pass or a fail alike they are asked again, and the version installed then decides (a failed one drops the run). */
+  /**
+   * A check of an engine ended: every member's run that is owed is asked again, and what it runs on now decides (a version that failed drops it). Not only
+   * the ones that run on this engine: a run held back by it may have been moved to another since, and nothing else would ask it again. One that does run
+   * on it waits out the delay after an unfinished check.
+   */
   private checkSettled(engine: string, status: "passed" | "failed" | "unfinished", unfinished: number): void {
     if (!this.enabled()) return;
-    for (const owner of this.waitingFor(engine)) {
-      // A version that failed need not be the one installed now (an old one's check may end late): the run is asked again and the version that is installed decides.
-      if (status === "unfinished") this.arm(owner, retryDelayMs(unfinished));
+    const config = this.options.config();
+    const runsOn = (owner: string): string => resolveRunner(config, checkConfig(config, owner).settings, this.options.job?.()).engine;
+    for (const owner of this.owedMembers()) {
+      if (status === "unfinished" && runsOn(owner) === engine) this.arm(owner, retryDelayMs(unfinished));
       else this.arm(owner);
     }
   }
