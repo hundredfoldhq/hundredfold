@@ -132,7 +132,8 @@ function openChat(ctx: MemberRouteContext): void {
   const query = ctx.route.url.searchParams;
   const page = getMessagePage(session.id, { before: query.get("before") ?? undefined, limit: pageSize(query.get("limit")), withoutThinking: true });
   const waiting = pendingTurnMessageIds(session.id, session.sessionKey || session.sourceRef || session.id);
-  const live = liveHeadOf(session);
+  // An older page (`before`) is not of the turn that runs now.
+  const live = query.get("before") ? undefined : liveHeadOf(session);
   json(ctx.res, {
     chat: chatView(ctx, session),
     messages: page.messages.filter((message) => SHOWN_ROLES.has(message.role) && !message.toolCall && !message.partial)

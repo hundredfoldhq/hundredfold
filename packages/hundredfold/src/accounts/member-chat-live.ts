@@ -1,4 +1,4 @@
-import { getLiveStreamBlock } from "../sessions/partial-stream.js";
+import { getLiveAnswerBlock } from "../sessions/partial-stream.js";
 import { getPartialMessages, getSession, insertMessage } from "../sessions/registry.js";
 import type { Session } from "../shared/types.js";
 
@@ -24,7 +24,8 @@ function earlierWords(session: Session, streaming: string | null): string[] {
 /** The live head of the session's running turn, or undefined when none runs or none has written a word yet. */
 export function liveHeadOf(session: Session): LiveHead | undefined {
   if (session.status !== "running") return undefined;
-  const live = getLiveStreamBlock(session.id, session.attemptToken);
+  // The answer only: while the model thinks the block is empty, and what it thinks is never sent.
+  const live = getLiveAnswerBlock(session.id, session.attemptToken);
   if (!live) return undefined;
   const before = earlierWords(session, live.messageId);
   if (before.length === 0 && live.text === "") return undefined;

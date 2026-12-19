@@ -103,6 +103,31 @@ describe("a member's read of a chat while its turn runs", () => {
     turn.end();
   });
 
+  it("never carries the model's thinking as the words: not as the head, and not beside the earlier blocks", async () => {
+    // A: the turn has only thought so far.
+    const first = await chatOf("live-think-a");
+    const a = turnIn(first);
+    a.think("SECRET-THOUGHT part one");
+    const readA = await mine("GET", `/api/member/chats/${first}`);
+    expect(readA.text).not.toContain("SECRET-THOUGHT");
+    expect(readA.body).not.toHaveProperty("liveStream");
+    a.end();
+    // B: it said something, called a tool, and is thinking again.
+    const second = await chatOf("live-think-b");
+    const b = turnIn(second);
+    b.say("Visible words. ");
+    b.call();
+    b.result();
+    b.think("SECRET-THOUGHT two");
+    const readB = await mine("GET", `/api/member/chats/${second}`);
+    expect(readB.text).not.toContain("SECRET-THOUGHT");
+    expect(readB.body.liveStream).toMatchObject({ text: "", before: ["Visible words. "] });
+    // The words that follow are the answer, in a block of their own.
+    const next = b.say("Then the answer");
+    expect((await mine("GET", `/api/member/chats/${second}`)).body.liveStream).toEqual({ block: next.streamBlock, text: "Then the answer", before: ["Visible words. "] });
+    b.end();
+  });
+
   it("carries the words of a block whose stored row has not been written yet", async () => {
     const id = await chatOf("live-three");
     const turn = turnIn(id);
@@ -110,6 +135,15 @@ describe("a member's read of a chat while its turn runs", () => {
     expect(registry.getPartialMessages(id)).toEqual([]);
     expect((await mine("GET", `/api/member/chats/${id}`)).body.liveStream.text).toBe("Not flushed yet");
     turn.end();
+  });
+
+  it("leaves the head out of an older page, which is not of the turn that runs now", async () => {
+    const id = await chatOf("live-older");
+    const first = registry.insertMessage(id, "user", "One");
+    registry.insertMessage(id, "assistant", "Two");
+    turnIn(id).say("Words so far");
+    expect((await mine("GET", `/api/member/chats/${id}`)).body.liveStream.text).toBe("Words so far");
+    expect((await mine("GET", `/api/member/chats/${id}?before=${first}`)).body).not.toHaveProperty("liveStream");
   });
 
   it("carries nothing when no turn runs, none has said a word, or the turn is not the one that wrote them", async () => {
@@ -155,6 +189,28 @@ describe("removing an employee while its chat answers", () => {
     expect(messages[0]).not.toHaveProperty("cutOff");
     expect(opened.body.chat).toMatchObject({ closed: true, employeeRemoved: true, stopped: { by: "you", reason: "removed" } });
     expect(opened.body).not.toHaveProperty("liveStream");
+  });
+
+  it("keeps the answer and never the thinking when the employee is removed while it thinks", async () => {
+    const id = await chatOf("live-think-c");
+    const turn = turnIn(id);
+    turn.say("Visible words. ");
+    turn.call();
+    turn.result();
+    turn.think("SECRET-THOUGHT three");
+    expect((await mine("DELETE", "/api/member/employees/live-think-c")).status).toBe(200);
+    registry.deletePartialMessages(id);
+    expect(registry.getMessages(id).map((m) => m.content)).toEqual(["Visible words. "]);
+    expect(JSON.stringify((await mine("GET", `/api/member/chats/${id}`)).body)).not.toContain("SECRET-THOUGHT");
+    turn.end();
+    // A turn that has only thought keeps nothing.
+    const quiet = await chatOf("live-think-d");
+    const thinking = turnIn(quiet);
+    thinking.think("SECRET-THOUGHT four");
+    expect((await mine("DELETE", "/api/member/employees/live-think-d")).status).toBe(200);
+    registry.deletePartialMessages(quiet);
+    expect(registry.getMessages(quiet)).toEqual([]);
+    thinking.end();
   });
 
   it("keeps nothing for a chat that is not answering, and no empty message for one that has not written a word", async () => {

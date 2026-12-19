@@ -255,6 +255,39 @@ describe("a chat opened while its turn runs", () => {
     expect(screen.getAllByText("Two meetings.")).toHaveLength(1)
   })
 
+  it("gives each shown block its own place when the words of a block heard before a reconnect go on being written", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "ab", streamBlock: 5, offset: 0 }))
+    api.openMemberChat.mockImplementation(() => new Promise(() => {}))
+    await act(async () => { reconnect() })
+    await send(delta({ content: "cd", streamBlock: 5, offset: 2 }))
+    expect(live()).toEqual(["ab", "… cd"])
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/)
+    errors.mockRestore()
+  })
+
+  it("does not take in the words of a read that was sent before the view was listening: one kept from an earlier visit", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const visit = () => render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/employees/c1"]}><Routes><Route path="/employees/:chatId" element={<MemberChatPage />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "From the last visit" }))
+    const first = visit()
+    await waitFor(() => expect(live()).toEqual(["From the last visit"]))
+    first.unmount()
+    // The turn ended while the page was closed; the read of the new visit is slow, and the one kept from before is shown meanwhile.
+    api.openMemberChat.mockImplementation(() => new Promise(() => {}))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    visit()
+    await screen.findByTestId("chat-title")
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    expect(live()).toEqual([])
+  })
+
   it("does not take in the words of a read of another chat", async () => {
     api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "Not this" }, { chat: chat({ id: "other", status: "running" }) }))
     renderAt("/employees/c1")
