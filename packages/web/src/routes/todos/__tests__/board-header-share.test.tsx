@@ -131,8 +131,8 @@ describe("a private board on the header", () => {
       return said
     }
     for (const kind of ["operator", "member"] as const) {
-      expect(shows(kind, { private: true, owned: true })).toBe("people agents")
-      expect(shows(kind, { private: true, owned: true, personal: true })).toBe("agents personal")
+      expect(shows(kind, { private: true, owned: true })).toBe("people employees")
+      expect(shows(kind, { private: true, owned: true, personal: true })).toBe("employees personal")
       // Not private: employees are granted on no such board.
       expect(shows(kind, {})).toBe("people")
     }

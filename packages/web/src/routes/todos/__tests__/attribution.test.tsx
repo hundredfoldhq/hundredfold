@@ -314,7 +314,8 @@ describe("generic actors in a board member's view", () => {
     expect(screen.getByTestId("whisper-wie_s").textContent).toMatch(/^Hundredfold /)
     expect(screen.getByTestId("whisper-wie_n").textContent).toMatch(/^Hundredfold /)
     expect(screen.getByTestId("activity-comment-wic_a").textContent).toContain("An agent")
-    expect(screen.getByTestId("activity-comment-wic_a").textContent).not.toContain("agent")
+    // "An agent" is the label; the raw kind it stands for, in lower case, must not show anywhere else.
+    expect(screen.getByTestId("activity-comment-wic_a").textContent?.replace("An agent", "")).not.toContain("agent")
     expect(screen.getByTestId("activity-comment-wic_s").textContent).toContain("Hundredfold")
   })
 
