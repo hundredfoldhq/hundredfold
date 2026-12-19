@@ -2,6 +2,7 @@ import { useId, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { accountsErrorText, formatWhen } from "@/components/people/errors"
 import { accountsApi, type EmployeeAllowanceInput, type EmployeeAllowanceViewWire, type PersonWire } from "@/lib/accounts-api"
@@ -41,7 +42,7 @@ function Ticks({ label, options, ticked, onToggle, name }: { label: string; opti
       <div className="flex max-h-[168px] flex-col gap-0.5 overflow-y-auto">
         {options.map((option) => (
           <label key={option.value} className="flex min-h-9 items-center gap-2 rounded-[var(--radius-sm)] px-1 text-[length:var(--text-footnote)] text-[var(--text-primary)] max-md:min-h-11">
-            <input type="checkbox" checked={ticked.includes(option.value)} onChange={() => onToggle(option.value)} />
+            <Checkbox checked={ticked.includes(option.value)} onChange={() => onToggle(option.value)} />
             <span className="[overflow-wrap:anywhere]">{option.label}</span>
           </label>
         ))}
