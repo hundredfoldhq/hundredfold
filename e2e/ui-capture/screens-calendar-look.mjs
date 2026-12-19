@@ -134,6 +134,7 @@ export const CALENDAR_LOOK_SCREENS = [
   { ...desktop, name: 'look-week', title: 'Week at 1440', prepare: async (page) => { await openTab(page); await putDown(page) } },
   { ...desktop, name: 'look-agenda', title: 'Agenda at 1440', setup: agenda, prepare: async (page) => { await openAgenda(page); await putDown(page) } },
   { ...desktop, name: 'look-agenda-down', title: 'Agenda at 1440, scrolled: a day off, an all-day event, every-day repeats', setup: agenda, prepare: async (page) => { await openAgenda(page); await scrollAgenda(page, 1500); await putDown(page) } },
+  { ...desktop, name: 'look-agenda-narrow', widths: { desktop: 1120 }, title: 'Agenda in a narrow pane: the fourth choice, and the bar wrapping', setup: agenda, prepare: async (page) => { await openAgenda(page); await putDown(page) } },
   { ...desktop, name: 'look-week-wide', widths: { desktop: 2200 }, title: 'Week at 2200', prepare: async (page) => { await openTab(page); await putDown(page) } },
   { ...desktop, name: 'look-week-late', title: 'Week, scrolled to the evening', prepare: async (page) => { const tab = await openTab(page); await scrollTo(tab, 13.3); await putDown(page) } },
   { ...desktop, name: 'look-day', title: 'Day', prepare: async (page) => { const tab = await openTab(page); await view(page, tab, 'Day'); await putDown(page) } },
