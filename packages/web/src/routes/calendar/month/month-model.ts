@@ -94,13 +94,18 @@ const eventKey = (item: CalendarItem): string | undefined => {
   return item.kind === "busy" && item.busy.kind === "event" ? `${item.busy.title ?? ""}@${item.start}` : undefined
 }
 
+/** `eventKey`, and repeating Unavailable time too (a lunch hour): the Agenda folds it as it does an event, while Month, which draws no
+ *  blocked time, goes on counting events alone. */
+export const repeatingKey = (item: CalendarItem): string | undefined =>
+  eventKey(item) ?? (item.kind === "busy" && item.busy.kind === "unavailable" && item.busy.repeat ? `${item.busy.title ?? ""}@${item.start}` : undefined)
+
 /** The events that come every working day at one time, a stand-up say: what is sent of one does not say that it repeats. */
-function everydayEvents(days: readonly DayModel[]): ReadonlySet<string> {
+export function everydayEvents(days: readonly DayModel[], keyOf: (item: CalendarItem) => string | undefined = eventKey): ReadonlySet<string> {
   const everyday = new Set<string>()
   for (let week = 0; week < days.length; week += 7) {
     const seen = new Map<string, number>()
     for (const day of days.slice(week, week + 7)) {
-      for (const key of new Set(day.items.flatMap((item) => eventKey(item) ?? []))) seen.set(key, (seen.get(key) ?? 0) + 1)
+      for (const key of new Set(day.items.flatMap((item) => keyOf(item) ?? []))) seen.set(key, (seen.get(key) ?? 0) + 1)
     }
     for (const [key, count] of seen) if (count >= EVERYDAY_DAYS) everyday.add(key)
   }

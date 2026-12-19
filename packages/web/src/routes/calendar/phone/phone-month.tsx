@@ -12,7 +12,7 @@ import { addMonths, dayFull, dayLong, dayNumber, weekdayShort } from "../time"
 import { useCalendarBetween, useCalendarSettings, useToday } from "../use-calendar"
 import { useEmployeeNamer } from "../use-employee-namer"
 import { useSeries } from "../use-series"
-import { AgendaList } from "./agenda-list"
+import { AgendaList } from "../agenda/agenda-list"
 import { useSwipe } from "./use-swipe"
 
 const DOTS = 4

@@ -56,17 +56,19 @@ function useOwnerOptions(account: { id: string; displayName: string } | undefine
 /** The calendar from `first`, the first day shown, read again when the gateway says it changed. */
 export const useCalendar = (owner: string | undefined, first: string, enabled = true) => useCalendarBetween(owner, readBounds(first), enabled)
 
+/** One read of the calendar between two days, both included. Whoever asks for the same days shares it (the Agenda's first page is Day's and Week's). */
+export const calendarRead = (owner: string | undefined, { from, to }: { from: string; to: string }, refetchInterval: number | false = 5 * 60_000) => ({
+  queryKey: [...CALENDAR_KEY, owner ?? null, from, to],
+  queryFn: () => getCalendar({ owner, from, to }),
+  ...TODO_QUERY_FRESHNESS,
+  placeholderData: keepPreviousData,
+  // A deadline's state also changes as time passes, with nothing written to say so.
+  refetchInterval,
+})
+
 /** The calendar between two days, both included: the Month view asks for its own weeks. */
-export function useCalendarBetween(owner: string | undefined, { from, to }: { from: string; to: string }, enabled = true) {
-  return useQuery({
-    queryKey: [...CALENDAR_KEY, owner ?? null, from, to],
-    queryFn: () => getCalendar({ owner, from, to }),
-    ...TODO_QUERY_FRESHNESS,
-    enabled,
-    placeholderData: keepPreviousData,
-    // A deadline's state also changes as time passes, with nothing written to say so.
-    refetchInterval: 5 * 60_000,
-  })
+export function useCalendarBetween(owner: string | undefined, bounds: { from: string; to: string }, enabled = true) {
+  return useQuery({ ...calendarRead(owner, bounds), enabled })
 }
 
 export function useCalendarSettings(owner: string | undefined, enabled = true) {

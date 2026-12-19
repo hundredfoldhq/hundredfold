@@ -119,6 +119,10 @@ export interface DeadlineWire {
   dateOnly: boolean
   kind: "soft" | "hard"
   state: DeadlineStateWire | null
+  /** The AI employee holding the Todo when no person is assigned; absent from a gateway that does not send it. */
+  employee?: string | null
+  /** When its next unfinished block that has not ended starts, read from all its blocks; absent from a gateway that does not send it. */
+  nextBlock?: string | null
 }
 
 /**
@@ -296,6 +300,8 @@ export interface CalendarWire {
   external: ExternalWire[]
   blocks: BlockWire[]
   deadlines: DeadlineWire[]
+  /** Every open Todo whose deadline has passed, oldest first, whatever dates were read; each is `missed`. Absent from a gateway that does not send it. */
+  overdue?: DeadlineWire[]
   /** The Todos a repeat will start an employee on; absent from a gateway that does not send them. */
   starts?: StartWire[]
   /** Each repeat's days to come that have no Todo yet; absent from a gateway that does not send them. */
