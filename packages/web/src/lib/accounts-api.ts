@@ -251,6 +251,22 @@ export interface MemberChoicesWire {
   engines: Array<{ engine: string; models: string[] }>
 }
 
+/** What `GET /api/member/employee-allowance` says of the member's own use: theirs alone. A member never allowed has `allowed: false` and nothing else. */
+export type MemberAllowanceWire =
+  | { allowed: false }
+  | {
+      allowed: true
+      on: boolean
+      limitUsd: number
+      costUsd: number
+      /** The date (YYYY-MM-DD) the month's count starts again, in `timeZone`. */
+      startsAgain: string
+      since: string
+      timeZone: string
+      /** What stops their next turn for money, in the refusal's own words, or null. */
+      hold: { reason: string; message: string } | null
+    }
+
 /** A member's own employee as `GET /api/member/employees` gives it: with the persona, which is theirs alone. */
 export interface MemberOwnEmployeeWire {
   name: string
@@ -522,6 +538,7 @@ export const accountsApi = {
     send<{ status: "queued"; messageId: string; chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/message`, { message }),
   stopMemberChat: (id: string) => send<{ status: "stopped"; wasRunning: boolean; cancelledMessages: number }>("POST", `/api/member/chats/${enc(id)}/stop`, {}),
   archiveMemberChat: (id: string) => send<{ chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/archive`, {}),
+  getMemberAllowance: () => send<MemberAllowanceWire>("GET", "/api/member/employee-allowance"),
   listMemberEmployees: () => send<MemberEmployeesWire>("GET", "/api/member/employees"),
   makeMemberEmployee: (fields: MemberEmployeeFields) => send<MemberEmployeesWire & { employee: MemberOwnEmployeeWire }>("POST", "/api/member/employees", fields),
   changeMemberEmployee: (name: string, fields: Partial<MemberEmployeeFields>) =>
