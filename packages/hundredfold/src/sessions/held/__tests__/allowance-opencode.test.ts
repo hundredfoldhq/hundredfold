@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createUser } from "../../../accounts/users.js";
 import { chatTurnsWithoutCost, spendOfPerson } from "../../../calendar/runs/spend.js";
 import { initDb } from "../../../shared/db.js";
+import { pricedModels } from "../../../shared/model-pricing.js";
 import type { ModelInfo } from "../../../shared/types.js";
 import { memberIdentity } from "../../../work-items/member-identity.js";
 import { createSession, deleteSession, recordTurnAccounting } from "../../registry.js";
@@ -21,6 +22,7 @@ vi.mock("../../../shared/opencode-catalogue.js", async (importActual) => {
   return {
     ...actual,
     opencodeCatalogue: () => catalogue.models,
+    opencodePricedCatalogue: () => (catalogue.models?.some((model) => model.cost) ? catalogue.models : null),
     opencodeModelCost: (id: string) => catalogue.models?.find((model) => model.id === id)?.cost,
   };
 });
@@ -60,9 +62,11 @@ describe("what an owner may tick", () => {
     const choices = allowanceChoices(config);
     expect(choices.modelsByEngine.opencode).toEqual([GO, ZEN_FREE, "ollama/llama3"]);
     expect(choices.modelsByEngine.claude).toEqual(expect.arrayContaining(["claude-sonnet-5-5"]));
-    expect(choices.modelsByEngine.claude.some((id) => id.includes("/"))).toBe(false);
-    // The flat list is what it was, with opencode's after.
-    expect(choices.models).toEqual([...choices.modelsByEngine.claude, ...choices.modelsByEngine.opencode]);
+    expect(choices.modelsByEngine.claude.every((id) => id.startsWith("claude-"))).toBe(true);
+    // The flat list is what it was (the price table's, OpenAI's entries too), with opencode's after.
+    expect(choices.models).toEqual([...pricedModels(), ...choices.modelsByEngine.opencode]);
+    expect(choices.models).toContain("gpt-5.5");
+    expect(choices.modelsByEngine.claude).not.toContain("gpt-5.5");
     expect(choices.opencodeCatalogue).toBe(true);
   });
 
@@ -188,6 +192,21 @@ describe("counting a turn on an opencode model", () => {
     settle(chat(person), GO, { tokens: false });
     expect(chatTurnsWithoutCost(db(), person, SINCE)).toBe(0);
     expect(turn(person, GO)).toEqual({ ok: true });
+  });
+
+  it("does not hold the member on a turn of a free model recorded before such turns were written with a cost of 0", () => {
+    // A turn as an earlier version stored it: tokens, and no cost, on a model that is free.
+    const person = allow([ZEN_FREE, "ollama/llama3"]);
+    for (const free of [ZEN_FREE, "ollama/llama3"]) {
+      const session = chat(person);
+      db().prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'opencode', ?, 'web', ?, 1, NULL, 10, 2)")
+        .run(`legacy-${n += 1}`, session, free, Date.now());
+    }
+    expect(chatTurnsWithoutCost(db(), person, SINCE)).toBe(0);
+    // And one on a model that is not known to be free still is.
+    db().prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'opencode', ?, 'web', ?, 1, NULL, 10, 2)")
+      .run(`legacy-${n += 1}`, chat(person), NO_PRICE, Date.now());
+    expect(chatTurnsWithoutCost(db(), person, SINCE)).toBe(1);
   });
 
   it("clears the hold when an owner saves the allowance again", () => {

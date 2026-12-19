@@ -20,7 +20,7 @@ export function recordCutOffSpend(sessionId: string, result: EngineResult, ran: 
 function costOfFreeModelTurn(result: EngineResult, model: string | undefined): Pick<TurnAccounting, "cost" | "usage"> {
   const { cost, usage } = result;
   if (!isKnownFreeModel(model) || cost) return { cost, ...(usage ? { usage } : {}) };
-  const free = (entry: TurnTokenUsage): TurnTokenUsage => (entry.cost === undefined ? { ...entry, cost: 0 } : entry);
+  const free = (entry: TurnTokenUsage): TurnTokenUsage => (entry.cost === undefined && isKnownFreeModel(entry.model ?? model) ? { ...entry, cost: 0 } : entry);
   return { cost: 0, ...(usage ? { usage: usage.map(free) } : {}) };
 }
 

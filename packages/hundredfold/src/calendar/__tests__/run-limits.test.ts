@@ -182,6 +182,15 @@ describe("what each person has spent this month", () => {
     turn(2, 0);
     expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 2, costUnknownRuns: 1 })]);
   });
+
+  it("does not count an opencode run on a model known to be free as unknown, even when its turn was recorded with no cost by an earlier version", async () => {
+    spent(0, { engine: "opencode", model: "ollama/llama3", cost: 0 });
+    const session = h.registry.createSession({ engine: "opencode", source: "calendar", sourceRef: "oc-free", sessionKey: "oc-free" } as never);
+    h.db.prepare("UPDATE calendar_runs SET session_id = ?").run(session.id);
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES ('oc-free-turn', ?, 'opencode', 'ollama/llama3', 'calendar', ?, 1, NULL, 10, 2)")
+      .run(session.id, Date.parse(at("2027-01-02", "07:30")));
+    expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 1, costUnknownRuns: 0 })]);
+  });
 });
 
 describe("AI runs off (call C75)", () => {

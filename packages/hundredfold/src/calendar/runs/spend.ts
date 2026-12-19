@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserById } from "../../accounts/users.js";
+import { isKnownFreeModel } from "../../shared/known-free-model.js";
 import { priceFor } from "../../shared/model-pricing.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
@@ -41,8 +42,9 @@ function costUnknown(run: RunRow): boolean {
   if (run.running === 1) return false;
   if (run.cost > 0) return false;
   // opencode leaves a turn's cost out when it is 0, so its silence is no answer: a turn that reached a model, reported tokens and
-  // left no cost is unknown, unless the model is known to be free (accounting records that as a cost of 0, which is known).
-  if (run.engine === "opencode") return run.tokensWithoutCost === 1;
+  // left no cost is unknown, unless the model is known to be free. A turn recorded now says so with a cost of 0; one recorded before
+  // that was done has none, so a free model is told here too.
+  if (run.engine === "opencode") return run.tokensWithoutCost === 1 && !isKnownFreeModel(run.model ?? undefined);
   // Other engines report each turn's cost even when it is zero; a priced model's zero is a real zero.
   return !(run.model && priceFor(run.model));
 }
@@ -100,10 +102,12 @@ function chatsOf(db: DatabaseType, person: string, since: string): { costUsd: nu
  * not an unknown cost: nothing was spent that was not counted.
  */
 export function chatTurnsWithoutCost(db: DatabaseType, person: string, since: string): number {
-  return db.prepare(
-    `SELECT COUNT(*) FROM (SELECT turn_id FROM turn_usage WHERE at_ms >= ? AND ${THEIR_CHATS_SQL}
-       GROUP BY turn_id HAVING COUNT(cost) = 0 AND SUM(turns) > 0 AND COUNT(input_tokens) > 0)`,
-  ).pluck().get(Date.parse(since), JSON.stringify(chatPeopleOf(db, person))) as number;
+  // With the models that answered: a turn on a model known to be free, recorded before such turns were written with a cost of 0, is not unknown.
+  const turns = db.prepare(
+    `SELECT GROUP_CONCAT(COALESCE(model, ''), char(31)) AS models FROM turn_usage WHERE at_ms >= ? AND ${THEIR_CHATS_SQL}
+       GROUP BY turn_id HAVING COUNT(cost) = 0 AND SUM(turns) > 0 AND COUNT(input_tokens) > 0`,
+  ).all(Date.parse(since), JSON.stringify(chatPeopleOf(db, person))) as Array<{ models: string }>;
+  return turns.filter((turn) => !turn.models.split("\u001f").every((model) => isKnownFreeModel(model))).length;
 }
 
 /** Runs of the person's that started since `since` and whose cost cannot be told. */
