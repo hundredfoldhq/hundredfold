@@ -566,16 +566,29 @@ export function ChatInput({
     )
     return () => { live = false }
   }, [scheduleShell, scheduleSurfaces])
+  // While it waits nothing is drawn, so the surface's own dismissal is not there to cancel it: an Escape, or a press anywhere but on
+  // the button that asked, withdraws the request, and it does not open over wherever the person has gone once the chunk lands.
+  useEffect(() => {
+    if (!scheduleShell || scheduleSurfaces) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') closeSchedule() }
+    const onPress = (event: PointerEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-testid="schedule-chevron"],[data-testid="schedule-clock"]')) return
+      closeSchedule()
+    }
+    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('pointerdown', onPress, true)
+    return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onPress, true) }
+  }, [scheduleShell, scheduleSurfaces])
   // Escape on the popover hands focus back to the chevron it opened from (the keyboard user is not left on the body). Heard in
   // capture on the document and acted on after the popover has closed; an outside press or a pick closes without it.
   useEffect(() => {
-    if (scheduleShell !== 'popover') return
+    if (scheduleShell !== 'popover' || !scheduleSurfaces) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') queueMicrotask(() => chevronRef.current?.focus())
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [scheduleShell])
+  }, [scheduleShell, scheduleSurfaces])
   // The draft is gone (sent, or edited away) with the schedule picker open: nothing left to schedule.
   const draftEmpty = value.trim().length === 0 && pendingAttachments.length === 0
   useEffect(() => { if (draftEmpty) { setScheduleShell(null); setPlusMenuOpen(false) } }, [draftEmpty])
@@ -958,7 +971,7 @@ export function ChatInput({
                   aria-label="Schedule message…"
                   title={scheduleTitle}
                   aria-haspopup="dialog"
-                  aria-expanded={scheduleShell === 'sheet'}
+                  aria-expanded={scheduleShell === 'sheet' && !!scheduleSurfaces}
                   disabled={!canSchedule}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={() => openSchedule('sheet')}

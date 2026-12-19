@@ -95,6 +95,53 @@ describe('Schedule message before its chunk has loaded', () => {
     expect(screen.queryByTestId('schedule-popover')).toBeNull()
   })
 
+  it('a press elsewhere withdraws a waiting request, so it does not open over wherever the person has gone', async () => {
+    render(<ChatInput {...base} />)
+    draft('later')
+    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    fireEvent.pointerDown(document.body)
+    await chunkArrives()
+    await act(async () => {})
+    expect(screen.queryByTestId('schedule-popover')).toBeNull()
+  })
+
+  it('Escape withdraws a waiting request and does not pull focus to the chevron', async () => {
+    render(<ChatInput {...base} />)
+    draft('later')
+    fireEvent.click(screen.getByTestId('schedule-chevron'))
+    composer().focus()
+    fireEvent.keyDown(composer(), { key: 'Escape' })
+    await act(async () => { await Promise.resolve() })
+    expect(document.activeElement).toBe(composer())
+    await chunkArrives()
+    await act(async () => {})
+    expect(screen.queryByTestId('schedule-popover')).toBeNull()
+  })
+
+  it('a second press on the chevron while waiting does not withdraw the request', async () => {
+    render(<ChatInput {...base} />)
+    draft('later')
+    const chevron = screen.getByTestId('schedule-chevron')
+    fireEvent.click(chevron)
+    fireEvent.pointerDown(chevron)
+    fireEvent.click(chevron)
+    await chunkArrives()
+    expect(await screen.findByTestId('schedule-popover')).toBeTruthy()
+  })
+
+  it('the touch clock reads as not expanded while its sheet is still loading', async () => {
+    setPointer('coarse')
+    render(<ChatInput {...base} />)
+    draft('later')
+    const clock = screen.getByTestId('schedule-clock')
+    fireEvent.click(clock)
+    await act(async () => {})
+    expect(clock.getAttribute('aria-expanded')).toBe('false')
+    await chunkArrives()
+    await screen.findByTestId('schedule-sheet')
+    expect(clock.getAttribute('aria-expanded')).toBe('true')
+  })
+
   it('drops the request when the chunk cannot be fetched, and the next press asks again', async () => {
     render(<ChatInput {...base} />)
     draft('later')
