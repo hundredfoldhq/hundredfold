@@ -2545,10 +2545,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const sent = steerFingerprint(String(h.prompt ?? ""));
       const steers = entry.steers?.filter((s) => !s.acknowledged && sent.includes(s.needle));
       if (steers?.length) {
-        for (const steer of steers) {
-          steer.acknowledged = true;
-          if (steer.betweenCalls && entry.handingOver) void this.finishOnceQueued(hundredfoldSessionId, entry, steer);
-        }
+        for (const steer of steers) steer.acknowledged = true;
+        for (const steer of steers.filter((s) => s.betweenCalls && entry.handingOver)) void this.finishOnceQueued(hundredfoldSessionId, entry, steer);
         return;
       }
       entry.promptSubmitsSeen = (entry.promptSubmitsSeen ?? 0) + 1;
