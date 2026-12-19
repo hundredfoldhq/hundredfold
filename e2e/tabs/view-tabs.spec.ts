@@ -1,4 +1,6 @@
+import fs from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { artifactPath, DESKTOP } from '../chat-grid-drop/chat-grid-drop.context'
@@ -348,22 +350,36 @@ test('opening an HTML page fetches and connects to nothing it names', async ({ b
   }
 })
 
-test('an in-page link scrolls the preview, and the viewer keys still work after a click in it', async ({ browser }) => {
+/** The policy the native shell puts on the app, which a `srcdoc` frame inherits: it refuses every base address, for one. */
+function shellCsp(): string {
+  const config = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'packages', 'shell', 'src-tauri', 'tauri.conf.json'), 'utf8')) as { app: { security: { csp: string } } }
+  return config.app.security.csp
+}
+
+const escapeAttribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+
+/** Clicks the page's in-page link and checks the page scrolled to its heading and is still the page. */
+async function followInPageLink(page: Page, inner: ReturnType<Page['frameLocator']>) {
+  await inner.locator('#toc').click()
+  await expect(inner.locator('#results')).toBeInViewport()
+  await expect(inner.locator('h1')).toHaveText('Contents')
+  const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame())!
+  expect(frame.url()).toBe('about:srcdoc#results')
+}
+
+test('an in-page link scrolls the preview, in the browser and under the native shell\'s policy', async ({ browser }) => {
   const context = await newContext(browser, DESKTOP)
   const page = await context.newPage()
   await page.goto('/', { waitUntil: 'networkidle' })
   const href = await publishedHtml(page, `<!doctype html><html><body><h1>Contents</h1><p><a id="toc" href="#results">Go to results</a> <a id="relative" href="other.html">Elsewhere</a></p>
 <div style="height: 3000px"></div><h2 id="results">Results</h2></body></html>`)
   await page.goto(href, { waitUntil: 'networkidle' })
+  const preview = page.getByTestId('gateway-file-html-preview')
   const inner = page.frameLocator('[data-testid="gateway-file-html-preview"]')
   await expect(inner.locator('h1')).toHaveText('Contents')
 
-  await inner.locator('#toc').click()
   // The page is still the page, scrolled to the heading, rather than the app's own address loaded into the frame.
-  await expect(inner.locator('#results')).toBeInViewport()
-  await expect(inner.locator('h1')).toHaveText('Contents')
-  const frame = page.frames().find((candidate) => candidate.parentFrame() === page.mainFrame())!
-  expect(frame.url()).toMatch(/^about:srcdoc/)
+  await followInPageLink(page, inner)
   await page.screenshot({ path: artifactPath('17-html-preview-in-page-link.png') })
 
   // A relative link has no address to go to in a preview, so it is no longer a link: clicking it leaves the page be.
@@ -372,13 +388,17 @@ test('an in-page link scrolls the preview, and the viewer keys still work after 
   await page.waitForTimeout(300)
   await expect(inner.locator('h1')).toHaveText('Contents')
 
-  // A click in the page does not keep the keyboard: focus comes back to the viewer, so its keys are heard. (Playwright's
-  // Firefox never tells the app that focus went into the frame, as a browser does, so this half is Chromium's.)
-  if (browser.browserType().name() !== 'firefox') {
-    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('gateway-file-html')
-    await page.evaluate(() => { window.addEventListener('keydown', (event) => { (window as { heard?: string }).heard = event.key }) })
-    await page.keyboard.press('Escape')
-    expect(await page.evaluate(() => (window as { heard?: string }).heard)).toBe('Escape')
-  }
+  // The same document framed under the native shell's policy, which refuses a base address: the link still scrolls.
+  const srcdoc = await preview.getAttribute('srcdoc')
+  const shell = await context.newPage()
+  await shell.route('http://shell.test/**', (route) => route.fulfill({
+    contentType: 'text/html',
+    headers: { 'content-security-policy': shellCsp() },
+    body: `<!doctype html><iframe data-testid="gateway-file-html-preview" sandbox="" referrerpolicy="no-referrer" style="width: 800px; height: 500px" srcdoc="${escapeAttribute(srcdoc!)}"></iframe>`,
+  }))
+  await shell.goto('http://shell.test/view')
+  const shellInner = shell.frameLocator('[data-testid="gateway-file-html-preview"]')
+  await expect(shellInner.locator('h1')).toHaveText('Contents')
+  await followInPageLink(shell, shellInner)
   await context.close()
 })

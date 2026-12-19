@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { HTML_PREVIEW_CSP, htmlPreviewDocument } from '@/lib/html-preview-document'
 
-const HEAD = `<!doctype html><base href="about:srcdoc"><meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off"><meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}">`
+const HEAD = `<!doctype html><meta name="referrer" content="no-referrer"><meta http-equiv="x-dns-prefetch-control" content="off"><meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}">`
 const REMOTE = 'http://example.test'
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html')
@@ -21,7 +21,7 @@ function everyElement(root: ParentNode): Element[] {
 function leftovers(doc: string): string[] {
   const parsed = parse(doc)
   const found: string[] = []
-  const ours = Array.from(parsed.head.children).slice(0, 4)
+  const ours = Array.from(parsed.head.children).slice(0, 3)
   for (const element of everyElement(parsed)) {
     if (ours.includes(element)) continue
     if (['link', 'base', 'noscript'].includes(element.localName)) found.push(element.localName)
@@ -44,7 +44,7 @@ describe('the preview document', () => {
     for (const lead of ['\u00A0', '\u2003', '\u2028', '\u3000', '\uFEFF', ' \n\t', '<!-- c -->', '<?xml version="1.0"?>']) {
       const doc = htmlPreviewDocument(`${lead}<!DOCTYPE html><html><body>x<img srcset="${REMOTE}/a 1x"></body></html>`)
       expect(doc.startsWith('<!doctype html>'), JSON.stringify(lead)).toBe(true)
-      const head = Array.from(parse(doc).head.children).slice(0, 4).map((element) => element.outerHTML).join('')
+      const head = Array.from(parse(doc).head.children).slice(0, 3).map((element) => element.outerHTML).join('')
       expect(head, JSON.stringify(lead)).toBe(HEAD.slice('<!doctype html>'.length))
       expect(leftovers(doc), JSON.stringify(lead)).toEqual([])
     }
@@ -71,7 +71,7 @@ describe('the preview document', () => {
     expect(leftovers(doc)).toEqual([])
     const parsed = parse(doc)
     expect(parsed.querySelectorAll('link')).toHaveLength(0)
-    expect(parsed.querySelectorAll('base')).toHaveLength(1)
+    expect(parsed.querySelectorAll('base')).toHaveLength(0)
     expect(parsed.querySelector('meta[charset]')).not.toBeNull()
     expect(parsed.querySelector('meta[name="viewport"]')).not.toBeNull()
     expect(parsed.querySelector('p')?.textContent).toBe('kept')
@@ -108,9 +108,11 @@ describe('the preview document', () => {
     expect(parsed.querySelector('use[href="#ok"]')).not.toBeNull()
   })
 
-  it('keeps links that go somewhere, in the page or absolute, and unlinks relative ones', () => {
+  it('points in-page links at the page, keeps absolute ones, and unlinks relative ones', () => {
     const parsed = parse(htmlPreviewDocument([
       '<a id="frag" href="#results">r</a>',
+      '<a id="spaced" href=" #top ">t</a>',
+      '<svg><a id="svgfrag" href="#results"><text>t</text></a></svg>',
       `<a id="abs" href="${REMOTE}/page">a</a>`,
       '<a id="mail" href="mailto:someone@example.test">m</a>',
       '<a id="rel" href="other.html">o</a>',
@@ -119,7 +121,12 @@ describe('the preview document', () => {
       '<a id="empty" href="">e</a>',
       '<svg><a id="svgrel" href="other.svg"><text>t</text></a></svg>',
     ].join('')))
-    for (const id of ['frag', 'abs', 'mail']) expect(parsed.getElementById(id)?.hasAttribute('href'), id).toBe(true)
+    // An in-page link would resolve against the app's address in a srcdoc frame: it points at the page itself instead.
+    expect(parsed.getElementById('frag')?.getAttribute('href')).toBe('about:srcdoc#results')
+    expect(parsed.getElementById('spaced')?.getAttribute('href')).toBe('about:srcdoc#top')
+    expect(parsed.getElementById('svgfrag')?.getAttribute('href')).toBe('about:srcdoc#results')
+    expect(parsed.getElementById('abs')?.getAttribute('href')).toBe(`${REMOTE}/page`)
+    expect(parsed.getElementById('mail')?.getAttribute('href')).toBe('mailto:someone@example.test')
     for (const id of ['rel', 'query', 'root', 'empty', 'svgrel']) expect(parsed.getElementById(id)?.hasAttribute('href'), id).toBe(false)
     expect(parsed.getElementById('rel')?.textContent).toBe('o')
   })

@@ -216,32 +216,11 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
  * storage, the gateway token nor the native bridge; and none of the popup, form, top-navigation or download tokens.
  * The document is the file's own text, cleaned, as `srcdoc` (see `htmlPreviewDocument`): there is no address to put a
  * token in. The page gets a white canvas of its own, as a browser gives it, whatever the app's theme.
- *
- * A click in the page would leave focus in the frame, where the viewer's keys (Escape, the arrows) go unheard, since
- * the page's document is out of reach; so focus comes back to `home` once the click has landed. Clicking a link or
- * selecting text in the page still works; keyboard scrolling of the page does not, and the wheel or a swipe does.
  */
-function HtmlPreview({ file, text, home }: { file: GatewayFileRef; text: string; home: RefObject<HTMLElement | null> }) {
+function HtmlPreview({ file, text }: { file: GatewayFileRef; text: string }) {
   const srcDoc = useMemo(() => htmlPreviewDocument(text), [text])
-  const frame = useRef<HTMLIFrameElement>(null)
-  useEffect(() => {
-    let pending: ReturnType<typeof setTimeout> | undefined
-    // Focus going into a frame blurs this window; the frame is the active element once it has gone.
-    const onBlur = () => {
-      clearTimeout(pending)
-      pending = setTimeout(() => {
-        if (document.activeElement === frame.current) home.current?.focus({ preventScroll: true })
-      })
-    }
-    window.addEventListener("blur", onBlur)
-    return () => {
-      clearTimeout(pending)
-      window.removeEventListener("blur", onBlur)
-    }
-  }, [home])
   return (
     <iframe
-      ref={frame}
       data-testid="gateway-file-html-preview"
       title={`Preview of ${file.name}`}
       sandbox=""
@@ -256,9 +235,8 @@ const HTML_MODES = [["preview", "Preview"], ["source", "Source"]] as const
 
 function HtmlBody({ file, text }: { file: GatewayFileRef; text: string }) {
   const [mode, setMode] = useState<"preview" | "source">("preview")
-  const home = useRef<HTMLDivElement>(null)
   return (
-    <div ref={home} tabIndex={-1} data-testid="gateway-file-html" className="flex min-h-0 flex-1 flex-col outline-none">
+    <div data-testid="gateway-file-html" className="flex min-h-0 flex-1 flex-col">
       <div role="group" aria-label="HTML view" className="flex flex-none gap-1 px-[var(--space-4)] py-2">
         {HTML_MODES.map(([value, label]) => (
           <button
@@ -273,7 +251,7 @@ function HtmlBody({ file, text }: { file: GatewayFileRef; text: string }) {
           </button>
         ))}
       </div>
-      {mode === "preview" ? <HtmlPreview file={file} text={text} home={home} /> : <TextBody file={file} text={text} markdown={false} />}
+      {mode === "preview" ? <HtmlPreview file={file} text={text} /> : <TextBody file={file} text={text} markdown={false} />}
     </div>
   )
 }

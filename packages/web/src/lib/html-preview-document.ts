@@ -10,10 +10,14 @@
  *    a preload scanner fetching `srcset` candidates before the policy applies, a `preconnect` hint opening a
  *    connection. Anything removed here the policy below would have blocked anyway, so the page draws the same.
  * 2. A head of ours goes first, so it is in force before anything of the page's: a policy that blocks every
- *    subresource but inline styles and `data:` pictures, fonts and media; no referrer; no DNS prefetching of link
- *    hosts; and a base address of `about:srcdoc`. The base makes an in-page link (`#results`) scroll the page rather
- *    than load the app's own address into the frame, and makes a relative link resolve to nothing; the policy's
- *    `base-uri 'none'` then refuses any base of the page's (one the cleaning missed included).
+ *    subresource but inline styles and `data:` pictures, fonts and media (and refuses any base address, one the
+ *    cleaning missed included); no referrer; and no DNS prefetching of link hosts.
+ *
+ * Links are made to work in a frame with no address of its own. A `srcdoc` document resolves addresses against the
+ * app's, so an in-page link (`#results`) would load the app's own page into the frame; the cleaning writes it as
+ * `about:srcdoc#results`, a scroll within the page. (A base of `about:srcdoc` would do the same, but the native
+ * shell's own policy, which the frame inherits, refuses every base.) A relative link has nowhere to go in a preview,
+ * so it is unlinked.
  *
  * Neither stops the reader following an absolute link they click: a sandbox without `allow-top-navigation` can still
  * navigate itself, so the linked page shows in the frame, sandboxed the same, with no script and no access to the app.
@@ -26,7 +30,6 @@ export const HTML_PREVIEW_CSP = "default-src 'none'; img-src data:; style-src 'u
 
 /** Our head, in order. Each is checked for at the front of every parse; see `oursAtFront`. */
 const OUR_HEAD = [
-  '<base href="about:srcdoc">',
   '<meta name="referrer" content="no-referrer">',
   '<meta http-equiv="x-dns-prefetch-control" content="off">',
   `<meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}">`,
@@ -72,8 +75,8 @@ function dropsAttribute(element: Element, attribute: Attr): boolean {
   if (FETCHING.has(name)) return !isData(attribute.value)
   if (name !== "href") return false
   const inPage = attribute.value.trim().startsWith("#")
-  // A link keeps an address it can go to: one in the page, or an absolute one. A relative one has nowhere to go in a
-  // preview (Chromium would blank the frame), so it is no longer a link.
+  // A link keeps an address it can go to: one in the page (rewritten, see `cleanElement`), or an absolute one. A
+  // relative one has nowhere to go in a preview (Chromium would blank the frame), so it is no longer a link.
   if (isLink(element)) return !(inPage || isAbsolute(attribute.value))
   // An SVG `<image>`, `<use>` or `<feImage>` loads its `href`; one pointing into the page (`#id`) or at `data:` is drawn.
   return !(inPage || isData(attribute.value))
@@ -105,7 +108,7 @@ function oursAtFront(doc: Document): boolean {
 }
 
 /**
- * Removes from `doc` everything that fetches with no click, sparing our head; how many things it removed. A
+ * Removes from `doc` everything that fetches with no click, sparing our head, and points in-page links at the page; how many things it changed. A
  * `<noscript>` is unwrapped, its contents kept: the frame has no script, so they are drawn either way, but a parser
  * that assumes script is on (a browser's preload scanner) reads them as raw text, and to it markup quoted inside an
  * attribute there (`<p title="</noscript><img srcset=…>">`) would be a tag.
@@ -121,7 +124,7 @@ function clean(doc: Document): number {
   return removed
 }
 
-/** Unwraps, removes or strips `element` as `clean` says; how many things that removed. */
+/** Unwraps, removes or strips `element` as `clean` says, and points an in-page link at the page; how many things it changed. */
 function cleanElement(element: Element): number {
   if (element.localName === "noscript") {
     element.replaceWith(...Array.from(element.childNodes))
@@ -131,9 +134,22 @@ function cleanElement(element: Element): number {
     element.remove()
     return 1
   }
-  const dropped = Array.from(element.attributes).filter((attribute) => dropsAttribute(element, attribute))
-  for (const attribute of dropped) element.removeAttributeNode(attribute)
-  return dropped.length
+  let changed = 0
+  for (const attribute of Array.from(element.attributes)) {
+    if (dropsAttribute(element, attribute)) {
+      element.removeAttributeNode(attribute)
+      changed++
+    } else if (isInPageLink(element, attribute)) {
+      attribute.value = `about:srcdoc${attribute.value.trim()}`
+      changed++
+    }
+  }
+  return changed
+}
+
+/** A link to a place in the page (`#results`), which in a `srcdoc` frame resolves against the app's address. */
+function isInPageLink(element: Element, attribute: Attr): boolean {
+  return attribute.localName === "href" && isLink(element) && attribute.value.trim().startsWith("#")
 }
 
 const parse = (html: string) => new DOMParser().parseFromString(html, "text/html")

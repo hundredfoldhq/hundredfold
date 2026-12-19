@@ -408,7 +408,7 @@ describe('the gateway file viewer', () => {
     expect(frame.hasAttribute('src')).toBe(false)
     // The file's text is the frame's whole document, under a head of ours with a policy that bars script and the network.
     const doc = frame.getAttribute('srcdoc') ?? ''
-    expect(doc.startsWith('<!doctype html><base href="about:srcdoc">')).toBe(true)
+    expect(doc.startsWith('<!doctype html><meta name="referrer" content="no-referrer">')).toBe(true)
     expect(doc.endsWith('<h1>hi</h1><script>window.pwned = 1</script>')).toBe(true)
     expect(doc).toContain("default-src 'none'")
     expect(screen.getByTestId('gateway-file-html').querySelector('h1')).toBeNull()
