@@ -67,8 +67,8 @@ const wrap = (view: React.ReactNode, at = "/todos/TSK-12") => render(
     <MemoryRouter initialEntries={[at]}>{view}</MemoryRouter>
   </QueryClientProvider>,
 )
-async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown) {
-  calls.getWorkItem.mockResolvedValue(detailOf(over))
+async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown, extra: Partial<WorkItemDetailWire> = {}) {
+  calls.getWorkItem.mockResolvedValue({ ...detailOf(over), ...extra })
   relations.root = { id: "TSK-12", createdBy: "user:u", assignee: over.assignee ?? null, status: over.status ?? "backlog", department: "mine", children: [] }
   tree.dispatch = dispatch
   wrap(<Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>)
@@ -246,6 +246,15 @@ describe("the page of a Todo on a personal board", () => {
       await openPage({ personalBoard: undefined, assignee: "mason" } as never, REFUSED)
       await userEvent.setup().click(await screen.findByRole("tab", { name: /Sessions/ }))
       expect(screen.queryByText(/in its chats under/)).toBeNull()
+    })
+
+    it("still lists the employee's work once the Todo has been given back to the member", async () => {
+      const user = userEvent.setup()
+      const work = [{ chat: "chat-1", employeeName: "Ada", status: "idle", lastActivity: "2026-07-23T08:00:00.000Z" }]
+      await openPage({ personalBoard: true, assignee: null }, REFUSED, { employeeWork: work })
+      await user.click(await screen.findByRole("tab", { name: /Sessions/ }))
+      expect((await screen.findByTestId("employee-work-link")).getAttribute("href")).toBe("/employees/chat-1")
+      expect(screen.queryByText("No session has worked on this yet.")).toBeNull()
     })
 
     it("heads the start row Start for a member, never Dispatch", async () => {
