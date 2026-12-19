@@ -17,6 +17,11 @@ export function isTabLayoutWidth(width: number): boolean {
   return width >= tabLayoutMinWidth()
 }
 
+/** Where Tailwind's `md` starts: 768px in a browser, and in the desktop app the width its panes start at. */
+export function mdMinWidth(): number {
+  return Math.min(768, tabLayoutMinWidth())
+}
+
 /** Whether the window can hold a tab right now (follows resizes). No `window` (SSR) reads as wide. */
 export function useCanHoldTab(): boolean {
   const read = () => typeof window === 'undefined' || isTabLayoutWidth(window.innerWidth)

@@ -1,3 +1,4 @@
+import { pageTransitions } from "@/lib/page-transitions"
 import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { Calendar, PanelLeft, Search, SquareTerminal } from "@/components/ui/icon"
@@ -177,7 +178,7 @@ function RibbonRow({
   if (href) {
     return (
       <Link
-        to={to ?? href} state={state} viewTransition
+        to={to ?? href} state={state} viewTransition={pageTransitions()}
         data-rail-row=""
         onClick={onClick}
         onPointerEnter={(event) => { restoreLabel(event); prefetchRoute(href) }}
@@ -345,7 +346,7 @@ export function NavRibbon({
             // brand mark that links home. Same mark as the chat variant — no
             // toggle/morph.
             <Link
-              to="/" viewTransition
+              to="/" viewTransition={pageTransitions()}
               onPointerEnter={() => prefetchRoute("/")}
               onFocus={() => prefetchRoute("/")}
               aria-label={portalName}

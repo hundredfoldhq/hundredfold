@@ -1,3 +1,4 @@
+import { pageTransitions } from "@/lib/page-transitions"
 import { Link, useLocation } from "react-router-dom"
 import { isNavItemActive, isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
@@ -69,7 +70,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
           <Link
             key={item.href}
             to={item.to ?? item.href}
-            viewTransition
+            viewTransition={pageTransitions()}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
             onClick={(event) => {

@@ -9,8 +9,9 @@
 /* Where the phone layout ends. In a browser md and lg are Tailwind's own 48rem and 64rem, so a tablet held upright keeps
    the phone layout. In the desktop app's window (data-window-chrome, window-chrome.css) both start at 701px: it has a
    mouse, and only a window as narrow as a phone is laid out as one. lib/tab-layout-width.ts is the same rule in script.
-   The other steps are Tailwind's own, restated because a variant sorts by where it is declared: the max- steps widest
-   first, then the min- steps narrowest first, so the closer step still wins. */
+   Where two variants set one property the later in the stylesheet wins. md and lg keep Tailwind's place. A max- step has
+   none of its own to keep, so these come after every built-in variant, widest first: max-md beats sm, pointer-coarse and
+   the container steps, which in stock Tailwind beat it. max-sm is restated only to stay after max-md. */
 @custom-variant max-lg {
   @media (width < 701px) { @slot; }
   @media (width >= 701px) and (width < 64rem) { &:not(:where([data-window-chrome] *)) { @slot; } }
@@ -20,7 +21,6 @@
   @media (width >= 701px) and (width < 48rem) { &:not(:where([data-window-chrome] *)) { @slot; } }
 }
 @custom-variant max-sm (@media (width < 40rem));
-@custom-variant sm (@media (width >= 40rem));
 @custom-variant md {
   @media (width >= 48rem) { @slot; }
   @media (width >= 701px) and (width < 48rem) { &:where([data-window-chrome] *) { @slot; } }
@@ -29,8 +29,6 @@
   @media (width >= 64rem) { @slot; }
   @media (width >= 701px) and (width < 64rem) { &:where([data-window-chrome] *) { @slot; } }
 }
-@custom-variant xl (@media (width >= 80rem));
-@custom-variant 2xl (@media (width >= 96rem));
 
 @theme inline {
   --color-background: var(--bg);

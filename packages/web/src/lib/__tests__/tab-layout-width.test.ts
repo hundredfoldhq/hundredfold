@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { compile } from 'tailwindcss'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -45,13 +46,16 @@ describe('where the phone layout ends', () => {
 // The stylesheet's half of the same rule: the variants globals.css declares, compiled by Tailwind itself.
 describe('the md and lg variants', () => {
   const IN_APP = ':where([data-window-chrome] *)'
+  const ORDER = ['max-[480px]', 'sm', 'md', 'lg', 'xl', '2xl', '@md', 'pointer-coarse', 'max-lg', 'max-md', 'max-sm']
   let css = ''
   const block = (name: string) => css.split('\n\n').join('\n').split(/\n(?= {2}\.)/).find((rule) => rule.includes(`.${name}\\:flex`)) ?? ''
   beforeAll(async () => {
     const globals = readFileSync(path.resolve(__dirname, '../../routes/globals.css'), 'utf8')
     const variants = globals.slice(globals.indexOf('@custom-variant max-lg'), globals.indexOf('@theme inline'))
-    const { build } = await compile(`@layer utilities { @tailwind utilities; }\n${variants}`)
-    css = build(['max-lg', 'max-md', 'max-sm', 'sm', 'md', 'lg', 'xl', '2xl'].map((name) => `${name}:flex`))
+    // With Tailwind's theme, as the app's stylesheet has it: the theme's breakpoints are what give sm to 2xl their place.
+    const theme = readFileSync(createRequire(import.meta.url).resolve('tailwindcss/theme.css'), 'utf8')
+    const { build } = await compile(`${theme}\n@layer utilities { @tailwind utilities; }\n${variants}`)
+    css = build([...ORDER].reverse().map((name) => `${name}:flex`))
   })
 
   it.each([['md', '48rem'], ['lg', '64rem']])('%s starts at %s in a browser and at 701px in the desktop app', (name, width) => {
@@ -66,10 +70,9 @@ describe('the md and lg variants', () => {
     expect(block(name)).toContain(`&:not(${IN_APP})`)
   })
 
-  it('keeps Tailwind\'s order, so the closer step wins where two apply', () => {
-    const order = ['max-lg', 'max-md', 'max-sm', 'sm', 'md', 'lg', 'xl', '2xl']
-    const found = [...css.matchAll(/\.((?:max-)?(?:sm|md|lg|xl)|\\32 xl)\\:flex/g)].map((match) => (match[1].endsWith('xl') && match[1] !== 'xl' ? '2xl' : match[1]))
-    expect(found).toEqual(order)
+  it('sorts the max- steps after every built-in variant, so they win where two apply', () => {
+    const found = [...css.matchAll(/^ {2}\.(\S.*?)\\:flex/gm)].map((match) => match[1].replace(/\\32 /, '2').replace(/\\/g, ''))
+    expect(found).toEqual(ORDER)
   })
 
   it('agrees with the width in script', () => {
