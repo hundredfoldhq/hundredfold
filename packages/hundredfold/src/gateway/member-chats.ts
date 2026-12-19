@@ -10,6 +10,7 @@ import { claimIncomingTurn } from "../sessions/incoming-turn.js";
 import { initDb } from "../shared/db.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import type { MemberChatHands } from "../accounts/member-context.js";
+import { keepWordsSoFar } from "../accounts/member-chat-live.js";
 import type { Session } from "../shared/types.js";
 import type { ApiContext } from "./api.js";
 import { orgRegistry } from "./org-registry.js";
@@ -74,6 +75,8 @@ export const memberChats = (context: ApiContext): MemberChatHands => ({
   send: (session, message) => sendMessage(context, session, message),
 
   stop(session, by, reason) {
+    // A removed employee's chat keeps the words its turn had written: the stop drops them when the turn settles.
+    if (reason === "removed") keepWordsSoFar(session);
     const stopped = stopSession(context, session, session.status);
     recordChatStop(initDb(), session.id, by, reason);
     context.emit("session:updated", { sessionId: session.id });
