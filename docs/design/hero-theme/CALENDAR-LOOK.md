@@ -180,7 +180,11 @@ Settled while it was built, on real days.
   its board and how long it takes. A day's date is a number in a box on a wide pane, which stays in view as the day goes by, and a line
   over its rows on a phone; both are `position: sticky`, with nothing for a script to do. What is going on shows the time in ink (rule 5)
   and how long is left. Empty days, a day off and what happens every day are one quiet line each, and nothing is drawn for what is not
-  there (rule 10). Place is the Unscheduled list's own button.
+  there (rule 10). Place is the Unscheduled list's own button. Every row has a time column and a mark column of one width, the mark centred in
+  its column, so the titles start at one x whatever the mark and whatever the time says, and the time it is is a pill that fits its column.
+  Only Overdue widens its time column, for every row, when a date has a year. "Earlier today" and "Every day" start at the left edge of the
+  time column. On a wide pane the board or the detail is on the title's line and wraps under it only when there is no room; on a phone and
+  in a narrow pane it is always the second line.
 
 ## Checks
 

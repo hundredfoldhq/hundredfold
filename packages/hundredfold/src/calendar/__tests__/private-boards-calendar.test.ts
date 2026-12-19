@@ -166,7 +166,7 @@ describe("GET /api/calendar", () => {
     clearPrivacy(db);
     const reply = await asOperatorCalendar(outsider);
     expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: late, title: "zebrafish late", private: false }));
-    expect(reply.overdue.map((row) => row.todoId)).toContain(overdue);
+    expect(reply.overdue.map((row: { todoId: string }) => row.todoId)).toContain(overdue);
   });
 });
 

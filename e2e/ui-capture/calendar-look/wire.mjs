@@ -94,9 +94,12 @@ export function calendar(patch = {}) {
       ...day.items.filter((item) => item.kind === 'preview').map((item) => preview(day.n, item.title, item)),
       ...day.anytime.filter((item) => !item.real).map((item) => preview(day.n, item.title)),
     ]),
-    // Past their deadline, whatever days are read. The first is planned for Thursday (its block is on that day below); the repeat, a Todo
+    // Past their deadline, whatever days are read. The first fell due in an earlier year, so its date says the year, and has no time planned. The second is planned for Thursday (its block is on that day below); the repeat, a Todo
     // that has none, is the one row of the Weekly review's Todos (SERIES_REPLY's `weekly review`).
     overdue: [{
+      todoId: idOf('Renew the office lease', 'personal'), board: 'personal', title: 'Renew the office lease', dueAt: iso(1, 17 * 60, MONTH - 13), dateOnly: false, kind: 'hard', state: 'missed',
+      employee: null, nextBlock: null,
+    }, {
       todoId: idOf('Send the supplier forms', 'support'), board: 'support', title: 'Send the supplier forms', dueAt: iso(2, 17 * 60), dateOnly: false, kind: 'soft', state: 'missed',
       employee: null, nextBlock: iso(8, 16 * 60 + 15),
     }],
@@ -192,9 +195,11 @@ export const todoSchedule = (todoId) => ({
 
 /** The Agenda's own days: what it draws that the grid's fortnight does not, an all-day event on Monday the 12th and a repeat that was skipped this morning. */
 export const AGENDA = (() => {
-  const { external: events, blocks } = calendar()
+  const { external: events, blocks, unscheduled } = calendar()
+  // The Weekly review's oldest Todo has no time, so the server lists it as needing some, which is what the repeat's row offers Place for.
+  const review = { todoId: 'MEE-60', board: 'personal', title: 'Weekly review', dueAt: iso(5, 0), estimateKind: 'confirmed', remainingMin: 45, reason: null }
   const wholeDay = (day, title) => ({ ...external(day, { start: 0, end: 1440, title }), id: `all_${title.length}`, allDay: true, start: iso(day, 0), end: iso(day + 1, 0) })
-  return { external: [...events, wholeDay(12, 'School holiday starts')], blocks }
+  return { external: [...events, wholeDay(12, 'School holiday starts')], blocks, unscheduled: [...unscheduled, review] }
 })()
 
 /** A must-do repeat with two Todos overdue, which is one row of the Agenda's Overdue. */

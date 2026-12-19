@@ -232,10 +232,25 @@ describe("overdue", () => {
       { seriesId: "ser_r", periodStart: "2026-03-01", todoId: "TSK-20", dueAt: at("2026-03-02", "00:00"), outcome: null, closedAt: null, status: "backlog" },
       { seriesId: "ser_r", periodStart: "2026-03-02", todoId: "TSK-21", dueAt: at("2026-03-03", "00:00"), outcome: null, closedAt: null, status: "backlog" },
     ] })
-    showAgenda(() => ({ overdue: [due("TSK-20", at("2026-03-02", "00:00"), { title: "Weekly review", dateOnly: true })] }), undefined, [repeat])
+    showAgenda(() => ({ overdue: [due("TSK-20", at("2026-03-02", "00:00"), { title: "Weekly review", dateOnly: true })], boards: [{ slug: "ops", displayName: "Personal", hue: 1 }] }), undefined, [repeat])
     const section = within(await screen.findByRole("region", { name: "Overdue" }))
     await waitFor(() => expect(section.getAllByTestId("overdue-row")).toHaveLength(1))
-    expect(section.getByRole("button", { name: /Overdue: Weekly review.*Repeating, ×2 overdue/ })).toBeTruthy()
+    expect(section.getByRole("button", { name: /Overdue: Weekly review.*Personal · Repeating, ×2 overdue/ })).toBeTruthy()
+    // Its Todo holds no time on the page, and the server does not list it as needing any: it is planned somewhere (the other calendar, a later page), so no Place.
+    expect(section.queryByRole("button", { name: /^Place / })).toBeNull()
+  })
+
+  it("offers Place on a must-do repeat only when the server lists its Todo as needing time", async () => {
+    const repeat = seriesFixture({ id: "ser_r", occurrences: [
+      { seriesId: "ser_r", periodStart: "2026-03-01", todoId: "TSK-20", dueAt: at("2026-03-02", "00:00"), outcome: null, closedAt: null, status: "backlog" },
+      { seriesId: "ser_r", periodStart: "2026-03-02", todoId: "TSK-21", dueAt: at("2026-03-03", "00:00"), outcome: null, closedAt: null, status: "backlog" },
+    ] })
+    showAgenda(() => ({
+      overdue: [due("TSK-20", at("2026-03-02", "00:00"), { title: "Weekly review", dateOnly: true })],
+      unscheduled: [{ todoId: "TSK-20", title: "Weekly review", dueAt: null, estimateKind: null, remainingMin: 30, reason: null }],
+    }), undefined, [repeat])
+    const section = within(await screen.findByRole("region", { name: "Overdue" }))
+    expect((await section.findByRole("button", { name: /^Place / })).getAttribute("aria-label")).toBe("Place Weekly review")
   })
 })
 

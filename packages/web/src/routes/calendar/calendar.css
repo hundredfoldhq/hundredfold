@@ -372,15 +372,22 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ag__r { display: flex; align-items: center; gap: 8px; }
 .cal-ag__r > .cal-pl__r { flex: 1; width: auto; }
 .cal-ag .cal-pl__r { min-height: 40px; padding-block: 3px; font-size: 14px; }
-.cal-ag .cal-pl__r > i { width: auto; min-width: 60px; }
-.cal-ag .cal-pl__r[data-now] > i { width: auto; min-width: 52px; margin-right: 8px; }
+/* Every row is a time column, a mark column and the words: the columns are one width in every row, so the titles start at one x whatever the mark and
+ * whatever the time says. The time it is takes the place of the start in a pill that fills the column less a gap. The Overdue section may set a wider
+ * time column for a date with a year, for all its rows. */
+.cal-ag { --ag-time: 64px; --ag-mark: 20px; }
+.cal-ag .cal-pl__r { gap: 8px; }
+.cal-ag .cal-pl__r > i { flex: none; box-sizing: border-box; width: var(--ag-time); }
+.cal-ag .cal-pl__r[data-now] > i { width: calc(var(--ag-time) - 8px); margin-right: 8px; padding-inline: 0; }
+.cal-ag .cal-pl__r > .cal-dot { margin-inline: calc((var(--ag-mark) - 8px) / 2); }
+.cal-ag .cal-pl__r > .cal-ag__m { margin-inline: calc((var(--ag-mark) - 14px) / 2); }
 .cal-ag .cal-pl__r .truncate { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
 .cal-ag .cal-pl__r small { overflow: visible; white-space: normal; text-overflow: clip; }
 .cal-ag .cal-pl__r[data-late] :is(i, small, .cal-ag__m, .block) { color: var(--danger-soft-foreground); }
 .cal-ag .cal-pl__r[data-late] .block { font-weight: 600; }
 .cal-ag__m { flex: none; }
 .cal-pl__e { flex: none; margin-left: auto; padding-left: 8px; font-size: 13px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--cal-ink2); }
-.cal-ag__fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0 6px; border-radius: 8px; font-size: 13px; color: var(--cal-ink2); }
+.cal-ag__fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0; border-radius: 8px; font-size: 13px; color: var(--cal-ink2); }
 .cal-ag__fold > span { margin-left: 4px; }
 .cal-ag__fold svg { flex: none; transition: transform 120ms; }
 .cal-ag__fold[aria-expanded="true"] > svg:first-child:last-of-type, .cal-ag__fold[aria-expanded="true"] > svg:first-child:nth-last-child(2) { transform: rotate(90deg); }
@@ -396,6 +403,11 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ag__quiet .cal-ag__n { grid-column: 1; }
 .cal-ag__note { padding: 16px 20px 20px; font-size: 13px; color: var(--cal-ink2); }
 .cal-ag__note:empty { padding-block: 40px; }
+/* Where there is room the detail is on the title's line, and wraps under it only when the line is full. */
+@container cal-ag (min-width: 700px) {
+  .cal-ag .cal-pl__r > span:last-of-type { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+  .cal-ag .cal-pl__r > span:last-of-type > small { display: inline; }
+}
 @container cal-ag (max-width: 699px) {
   .cal-ag__day { display: block; padding: 0 16px 6px; }
   .cal-ag__h { top: 0; z-index: 1; padding: 6px 0 2px; background: var(--surface); }
@@ -406,7 +418,6 @@ button.cal-ghost { display: flex; align-items: flex-start; }
   .cal-ag__w { display: none; }
   .cal-ag__p { display: inline; }
   .cal-ag .cal-pl__r { min-height: 48px; padding-block: 4px; font-size: 15px; }
-  .cal-ag .cal-pl__r > i { width: auto; min-width: 56px; }
   .cal-ag__fold { min-height: 44px; font-size: 14px; }
   .cal-ag__ov { min-height: 44px; font-size: 18px; }
   .cal-ag__ov small { display: inline; margin-left: 8px; font-size: 14px; }

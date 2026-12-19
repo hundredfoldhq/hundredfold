@@ -209,6 +209,8 @@ export function placementView(query: PlacementQuery): PlacementView {
   leaveUnmarked(db, states, snapshot.timeZone);
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
+  // Time another calendar keeps by hand for this one's Todos is planned work too: it holds the Todo, and is when it is next planned.
+  const planned = [...snapshot.blocks, ...(snapshot.elsewhere ?? [])];
   const external = externalIn(db, owner, snapshot.timeZone, range, snapshot.blocks);
   return {
     external,
@@ -221,9 +223,8 @@ export function placementView(query: PlacementQuery): PlacementView {
     changedSinceSeen: changedSinceSeen(db, owner, now),
     states,
     unplaced: new Map((result?.unplaced ?? []).map((item) => [item.todoId, item.why])),
-    // Time another calendar keeps by hand for this one's Todos is planned work too.
-    held: new Set([...snapshot.blocks, ...(snapshot.elsewhere ?? [])].filter((block) => block.end > at).map((block) => block.todoId)),
-    nextBlock: nextBlocks(snapshot.blocks, now),
+    held: new Set(planned.filter((block) => block.end > at).map((block) => block.todoId)),
+    nextBlock: nextBlocks(planned, now),
   };
 }
 

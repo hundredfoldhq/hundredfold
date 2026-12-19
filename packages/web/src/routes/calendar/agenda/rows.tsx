@@ -120,13 +120,16 @@ function RepeatRow({ row, context }: { row: Extract<OverdueRow, { kind: "repeat"
   const { open, disabled } = useOpenRepeat(context.owner, context.sheet, row.series.id, button)
   const { data, now, zone, today } = context
   const title = seriesTitle(row.series)
-  // The repeat's own Todo has no row in `overdue` to carry `nextBlock` (a period end nobody set is left out of it), so this reads the blocks loaded.
-  // That is enough by default: the planner places inside its horizon (14 days unless it is set higher, up to 60), which the first page (32 days on)
-  // holds. A block a person pinned later than that, or placed past it with a horizon over 32, on a page not yet read, shows "Place" for a Todo that is planned.
+  // The repeat's own Todo has no row in `overdue` to carry `nextBlock` (a period end nobody set is left out of it), so when it is planned is read from
+  // the blocks loaded; and whether it needs a time at all from the server: `unscheduled` leaves out a Todo that holds a block anywhere, on any page
+  // or on the other calendar, so Place is offered only for a Todo the server says has none.
   const next = data.blocks.filter((block) => block.todoId === row.head.todoId && Date.parse(block.end) > now && !isDone(block)).map((block) => block.start).sort()[0]
   const holder = row.series.template.assignee
+  const place = next === undefined && !holder && data.unscheduled.some((one) => one.todoId === row.head.todoId)
   const board = boardLook(data, row.series.board).name
-  const said = [board, "Repeating", stackText(row.count), next && plannedText(next, zone, today), !next && holder && `With ${context.nameOf(holder)}`].filter(Boolean).join(", ")
+  const kind = [board, "Repeating"].filter(Boolean).join(" · ")
+  const later = next ? plannedText(next, zone, today) : holder ? `With ${context.nameOf(holder)}` : ""
+  const said = [[kind, stackText(row.count)].filter(Boolean).join(", "), later].filter(Boolean).join(" · ")
   return (
     <li className="cal-ag__r" data-testid="overdue-row">
       <button ref={button} type="button" disabled={disabled} aria-label={`Overdue: ${title}, ${said}`} data-late="" className="cal-pl__r" onClick={open}>
@@ -134,7 +137,7 @@ function RepeatRow({ row, context }: { row: Extract<OverdueRow, { kind: "repeat"
         <TriangleAlert size={14} aria-hidden className="cal-ag__m" />
         <span><span className="block">{title}</span><small>{said}</small></span>
       </button>
-      {!next && !holder && <PlaceControl item={placeable(data, row.head.todoId, title)} sheet={context.sheet} drop={context.drop} pill />}
+      {place && <PlaceControl item={placeable(data, row.head.todoId, title)} sheet={context.sheet} drop={context.drop} pill />}
     </li>
   )
 }
@@ -144,12 +147,17 @@ function RepeatRow({ row, context }: { row: Extract<OverdueRow, { kind: "repeat"
 /** Rows of Overdue shown before the rest are counted. */
 export const OVERDUE_ROWS = 5
 
+/** The day a row of Overdue fell due. */
+const dayDue = (row: OverdueRow, zone: string): string => (row.kind === "repeat" ? row.head.periodStart : deadlineDay(row.deadline, zone))
+
 export function OverdueSection({ rows, context }: { rows: readonly OverdueRow[]; context: AgendaContext }) {
   const open = context.open.has("overdue")
   const shown = open ? rows : rows.slice(0, OVERDUE_ROWS)
   const more = rows.length - shown.length
+  // A date with a year is wider than one without: the time column is wider for every row of the section, so its titles still line up.
+  const yeared = rows.some((row) => dayDue(row, context.zone).slice(0, 4) !== context.today.slice(0, 4))
   return (
-    <section aria-label="Overdue" className="cal-ag__day cal-ag__over" data-late="" data-testid="agenda-overdue">
+    <section aria-label="Overdue" className="cal-ag__day cal-ag__over" data-late="" data-testid="agenda-overdue" style={yeared ? ({ "--ag-time": "84px" } as React.CSSProperties) : undefined}>
       <h2 className="cal-ag__h">
         <span className="cal-ag__ov"><TriangleAlert size={16} aria-hidden /><span>Overdue<small>{rows.length} {rows.length === 1 ? "Todo" : "Todos"}</small></span></span>
       </h2>
