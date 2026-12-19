@@ -377,7 +377,7 @@ button.cal-ghost { display: flex; align-items: flex-start; }
  * time column for a date with a year, for all its rows. */
 .cal-ag { --ag-time: 64px; --ag-mark: 20px; }
 .cal-ag .cal-pl__r { gap: 8px; }
-.cal-ag .cal-pl__r > i { flex: none; box-sizing: border-box; width: var(--ag-time); }
+.cal-ag .cal-pl__r > i { flex: none; box-sizing: border-box; width: var(--ag-time); white-space: nowrap; }
 .cal-ag .cal-pl__r[data-now] > i { width: calc(var(--ag-time) - 8px); margin-right: 8px; padding-inline: 0; }
 .cal-ag .cal-pl__r > .cal-dot { margin-inline: calc((var(--ag-mark) - 8px) / 2); }
 .cal-ag .cal-pl__r > .cal-ag__m { margin-inline: calc((var(--ag-mark) - 14px) / 2); }
@@ -405,7 +405,7 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ag__note:empty { padding-block: 40px; }
 /* Where there is room the detail is on the title's line, and wraps under it only when the line is full. */
 @container cal-ag (min-width: 700px) {
-  .cal-ag .cal-pl__r > span:last-of-type { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+  .cal-ag .cal-pl__r > span:last-of-type { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; overflow-wrap: anywhere; }
   .cal-ag .cal-pl__r > span:last-of-type > small { display: inline; }
 }
 @container cal-ag (max-width: 699px) {

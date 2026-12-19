@@ -196,6 +196,14 @@ describe("overdue", () => {
     expect(old!.textContent).toContain("2 Oct 2025")
     expect(recent!.textContent).toContain("10 Feb")
     expect(recent!.textContent).not.toContain("2026")
+    // The time column is wider for the whole section, so its titles line up; a section with no year keeps the usual one.
+    expect(screen.getByTestId("agenda-overdue").style.getPropertyValue("--ag-time")).toBe("92px")
+  })
+
+  it("keeps the usual time column when no date in Overdue has a year", async () => {
+    showAgenda(() => ({ overdue: [late("TSK-new", "2026-02-10")] }))
+    await screen.findByRole("region", { name: "Overdue" })
+    expect(screen.getByTestId("agenda-overdue").style.getPropertyValue("--ag-time")).toBe("")
   })
 
   it("comes first, in red, and shows five rows and then how many more, which open in place", async () => {

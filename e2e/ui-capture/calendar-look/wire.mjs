@@ -97,7 +97,7 @@ export function calendar(patch = {}) {
     // Past their deadline, whatever days are read. The first fell due in an earlier year, so its date says the year, and has no time planned. The second is planned for Thursday (its block is on that day below); the repeat, a Todo
     // that has none, is the one row of the Weekly review's Todos (SERIES_REPLY's `weekly review`).
     overdue: [{
-      todoId: idOf('Renew the office lease', 'personal'), board: 'personal', title: 'Renew the office lease', dueAt: iso(1, 17 * 60, MONTH - 13), dateOnly: false, kind: 'hard', state: 'missed',
+      todoId: idOf('Renew the office lease', 'personal'), board: 'personal', title: 'Renew the office lease', dueAt: iso(30, 17 * 60, MONTH - 13), dateOnly: false, kind: 'hard', state: 'missed',
       employee: null, nextBlock: null,
     }, {
       todoId: idOf('Send the supplier forms', 'support'), board: 'support', title: 'Send the supplier forms', dueAt: iso(2, 17 * 60), dateOnly: false, kind: 'soft', state: 'missed',
