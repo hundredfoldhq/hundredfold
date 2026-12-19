@@ -155,6 +155,17 @@ describe("the phone's day swipe", () => {
     expect(selected()).toMatch(/^Friday 6 Mar/)
   })
 
+  it("steps nothing for reduced motion either when a scroll drifts sideways after it was a scroll", () => {
+    reducedMotion(true)
+    const day = screen.getByTestId("phone-day")
+    fireEvent.touchStart(day, { touches: [touch(200, 520)] })
+    fireEvent.touchMove(day, { touches: [touch(200, 480)] })
+    fireEvent.touchMove(day, { touches: [touch(80, 480)] })
+    fireEvent.touchEnd(day, { changedTouches: [touch(80, 480)] })
+    expect(layer().getAttribute("style") ?? "").toBe("")
+    expect(selected()).toMatch(/^Friday 6 Mar/)
+  })
+
   it("steps a swipe from the screen's edge as it always did, with nothing to slide", () => {
     swipe([10, 300], [160, 300])
     expect(layer().getAttribute("style") ?? "").toBe("")

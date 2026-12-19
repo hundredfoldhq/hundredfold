@@ -95,11 +95,12 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
       onTouchMove: (event: React.TouchEvent) => {
         const now = press.current
         const element = layer.current
-        if (!now || !now.follows || !element || calm()) return
+        if (!now || !now.follows || !element) return
         const dx = event.touches[0]!.clientX - now.x
         const dy = event.touches[0]!.clientY - now.y
         if (!now.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= AXIS_LOCK_PX) now.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y"
-        if (now.axis !== "x") return
+        // The axis locks with reduced motion too, so a scroll that drifts sideways still steps nothing when it lifts; only the layer stays put.
+        if (now.axis !== "x" || calm()) return
         const width = element.clientWidth || window.innerWidth
         Object.assign(element.style, { transition: "none", transform: `translateX(${Math.max(-width, Math.min(width, dx))}px)` })
       },
