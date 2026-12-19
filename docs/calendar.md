@@ -570,7 +570,7 @@ names a private board the chat is not on, it says a reason is withheld. It is ma
 can be changed or removed there; removing it sets the file's `employee` to `null` in the same action, and the reply says so. The run
 itself stays what it was: the calendar's two tools, the shipped skill and your rules. A calendar that was on before the planner existed
 is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
-several owner accounts still share the operator (say which account is the operator first), or for a board member, and turning the
+several owner accounts still share the operator (say which account is the operator first), or for a board member (who chooses one of their own employees instead, below), and turning the
 calendar on works as it did, with `employee: null`. Turning it off and on again makes no second one while the first is named in the
 file. It is made on an engine the operator allows (`calendar.runs.allowed`), the instance's default first. Its file records no model, so
 it follows the instance's default model and changing that holds no calendar; only where the operator's list of models leaves the
@@ -580,6 +580,13 @@ where to change it; it is never swapped for another. Before its name is written 
 it: if the planner would give it a problem it did not have, the planner is taken back and you are told why, with the calendar left as it was. The employee itself needs no place in
 `calendar.runs.allowed.employees`. A file that names another person's employee, or a file in a personal department that none of
 their rows backs, is refused when it is saved and when a run starts.
+
+**A board member's scheduler** has no planner made for it. While an owner has the member's employees on, the member chooses one of their own
+employees to run it, under **Scheduler → Employee** in Settings → Calendar (no company employee or anyone else's, whatever
+`calendar.runs.allowed.employees` lists). The run is held to the calendar's two tools, uses the employee's engine and model (which the owners ticked
+for that member, and are checked again as each run starts), and counts against the member's monthly limit like their other runs. Never allowed,
+turned off, or the employee removed: the scheduler goes on without an employee, as it always did, and the row says why. It runs on the
+employee again when their employees are turned back on.
 
 A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times,
 blocks with work marked done, blocks that have started, or blocks starting within the next hour (unless something now
@@ -788,7 +795,7 @@ and cover only their own calendar.
 | **Working time** | Your time zone, and the schedules work may use. A member's time zone is in their account menu |
 | **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
 | **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
-| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The **planner**, your own employee that runs it, is named with a link to a chat with it; a calendar that was on before has **Add the planner**, which makes it, and each refusal is said in words (several owners still sharing the operator, a config file that has problems or would hold the runs back, no engine a run can be confined on allowed under `calendar.runs.allowed.engines`). A planner whose file names no model says it follows the default model. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
+| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The **planner**, your own employee that runs it, is named with a link to a chat with it; a calendar that was on before has **Add the planner**, which makes it, and each refusal is said in words (several owners still sharing the operator, a config file that has problems or would hold the runs back, no engine a run can be confined on allowed under `calendar.runs.allowed.engines`). A planner whose file names no model says it follows the default model. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names. A board member chooses one of their own employees, or none, once their owners have their employees on; otherwise the row says their scheduler plans without one, and why |
 | **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own employees (`3 runs, 2 chats, $2.40`), a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
 | **Config file** | The whole file, and the place for [your rules](#your-rules) |
 
@@ -1133,7 +1140,7 @@ socket they already have is sent only the words and changes of their own chats.
   in a list, a search, the cost report, a feed or a socket.
 - **An owner can stop** one chat, or every chat of the member's that runs or waits. The member is told it was an owner; a stop where nothing runs or waits records nothing.
 - **Turning their employees off, disabling the account and deleting it** each end what is running and start nothing. Turning them off keeps
-  the chats and the scheduler goes on without an employee; disabling and switching on again finds everything as it was; deleting takes the
+  the chats and the scheduler goes on without an employee (the one they chose is used again when they are turned back on); disabling and switching on again finds everything as it was; deleting takes the
   employees away and leaves the chats stored, which nobody can open.
 - **A member made an owner** has their held chats stopped. They read them in their own list, as any chat, and cannot write in them: a new chat
   is free. **An owner made a member** has what runs of theirs stopped, and the chats they had as an owner do not open for them.

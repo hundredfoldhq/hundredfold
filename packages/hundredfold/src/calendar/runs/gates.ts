@@ -10,8 +10,9 @@ import { initDb } from "../../shared/db.js";
 import { engineAvailable, isKnownEngine } from "../../shared/models.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 import { scopedDepartmentOf } from "../../work-items/department-scope.js";
-import { memberEmployeesAreOff } from "../../sessions/held/member-allowance.js";
-import { employeeStanding } from "../privacy/personal-employees.js";
+import { mayChoose, memberEmployeesAreOff, readAllowance } from "../../sessions/held/member-allowance.js";
+import { standingOf } from "../../sessions/held/standing.js";
+import { employeeStanding, removedEmployeeRefusal } from "../privacy/personal-employees.js";
 import { declaredModelOf, isOwnEmployee } from "../own-employee.js";
 import { addDays, localDate, startOfDay } from "../time.js";
 import { fillSettings, inspectConfig, readConfigText, rulesOf, type ConfigIssue, type RunSettings } from "./config.js";
@@ -58,18 +59,36 @@ function employeeProblems(config: HundredfoldConfig, settings: RunSettings, owne
   const db = initDb();
   const ordinary = employeeStanding(db, name).kind === "ordinary";
   const own = !ordinary && isOwnEmployee(db, owner, name);
+  // A board member's scheduler runs on one of their own employees or on none: no company employee, whatever the operator's list says.
+  if (standingOf(db, owner) === "member" && !own) return [`employee ${name} is not one of this person's own employees, and a board member's scheduler runs on one of those or on none`];
   if (!ordinary && !own) return [`employee ${name} is not one of this calendar's person's own employees, and a calendar names no other person's`];
   if (ordinary && !allowList(config).employees.includes(name)) return [`employee ${name} is not one the operator allows (calendar.runs.allowed.employees)`];
-  return employeeFileProblems(config, settings, name, own);
+  return employeeFileProblems(config, settings, owner, name, own);
+}
+
+/**
+ * A board member's employee runs on an engine and a model their owners ticked, as in a chat: for a member the owners' ticks are the list,
+ * and the operator's engine and model lists for a person's own employee (`ownEmployeeProblems`) are not asked a second time. It is judged
+ * on what the run will really use, so a file that sets another engine or model than the employee's does not get round it (an engine or
+ * model the file names is still held to the operator's lists, `engineProblems` and `modelProblems`). Where it is not ticked (any more)
+ * the run is held with the reason, and nothing is swapped.
+ */
+function memberTickProblems(config: HundredfoldConfig, settings: RunSettings, owner: string, employee: Employee): string[] {
+  const allowance = readAllowance(initDb(), owner);
+  const { engine, model } = resolveRunner(config, settings);
+  if (model === undefined) return [`employee ${employee.name} has no model set, so it cannot run: pick one of the models this person's owners have allowed`];
+  if (!mayChoose(allowance, engine, undefined)) return [`employee ${employee.name} runs on ${engine}, which this person's owners have not allowed`];
+  return mayChoose(allowance, engine, model) ? [] : [`employee ${employee.name} runs on the model ${model}, which this person's owners have not allowed`];
 }
 
 /** What is wrong with an employee that may be named: it must be there, outside a scoped department, and on an engine a run can be confined on. */
-function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, name: string, own: boolean): string[] {
+function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, owner: string, name: string, own: boolean): string[] {
   const employee = orgRegistry(config).get(name);
   if (!employee) return [`employee ${name} does not exist`];
   if (scopedDepartmentOf(name)) return [`employee ${name} belongs to a department-scoped department, which the calendar is closed to`];
   const confined = settings.engine === null && !isWalkEngine(employee.engine) ? [`employee ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
-  return [...(own ? ownEmployeeProblems(config, settings, employee) : []), ...confined];
+  const judged = !own ? [] : standingOf(initDb(), owner) === "member" ? memberTickProblems(config, settings, owner, employee) : ownEmployeeProblems(config, settings, employee);
+  return [...judged, ...confined];
 }
 
 /**
@@ -159,13 +178,22 @@ export interface ConfigCheck {
 
 const about = (key: string, messages: string[]): ConfigIssue[] => messages.map((message) => ({ message, key, line: null }));
 
+/** Why a board member's scheduler goes on without the employee its file names, or undefined where it runs on it (or the calendar is not a member's). */
+export function memberEmployeeNotUsed(owner: string, name: string): string | undefined {
+  const db = initDb();
+  if (standingOf(db, owner) !== "member") return undefined;
+  if (memberEmployeesAreOff(db, owner)) return "this person's employees are not turned on, so runs go without one";
+  return removedEmployeeRefusal(db, name) ? "it was removed, so runs go without one" : undefined;
+}
+
 /** A config file's text against what the instance allows. */
 export function checkConfigText(config: HundredfoldConfig, text: string, owner: string): ConfigCheck {
   const read = inspectConfig(text);
   const named = fillSettings(read.set);
-  // A board member whose employees are not on (never allowed, or turned off) has the scheduler without one, whatever the file names:
-  // it is no problem and the file is left as it is.
-  const ignored = named.employee !== null && memberEmployeesAreOff(initDb(), owner) ? named.employee : null;
+  // A board member whose employees are not on (never allowed, or turned off), or whose named employee was removed, has the scheduler without
+  // one, whatever the file names: it is no problem and the file is left as it is.
+  const ignoredWhy = named.employee === null ? undefined : memberEmployeeNotUsed(owner, named.employee);
+  const ignored = ignoredWhy === undefined ? null : named.employee;
   const settings = ignored === null ? named : { ...named, employee: null };
   const policy = [...about("employee", employeeProblems(config, settings, owner)), ...about("engine", engineProblems(config, settings))];
   const issues = [...read.issues, ...policy, ...(policy.length > 0 ? [] : about("model", modelProblems(config, settings)))];
@@ -175,7 +203,7 @@ export function checkConfigText(config: HundredfoldConfig, text: string, owner: 
     problems: issues.map((issue) => issue.message),
     issues,
     warnings: [
-      ...(ignored === null ? [] : [`employee ${ignored} is not used: this person's employees are not turned on, so runs go without one`]),
+      ...(ignored === null ? [] : [`employee ${ignored} is not used: ${ignoredWhy}`]),
       ...(missing ? [`${engine} is not installed here, so runs are skipped until it is`] : []),
     ],
     settings,

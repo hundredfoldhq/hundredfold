@@ -90,14 +90,50 @@ describe('the planner', () => {
     expect(screen.queryByRole('button', { name: 'Add the planner' })).toBeNull()
   })
 
-  it("tells a board member the scheduler plans without an employee of its own, and where their own employees are", async () => {
-    planner = { employee: null, offer: false, unavailable: 'board_member' }
+  it("tells a board member never allowed employees that the scheduler plans without one, and where their own employees are", async () => {
+    planner = { employee: null, offer: false, unavailable: 'board_member', member: { allowance: 'never', notUsed: null, choices: [] } }
     show()
     const note = await screen.findByTestId('planner-unavailable')
-    expect(note.textContent).toMatch(/without an employee of its own/)
-    expect(note.textContent).not.toMatch(/come later|once an owner/i)
+    expect(note.textContent).toMatch(/plans your calendar without an employee of its own/)
+    expect(note.textContent).toMatch(/Once an owner allows employees of your own/)
     expect(within(note).getByRole('link', { name: 'Your employees' }).getAttribute('href')).toBe('/employees')
     expect(screen.queryByRole('button', { name: 'Add the planner' })).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Scheduler employee' })).toBeNull()
+  })
+
+  it('says a member whose employees are turned off plans without one, and that it comes back', async () => {
+    planner = { employee: 'pat', offer: false, unavailable: 'board_member', member: { allowance: 'off', notUsed: "this person's employees are not turned on, so runs go without one", choices: [] } }
+    show()
+    expect((await screen.findByTestId('planner-unavailable')).textContent).toMatch(/turned off, so your scheduler plans your calendar without one.*again when an owner turns them back on/)
+    expect(screen.queryByRole('combobox', { name: 'Scheduler employee' })).toBeNull()
+  })
+
+  it('lets a member whose employees are on choose one of their own, and refused ones are shown with their reason and cannot be picked', async () => {
+    planner = {
+      employee: null, offer: false, unavailable: 'board_member',
+      member: {
+        allowance: 'on', notUsed: null,
+        choices: [
+          { name: 'pat', displayName: 'Pat', engine: 'claude', model: 'sonnet', refusal: null },
+          { name: 'sal', displayName: 'Sal', engine: 'opencode', model: 'x', refusal: 'employee sal runs on opencode, which this person\'s owners have not allowed' },
+        ],
+      },
+    }
+    show()
+    const select = (await screen.findByRole('combobox', { name: 'Scheduler employee' })) as HTMLSelectElement
+    const options = Array.from(select.options).map((option) => [option.textContent, option.disabled])
+    expect(options).toEqual([['None: a plain scheduler', false], ['Pat (Claude · sonnet)', false], ['Sal (opencode · x)', true]])
+    expect((await screen.findByTestId('planner-choice-refusals')).textContent).toMatch(/Sal cannot run your scheduler: employee sal runs on opencode/)
+    fireEvent.change(select, { target: { value: 'pat' } })
+    await waitFor(() => expect(asked.some((call) => call.method === 'PATCH' && call.url.startsWith('/api/calendar/config'))).toBe(true))
+    expect(asked.find((call) => call.method === 'PATCH')!.body).toMatchObject({ set: { employee: 'pat' } })
+  })
+
+  it('says why the scheduler goes on without the employee the file names, and leads to Your employees where they have none', async () => {
+    planner = { employee: 'pat', offer: false, unavailable: 'board_member', member: { allowance: 'on', notUsed: 'employee pat is not used: it was removed, so runs go without one', choices: [] } }
+    show()
+    expect((await screen.findByTestId('planner-not-used')).textContent).toMatch(/plans without pat: it was removed, so runs go without one/)
+    expect(within(screen.getByTestId('planner-unavailable')).getByRole('link', { name: 'Your employees' }).getAttribute('href')).toBe('/employees')
   })
 
   it('draws nothing where the calendar is off or the gateway does not say', async () => {

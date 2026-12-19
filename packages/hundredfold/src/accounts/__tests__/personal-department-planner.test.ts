@@ -105,10 +105,11 @@ describe("where none may be made", () => {
     expect(reply.status, reply.text).toBe(200);
     expect(reply.body.enabled).toBe(true);
     expect(reply.body.plannerMade).toEqual({ made: false, reason: "board_member", employee: null });
-    expect(reply.body.planner).toEqual({ employee: null, offer: false, unavailable: "board_member" });
+    // A member never has one made for them; they choose one of their own, and say so here once their owners have their employees on.
+    expect(reply.body.planner).toEqual({ employee: null, offer: false, unavailable: "board_member", member: { allowance: "never", notUsed: null, choices: [] } });
     expect([rows(), employeeFiles()]).toEqual(before);
     expect(fs.readFileSync(calendarFile({ slot: `user:${member.userId}` }), "utf-8")).toBe(template());
-    // Nor is one offered, or made by asking: a member's scheduler plans without one.
+    // Nor is one offered, or made by asking.
     expect([(await mel("POST", "/api/calendar/planner", {})).status >= 400, rows()]).toEqual([true, before[0]]);
   });
 
@@ -593,10 +594,11 @@ describe("what starts a run as an employee", () => {
     expect(reachRefusalFor(h.db, "found-in-the-folder", slots("@operator"))?.message).toMatch(/started by nothing/);
     fs.rmSync(fileOf(s.opBoard, "found-in-the-folder"), { force: true });
     await personal.reloadOrg(h);
-    // A person who is no longer an active owner has none started by a run: their employees are a board member's now, which a run does not reach.
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
     try {
-      expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))?.message).toMatch(/one of a board member's own employees/);
+      // A person who is no longer an active owner has a board member's employees now: only a run on their own calendar reaches them, and no other person's run does.
+      expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))).toBeUndefined();
+      expect(reachRefusalFor(h.db, "planner-2", slots("@operator"))?.message).toMatch(/one of a board member's own employees/);
     } finally {
       h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
     }
@@ -606,6 +608,36 @@ describe("what starts a run as an employee", () => {
     expect(refused).toMatchObject({ ok: false, status: 403 });
     const unsaid = await spawnSession(h.context, { prompt: "plan", employee: "planner" });
     expect(unsaid).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("starts the employee of a person who is no longer an owner, held to the run's tools, while their owners have their employees on", async () => {
+    const { checkConfigText, resolveRunner } = await import("../../calendar/runs/gates.js");
+    const { spawnInput } = await import("../../calendar/runs/session.js");
+    const { spawnSession } = await import("../../gateway/spawn-session.js");
+    const { getHold } = await import("../../sessions/held/held-sessions.js");
+    const { allowMember } = await import("../../sessions/held/member-allowance.js");
+    const config = h.context.getConfig();
+    const owner = s.other.slot;
+    h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
+    try {
+      allowMember(h.db, owner, { limitUsd: 50, engines: ["claude"], models: ["sonnet"], account: null }, "@operator");
+      const check = checkConfigText(config, seeded("planner-2"), owner);
+      expect(check.problems).toEqual([]);
+      expect(check.settings.employee).toBe("planner-2");
+      const runner = resolveRunner(config, check.settings);
+      const input = spawnInput({ runId: "run-of-a-member-employee", owner, trigger: "manual", rules: "" }, runner, () => undefined);
+      const started = await spawnSession(h.context, input);
+      expect(started.ok, JSON.stringify(started)).toBe(true);
+      if (!started.ok) return;
+      expect(started.session.employee).toBe("planner-2");
+      expect(getHold(started.session.id)).toMatchObject({ person: owner, toolset: "calendar-run" });
+      // Nobody else's run starts it, and a start that says nothing of who asked does not either.
+      const elsewhere = await spawnSession(h.context, { ...input, starter: { kind: "run", slots: ["@operator"] } });
+      expect(elsewhere).toMatchObject({ ok: false, status: 403 });
+    } finally {
+      h.db.prepare("DELETE FROM member_employee_allowance WHERE person = ?").run(owner);
+      h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
+    }
   });
 
   it("starts no employee of a person who is no longer an owner: their own calendar's run goes ahead as a run with none, held, on the instance's own engine and model", async () => {
@@ -619,10 +651,10 @@ describe("what starts a run as an employee", () => {
     const owner = s.other.slot;
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
     try {
-      // No run, on any calendar, reaches their employee: not their own calendar's, and not an owner's.
-      for (const calendar of [owner, "@operator"]) expect(reachRefusalFor(h.db, "planner-2", runStarter(calendar))?.code, calendar).toBe("personal_employee");
-      // A file that still names it is no config problem for a person whose employees are not on (C96 supersedes the rule that made it
-      // one for them): the name is ignored, with a warning, the file is left as it is, and the run goes ahead without an employee.
+      // Only a run on their own calendar reaches their employee, and not an owner's.
+      expect(reachRefusalFor(h.db, "planner-2", runStarter(owner))).toBeUndefined();
+      expect(reachRefusalFor(h.db, "planner-2", runStarter("@operator"))?.code).toBe("personal_employee");
+      // A file that still names it is no config problem for a person whose employees are not on (C96): the name is ignored, with a warning, the file is left as it is, and the run goes ahead without an employee.
       const named = checkConfigText(config, seeded("planner-2"), owner);
       expect(named.problems).toEqual([]);
       expect(named.warnings).toEqual([expect.stringMatching(/employee planner-2 is not used.*without one/)]);

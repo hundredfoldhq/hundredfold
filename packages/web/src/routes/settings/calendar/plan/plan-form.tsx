@@ -125,7 +125,7 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
 export function Scheduler({ settings, locked, onChange, allowed, planner }: Props & { allowed: CalendarConfigWire["allowed"]; planner?: PlannerWire }) {
   return (
     <Section title="Scheduler">
-      <PlannerRow planner={planner} />
+      <PlannerRow planner={planner} settings={settings} locked={locked} onChange={onChange} />
       <fieldset disabled={locked} className="contents">
         <SwitchRow
           label="AI runs"
