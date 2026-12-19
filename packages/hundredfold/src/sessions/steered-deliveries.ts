@@ -8,7 +8,7 @@ import { completePendingQueueItem, getQueueItem } from "./queue-item-registry.js
  *
  * The row waits in its lane behind that turn. What became of the hand-over
  * settles it:
- * - taken in ("steered"): the row is completed in the store the moment that is
+ * - taken in ("steered"), or run by the engine right after that turn ("next-turn"): the row is completed in the store the moment that is
  *   known, so the lane skips it and a restart does not replay it as a turn. The
  *   transcript keeps the message.
  * - taken back out ("withdrawn", or a failed hand-over): the row runs as a turn
@@ -57,7 +57,7 @@ function forgetDeadRows(): void {
 }
 
 /**
- * A row still parked whose input a turn took in is finished at once; a row that
+ * A row still parked whose input the engine has is finished at once; a row that
  * can no longer start (cancelled, completed, gone) has nothing left to wait for.
  * One a slot already claimed is left to that slot, and so is a withdrawn one.
  *
@@ -67,7 +67,7 @@ function forgetDeadRows(): void {
  */
 function onOutcome(queueItemId: string, outcome: SteerOutcome): void {
   const status = getQueueItem(queueItemId)?.status;
-  const finished = outcome === "steered" && status === "pending" && completePendingQueueItem(queueItemId);
+  const finished = outcome !== "withdrawn" && status === "pending" && completePendingQueueItem(queueItemId);
   if (finished || (status !== "pending" && status !== "running")) steered.delete(queueItemId);
 }
 

@@ -198,7 +198,13 @@ export function reportsTurnProgress(engine: Engine): engine is TurnProgressEngin
 }
 
 /** What became of an input handed to a running turn with {@link SteerableEngine.steer}. */
-export type SteerOutcome = "steered" | "withdrawn";
+export type SteerOutcome =
+  /** The running turn took it in. */
+  | "steered"
+  /** The turn ended first and the input could not be taken back: the engine runs it by itself, right after that turn. */
+  | "next-turn"
+  /** Taken back out, or never given to a turn: the caller runs it as a turn of its own. */
+  | "withdrawn";
 
 /**
  * An engine that can hand a new input to a turn already running, so the model
@@ -212,11 +218,11 @@ export interface SteerableEngine extends Engine {
   canSteer(sessionId: string): boolean;
   /**
    * Hand `prompt` to the turn running in this session. Resolves `"steered"`
-   * once the turn has taken the input in, or when the turn ended and the input
-   * could no longer be taken back (the engine has it either way, so running it
-   * again would deliver it twice). Resolves `"withdrawn"` when the turn ended
-   * without taking it and it was taken back out, or when no turn could take it:
-   * the caller then runs it as a turn of its own. Never rejects.
+   * once the turn has taken the input in, and `"next-turn"` when the turn ended
+   * first and the input could no longer be taken back. The engine has it in both
+   * cases, so running it again would deliver it twice. Resolves `"withdrawn"`
+   * when the turn ended without taking it and it was taken back out, or when no
+   * turn could take it: the caller then runs it as a turn of its own. Never rejects.
    */
   steer(sessionId: string, prompt: string): Promise<SteerOutcome>;
 }

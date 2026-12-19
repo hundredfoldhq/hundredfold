@@ -25,7 +25,8 @@ import type { ApiContext } from "./api.js";
 export const LATERAL_INTERRUPT_WAIT_MS = 4_000;
 
 /**
- * What the sender is told: the engine's outcome when the turn was to be cut;
+ * What the sender is told: the engine's outcome when the turn was to be cut
+ * (`over` also when the turn ended before it took the message in);
  * `joined` when the running turn took the message in, and `joining` when it has
  * been handed over and the turn has not reached a boundary yet; `held` when the
  * target is compacting, its queue is paused or its turn had just ended, so there
@@ -141,6 +142,8 @@ async function joinOutcome(queueItemId: string, handedOver: Promise<SteerOutcome
   const outcome = await Promise.race([handedOver, waited]).finally(() => clearTimeout(timer));
   if (outcome === "joining") return "joining";
   if (outcome === "steered") return "joined";
+  // The turn ended first, and the engine reads it straight after.
+  if (outcome === "next-turn") return "over";
   // Taken back out: its own turn has it already, or the running one could not take it and it waits for that to end.
   return getQueueItem(queueItemId)?.status === "pending" ? "refused" : "over";
 }

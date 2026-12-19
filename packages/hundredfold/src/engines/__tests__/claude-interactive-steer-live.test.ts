@@ -226,7 +226,7 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
       expect(result.result).not.toContain("PINEAPPLE");
       // Claude Code dequeues the input after the Stop; it cannot be taken back.
       expect(await until(() => outcome !== undefined, 10_000)).toBe(true);
-      expect(outcome).toBe("steered");
+      expect(outcome).toBe("next-turn");
       expect(lifecycle.getWarm(id)).toBe(ptyBefore);
       // It runs as a turn of its own, which the engine holds the session for
       // and whose answer reaches the external-turn sync.
@@ -234,6 +234,36 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
       expect(await until(() => unclaimed.length > 0, 60_000)).toBe(true);
       expect(unclaimed[0]).toContain("PINEAPPLE");
       expect(hooks.filter((h) => h.event === "Stop")).toHaveLength(2);
+    } finally {
+      live.close();
+    }
+  }, 240_000);
+
+  it.each(["at a tool boundary", "while it is only writing"] as const)("a turn cut %s with an input still queued: the input is not lost", async (when) => {
+    const tools = when === "at a tool boundary";
+    const id = tools ? "steer-live-cut-tool" : "steer-live-cut-text";
+    const live = await liveEngine(id);
+    const { engine, hooks, until } = live;
+    try {
+      const turn = engine.run(live.runOpts(tools
+        ? `Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`
+        : "Write a 1500-word essay about the history of lighthouses. Use no tools. Start immediately."));
+      expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
+      if (tools) expect(await until(() => hooks.some((h) => h.event === "PreToolUse"), 60_000)).toBe(true);
+      const submits = () => hooks.filter((h) => h.event === "UserPromptSubmit").length;
+      const before = submits();
+      let outcome: string | undefined;
+      void engine.steer(id, "The code word is PINEAPPLE.").then((o) => { outcome = o; });
+      expect(await until(() => submits() > before, 15_000)).toBe(true);
+      const cut = await engine.interruptAtToolBoundary(id, "Interrupted: new message", { waitMs: 60_000 });
+      expect(cut).toBe("interrupted");
+      const result = await turn;
+      expect(await until(() => outcome !== undefined, 10_000)).toBe(true);
+      // Folded in at that boundary, or run by Claude Code after the Esc: never put back in the composer.
+      expect(outcome).not.toBe("withdrawn");
+      const next = await engine.run({ ...live.runOpts("Which code word were you given? Reply with that word only, or NONE. Use no tools."), resumeSessionId: result.sessionId });
+      expect(next.result).toContain("PINEAPPLE");
+      expect(submits()).toBe(before + 2);
     } finally {
       live.close();
     }

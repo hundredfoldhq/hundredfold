@@ -547,6 +547,17 @@ describe("a send from a session the turn does not report to", () => {
     expect(t.prompts[1]).toContain("too late for this turn");
   });
 
+  it("is told it was not read during the turn when that ended first, and it is not run again: the engine reads it next", async () => {
+    const t = await joinableTarget("next-turn");
+
+    const sent = await t.sendAndSettle(t.stranger, "just too late", "next-turn");
+
+    expect(sent.body).toMatchObject({ status: "queued", interrupt: "over" });
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(1);
+  });
+
   it("is told `joining` while a call is still running; until then it can be neither replaced, folded nor handed over twice", async () => {
     const t = await joinableTarget("joining");
     const first = await post(t.context, t.target.id, { message: "first word", interrupt: true }, toolHeaders(t.stranger.id));

@@ -218,8 +218,8 @@ export class OpencodeV2ServerTurn {
    * turn is live, and `"withdrawn"` when it could not be given to the turn:
    * the post failed, or the turn ended without taking it in and it was taken
    * back out of the inbox. An input the turn ended without hearing delivered,
-   * and that is no longer in the inbox, was delivered elsewhere: `"steered"`
-   * again, so it is not run a second time. Never rejects, and changes nothing
+   * and that is no longer in the inbox, was delivered after it: `"next-turn"`,
+   * so it is not run a second time. Never rejects, and changes nothing
    * in what `run()` returns.
    *
    * What opencode 2.0.32 does with a steer (real binary, opencode-v2-e2e.test.ts):
@@ -276,14 +276,14 @@ export class OpencodeV2ServerTurn {
       // Only an input found gone from the inbox was taken by the server: a delete
       // that failed with the input still listed (or the inbox unreadable) is not.
       const outcome = await within(v2WithdrawInbox(this.server, this.sessionId, id), SERVER_TURN_TIMING.steerWithdrawMs);
-      return outcome === "delivered" ? "steered" : "withdrawn";
+      return outcome === "delivered" ? "next-turn" : "withdrawn";
     } catch {
       return "withdrawn";
     }
   }
 
   /** The turn is over: every steered input it never heard delivered is taken
-   *  back out (`"withdrawn"`), or was taken by the server already (`"steered"`).
+   *  back out (`"withdrawn"`), or was taken by the server already (`"next-turn"`).
    *  A post the server has not answered by the bound is abandoned and the inbox
    *  checked anyway, in case the server took it: whatever is found is taken
    *  out and the input is `"withdrawn"`, so it runs once, with the caller.

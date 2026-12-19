@@ -355,7 +355,7 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
       engine.kill("s-blank");
     });
 
-    it("the turn ends before taking it: steered (it can no longer be taken back), and the session is held for the turn Claude Code runs it as", async () => {
+    it("the turn ends before taking it: next-turn (it can no longer be taken back), and the session is held for the turn Claude Code runs it as", async () => {
       const { turn } = await runningTurn("s-unfolded");
       const outcome = steerAcknowledged("s-unfolded");
       await vi.advanceTimersByTimeAsync(400);
@@ -363,7 +363,7 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
       deliver("s-unfolded", { hook_event_name: "Stop", last_assistant_message: "second answer" });
       // The gateway turn keeps its own answer; the steered input's answer is the next Stop.
       expect((await turn).result).toBe("second answer");
-      expect(await outcome).toBe("steered");
+      expect(await outcome).toBe("next-turn");
 
       // The steered input is running as Claude Code's next turn: a new gateway
       // turn must not be pasted behind it.
@@ -429,7 +429,7 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
       expect(cleared()).toBe(true);
     });
 
-    it("the turn ends with the submit written but not yet acknowledged: a late acknowledgement is steered, not answered twice", async () => {
+    it("the turn ends with the submit written but not yet acknowledged: a late acknowledgement is next-turn, not answered twice", async () => {
       const { turn } = await runningTurn("s-late-ack");
       const crsBefore = crs();
       const outcome = engine.steer("s-late-ack", STEER);
@@ -439,7 +439,7 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
       await turn;
       await vi.advanceTimersByTimeAsync(300);
       deliver("s-late-ack", { hook_event_name: "UserPromptSubmit", prompt: ` ${STEER}` });
-      expect(await outcome).toBe("steered");
+      expect(await outcome).toBe("next-turn");
       expect(cleared()).toBe(false);
     });
 

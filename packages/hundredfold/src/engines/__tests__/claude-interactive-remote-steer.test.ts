@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** A running Claude turn of a session on another host takes a message in, as a local one does (claude-interactive-steer.test.ts). What differs is where its transcript is read. */
@@ -95,7 +92,7 @@ describe("a remote Claude turn that takes a message in", () => {
     const { outcome, settled } = await handOver();
     expect(settled()).toBeUndefined();
     hook({ hook_event_name: "Stop", last_assistant_message: "all done" });
-    expect(await outcome).toBe("steered");
+    expect(await outcome).toBe("next-turn");
     expect(hoisted.followed[0].closed).toBe(true);
     await turn;
   }, 20_000);

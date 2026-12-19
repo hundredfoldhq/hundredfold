@@ -2514,7 +2514,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         const late = this.lateSteers.get(hundredfoldSessionId)?.filter((s) => !s.acknowledged && sent.includes(s.needle));
         for (const steer of late ?? []) steer.acknowledged = true;
         this.terminalTurns.set(hundredfoldSessionId, Date.now());
-        for (const steer of late ?? []) steer.finish("steered");
+        for (const steer of late ?? []) steer.finish("next-turn");
       }
       else if (event === "Stop" || event === "StopFailure") {
         // A background re-run's Stop ends the re-run, not a typed turn queued
@@ -4112,8 +4112,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *   cut off, and it has no turn of its own.
    * - The turn ends first: Claude Code dequeues the message right after the
    *   Stop (about 40 ms, so it cannot be taken back) and runs it as a turn of
-   *   its own. That is "steered" too, as the contract says for an input that
-   *   could no longer be taken back: running it again would answer it twice. The
+   *   its own: "next-turn". Running it again would answer it twice. The
    *   engine then holds the session as a terminal turn until it is over, and its
    *   answer reaches chat through the external-turn sync, like any turn typed
    *   into the terminal.
@@ -4461,7 +4460,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (!proc) { steer.finish("withdrawn"); continue; }
       if (steer.acknowledged) {
         entry.terminalPromptQueued = true;
-        steer.finish("steered");
+        steer.finish("next-turn");
         continue;
       }
       if (!steer.submitted) {
