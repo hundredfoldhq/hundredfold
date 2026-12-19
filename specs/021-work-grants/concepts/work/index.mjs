@@ -36,4 +36,4 @@ export const VARIANTS = [
 export const css = [heroCss, baseCss, phoneCss, cssA, cssB, cssC, cssC2, cssC3, cssS, cssS2].join("\n");
 
 // the Settings section is shared by all three concepts
-export const SHARED = { id: "settings", name: "Settings · Work section (shared)", line: "The Work section of Settings: off, on with a backend per machine, and a machine that needs a one-off setup command.", screens: ["off-desktop", "on-desktop", "setup-desktop"], render: (ctx, id) => settingsWork(ctx, id.split("-")[0]) };
+export const SHARED = { id: "settings", name: "Settings · Work section (shared)", line: "The Work section of Settings: off, on with a backend per machine, and a machine that is Ready but whose containers are not limited until an administrator runs an optional step.", screens: ["off-desktop", "on-desktop", "setup-desktop"], render: (ctx, id) => settingsWork(ctx, id.split("-")[0]) };

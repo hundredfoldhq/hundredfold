@@ -37,12 +37,14 @@ A lane chart: each machine a lane as tall as its CPUs, cut into zones as tall as
 **Strengths:** you see how full a machine is, and each share against its limit, by looking. **Weaknesses:** most to learn
 (blocks, line, two scales); small machines are thin lanes; the right-hand zone must keep saying it is an order, not a time.
 
+Grants graph, one line each: **A** draws it per host, under that host's CPU, on the same axis; **B** draws it as one lane of the shared 24 h timeline, beside the allowance and board walk; **C** draws it as a strip under the lanes, sharing the lanes' time axis and now line.
+
 ## Recommendation
 **A**, with C's "free CPUs" and queue-order cue borrowed for the host panel later. It answers the three questions at a glance with
 the least to learn, ships on its own without touching Auto-Dispatch, and keeps cooperative hosts honest. Choose B only if folding
 Auto-Dispatch is wanted anyway; choose C if the operator wants the schedule feel and accepts the learning cost.
 
-Settings also shows the agent-session limit, the container share (and what the Docker step does: every container, one Docker restart), and how many running sessions are not covered yet.
+Settings also shows the longest run (60 minutes), the longest wait (25 minutes), each session's limit, the shared session limit, the container share (a machine is Ready with a "containers not limited" notice until an administrator runs the optional Docker step, which applies to every container, restarts Docker once and can be undone; its commands are placeholders), and how many running sessions are not covered yet.
 
 `check.mjs` result: 44 renders, no contrast, overflow, clipping, console-error or phone 44px failures, no raw colours (the
 Impeccable detector was not run).
