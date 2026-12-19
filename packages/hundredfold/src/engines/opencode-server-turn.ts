@@ -1,7 +1,7 @@
 import type { EngineResult, EngineRunOpts, StreamDelta } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { OpencodeTurn } from "./opencode-turn.js";
-import { buildOpencodePrompt } from "./opencode-protocol.js";
+import { buildOpencodePrompt, partChunkLine } from "./opencode-protocol.js";
 import { unsupportedServerFlags, variantOf } from "./opencode-variant.js";
 import { basicAuthHeader, type OpencodeServer } from "./opencode-server.js";
 import { USER_STOP_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
@@ -580,6 +580,9 @@ export class OpencodeServerTurn {
   readonly toolBoundary = new ToolBoundary();
   /** Parts that arrived before their message said whose it is. */
   private readonly pendingParts = new Map<string, ServerEvent[]>();
+  /** What each text or reasoning part of the turn's own replies is, from the part's first report: a `message.part.delta`
+   *  names only the part and the field it grows. */
+  private readonly partKinds = new Map<string, "text" | "reasoning">();
   /** The newest assistant message in the session: whose step is running now. */
   private activeAssistant = "";
   /** The turn's newest reply, and whether it is still open: neither completed
@@ -1132,6 +1135,7 @@ export class OpencodeServerTurn {
   private readonly handlers: Record<string, (props: Record<string, unknown>) => void> = {
     "message.updated": (props) => this.onMessage(record(props.info) ?? {}),
     "message.part.updated": (props) => this.onPart(props),
+    "message.part.delta": (props) => this.onPartDelta(props),
     "session.created": (props) => this.adoptChild(props),
     "session.updated": (props) => this.adoptChild(props),
     "session.compacted": (props) => {
@@ -1272,7 +1276,12 @@ export class OpencodeServerTurn {
     (mine ? this.own : this.foreign).add(messageId);
     const waiting = this.pendingParts.get(messageId) ?? [];
     this.pendingParts.delete(messageId);
-    if (mine) for (const event of waiting) this.onPart(record(event.properties) ?? {});
+    if (!mine) return;
+    for (const event of waiting) {
+      const props = record(event.properties) ?? {};
+      if (event.type === "message.part.delta") this.onPartDelta(props);
+      else this.onPart(props);
+    }
   }
 
   /** A part of this session: the turn's own are translated, others dropped. */
@@ -1282,15 +1291,38 @@ export class OpencodeServerTurn {
     if (part.type === "compaction") this.compacted = true;
     const messageId = str(part.messageID) ?? "";
     if (messageId === this.userMessageId || this.foreign.has(messageId)) return;
-    if (!this.own.has(messageId)) {
-      // Its message has not said whose it is yet; hold it until it does.
-      const waiting = this.pendingParts.get(messageId) ?? [];
-      if (waiting.length < 500) waiting.push({ type: "message.part.updated", properties: props });
-      this.pendingParts.set(messageId, waiting);
-      return;
-    }
+    if (!this.own.has(messageId)) return this.holdUntilClassified(messageId, { type: "message.part.updated", properties: props });
     this.trackToolCall(part);
+    this.notePartKind(part);
     this.feed(runLineForEvent({ type: "message.part.updated", properties: props }, this.sessionId));
+  }
+
+  /** A part's event whose message has not said whose it is yet: held until it does. */
+  private holdUntilClassified(messageId: string, event: ServerEvent): void {
+    const waiting = this.pendingParts.get(messageId) ?? [];
+    if (waiting.length < 500) waiting.push(event);
+    this.pendingParts.set(messageId, waiting);
+  }
+
+  private notePartKind(part: Record<string, unknown>): void {
+    const kind = str(part.type);
+    const partId = str(part.id);
+    if (partId && (kind === "text" || kind === "reasoning")) this.partKinds.set(partId, kind);
+  }
+
+  /** More words of a text or reasoning part of the turn's own reply, as the server writes them. They go to the chat
+   *  at once; the complete part, when it comes, is still what the turn's answer is made of. */
+  private onPartDelta(props: Record<string, unknown>): void {
+    if (props.sessionID !== this.sessionId || props.field !== "text") return;
+    const messageId = str(props.messageID) ?? "";
+    if (messageId === this.userMessageId || this.foreign.has(messageId)) return;
+    if (!this.own.has(messageId)) return this.holdUntilClassified(messageId, { type: "message.part.delta", properties: props });
+    this.feedChunk(str(props.partID), str(props.delta));
+  }
+
+  private feedChunk(partId: string | undefined, chunk: string | undefined): void {
+    const kind = partId ? this.partKinds.get(partId) : undefined;
+    if (partId && chunk && kind) this.feed(partChunkLine(kind, this.sessionId, partId, chunk));
   }
 
   /** A reply that closed, or failed, executes no call any more; an aborted call reports no result. */
