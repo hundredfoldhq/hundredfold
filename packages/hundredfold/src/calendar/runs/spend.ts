@@ -34,14 +34,17 @@ export interface SpendRow {
 }
 
 /** `cost` is what the run recorded or the turn ledger holds for its session, whichever is more, as the monthly limit counts it. */
-interface RunRow { engine: string | null; model: string | null; cost: number; running: number }
+interface RunRow { engine: string | null; model: string | null; cost: number; running: number; tokensWithoutCost: number }
 
 /** Whether a run that has finished says what it cost. A running one is not yet counted either way. */
 function costUnknown(run: RunRow): boolean {
   if (run.running === 1) return false;
   if (run.cost > 0) return false;
-  // Engines that report each turn's cost say so even when it is zero; a priced model's zero is a real zero.
-  return run.engine !== "opencode" && !(run.model && priceFor(run.model));
+  // opencode leaves a turn's cost out when it is 0, so its silence is no answer: a turn that reached a model, reported tokens and
+  // left no cost is unknown, unless the model is known to be free (accounting records that as a cost of 0, which is known).
+  if (run.engine === "opencode") return run.tokensWithoutCost === 1;
+  // Other engines report each turn's cost even when it is zero; a priced model's zero is a real zero.
+  return !(run.model && priceFor(run.model));
 }
 
 function nameOf(db: DatabaseType, person: string): string {
@@ -66,7 +69,9 @@ function chatPeopleOf(db: DatabaseType, person: string): string[] {
 }
 
 const RUNS_OF_SQL = `SELECT engine, model, status = 'running' AS running,
-        MAX(COALESCE(cost_usd, 0), COALESCE((SELECT SUM(cost) FROM engine_spend WHERE engine_spend.session_id = calendar_runs.session_id), 0)) AS cost
+        MAX(COALESCE(cost_usd, 0), COALESCE((SELECT SUM(cost) FROM engine_spend WHERE engine_spend.session_id = calendar_runs.session_id), 0)) AS cost,
+        EXISTS (SELECT 1 FROM turn_usage WHERE turn_usage.session_id = calendar_runs.session_id
+                GROUP BY turn_id HAVING COUNT(cost) = 0 AND SUM(turns) > 0 AND COUNT(input_tokens) > 0) AS tokensWithoutCost
    FROM calendar_runs
   WHERE owner IN (SELECT value FROM json_each(?)) AND started_at >= ? AND status NOT IN ('skipped', 'refused')`;
 

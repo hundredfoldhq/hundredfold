@@ -991,6 +991,9 @@ export interface ModelInfo {
   effortLevels: string[];
   /** Context window size in tokens (for the UI context meter). Omit if unknown. */
   contextWindow?: number;
+  /** opencode only: what the model costs, in USD per million tokens, as opencode's own record states it (the first tier of a tiered one).
+   *  Absent when the record states none (a plain `opencode models` list has none): the price is then not known. A price of 0 is known: the model is free. */
+  cost?: { input: number; output: number };
   /** Model is in the engine's featured set — shown by default in the picker
    *  before the "More models…" expansion. Config-driven (engines.<name>.featuredModels). */
   featured?: boolean;

@@ -676,8 +676,8 @@ in People.
 | Asked for when it is allowed | |
 |---|---|
 | A limit for each month, in dollars | Required, with no figure filled in. It counts the member's chats, the work on their Todos and their scheduler runs together |
-| Engines and models | Ticked by the owner, from those that can be held and have a known price. The member picks from these |
-| The account it runs on | The usual one, or another that the engine is signed in with |
+| Engines and models | Ticked by the owner, from those that can be held and have a known price: Claude's from the gateway's price table, opencode's from the price opencode's own list of models states for each. The member picks from these |
+| The account it runs on | The usual one, or another Claude Code login. It is Claude's only: employees on opencode use the gateway's usual opencode sign-in |
 
 - The limit is asked before every turn, and counts what each turn cost in the month it ran. A turn that is running when it is
   reached finishes, and a member has at most two at once, so it can be passed by two turns and no more.
@@ -686,7 +686,8 @@ in People.
   instance's). A turn counts in the month it ran, so a chat begun last month has this month's turns only, and what was spent stays
   spent when a chat is deleted or archived or its employee is removed.
 - **A turn whose cost isn't known** (it reached a model and reported tokens with no cost and the model has no price, or the
-  engine itself said it could not cost it) is not free; one that was refused, or failed before anything ran, is not such a turn.
+  engine itself said it could not cost it) is not free; on opencode, which leaves a turn's cost out when it is 0, a model whose
+  listed price is above 0 is such a turn and one whose listed price is 0 is not (its turns count as nothing); one that was refused, or failed before anything ran, is not such a turn.
   Nothing of the member's starts until the month ends, the refusal says why, and the owners are told once. An owner saving the
   member's allowance clears it.
 - **What the limit doesn't cover:** on a subscription the cost is an estimate, and the member's work uses up the same
@@ -710,7 +711,7 @@ are none of them a member, and `HELD_ROUTES` has none of these). They are the on
   (`employees_not_allowed`, `employees_off`), the operator's account is settled (`operator_account_unset`, the refusal an owner gets), the list of attempts
   is complete (`employees_being_checked`, through `attemptsComplete()` in `version-gate.ts`; it is, since U8's last part set `ATTEMPTS_COMPLETE`) and
   they have fewer than ten (`employees_at_limit`). A refusal is a 409 with its code and plain words, and `GET /api/member/employees` and `GET /api/member/chats`
-  carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with the engine's own ids for the ticked models, each model once: an owner ticks from the price table and the engine names the same model its own way, which is the only spelling an employee can be saved with; no prices, no account names).
+  carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with the engine's own ids for the ticked models, each model once: an owner ticks from the price table (Claude) or opencode's own list, and Claude names the same model its own way (an opencode id is compared exactly), which is the only spelling an employee can be saved with; no prices, no account names).
 - **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
   also ends a chat of it that runs or waits, since none goes on as an employee that is gone. Its chats are kept and read, and take no more words: a chat of it reads `closed` with `employeeRemoved`, and the page says so and offers no place to write. Every chat of it is announced as changed when it is removed, the idle ones too, so one open in another tab closes without being asked; the frame says `closed` and not why (its guard has no `employeeRemoved`), so the page reads the chat again for the reason. An employee that is not
   theirs answers as a made-up name does: the same status and body.

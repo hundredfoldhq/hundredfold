@@ -93,9 +93,9 @@ describe("parseOpencodeModels", () => {
 describe("parseOpencodeModels --verbose", () => {
   it("reads each model's context window from limit.context and its effort levels from variants", () => {
     expect(parseOpencodeModels(VERBOSE)).toEqual([
-      { id: "opencode/big-pickle", label: "big-pickle", supportsEffort: false, effortLevels: [], contextWindow: 200000 },
-      { id: "opencode/exo-free", label: "exo-free", supportsEffort: true, effortLevels: ["high"], contextWindow: 1048576 },
-      { id: "opencode/step-5-preview-free", label: "step-5-preview-free", supportsEffort: true, effortLevels: ["low", "medium", "high"], contextWindow: 1000000 },
+      { id: "opencode/big-pickle", label: "big-pickle", cost: { input: 0, output: 0 }, supportsEffort: false, effortLevels: [], contextWindow: 200000 },
+      { id: "opencode/exo-free", label: "exo-free", cost: { input: 0, output: 0 }, supportsEffort: true, effortLevels: ["high"], contextWindow: 1048576 },
+      { id: "opencode/step-5-preview-free", label: "step-5-preview-free", cost: { input: 0, output: 0 }, supportsEffort: true, effortLevels: ["low", "medium", "high"], contextWindow: 1000000 },
     ]);
   });
 
@@ -192,6 +192,22 @@ describe("parseOpencodeModels --verbose", () => {
     });
   });
 
+  describe("cost", () => {
+    const priced = (cost: string) => parseOpencodeModels(`p/m\n{\n  "cost": ${cost}\n}\n`)[0];
+
+    it("takes the input and output price of 1.x's object, and 0 as a known price", () => {
+      expect(priced('{ "input": 0.15, "output": 0.6, "cache": { "read": 0.003, "write": 0 } }').cost).toEqual({ input: 0.15, output: 0.6 });
+      expect(priced('{ "input": 0, "output": 0 }').cost).toEqual({ input: 0, output: 0 });
+    });
+
+    it("states no price when the record has none, or not both of input and output", () => {
+      for (const cost of ["null", "{}", '{ "input": 1 }', '{ "input": "1", "output": 2 }', '{ "input": -1, "output": 2 }', "[]", "7"]) {
+        expect(priced(cost).cost).toBeUndefined();
+      }
+      expect(parseOpencodeModels("p/plain\n")[0]!.cost).toBeUndefined();
+    });
+  });
+
   it("still parses plain `opencode models` output, with no windows", () => {
     expect(parseOpencodeModels("opencode/a\nopencode/b\n").every((m) => m.contextWindow === undefined)).toBe(true);
   });
@@ -202,10 +218,21 @@ describe("parseOpencodeApiModels", () => {
 
   it("reads each model's window and variants from a real 2.x answer, in id order", () => {
     expect(parseOpencodeApiModels(API_LIST)).toEqual([
-      { id: "opencode/big-pickle", label: "big-pickle", supportsEffort: false, effortLevels: [], contextWindow: 200000 },
-      { id: "opencode/deepseek-v4.1-flash-free", label: "deepseek-v4.1-flash-free", supportsEffort: true, effortLevels: ["low", "high", "max"], contextWindow: 200000 },
-      { id: "opencode/space-bunny-free", label: "space-bunny-free", supportsEffort: true, effortLevels: ["low", "medium", "high", "xhigh", "max"], contextWindow: 1048576 },
+      { id: "opencode/big-pickle", label: "big-pickle", cost: { input: 0, output: 0 }, supportsEffort: false, effortLevels: [], contextWindow: 200000 },
+      { id: "opencode/deepseek-v4.1-flash-free", label: "deepseek-v4.1-flash-free", cost: { input: 0, output: 0 }, supportsEffort: true, effortLevels: ["low", "high", "max"], contextWindow: 200000 },
+      { id: "opencode/space-bunny-free", label: "space-bunny-free", cost: { input: 0, output: 0 }, supportsEffort: true, effortLevels: ["low", "medium", "high", "xhigh", "max"], contextWindow: 1048576 },
     ]);
+  });
+
+  it("takes the first tier of 2.x's cost list as the price, and none from an empty or odd one", () => {
+    const tiers = [{ input: 0.1, output: 0.5, cache: { read: 0.01, write: 0.125 } }, { tier: { type: "context", size: 100000 }, input: 0.5, output: 2.5 }];
+    const costs = parseOpencodeApiModels(list(
+      { providerID: "p", id: "tiered", cost: tiers },
+      { providerID: "p", id: "free", cost: [{ input: 0, output: 0 }] },
+      { providerID: "p", id: "empty", cost: [] },
+      { providerID: "p", id: "absent" },
+    )).map((model) => [model.id, model.cost]);
+    expect(costs).toEqual([["p/empty", undefined], ["p/free", { input: 0, output: 0 }], ["p/tiered", { input: 0.1, output: 0.5 }], ["p/absent", undefined]].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)));
   });
 
   it("keeps the whole id when the model half has its own slashes", () => {

@@ -69,6 +69,14 @@ export function opencodeCatalogue(): ModelInfo[] | null {
   return snapshot;
 }
 
+/**
+ * What opencode's own catalogue says `id` (`provider/model`) costs, in USD per million tokens, or undefined when the catalogue has
+ * not been read, does not list it, or its record states no price. A price of 0 is known: the model is free. Exact ids only.
+ */
+export function opencodeModelCost(id: string): { input: number; output: number } | undefined {
+  return snapshot?.find((model) => model.id === id)?.cost;
+}
+
 /** What the last detailed discovery recorded of the base providers' models, for
  *  the accounts that clone them. Empty until a detailed discovery lands, and
  *  only for the providers the refresh was asked about (`cloneProviders`). */

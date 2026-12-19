@@ -379,7 +379,16 @@ export interface EmployeeAllowanceViewWire {
     runs: number
     costUnknownTurns: number
   }
-  choices: { engines: string[]; models: string[]; accounts: string[] }
+  choices: {
+    engines: string[]
+    /** Every model that may be ticked, Claude's first. */
+    models: string[]
+    /** The same by engine: Claude's from the gateway's price table, opencode's from opencode's own list of models. */
+    modelsByEngine: Record<string, string[]>
+    /** False when opencode's list of models could not be read, so none is offered. */
+    opencodeCatalogue: boolean
+    accounts: string[]
+  }
 }
 
 /** What an owner puts in the allowance: every field, the limit with no default. */
