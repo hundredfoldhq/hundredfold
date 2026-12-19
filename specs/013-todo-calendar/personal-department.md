@@ -702,9 +702,10 @@ and anyone else's stay refused, whatever `calendar.runs.allowed.employees` lists
 
 - **The run** is held with the scheduler's own two tools (`calendar-run`), as a member's run is today, and is started for the calendar's person
   alone: `starter: run` reaches that member's own employees and nobody's else (`reachesMember`). It runs on the engine and model the employee names.
-- **Which engine and model** are the owners' ticks (C96), judged on what the run will really use, as a chat's are, and not the operator's engine
-  and model lists a second time: an employee on a model that is not ticked (any more) is refused when the file is saved, and holds the run with
-  the reason if it became so after, never swapped. A model or engine the file itself names stays held to the operator's lists.
+- **Which engine and model** must pass both the owners' ticks (C96) and the instance's own limit on scheduler runs, `calendar.runs.allowed.engines`
+  and `.models`, as any run does: judged on what the run will really use. Where the operator wrote no list only the ticks apply. An employee outside
+  either is refused when the file is saved, and holds the run with the reason if it became so after (a model un-ticked, or the list changed), never
+  swapped; the planner row says which. A model or engine the file itself names is held to the operator's lists as well.
 - **Asked of the allowance before each run,** and again as its own turn begins, as a chat is: on, an engine and model that were ticked, then the
   limit and a cost nobody knows. What the run costs is counted against the month's limit once, as before (the run's own session is not also
   counted as the employee's chat).

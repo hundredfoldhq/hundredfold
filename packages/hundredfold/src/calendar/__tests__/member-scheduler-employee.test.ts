@@ -233,6 +233,38 @@ describe("what a member's calendar may name", () => {
   });
 });
 
+describe("the instance's own lists", () => {
+  it("skip a run on a model the owners ticked and the instance's list leaves out, with the reason; a model on both runs; no list written, the ticks alone decide", async () => {
+    await allow();
+    const pat = await ownEmployee();
+    await nameInFile(pat);
+    // Ticked by the owners, and not on the operator's list of models: held, and said so.
+    settings.calendar = { ...settings.calendar, runs: { allowed: { models: ["opus"] } } } as typeof settings.calendar;
+    expect((await check()).problems).toEqual([expect.stringMatching(/runs on the model sonnet, which the operator does not allow \(calendar\.runs\.allowed\.models\)/)]);
+    // The planner row says so, in the member's words.
+    const { plannerState } = await import("../planner.js");
+    expect(plannerState(h.db, member, h.context.getConfig()).member?.choices).toEqual([expect.objectContaining({ name: pat, refusal: "it runs on the model sonnet, which this instance does not allow for scheduler runs" })]);
+    const fired = await h.runs.fire(member, "manual");
+    expect(h.spawned).toHaveLength(0);
+    expect(JSON.stringify(fired)).toMatch(/config_problem/);
+    expect(rows().at(-1)).toMatchObject({ status: "skipped", reason: "config_problem" });
+    // The engine too.
+    settings.calendar = { ...settings.calendar, runs: { allowed: { engines: ["opencode"] } } } as typeof settings.calendar;
+    expect((await check()).problems).toEqual([expect.stringMatching(/runs on claude, which the operator does not allow \(calendar\.runs\.allowed\.engines\)/)]);
+    // On both lists: it runs.
+    settings.calendar = { ...settings.calendar, runs: { allowed: { engines: ["claude"], models: ["sonnet"] } } } as typeof settings.calendar;
+    expect((await check()).problems).toEqual([]);
+    emptyRuns(h);
+    settings.calendar = { ...settings.calendar, runs: { allowed: { engines: ["claude"], models: ["sonnet"] } } } as typeof settings.calendar;
+    await giveTodo("One more");
+    await h.runs.fire(member, "manual");
+    expect(h.spawned[0]!.input).toMatchObject({ employee: pat, model: "sonnet" });
+    // Neither written: only the ticks apply.
+    settings.calendar = { enabled: true, timeZone: "Europe/London" } as typeof settings.calendar;
+    expect((await check()).problems).toEqual([]);
+  });
+});
+
 describe("the allowance is asked as the run's own turn begins", () => {
   it("refuses a turn of an employee's run that the owners no longer allow, and asks nothing more of a run with none", async () => {
     const { checkMemberTurn } = await import("../../sessions/held/allowance-check.js");

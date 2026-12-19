@@ -584,7 +584,7 @@ their rows backs, is refused when it is saved and when a run starts.
 **A board member's scheduler** has no planner made for it. While an owner has the member's employees on, the member chooses one of their own
 employees to run it, under **Scheduler → Employee** in Settings → Calendar (no company employee or anyone else's, whatever
 `calendar.runs.allowed.employees` lists). The run is held to the calendar's two tools, uses the employee's engine and model (which the owners ticked
-for that member, and are checked again as each run starts), and counts against the member's monthly limit like their other runs. Never allowed,
+for that member and, where the operator wrote `calendar.runs.allowed.engines` or `.models`, which those list too; both are checked again as each run starts), and counts against the member's monthly limit like their other runs. Never allowed,
 turned off, or the employee removed: the scheduler goes on without an employee, as it always did, and the row says why. It runs on the
 employee again when their employees are turned back on.
 

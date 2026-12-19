@@ -91,7 +91,7 @@ function choicesOf(db: DatabaseType, config: HundredfoldConfig, owner: string, p
       ? checkConfigText(config, text, owner).issues.filter((issue) => issue.key === "employee").map((issue) => issue.message)
       : newProblems(config, owner, text, after);
     // Said to the member about their own employee: the slug and "this person's" are the file's words, not theirs.
-    const refusal = problems[0]?.replace(`employee ${name} `, "it ").replace("this person's owners", "your owners") ?? null;
+    const refusal = problems[0]?.replace(`employee ${name} `, "it ").replace("this person's owners", "your owners").replace(/ \(calendar\.runs\.allowed\.\w+\)/, "").replace("the operator does not allow", "this instance does not allow for scheduler runs") ?? null;
     return [{ name, displayName: employee.displayName, engine: employee.engine, model: employee.model ?? null, refusal }];
   });
 }

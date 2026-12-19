@@ -67,11 +67,24 @@ function employeeProblems(config: HundredfoldConfig, settings: RunSettings, owne
 }
 
 /**
- * A board member's employee runs on an engine and a model their owners ticked, as in a chat: for a member the owners' ticks are the list,
- * and the operator's engine and model lists for a person's own employee (`ownEmployeeProblems`) are not asked a second time. It is judged
- * on what the run will really use, so a file that sets another engine or model than the employee's does not get round it (an engine or
- * model the file names is still held to the operator's lists, `engineProblems` and `modelProblems`). Where it is not ticked (any more)
- * the run is held with the reason, and nothing is swapped.
+ * The instance's own limit on scheduler runs, asked of a board member's employee as of any run: where the operator wrote
+ * `calendar.runs.allowed.engines` or `.models`, the engine and model the run will really use must be on the list. Where a list is not written
+ * nothing is asked here, and only the owners' ticks (`memberTickProblems`) decide. A run outside the list is held with the reason, never swapped.
+ */
+function memberInstanceProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee): string[] {
+  const written = config.calendar?.runs?.allowed;
+  const { engine, model } = resolveRunner(config, settings);
+  return [
+    ...(written?.engines !== undefined && !written.engines.includes(engine) ? [`employee ${employee.name} runs on ${engine}, which the operator does not allow (calendar.runs.allowed.engines)`] : []),
+    ...(written?.models !== undefined && model !== undefined && !written.models.includes(model) ? [`employee ${employee.name} runs on the model ${model}, which the operator does not allow (calendar.runs.allowed.models)`] : []),
+  ];
+}
+
+/**
+ * A board member's employee runs on an engine and a model their owners ticked, as in a chat, and within the instance's own lists
+ * (`memberInstanceProblems`). It is judged on what the run will really use, so a file that sets another engine or model than the
+ * employee's does not get round it (an engine or model the file names is also held to the operator's lists, `engineProblems` and
+ * `modelProblems`). Where it is not ticked (any more) the run is held with the reason, and nothing is swapped.
  */
 function memberTickProblems(config: HundredfoldConfig, settings: RunSettings, owner: string, employee: Employee): string[] {
   const allowance = readAllowance(initDb(), owner);
@@ -87,7 +100,9 @@ function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, 
   if (!employee) return [`employee ${name} does not exist`];
   if (scopedDepartmentOf(name)) return [`employee ${name} belongs to a department-scoped department, which the calendar is closed to`];
   const confined = settings.engine === null && !isWalkEngine(employee.engine) ? [`employee ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
-  const judged = !own ? [] : standingOf(initDb(), owner) === "member" ? memberTickProblems(config, settings, owner, employee) : ownEmployeeProblems(config, settings, employee);
+  const judged = !own ? [] : standingOf(initDb(), owner) === "member"
+    ? [...memberInstanceProblems(config, settings, employee), ...memberTickProblems(config, settings, owner, employee)]
+    : ownEmployeeProblems(config, settings, employee);
   return [...judged, ...confined];
 }
 
