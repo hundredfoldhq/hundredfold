@@ -37,12 +37,15 @@ export function PhoneNoticesBridge() {
 }
 
 /** Asks for what the page opens on as soon as the reader is known, ahead of the dozen reads the workspace makes once its code has
- *  come: the sessions list, which the chat list shows and no tab is restored without, and the calendar where it is drawn. */
+ *  come: the calendar where it is drawn, and the sessions list, which the chat list shows and no tab is restored without. The
+ *  gateway answers one at a time, in the order it is asked: the list is by far its longest answer, so it goes after the small
+ *  reads this same commit makes, and not in front of them. */
 export function FirstReadsBridge() {
   const qc = useQueryClient()
   useEffect(() => {
     if (opensOnCalendar(window.location.pathname)) warmCalendar()
-    void prefetchSessions(qc)
+    const list = setTimeout(() => void prefetchSessions(qc))
+    return () => clearTimeout(list)
   }, [qc])
   return null
 }
@@ -59,7 +62,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
   return (
     <SettingsProvider>
       <GatewayProvider>
-        {/* First: the gateway answers in the order it is asked. */}
+        {/* First, so that the calendar's reads are ahead of every other. */}
         <FirstReadsBridge />
         <TodoMentionPrefixes>{children}</TodoMentionPrefixes>
         <DocumentTitle />

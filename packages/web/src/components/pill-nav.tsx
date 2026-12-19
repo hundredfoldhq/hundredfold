@@ -122,6 +122,12 @@ const restoreLabel = (event: { currentTarget: HTMLElement }) => {
   delete event.currentTarget.dataset.labelDismissed
 }
 
+/** What a row's press opens is fetched ahead: what the row says, or its route. */
+function warmRow(href: string | undefined, warm: (() => void) | undefined): void {
+  if (warm) warm()
+  else if (href) prefetchRoute(href)
+}
+
 /** One ribbon entry — a fixed 44px icon square. It never resizes; the label is a
  *  floating pill that escapes to the right on hover/focus (the piano reveal), and
  *  the icon lifts/scales a touch like a pressed Dock key. */
@@ -131,7 +137,7 @@ function RibbonRow({
   hint,
   isActive,
   href,
-  warm = href ? () => prefetchRoute(href) : undefined,
+  warm,
   to = href,
   state,
   onClick,
@@ -156,7 +162,7 @@ function RibbonRow({
   /** The tab dragging this row into the tab area opens (a page's, the Todos board's, a new chat's); none for a row that is no destination. */
   dragTab?: string
 }) {
-  const reach = (event: { currentTarget: HTMLElement }) => { restoreLabel(event); warm?.() }
+  const reach = (event: { currentTarget: HTMLElement }) => { restoreLabel(event); warmRow(href, warm) }
   const drag = dragTab ? openTabDragProps(dragTab) : null
   const cls = cn(
     "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 [transition-timing-function:var(--ease-smooth)]",

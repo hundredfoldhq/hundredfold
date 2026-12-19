@@ -40,9 +40,12 @@ registerRoutePrefetch('/cron', CronPage.prefetch)
 registerRoutePrefetch('/todos', async () => {
   await Promise.all([ChatPage.prefetch(), import('./routes/todos/board/todos-tab-view')])
 })
-const loadCalendarWarm = () => import('./routes/calendar/warm')
-registerRoutePrefetch('/calendar', async () => (await loadCalendarWarm()).warmCalendar(queryClient))
-// Its code is fetched while the gateway is still being asked who this is, so that its reads go out the moment that is known.
+let calendarWarm: typeof import('./routes/calendar/warm') | undefined
+const loadCalendarWarm = async () => (calendarWarm ??= await import('./routes/calendar/warm'))
+// Once its code is here the reads go out in the caller's own turn: a browser keeps six connections to the gateway, so a read made
+// a moment after six others waits for one of them to end.
+registerRoutePrefetch('/calendar', async () => (calendarWarm ?? await loadCalendarWarm()).warmCalendar(queryClient))
+// The code is fetched while the gateway is still being asked who this is, so that it is here when that is known.
 if (opensOnCalendar(window.location.pathname)) void loadCalendarWarm().catch(() => {})
 registerRoutePrefetch('/notes', NotesPage.prefetch)
 registerRoutePrefetch('/logs', LogsPage.prefetch)
