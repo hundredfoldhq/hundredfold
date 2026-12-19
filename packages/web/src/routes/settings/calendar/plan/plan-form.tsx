@@ -144,7 +144,9 @@ export function Scheduler({ settings, locked, onChange, allowed, planner }: Prop
         {allowed ? <Runner settings={settings} allowed={allowed} onChange={onChange} /> : (
           <FieldBlock>
             <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-              Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below.
+              {planner?.member?.allowance === "on" && settings.employee !== null && planner.member.notUsed === null
+                ? "Runs use the engine and model of the employee you chose, and count against your monthly limit."
+                : "Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below."}
             </p>
           </FieldBlock>
         )}

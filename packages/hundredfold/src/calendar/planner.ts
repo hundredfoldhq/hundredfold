@@ -87,7 +87,9 @@ function choicesOf(db: DatabaseType, config: HundredfoldConfig, owner: string, p
     if (!employee) return [];
     const after = editConfigText(text, named(name)) ?? `---\nemployee: ${name}\n---\n`;
     const problems = newProblems(config, owner, text, after);
-    return [{ name, displayName: employee.displayName, engine: employee.engine, model: employee.model ?? null, refusal: problems[0] ?? null }];
+    // Said to the member about their own employee: the slug and "this person's" are the file's words, not theirs.
+    const refusal = problems[0]?.replace(`employee ${name} `, "it ").replace("this person's owners", "your owners") ?? null;
+    return [{ name, displayName: employee.displayName, engine: employee.engine, model: employee.model ?? null, refusal }];
   });
 }
 

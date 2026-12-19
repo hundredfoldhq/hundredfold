@@ -94,7 +94,7 @@ describe("choosing one", () => {
       const refused = await choose(cleo, pat);
       expect([refused.status, refused.body.code]).toEqual([422, "calendar_config_invalid"]);
       expect(refused.body.problems.join(" ")).toMatch(/model sonnet, which this person's owners have not allowed/);
-      expect((await planner(cleo)).member.choices[0].refusal).toMatch(/not allowed/);
+      expect((await planner(cleo)).member.choices[0].refusal).toMatch(/^it runs on the model sonnet, which your owners have not allowed$/);
     } finally {
       await allow(cleo);
     }

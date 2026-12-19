@@ -129,6 +129,17 @@ describe('the planner', () => {
     expect(asked.find((call) => call.method === 'PATCH')!.body).toMatchObject({ set: { employee: 'pat' } })
   })
 
+  it("says a member's runs use the chosen employee's engine and model while it is used, and the operator's otherwise", async () => {
+    planner = { employee: 'pat', offer: false, unavailable: 'board_member', member: { allowance: 'on', notUsed: null, choices: [{ name: 'pat', displayName: 'Pat', engine: 'claude', model: 'sonnet', refusal: null }] } }
+    gateway.handle.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/calendar/config')) return reply({ ...FILE, allowed: undefined, settings: { ...SETTINGS, employee: 'pat' } })
+      if (url.startsWith('/api/calendar/settings')) return reply({ owner: '@operator', enabled: true, timeZone: 'Europe/London', defaultScheduleId: 'sch_a', planner })
+      return reply({ schedules: [] })
+    })
+    show()
+    expect(await screen.findByText(/Runs use the engine and model of the employee you chose, and count against your monthly limit/)).toBeTruthy()
+  })
+
   it('says why the scheduler goes on without the employee the file names, and leads to Your employees where they have none', async () => {
     planner = { employee: 'pat', offer: false, unavailable: 'board_member', member: { allowance: 'on', notUsed: 'employee pat is not used: it was removed, so runs go without one', choices: [] } }
     show()
