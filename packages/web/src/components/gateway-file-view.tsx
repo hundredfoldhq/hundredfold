@@ -7,7 +7,7 @@ import { FileTypeIcon } from "@/lib/file-type-icon"
 import { formatSize } from "@/components/chat/file-view-notices"
 import type { GatewayFileRef } from "@/lib/gateway-file"
 import { galleryOf } from "@/lib/gateway-gallery"
-import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-kind"
+import { gatewayFileLanguage, htmlPreviewDocument, withinHighlightLimit } from "@/lib/gateway-file-kind"
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
 import { canSaveFiles, saveGatewayFile, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
@@ -16,9 +16,11 @@ import { useTheme } from "@/routes/providers"
 /**
  * Everything the viewer shows is the gateway's bytes as plain data: a picture only ever in an `<img>` (an SVG
  * included), media in the media players, text as escaped text or markdown through the app's own renderer. Nothing
- * fetched is put in an `<iframe>`, `<object>`, `<embed>`, `dangerouslySetInnerHTML` or a blob document: a blob
- * URL inherits the app's origin (in the native shell, the bridge), so an HTML or SVG file framed that way would be
- * script in the app. A file that is none of those kinds is a card with Save/Share.
+ * fetched is put in an `<object>`, `<embed>`, `dangerouslySetInnerHTML` or a blob document: a blob URL inherits the
+ * app's origin (in the native shell, the bridge), so an HTML or SVG file framed that way would be script in the app.
+ * The one framed thing is an HTML file's preview (`HtmlPreview`), and only as a `sandbox=""` `srcdoc` frame: an opaque
+ * origin with no script, no parent access and no storage, under a policy of its own that also keeps it off the network.
+ * A file that is none of those kinds is a card with Save/Share.
  */
 
 /** The probe of `file`, loading until it lands (and again when `file` changes). */
@@ -206,6 +208,52 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
   )
 }
 
+/**
+ * An HTML file drawn as the page it is. The frame's `sandbox` has no tokens at all: no `allow-scripts`, so nothing in
+ * the file runs; no `allow-same-origin`, so the page's origin is opaque and it can reach neither this document, its
+ * storage, the gateway token nor the native bridge; and none of the popup, form, top-navigation or download tokens.
+ * The document is the file's own text as `srcdoc` (see `htmlPreviewDocument`): there is no address to put a token in.
+ * The page gets a white canvas of its own, as a browser gives it, whatever the app's theme.
+ */
+function HtmlPreview({ file, text }: { file: GatewayFileRef; text: string }) {
+  const srcDoc = useMemo(() => htmlPreviewDocument(text), [text])
+  return (
+    <iframe
+      data-testid="gateway-file-html-preview"
+      title={`Preview of ${file.name}`}
+      sandbox=""
+      referrerPolicy="no-referrer"
+      srcDoc={srcDoc}
+      className="min-h-0 w-full flex-1 border-0 bg-white"
+    />
+  )
+}
+
+const HTML_MODES = [["preview", "Preview"], ["source", "Source"]] as const
+
+function HtmlBody({ file, text }: { file: GatewayFileRef; text: string }) {
+  const [mode, setMode] = useState<"preview" | "source">("preview")
+  return (
+    <div data-testid="gateway-file-html" className="flex min-h-0 flex-1 flex-col">
+      <div role="group" aria-label="HTML view" className="flex flex-none gap-1 px-[var(--space-4)] py-2">
+        {HTML_MODES.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            data-testid={`gateway-file-html-mode-${value}`}
+            aria-pressed={mode === value}
+            onClick={() => setMode(value)}
+            className={`focus-outline inline-flex h-8 items-center rounded-full px-3 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "preview" ? <HtmlPreview file={file} text={text} /> : <TextBody file={file} text={text} markdown={false} />}
+    </div>
+  )
+}
+
 function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean }) {
   const type = mime.split(";")[0].trim() || "Unknown type"
   const [saveable] = useState(() => canSaveFiles())
@@ -237,6 +285,14 @@ function Loading() {
   return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading…</p>
 }
 
+/** A text kind of file the probe has read, drawn as a page, markdown or highlighted text; null for any other. */
+function readableText(file: GatewayFileRef, probe: Extract<GatewayFileProbe, { status: "ready" }>): ReactNode {
+  if (probe.text === undefined) return null
+  if (probe.kind === "html") return <HtmlBody file={file} text={probe.text} />
+  if (probe.kind === "text" || probe.kind === "markdown") return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
+  return null
+}
+
 /** What the probe settled the file to be, drawn the one way each kind is drawn. */
 function Body({ file, probe, embedded, onZoom, onSwipe }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean; onZoom: (zoom: number) => void; onSwipe?: (swipe: Swipe) => void }) {
   if (probe.status === "loading") return <Loading />
@@ -244,9 +300,8 @@ function Body({ file, probe, embedded, onZoom, onSwipe }: { file: GatewayFileRef
   if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} onZoom={onZoom} onSwipe={onSwipe} />
   if (probe.kind === "video") return <VideoBody file={file} embedded={embedded} />
   if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
-  if ((probe.kind === "text" || probe.kind === "markdown") && probe.text !== undefined) {
-    return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
-  }
+  const text = readableText(file, probe)
+  if (text) return text
   return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} embedded={embedded} />
 }
 

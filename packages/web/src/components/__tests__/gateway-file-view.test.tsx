@@ -398,15 +398,58 @@ describe('the gateway file viewer', () => {
     expect((await screen.findByTestId('rendered-markdown')).textContent).toBe('# Title')
   })
 
-  it('shows text as text with its language, escaped, and HTML as source rather than a page', async () => {
-    respond = () => served('<h1>hi</h1><script>window.pwned = 1</script>', 'text/html')
+  it('shows HTML as a page in a frame with no powers, and its source on the Source toggle', async () => {
+    const page = '<!doctype html><h1>hi</h1><script>window.pwned = 1</script>'
+    respond = () => served(page, 'text/html')
     const { container } = render(<GatewayFileView file={file('page.html')} />)
-    const code = await screen.findByTestId('highlighted')
-    expect(code.textContent).toBe('<h1>hi</h1><script>window.pwned = 1</script>')
-    expect(code.getAttribute('data-language')).toBe('markup')
-    expect(screen.getByTestId('gateway-file-text').querySelector('h1')).toBeNull()
-    expectNoFramedContent(container)
+    const frame = (await screen.findByTestId('gateway-file-html-preview')) as HTMLIFrameElement
+    // No sandbox token at all: no scripts, no same-origin, no popups, forms, downloads or top navigation.
+    expect(frame.getAttribute('sandbox')).toBe('')
+    expect(frame.hasAttribute('src')).toBe(false)
+    // The file's text is the frame's whole document, under a policy that bars script and the network.
+    const doc = frame.getAttribute('srcdoc') ?? ''
+    expect(doc.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"')).toBe(true)
+    expect(doc.endsWith('<h1>hi</h1><script>window.pwned = 1</script>')).toBe(true)
+    expect(doc).toContain("default-src 'none'")
+    expect(screen.getByTestId('gateway-file-html').querySelector('h1')).toBeNull()
+    for (const tag of ['object', 'embed', 'script', 'frame']) expect(container.querySelector(tag), tag).toBeNull()
+    expect(container.querySelectorAll('iframe')).toHaveLength(1)
     expect((window as { pwned?: number }).pwned).toBeUndefined()
+    // Only the file's own bytes are in the preview: nothing is requested for it, and no token or address is in the frame.
+    expect(requests).toEqual(['/api/files/f1'])
+    expect(frame.outerHTML).not.toMatch(/token|authorization|blob:/i)
+
+    fireEvent.click(screen.getByTestId('gateway-file-html-mode-source'))
+    const code = await screen.findByTestId('highlighted')
+    expect(code.textContent).toBe(page)
+    expect(code.getAttribute('data-language')).toBe('markup')
+    expect(container.querySelector('iframe')).toBeNull()
+    expect(screen.getByTestId('gateway-file-html-mode-source').getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(screen.getByTestId('gateway-file-html-mode-preview'))
+    expect(await screen.findByTestId('gateway-file-html-preview')).toBeTruthy()
+  })
+
+  it('previews an .htm file the gateway served without a type, and keeps other text as source', async () => {
+    respond = () => served('<p>old</p>', 'application/octet-stream')
+    const first = render(<GatewayFileView file={file('legacy.htm')} />)
+    expect(await screen.findByTestId('gateway-file-html-preview')).toBeTruthy()
+    first.unmount()
+
+    respond = () => served('<p>not a page</p>', 'text/plain')
+    const second = render(<GatewayFileView file={file('notes.txt')} />)
+    expect((await screen.findByTestId('highlighted')).textContent).toBe('<p>not a page</p>')
+    expect(second.container.querySelector('iframe')).toBeNull()
+    expect(screen.queryByTestId('gateway-file-html-mode-source')).toBeNull()
+  })
+
+  it('previews HTML in the native shell too, from one bounded read', async () => {
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = {}
+    respond = (_path, method) => (method === 'HEAD' ? served('', 'text/html', { 'content-length': '12' }) : served('<b>bold</b>', 'text/html'))
+    render(<GatewayFileView file={file('page.html')} />)
+    const frame = (await screen.findByTestId('gateway-file-html-preview')) as HTMLIFrameElement
+    expect(frame.getAttribute('sandbox')).toBe('')
+    expect(ranges).toEqual([`bytes=0-${TEXT_LIMIT_BYTES}`])
   })
 
   it('lets long lines scroll rather than wrap: wrapped lines break every token apart beside line numbers on a phone', async () => {

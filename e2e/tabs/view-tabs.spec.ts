@@ -143,3 +143,132 @@ test('on the phone a chat picture opens the viewer full screen, with a way back'
   await expect.poll(() => new URL(page.url()).search).toBe(`?session=${sessionId}`)
   await context.close()
 })
+
+/**
+ * An HTML page for the preview: styled, with a picture inline, and a script that tries everything a page could try
+ * against the app that frames it. The marker says "off" until a script changes it; the image beacon is an address
+ * nothing may fetch.
+ */
+const HTML_PAGE = `<!doctype html><html><head><title>Sample page</title>
+<style>h1 { color: rgb(200, 30, 30); } #art { width: 40px; height: 30px; display: block; }</style></head>
+<body><h1>Rendered heading</h1><p id="marker">script off</p>
+<img id="art" alt="inline" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">
+<img id="beacon" alt="" src="http://127.0.0.1:9/should-not-be-fetched.png">
+<script>
+  document.getElementById('marker').textContent = 'script ran'
+  try { window.parent.document.body.setAttribute('data-pwned', 'parent') } catch (e) {}
+  try { window.top.document.title = 'pwned' } catch (e) {}
+  try { window.top.location = 'about:blank#pwned' } catch (e) {}
+  try { localStorage.setItem('pwned', '1') } catch (e) {}
+</script></body></html>`
+
+const BEACON = 'should-not-be-fetched'
+
+async function publishedHtml(page: Page): Promise<string> {
+  const response = await page.request.post('/api/files', { data: { filename: 'sample-page.html', content: Buffer.from(HTML_PAGE).toString('base64') } })
+  expect(response.ok(), await response.text()).toBe(true)
+  const meta = await response.json() as { id: string }
+  return `/view?src=${encodeURIComponent(`/api/files/${meta.id}`)}&name=sample-page.html`
+}
+
+/** The preview of the page in the open viewer: drawn, styled, and with nothing it ran reaching the app. */
+async function expectSandboxedPreview(page: Page, view: ReturnType<Page['locator']>, network: { responded: string[]; failed: string[] }) {
+  const frame = view.getByTestId('gateway-file-html-preview')
+  await expect(frame).toBeVisible()
+  // A sandbox with no tokens: no scripts, an opaque origin, no popups, forms or navigation of the app.
+  await expect(frame).toHaveAttribute('sandbox', '')
+  const inner = page.frameLocator('[data-testid="gateway-file-html-preview"]')
+  await expect(inner.locator('h1')).toHaveText('Rendered heading')
+  await expect(inner.locator('h1')).toHaveCSS('color', 'rgb(200, 30, 30)')
+  await expect(inner.locator('#art')).toBeVisible()
+  expect(await inner.locator('#art').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
+  // The page's own script did not run, and it left nothing in the app.
+  await expect(inner.locator('#marker')).toHaveText('script off')
+  expect(await page.evaluate(() => ({ pwned: document.body.getAttribute('data-pwned'), title: document.title, store: localStorage.getItem('pwned'), href: location.href }))).toMatchObject({ pwned: null, store: null })
+  await expect.poll(async () => (await page.evaluate(() => document.title))).not.toBe('pwned')
+  // The frame's world is cut off from the app's: even code run inside it (as a debugger would) cannot reach out.
+  const reached = await frame.evaluate((element: HTMLIFrameElement) => element.contentWindow !== null)
+  expect(reached).toBe(true)
+  const probe = await page.frames().find((candidate) => candidate !== page.mainFrame() && candidate.parentFrame() === page.mainFrame())!.evaluate(() => {
+    const result: Record<string, string> = {}
+    for (const [name, read] of Object.entries({ parent: () => window.parent.document.body.innerHTML, storage: () => localStorage.length, cookie: () => document.cookie })) {
+      try { read(); result[name] = 'reached' } catch (error) { result[name] = (error as Error).name }
+    }
+    result.origin = location.origin
+    return result
+  })
+  expect(probe).toEqual({ parent: 'SecurityError', storage: 'SecurityError', cookie: 'SecurityError', origin: 'null' })
+  // The page's picture off the network got no answer (the browser may log the attempt, then refuses it by policy),
+  // and nothing the app or the page asked for carries a credential in its address.
+  expect(network.responded.filter((url) => url.includes(BEACON))).toEqual([])
+  expect(network.failed.filter((entry) => entry.includes(BEACON) && !/ (csp|net::ERR_BLOCKED_BY_CSP)$/.test(entry))).toEqual([])
+  expect(network.responded.filter((url) => /token=|access_token|authorization/i.test(url))).toEqual([])
+}
+
+/** What the page's requests came to: the addresses that were answered, and the ones that failed with why. */
+function watchNetwork(page: Page): { responded: string[]; failed: string[] } {
+  const network = { responded: [] as string[], failed: [] as string[] }
+  page.on('response', (response) => network.responded.push(response.url()))
+  page.on('requestfailed', (request) => network.failed.push(`${request.url()} ${request.failure()?.errorText ?? ''}`))
+  return network
+}
+
+test('an HTML file opens as a rendered, sandboxed page, with a Source toggle', async ({ browser }) => {
+  const context = await newContext(browser, DESKTOP)
+  const page = await context.newPage()
+  const network = watchNetwork(page)
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const href = await publishedHtml(page)
+  await page.goto(href, { waitUntil: 'networkidle' })
+
+  const view = page.locator('[data-testid="gateway-file-view"]')
+  await expect(view).toBeVisible()
+  await expectSandboxedPreview(page, view, network)
+  await page.screenshot({ path: artifactPath('13-html-preview-page.png') })
+
+  await view.getByTestId('gateway-file-html-mode-source').click()
+  await expect(view.getByTestId('gateway-file-html-preview')).toHaveCount(0)
+  await expect(view.getByTestId('gateway-file-text')).toContainText('<h1>Rendered heading</h1>')
+  await page.screenshot({ path: artifactPath('14-html-preview-source.png') })
+  await view.getByTestId('gateway-file-html-mode-preview').click()
+  await expect(view.getByTestId('gateway-file-html-preview')).toBeVisible()
+  await context.close()
+})
+
+test('an HTML file linked in a chat opens as a rendered view tab beside the chat', async ({ browser }) => {
+  const context = await newContext(browser, DESKTOP)
+  const page = await context.newPage()
+  const network = watchNetwork(page)
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const src = decodeURIComponent(new URL(await publishedHtml(page), 'http://x').searchParams.get('src')!)
+  const [sessionId] = await seededSessionIds(page)
+  const posted = await page.request.post(`/api/sessions/${sessionId}/attachments`, {
+    data: { filename: 'sample-chart.png', content: await samplePicture(browser, 'Sample'), caption: `Here is [the sample page](${src}).` },
+  })
+  expect(posted.ok(), await posted.text()).toBe(true)
+
+  await page.goto(`/?session=${sessionId}`, { waitUntil: 'networkidle' })
+  await page.getByRole('link', { name: 'the sample page' }).last().click()
+
+  const view = page.locator('[data-testid="gateway-file-view"][data-embedded="true"]')
+  await expect(view).toBeVisible()
+  await expectSandboxedPreview(page, view, network)
+  await expect.poll(async () => (await openTabs(page)).some((tab) => tab.startsWith('view:'))).toBe(true)
+  await page.screenshot({ path: artifactPath('16-html-preview-view-tab.png') })
+  await context.close()
+})
+
+test('on the phone an HTML file is a rendered page full screen', async ({ browser }) => {
+  const context = await newContext(browser, PHONE, true)
+  const page = await context.newPage()
+  const network = watchNetwork(page)
+  await page.goto('/', { waitUntil: 'networkidle' })
+  const href = await publishedHtml(page)
+  await page.goto(href, { waitUntil: 'networkidle' })
+
+  const view = page.locator('[data-testid="gateway-file-view"]')
+  await expect(view).toBeVisible()
+  await expectSandboxedPreview(page, view, network)
+  await page.screenshot({ path: artifactPath('15-phone-html-preview.png') })
+  await context.close()
+})
