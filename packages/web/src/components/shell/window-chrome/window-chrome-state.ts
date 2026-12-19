@@ -26,14 +26,24 @@ function publish(next: Pick<WindowChromeState, 'maximized' | 'fullscreen'>): voi
 /** The attributes the stylesheet keys on (window-chrome.css), so rows that are not React's can follow too. */
 function reflectOnDocument(state: WindowChromeState): void {
   const root = document.documentElement
-  if (state.kind && currentWindowControls()?.roundedCorners) root.dataset.windowCorners = 'rounded'
-  else delete root.dataset.windowCorners
   if (state.kind) root.dataset.windowChrome = state.kind
   else delete root.dataset.windowChrome
   if (state.fullscreen) root.dataset.windowFullscreen = ''
   else delete root.dataset.windowFullscreen
   if (state.maximized) root.dataset.windowMaximized = ''
   else delete root.dataset.windowMaximized
+}
+
+/**
+ * Whether the page rounds the window's corners now, where that is the page's job (`roundedCorners`).
+ *
+ * WebKitGTK does not clear a corner the page stops painting: one frame that fills it stays on screen until the window
+ * changes size. So the clip has to be there before such a frame, never added after one. The shell marks the document
+ * rounded before its first paint, and a resize rounds it again at once, ahead of the shell's answer; a window that then
+ * turns out to be maximised or full screen is made square, which paints the corners over.
+ */
+function setCorners(corners: 'rounded' | 'square'): void {
+  if (currentWindowControls()?.roundedCorners) document.documentElement.dataset.windowCorners = corners
 }
 
 /**
@@ -54,18 +64,29 @@ export function startWindowChrome(): () => void {
     runWindowKeyAction(action, controls)
   }
   window.addEventListener('keydown', onKeyDown)
+  const onResize = () => setCorners('rounded')
+  onResize()
+  window.addEventListener('resize', onResize)
   let alive = true
-  const read = () => { void controls.state().then((state) => { if (alive) publish(state) }, () => {}) }
+  const read = () => {
+    void controls.state().then((state) => {
+      if (!alive) return
+      setCorners(state.maximized || state.fullscreen ? 'square' : 'rounded')
+      publish(state)
+    }, () => {})
+  }
   read()
   void controls.onState(read).then((unlisten) => { if (alive) stop = unlisten; else unlisten() }, () => {})
   return () => {
     alive = false
     window.removeEventListener('keydown', onKeyDown)
+    window.removeEventListener('resize', onResize)
     stop?.()
     stop = undefined
     started = false
     snapshot = IDLE
     reflectOnDocument(snapshot)
+    delete document.documentElement.dataset.windowCorners
     listeners.forEach((listener) => listener())
   }
 }

@@ -6,8 +6,7 @@
  *   html[data-window-chrome="macos-overlay"]   the native window buttons sit in the page's top left, which it keeps clear
  *   html[data-window-chrome="custom-controls"] the page draws minimise / maximise / close at the top right
  *   html[data-window-fullscreen]               macOS hides its buttons in native fullscreen
- *   html[data-window-maximized]                the window fills the screen
- *   html[data-window-corners="rounded"]        the page rounds the window's corners (Linux)
+ *   html[data-window-corners="rounded"]        the page rounds the window's corners now (Linux, not maximised)
  *
  * The workspace is the phone's layout below 701px and the panes' from there up: in this window `md` and `lg` both
  * start at 701px (globals.css), as lib/tab-layout-width.ts does.
@@ -26,9 +25,10 @@
 
 /*
  * Linux draws a window with no frame as the bare rectangle, so the page rounds it: the window is transparent and the
- * clip on the root leaves its corners out, dialogs and fixed layers included. A window that fills the screen is square.
+ * clip on the root leaves its corners out, dialogs and fixed layers included. A window that fills the screen is square
+ * (window-chrome-state.ts, which also says why the clip must come before the first paint).
  */
-html[data-window-corners="rounded"]:not([data-window-maximized]):not([data-window-fullscreen]) {
+html[data-window-corners="rounded"] {
   clip-path: inset(0 round var(--window-corner-radius));
 }
 

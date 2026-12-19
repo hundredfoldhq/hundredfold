@@ -57,6 +57,12 @@ describe('the window state the stylesheet keys on', () => {
     window_.resizeTo({ maximized: false, fullscreen: false })
     await flush()
     expect(rounded()).toBe(true)
+    // Out of maximised: rounded with the resize itself, before the shell says so and before a frame can fill the corners.
+    window_.resizeTo({ maximized: true, fullscreen: false })
+    await flush()
+    window.dispatchEvent(new Event('resize'))
+    expect(rounded()).toBe(true)
+    await flush()
     stop()
     // macOS and Windows round their own windows, and a Linux screen with no compositor cannot show a clear corner.
     installBridge('windows', { ...window_.controls, roundedCorners: false })

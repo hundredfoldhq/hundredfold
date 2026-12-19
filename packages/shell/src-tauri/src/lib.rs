@@ -42,6 +42,7 @@ const BRIDGE_SCRIPT: &str = r#"
 (() => {
   const internals = window.__TAURI_INTERNALS__;
   if (!internals || window.__HUNDREDFOLD_NATIVE__) return;
+  /*corners*/
   // A Tauri channel numbers what it sends, and a message over 8 KB (a terminal snapshot) reaches the page by
   // a fetch that finishes after the small messages sent behind it. Tauri's own JS channel puts them back in
   // order by that number; this one has to, or a console's `ready` and first output would arrive ahead of the
@@ -173,6 +174,10 @@ const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
 #[cfg(not(desktop))]
 const WINDOW_METHODS: &str = "";
 
+/// Marks the document rounded before its first paint: WebKitGTK keeps a corner that was once painted on screen, so the
+/// page cannot add the clip later (window-chrome-state.ts follows the window from there).
+const ROUND_FROM_THE_START: &str = "document.documentElement?.setAttribute('data-window-corners', 'rounded');";
+
 /// The OS the shell runs on, which the page reads to decide Command or Control as the primary modifier
 /// (a WebView's user agent names its engine, not always the OS). One of `macos`, `windows`, `linux`, `ios`, `android`.
 const PLATFORM: &str = std::env::consts::OS;
@@ -190,6 +195,7 @@ fn bridge_script(page_rounds_corners: bool) -> String {
         .replace("/*notices*/", NOTICE_METHODS)
         .replace("/*window*/", WINDOW_METHODS)
         .replace("/*rounded*/", if page_rounds_corners { "true" } else { "false" })
+        .replace("/*corners*/", if page_rounds_corners { ROUND_FROM_THE_START } else { "" })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -349,8 +355,12 @@ mod tests {
     #[cfg(desktop)]
     #[test]
     fn the_bridge_says_whether_the_page_rounds_the_corners() {
-        assert!(bridge_script(true).contains("roundedCorners: true,"));
-        assert!(bridge_script(false).contains("roundedCorners: false,"));
+        let (rounded, square) = (bridge_script(true), bridge_script(false));
+        assert!(rounded.contains("roundedCorners: true,"));
+        assert!(rounded.contains(super::ROUND_FROM_THE_START), "before the page's first paint");
+        assert!(square.contains("roundedCorners: false,"));
+        assert!(!square.contains("data-window-corners"));
+        assert!(!rounded.contains("/*corners*/") && !square.contains("/*corners*/"));
     }
 
     #[cfg(desktop)]
