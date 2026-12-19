@@ -59,15 +59,18 @@ exits with its exit code. On an enforced host each grant is a systemd **scope**,
 holds the
 CPUs. Four things end it, and none needs a Hundredfold process that is always running:
 - the work ends, and systemd removes the scope;
-- a small supervisor inside the scope, the parent of the work, sees that its caller has gone and stops the scope;
-- the scope is bound to its session's scope, so stopping the session stops its grants;
+- a small supervisor inside the scope, the parent of the work, sees that its caller **or the session's engine** has gone and stops
+  the scope. Watching the caller alone is not enough: an engine that crashes leaves its background shells alive, and the caller
+  with them;
+- the scope is bound to its session's scope, and stopping or cleaning up a session stops that scope by name, which ends its grants;
 - systemd's own time limit on the scope.
 
+When the main command exits and leaves children, the supervisor stops them and still returns the command's exit code.
 If the supervisor alone is killed, the scope still counts as held, and the next grant request or load sample on that host clears
 it up. With no scopes (the command backend), the CLI process is the holder.
 
 **Why**: the kernel knows when a scope is empty, so there is no lease to renew, and CPUs are never given out twice. All four
-endings were probed (P5 and `os-mechanisms.md` section 2). A scope keeps the command a child of its caller, so stopping by
+endings were probed (P5 and `os-mechanisms.md` section 2), except watching the engine, which the plan must test. A scope keeps the command a child of its caller, so stopping by
 process tree still works; a systemd *service* would not. Agents already know how to run a command.
 
 **Waiting**: no engine needs a ticket system. Claude Code runs it in the background and is woken; Codex yields and polls on
@@ -100,6 +103,9 @@ no group has to outrank another. If the operator's numbers do not fit, Settings 
 the right CPU count (probe P3), which a tool that asks Node for it then uses to size itself. That vitest and others do so under
 a cap is expected, not yet tested. The cost is that a lone grant does not use an otherwise idle machine; the grant size is the
 setting to raise.
+
+**What the session ceiling costs**: it protects grants and the reserve, not agents from each other. With it full, a session doing
+nothing heavy took 0.2 to 0.3 s to start Node against 0.05 s (found in review).
 
 **Check, never trust**: systemd accepts limits it then ignores (`AllowedCPUs`, `IOWeight` without root), and a limit set at
 run time

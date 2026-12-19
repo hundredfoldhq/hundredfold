@@ -78,6 +78,9 @@ a plain systemd-run --user --scope from that session:                     6020 m
 second start with a scope name still in use by a leftover child:         exit 1               # names must be new each time
 Node start-up in a scope at its cap:                                      407 to 602 ms, against 52 ms
 test-core-budget.mjs under a 4 or 8 CPU cap, others holding 8:             given 0, so it waits
+engine killed, its detached shell and the grant CLI survive:              grant still active at 6 s, with and without a session scope
+  ... then the session scope stopped by name:                             grant inactive within 1.5 s
+innocent session starting Node, session ceiling full:                     204 to 288 ms, against 45 to 51 ms
 ```
 
 ## Found in this repository: a core pool for its own tests

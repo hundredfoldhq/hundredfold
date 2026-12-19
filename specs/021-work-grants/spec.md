@@ -48,10 +48,12 @@ CPU used per grant and per group, the order they ran in, and the delay of a smal
 3. **Given** a running grant of 8 CPUs, **When** its command starts 64 busy processes, **Then** together they use no more than
    8 CPUs.
 4. **Given** grants, sessions and containers each use all they are allowed, **Then** the reserve is still free.
-5. **Given** a grant's command exits or crashes, its caller is killed, or its agent session is stopped, **Then** within five
-   seconds nothing it started on the host is left running and its CPUs are free. CPUs are never given out again while work
+5. **Given** a grant's command exits or crashes, its caller is killed, or its agent
+   session is stopped or its engine crashes, **Then** within five seconds nothing it started on the host is left running and its CPUs are free. CPUs are never given out again while work
    from the old grant is still running.
-6. **Given** the gateway restarts while grants run and wait, **Then** they carry on, and the record is complete afterwards.
+6. **Given** the gateway restarts, **Then** grants whose caller survives carry on, such as a person's or another gateway's. Grants of
+   sessions that the restart stops end with them. Both are in the record afterwards, and a waiting request made again after the
+   restart keeps its place (FR-006).
 7. **Given** a command already running under a grant starts another grant, **Then** the inner one runs inside the outer at
    once. It never queues behind itself.
 
@@ -61,7 +63,8 @@ CPU used per grant and per group, the order they ran in, and the delay of a smal
 
 An agent types `pnpm test`, as it always has. On an engine where Hundredfold sees commands before they run, the command goes
 through a grant by itself. On any engine, if a heavy command slips past, it runs inside the session's small allowance: slow for
-that agent, harmless to the rest. Containers are the exception: see User Story 6.
+that agent. Grants, the gateway and the reserve are untouched. If several sessions do this at once they fill the ceiling all
+sessions share, and other agents slow down too. Containers are the exception: see User Story 6.
 
 **Why this priority**: a queue that agents forget to join does nothing.
 
@@ -216,8 +219,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
   other people's runs. It must be switched off both under a grant and inside a session allowance.
 - **The limit did not take, or has gone**: the operating system can accept a limit and ignore it, and a restart of the host can
   remove one. Limits are read back at every grant. If one is missing it is set again; if that fails the host is not working.
-- **A session cannot be given its allowance**: it starts anyway, without one, and the host is shown as not working. Agents are
-  never stopped by this feature.
+- **A session cannot be given its allowance**: it starts anyway, without one, the host is shown as not working, and
+  its commands are no longer wrapped. Agents are never stopped by this feature.
 - **An agent that tries to get out**: a session can start work outside its allowance on purpose. This guards against forgetting,
   not against a determined agent.
 - **A scoped department** gets the instruction, the skill and the grants like any other.
@@ -234,11 +237,12 @@ so its reasons can mention them and the operator's own rules can refer to them.
   of command, or the host's default.
 - **FR-003**: Agent sessions MUST NOT be delayed, queued or limited in number by this feature.
 - **FR-004**: A grant MUST last exactly as long as its work is running on the host. It MUST be ended when its caller or its
-  session ends, and its CPUs MUST NOT be given out while any of its work still runs.
+  session ends, including when the session's engine crashes but leaves background shells behind. Its CPUs MUST NOT be given out while any of its work still runs.
 - **FR-005**: Granting MUST keep working while the gateway is stopped or cannot be reached.
 - **FR-006**: A waiting request MUST say its place, why it waits, and MUST stop after a set time (25 minutes unless
-  changed) with an exit code that means "still waiting" and nothing else. The same request made again within ten minutes MUST
-  keep its place.
+  changed) with an exit code that means "still waiting" and nothing else. The same request (same session, directory
+  and command) made again within ten minutes MUST keep its place. A place nobody is waiting in MUST be passed over, so it never
+  holds up the queue.
 - **FR-007**: The granted work MUST be told its CPU count, in one documented variable and in the variables common tools read.
 - **FR-008**: Requests MUST start in the order they were made, except that a session already running a grant waits behind
   sessions that have none. A request that has waited ten minutes is next regardless. Nothing overtakes the next request, which
@@ -264,7 +268,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
 - **FR-016**: The enforced backend MUST confirm on the host that the limits are in force before a host is shown as enforced, and
   again at the start of every grant, including while the gateway is away.
 - **FR-017**: The command backend MUST pass work to the configured command and never need administrator rights.
-- **FR-018**: A backend that cannot do its job MUST fail with a reason. Work MUST NOT run unlimited while shown as limited.
+- **FR-018**: A backend that cannot do its job MUST fail with a reason when a grant is asked for by name. Automatic wrapping MUST
+  instead leave commands as typed on a host that is not working. Work MUST NOT run unlimited while shown as limited.
 - **FR-019**: With an administrator's step, all containers on a host MUST share one ceiling. Without it, the host MUST be shown as
   not limiting containers.
 
@@ -305,7 +310,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
   ceiling also full, over any 30-second window total grant CPU is at most 5% over the grant budget, each grant at most 5% over
   its own size, and all sessions at most 5% over their ceiling. Containers are measured separately against theirs.
 - **SC-002**: During that test a one-CPU command run in the reserve takes no more than 1.5 times as long as on the idle machine,
-  and the gateway answers a status request in under a second.
+  and the gateway answers a status request in under a second. The slowdown of a session that is doing nothing heavy while the
+  session ceiling is full is measured and published with the result.
 - **SC-003**: Over 50 grants ended in mixed ways (finished, failed, caller killed, agent stopped, gateway restarted, host
   restarted), none stays held, none leaves work running, and none is missing from the record.
 - **SC-004**: Asked only to "run the tests", sessions on engines with automatic wrapping use a grant in at least 19 of 20 runs.
@@ -332,15 +338,18 @@ so its reasons can mention them and the operator's own rules can refer to them.
 ## Questions for the gate
 
 1. **How firmly should agents be steered on the build machine?** Recommended: a small allowance for every session, plus automatic
-   wrapping. An agent that skips the grant is then only slow. This does not hold for Docker containers (question 3).
+   wrapping. An agent that skips the grant is then slow. If several do at once, other agents slow down as well, but granted
+   work and the gateway do not. None of this holds for Docker containers (question 3).
    Others: wrapping only; instructions only.
 2. **How should a 64-CPU machine be divided?** Recommended: 32 for grants (four at a time, 8 each), 12 for all sessions together
-   (4 each at most), 12 for containers, 8 always free. A grant may run 60 minutes and wait 25. A limit that is too short kills
+   (4 each at most), 12 for containers, 8 always free. The last two hold only if question 3 is a yes. A grant may run 60 minutes and wait 25. A limit that is too short kills
    real work, so these can be changed per command.
 3. **May an administrator's step be used for Docker on the build machine?** Without it, containers are not limited at all. That
-   includes a database or browser that a test suite starts. With it, every container on that machine shares the 12 CPUs, however
-   it was started, including long-running ones that have nothing to do with agents. It needs `sudo` once and one Docker
-   restart, which stops running containers. Recommended: yes. Other: leave containers unlimited and only show what they use.
+   includes a database or browser that a test suite starts. If you say no, containers can use up the 8 free CPUs. With it,
+   every container on that machine shares the 12 CPUs, including long-running ones that have nothing to do with agents, unless it
+   names its own parent group. We have not tested this yet, and image builds may turn out not to be covered. It needs `sudo` once
+   and one Docker restart, which stops running containers. It can be undone with one more restart. Recommended: yes. Other: leave
+   containers unlimited and only show what they use.
 4. **Which page design?** See `concepts/`.
 5. **How should this relate to Auto-Dispatch?** Recommended: Auto-Dispatch still goes by model allowance and can see
    the load, but is never held back by it. Other: add a hard rule that stops new starts while a host's queue is long.
