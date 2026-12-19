@@ -419,6 +419,9 @@ export interface EngineResult {
   numTurns?: number;
   /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
   unpricedTurns?: number;
+  /** opencode only: the model produced something (an answer, a tool call or reasoning) and the engine reported no tokens and no cost. On a
+   *  model priced above 0 that is a turn nobody could cost, not one that reached no model. */
+  producedWithoutUsage?: true;
   /** What counting this cost leaves counted of the conversation. Recorded with the cost, so a later turn starts from it. */
   costMark?: import("./cost-mark.js").CostMarkUpdate;
   /** What this turn's own requests cost, when `cost` can also cover what the session spent before it. */
@@ -991,6 +994,9 @@ export interface ModelInfo {
   effortLevels: string[];
   /** Context window size in tokens (for the UI context meter). Omit if unknown. */
   contextWindow?: number;
+  /** opencode only: what the model costs, in USD per million tokens, as opencode's own record states it (the first tier of a tiered one).
+   *  Absent when the record states none (a plain `opencode models` list has none): the price is then not known. A price of 0 is known: the model is free. */
+  cost?: { input: number; output: number };
   /** Model is in the engine's featured set — shown by default in the picker
    *  before the "More models…" expansion. Config-driven (engines.<name>.featuredModels). */
   featured?: boolean;

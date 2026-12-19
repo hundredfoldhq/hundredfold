@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { declaredClaudeAccounts } from "../../shared/claude-accounts-config.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "../../shared/engine-account.js";
 import { priceFor, pricedModels } from "../../shared/model-pricing.js";
+import { opencodeModelCost, opencodePricedCatalogue } from "../../shared/opencode-catalogue.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { HELD_ENGINES, isHeldEngine, type HeldEngine } from "./flags.js";
 import { standingOf } from "./standing.js";
@@ -22,7 +23,7 @@ export interface MemberAllowance {
   limitUsd: number;
   /** Engines their employees may run on: only those that can be held. */
   engines: HeldEngine[];
-  /** Models their employees may run on: only those with a known price. */
+  /** Models their employees may run on: only those with a known price (the gateway's table, or opencode's own catalogue for an opencode model). */
   models: string[];
   /** The Claude Code login their employees run on, or null for the usual one. */
   account: string | null;
@@ -62,9 +63,34 @@ export interface AllowanceInput {
   account: string | null;
 }
 
+/** The models an owner may tick, by the engine they run on, and whether opencode's catalogue was readable to say. */
+export interface ModelChoices {
+  /** Every choice, the price table's first (what the page offered before it grouped them), then opencode's. */
+  models: string[];
+  /** The same by engine: Claude's from the gateway's price table, opencode's from opencode's own catalogue (every model whose record states a price, free ones too, and `ollama/*`). */
+  modelsByEngine: Record<HeldEngine, string[]>;
+  /** False when no answer of opencode's with prices is held (it could not be read, or its list states none), so no opencode model is offered for want of a price rather than for having none. */
+  opencodeCatalogue: boolean;
+}
+
+/** Whether a model is the engine-qualified `provider/model` id of an opencode catalogue, which is compared exactly and never aliased. */
+const isOpencodeId = (model: string): boolean => model.includes("/");
+
+/** The priced models the owner may tick for opencode: those of the catalogue's last priced answer with a stated price, as it lists them. */
+function opencodeChoices(): string[] {
+  return (opencodePricedCatalogue() ?? []).filter((model) => model.cost !== undefined || priceFor(model.id) !== undefined).map((model) => model.id);
+}
+
 /** What an owner may tick, as the page offers it: engines that can be held, models whose price is known, and the logins the gateway has. */
-export function allowanceChoices(config: HundredfoldConfig): { engines: readonly HeldEngine[]; models: string[]; accounts: string[] } {
-  return { engines: HELD_ENGINES, models: pricedModels(), accounts: declaredClaudeAccounts(config).map((account) => account.key) };
+export function allowanceChoices(config: HundredfoldConfig): { engines: readonly HeldEngine[] } & ModelChoices & { accounts: string[] } {
+  const table = pricedModels();
+  // The table also prices OpenAI's models, which no held engine runs: they stay on the flat list, and are not offered under Claude.
+  const claude = table.filter((model) => model.startsWith("claude-"));
+  const opencode = opencodeChoices();
+  return {
+    engines: HELD_ENGINES, models: [...table, ...opencode], modelsByEngine: { claude, opencode },
+    opencodeCatalogue: opencodePricedCatalogue() !== null, accounts: declaredClaudeAccounts(config).map((account) => account.key),
+  };
 }
 
 const FIELDS = ["limitUsd", "engines", "models", "account"] as const;
@@ -84,12 +110,27 @@ function checkedEngines(value: unknown): HeldEngine[] | string {
   return [...new Set(value)] as HeldEngine[];
 }
 
+/** Why this model's price is not known, in words for the owner: the table has none, and opencode's catalogue was unread, lacks it or states none. */
+function whyUnpriced(model: string): string {
+  if (!isOpencodeId(model)) return `${model} has no known price, so what it costs cannot be counted against the limit`;
+  const catalogue = opencodePricedCatalogue();
+  if (!catalogue) {
+    return `${model} cannot be checked: opencode's list of models could not be read just now, so its price is not known. Try again once opencode is available`;
+  }
+  if (!catalogue.some((entry) => entry.id === model)) return `${model} is not a model opencode offers on this gateway`;
+  return `${model} has no known price in opencode's list, so what it costs cannot be counted against the limit`;
+}
+
+/** A model may be ticked when its price is known: the gateway's table, or for an opencode model the price opencode's own catalogue states now. */
+const priceIsKnown = (model: string): boolean => priceFor(model) !== undefined || (isOpencodeId(model) && opencodeModelCost(model) !== undefined);
+
 function checkedModels(value: unknown): string[] | string {
   if (!isStrings(value) || value.length === 0) return "models must name at least one model with a known price";
   const models = [...new Set(value.map((model) => model.trim()).filter((model) => model !== ""))];
   if (models.length === 0) return "models must name at least one model with a known price";
-  const unpriced = models.filter((model) => priceFor(model) === undefined);
-  if (unpriced.length > 0) return `${unpriced.join(", ")} has no known price, so what it costs cannot be counted against the limit`;
+  const unpriced = models.filter((model) => !priceIsKnown(model));
+  // One reason per model, so the owner is told what to do about each.
+  if (unpriced.length > 0) return unpriced.map(whyUnpriced).join("; ");
   return models;
 }
 
@@ -147,9 +188,10 @@ export function mayChoose(allowance: MemberAllowance | undefined, engine: string
   return allowance.engines.includes(engine as HeldEngine) && (model === undefined || allowance.models.some((ticked) => sameModel(ticked, model)));
 }
 
-/** Two spellings of one model (a dated name, an alias) are one: the price table says which. */
+/** Two spellings of one model (a dated name, an alias) are one: the price table says which. An opencode id (`provider/model`) is one spelling only. */
 export function sameModel(a: string, b: string): boolean {
   if (a === b) return true;
+  if (isOpencodeId(a) || isOpencodeId(b)) return false;
   const [pa, pb] = [priceFor(a), priceFor(b)];
   return pa !== undefined && pa === pb;
 }
