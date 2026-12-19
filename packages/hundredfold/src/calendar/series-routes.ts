@@ -11,7 +11,8 @@ import { getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from "../work-items/sto
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { PERSONAL_BOARD_CODE, reachRefusalFor } from "./privacy/dispatch-refusal.js";
 import { starterOfReader } from "./privacy/readable.js";
-import { employeeStanding, isPersonalDepartment } from "./privacy/personal-employees.js";
+import { personalBoardFor } from "./privacy/boards.js";
+import { employeeStanding, isOwnEmployeeOf, isPersonalDepartment, personalEmployeePerson } from "./privacy/personal-employees.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { ownerSettings } from "./runs/config.js";
 import { LIVE_WORK_REFUSALS } from "./series-live-work.js";
@@ -118,7 +119,6 @@ function readParent(write: Write, series: Series, value: unknown): Partial<Serie
 interface TemplateContext {
   db: DatabaseType;
   owner: string;
-  operator: boolean;
   /** The template a change is laid over: what its body leaves out stays. None for a new series. */
   base?: SeriesTemplate;
 }
@@ -127,17 +127,10 @@ interface TemplateContext {
 const TEMPLATE_READERS: Readonly<Record<string, (value: unknown, ctx: TemplateContext) => unknown>> = {
   body: (value) => readOptional(value, (body) => readText(body, "template.body", 50_000)),
   priority: (value) => readInteger(value, "template.priority", 0, 3),
-  assignee: (value, ctx) => {
-    // A member may take one off their own series, and not put one on.
-    if (!ctx.operator && value !== null) throw invalid("template.assignee is the operator's to set");
-    return readOptional(value, (assignee) => readText(assignee, "template.assignee", 100));
-  },
-  // Whom it starts is the operator's to say, so the switch is too: a member may only turn it off.
-  autoStart: (value, ctx) => {
-    const on = readBool(value, "template.autoStart");
-    if (on && !ctx.operator) throw invalid("template.autoStart is the operator's to set");
-    return on;
-  },
+  // Whom it starts is the operator's to say, bar a member's own employee on their own personal board (`checkMemberTemplate`, judged
+  // with the board the save lands on, which this reader is not told).
+  assignee: (value) => readOptional(value, (assignee) => readText(assignee, "template.assignee", 100)),
+  autoStart: (value) => readBool(value, "template.autoStart"),
   estimateMin: (value) => readOptional(value, (min) => readInteger(min, "template.estimateMin", 1, 1440)),
   deadlineKind: (value) => {
     if (value !== "soft" && value !== "hard") throw invalid("template.deadlineKind must be soft or hard");
@@ -265,7 +258,7 @@ const FIELD_READERS: Readonly<Record<string, (value: unknown, ctx: FieldContext)
   // The board it is on already is no move, and may since have been archived.
   board: (value, { write, series }) => (value === series.board ? {} : { board: readBoard(write.db, write.r, value) }),
   parentId: (value, { write, series }) => readParent(write, series, value),
-  template: (value, { write, series, operator, base }) => ({ template: readTemplate(value, { db: write.db, owner: series.owner, operator, base }) }),
+  template: (value, { write, series, base }) => ({ template: readTemplate(value, { db: write.db, owner: series.owner, base }) }),
   rule: (value) => ({ rule: readRule(value) }),
   fixedTime: (value) => ({ fixedTime: value === null ? null : readFixedTime(value) }),
   kind: (value) => {
@@ -297,7 +290,7 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
   next = oneTimeOf(write.body, next);
   next = onParentBoard(write, next);
   if (changesFit(series, next)) checkFixedTimeFits(next);
-  checkTemplate(write, series, next);
+  checkTemplate(write, series, next, context.operator);
   return next;
 }
 
@@ -353,8 +346,33 @@ function checkFixedTimeFits(series: Series): void {
   }
 }
 
+/**
+ * Whom a repeat hands its Todos to, and starts, is the operator's to say. A board member names only their own employee, on their own
+ * personal board, and may switch the start on only for one they name there: any other (a company employee, another person's, one the
+ * repeat already had from before) stays refused in the words it always was. What the body leaves out is already on the series, and is not asked,
+ * unless moving the series would carry their own employee to a board that is not their personal one.
+ */
+function checkMemberTemplate(write: Write, was: Series, next: Series): void {
+  const { template } = next;
+  const { assignee } = template;
+  if (!assignee) return;
+  const own = isOwnOnOwnBoard(write.db, next, assignee);
+  // One the body names, even the one it already has; what the body leaves out stays as it was. And one of their own employees carried to a board
+  // that is not their personal one by moving the series: it would be given the Todos there, which naming it there is refused.
+  const named = isObject(write.body.template) && write.body.template.assignee !== undefined;
+  const carried = next.board !== was.board && personalEmployeePerson(write.db, assignee) !== undefined;
+  if ((named || carried) && !own) throw invalid("template.assignee is the operator's to set");
+  if (template.autoStart === true && was.template.autoStart !== true && !own) throw invalid("template.autoStart is the operator's to set");
+}
+
+/** Whether this employee is the series' person's own, and the series is on that person's own personal board. */
+function isOwnOnOwnBoard(db: DatabaseType, { owner, board }: Series, assignee: string): boolean {
+  return personalBoardFor(db, owner) === board && isOwnEmployeeOf(db, assignee, owner);
+}
+
 /** What a changed template asks of its board: whom the Todos go to, and whom it starts. */
-function checkTemplate(write: Write, was: Series, next: Series): void {
+function checkTemplate(write: Write, was: Series, next: Series, operator: boolean): void {
+  if (!operator) checkMemberTemplate(write, was, next);
   const { assignee } = next.template;
   if (assignee && (assignee !== was.template.assignee || next.board !== was.board)) checkTemplateAssignee(write, assignee, next.board);
   checkAutoStart(write, was, next);

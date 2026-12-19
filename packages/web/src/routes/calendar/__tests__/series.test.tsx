@@ -498,7 +498,7 @@ describe("the series editor", () => {
     expect(calls.patchSeries.mock.calls[1]![1].template).not.toHaveProperty("assignee")
   })
 
-  it("offers a board member the switch only to turn it off, and no choice of whom", async () => {
+  it("offers a board member the switch only to turn it off, and no choice of whom, on a board that is not their personal one", async () => {
     who.member = true
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review" } })])
     expect(within(await openEditor(/Weekly review, repeating\./)).queryByRole("switch", { name: "Start them on each one" })).toBeNull()
@@ -507,6 +507,19 @@ describe("the series editor", () => {
     const dialog = await openEditor(/Weekly review, repeating\./)
     expect((within(dialog).getByRole("switch", { name: "Start them on each one" }) as HTMLInputElement).checked).toBe(true)
     expect(within(dialog).queryByRole("combobox", { name: "Employee to start" })).toBeNull()
+  })
+
+  it("offers a board member the switch on their personal board, with their own employees and nobody else's", async () => {
+    who.member = true
+    show(<SidebarDay />, [seriesFixture({ board: "mine", template: { title: "Weekly review" } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Employee to start" }))
+    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Mia"])
+    await userEvent.click(screen.getByRole("option", { name: "Mia" }))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: "mia", autoStart: true })
   })
 
   it("puts the hand-them-to-nobody row away while the repeat starts its employee, and has it back otherwise", async () => {

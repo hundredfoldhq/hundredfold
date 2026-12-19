@@ -255,6 +255,22 @@ describe("the page of a Todo on a personal board", () => {
       expect(rail.getByText("Start", { selector: "span,div,h3,h4,p" })).toBeTruthy()
     })
 
+    it("offers to clear the start date a repeating Todo's next Todo was made with, and sends the one write", async () => {
+      const user = userEvent.setup()
+      calls.updateWorkItem.mockResolvedValue({ workItem: { id: "TSK-12", version: 4, startAt: null } })
+      const rail = await openPage({ personalBoard: true, assignee: "ada", startAt: "2999-01-01T00:00:00.000Z", startDateOnly: true }, { allowed: false, code: "x", reason: "x" })
+      await user.click(await rail.findByTestId("rail-start-clear"))
+      await waitFor(() => expect(calls.updateWorkItem).toHaveBeenCalledWith("TSK-12", expect.objectContaining({ expectedVersion: 3, patch: { startAt: null } })))
+    })
+
+    it("offers no clear without a start date, nor on a Todo that has left the To do column", async () => {
+      const bare = await openPage({ personalBoard: true, assignee: "ada" }, { allowed: false, code: "x", reason: "x" })
+      expect(bare.queryByTestId("rail-start-clear")).toBeNull()
+      cleanup()
+      const moving = await openPage({ personalBoard: true, assignee: "ada", status: "executing", startAt: "2999-01-01T00:00:00.000Z" }, { allowed: false, code: "x", reason: "x" })
+      expect(moving.queryByTestId("rail-start-clear")).toBeNull()
+    })
+
     it("shows the gateway's words when taking the employee off is refused", async () => {
       const user = userEvent.setup()
       calls.updateWorkItem.mockRejectedValue(new ApiError(409, "cannot unassign it while it is executing"))
