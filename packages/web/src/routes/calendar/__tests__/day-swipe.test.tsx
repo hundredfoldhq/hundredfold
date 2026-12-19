@@ -8,7 +8,7 @@ import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { PhoneCalendar } from "../phone/phone-calendar"
 import { calendarFixture, SETTINGS } from "./fixtures"
 
-/** The phone's day: a swipe across the hours slides the day the way the finger went, a short one settles back, and reduced motion slides nothing. */
+/** The phone's day: a swipe across the hours slides the day the way the finger went, a short one settles back, and reduced motion moves nothing. */
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/calendar-api")>()),
@@ -135,16 +135,30 @@ describe("the phone's day swipe", () => {
     expect(layer().getAttribute("style") ?? "").toBe("")
   })
 
-  it("slides nothing for reduced motion, which fades the next day in instead", () => {
+  it("moves nothing for reduced motion, which changes the day and nothing more", () => {
     reducedMotion(true)
     swipe([300, 300], [100, 300], false)
     expect(layer().getAttribute("style") ?? "").toBe("")
     fireEvent.touchEnd(screen.getByTestId("phone-day"), { changedTouches: [touch(100, 300)] })
     expect(selected()).toMatch(/^Saturday 7 Mar/)
-    expect(layer().style.transform).toBe("")
-    expect(layer().style.opacity).toBe("1")
-    act(() => void vi.advanceTimersByTime(300))
     expect(layer().getAttribute("style") ?? "").toBe("")
+  })
+
+  it("steps nothing when a scroll drifts sideways after it was a scroll, and moves nothing", () => {
+    const day = screen.getByTestId("phone-day")
+    fireEvent.touchStart(day, { touches: [touch(200, 520)] })
+    fireEvent.touchMove(day, { touches: [touch(200, 480)] })
+    fireEvent.touchMove(day, { touches: [touch(80, 480)] })
+    fireEvent.touchEnd(day, { changedTouches: [touch(80, 480)] })
+    expect(layer().getAttribute("style") ?? "").toBe("")
+    act(() => void vi.advanceTimersByTime(400))
+    expect(selected()).toMatch(/^Friday 6 Mar/)
+  })
+
+  it("steps a swipe from the screen's edge as it always did, with nothing to slide", () => {
+    swipe([10, 300], [160, 300])
+    expect(layer().getAttribute("style") ?? "").toBe("")
+    expect(selected()).toMatch(/^Thursday 5 Mar/)
   })
 
   it("sets the layer apart from touches only up and down, so the hours still scroll", () => {

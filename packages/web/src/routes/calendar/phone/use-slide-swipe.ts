@@ -9,7 +9,6 @@ const AXIS_LOCK_PX = 8
 const LEAVE_MS = 140
 const ARRIVE_MS = 200
 const SNAP_MS = 180
-const FADE_MS = 120
 const EASE = "cubic-bezier(0.2, 0, 0, 1)"
 
 const calm = (): boolean => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -36,7 +35,7 @@ function useSlides(step: (by: 1 | -1) => void) {
     clearTimeout(timer.current)
     finish.current = null
     const element = layer.current
-    if (element) Object.assign(element.style, { transition: "", transform: "", opacity: "" })
+    if (element) Object.assign(element.style, { transition: "", transform: "" })
   }, [])
   useEffect(() => rest, [rest])
 
@@ -48,12 +47,13 @@ function useSlides(step: (by: 1 | -1) => void) {
   const arrive = (element: HTMLElement, by: 1 | -1, from: Partial<CSSStyleDeclaration>, to: Partial<CSSStyleDeclaration>, ms: number) => {
     flushSync(() => stepRef.current(by))
     move(element, { transition: "none", ...from })
-    move(element, { transition: `transform ${ms}ms ${EASE}, opacity ${ms}ms ${EASE}`, ...to })
+    move(element, { transition: `transform ${ms}ms ${EASE}`, ...to })
     finish.current = rest
     timer.current = setTimeout(rest, ms)
   }
   const commit = (element: HTMLElement, by: 1 | -1) => {
-    if (calm()) return arrive(element, by, { opacity: "0" }, { opacity: "1" }, FADE_MS)
+    // Reduced motion slides and fades nothing: the global rule for it cuts every transition to nothing, so a fade would only be one blank frame.
+    if (calm()) return flushSync(() => stepRef.current(by))
     const width = element.clientWidth || window.innerWidth
     // A swipe left goes to the next day: this one leaves to the left and the next arrives from the right.
     const out = by === 1 ? -width : width
@@ -76,7 +76,7 @@ function useSlides(step: (by: 1 | -1) => void) {
 /**
  * A day pager's swipe: the layer follows the finger across, and on lifting either leaves the way it was going and the next day
  * arrives from the other side, or, for a short swipe, settles back. Whether a swipe steps is `isSwipe`, as it is everywhere else
- * on the phone's calendar. With reduced motion nothing slides: the next day fades in.
+ * on the phone's calendar. With reduced motion nothing moves: the day just changes.
  */
 export function useSlideSwipe(step: (by: 1 | -1) => void) {
   const { layer, stepRef, finish, rest, commit, snapBack } = useSlides(step)
@@ -110,8 +110,12 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
         if (!now) return
         const dx = event.changedTouches[0]!.clientX - now.x
         const dy = event.changedTouches[0]!.clientY - now.y
-        if (!element) return isSwipe(dx, dy) ? stepRef.current(dx < 0 ? 1 : -1) : undefined
-        if (isSwipe(dx, dy)) commit(element, dx < 0 ? 1 : -1)
+        const by = dx < 0 ? 1 : -1
+        // A touch that was a scroll steps nothing, however far it drifted sideways after.
+        if (now.axis === "y") return
+        // One the layer did not follow (from the screen's edge, or a second finger) steps as it always did, with nothing to slide.
+        if (!element || !now.follows) return isSwipe(dx, dy) ? stepRef.current(by) : undefined
+        if (isSwipe(dx, dy)) commit(element, by)
         else if (element.style.transform) snapBack(element)
       },
       onTouchCancel: () => {
