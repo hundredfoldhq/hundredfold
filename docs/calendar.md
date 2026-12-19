@@ -1097,8 +1097,9 @@ They may add one only while all of this holds, and when it does not the screen s
 
 - an owner has allowed their employees and not turned them off;
 - the operator's account is settled, where there are several owners;
-- the gateway's list of checks for an engine is finished (until then the answer is "being checked" and nobody can add one; the version itself is checked as above, and its employees wait for that);
 - they have fewer than ten.
+
+An employee can be added before its engine's version has passed the gateway's check. It answers once the version has passed, as above.
 
 An employee whose file was deleted or broken by hand still counts towards the ten; it is listed as "An employee that can no longer be read", and Remove takes it, and its file, away. Once removed, an employee's name is marked and never again an ordinary employee's, whatever is later done to a file of that name.
 

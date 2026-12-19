@@ -1,6 +1,6 @@
 // A board member's own employees: their screens (the list, a chat, the limit) and the owner's page for them in People. Every
 // request the gateway would answer from a member's employees is answered here with made-up people and Todos, since a sandbox
-// cannot make an employee for a member (no route does yet). The page itself, its boot and its routes are the real ones.
+// runs no engine for them. The page itself, its boot and its routes are the real ones.
 import { asMember } from './screens-admin.mjs'
 
 const NOW = Date.now()

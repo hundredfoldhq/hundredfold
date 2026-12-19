@@ -707,7 +707,7 @@ are none of them a member, and `HELD_ROUTES` has none of these). They are the on
   neither (words only) stays possible while their employees are off.
 - **May they make one** is `memberMakeRefusal` (`gateway/member-employees-rule.ts`), which the route and the list's `mayMakeEmployees` both ask: their owners' allowance is on
   (`employees_not_allowed`, `employees_off`), the operator's account is settled (`operator_account_unset`, the refusal an owner gets), the list of attempts
-  is complete (`employees_being_checked`, through `attemptsComplete()` in `version-gate.ts`; `ATTEMPTS_COMPLETE` is not changed here, so members stay shut until it is) and
+  is complete (`employees_being_checked`, through `attemptsComplete()` in `version-gate.ts`; it is, since U8's last part set `ATTEMPTS_COMPLETE`) and
   they have fewer than ten (`employees_at_limit`). A refusal is a 409 with its code and plain words, and `GET /api/member/employees` and `GET /api/member/chats`
   carry the reason, `max`, and what they may pick from (`choices`: the ticked engines that can be held, each with the engine's own ids for the ticked models, each model once: an owner ticks from the price table and the engine names the same model its own way, which is the only spelling an employee can be saved with; no prices, no account names).
 - **Removing** is C88 as the owner's route has it (409 while it works on a Todo, off the Todos in backlog and blocked, kept on those in review or done), and
