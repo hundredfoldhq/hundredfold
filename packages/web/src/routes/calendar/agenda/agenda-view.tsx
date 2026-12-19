@@ -8,7 +8,7 @@ import { dayFull, dayLong } from "../time"
 import { useToday } from "../use-calendar"
 import { useEmployeeNamer } from "../use-employee-namer"
 import { useSeries } from "../use-series"
-import { agendaPlan, indexOfDay, spanOf, type AgendaEntry, type AgendaPlan } from "./plan"
+import { agendaPlan, dayModels, indexOfDay, spanOf, type AgendaEntry, type AgendaPlan } from "./plan"
 import { DaySection, OverdueSection, QuietLine, type AgendaContext } from "./rows"
 import { useAgendaPages } from "./use-agenda-pages"
 
@@ -71,9 +71,10 @@ function useLines(owner: string | undefined, pages: ReturnType<typeof useAgendaP
   const series = useSeries(owner).data
   const minute = Math.floor(now / 60_000)
   const { data, last } = pages
+  const models = useMemo(() => (data && last ? dayModels(data, today, zone, last) : undefined), [data, last, today, zone])
   const plan = useMemo(
-    () => (data && last ? agendaPlan({ data, series: series ?? [], today, zone, now: minute * 60_000, last, nameOf }) : undefined),
-    [data, last, series, today, zone, minute, nameOf],
+    () => (data && last && models ? agendaPlan({ data, series: series ?? [], today, zone, now: minute * 60_000, last, nameOf, models }) : undefined),
+    [data, last, models, series, today, zone, minute, nameOf],
   )
   const lines: Line[] = useMemo(() => (plan ? [...plan.entries, { kind: "tail", key: "tail", done: pages.done, failed: pages.failed, last: last! }] : []), [plan, pages.done, pages.failed, last])
   return { plan, lines }

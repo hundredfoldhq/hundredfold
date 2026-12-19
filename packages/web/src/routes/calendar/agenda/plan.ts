@@ -22,6 +22,8 @@ export interface AgendaInput {
   /** The last day the pages cover, which the list runs to. */
   last: string
   nameOf: (employee: string) => string
+  /** The days as `dayModels` made them, when the caller keeps them between plans: they do not change with the time of day, and the rest of the plan does. */
+  models?: readonly DayModel[]
 }
 
 /** One Todo that is overdue, or one must-do repeat that has overdue occurrences, which is the one row for all of its Todos. */
@@ -225,14 +227,22 @@ function lastPlanned(data: CalendarWire, zone: string, today: string): string | 
 /** How many days in a row are said as one line with the range. */
 const RANGE_FROM = 3
 
+/**
+ * Every day the list is made of, from the Monday of this week to the last day read: the weeks the list begins in are counted from their
+ * Monday, as Month counts them, so a stand-up is every day by the same measure. This is most of what planning costs, and it does not
+ * depend on what time it is, so a caller that plans each minute keeps it.
+ */
+export function dayModels(data: CalendarWire, today: string, zone: string, last: string): DayModel[] {
+  const slice = slicer(data)
+  const models: DayModel[] = []
+  for (let day = mondayOf(today); day <= last; day = addDays(day, 1)) models.push(dayModel(slice(day), day, zone, today))
+  return models
+}
+
 export function agendaPlan(input: AgendaInput): AgendaPlan {
   const { data, series, today, zone, now, last } = input
-  const slice = slicer(data)
   const nowMinute = zoned(now, zone).minute
-  // The weeks the list begins in are counted from their Monday, as Month counts them, so a stand-up is every day by the same measure.
-  const first = mondayOf(today)
-  const models: DayModel[] = []
-  for (let day = first; day <= last; day = addDays(day, 1)) models.push(dayModel(slice(day), day, zone, today))
+  const models = input.models ?? dayModels(data, today, zone, last)
   const { rows: overdue, listed } = overdueRows(data, series, now)
   const reading: Reading = {
     data, today, nowMinute, series, nameOf: input.nameOf, left: everyDay(series), recurring: everydayEvents(models, repeatingKey),
