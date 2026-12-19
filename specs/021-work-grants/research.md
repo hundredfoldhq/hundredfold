@@ -111,3 +111,34 @@ by grants, by agent sessions and by everything else.
 
 **Why**: nothing records host load today. The spend table already prunes itself on write; a JSON history file would be
 rewritten whole on every sample.
+
+## R10. First come, first served, with one fairness rule
+
+**Decision**: requests start in the order they were made, except that a session already running a grant waits behind sessions
+that have none. A request that has waited ten minutes is next whatever the rule says. Nothing overtakes the next request in
+line, but that request may start with fewer CPUs than it asked for, down to half, rather than wait for an exact fit.
+
+**Why**: documented simple queues are first come, first served, and that is enough for 5 to 50 waiting items. The one rule stops
+an agent with many requests from holding everyone up, and the ten-minute limit is the ageing that any such rule needs.
+
+**Rejected**: priorities chosen by agents (every agent's work is urgent to it); backfill (needs run times nobody knows yet);
+shares by past use (built for many users; here there is one).
+
+## R11. Admit by counting CPUs, not by measuring load
+
+**Decision**: a grant starts when its CPUs fit in the budget. Measured load and pressure are shown, not used to admit.
+
+**Why**: of the systems studied, only Ninja and GNU parallel admit by load, and load average lags. Because every grant is capped
+at its size, the count is accurate. The reserve covers work outside grants.
+
+**Rejected for now**: holding grants back while the host is under pressure from other work. It is a sensible second brake; the
+load history will show whether it is needed.
+
+## R12. A request can be a bare "heavy"
+
+**Decision**: size is optional. The host's default applies, an entry in the heavy-command list can carry its own size, and a
+caller may name a number of CPUs.
+
+**Why**: no source says people or programs estimate well, and a wrong guess by an agent costs more than a fixed default. The
+[schedulers note](research/schedulers.md) suggests named classes (test, build, full suite). A size on the list entry does the same job without agents
+having to choose.

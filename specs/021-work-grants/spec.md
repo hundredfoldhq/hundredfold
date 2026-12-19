@@ -208,15 +208,17 @@ walk behaves as it does today.
 
 - **FR-001**: Agents and people MUST be able to run any command under a grant with one command-line command, which waits if
   needed and returns the work's output and exit code unchanged.
-- **FR-002**: A request MAY state how many CPUs it wants. Without that it gets the host's default grant size.
+- **FR-002**: A request MAY state how many CPUs it wants. Without that it gets the size set for that kind
+  of command, or the host's default.
 - **FR-003**: Agent sessions MUST NOT be delayed, queued or limited in number by this feature.
 - **FR-004**: A grant MUST be tied to its running work. When the work is gone, by any cause, the grant is gone.
 - **FR-005**: Granting MUST keep working while the gateway is stopped or cannot be reached.
 - **FR-006**: A waiting request MUST say its place, why it waits, and MUST stop after a set time with an exit code that means
   "still waiting" and nothing else.
 - **FR-007**: The granted work MUST be told its CPU count, in one documented variable and in the variables common tools read.
-- **FR-008**: The queue MUST be fair between sessions: one session asking many times cannot keep others out, and every request
-  is reached in the end.
+- **FR-008**: Requests MUST start in the order they were made, except that a session already running a grant waits behind
+  sessions that have none. A request that has waited ten minutes is next regardless. Nothing overtakes the next request, which
+  may start with fewer CPUs than it asked for, down to half, and is told how many it got.
 - **FR-009**: Every grant MUST have a time limit, with a default the operator can change.
 
 **Getting agents to ask**
