@@ -597,9 +597,9 @@ board's existing list), `GET /api/member/boards/:department/moved` (the open roo
 boards), `GET /api/member/todos/:id`, `GET /api/member/todos/:id/tree`,
 `GET /api/member/todos/:id/comments`, `GET /api/member/todos/:id/attachments[/:aid]`,
 `POST /api/member/boards/:department/todos` (root, or `parentId` in a member-only tree), `PATCH /api/member/todos/:id` (title, body,
-priority, labels; member-only trees only), `POST /api/member/todos/:id/status`
+priority, labels; member-only trees only; and `startAt: null`, which clears a start date, on their own personal board only: setting one stays the operator's), `POST /api/member/todos/:id/status`
 (`done` or `backlog`, member-only trees, edges as in Roles), `POST /api/member/todos/:id/assign` (`{ assignee: <their own employee> | null }`)
-and `POST /api/member/todos/:id/start` (the assignee, on their own personal board only; refused for any employee that is not theirs), `PUT /api/member/todos/:id/person` (`{ person: string | null }`: a `user:<id>` or null, collaborators and owners, any Todo on the board),
+and `POST /api/member/todos/:id/start` (the assignee, on their own personal board only; refused for any employee that is not theirs; on a Todo armed to start on its day, as a repeating Todo's are, it starts now and takes the arm and the start date with it), `PUT /api/member/todos/:id/person` (`{ person: string | null }`: a `user:<id>` or null, collaborators and owners, any Todo on the board),
 `POST /api/member/todos/:id/comments`, `PATCH/DELETE
 /api/member/todos/:id/comments/:cid`, `POST /api/member/todos/:id/attachments`, and the owner
 board-share routes under `/api/member/boards/:department/…` mirroring the operator's.

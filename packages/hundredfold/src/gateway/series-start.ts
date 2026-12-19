@@ -1,6 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
-import { personalEmployeePerson, personalSlots, personIsActiveOwner } from "../calendar/privacy/personal-employees.js";
+import { personalEmployeePerson, personalSlots, personIsActiveMember, personIsActiveOwner } from "../calendar/privacy/personal-employees.js";
 import { ownerStanding, seriesProblem } from "../calendar/series-access.js";
 import { startsEmployee } from "../calendar/series-start.js";
 import { readSeries, type Series } from "../calendar/series.js";
@@ -9,6 +9,7 @@ import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { orgRegistry } from "./org-registry.js";
+import { ownEmployeeRefusal } from "./member-start.js";
 import { startRefusal, type StartTodoDispatcherOptions } from "./todo-dispatch.js";
 
 /**
@@ -25,15 +26,23 @@ export function seriesStartRefusal(db: DatabaseType, config: HundredfoldConfig, 
   if (gone || !series) return gone;
   const employee = item.assignee && item.assignee !== OPERATOR_ASSIGNEE ? item.assignee : undefined;
   if (!employee) return "the Todo names no employee to start";
-  const unreachable = employeeRefusal(db, config, series, employee);
-  if (unreachable) return unreachable;
-  const problem = seriesProblem(db, series);
-  if (problem) return problem.message;
+  return employeeRefusal(db, config, series, employee) ?? seriesProblem(db, series)?.message ?? startRefusalOf(db, config, item, series, employee);
+}
+
+/** Whatever a person pressing Dispatch is held to, then the member's allowance: the checks that come once the series and its employee stand. */
+function startRefusalOf(db: DatabaseType, config: HundredfoldConfig, item: WorkItem, series: Series, employee: string): string | undefined {
   const moved = todoRefusal(db, series, item, employee);
   if (moved) return moved;
-  // Whatever a person pressing Dispatch is held to: a personal board takes only its own department's employees, and a
-  // personal employee is reached on its person's own board by a repeating Todo and nowhere else.
-  return startRefusal(item, { kind: "hook", series: series.owner })?.message;
+  // A personal board takes only its own department's employees, and a personal employee is reached on its person's own board by a repeating Todo and nowhere else.
+  return startRefusal(item, { kind: "hook", series: series.owner })?.message ?? allowanceRefusal(db, config, series, employee);
+}
+
+/**
+ * A board member's own employee runs on the member's allowance, as it does when the member presses Start: no limit left, assistants off, a model or
+ * an engine that cannot take the turn. The words are the ones their chat says. Nobody else's is asked: an owner's own employees have no allowance.
+ */
+function allowanceRefusal(db: DatabaseType, config: HundredfoldConfig, series: Series, employee: string): string | undefined {
+  return personIsActiveMember(db, series.owner) ? ownEmployeeRefusal(db, config, series.owner, employee)?.body.error : undefined;
 }
 
 /** Why the series itself starts nobody now, or undefined when it still starts its employee. */

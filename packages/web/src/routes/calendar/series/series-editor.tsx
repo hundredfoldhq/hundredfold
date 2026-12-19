@@ -156,32 +156,41 @@ export const START_HELP = "A change starts nobody at that moment. A Must-do star
 
 /**
  * Start an employee on each Todo (call C89): at its time, or as its day begins. It takes none of the person's time, so it is a
- * line on its day and not a block. Whom it starts is the operator's to say, so a board member is offered the switch only to turn it off.
+ * line on its day and not a block. Whom it starts is the operator's to say. A board member is offered the switch, and their own
+ * employees to start, on their personal board; anywhere else only to turn it off.
  */
 function StartThem({ form, change, board, personal }: { form: SeriesForm; change: Change; board: string; personal: boolean }) {
   const member = useMember() !== null
-  if (member && !form.start) return null
+  const chooses = !member || personal
+  if (!chooses && !form.start) return null
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between text-[13px] text-[var(--text-primary)]">
         <span>Start them on each one</span>
         <ToggleSwitch checked={form.start} onChange={(start) => change({ start })} ariaLabel="Start them on each one" />
       </div>
-      {form.start && !member && <StartWhom named={form.employee} onChange={(employee) => change({ employee })} board={board} personal={personal} />}
+      {form.start && chooses && <StartWhom named={form.employee} onChange={(employee) => change({ employee })} board={board} personal={personal} member={member} />}
       <p className="text-[11.5px] text-[var(--text-secondary)]">{START_HELP}</p>
     </div>
   )
 }
 
-/** Whom it starts: the board's employees, and one it already names, whoever it is. */
-function StartWhom({ named, onChange, board, personal }: { named: string; onChange: (employee: string) => void; board: string; personal: boolean }) {
+const startPlaceholder = (offered: number, member: boolean): string => {
+  if (offered > 0) return "Choose an employee"
+  return member ? "You have no employees of your own yet" : "No employee to start"
+}
+
+/** Whom it starts: the board's employees, and one it already names, whoever it is. A member is offered their own and no other: the gateway refuses the rest. */
+function StartWhom({ named, onChange, board, personal, member }: { named: string; onChange: (employee: string) => void; board: string; personal: boolean; member: boolean }) {
   const org = useOrg()
   const employees = offeredEmployees(org.data?.employees ?? [], { department: board, ...(personal ? { personalBoard: true as const } : {}) })
-  const kept = named && !employees.some((employee) => employee.name === named) ? [{ name: named, displayName: named }] : []
+  const own = employees.some((employee) => employee.name === named)
+  const kept = !member && named && !own ? [{ name: named, displayName: named }] : []
+  const shown = member && !own ? undefined : named || undefined
   return (
     <Field label="Employee">
-      <Select value={named || undefined} onValueChange={onChange}>
-        <SelectTrigger aria-label="Employee to start" className="w-full"><SelectValue placeholder={employees.length === 0 ? "No employee to start" : "Choose an employee"} /></SelectTrigger>
+      <Select value={shown} onValueChange={onChange}>
+        <SelectTrigger aria-label="Employee to start" className="w-full"><SelectValue placeholder={startPlaceholder(employees.length, member)} /></SelectTrigger>
         <SelectContent>
           {[...kept, ...employees].map((employee) => <SelectItem key={employee.name} value={employee.name}>{employee.displayName}</SelectItem>)}
         </SelectContent>

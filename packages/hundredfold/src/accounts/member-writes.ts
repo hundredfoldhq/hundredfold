@@ -36,6 +36,7 @@ import { hasAttemptInFlight } from "../work-items/attempt-evidence.js";
 import { gatewayOwesTurn } from "../sessions/owed-turns.js";
 import { listSessionsByWorkItem } from "../sessions/registry.js";
 import { ownEmployeeRefusal } from "../gateway/member-start.js";
+import { itemForPress, settleArmedPress } from "../gateway/dispatch-schedule-routes.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
@@ -167,7 +168,7 @@ export async function createTodo(ctx: MemberRouteContext): Promise<void> {
   }
 }
 
-const PATCH_FIELDS = new Set(["title", "body", "priority", "labels", "expectedVersion", "idempotencyKey"]);
+const PATCH_FIELDS = new Set(["title", "body", "priority", "labels", "startAt", "expectedVersion", "idempotencyKey"]);
 
 /** The version a patch is held to: required to change content (as on the operator's route); a labels-only call replaces a set and, like the operator's, needs none. */
 function patchVersion(ctx: MemberRouteContext, body: Record<string, unknown>, input: PatchInput): { expected: number | undefined } | undefined {
@@ -200,12 +201,26 @@ function writePatch(ctx: MemberRouteContext, granted: GrantedTodo, input: PatchI
   }).immediate());
 }
 
-/** `PATCH /api/member/todos/:id`: title, body, priority and labels, in a member-only tree. */
+/** A start date in an edit is one a member may clear on their own personal board, and nothing else: answered when it is anything more. */
+function refusedStartAt(ctx: MemberRouteContext, body: Record<string, unknown>, granted: GrantedTodo): boolean {
+  if (body.startAt === undefined) return false;
+  if (body.startAt !== null) {
+    json(ctx.res, { error: "startAt can only be set by the operator; a member may clear it" }, 403);
+    return true;
+  }
+  return !onOwnPersonalBoard(ctx, initDb(), granted, "Clearing a start date");
+}
+
+/**
+ * `PATCH /api/member/todos/:id`: title, body, priority and labels, in a member-only tree; and on their own personal board, taking off the
+ * start date a repeating Todo's next Todo was made with (the operator's own edit of it, `startAt: null`). Setting a date stays the operator's.
+ */
 export async function patchTodo(ctx: MemberRouteContext): Promise<void> {
   const granted = grantedTodo(ctx, ctx.params.id);
   if (!granted || !requireBoardRole(ctx, granted, "collaborator")) return;
   const body = await readObject(ctx, { strict: true });
   if (!body || refuseUnsupported(ctx, body, PATCH_FIELDS)) return;
+  if (refusedStartAt(ctx, body, granted)) return;
   const input = parsePatch(body);
   if (!input.ok) return json(ctx.res, { error: input.error, code: "todo_invalid_patch" }, 400);
   const version = patchVersion(ctx, body, input.value);
@@ -378,10 +393,17 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
   const refused = startRefusal(ctx, db, item);
   if (refused) return void json(ctx.res, refused.body, refused.status);
   const by = starterOfMember(db, ctx.principal.userId);
-  const started = start(item, {
+  // As the operator's press is: on a Todo armed to start on its day (a repeating Todo's), Start means now, and a started one is no longer armed
+  // and has no start date left. A date nobody armed still holds it until they clear it.
+  const press = itemForPress(item);
+  const started = start(press.item, {
     actor: actorOf(ctx), userId: ctx.principal.userId, by,
     emitProjectionEvent: (id, action) => announce(ctx, id, action),
   });
+  if (started.ok && press.armed) {
+    settleArmedPress(item, press.armed, press.dateAhead, actorOf(ctx));
+    announce(ctx, item.id, "dispatch-schedule-cancelled");
+  }
   json(ctx.res, toldOfStart(started.body), started.status);
 }
 
