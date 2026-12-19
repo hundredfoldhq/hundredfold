@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 /**
- * Whether the gateway's own server has handed a held session's engine its tools.
+ * Whether the gateway's own server has handed a session's engine its tools: a held session's, or on Claude Code one
+ * confined to a purpose-built toolset (a scheduler run's, the board walk's). Neither has any other tool to fall back on.
  *
  * Either engine can send its first request before it has them, and the employee then says it has none. The gateway's
  * server says when it has answered the engine's list of tools; the message is held back until then (on Claude Code
@@ -11,8 +12,19 @@ import { randomUUID } from "node:crypto";
 /** Gives up by a limit of its own, shorter than the 30 seconds after which Claude Code stops waiting for its hook. */
 export const HANDOVER_LIMIT_MS = 20_000;
 
+/**
+ * How long after the server answered the list the message is let go. Claude Code takes a moment to put the tools it was
+ * just given into its next request: let go at once, two of three first requests still had none (2.1.353).
+ */
+export const HANDOVER_SETTLE_MS = 250;
+
+/** Why a turn failed whose tools never came, in the words its session and its record carry. */
+export const TOOLS_NOT_ATTACHED = "The gateway's tools did not reach the engine, so the turn was stopped.";
+
 interface Wait {
   served: boolean;
+  /** Runs from the server's answer until the message may go. */
+  settling?: NodeJS.Timeout;
   /** Which process of the session this is: what it says on every hook it sends, so that an earlier one's are not taken for it. */
   token: string;
   waiters: Array<(served: boolean) => void>;
@@ -26,7 +38,7 @@ const waits = new Map<string, Wait>();
  */
 export function beginHandover(sessionId: string): string {
   const earlier = waits.get(sessionId);
-  if (earlier) for (const waiter of earlier.waiters) waiter(false);
+  if (earlier) giveUp(earlier);
   const token = randomUUID();
   waits.set(sessionId, { served: false, token, waiters: [] });
   return token;
@@ -43,13 +55,20 @@ export function hookIsFromCurrentProcess(sessionId: string, token: unknown): boo
   return current !== undefined && token === current;
 }
 
-/** The server answered the engine's list of tools. */
+/** Whether a process of the session is waited for: its message goes only once it has its tools. */
+export function handoverBegun(sessionId: string): boolean {
+  return waits.has(sessionId);
+}
+
+/** The server answered the engine's list of tools. The wait ends once the engine has had time to take them. */
 export function toolsServed(sessionId: string): boolean {
   const wait = waits.get(sessionId);
   if (!wait) return false;
-  wait.served = true;
-  for (const waiter of wait.waiters) waiter(true);
-  wait.waiters = [];
+  wait.settling ??= setTimeout(() => {
+    wait.served = true;
+    for (const waiter of wait.waiters) waiter(true);
+    wait.waiters = [];
+  }, HANDOVER_SETTLE_MS);
   return true;
 }
 
@@ -74,6 +93,12 @@ export function awaitHandover(sessionId: string, limitMs: number = HANDOVER_LIMI
 export function endHandover(sessionId: string): void {
   const wait = waits.get(sessionId);
   if (!wait) return;
-  for (const waiter of wait.waiters) waiter(false);
+  giveUp(wait);
   waits.delete(sessionId);
+}
+
+function giveUp(wait: Wait): void {
+  clearTimeout(wait.settling);
+  for (const waiter of wait.waiters) waiter(false);
+  wait.waiters = [];
 }

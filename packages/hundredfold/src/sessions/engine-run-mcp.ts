@@ -9,7 +9,7 @@ import { sessionScopeDepartment } from "./session-scope.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { builtinMcpServerName } from "../mcp/builtin-name.js";
 import { isHeldSession } from "./held/held-sessions.js";
-import { HELD_SERVER_ENV } from "../mcp/held-handover.js";
+import { ANNOUNCE_TOOLS_ENV } from "../mcp/held-handover.js";
 import { buildHundredfoldServerSpec, isMcpCapableEngine, resolveMcpServers, writeMcpConfigFile } from "../mcp/resolver.js";
 
 export interface EngineRunMcp {
@@ -39,7 +39,8 @@ export function resolveEngineRunMcp(opts: {
   if (Object.keys(mcpConfig.mcpServers).length === 0) return {};
 
   // A department-scoped session's server offers the scoped tool profile and holds file paths to its roots.
-  const resolvedMcp = attachSessionIdentity(mcpConfig, opts.sessionId, { ...departmentMcpEnv(opts.sessionId), ...(isHeldSession(opts.sessionId) ? { [HELD_SERVER_ENV]: "1" } : {}) });
+  const announces = isHeldSession(opts.sessionId) || (opts.engine === "claude" && opts.employee?.toolset !== undefined);
+  const resolvedMcp = attachSessionIdentity(mcpConfig, opts.sessionId, { ...departmentMcpEnv(opts.sessionId), ...(announces ? { [ANNOUNCE_TOOLS_ENV]: "1" } : {}) });
   return {
     resolvedMcp,
     ...(opts.engine === "claude" ? { mcpConfigPath: writeMcpConfigFile(resolvedMcp, opts.sessionId) } : {}),

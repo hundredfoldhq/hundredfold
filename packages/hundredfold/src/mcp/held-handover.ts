@@ -1,7 +1,7 @@
 import { gatewayRequest, type HundredfoldMcpContext } from "./toolkit.js";
 
-/** Set in the environment of the gateway's server for a held session (sessions/held). */
-export const HELD_SERVER_ENV = "HUNDREDFOLD_HELD";
+/** Set in the environment of the gateway's server for a session whose message waits for its tools (sessions/held/handover.ts). */
+export const ANNOUNCE_TOOLS_ENV = "HUNDREDFOLD_ANNOUNCE_TOOLS";
 
 /** Where the server says it has answered the engine's list of tools. */
 export const TOOLS_SERVED_PATH = "/api/internal/held/tools-served";

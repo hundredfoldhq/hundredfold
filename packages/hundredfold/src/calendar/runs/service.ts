@@ -2,6 +2,7 @@ import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { heldRunVerdict, VERSION_UNREADABLE, type HeldRunVerdict } from "../../sessions/held/turn-gate.js";
+import { TOOLS_NOT_ATTACHED } from "../../sessions/held/handover.js";
 import { onGateSettled, retryDelayMs, NOT_AVAILABLE } from "../../sessions/held/version-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
@@ -42,7 +43,7 @@ import { scheduleNewPersonalTodo } from "./new-todo.js";
 import { spawnInput, type Spawn } from "./session.js";
 import {
   enabledOwners, insertRun, lastAppliedRun, lastSettledRun, readRun, requestedOwners, runningRun, runningRuns,
-  runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type FailReason, type ProposedChange,
+  runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type StoredFailReason, type ProposedChange,
   type RunPatch, type RunTrigger, type SkipReason,
 } from "./store.js";
 import { applyRunChanges } from "./submit.js";
@@ -626,8 +627,7 @@ export class CalendarRuns {
     for (const run of runsOfSession(db, session.id)) {
       updateRun(db, run.id, { costUsd: session.totalCost });
       const atRest = session.status !== "running" && session.status !== "waiting";
-      const failReason: FailReason = session.status === "error" ? "session_error" : "no_submit";
-      if (atRest) this.close(run.id, { status: "failed", failReason });
+      if (atRest) this.close(run.id, { status: "failed", ...failureOf(session) });
       if (run.status !== "running") this.tell(run.owner);
     }
   }
@@ -729,6 +729,12 @@ export class CalendarRuns {
 }
 
 /** The run's words for its record, with what it decided against where that was a choice (FR-057). */
+/** Why a run whose session came to rest without a submit failed. A run whose tools never came says so in its summary. */
+function failureOf(session: Session): { failReason: StoredFailReason; summary?: string } {
+  if (session.status !== "error") return { failReason: "no_submit" };
+  return session.lastError?.includes(TOOLS_NOT_ATTACHED) ? { failReason: "session_error", summary: TOOLS_NOT_ATTACHED } : { failReason: "session_error" };
+}
+
 function summaryOf({ summary, decidedAgainst }: SubmitBody): string {
   if (decidedAgainst.length === 0) return summary;
   return `${summary}\n\nDecided against:\n${decidedAgainst.map((item) => `- ${item}`).join("\n")}`;

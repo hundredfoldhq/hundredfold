@@ -1,7 +1,7 @@
 export { resumePendingWebQueueItems } from "./callback-queue-recovery.js";
 import { isHeldEngine } from "../sessions/held/flags.js";
 import { retryFailedChecks } from "../sessions/held/version-gate.js";
-import { awaitHandover, hookIsFromCurrentProcess, toolsServed } from "../sessions/held/handover.js";
+import { awaitHandover, handoverBegun, hookIsFromCurrentProcess, toolsServed } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { heldEvents } from "../sessions/held/events.js";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
@@ -5512,11 +5512,12 @@ export async function handleApiRequest(
       if (handled) return;
     }
 
-    // POST /api/internal/held/tools-served: a held session's server says the engine has its tools (sessions/held/handover.ts)
+    // POST /api/internal/held/tools-served: the server of a held session, or of one confined to a toolset, says the engine
+    // has its tools (sessions/held/handover.ts)
     // (the path is `TOOLS_SERVED_PATH`, spelt out so that the route lists can find it)
     if (method === "POST" && pathname === "/api/internal/held/tools-served") {
       const identity = resolveCallerIdentity(req.headers, { sessionExists: (id) => !!getSession(id), verifySessionCapability, requireCapability: true });
-      if (identity.kind !== "session" || !isHeldSession(identity.callerId)) return json(res, { error: "forbidden" }, 403);
+      if (identity.kind !== "session" || !(isHeldSession(identity.callerId) || handoverBegun(identity.callerId))) return json(res, { error: "forbidden" }, 403);
       return json(res, { served: toolsServed(identity.callerId) });
     }
 
@@ -5596,8 +5597,9 @@ export async function handleApiRequest(
       if (isHeldSession(hundredfoldSessionId) && !hookIsFromCurrentProcess(hundredfoldSessionId, (hookBody as { heldProcess?: unknown }).heldProcess)) {
         return json(res, { ignored: true });
       }
-      // A held session's message goes only once the gateway's server has handed the engine its tools.
-      if (hook.hook_event_name === "UserPromptSubmit" && isHeldSession(hundredfoldSessionId)) {
+      // A held session's message, and the first one of a process confined to a toolset, goes only once the gateway's
+      // server has handed the engine its tools: Claude Code does not wait for them, and sends the message without any.
+      if (hook.hook_event_name === "UserPromptSubmit" && (isHeldSession(hundredfoldSessionId) || handoverBegun(hundredfoldSessionId))) {
         if (!(await awaitHandover(hundredfoldSessionId))) {
           heldEvents.violation(hundredfoldSessionId, { kind: "missing", reason: "the gateway's tools did not reach the engine in time" });
           return json(res, { message: "The gateway's tools did not reach the engine in time." }, 451);

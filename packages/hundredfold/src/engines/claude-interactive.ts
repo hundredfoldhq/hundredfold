@@ -62,8 +62,9 @@ import {
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
-import { beginHandover, currentProcessToken, endHandover } from "../sessions/held/handover.js";
+import { beginHandover, currentProcessToken, endHandover, TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { firstRequestHasTools } from "../sessions/held/claude-check.js";
 import { heldEvents } from "../sessions/held/events.js";
 import type { HeldViolation } from "../sessions/held/failure.js";
 import type { HeldTurn } from "../sessions/held/turn.js";
@@ -530,6 +531,11 @@ export function spawnPrompt(opts: Pick<EngineRunOpts, "prompt" | "typedText" | "
     buildPromptWithPlatformContext({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, platformContextRefresh: opts.platformContextRefresh }),
     opts.typedText,
   );
+}
+
+/** A turn on this host whose only tools are a purpose-built toolset, so it can do nothing until the gateway's server has handed them over. */
+function isConfinedLocally(hundredfoldSessionId: string, opts: EngineRunOpts): boolean {
+  return !isRemoteTarget(opts) && isConfinedClaudeSession(hundredfoldSessionId);
 }
 
 /** What an argument of {@link buildInteractiveArgs}'s output is, for an error
@@ -2882,7 +2888,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     let accountDialogTimer: NodeJS.Timeout | undefined;
     /** Why the turn's process must not be kept warm once it settles, if it must not. */
     let releaseAfter: string | undefined = held ? "a held session runs one process for each message" : undefined;
-    /** The hold refused this turn (a request or the hook that waits for the gateway's tools): see sessions/held/failure.ts. */
+    /** A turn whose only tools are the gateway's: it is refused rather than run without them. */
+    const confined = !held && isConfinedLocally(hundredfoldSessionId, opts);
+    /** This turn was refused (a request, or the hook that waits for the gateway's tools): see sessions/held/failure.ts. */
     let heldViolation: Pick<HeldViolation, "kind" | "reason"> | undefined;
     let stopListening: (() => void) | undefined;
 
@@ -2973,12 +2981,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         replaying = false;
       };
       registerTurnHooks();
-      if (held) {
-        beginHandover(hundredfoldSessionId);
+      if (held) beginHandover(hundredfoldSessionId);
+      if (held || confined) {
         stopListening = heldEvents.listen(hundredfoldSessionId, (violation) => {
           // A loose finding is not softened by a missing one found before it.
           if (!heldViolation || violation.kind === "loose") heldViolation = violation;
-          this.kill(hundredfoldSessionId, "Interrupted: the hold refused this turn");
+          this.kill(hundredfoldSessionId, held ? "Interrupted: the hold refused this turn" : TOOLS_NOT_ATTACHED);
         });
       }
 
@@ -3220,7 +3228,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (lostStopRecoveryTimer) clearInterval(lostStopRecoveryTimer);
       if (accountDialogTimer) clearInterval(accountDialogTimer);
       stopListening?.();
-      if (held) endHandover(hundredfoldSessionId);
+      if (held || confined) endHandover(hundredfoldSessionId);
       // MUST run before the PTY can be handed to another turn — see pasteAndSubmit.
       entry.cancelSubmitConfirm?.();
       this.settleSteers(hundredfoldSessionId, entry);
@@ -3340,6 +3348,11 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     if (held && heldViolation) {
       const { error: _error, rateLimit: _limit, ...kept } = result;
       return { ...kept, result: "", held: { ...heldViolation, engine: "claude", version: held.version } };
+    }
+    if (confined && heldViolation) {
+      logger.warn(`InteractiveClaudeEngine: ${hundredfoldSessionId}'s turn was stopped: ${heldViolation.reason}`);
+      const { rateLimit: _limit, ...kept } = result;
+      return { ...kept, result: "", error: TOOLS_NOT_ATTACHED };
     }
     if (rl) result.rateLimit = rl;
     return result;
@@ -3473,10 +3486,11 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  or {port:0} if it failed to bind — in which case the PTY is spawned WITHOUT
    *  ANTHROPIC_BASE_URL (direct to Anthropic): the turn still works, only live
    *  word-by-word streaming degrades. */
-  private async startProxy(hundredfoldSessionId: string, held?: HeldTurn): Promise<{ proxy: SsePtyProxy; port: number }> {
+  private async startProxy(hundredfoldSessionId: string, held?: HeldTurn, confined = false): Promise<{ proxy: SsePtyProxy; port: number }> {
     const proxy = new SsePtyProxy(hundredfoldSessionId, (e) => this.handleSseEvent(hundredfoldSessionId, e), {
       // A held session's requests are checked on their way to the model, before anything can run.
       ...(held ? { heldCheck: heldRequestCheck(held), onHeldRefusal: (violation) => heldEvents.violation(hundredfoldSessionId, violation) } : {}),
+      ...(confined ? { heldCheck: firstRequestHasTools(), onHeldRefusal: (violation) => heldEvents.violation(hundredfoldSessionId, violation) } : {}),
       // ALL requests (main + subagent + background tasks) count here — this is
       // how the gateway knows the CLI is still working after the turn settled.
       onUpstreamActivity: (info) => this.handleUpstreamActivity(hundredfoldSessionId, info),
@@ -3772,7 +3786,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // turn here, with its size, instead of as a process that died at birth.
     if (argumentLimitApplies(false)) assertArgumentsFit("Claude Code", args, (index) => describeInteractiveArgument(args, index));
     assertClaudeProfileDirExists(opts.claudeProfile);
-    const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held);
+    const confined = !opts.held && isConfinedLocally(hundredfoldSessionId, opts);
+    const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held, confined);
     // Where the gateway cannot see the requests, a held turn does not start.
     if (opts.held && !port) {
       proxy.stop();
@@ -3787,7 +3802,10 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     else ensureClaudeProfileTrust(opts.claudeProfile, opts.cwd || HUNDREDFOLD_HOME);
     const bin = resolveBin("claude", opts.bin);
     const geom = this.lastGeom.get(hundredfoldSessionId);
-    logger.info(`InteractiveClaudeEngine spawning ${bin} (resume: ${opts.resumeSessionId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"}, sseProxy: ${port || "off"})`);
+    // The prompt is in argv and Claude Code does not wait for an MCP server before it sends it. A session with other
+    // tools catches up (tool search); one confined to the gateway's is held at its UserPromptSubmit hook until it has them.
+    if (confined) beginHandover(hundredfoldSessionId);
+    logger.info(`InteractiveClaudeEngine spawning ${bin} (resume: ${opts.resumeSessionId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"}, sseProxy: ${port || "off"}, mcp: ${opts.mcpConfigPath ? "on" : "off"})`);
     const proc = pty.spawn(bin, args, {
       name: "xterm-256color",
       cols: geom?.cols ?? 120,

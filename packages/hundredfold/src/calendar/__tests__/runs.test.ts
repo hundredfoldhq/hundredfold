@@ -516,6 +516,18 @@ describe("what closes one", () => {
     expect(rows().at(-1)).toMatchObject({ status: "failed", fail: "session_error" });
   });
 
+  it("says its tools did not attach when that is why its session failed", async () => {
+    const { notifySessionSettled } = await import("../../sessions/settled-listeners.js");
+    const { TOOLS_NOT_ATTACHED } = await import("../../sessions/held/handover.js");
+    await placedTodo("x");
+    await fireRun(h);
+    notifySessionSettled({ ...h.spawned[0]!.session, status: "error", lastError: TOOLS_NOT_ATTACHED, totalCost: 0 });
+    expect(rows()[0]).toMatchObject({ status: "failed", fail: "session_error" });
+    const { readRun } = await import("../runs/store.js");
+    const id = h.db.prepare("SELECT id FROM calendar_runs").pluck().get() as string;
+    expect(readRun(h.db, id)).toMatchObject({ failReason: "tools_missing", summary: TOOLS_NOT_ATTACHED });
+  });
+
   it("is a session that was refused or never dispatched", async () => {
     await placedTodo("x");
     settings.spawn = "refused";
