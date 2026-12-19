@@ -179,11 +179,6 @@ class FakeSocket {
 }
 
 /**
- * What a member is sent after a write: every page of the Todos it touched, and each frame their socket heard about a Todo. The
- * frames about their own chats (`chat:*`) are left out: they are the member's chat list, which names the chats of their own
- * employees by id and says nothing of who wrote what on a Todo.
- */
-/**
  * The Todo page's own reading, less the one value that is meant to be a session id: each `employeeWork[].chat`, the link target. The rest of
  * `employeeWork` and of the page stays in what is searched. The ids taken out are only ever those links, and appear nowhere else in the page.
  */
@@ -195,6 +190,11 @@ function withoutLinkTargets(body: { employeeWork?: Array<{ chat: string }> }): s
   return JSON.stringify(kept);
 }
 
+/**
+ * What a member is sent after a write: every page of the Todos it touched, and each frame their socket heard about a Todo. The
+ * frames about their own chats (`chat:*`) are left out: they are the member's chat list, which names the chats of their own
+ * employees by id and says nothing of who wrote what on a Todo.
+ */
 async function memberHears(rows: EventRow[], frames: unknown[]): Promise<string> {
   const todos = [...new Set(rows.map((row) => row.work_item_id))];
   const pages: string[] = [JSON.stringify((frames as Array<{ event: string }>).filter((frame) => frame.event === "company:changed"))];
