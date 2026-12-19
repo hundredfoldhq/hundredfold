@@ -6,8 +6,9 @@ import { asMember } from './screens-admin.mjs'
 const NOW = Date.now()
 /** A day as the gateway writes it in its refusals (`formatDay`): "Fri 8 Jan". */
 const DAY = (iso) => { const day = new Date(iso); return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day.getUTCDay()]} ${day.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getUTCMonth()]}` }
-/** What a member's chat and an owner's page are both told once a month's allowance is used: `allowance-check.ts`, word for word. */
+/** What a member's chat, and an owner's page, are told once a month's allowance is used: `allowance-check.ts`, word for word. */
 const LIMIT_WORDS = (iso) => `Your assistants have used this month's allowance, so nothing of theirs starts until ${DAY(iso)}. Only an owner can raise it.`
+const OWNER_LIMIT_WORDS = (iso) => `They have used this month's allowance, so nothing of theirs starts until ${DAY(iso)}. Raise the limit to let them start sooner.`
 const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString()
 
 const PLANNER = { name: 'sams-planner', displayName: "Sam's planner", engine: 'claude', model: 'sonnet' }
@@ -256,7 +257,7 @@ export const MEMBER_EMPLOYEE_SCREENS = [
   { name: 'people-employees', title: 'People, a member whose employees are allowed and in use', ...PEOPLE, setup: owner(ALLOWED, { ...MONTH, costUsd: 27.75, chatsCostUsd: 24.2, runsCostUsd: 3.55, chats: 5, runs: 12 }, USE), prepare: openEmployees },
   {
     name: 'people-employees-limit', title: 'People, a member at the limit', ...PEOPLE,
-    setup: owner(ALLOWED, { ...MONTH, costUsd: 40.2, chatsCostUsd: 36.1, runsCostUsd: 4.1, chats: 7, runs: 15, hold: { reason: 'limit', message: LIMIT_WORDS(MONTH.startsAgain) } }, { ...USE, chats: USE.chats.map((one) => ({ ...one, running: false })), employees: USE.employees.map((one) => ({ ...one, running: false })) }),
+    setup: owner(ALLOWED, { ...MONTH, costUsd: 40.2, chatsCostUsd: 36.1, runsCostUsd: 4.1, chats: 7, runs: 15, hold: { reason: 'limit', message: OWNER_LIMIT_WORDS(MONTH.startsAgain) } }, { ...USE, chats: USE.chats.map((one) => ({ ...one, running: false })), employees: USE.employees.map((one) => ({ ...one, running: false })) }),
     prepare: openMonth,
   },
   // What the same addresses give on a build without these screens, for the before half of the sheets: a member's /employees goes to their

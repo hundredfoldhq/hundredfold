@@ -1,7 +1,7 @@
 import { accountOfPerson } from "../calendar/privacy/request-person.js";
 import { spendOfPerson } from "../calendar/runs/spend.js";
 import { json } from "../gateway/route-helpers.js";
-import { checkMemberTurn, unknownSince, unknownTurnsOf } from "../sessions/held/allowance-check.js";
+import { checkMemberTurn, holdForOwner, unknownSince, unknownTurnsOf } from "../sessions/held/allowance-check.js";
 import { monthOfPerson } from "../sessions/held/allowance-month.js";
 import { allowanceChoices, allowMember, checkedAllowance, readAllowance, turnOffMember } from "../sessions/held/member-allowance.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -44,7 +44,7 @@ function monthView(ctx: AccountRouteContext, person: string): Record<string, unk
   const from = unknownSince(readAllowance(db, person), month.since);
   const verdict = checkMemberTurn(db, configOf(ctx), { person, toolset: "calendar-run", engine: "" }, ctx.rt.now());
   return {
-    hold: verdict.ok ? null : { reason: verdict.reason, message: verdict.message },
+    hold: verdict.ok ? null : { reason: verdict.reason, message: holdForOwner(db, person, verdict) },
     since: month.since, startsAgain: month.startsAgain, timeZone: month.zone,
     costUsd: spend.costUsd, runsCostUsd: spend.runsCostUsd, chatsCostUsd: spend.chatsCostUsd, chats: spend.chats, runs: spend.runs,
     costUnknownTurns: unknownTurnsOf(db, person, from),

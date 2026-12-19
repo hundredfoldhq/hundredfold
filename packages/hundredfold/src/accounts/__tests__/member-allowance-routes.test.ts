@@ -141,7 +141,7 @@ describe("what an owner has allowed a member's employees", () => {
     h.db.prepare("INSERT OR IGNORE INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'their-employee', 'their-board', ?, ?)").run(session, person, new Date().toISOString());
     h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES ('allowance-hold', ?, 'claude', 'sonnet', 'web', ?, 1, NULL, 10, 1)").run(session, Date.now() + 5);
     const held = await op("GET", MEL());
-    expect(held.body.month).toMatchObject({ costUnknownTurns: 1, hold: { reason: "cost-unknown", message: expect.stringMatching(/not known.*saves your allowance/) } });
+    expect(held.body.month).toMatchObject({ costUnknownTurns: 1, hold: { reason: "cost-unknown", message: expect.stringMatching(/^What one of their turns cost this month is not known, .* until you save this, or until \w{3} 1 \w{3}\.$/) } });
     // The member cannot clear it, and nothing read changes it.
     expect((await h.as(member, "PUT", MEL(), { ...good, limitUsd: 500 })).status).toBeGreaterThanOrEqual(400);
     expect((await op("GET", MEL())).body.month.hold).toMatchObject({ reason: "cost-unknown" });
@@ -150,5 +150,8 @@ describe("what an owner has allowed a member's employees", () => {
     const cleared = await op("PUT", MEL(), { ...good, limitUsd: 500 });
     expect(cleared.body.month).toMatchObject({ costUnknownTurns: 0, hold: null });
     expect(cleared.body.allowance.costClearedAt).toEqual(expect.any(String));
+    // The limit, reached and then at nothing: told to an owner as theirs to raise, never in the member's words ("Your assistants…").
+    expect((await op("PUT", MEL(), { ...good, limitUsd: 1 })).body.month.hold).toEqual({ reason: "limit", message: expect.stringMatching(/^They have used this month's allowance, .* until \w{3} 1 \w{3}\. Raise the limit/) });
+    expect((await op("PUT", MEL(), { ...good, limitUsd: 0 })).body.month.hold).toEqual({ reason: "limit", message: expect.stringMatching(/^Their limit is \$0,/) });
   });
 });
