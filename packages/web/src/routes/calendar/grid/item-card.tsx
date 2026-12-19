@@ -34,7 +34,7 @@ export interface ItemContext {
 
 export interface ItemCardProps extends ItemContext {
   item: CalendarItem
-  /** How much room it has on the grid. Without it, it is a row of a list (a phone's week and month). */
+  /** How much room it has on the grid. Without it, it is a row of a list (the Agenda and a phone's month). */
   room?: CardRoom
   /** A row of what is going on now, which shows the time it is in place of its start. */
   now?: string

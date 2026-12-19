@@ -90,8 +90,8 @@ scheduler's.
 
 ### The views
 
-The tab has three views: **Day**, **Week** and **Month**. **Today** goes back to now, and **Previous** and **Next** step a day,
-seven days or a month. Select a day's name to open the day.
+The tab has four views: **Day**, **Week**, **Month** and **Agenda**. **Today** goes back to now, and **Previous** and **Next** step a day,
+seven days or a month (seven days in Agenda). Select a day's name to open the day.
 
 - **The hours run from 00:00 to 24:00** in the tab, the sidebar and a phone's day. They scroll in an area of their own, under
   the day names, **Due** and **Any time**, which stay where they are. The grid opens with the time now a third of the way
@@ -106,8 +106,17 @@ seven days or a month. Select a day's name to open the day.
   event shows a time, since work can move. A Todo in several blocks is one line a day, and what happens every day, a repeat or
   an event of every working day, is left out. A day off is named beside its date. What does not fit is **N more**, beside the
   date too. Select the day to open it. A private item is **Busy** here as everywhere.
+- **Agenda** is one list from today on, a day at a time. **Overdue** comes first, in red: every open Todo whose deadline has passed,
+  oldest first, each saying when it is next planned, or offering **Place** (or **Add estimate**, where it has none to place by), or saying
+  who has it when an AI employee does. A must-do repeat with Todos overdue is one row. Five rows show, then **N more**. Under each day:
+  all-day events, what is due (a Todo with no time planned says so and has **Place**), what can happen at any time, then the hours.
+  What is going on shows the time it is and how long is left, and what has ended today is one line that counts it and opens in place.
+  What happens every day is in full today and one quiet line after: "Every day: 07:30 Morning walk, ...". Empty days are one line, three
+  or more in a row one line with the range, and a day off has its own line and its name. It says where work stops being planned. **Today**
+  goes back to the top; **Next** and **Previous** move seven days, and Previous stops at today. Select a day's name to open that day. It
+  reads the calendar from today to about six months ahead as you scroll, and says where it stops. Days before today are in the other views.
 - **On a phone** the day is the same grid at a larger size, under a row of seven days. Swipe the hours to step a day, or the row
-  of days to step a week. **Week** is a list a day. **Month** is a small month with a dot for each thing on a day, in its
+  of days to step a week. **Agenda** takes the place Week had: the same list as the tab's. **Month** is a small month with a dot for each thing on a day, in its
   board's colour, and the picked day's list under it; swipe it to step a month. The button that names the view also has **Go to
   today**, the week or month before and after, **No tasks** for the day, whose calendar is shown, **New chat** and **Search**.
   Other open tabs stay in their row at the top. **+** offers the next half hour; press **Change** for another time.

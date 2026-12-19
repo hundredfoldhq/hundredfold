@@ -29,7 +29,7 @@ function Words({ text }: { text: CardText }) {
   )
 }
 
-/** One thing in a list by time, as a phone's week and month give a day: when it starts, its board's dot, and what it is. */
+/** One thing in a list by time, as the Agenda and a phone's month give a day: when it starts, its board's dot, and what it is. */
 export const RowCard = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & {
   text: CardText
   time: string
