@@ -15,7 +15,7 @@ import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
 import { REMOVED_EMPLOYEE, UNREADABLE_EMPLOYEE_NAME } from "../gateway/own-employee-words.js";
 import { makeStanding } from "./member-employees-routes.js";
-import { chatEmployeeStanding, chatKind, chatState } from "./member-chat-view.js";
+import { chatEmployeeStanding, chatKind, chatState, wordsOfMessage } from "./member-chat-view.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
 
 /**
@@ -131,7 +131,7 @@ function openChat(ctx: MemberRouteContext): void {
   json(ctx.res, {
     chat: chatView(ctx, session),
     messages: page.messages.filter((message) => SHOWN_ROLES.has(message.role) && !message.toolCall && !message.partial)
-      .map((message) => ({ id: message.id, role: message.role, content: message.content, timestamp: message.timestamp, ...(waiting.has(message.id) ? { queued: true } : {}) })),
+      .map((message) => ({ id: message.id, role: message.role, content: wordsOfMessage(message.role, message.content), timestamp: message.timestamp, ...(waiting.has(message.id) ? { queued: true } : {}) })),
     hasOlder: page.hasOlder,
   });
 }

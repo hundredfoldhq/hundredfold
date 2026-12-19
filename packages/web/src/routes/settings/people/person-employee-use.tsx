@@ -15,6 +15,9 @@ import { employeeUseKey } from "./use-people"
 /** Dollars, to the cent, the same in every locale: it is a figure to check against a limit. */
 export const money = (usd: number): string => `$${usd.toFixed(2)}`
 
+/** The soft danger chip's red on this panel's dark row is 4.47:1; a little less of the red in its text clears 4.5:1 on both themes. Here alone: the shared Badge is as it was. */
+const HOLD_FAILED = "[--chip-fg:color-mix(in_oklab,var(--danger)_40%,var(--foreground))]"
+
 const kindLabel = (chat: Pick<EmployeeUseChatWire, "kind">): string => (chat.kind === "todo-work" ? "Todo work" : "Chat")
 
 function stoppedLabel(chat: EmployeeUseChatWire): string | null {
@@ -35,7 +38,7 @@ function EmployeeRow({ employee }: { employee: EmployeeUseWire }) {
         </div>
         {employee.running && <Badge variant="accent">Running</Badge>}
         {employee.removed && <Badge variant="secondary">Removed</Badge>}
-        {employee.holdFailures > 0 && <Badge variant="destructive">{employee.holdFailures} hold{employee.holdFailures === 1 ? "" : "s"} failed</Badge>}
+        {employee.holdFailures > 0 && <Badge variant="destructive" className={HOLD_FAILED}>{employee.holdFailures} hold{employee.holdFailures === 1 ? "" : "s"} failed</Badge>}
       </div>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[length:var(--text-caption1)] text-[var(--text-secondary)] sm:grid-cols-4">
         <div><dt className="text-[var(--text-tertiary)]">Chats</dt><dd>{employee.chats}</dd></div>
@@ -57,7 +60,7 @@ function ChatLine({ chat, employeeName, stopping, onStop }: { chat: EmployeeUseC
           <span className="truncate">{employeeName}</span>
           {chat.running && <Badge variant="accent">Running</Badge>}
           {chat.archived && <Badge variant="secondary">Archived</Badge>}
-          {chat.hold && <Badge variant="destructive">Hold failed</Badge>}
+          {chat.hold && <Badge variant="destructive" className={HOLD_FAILED}>Hold failed</Badge>}
           {stopped && <Badge variant="warning">{stopped}</Badge>}
         </div>
         <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Last used {formatWhen(chat.lastUsed)} · {money(chat.costUsd)} this month</div>

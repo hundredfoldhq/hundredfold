@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { isOwnEmployeeOf, personalEmployeeRowPerson } from "../calendar/privacy/personal-employees.js";
 import { getHold } from "../sessions/held/held-sessions.js";
+import { BEING_CHECKED } from "../sessions/held/version-gate.js";
 import { getWorkItem } from "../work-items/store.js";
 import { todoAccess } from "./member-access.js";
 import { chatStopOf } from "../sessions/held/member-chat-stops.js";
@@ -15,9 +16,22 @@ import type { Session } from "../shared/types.js";
 /** A path that names a place on this machine says nothing a member needs and tells them where things are kept. */
 export const withoutPaths = (text: string): string => text.replace(/(?:\/[\w.@~+-]+){2,}/g, "…");
 
+/**
+ * A chat the engine check has not let answer yet: its turn was refused with the check's own words, which is the chat waiting, not the chat failing.
+ * The session's row keeps the error (an owner reads it as it is); what a member is told of the chat does not.
+ */
+const waitsForCheck = (session: Session): boolean => session.status === "error" && session.lastError === BEING_CHECKED;
+
 /** What a chat that ended in an error says of it, as words. */
 const errorOf = (session: Session): Pick<ChatStateWire, "error"> =>
-  session.status === "error" && session.lastError ? { error: withoutPaths(session.lastError).slice(0, 500) } : {};
+  session.status === "error" && session.lastError && !waitsForCheck(session) ? { error: withoutPaths(session.lastError).slice(0, 500) } : {};
+
+/**
+ * What a stored message says to a member. The words a refused turn leaves in the chat carry the "⛔ " the gateway puts before every refusal;
+ * for a chat that only waits for the check they are an ordinary answer, and stay one after the check passes.
+ */
+export const wordsOfMessage = (role: string, content: string): string =>
+  role === "assistant" && content === `⛔ ${BEING_CHECKED}` ? BEING_CHECKED : content;
 
 /**
  * How the chat's employee stands with the member now: `own`, or `removed` when its row is gone (they removed it), or `unreadable` when the row is
@@ -34,7 +48,7 @@ export function chatState(db: DatabaseType, session: Session): ChatStateWire {
   const stop = chatStopOf(db, session.id);
   return {
     title: session.title ?? null,
-    status: session.status,
+    status: waitsForCheck(session) ? "idle" : session.status,
     lastActivity: session.lastActivity,
     archived: !!session.archivedAt,
     // "you", or "owner" when an owner ended it: they are never told which owner.
