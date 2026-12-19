@@ -206,9 +206,12 @@ interface SendReceipt {
   targetRunning?: boolean;
   queuedFromYou?: number;
   superseded?: string;
-  /** Set when the send asked to interrupt: how that went (`interrupted`, `joined`, `joining`, `waiting`, `over`, `held`, `refused`, `reading` or `unsupported`). */
+  /** Set when the send asked to interrupt: how that went (`interrupted`, `joined`, `joining`, `next-turn`, `already-read`, `waiting`, `over`, `held`, `refused`, `reading` or `unsupported`). */
   interrupt?: string;
 }
+
+/** A message that joins a turn has none of its own whose end would be reported. */
+const NO_NOTICE = "Nothing comes back to you by itself when that turn ends, unless you asked for it: ask for a reply if you need one.";
 
 /** Why a message that asked to interrupt has not been read yet, undefined when it did not ask or has been. */
 function interruptRefusal(interrupt: string | undefined): string | undefined {
@@ -216,11 +219,13 @@ function interruptRefusal(interrupt: string | undefined): string | undefined {
     case "waiting":
       return "Queued: a tool call is still running, so the interrupt waits for it to end and then cuts the turn (a call is never cut mid-way).";
     case "joining":
-      return "Handed to the target's running turn: it reads this as soon as the tool call it is on ends, and then carries on. It can no longer be replaced.";
+      return `Queued for the target's running turn: it reads this as soon as the tool call it is on ends, and then carries on. It can no longer be replaced. ${NO_NOTICE}`;
+    case "next-turn":
+      return `Queued: the target's turn ended before this reached it; it reads this next. ${NO_NOTICE}`;
     case "unsupported":
       return "Queued, not read yet: this target's turn cannot take a message between tool calls (only opencode server-mode and Claude Code sessions can, and not a Claude-native command); it reads this when its turn ends.";
     case "over":
-      return "Queued: the target's turn ended before this reached it; it reads this next.";
+      return "Queued: the target's turn ended before it could be cut; it reads this next.";
     case "held":
       return "Queued, not interrupted: the target is compacting or its queue is paused, or its turn had just ended; it reads this next.";
     case "refused":
@@ -232,7 +237,7 @@ function interruptRefusal(interrupt: string | undefined): string | undefined {
   }
 }
 
-const JOINED = "the target's running turn took it in between tool calls, and carries on. That turn still answers whoever asked for it, so ask for a reply if you need one";
+const JOINED = `the target's running turn took it in between tool calls, and carries on. That turn still answers whoever asked for it. ${NO_NOTICE}`;
 
 /** What to do next, given where the message landed. A busy target reads it only when its turn ends, unless the send asked to interrupt. */
 function sendHint(sent: SendReceipt): string {
@@ -240,14 +245,15 @@ function sendHint(sent: SendReceipt): string {
   if (sent.status === "duplicate") {
     const replaced = sent.superseded === "withdrawn" ? " The message it replaces was withdrawn unread." : "";
     if (sent.interrupt === "interrupted") return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued, and the target's turn was cut short so it reads that next.${replaced} ${next}`;
-    if (sent.interrupt === "joined") return `Not sent again: the target has already read an identical message of yours.${replaced} ${next}`;
+    if (sent.interrupt === "joined") return `Not sent again: an identical message of yours was on its way: ${JOINED}${replaced} ${next}`;
+    if (sent.interrupt === "already-read") return `Not sent again: the target has already read an identical message of yours.${replaced} ${next}`;
     const refused = interruptRefusal(sent.interrupt);
     return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued or was just read.${replaced}${refused ? ` Interrupt: ${refused.replace(/^Queued(, not interrupted)?: /, "")}` : ""} ${next}`;
   }
   if (sent.interrupt === "interrupted") {
     return `Delivered: the target's turn was cut short between tool calls, and it reads this (after any message of yours queued before it) as its next turn. Nothing it had already done is lost. ${next}`;
   }
-  if (sent.interrupt === "joined") return `Read: ${JOINED}. ${next}`;
+  if (sent.interrupt === "joined") return `Read: ${JOINED} ${next}`;
   const refused = interruptRefusal(sent.interrupt);
   if (refused) return `${refused} ${next}`;
   if (sent.superseded === "too-late") return `Queued, but the message it replaces had already left the queue (read by the target, or cancelled). ${next}`;

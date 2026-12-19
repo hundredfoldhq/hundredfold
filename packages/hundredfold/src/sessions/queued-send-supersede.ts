@@ -100,6 +100,22 @@ export function withdrawOwnSend(db: Db, callerSessionId: string, targetSessionId
   return { outcome: 'withdrawn', queueItemId, messageId: row.messageId };
 }
 
+/** The row this send is read with: the one it was folded into, or itself. */
+export function rowReadWith(queueItemId: string): string {
+  const db = initDb();
+  let id = queueItemId;
+  // A row that others were folded into can be folded into a later one.
+  for (const seen = new Set<string>(); !seen.has(id);) {
+    seen.add(id);
+    const row = db.prepare("SELECT message_id AS messageId, session_key AS sessionKey, status FROM queue_items WHERE id = ?").get(id) as { messageId: string | null; sessionKey: string; status: string } | undefined;
+    if (row?.status !== 'cancelled' || !row.messageId) return id;
+    const into = db.prepare("SELECT id FROM queue_items WHERE session_key = ? AND id != ? AND instr(dispatch_payload, ?) > 0").get(row.sessionKey, id, JSON.stringify(row.messageId)) as { id: string } | undefined;
+    if (!into) return id;
+    id = into.id;
+  }
+  return id;
+}
+
 /** What the engine reads between two folded sends. */
 const FOLDED_SEND_SEPARATOR = '\n\n';
 

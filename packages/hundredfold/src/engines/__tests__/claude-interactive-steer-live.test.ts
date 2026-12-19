@@ -23,10 +23,10 @@ import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
  * the gateway's in production. The suite replaces CLAUDE_CONFIG_DIR so no test
  * reaches real credentials; this one names the account on purpose.
  *
- * With CLAUDE_STEER_REMOTE the same turns run as those of a session on another
- * host: claude behind a real `ssh -tt` to that name, its transcript followed over
- * a second ssh. The name has to lead back to this machine with key-only login;
- * only what staging a real host would write there is stood in for.
+ * With CLAUDE_STEER_REMOTE the turns that take an input between two calls run as
+ * those of a session on another host: claude behind a real `ssh -tt` to that name.
+ * The name has to lead back to this machine with key-only login; only what staging
+ * a real host would write there is stood in for.
  */
 const LIVE = process.env.CLAUDE_STEER_LIVE === "1";
 const BIN = process.env.CLAUDE_BIN ?? "claude";
@@ -75,17 +75,17 @@ async function liveEngine(id: string) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-steer-live-"));
   dirs.push(dir);
   const registry = new HookRegistry(30_000, 5_000, 2_000);
-  const hooks: Array<{ event: string; prompt?: string; last?: string }> = [];
+  const hooks: Array<{ event: string; prompt?: string; last?: string; movedToBackground?: boolean }> = [];
   const unclaimed: string[] = [];
   registry.setUnclaimedHookHandler((_id, h) => { unclaimed.push(String(h.last_assistant_message ?? "")); });
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => { body += c; });
-    req.on("end", () => {
+    req.on("end", async () => {
       try {
         const h = JSON.parse(body);
-        hooks.push({ event: h.hook_event_name, prompt: h.prompt, last: h.last_assistant_message });
-        registry.deliver(id, h);
+        hooks.push({ event: h.hook_event_name, prompt: h.prompt, last: h.last_assistant_message, movedToBackground: typeof h.tool_response?.backgroundTaskId === "string" });
+        await registry.deliver(id, h);
       } catch { /* not a hook */ }
       res.end("{}");
     });
@@ -122,35 +122,34 @@ async function liveEngine(id: string) {
 }
 
 describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real Claude Code", () => {
-  it("an input handed to a running turn is answered within it: no kill, one turn", async () => {
-    const id = "steer-live-fold";
+  const TWO_CALLS = `Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`;
+
+  // 20 s calls: an input queued while one runs would have Claude Code move it to the background after about 7 s.
+  it.each([
+    ["one input", [STEER], ["PINEAPPLE"]],
+    ["a multi-line input with characters the TUI acts on", ["/notacommand STEER-C: also add the word PAPAYA to your final answer\n  `inline code`\n```js\nconst x = 1;\n```\n@file !bang trailing   "], ["PAPAYA"]],
+    ["two inputs", ["STEER-A: also add the word MANGO to your final answer.", "STEER-B: also add the word KIWI to your final answer."], ["MANGO", "KIWI"]],
+  ] as const)("between two calls, %s: read in the turn, no call cut or moved, one answer", async (_name, inputs, words) => {
+    const id = `steer-live-between-${words[0].toLowerCase()}`;
     const live = await liveEngine(id);
     const { engine, lifecycle, hooks, unclaimed, until } = live;
     try {
-      const turn = engine.run(live.runOpts(`Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`));
-      // Not steerable until the turn's own prompt is running.
-      expect(engine.canSteer(id)).toBe(false);
-      expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
-      // Into the first tool call, so the turn is demonstrably mid-work.
+      const turn = engine.run(live.runOpts(TWO_CALLS));
+      expect(await until(() => engine.canSteer(id, { betweenCalls: true }), 60_000)).toBe(true);
       expect(await until(() => hooks.some((h) => h.event === "PreToolUse"), 60_000)).toBe(true);
       const ptyBefore = lifecycle.getWarm(id);
-      expect(ptyBefore).toBeDefined();
 
-      const steeredAt = Date.now();
-      expect(await engine.steer(id, STEER)).toBe("steered");
-      // Taken in at the tool boundary, while the turn is still running.
-      expect(engine.isTurnRunning(id)).toBe(true);
-      expect(Date.now() - steeredAt).toBeLessThan(45_000);
+      expect(await Promise.all(inputs.map((input) => engine.steer(id, input, { betweenCalls: true })))).toEqual(inputs.map(() => "steered"));
+      // Typed in only once the first call had ended, and before the second began.
+      expect(hooks.filter((h) => h.event === "PostToolUse")).toHaveLength(1);
+      expect(hooks.filter((h) => h.event === "PreToolUse")).toHaveLength(1);
 
       const result = await turn;
       expect(result.error).toBeUndefined();
-      // The model read it in the same turn: its one answer carries both.
-      expect(result.result).toContain("FIRST-DONE");
-      expect(result.result).toContain("PINEAPPLE");
-      // Not cut off: the same process served the whole turn, and is still up.
-      expect(lifecycle.getWarm(id)).toBe(ptyBefore);
-      // One turn: one Stop, and nothing left over for the external-turn sync.
+      for (const word of ["FIRST-DONE", ...words]) expect(result.result).toContain(word);
+      expect(hooks.filter((h) => h.event === "PostToolUse").map((h) => h.movedToBackground)).toEqual([false, false]);
       expect(hooks.filter((h) => h.event === "Stop")).toHaveLength(1);
+      expect(lifecycle.getWarm(id)).toBe(ptyBefore);
       await new Promise((r) => setTimeout(r, 3_000));
       expect(unclaimed).toEqual([]);
       expect(engine.holdsTurn(id)).toBe(false);
@@ -159,56 +158,40 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     }
   }, 240_000);
 
-  it("a multi-line input (recorded wrapped in pasted_content tags) is taken in and answered once", async () => {
-    const id = "steer-live-multiline";
+  it("between two calls, in a turn that makes none: given back", async () => {
+    const id = "steer-live-no-call";
     const live = await liveEngine(id);
-    const { engine, hooks, unclaimed, until } = live;
     try {
-      const turn = engine.run(live.runOpts(`Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`));
-      expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
+      const turn = live.engine.run(live.runOpts("Write a 150-word essay about lighthouses. Use no tools. Start immediately."));
+      expect(await live.until(() => live.engine.canSteer(id, { betweenCalls: true }), 60_000)).toBe(true);
+      const outcome = live.engine.steer(id, STEER, { betweenCalls: true });
+      expect((await turn).result).not.toContain("PINEAPPLE");
+      expect(await outcome).toBe("withdrawn");
+      expect(live.hooks.filter((h) => h.event === "UserPromptSubmit")).toHaveLength(1);
+    } finally {
+      live.close();
+    }
+  }, 240_000);
+
+  it.skipIf(REMOTE !== undefined)("at once, during a short call: read in the turn at its next boundary", async () => {
+    const id = "steer-live-at-once";
+    const live = await liveEngine(id);
+    const { engine, hooks, until } = live;
+    try {
+      const turn = engine.run(live.runOpts(TWO_CALLS.replaceAll("20000", "5000")));
+      expect(engine.canSteer(id)).toBe(false);
       expect(await until(() => hooks.some((h) => h.event === "PreToolUse"), 60_000)).toBe(true);
-      const outcome = await engine.steer(id, "/notacommand STEER-C: also add the word PAPAYA\n  `inline code`\n```js\nconst x = 1;\n```\n@file !bang trailing   ");
-      // Taken in at the boundary, not "withdrawn" after the turn: it was answered.
-      expect(outcome).toBe("steered");
+      expect(await engine.steer(id, STEER)).toBe("steered");
       expect(engine.isTurnRunning(id)).toBe(true);
       const result = await turn;
-      expect(result.result).toContain("PAPAYA");
+      expect(result.result).toContain("PINEAPPLE");
       expect(hooks.filter((h) => h.event === "Stop")).toHaveLength(1);
-      await new Promise((r) => setTimeout(r, 3_000));
-      expect(unclaimed).toEqual([]);
-      expect(engine.holdsTurn(id)).toBe(false);
     } finally {
       live.close();
     }
   }, 240_000);
 
-  it("two inputs handed over at once are both taken in and answered once", async () => {
-    const id = "steer-live-concurrent";
-    const live = await liveEngine(id);
-    const { engine, hooks, unclaimed, until } = live;
-    try {
-      const turn = engine.run(live.runOpts(`Run exactly this Bash command in the foreground, never in the background: ${SLEEP}  Then run it a second time, also in the foreground, in a separate Bash call. Then reply with exactly: FIRST-DONE`));
-      expect(await until(() => engine.canSteer(id), 60_000)).toBe(true);
-      expect(await until(() => hooks.some((h) => h.event === "PreToolUse"), 60_000)).toBe(true);
-      // Claude Code may merge the two into one message; either way each was delivered.
-      const outcomes = await Promise.all([
-        engine.steer(id, "STEER-A: also add the word MANGO to your final answer."),
-        engine.steer(id, "STEER-B: also add the word KIWI to your final answer."),
-      ]);
-      expect(outcomes).toEqual(["steered", "steered"]);
-      const result = await turn;
-      expect(result.result).toContain("MANGO");
-      expect(result.result).toContain("KIWI");
-      expect(hooks.filter((h) => h.event === "Stop")).toHaveLength(1);
-      await new Promise((r) => setTimeout(r, 3_000));
-      expect(unclaimed).toEqual([]);
-      expect(engine.holdsTurn(id)).toBe(false);
-    } finally {
-      live.close();
-    }
-  }, 240_000);
-
-  it("a turn that ends before a tool boundary: the input runs as the next turn, and the session is held for it", async () => {
+  it.skipIf(REMOTE !== undefined)("a turn that ends before a tool boundary: the input runs as the next turn, and the session is held for it", async () => {
     const id = "steer-live-unfolded";
     const live = await liveEngine(id);
     const { engine, lifecycle, hooks, unclaimed, until } = live;
@@ -239,7 +222,6 @@ describe.skipIf(!LIVE || !CONFIG_DIR)("InteractiveClaudeEngine steering — real
     }
   }, 240_000);
 
-  // A session on another host is not cut.
   it.skipIf(REMOTE !== undefined).each(["at a tool boundary", "while it is only writing"] as const)("a turn cut %s with an input still queued: the input is not lost", async (when) => {
     const tools = when === "at a tool boundary";
     const id = tools ? "steer-live-cut-tool" : "steer-live-cut-text";

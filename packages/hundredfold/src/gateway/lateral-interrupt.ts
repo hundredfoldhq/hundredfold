@@ -1,10 +1,10 @@
 import { getQueueItem, getSession } from "../sessions/registry.js";
-import { foldParkedLateralSends } from "../sessions/queued-send-supersede.js";
+import { foldParkedLateralSends, rowReadWith } from "../sessions/queued-send-supersede.js";
 import { registerSteeredDelivery, steerInFlight } from "../sessions/steered-deliveries.js";
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { supersedeRunningTurn } from "../sessions/turn/superseded.js";
 import { noticeTargetSessionId } from "../sessions/turn-requester.js";
-import { isSteerableEngine, type BoundaryInterruptibleEngine, type Session, type SteerOutcome, type ToolBoundaryOutcome } from "../shared/types.js";
+import { isSteerableEngine, type BoundaryInterruptibleEngine, type Session, type SteerOptions, type SteerOutcome, type ToolBoundaryOutcome } from "../shared/types.js";
 import type { ApiContext } from "./api.js";
 
 /**
@@ -25,16 +25,17 @@ import type { ApiContext } from "./api.js";
 export const LATERAL_INTERRUPT_WAIT_MS = 4_000;
 
 /**
- * What the sender is told: the engine's outcome when the turn was to be cut
- * (`over` also when the turn ended before it took the message in);
- * `joined` when the running turn took the message in, and `joining` when it has
- * been handed over and the turn has not reached a boundary yet; `held` when the
+ * What the sender is told: the engine's outcome when the turn was to be cut;
+ * `joined` when the running turn took the message in, `joining` when that waits
+ * for the tool call the turn is on, and `next-turn` when the turn ended first and
+ * the engine runs the message by itself; `already-read` when the message is a
+ * duplicate of one the target has read; `held` when the
  * target is compacting, its queue is paused or its turn had just ended, so there
  * was nothing to reach; `refused` when the sender may not cut the turn and it
  * cannot take a message either (the operator started it, or its engine has no
  * way in); `reading` when the message is the one the running turn is reading.
  */
-export type LateralInterruptOutcome = ToolBoundaryOutcome | "joined" | "joining" | "held" | "refused" | "reading";
+export type LateralInterruptOutcome = ToolBoundaryOutcome | "joined" | "joining" | "next-turn" | "already-read" | "held" | "refused" | "reading";
 
 /**
  * Whether `callerSessionId` may cut the turn `target` is running: only when that
@@ -65,7 +66,9 @@ interface LateralInterrupt {
  * Get the queued row `queueItemId`, sent by `callerSessionId`, read during the
  * turn running in `session`, by cutting that turn or by joining it.
  */
-export async function interruptForLateralSend(o: LateralInterrupt): Promise<LateralInterruptOutcome> {
+export async function interruptForLateralSend(request: LateralInterrupt): Promise<LateralInterruptOutcome> {
+  // A duplicate of a send that was folded into a later one fares as that one does.
+  const o = { ...request, queueItemId: rowReadWith(request.queueItemId) };
   const { session, queueItemId, callerSessionId } = o;
   const waitMs = o.waitMs ?? LATERAL_INTERRUPT_WAIT_MS;
   // A duplicate of a message already on its way into the turn: handing it over again would have it read twice.
@@ -74,12 +77,11 @@ export async function interruptForLateralSend(o: LateralInterrupt): Promise<Late
   const status = getQueueItem(queueItemId)?.status;
   // A duplicate of the message the turn is reading now: there is nothing to cut it for.
   if (status === "running") return "reading";
+  if (status === "completed") return "already-read";
   if (mayCutRunningTurn(session, callerSessionId)) {
     const cut = await cutAtBoundary(o, waitMs);
     return cut === "unsupported" ? await joinRunningTurn(o, waitMs) ?? cut : cut;
   }
-  // A duplicate of a message a turn has already read.
-  if (status === "completed") return "joined";
   return await joinRunningTurn(o, waitMs) ?? "refused";
 }
 
@@ -105,6 +107,9 @@ async function cutAtBoundary({ context, engine, session, queueItemId }: LateralI
   });
 }
 
+/** Between two tool calls: a message that arrives during one would have Claude Code move it to the background, and the turn may then end without its result. */
+const JOIN: SteerOptions = { betweenCalls: true };
+
 /**
  * Hand the row to the running turn, which reads it at its next tool boundary
  * and carries on. The turn is not ended and keeps its attempt, so its notice
@@ -115,11 +120,15 @@ async function joinRunningTurn({ engine, session, queueItemId, callerSessionId }
   const fresh = getSession(session.id) ?? session;
   // The operator's own turn is theirs until it ends.
   if (fresh.attemptOperatorTurn === true) return undefined;
-  if (getQueueItem(queueItemId)?.status !== "pending" || !isSteerableEngine(engine) || !engine.canSteer(session.id)) return undefined;
+  if (getQueueItem(queueItemId)?.status !== "pending" || !isSteerableEngine(engine) || !engine.canSteer(session.id, JOIN)) return undefined;
   // What this sender sent before goes in with it, in send order: read after the turn, it would undo the newer word.
   foldParkedLateralSends(session.sessionKey || session.sourceRef || session.id, queueItemId);
   const message = `${getQueueItem(queueItemId)!.prompt}\n\n${joinedNote(noticeTargetSessionId(fresh) === callerSessionId)}`;
-  registerSteeredDelivery(queueItemId, Promise.resolve().then(() => engine.steer(session.id, message)));
+  registerSteeredDelivery(queueItemId, Promise.resolve().then(() => engine.steer(session.id, message, {
+    ...JOIN,
+    // The wait can be as long as the call: the row may have been cancelled meanwhile.
+    stillWanted: () => getQueueItem(queueItemId)?.status === "pending",
+  })));
   return await joinOutcome(queueItemId, steerInFlight(queueItemId)!, waitMs);
 }
 
@@ -142,8 +151,7 @@ async function joinOutcome(queueItemId: string, handedOver: Promise<SteerOutcome
   const outcome = await Promise.race([handedOver, waited]).finally(() => clearTimeout(timer));
   if (outcome === "joining") return "joining";
   if (outcome === "steered") return "joined";
-  // The turn ended first, and the engine reads it straight after.
-  if (outcome === "next-turn") return "over";
+  if (outcome === "next-turn") return outcome;
   // Taken back out: its own turn has it already, or the running one could not take it and it waits for that to end.
   return getQueueItem(queueItemId)?.status === "pending" ? "refused" : "over";
 }

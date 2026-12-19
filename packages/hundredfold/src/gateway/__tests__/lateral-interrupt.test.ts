@@ -552,7 +552,7 @@ describe("a send from a session the turn does not report to", () => {
 
     const sent = await t.sendAndSettle(t.stranger, "just too late", "next-turn");
 
-    expect(sent.body).toMatchObject({ status: "queued", interrupt: "over" });
+    expect(sent.body).toMatchObject({ status: "queued", interrupt: "next-turn" });
     t.finish();
     await t.idle();
     expect(t.prompts).toHaveLength(1);
@@ -574,6 +574,38 @@ describe("a send from a session the turn does not report to", () => {
     expect(t.steered).toHaveLength(2);
     expect(t.steered[1]).toContain("second word");
     expect(t.steered[1]).not.toContain("first word");
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(1);
+  }, 15_000);
+
+  it("is not told a retried message was read during the turn when the engine read it after", async () => {
+    const t = await joinableTarget("retry-next");
+    const body = { message: "just too late", interrupt: true, idempotencyKey: "k1" };
+    const sent = post(t.context, t.target.id, body, toolHeaders(t.stranger.id));
+    await eventually(() => expect(t.steered).toHaveLength(1));
+    t.settles[0]("next-turn");
+    expect((await sent).body).toMatchObject({ interrupt: "next-turn" });
+
+    expect((await post(t.context, t.target.id, body, toolHeaders(t.stranger.id))).body).toMatchObject({ status: "duplicate", interrupt: "already-read" });
+    expect(t.steered).toHaveLength(1);
+    t.finish();
+    await t.idle();
+  });
+
+  it("is told a retried message was read when it went in with a later one", async () => {
+    const t = await joinableTarget("retry-folded");
+    const earlier = { message: "use plan one", idempotencyKey: "k1" };
+    await post(t.context, t.target.id, earlier, toolHeaders(t.stranger.id));
+    const later = post(t.context, t.target.id, { message: "use plan two", interrupt: true }, toolHeaders(t.stranger.id));
+    await eventually(() => expect(t.steered).toHaveLength(1));
+    const retry = () => post(t.context, t.target.id, { ...earlier, interrupt: true }, toolHeaders(t.stranger.id));
+    expect((await retry()).body).toMatchObject({ status: "duplicate", interrupt: "joining" });
+    t.settles[0]("steered");
+    await later;
+
+    expect((await retry()).body).toMatchObject({ status: "duplicate", interrupt: "already-read" });
+    expect(t.steered).toHaveLength(1);
     t.finish();
     await t.idle();
     expect(t.prompts).toHaveLength(1);
@@ -633,9 +665,15 @@ describe("a send from the session the turn reports to", () => {
   it("joins the turn where the engine cannot cut it, and is not to be answered ahead of the turn's own notice", async () => {
     const t = await joinableTarget("waiter-join", "unsupported");
 
-    const sent = await t.sendAndSettle(t.waiter, "do X as well", "steered");
+    const body = { message: "do X as well", interrupt: true, idempotencyKey: "k1" };
+    const pending = post(t.context, t.target.id, body, toolHeaders(t.waiter.id));
+    await eventually(() => expect(t.steered).toHaveLength(1));
+    t.settles[0]("steered");
+    const sent = await pending;
 
     expect(sent.body).toMatchObject({ interrupt: "joined" });
+    // A retry has nothing left to cut or join.
+    expect((await post(t.context, t.target.id, body, toolHeaders(t.waiter.id))).body).toMatchObject({ status: "duplicate", interrupt: "already-read" });
     expect(t.steered[0]).toContain("do not message it separately");
     t.finish();
     await t.idle();

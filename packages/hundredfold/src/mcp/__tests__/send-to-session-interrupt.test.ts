@@ -53,7 +53,8 @@ describe("send_to_session interrupt", () => {
   it.each([
     ["waiting", /tool call is still running/],
     ["unsupported", /cannot take a message between tool calls/],
-    ["joining", /reads this as soon as the tool call it is on ends/],
+    ["joining", /reads this as soon as the tool call it is on ends.*Nothing comes back to you by itself/],
+    ["next-turn", /turn ended before this reached it.*Nothing comes back to you by itself/],
     ["held", /compacting or its queue is paused/],
     ["refused", /the operator started the target's current turn, or that turn cannot take a message now/],
     ["reading", /reading this message in its current turn/],
@@ -63,6 +64,14 @@ describe("send_to_session interrupt", () => {
     const out = (await sendTool().handler({ sessionId: "target", message: "stop", interrupt: true }, ctx)) as Out;
     expect(out).toMatchObject({ status: "queued", interrupt });
     expect(out.hint).toMatch(hint);
+  });
+
+  it("says a retry of a message already read was read, not that the running turn took it in", async () => {
+    const { ctx } = gateway({ status: 200, body: { status: "duplicate", queueItemId: "q6", interrupt: "already-read" } });
+    const out = (await sendTool().handler({ sessionId: "target", message: "stop", interrupt: true }, ctx)) as Out;
+    expect(out).toMatchObject({ status: "duplicate" });
+    expect(out.hint).toMatch(/already read an identical message/);
+    expect(out.hint).not.toMatch(/not read yet|running turn/);
   });
 
   it("keeps today's wording for a send that did not ask", async () => {

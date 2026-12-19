@@ -148,6 +148,12 @@ export function viewportShowsTurnRunning(viewport: readonly string[]): boolean {
   return viewport.some((row) => /esc to interrupt/i.test(row));
 }
 
+/** Under the newest message sent while a turn runs, Claude Code shows "⎿  Queued" from the moment it is in the queue (2.1.353);
+ *  while the message's UserPromptSubmit hook runs, the line is not there. */
+export function viewportShowsQueuedMessage(viewport: readonly string[]): boolean {
+  return viewport.some((row) => /^\s*⎿\s+Queued\b/.test(row));
+}
+
 /** What the composer needs to be emptied of a turn's prompt put back there: Ctrl+U per line, twice over. */
 export function composerClearKeys(promptLines: number): string {
   return "\x15".repeat(2 * Math.max(1, promptLines));

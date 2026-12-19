@@ -152,6 +152,96 @@ describe("InteractiveClaudeEngine — steering a running turn", () => {
     expect(isSteerableEngine(engine)).toBe(true);
   });
 
+  describe("between two calls", () => {
+    const QUEUED = "  ⎿  Queued · ctrl+x ctrl+s to send now\r\n";
+    const call = (id: string, event: string, toolUseId: string) => deliver(id, { hook_event_name: event, tool_name: "Bash", tool_use_id: toolUseId });
+    /** The state of a promise, without waiting for it. */
+    const watch = (p: unknown) => {
+      const w = { settled: false, value: undefined as unknown };
+      void Promise.resolve(p).then((value) => { w.settled = true; w.value = value; });
+      return w;
+    };
+    /** A turn inside one call, t1, with an input waiting for it to end. */
+    async function waitingInput(id: string, opts: { stillWanted?: () => boolean } = {}, target: Record<string, unknown> = {}) {
+      await warmUp(id);
+      const turn = engine.run({ sessionId: id, prompt: "second", cwd: "/tmp", resumeSessionId: "c1", ...target } as any);
+      await vi.advanceTimersByTimeAsync(200);
+      deliver(id, { hook_event_name: "UserPromptSubmit", prompt: "second" });
+      call(id, "PreToolUse", "t1");
+      const outcome = watch(engine.steer(id, STEER, { betweenCalls: true, ...opts }));
+      await vi.advanceTimersByTimeAsync(30_000);
+      return { turn, outcome };
+    }
+    const end = async (id: string, turn: Promise<unknown>) => { deliver(id, { hook_event_name: "Stop", last_assistant_message: "done" }); await turn; };
+
+    it("types nothing while a call runs; then holds that call's hook until Claude Code has queued the input", async () => {
+      const { turn, outcome } = await waitingInput("b-hold");
+      expect(pasted("STEER-MSG")).toBe(false);
+
+      const hook = watch(call("b-hold", "PostToolUse", "t1"));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(pasted("STEER-MSG")).toBe(true);
+      expect(hook.settled).toBe(false);
+      // Its hook fires before it is queued: not yet.
+      deliver("b-hold", { hook_event_name: "UserPromptSubmit", prompt: ` ${STEER}` });
+      await vi.advanceTimersByTimeAsync(400);
+      expect([hook.settled, outcome.settled]).toEqual([false, false]);
+      ptys[0]!.emit(QUEUED);
+      await vi.advanceTimersByTimeAsync(200);
+      expect([hook.settled, outcome.value]).toEqual([true, "steered"]);
+      await end("b-hold", turn);
+    });
+
+    it("is not held up by a sub-agent's call, and waits for every call running side by side", async () => {
+      const { turn } = await waitingInput("b-parallel");
+      call("b-parallel", "PreToolUse", "t2");
+      expect(deliver("b-parallel", { hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "s1", agent_id: "a1" })).toBeUndefined();
+      expect(call("b-parallel", "PostToolUse", "t1")).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(pasted("STEER-MSG")).toBe(false);
+      void call("b-parallel", "PostToolUseFailure", "t2");
+      await vi.advanceTimersByTimeAsync(400);
+      expect(pasted("STEER-MSG")).toBe(true);
+      await end("b-parallel", turn);
+    });
+
+    it("lets the turn go on when the input is never shown as queued, and does not call it read", async () => {
+      const { turn, outcome } = await waitingInput("b-limit");
+      const hook = watch(call("b-limit", "PostToolUse", "t1"));
+      await vi.advanceTimersByTimeAsync(400);
+      deliver("b-limit", { hook_event_name: "UserPromptSubmit", prompt: ` ${STEER}` });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect([hook.settled, outcome.settled]).toEqual([true, false]);
+      await end("b-limit", turn);
+      expect(outcome.value).toBe("next-turn");
+    });
+
+    it("gives the input back when the turn ends without another boundary, and when it is no longer wanted", async () => {
+      const ended = await waitingInput("b-ends");
+      await end("b-ends", ended.turn);
+      expect(ended.outcome.value).toBe("withdrawn");
+
+      ptys.length = 0;
+      const dropped = await waitingInput("b-dropped", { stillWanted: () => false });
+      const hook = watch(call("b-dropped", "PostToolUse", "t1"));
+      await vi.advanceTimersByTimeAsync(400);
+      expect([hook.settled, dropped.outcome.value]).toEqual([true, "withdrawn"]);
+      await end("b-dropped", dropped.turn);
+      expect(ptys.some((p) => p.writes.some((w) => w.includes("STEER-MSG")))).toBe(false);
+    });
+
+    it("gives way to a cut waiting for the same boundary", async () => {
+      const { turn, outcome } = await waitingInput("b-cut");
+      const cut = engine.interruptAtToolBoundary("b-cut", "Interrupted: new message", { waitMs: 60_000 });
+      void call("b-cut", "PostToolUse", "t1");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(await cut).toBe("interrupted");
+      expect((await turn).error).toContain("Interrupted");
+      expect(outcome.value).toBe("withdrawn");
+      expect(pasted("STEER-MSG")).toBe(false);
+    });
+  });
+
   describe("canSteer", () => {
     it("is false with no turn running, and for a session the engine does not know", async () => {
       expect(engine.canSteer("s-none")).toBe(false);
