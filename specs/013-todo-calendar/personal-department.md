@@ -687,7 +687,7 @@ in People.
   spent when a chat is deleted or archived or its employee is removed.
 - **A turn whose cost isn't known** (it reached a model and reported tokens with no cost and the model has no price, or the
   engine itself said it could not cost it) is not free; on opencode, which leaves a turn's cost out when it is 0, a model whose
-  listed price is above 0 is such a turn, whether it reported tokens with no cost or produced an answer, a tool call or reasoning and reported no usage at all, and one whose listed price is 0 is not (its turns count as nothing); one that was refused, or failed before anything ran, is not such a turn.
+  listed price is above 0 is such a turn, whether it reported tokens with no cost or finished normally with an answer and reported no usage at all (a turn that was stopped, timed out, lost its stream or failed ended partway and counts what opencode recorded, and the tokens-with-no-cost rule still applies to it), and one whose listed price is 0 is not (its turns count as nothing); one that was refused, or failed before anything ran, is not such a turn.
   Nothing of the member's starts until the month ends, the refusal says why, and the owners are told once. An owner saving the
   member's allowance clears it.
 - **What the limit doesn't cover:** on a subscription the cost is an estimate, and the member's work uses up the same

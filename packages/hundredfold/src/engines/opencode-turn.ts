@@ -213,10 +213,9 @@ export class OpencodeTurn {
   }
 
   /** The turn's step accounting, as far as it went. */
-  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "usage" | "contextTokens" | "producedWithoutUsage"> {
+  private accounting(): Pick<EngineResult, "numTurns" | "cost" | "usage" | "contextTokens"> {
     const usage = mergeTokenUsage(this.stepUsage);
     return {
-      ...(this.modelSpoke && !usage && !(this.cost > 0) ? { producedWithoutUsage: true as const } : {}),
       ...(this.steps > 0 ? { numTurns: this.steps } : {}),
       ...(this.cost > 0 ? { cost: this.cost } : {}),
       ...usageField(usage),
@@ -247,7 +246,7 @@ export class OpencodeTurn {
     // provider refusing the next step, or a stream that went away, is the
     // turn's outcome.
     if (this.acceptsAnswer(outcome)) {
-      return { sessionId: this.sessionId, result: this.resultText, ...accounting };
+      return { sessionId: this.sessionId, result: this.resultText, ...accounting, ...this.silentAnswer() };
     }
 
     const { error, plugin } = this.failureOf(outcome);
@@ -268,6 +267,15 @@ export class OpencodeTurn {
       // session id would be wiped and the engine chain never walked.
       ...(plugin || isRateLimitMessage(error) || isBillingFailureMessage(error) ? { rateLimit: { status: "rejected" } } : {}),
     };
+  }
+
+  /**
+   * Said of a turn that ended normally, with an answer, and reported no tokens and no cost. Only such a turn: one a person or the
+   * gateway stopped, that timed out, lost its stream or failed ended partway, and opencode never finished the step that would have
+   * reported its usage, so its silence says nothing about what the backend reports.
+   */
+  private silentAnswer(): Pick<EngineResult, "producedWithoutUsage"> {
+    return this.modelSpoke && !mergeTokenUsage(this.stepUsage) && !(this.cost > 0) ? { producedWithoutUsage: true } : {};
   }
 
   /** Whether the last text is the turn's answer. Not when the transport failed or an error

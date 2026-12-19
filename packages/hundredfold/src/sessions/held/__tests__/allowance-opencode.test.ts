@@ -209,6 +209,16 @@ describe("counting a turn on an opencode model", () => {
     expect(chatTurnsWithoutCost(db(), person, SINCE)).toBe(1);
   });
 
+  it("holds the member for a turn with one free and one unpriced model among its entries", () => {
+    const person = allow([ZEN_FREE, "ollama/llama3"]);
+    const session = chat(person);
+    for (const model of [ZEN_FREE, NO_PRICE]) {
+      db().prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'opencode', ?, 'web', ?, 1, NULL, 10, 2)")
+        .run("mixed-turn", session, model, Date.now());
+    }
+    expect(chatTurnsWithoutCost(db(), person, SINCE)).toBe(1);
+  });
+
   it("clears the hold when an owner saves the allowance again", () => {
     const person = allow([GO]);
     settle(chat(person), GO, {});

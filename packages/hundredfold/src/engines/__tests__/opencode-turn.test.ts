@@ -248,12 +248,30 @@ describe("OpencodeTurn — a turn that produced something and reported no usage"
   const finish = (tokens: unknown, cost: number) => ({ type: "step_finish", part: { type: "step-finish", reason: "stop", tokens, cost } });
   const none = { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
 
-  it("says so for an answer, a tool call or reasoning with a step that reported nothing", () => {
+  it("says so for a turn that ended normally with an answer and a step that reported nothing", () => {
+    expect(resultOf(lines(text, finish(none, 0)), { code: 0 })).toMatchObject({ result: "an answer", producedWithoutUsage: true });
+  });
+
+  it("does not for a turn that ended partway, whatever the model had said", () => {
+    const turn = (events: Array<Record<string, unknown>>, outcome: { code: number | null; terminationReason?: string | null; failure?: string }) => {
+      const t = new OpencodeTurn("");
+      for (const line of lines(...events)) t.readLine(line, null);
+      return t.result({ code: outcome.code, terminationReason: outcome.terminationReason ?? null, stderr: "", ...(outcome.failure ? { failure: outcome.failure } : {}) });
+    };
+    const stopped = turn([text], { code: null, terminationReason: "Interrupted by user" });
+    expect(stopped.error).toBe("Interrupted by user");
+    expect(stopped).not.toHaveProperty("producedWithoutUsage");
+    const timedOut = turn([text], { code: null, terminationReason: "opencode turn timed out" });
+    expect(timedOut.error).toBeDefined();
+    expect(timedOut).not.toHaveProperty("producedWithoutUsage");
+    const dropped = turn([text], { code: 0, failure: "event stream closed" });
+    expect(dropped.error).toBeDefined();
+    expect(dropped).not.toHaveProperty("producedWithoutUsage");
     for (const output of [text, tool, reasoning]) {
-      expect(resultOf(lines(output, finish(none, 0)), { code: 0 }).producedWithoutUsage).toBe(true);
+      const failed = turn([output, { type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }], { code: 1 });
+      expect(failed.error).toBeDefined();
+      expect(failed).not.toHaveProperty("producedWithoutUsage");
     }
-    // And when the turn ended on an error after the model spoke.
-    expect(resultOf(lines(reasoning, { type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }), { code: 1 })).toMatchObject({ producedWithoutUsage: true, error: expect.any(String) });
   });
 
   it("does not for a turn that produced nothing and failed", () => {

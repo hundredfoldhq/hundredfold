@@ -7,6 +7,7 @@ import { chatTurnsWithoutCost, spendOfPerson } from "../../../calendar/runs/spen
 import { createSession, deleteSession, recordTurnAccounting } from "../../registry.js";
 import { accountingOf } from "../../turn/accounting.js";
 import { applyTurnCost } from "../../../engines/claude-turn-cost.js";
+import { OpencodeTurn } from "../../../engines/opencode-turn.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
 import { unknownTurnsOf } from "../allowance-check.js";
@@ -78,9 +79,35 @@ describe("an opencode turn that produced something and reported no usage", () =>
     expect(await runOn(person, MODEL, answered)).toMatchObject({ error: expect.stringMatching(/not known/) });
   });
 
-  it("holds when the turn failed after the model had produced something", async () => {
+  // A real turn's result: one text event, then however the turn ended.
+  const endedAs = (outcome: { code: number | null; terminationReason?: string; failure?: string }): EngineResult => {
+    const turn = new OpencodeTurn("");
+    turn.readLine(JSON.stringify({ sessionID: "ses_x", type: "text", part: { type: "text", text: "a half-written answer" } }), null);
+    return turn.result({ code: outcome.code, terminationReason: outcome.terminationReason ?? null, stderr: "", ...(outcome.failure ? { failure: outcome.failure } : {}) });
+  };
+
+  it.each([
+    ["a Stop", { code: null, terminationReason: "Interrupted by user" }],
+    ["the gateway's timeout", { code: null, terminationReason: "opencode turn timed out" }],
+    ["a stream that dropped", { code: 0, failure: "event stream closed" }],
+  ])("does not hold when the turn ended partway through an answer: %s", async (_name, outcome) => {
     const person = allowed({ engines: ["opencode"], models: [MODEL] });
-    await runOn(person, MODEL, { ...silent, result: "", error: "Upstream unavailable" });
+    const result = await runOn(person, MODEL, endedAs(outcome));
+    expect(result.error).toBeDefined();
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    expect(await runOn(person, MODEL, answered)).toMatchObject({ result: "ok" });
+  });
+
+  it("does not hold when the turn failed after output", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    await runOn(person, MODEL, { ...silent, result: "", error: "Upstream unavailable", producedWithoutUsage: undefined });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+  });
+
+  it("still holds, from a real turn, when it ended normally with an answer and no usage", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    const result = await runOn(person, MODEL, endedAs({ code: 0 }));
+    expect(result).toMatchObject({ result: "a half-written answer" });
     expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
   });
 
