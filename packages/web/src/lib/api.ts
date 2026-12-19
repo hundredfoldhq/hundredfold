@@ -672,6 +672,15 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   dispatch?: TodoDispatchWire
   /** Client-side: when the request that brought `dispatch` started (ms). Local cache writes keep it, so it dates the verdict, not the cache entry. */
   dispatchAsOf?: number
+  /** A board member's read only: the work their own employees did on the Todo, newest first. `chat` opens it in the member's chat view and is never shown as text. */
+  employeeWork?: EmployeeWorkWire[]
+}
+
+export interface EmployeeWorkWire {
+  chat: string
+  employeeName: string
+  status: string
+  lastActivity: string
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */

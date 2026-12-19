@@ -3565,6 +3565,7 @@ export async function handleApiRequest(
         const comment = editComment(params.cid, text, {
           ...workItemCommentAuthor(caller),
           operator: caller.kind === "operator",
+          ...workItemCommentSession(caller),
         });
         emitTodoProjectionEvent(context, params.id, "comment-edited");
         return json(res, { comment: outwardComment(comment) });

@@ -114,6 +114,18 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
       expect(screen.getByTestId("activity-comment-wic_m").querySelector('[data-testid="human-avatar"]')).toBeTruthy()
     })
 
+    it("says who edited it when that was not its writer, and keeps the employee as the author", async () => {
+      renderActivity(detailOf({ comments: { comments: [
+        patsComment("wic_e1", 1, { editedAt: AT(5), editedBy: "user:mia1" }),
+        patsComment("wic_e2", 2, { editedAt: AT(6), editedBy: "operator" }),
+        patsComment("wic_e3", 3, { editedAt: AT(7) }),
+      ], total: 3 } }))
+      expect(screen.getByTestId("comment-header-wic_e1").textContent).toContain(LABEL)
+      await waitFor(() => expect(screen.getByTestId("comment-edited-wic_e1").textContent).toBe("(edited by Mia Member)"))
+      expect(screen.getByTestId("comment-edited-wic_e2").textContent).toBe(reader === "owner" ? "(edited by You)" : "(edited by Operator)")
+      expect(screen.getByTestId("comment-edited-wic_e3").textContent).toBe("(edited)")
+    })
+
     it("shows a member's markup as the text it is, wrapped and never cut off before \"(for\"", () => {
       renderActivity(detailOf({ comments: { comments: [patsComment("wic_p", 1, { authorLabel: MARKUP })], total: 1 } }))
       const words = screen.getByTestId("comment-header-wic_p").querySelector('[data-testid="employee-for-member"]')!

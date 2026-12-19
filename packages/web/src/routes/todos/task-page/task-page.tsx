@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { agentOf } from "../assignee-circles"
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
@@ -30,6 +29,7 @@ import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
 import { freshestDispatch } from "./dispatch-verdict"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
+import { EmployeeWork } from "./employee-work"
 import { MovedLabel } from "../moved-label"
 import { isOwnEmployee, mayGive } from "../own-employees"
 import { MemberCreatorProvider } from "../pickers/picker-contents"
@@ -490,8 +490,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     ),
                     sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
                       ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
-                      : (member && agentOf(item.assignee) !== null && isOwn(item.assignee!)
-                        ? <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">Nothing shows here for an employee of your own. Its work, and the reason if it could not start, is in its chats under <Link to="/employees" className="underline">Employees</Link>.</p>
+                      : (member && detail?.employeeWork
+                        ? <EmployeeWork work={detail.employeeWork} />
                         : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>)),
                     files: () => (
                       <div className="pt-2">
