@@ -11,13 +11,13 @@ const U = 5.6; // px per CPU in a desktop lane
 const f1 = v => (Math.round(v * 10) / 10).toString();
 
 // first-fit stacking: each grant gets a bottom offset (in CPUs) that is free for its whole time
-function stack(grants, now, budget) {
+function stack(grants, now, budget, w = g => g.cpus) {
   const placed = [];
   for (const g of [...grants].sort((a, b) => a.startedAt - b.startedAt)) {
     const a = g.startedAt, b = g.endedAt ?? now + 1;
     let off = 0;
-    for (; off <= budget - g.cpus; off++) {
-      const clash = placed.some(p => p.a < b && a < p.b && p.off < off + g.cpus && off < p.off + p.g.cpus);
+    for (; off <= budget - w(g); off++) {
+      const clash = placed.some(p => p.a < b && a < p.b && p.off < off + w(g) && off < p.off + w(p.g));
       if (!clash) break;
     }
     placed.push({ g, a, b, off });
@@ -39,17 +39,17 @@ function zonesOf(h) {
 function lane(k, scene, hostId, { Wp, Wn, u = U, x0 = 40, range = "1h", openId = "", phone = false }) {
   const h = HOSTS[hostId], enf = h.kind === "enforced", r = hostReading(hostId, scene);
   const zones = zonesOf(h);
-  const total = enf ? h.cpus : h.askedLimit, budget = enf ? h.setAside : h.askedLimit;
+  const uc = g => (enf ? g.cpus : 1), total = enf ? h.cpus : h.askedLimit, budget = enf ? h.setAside : h.askedLimit;
   const ax = timeAxis(scene, range, x0, x0 + Wp);
-  const Hh = Math.max(total * u, enf ? 0 : 24), yb = c => PX(Hh - c * (Hh / total));
+  const Hh = Math.max(total * u, enf ? 0 : 44), yb = c => PX(Hh - c * (Hh / total));
   const un = Hh / total; // px per CPU
   const grants = scene.grants.filter(g => g.host === hostId && g.startedAt != null && (g.endedAt ?? scene.now) >= ax.t0);
-  const placed = stack(grants, scene.now, budget);
+  const placed = stack(grants, scene.now, budget, uc);
   const blocks = placed.map(({ g, off }) => {
     const a = Math.max(g.startedAt, ax.t0), b = g.endedAt ?? scene.now;
-    const w = Math.max(6, ax.x(b) - ax.x(a)), hgt = g.cpus * un - 2;
+    const w = Math.max(6, ax.x(b) - ax.x(a)), hgt = uc(g) * un - 2;
     const two = hgt >= 34 && w > 90, three = hgt >= 52 && w > 90;
-    return `<${phone ? "span role=\"img\"" : "button type=\"button\""} class="w-blk w-bar w-bar--${g.state} ${openId === g.id ? "is-open" : ""}" style="left:${PX(ax.x(a) - x0)}px;width:${PX(w - 1)}px;top:${PX(Hh - (off + g.cpus) * un + 1)}px;height:${hgt}px" aria-label="${esc(g.cmd)}, ${STATE[g.state].label}, ${g.cpus} CPUs, ${esc(agentName(g.agent))}, ${g.todo}" title="${esc(g.cmd)} · ${g.cpus} CPUs">
+    return `<${phone ? "span role=\"img\"" : "button type=\"button\""} class="w-blk w-bar w-bar--${g.state} ${openId === g.id ? "is-open" : ""}" style="left:${PX(ax.x(a) - x0)}px;width:${PX(w - 1)}px;top:${PX(Hh - (off + uc(g)) * un + 1)}px;height:${hgt}px" aria-label="${esc(g.cmd)}, ${STATE[g.state].label}, ${g.cpus} CPUs, ${esc(agentName(g.agent))}, ${g.todo}" title="${esc(g.cmd)} · ${g.cpus} CPUs">
 <span class="w-blk__r1">${w >= 24 ? `<span class="w-bar__i">${k.ic(STATE[g.state].icon, 12)}</span>` : ""}${w >= 60 ? `<span class="w-bar__t">${esc(g.cmd)}</span>` : ""}</span>${two ? `<span class="w-blk__r2">${esc(agentName(g.agent))} · ${g.todo}${g.cpus && !phone ? ` · ${g.cpus} CPUs` : ""}</span>` : ""}${three ? `<span class="w-blk__r2">${dur(g.endedAt ? g.endedAt - g.startedAt : scene.now - g.startedAt)}${g.endedAt ? "" : " so far"}</span>` : ""}</${phone ? "span" : "button"}>`;
   }).join("");
   // zones: usage areas inside each share (enforced hosts)
@@ -88,8 +88,8 @@ function lane(k, scene, hostId, { Wp, Wn, u = U, x0 = 40, range = "1h", openId =
   const q = scene.grants.filter(g => g.host === hostId && g.state === "queued");
   const perCol = enf ? h.places : 2, colW = phone ? 0 : Math.floor((Wn - 12) / 3) - 4;
   const next = phone ? "" : q.map((g, i) => {
-    const col = Math.floor(i / perCol), row = i % perCol, hgt = g.cpus * un - 2;
-    return `<button type="button" class="w-blk w-bar w-bar--queued w-next ${openId === g.id ? "is-open" : ""}" style="left:${PX(x0 + Wp + 12 + col * (colW + 4))}px;width:${colW}px;top:${PX(Hh - (row + 1) * g.cpus * un + 1)}px;height:${hgt}px" aria-label="Next ${i + 1}: ${esc(g.cmd)}, ${g.cpus} CPUs, waited ${dur(waited(g, scene.now))}" title="${esc(g.cmd)}">
+    const col = Math.floor(i / perCol), row = i % perCol, hgt = uc(g) * un - 2;
+    return `<button type="button" class="w-blk w-bar w-bar--queued w-next ${openId === g.id ? "is-open" : ""}" style="left:${PX(x0 + Wp + 12 + col * (colW + 4))}px;width:${colW}px;top:${PX(Hh - (row + 1) * uc(g) * un + 1)}px;height:${hgt}px" aria-label="Next ${i + 1}: ${esc(g.cmd)}, ${g.cpus} CPUs, waited ${dur(waited(g, scene.now))}" title="${esc(g.cmd)}">
 <span class="w-blk__r1"><span class="w-bar__i h-num w-next__n">${i + 1}</span><span class="w-bar__t">${esc(g.cmd)}</span></span>${hgt >= 34 ? `<span class="w-blk__r2">${esc(agentName(g.agent))} · waited ${dur(waited(g, scene.now))}</span>` : ""}</button>`;
   }).join("");
   const freePl = enf && !r.asleep && !phone ? h.places - r.run.length : 0;
@@ -97,7 +97,7 @@ function lane(k, scene, hostId, { Wp, Wn, u = U, x0 = 40, range = "1h", openId =
   const asleepLbl = r.asleep ? `<span class="w-plot__lbl" style="left:${PX(ax.x(scene.now - 40))}px;top:6px">${k.ic("moon", 12)}Asleep since ${r.since}. No reading, not zero.</span>` : "";
   const sub = enf ? splitText(h) : splitText(h);
   const f = v => f1(v ?? 0);
-  const rd = enf ? (r.asleep ? `<span class="w-lh__r">${k.ic("moon", 12)}Asleep since ${r.since}</span>` : `<span class="w-lh__r">${k.ic("gauge", 12)}CPU ${r.cpuNow}%</span><span class="w-lh__r ${r.level === "High" ? "w-lh__r--hi" : ""}">${k.ic("clock", 12)}Waiting for CPU: ${r.level}</span><span class="w-lh__r ${h.containers.mode === "unlimited" ? "w-lh__r--hi" : ""}">${k.ic(h.containers.mode === "limited" ? "layers" : "alert", 12)}${h.containers.mode === "limited" ? `Containers share ${h.containers.cpus} CPUs` : "Containers not limited"}</span>`) : `<span class="w-lh__r">${k.ic("eye", 12)}CPU not measured</span><span class="w-lh__r">${k.ic("layers", 12)}${r.held} of ${h.askedLimit} CPUs asked</span><span class="w-lh__r">${k.ic("eye", 12)}Sessions and containers: not visible</span>`;
+  const rd = enf ? (r.asleep ? `<span class="w-lh__r">${k.ic("moon", 12)}Asleep since ${r.since}</span>` : `<span class="w-lh__r">${k.ic("gauge", 12)}CPU ${r.cpuNow}%</span><span class="w-lh__r ${r.level === "High" ? "w-lh__r--hi" : ""}">${k.ic("clock", 12)}Waiting for CPU: ${r.level}</span><span class="w-lh__r ${h.containers.mode === "unlimited" ? "w-lh__r--hi" : ""}">${k.ic(h.containers.mode === "limited" ? "layers" : "alert", 12)}${h.containers.mode === "limited" ? `Containers share ${h.containers.cpus} CPUs` : "Containers not limited"}</span>`) : `<span class="w-lh__r">${k.ic("eye", 12)}CPU not measured</span><span class="w-lh__r">${k.ic("layers", 12)}${r.run.length} of ${h.askedLimit} grants, asked not enforced</span><span class="w-lh__r">${k.ic("eye", 12)}Sessions and containers: not visible</span>`;
   return { html: `<section class="w-lane" aria-label="${esc(h.name)}"><header class="w-lh"><h2 class="w-host__n h-mono">${esc(h.name)}</h2>${kindChip(k, h)}<span class="w-host__sub">${esc(sub)}</span><span class="h-grow"></span>${rd}</header>
 <div class="w-lane__plot" style="width:${W2}px;height:${Hh}px">${svg}<div class="w-lane__blocks" style="left:${x0}px;width:${Wp}px;height:${Hh}px">${blocks}</div>${overlay}<div class="w-lane__next">${next}${freeMark}</div>${asleepLbl}${zoneLbl}</div></section>`, ax, Hh };
 }

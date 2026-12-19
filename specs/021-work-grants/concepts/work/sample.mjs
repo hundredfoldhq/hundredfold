@@ -11,14 +11,14 @@ export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 
 
 // ---------------------------------------------------------------- hosts
 // kind "enforced": the machine holds the limits and Hundredfold can read its CPU, split four ways: grants, agent sessions,
-// containers and everything else. kind "cooperative": agents are asked; an external command runs the work on another machine.
+// containers and everything else. kind "cooperative" (shown as "Asked, not enforced"): agents are asked; an external command runs the work on another machine. Its limit is how many grants run at once.
 // Start, end and result are known; that machine's CPU is not.
 // atlas-1 is the 64-CPU host of the spec: 32 for grants (8 each, at most four at once), 12 for all agent sessions together,
 // 12 for containers, 8 kept free. atlas-2 has no container limit set up.
 export const HOSTS = {
   atlas1: { id: "atlas1", name: "atlas-1", kind: "enforced", cpus: 64, setAside: 32, perGrant: 8, places: 4, sessions: 12, containers: { mode: "limited", cpus: 12 }, kept: 8, sleepsAt: null },
   atlas2: { id: "atlas2", name: "atlas-2", kind: "enforced", cpus: 16, setAside: 8, perGrant: 8, places: 1, sessions: 3, containers: { mode: "unlimited" }, kept: 5, sleepsAt: "07:22" },
-  pool: { id: "pool", name: "remote-pool", kind: "cooperative", cpus: null, setAside: null, askedLimit: 4, sleepsAt: null },
+  pool: { id: "pool", name: "remote-pool", kind: "cooperative", cpus: null, setAside: null, askedLimit: 2, sleepsAt: null },
 };
 export const HOST_ORDER = ["atlas1", "atlas2", "pool"];
 
@@ -37,13 +37,13 @@ export const BUSY = {
     // running (5): four on atlas-1, the fifth on another host
     g("G-4832", "atlas1", "pnpm lint", "kavya", "PLT-221", 8, "running", "14:43", "14:44", null, { cpuTime: 168 }),
     g("G-4821", "atlas1", "pnpm test --filter api", "kavya", "PLT-214", 8, "running", "14:52", "14:58", null, { cpuTime: 85, lines: ["PASS  src/export/stream.test.ts", "PASS  src/export/config.test.ts", "RUN   src/export/retry.test.ts"] }),
-    g("G-4823", "atlas1", "docker build -t api .", "bram", "PLT-219", 8, "running", "14:59", "15:01", null, { cpuTime: 62 }),
+    g("G-4823", "atlas1", "cargo build -p api", "bram", "PLT-219", 8, "running", "14:59", "15:01", null, { cpuTime: 62 }),
     g("G-4826", "atlas1", "tsc -b", "lena", "SUP-79", 8, "running", "15:05", "15:06", null, { cpuTime: 29 }),
     g("G-4818", "atlas2", "python bench.py --lanes q3", "elio", "RSH-31", 8, "running", "14:48", "14:49", null, { cpuTime: 152 }),
     // queued (7)
     g("G-4824", "atlas1", "eslint .", "kavya", "PLT-214", 8, "queued", "14:59", null, null, { why: FULL1, ahead: 0 }),
     g("G-4825", "atlas1", "pnpm test --filter web", "bram", "PLT-219", 8, "queued", "15:04", null, null, { why: FULL1, ahead: 1 }),
-    g("G-4827", "atlas1", "docker build -t web .", "lena", "SUP-79", 8, "queued", "15:07", null, null, { why: FULL1, ahead: 2 }),
+    g("G-4827", "atlas1", "cargo build -p web", "lena", "SUP-79", 8, "queued", "15:07", null, null, { why: FULL1, ahead: 2 }),
     g("G-4833", "atlas1", "pnpm build", "kavya", "PLT-221", 8, "queued", "15:08", null, null, { why: FULL1, ahead: 3 }),
     g("G-4834", "atlas1", "vitest run", "bram", "PLT-219", 8, "queued", "15:09", null, null, { why: FULL1, ahead: 4 }),
     g("G-4819", "atlas2", "pytest tests/routes", "elio", "RSH-31", 8, "queued", "15:00", null, null, { why: "The one place is in use (8 of 8 CPUs)", ahead: 0 }),
@@ -52,7 +52,7 @@ export const BUSY = {
     g("G-4801", "atlas1", "pnpm test --filter api", "kavya", "PLT-214", 8, "finished", "14:10", "14:12", "14:31", { cpuTime: 118 }),
     g("G-4804", "atlas1", "tsc -b", "bram", "PLT-219", 8, "finished", "14:19", "14:20", "14:26", { cpuTime: 36 }),
     g("G-4807", "atlas1", "pnpm build", "lena", "SUP-79", 8, "failed", "14:32", "14:33", "14:41", { cpuTime: 52, exit: "Exit 1: type error in billing/export.ts" }),
-    g("G-4810", "atlas1", "docker build -t api .", "bram", "PLT-219", 8, "finished", "14:34", "14:35", "14:55", { cpuTime: 121 }),
+    g("G-4810", "atlas1", "cargo build -p api", "bram", "PLT-219", 8, "finished", "14:34", "14:35", "14:55", { cpuTime: 121 }),
     g("G-4803", "atlas2", "pytest tests/export", "elio", "RSH-31", 8, "finished", "14:09", "14:10", "14:17", { cpuTime: 44 }),
     g("G-4805", "atlas2", "python bench.py --lanes q2", "elio", "RSH-31", 8, "timed_out", "14:17", "14:18", "14:48", { cpuTime: 171, exit: "Stopped at the 30 minute limit" }),
     g("G-4809", "pool", "cargo build", "tomas", "PLT-226", 2, "cancelled", "14:24", "14:25", "14:30", { exit: "Cancelled by Tomas" }),
@@ -160,7 +160,7 @@ export function countSeries(scene, hostId, range, extra = []) {
 export function hostReading(host, scene) {
   const h = HOSTS[host];
   const run = scene.grants.filter(x => x.host === host && x.state === "running");
-  const held = run.reduce((a, x) => a + x.cpus, 0);
+  const held = h.kind === "cooperative" ? run.length : run.reduce((a, x) => a + x.cpus, 0);
   const waiting = scene.grants.filter(x => x.host === host && x.state === "queued");
   const asleep = h.sleepsAt && scene === QUIET;
   if (h.kind === "cooperative") return { host: h, run, held, waiting, cpuNow: null, press: null, level: null, asleep: false, limit: h.askedLimit };

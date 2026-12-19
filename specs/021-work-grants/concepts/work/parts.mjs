@@ -20,7 +20,7 @@ export function timeAxis(scene, range, x0, x1) {
 export const hostById = id => HOSTS[id];
 export function kindChip(k, host, { short = false } = {}) {
   const enf = host.kind === "enforced";
-  return k.chip(enf ? "Enforced" : "Cooperative", { tone: "default", sm: true, icon: k.ic(enf ? "shield" : "hand", 12), cls: `w-kind w-kind--${host.kind}`, attrs: `title="${enf ? "The machine holds the limit. Hundredfold reads its CPU." : "Agents are asked to keep to the limit and an outside command runs the work. Hundredfold sees starts, ends and results, not this machine's CPU."}"` }) + (short ? "" : "");
+  return k.chip(enf ? "Enforced" : "Asked, not enforced", { tone: "default", sm: true, icon: k.ic(enf ? "shield" : "hand", 12), cls: `w-kind w-kind--${host.kind}`, attrs: `title="${enf ? "The machine holds the limit. Hundredfold reads its CPU." : "Agents are asked to keep to the number of grants at once and an outside command runs the work. Hundredfold sees starts, ends and results, not this machine's CPU."}"` }) + (short ? "" : "");
 }
 export const stateChip = (k, s, label) => k.chip(label || STATE[s].label, { tone: STATE[s].tone, sm: true, icon: k.ic(STATE[s].icon, 12), cls: `w-st w-st--${s}` });
 export const stateIcon = (k, s, size = 14) => `<span class="w-sic w-sic--${s}" role="img" aria-label="${STATE[s].label}">${k.ic(STATE[s].icon, size)}</span>`;
@@ -86,16 +86,16 @@ export function splitLegend(k) {
   return `<ul class="w-legend w-split" aria-label="What the CPU is split into">${PARTS.map(p => `<li><span class="w-key w-key--${p.id}" aria-hidden="true"></span><span>${p.label}</span></li>`).join("")}</ul>`;
 }
 
-// A cooperative host has no CPU to draw. It gets a hatched "not measured" band and, honestly labelled, the CPUs that were ASKED for.
+// An "asked, not enforced" host has no CPU to draw. It gets a hatched "not measured" band and, honestly labelled, the number of grants running (its limit is grants at once).
 export function askedChart(k, host, scene, range, { W, H = 44, x0 = 38, uid = "p" } = {}) {
   const h = HOSTS[host], ax = timeAxis(scene, range, x0, W - 6);
   const lim = h.askedLimit, y = v => PX(H - 4 - (v / lim) * (H - 10));
-  // step function of CPUs asked: running grants at each minute
+  // step function of grants running at each minute
   const pts = []; const R = RANGES[range];
-  for (let t = ax.t0; t <= ax.t1; t += Math.max(1, R.span / 120)) { let a = 0; for (const g of scene.grants) if (g.host === host && g.startedAt != null && t >= g.startedAt && t < (g.endedAt ?? scene.now + 1)) a += g.cpus; pts.push({ t, a }); }
+  for (let t = ax.t0; t <= ax.t1; t += Math.max(1, R.span / 120)) { let a = 0; for (const g of scene.grants) if (g.host === host && g.startedAt != null && t >= g.startedAt && t < (g.endedAt ?? scene.now + 1)) a += 1; pts.push({ t, a }); }
   let d = `M${ax.x(pts[0].t)},${y(0)}`; for (const q of pts) d += ` L${ax.x(q.t)},${y(q.a)}`; d += ` L${ax.x(pts[pts.length - 1].t)},${y(0)}Z`;
   const vg = ax.ticks.map(t => `<line class="w-vgrid" x1="${ax.x(t.t)}" x2="${ax.x(t.t)}" y1="2" y2="${H - 2}"/>`).join("");
-  return { ax, h: H, svg: `<svg class="w-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(h.name)}: CPU is not measured. CPUs asked for by running grants, limit ${lim}.">${defs(uid)}<rect x="${x0}" y="2" width="${PX(ax.x1 - x0)}" height="${H - 4}" fill="url(#${uid}-h)" class="w-notmeasured"/>${vg}<path class="w-asked" d="${d}"/><line class="w-setaside" x1="${x0}" x2="${ax.x1}" y1="${y(lim)}" y2="${y(lim)}"/><text class="w-ax" x="${x0 - 6}" y="${y(lim) + 4}" text-anchor="end">${lim}</text><text class="w-ax" x="${x0 - 6}" y="${y(0) + 3}" text-anchor="end">0</text><line class="w-now" x1="${ax.x1}" x2="${ax.x1}" y1="0" y2="${H}"/></svg>` };
+  return { ax, h: H, svg: `<svg class="w-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(h.name)}: CPU is not measured. Grants running, asked to stay at ${lim} at once.">${defs(uid)}<rect x="${x0}" y="2" width="${PX(ax.x1 - x0)}" height="${H - 4}" fill="url(#${uid}-h)" class="w-notmeasured"/>${vg}<path class="w-asked" d="${d}"/><line class="w-setaside" x1="${x0}" x2="${ax.x1}" y1="${y(lim)}" y2="${y(lim)}"/><text class="w-ax" x="${x0 - 6}" y="${y(lim) + 4}" text-anchor="end">${lim}</text><text class="w-ax" x="${x0 - 6}" y="${y(0) + 3}" text-anchor="end">0</text><line class="w-now" x1="${ax.x1}" x2="${ax.x1}" y1="0" y2="${H}"/></svg>` };
 }
 
 // ---- grant bars on a shared time axis. Each grant draws a dashed "waited" part, then a solid "ran" part.
@@ -157,13 +157,13 @@ export function grantDetail(k, g, scene, { cls = "", close = true, heading = tru
     ? `<dt>CPU time used</dt><dd><div class="w-use"><span class="w-use__bar" role="meter" aria-valuemin="0" aria-valuemax="${held * Math.max(r, 1)}" aria-valuenow="${g.cpuTime}" aria-label="CPU time used ${dur(g.cpuTime)} of ${dur(held * r)} held"><span style="width:${Math.min(100, (g.cpuTime / Math.max(1, held * r)) * 100).toFixed(0)}%"></span></span><span class="h-num">${dur(g.cpuTime)} of ${dur(held * r)} held</span></div></dd>`
     : `<dt>CPU time used</dt><dd><span class="w-notm">${k.ic("eye", 14)}Not measured</span><span class="h-quiet">${compact ? "" : " · this machine's CPU is not visible to Hundredfold"}</span></dd>`;
   const holdRow = enf
-    ? `<dt>CPUs held</dt><dd><span class="h-num">${held}</span> of ${h.setAside} set aside. ${compact ? "Held by the machine." : "The machine holds this limit."}</dd>`
-    : `<dt>CPUs asked for</dt><dd><span class="h-num">${held}</span> of the ${h.askedLimit} allowed at once. ${compact ? "Asked, not enforced." : "Agents are asked to keep to it; it is not enforced."}</dd>`;
+    ? (start ? `<dt>CPUs held</dt><dd><span class="h-num">${held}</span> of ${h.setAside} set aside. ${compact ? "Held by the machine." : "The machine holds this limit."}</dd>` : `<dt>CPUs asked for</dt><dd><span class="h-num">${held}</span> of ${h.setAside} set aside. Held once it starts.</dd>`)
+    : `<dt>CPUs asked for</dt><dd><span class="h-num">${held}</span></dd><dt>Limit</dt><dd>Up to ${h.askedLimit} grants at once. ${compact ? "Asked, not enforced." : "Agents are asked to keep to it; it is not enforced."}</dd>`;
   const steps = `<ol class="w-steps" aria-label="Progress">
 <li class="is-done"><span class="w-steps__d">${k.ic("check", 12)}</span><span><b>Asked</b> ${fmt(g.queuedAt)}</span></li>
 <li class="${start ? "is-done" : "is-now"}"><span class="w-steps__d">${start ? k.ic("check", 12) : k.ic("dashed", 12)}</span><span><b>${start ? "Started" : "Waiting"}</b> ${start ? fmt(g.startedAt) + ` · after ${dur(w)}` : `${dur(w)} so far`}</span></li>
 <li class="${g.endedAt ? "is-done" : start ? "is-now" : ""}"><span class="w-steps__d">${g.endedAt ? k.ic(STATE[g.state].icon, 12) : start ? k.ic("progress", 12) : ""}</span><span><b>${g.endedAt ? STATE[g.state].label : start ? "Running" : "Not started"}</b> ${g.endedAt ? fmt(g.endedAt) + ` · ran ${dur(r)}` : start ? `${dur(r)} so far` : ""}</span></li></ol>`;
-  const out = g.lines ? `<h4 class="w-d__h">Last output</h4><pre class="w-out h-mono" tabindex="0">${g.lines.map(esc).join("\n")}</pre>` : g.exit ? `<h4 class="w-d__h">Result</h4><p class="w-d__res">${esc(g.exit)}</p>` : "";
+  const out = g.exit ? `<h4 class="w-d__h">Result</h4><p class="w-d__res">${esc(g.exit)}</p>` : "";
   const acts = g.state === "running" || g.state === "queued" ? k.btn(g.state === "queued" ? "Withdraw request" : "Cancel run", { v: "danger-soft", icon: k.ic("stop", 14) }) : "";
   return `<section class="w-detail ${cls}" aria-label="Grant ${g.id}">
 ${heading ? `<header class="w-d__head"><div class="w-d__t"><span class="h-id">${g.id}</span>${stateChip(k, g.state)}<span class="h-grow"></span>${close ? k.btn("Close details", { v: "ghost", only: true, icon: k.ic("x", 16), cls: "w-d__x" }) : ""}</div><h3 class="w-d__cmd h-mono">${esc(g.cmd)}</h3></header>` : ""}
@@ -187,7 +187,7 @@ export function readings(k, host, scene) {
   const r = hostReading(host, scene), h = r.host;
   const chip = (icon, label, value, extra = "") => `<span class="w-read ${extra}"><span class="w-read__l">${k.ic(icon, 12)}${label}</span><span class="w-read__v h-num">${value}</span></span>`;
   const f1 = v => (Math.round(v * 10) / 10).toString();
-  if (h.kind === "cooperative") return [chip("eye", "CPU", "Not measured", "w-read--no"), chip("layers", "Asked now", `${r.held} of ${h.askedLimit} CPUs`), chip("eye", "Sessions and containers", "Not visible", "w-read--no")].join("");
+  if (h.kind === "cooperative") return [chip("eye", "CPU", "Not measured", "w-read--no"), chip("layers", "Grants now", `${r.run.length} of ${h.askedLimit}`), chip("eye", "Sessions and containers", "Not visible", "w-read--no")].join("");
   if (r.asleep) return [chip("moon", "Asleep since", r.since, "w-read--sleep"), chip("clock", "CPU", "No reading", "w-read--no"), chip("eye", "Sessions and containers", "No reading", "w-read--no")].join("");
   const cont = h.containers.mode === "limited" ? chip("layers", `Containers share ${h.containers.cpus} CPUs`, `${f1(r.cNow)} in use`) : chip("alert", "Containers", `Not limited · ${f1(r.cNow)} in use`, "w-read--warn");
   return [chip("gauge", "CPU now", `${r.cpuNow}%`), chip("clock", "Waiting for CPU", `${r.level} · ${r.press}%`, r.level === "High" ? "w-read--high" : ""), chip("bot", "Agent sessions", `${f1(r.sNow)} of ${h.sessions} CPUs`), cont].join("");

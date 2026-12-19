@@ -83,7 +83,7 @@ function machinesCard(k, scene) {
       val = `<b class="h-num">${r.cpuNow}%</b> CPU`;
       sub = `Waiting for CPU: <b>${r.level}</b> · Sessions ${f1(r.sNow)} of ${h.sessions} · ${h.containers.mode === "limited" ? `Containers ${f1(r.cNow)} of ${h.containers.cpus}` : `<b>Containers not limited</b>, using ${f1(r.cNow)}`} · ${gl}`;
     } else if (enf) { bar = `<span class="w-mbar w-mbar--no" aria-label="${esc(h.name)} is asleep"></span>`; val = `<b>Asleep</b>`; sub = `Since ${r.since}. No reading, not zero. · ${gl}`; }
-    else { bar = `<span class="w-mbar w-mbar--asked" role="meter" aria-valuemin="0" aria-valuemax="${h.askedLimit}" aria-valuenow="${r.held}" aria-label="${esc(h.name)}: ${r.held} of ${h.askedLimit} CPUs asked for, not measured"><span class="w-mbar__f w-mbar__f--asked" style="width:${(r.held / h.askedLimit * 100)}%"></span></span>`; val = `<b class="h-num">${r.held} of ${h.askedLimit}</b> asked`; sub = `CPU, sessions and containers not measured · ${gl}`; }
+    else { bar = `<span class="w-mbar w-mbar--asked" role="meter" aria-valuemin="0" aria-valuemax="${h.askedLimit}" aria-valuenow="${r.run.length}" aria-label="${esc(h.name)}: ${r.run.length} of ${h.askedLimit} grants running, not measured"><span class="w-mbar__f w-mbar__f--asked" style="width:${(r.run.length / h.askedLimit * 100)}%"></span></span>`; val = `<b class="h-num">${r.run.length} of ${h.askedLimit}</b> grants`; sub = `CPU, sessions and containers not measured · ${gl}`; }
     return `<li class="w-mrow"><div class="w-mrow__id"><span class="h-mono w-mrow__n">${esc(h.name)}</span>${kindChip(k, h)}</div>${bar}<span class="w-mrow__v">${val}</span><span class="w-mrow__p">${sub}</span></li>`;
   }).join("");
   return `<section class="w-card w-card--mach" aria-label="Machines"><header class="w-card__h"><h2 class="h-h3">Machines</h2><span class="w-card__s">Now · the bar is split four ways, the tick is the grants' share</span></header><ul class="w-mlist">${rows}</ul><div class="w-mnote2">${splitLegend(k)}</div><p class="w-mnote2">${k.ic("bot", 14)}<span>Agent sessions use <b>${f1(sUse)}</b> of their ${sLim} CPUs, shared by all sessions on each machine.</span></p></section>`;
@@ -120,7 +120,7 @@ export function movedB(ctx) {
     ["Tick history (one row per tick, detail on demand)", "Board walk lane in the timeline, and the Walk history list", "Ticks become marks on a time axis you can read against CPU and allowance"],
     ["Capacity graph (Claude allowance, with the starts on it)", "Model allowance card and lane", "Several accounts keep their switcher on the card"],
     ["Sessions list (every session started, per engine)", "Sessions started list", "Unchanged rows, now beside the machine's grants"],
-    ["(new) Machines and their CPU", "Machines card, host lanes in the timeline", "Enforced and cooperative machines look different on purpose"],
+    ["(new) Machines and their CPU", "Machines card, host lanes in the timeline", "Enforced and asked-not-enforced machines look different on purpose"],
     ["(new) Grants: running, waiting, finished", "Waiting and Running lists, a row opens in place", "Why a grant waits is a column"],
   ];
   const tr = rows.map(r => `<tr><td>${esc(r[0])}</td><td class="w-mv__a">${k.ic("arrowRight", 16)}</td><td><b>${esc(r[1])}</b><span class="w-mv__n">${esc(r[2])}</span></td></tr>`).join("");

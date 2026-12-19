@@ -8,7 +8,7 @@ import { desktop, phone } from "./shell.mjs";
 const f1 = v => (Math.round(v * 10) / 10).toString();
 // what a host's CPU is split into, in words (the budget numbers of the spec)
 export function splitText(h) {
-  if (h.kind === "cooperative") return `Runs on another machine · up to ${h.askedLimit} CPUs asked at once`;
+  if (h.kind === "cooperative") return `Runs on another machine · asked to run up to ${h.askedLimit} grants at once, not enforced`;
   const grants = h.places === 1 ? `${h.setAside} for grants (one at a time)` : `${h.setAside} for grants (${h.perGrant} each, ${h.places} at once)`;
   const cont = h.containers.mode === "limited" ? `${h.containers.cpus} for containers` : "containers not limited";
   return `${h.cpus} CPUs: ${grants}, ${h.sessions} for agent sessions, ${cont}`;
@@ -20,14 +20,14 @@ function hostPanel(k, scene, hostId, { W, openId = "", qCol = true, range = "1h"
   const enf = h.kind === "enforced";
   const chart = enf ? cpuChart(k, hostId, scene, range, { W, uid, H: phone ? 52 : 78 }) : askedChart(k, hostId, scene, range, { W, uid, H: phone ? 40 : 44 });
   const ax = chart.ax;
-  const cnt = countsChart(k, countSeries(scene, hostId, range), ax, { W, H: phone ? 32 : 38, max: enf ? h.places : h.askedLimit / 2, places: enf ? h.places : null, label: h.name });
+  const cnt = countsChart(k, countSeries(scene, hostId, range), ax, { W, H: phone ? 32 : 38, max: enf ? h.places : h.askedLimit, places: enf ? h.places : h.askedLimit, label: h.name });
   const grants = scene.grants.filter(g => g.host === hostId);
   const bars = barsLayer(k, grants, scene, ax, { openId, rowH: phone ? 22 : 16, gap: phone ? 3 : 2, minLabel: phone ? 50 : 56, inert: phone });
   const waiting = r.waiting, run = r.run;
   const asleepGap = r.asleep ? `<span class="w-plot__lbl" style="${phone ? "right:10px" : `left:${PX(ax.x(scene.now - 22))}px`};top:8px">${k.ic("moon", 12)}${phone ? `Asleep since ${r.since}` : `Asleep since ${r.since}. No reading, not zero.`}</span>` : "";
-  const plotLbl = !enf ? `<span class="w-plot__lbl w-plot__lbl--l" style="top:6px">${k.ic("eye", 12)}${phone ? "Not measured. Dashed: CPUs asked for." : "CPU is not measured here. The dashed shape is CPUs asked for, not used."}</span>` : "";
+  const plotLbl = !enf ? `<span class="w-plot__lbl w-plot__lbl--l" style="top:6px">${k.ic("eye", 12)}${phone ? "Not measured. Dashed: grants running." : "CPU is not measured here. The dashed shape is the number of grants running, against the 2 it is asked to keep to."}</span>` : "";
   const cntLbl = `<span class="w-rowlbl" style="top:${chart.h + 4}px">Grants: running and waiting</span>`;
-  const q = qCol ? `<aside class="w-host__q" aria-label="Waiting on ${esc(h.name)}"><h3 class="w-host__qh">Waiting <span class="h-count">${waiting.length}</span></h3>${waiting.length ? `<p class="w-host__why">${k.ic("clock", 12)}${esc(waiting[0].why)}</p><ol class="w-qlist">${waiting.map((g, i) => queueRow(k, g, scene, { n: i + 1, open: g.id === openId, why: false })).join("")}</ol>` : `<p class="w-none">${k.ic("check", 14)}Nothing waiting${r.asleep ? ". Requests wait here while it sleeps." : "."}</p>`}</aside>` : "";
+  const q = qCol ? `<aside class="w-host__q" aria-label="Running and waiting on ${esc(h.name)}"><h3 class="w-host__qh">Running <span class="h-count">${run.length}</span></h3>${run.length ? `<ol class="w-qlist">${run.map(g => runRow(k, g, scene, { open: g.id === openId })).join("")}</ol>` : `<p class="w-none">${r.asleep ? "Asleep: nothing running." : "Nothing running."}</p>`}<h3 class="w-host__qh">Waiting <span class="h-count">${waiting.length}</span></h3>${waiting.length ? `<p class="w-host__why">${k.ic("clock", 12)}${esc(waiting[0].why)}</p><ol class="w-qlist">${waiting.map((g, i) => queueRow(k, g, scene, { n: i + 1, open: g.id === openId, why: false })).join("")}</ol>` : `<p class="w-none">${k.ic("check", 14)}Nothing waiting.</p>`}</aside>` : "";
   return `<section class="w-host ${phone ? "w-host--m" : ""}" aria-label="${esc(h.name)}">
 <header class="w-host__h"><div class="w-host__id"><h2 class="w-host__n h-mono">${esc(h.name)}</h2>${kindChip(k, h)}<span class="w-host__sub">${esc(splitText(h))}</span></div><div class="w-reads">${readings(k, hostId, scene)}</div></header>
 <div class="w-host__body ${qCol ? "" : "w-host__body--solo"}"><div class="w-host__chart"><div class="w-plot" style="width:${W}px">${chart.svg}${asleepGap}${plotLbl}</div><div class="w-plot w-cnt" style="width:${W}px">${cnt}${cntLbl.replace(/top:[^"]*/, "top:2px")}</div>${bars.n ? bars.html : `<p class="w-none w-none--bars">No grants in this time.</p>`}<div>${axisLabels(ax)}</div></div>${q}</div></section>`;

@@ -14,7 +14,7 @@ export const VARIANTS = [
   {
     id: "a", name: "A · Hosts first", screens: SIX, open: "G-4821",
     line: "Work is its own page. One panel per machine: the CPU line over time, the grants as bars under it on the same time axis, then that machine's queue.",
-    pros: "The question \"how busy is this machine, and was it earlier\" is answered per machine with nothing to decode. A cooperative host simply has a different panel, so it cannot be mistaken for a measured one.",
+    pros: "The question \"how busy is this machine, and was it earlier\" is answered per machine with nothing to decode. A host that is only asked, not enforced, simply has a different panel, so it cannot be mistaken for a measured one.",
     cons: "Three tall panels: the third machine is below the fold on a laptop. A fourth host makes the page long. Nothing relates a waiting grant to what is running elsewhere.",
     render: (ctx, id) => ({ "busy-desktop": () => desktopA(ctx, BUSY), "busy-phone": () => phoneA(ctx, BUSY), "quiet-desktop": () => desktopA(ctx, QUIET), "quiet-phone": () => phoneA(ctx, QUIET), "grant-desktop": () => desktopA(ctx, BUSY, { open: "G-4821" }), "grant-phone": () => phoneA(ctx, BUSY, { open: "G-4821" }) })[id](),
   },
