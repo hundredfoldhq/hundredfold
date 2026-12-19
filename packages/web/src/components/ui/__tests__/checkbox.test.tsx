@@ -45,4 +45,13 @@ describe("Checkbox", () => {
     expect(box.checked).toBe(false)
     expect(box.className).toContain("focus-outline")
   })
+
+  it("keeps a checked box and its mark distinguishable in forced colors", () => {
+    const { container } = render(<Labelled start />)
+    const box = screen.getByRole("checkbox") as HTMLInputElement
+    const mark = container.querySelector("[data-slot=checkbox] svg")
+
+    expect(box.className).toContain("forced-colors:checked:bg-[Highlight]")
+    expect(mark?.getAttribute("class")).toContain("forced-colors:text-[HighlightText]")
+  })
 })
