@@ -159,6 +159,8 @@ export interface CreateWorkItemInput {
   origin?: WriteOrigin;
   /** The board a board member filed a root Todo on, kept on its `created` event: where a board member's creator access is anchored. */
   createdOnBoard?: string;
+  /** The session behind the write, when the actor is not the session's own name (a board member's employee writes as its member): kept beside the actor on the events this create causes on other Todos. */
+  actorSessionId?: string;
 }
 
 export interface ListWorkItemsFilter {
@@ -488,7 +490,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
         workItemId: parent.id,
         kind: 'child_created',
         actor: input.createdBy ?? source,
-        detail: { childId: id },
+        detail: { childId: id, ...actorSession(input.actorSessionId) },
         versionEffect: 'state',   // bump the parent so tree views resort
       });
     }
@@ -1072,7 +1074,7 @@ export function linkSession(
   sessionId: string,
   actor?: string | null,
   role: WorkItemLinkRole = 'execute',
-  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' | 'hook'; hook?: string } = {},
+  opts: { selfStarted?: boolean; via?: 'delegation' | 'dispatch' | 'hook'; hook?: string; actorSessionId?: string } = {},
 ): boolean {
   const db = initDb();
   const todoId = parseTodoId(workItemId);
@@ -1102,7 +1104,7 @@ export function linkSession(
       workItemId: todoId,
       kind: 'session_linked',
       actor,
-      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.hook ? { hook: opts.hook } : {}) },
+      detail: { sessionId, role, ...(session.employee ? { employee: session.employee } : {}), ...(opts.selfStarted ? { selfStarted: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.hook ? { hook: opts.hook } : {}), ...actorSession(opts.actorSessionId) },
     });
     return true;
   });

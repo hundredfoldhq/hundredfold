@@ -17,6 +17,7 @@ import { createWorkItemIdempotent } from "../../work-items/create-idempotency.js
 import { holdLiveSignalsUntilCommit } from "../../work-items/live-events.js";
 import { isTodoId } from "../../work-items/id.js";
 import { memberSourceRef } from "../../work-items/member-identity.js";
+import { actorSession } from "../../work-items/origin.js";
 import { writeTodoPerson } from "../../work-items/todo-people.js";
 import {
   WorkItemVersionConflictError, createWorkItem, getWorkItem, getWorkItemBySourceRef, getWorkItemTree, queryWorkItems, updateWorkItemConditional,
@@ -211,6 +212,7 @@ function createRow(held: HeldContext, { input, board }: CreateRequest): CreateWo
     ...(input.parentId ? {} : { department: board, createdOnBoard: board }),
     source: "connector" as const, sourceRef: memberSourceRef(held.userId, `held-${held.session.id}-${unique}`),
     parentId: input.parentId, ...(input.priority !== undefined ? { priority: input.priority } : {}), createdBy: actorOfHeld(held),
+    ...actorSession(held.session.id),
   };
 }
 
@@ -432,7 +434,7 @@ export async function setStatus(held: HeldContext): Promise<void> {
       const blocker = blockerFor(held, getWorkItem(item.id) ?? item, to, body.blockKind);
       if ("error" in blocker) throw new BlockerRefusedError(blocker.error);
       return transition(item.id, to as never, actorOfHeld(held), {
-        agent: true, callerSessionId: held.session.id, ...(blocker.blockerCommentId ? { detail: { blockerCommentId: blocker.blockerCommentId } } : {}),
+        agent: true, callerSessionId: held.session.id, detail: { ...(blocker.blockerCommentId ? { blockerCommentId: blocker.blockerCommentId } : {}), ...actorSession(held.session.id) },
         ...(typeof body.blockKind === "string" ? { blockKind: body.blockKind as never } : {}),
       });
     }).immediate());
@@ -469,7 +471,7 @@ export async function assignTodo(held: HeldContext): Promise<void> {
   try {
     const assigned = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       assertWritableTodo(db, held.userId, found.item.id);
-      return assignWorkItem(found.item.id, body.assignee as string, boardOfTodo(found.item), actorOfHeld(held), { actorEmployee: held.employee, announcesMove: false });
+      return assignWorkItem(found.item.id, body.assignee as string, boardOfTodo(found.item), actorOfHeld(held), { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false });
     }).immediate());
     if (!assigned) return notFound(held.res);
     emitTodoProjectionEvent(held.context, found.item.id, "assigned");
@@ -500,7 +502,7 @@ export async function startTodo(held: HeldContext): Promise<void> {
   const refused = startRefused(held, item);
   if (refused) return json(held.res, refused.body, refused.status);
   const started = startPuttingInProgress(item, held.context, {
-    actor: actorOfHeld(held), by: starterOf(held), behind: behindOf(held),
+    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held),
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
   });
   json(held.res, started.body, started.status);
@@ -603,10 +605,10 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
     const target = holdLiveSignalsUntilCommit(() => db.transaction(() => {
       if (item) assertWritableTodo(db, held.userId, item.id);
       const base = item ?? newDelegatedTodo(held, request, personal, db);
-      return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, announcesMove: false }) ?? base;
+      return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false }) ?? base;
     }).immediate());
     const started = startPuttingInProgress(target, held.context, {
-      actor, by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);
