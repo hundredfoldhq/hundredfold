@@ -3,8 +3,8 @@ import { css as baseCss } from "./css.mjs";
 import { css as phoneCss } from "./phone-css.mjs";
 import { cssA, desktopA, phoneA } from "./a.mjs";
 import { cssB, desktopB, phoneB, movedB } from "./b.mjs";
-import { cssC, cssC2, desktopC, phoneC } from "./c.mjs";
-import { settingsWork, cssS } from "./settings.mjs";
+import { cssC, cssC2, cssC3, desktopC, phoneC } from "./c.mjs";
+import { settingsWork, cssS, cssS2 } from "./settings.mjs";
 import { BUSY, QUIET } from "./sample.mjs";
 
 // every concept shows the same six screens; settings is one set shared by all three
@@ -26,14 +26,14 @@ export const VARIANTS = [
     render: (ctx, id) => ({ "busy-desktop": () => desktopB(ctx, BUSY), "busy-phone": () => phoneB(ctx, BUSY), "quiet-desktop": () => desktopB(ctx, QUIET), "quiet-phone": () => phoneB(ctx, QUIET), "grant-desktop": () => desktopB(ctx, BUSY, { open: "G-4825" }), "grant-phone": () => phoneB(ctx, BUSY, { open: "G-4825" }), "moved-desktop": () => movedB(ctx) })[id](),
   },
   {
-    id: "c", name: "C · Schedule first", screens: SIX, open: "G-4822",
+    id: "c", name: "C · Schedule first", screens: SIX, open: "G-4812",
     line: "The page is a lane chart. Each machine is a lane as tall as its CPU budget, grants are blocks stacked by the CPUs they hold, the CPU line runs over them, and a now line splits the past from what comes next.",
     pros: "The only layout where you see how full a machine is by looking at it: blocks fill the lane, the CPU line above the budget is heavy work nobody asked for, and the queue sits at the right edge of the lane that is waiting.",
     cons: "It asks the most of the reader (blocks, a line, two scales). Lane height follows CPU count, so a small machine is a thin strip. The right-hand zone is an order, not a time, and must say so.",
-    render: (ctx, id) => ({ "busy-desktop": () => desktopC(ctx, BUSY), "busy-phone": () => phoneC(ctx, BUSY), "quiet-desktop": () => desktopC(ctx, QUIET), "quiet-phone": () => phoneC(ctx, QUIET), "grant-desktop": () => desktopC(ctx, BUSY, { open: "G-4822" }), "grant-phone": () => phoneC(ctx, BUSY, { open: "G-4822" }) })[id](),
+    render: (ctx, id) => ({ "busy-desktop": () => desktopC(ctx, BUSY), "busy-phone": () => phoneC(ctx, BUSY), "quiet-desktop": () => desktopC(ctx, QUIET), "quiet-phone": () => phoneC(ctx, QUIET), "grant-desktop": () => desktopC(ctx, BUSY, { open: "G-4812" }), "grant-phone": () => phoneC(ctx, BUSY, { open: "G-4812" }) })[id](),
   },
 ];
-export const css = [heroCss, baseCss, phoneCss, cssA, cssB, cssC, cssC2, cssS].join("\n");
+export const css = [heroCss, baseCss, phoneCss, cssA, cssB, cssC, cssC2, cssC3, cssS, cssS2].join("\n");
 
 // the Settings section is shared by all three concepts
 export const SHARED = { id: "settings", name: "Settings · Work section (shared)", line: "The Work section of Settings: off, on with a backend per machine, and a machine that needs a one-off setup command.", screens: ["off-desktop", "on-desktop", "setup-desktop"], render: (ctx, id) => settingsWork(ctx, id.split("-")[0]) };

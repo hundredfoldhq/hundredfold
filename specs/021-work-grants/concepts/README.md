@@ -3,7 +3,7 @@
 Three static concepts for the Work page in `../spec.md`: each machine's CPU over time, and the heavy work running and
 waiting on it. Mock-ups in the Hero design, not product code; nothing under `docs/design/` is edited (the Hero modules,
 sample data, icons, stylesheet and fonts are imported or copied from there, as in `../../012-decision-prompts/concepts`).
-Sample data is invented: hosts `atlas-1` and `atlas-2` (enforced) and `remote-pool` (cooperative).
+Sample data is invented: hosts `atlas-1` (64 CPUs: 32 for grants at 8 each so four run at once, 12 for all agent sessions, 12 for containers, 8 kept free), `atlas-2` (16 CPUs, containers not limited) and `remote-pool` (cooperative). The CPU of an enforced host is split four ways (grants, agent sessions, containers, everything else), grants running and waiting are graphed on the same time axis, and each host says "containers share N CPUs" or "containers not limited".
 
 ```
 cd specs/021-work-grants/concepts
@@ -20,7 +20,7 @@ Cooperative hosts are never drawn like measured ones: a hatched "not measured" b
 word Cooperative. Asleep is a hatched gap in the line, never zero. State is an icon and a word as well as a style.
 
 ## A · Hosts first (`a/`)
-One panel per machine: CPU line, a "waiting for CPU" strip, the grants as bars on the same axis (dotted while waiting, solid
+One panel per machine: CPU stacked four ways, a grants running/waiting graph, the grants as bars on the same axis (dotted while waiting, solid
 while running), then that machine's queue. A grant opens in a docked panel.
 **Strengths:** the plainest answer to "how busy is this machine, and was it earlier"; a cooperative panel simply looks different.
 **Weaknesses:** three tall panels (the third is below the fold on a laptop, a fourth host makes it longer); nothing relates machines to each other or to the model allowance.
@@ -33,15 +33,16 @@ Auto-Dispatch page goes; with grants off the page is Auto-Dispatch under a new n
 to a page people use, and the densest picture; at 24 h the last hour is 4% of the axis.
 
 ## C · Schedule first (`c/`)
-A lane chart: each machine a lane as tall as its CPUs, grants stacked as blocks by CPUs held, the CPU line over them (above the
-set-aside line is work nobody asked for), a now line, and the queue to its right as an order with no time promised. A grant opens in a popover.
-**Strengths:** you see how full a machine is by looking; heavy work outside grants is visible. **Weaknesses:** most to learn
+A lane chart: each machine a lane as tall as its CPUs, cut into zones as tall as their shares (grants as blocks stacked by CPUs held, then agent sessions, containers, kept free, each drawn with what it uses), a now line, the queue to its right as slots in order with no time promised, and a grants running/waiting graph under the lanes. A grant opens in a popover.
+**Strengths:** you see how full a machine is, and each share against its limit, by looking. **Weaknesses:** most to learn
 (blocks, line, two scales); small machines are thin lanes; the right-hand zone must keep saying it is an order, not a time.
 
 ## Recommendation
 **A**, with C's "free CPUs" and queue-order cue borrowed for the host panel later. It answers the three questions at a glance with
 the least to learn, ships on its own without touching Auto-Dispatch, and keeps cooperative hosts honest. Choose B only if folding
 Auto-Dispatch is wanted anyway; choose C if the operator wants the schedule feel and accepts the learning cost.
+
+Settings also shows the agent-session limit, the container share (and what the Docker step does: every container, one Docker restart), and how many running sessions are not covered yet.
 
 `check.mjs` result: 44 renders, no contrast, overflow, clipping, console-error or phone 44px failures, no raw colours (the
 Impeccable detector was not run).

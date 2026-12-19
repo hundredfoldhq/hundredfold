@@ -1,7 +1,7 @@
 // Shared pieces for the three Work page concepts: the time axis, hand-written SVG charts, grant bars, chips and the
 // grant detail. Colour comes only from Hero tokens (see css.mjs); state is always an icon and a word as well as a style.
 import { esc } from "../../../../docs/design/hero-theme/mockups/concepts/hero-plus/kit.mjs";
-import { HOSTS, HOST_ORDER, STATE, RANGES, fmt, dur, hm, agentName, cpuSeries, pressureSeries, hostReading, rng } from "./sample.mjs";
+import { HOSTS, HOST_ORDER, STATE, RANGES, PARTS, fmt, dur, hm, agentName, cpuSeries, cpuParts, countSeries, pressureSeries, hostReading, rng } from "./sample.mjs";
 
 export const PX = (n) => Math.round(n * 10) / 10;
 
@@ -36,30 +36,54 @@ export function legend(k) {
 }
 
 // ---- hatch and dash definitions shared by the SVGs (ids are per chart)
-const defs = id => `<defs><pattern id="${id}-h" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="w-hatch"/></pattern></defs>`;
+const defs = id => `<defs><pattern id="${id}-s" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="6" class="w-tex"/></pattern><pattern id="${id}-c" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="1" class="w-texdot"/></pattern><pattern id="${id}-g" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" class="w-texnone"/></pattern><pattern id="${id}-o" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" class="w-texnone"/></pattern><pattern id="${id}-h" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" class="w-hatch"/></pattern></defs>`;
 
 // split a series at gaps (null) into runs of points
 function runs(series) { const out = []; let cur = []; for (const p of series) { if (p.v == null) { if (cur.length) out.push(cur); cur = []; } else cur.push(p); } if (cur.length) out.push(cur); return out; }
 
-// the CPU line (percent of the host), pressure strip, set-aside mark and asleep band
-export function cpuChart(k, host, scene, range, { W, H = 84, pressureH = 20, x0 = 38, uid = "c", showPressure = true, compact = false } = {}) {
+// CPU over time, split four ways (grants, agent sessions, containers, everything else), stacked, in percent of the host.
+// Each layer has its own texture as well as its own tone, so the split never depends on colour alone.
+export const LAYERS = [["g", "w-L-g"], ["s", "w-L-s"], ["c", "w-L-c"], ["o", "w-L-o"]];
+export function cpuChart(k, host, scene, range, { W, H = 84, x0 = 38, uid = "c", grid = true, budget = true, labels = true } = {}) {
   const h = HOSTS[host];
   const ax = timeAxis(scene, range, x0, W - 6);
-  const s = cpuSeries(host, scene, range), p = pressureSeries(host, scene, range);
-  const y = v => PX(4 + (1 - v / 100) * (H - 8));
-  const line = runs(s).map(r => `<path class="w-area" d="M${ax.x(r[0].t)},${y(0)} ${r.map(q => `L${ax.x(q.t)},${y(q.v)}`).join(" ")} L${ax.x(r[r.length - 1].t)},${y(0)}Z"/><path class="w-line" d="M${r.map((q, i) => `${i ? "L" : ""}${ax.x(q.t)},${y(q.v)}`).join(" ")}"/>`).join("");
-  // asleep: a hatched band from the first gap to now, and no line at all
-  const firstGap = s.find(q => q.v == null);
+  const parts = cpuParts(host, scene, range);
+  const y = v => PX(3 + (1 - v / 100) * (H - 6));
+  const rs = runs(parts);
+  const layers = rs.map(r => LAYERS.map(([key, cls], li) => {
+    const lo = q => LAYERS.slice(0, li).reduce((a, [kk]) => a + q[kk], 0), hi = q => lo(q) + q[key];
+    const top = r.map(q => `${ax.x(q.t)},${y(hi(q))}`).join(" L"), bot = r.slice().reverse().map(q => `${ax.x(q.t)},${y(lo(q))}`).join(" L");
+    return `<path class="w-lay ${cls}" d="M${top} L${bot}Z"/><path class="w-lay ${cls} w-lay--tex" fill="url(#${uid}-${key})" d="M${top} L${bot}Z"/>`;
+  }).join("")).join("");
+  const edge = rs.map(r => `<path class="w-total" d="${r.map((q, i) => `${i ? "L" : "M"}${ax.x(q.t)},${y(q.v)}`).join(" ")}"/>`).join("");
+  const firstGap = parts.find(q => q.v == null);
   const band = firstGap ? `<rect x="${ax.x(firstGap.t)}" y="2" width="${PX(ax.x1 - ax.x(firstGap.t))}" height="${H - 4}" fill="url(#${uid}-h)" class="w-asleepband"/>` : "";
-  const grid = [0, 50, 100].map(v => `<line class="w-grid" x1="${x0}" x2="${ax.x1}" y1="${y(v)}" y2="${y(v)}"/><text class="w-ax" x="${x0 - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`).join("");
+  const gridSvg = grid ? [0, 50, 100].map(v => `<line class="w-grid" x1="${x0}" x2="${ax.x1}" y1="${y(v)}" y2="${y(v)}"/>${labels ? `<text class="w-ax" x="${x0 - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>` : ""}`).join("") : "";
   const setPct = (h.setAside / h.cpus) * 100;
-  const setLine = `<line class="w-setaside" x1="${x0}" x2="${ax.x1}" y1="${y(setPct)}" y2="${y(setPct)}"/>`;
+  const setLine = budget ? `<line class="w-setaside" x1="${x0}" x2="${ax.x1}" y1="${y(setPct)}" y2="${y(setPct)}"/>` : "";
   const vg = ax.ticks.map(t => `<line class="w-vgrid" x1="${ax.x(t.t)}" x2="${ax.x(t.t)}" y1="2" y2="${H - 2}"/>`).join("");
-  const now = `<line class="w-now" x1="${ax.x1}" x2="${ax.x1}" y1="0" y2="${H + (showPressure ? pressureH + 6 : 0)}"/>`;
-  const py = v => PX(H + 6 + pressureH - 2 - (Math.min(v, 40) / 40) * (pressureH - 4));
-  const pr = showPressure ? runs(p).map(r => `<path class="w-press" d="M${ax.x(r[0].t)},${py(0)} ${r.map(q => `L${ax.x(q.t)},${py(q.v)}`).join(" ")} L${ax.x(r[r.length - 1].t)},${py(0)}Z"/>`).join("") + `<line class="w-grid" x1="${x0}" x2="${ax.x1}" y1="${py(0)}" y2="${py(0)}"/>` : "";
-  const tot = H + (showPressure ? pressureH + 6 : 0);
-  return { ax, h: tot, svg: `<svg class="w-svg" width="${W}" height="${tot}" viewBox="0 0 ${W} ${tot}" role="img" aria-label="${esc(HOSTS[host].name)} CPU over the last ${RANGES[range].label}${firstGap ? ", asleep from " + fmt(firstGap.t) : ""}">${defs(uid)}${vg}${grid}${band}${setLine}${line}${pr}${now}</svg>`, setPct, y };
+  const now = `<line class="w-now" x1="${ax.x1}" x2="${ax.x1}" y1="0" y2="${H}"/>`;
+  return { ax, h: H, svg: `<svg class="w-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(h.name)} CPU over the last ${RANGES[range].label}, split into grants, agent sessions, containers and everything else${firstGap ? ", no reading from " + fmt(firstGap.t) : ""}">${defs(uid)}${vg}${gridSvg}${band}${layers}${setLine}${edge}${now}</svg>`, setPct, y };
+}
+
+// grants running (solid steps) and waiting (dashed steps), on the same time axis as the CPU
+export function countsChart(k, series, ax, { W, H = 40, x0 = 38, max = null, label = "", places = null, uid = "n" } = {}) {
+  const top = Math.max(max || 0, ...series.map(q => Math.max(q.run, q.wait)), 1);
+  const y = v => PX(H - 3 - (v / top) * (H - 8));
+  const stepPath = key => series.map((q, i) => `${i ? "L" : "M"}${ax.x(q.t)},${y(q[key])}${i < series.length - 1 ? ` L${ax.x(series[i + 1].t)},${y(q[key])}` : ""}`).join(" ");
+  const runD = stepPath("run"), waitD = stepPath("wait");
+  const vg = ax.ticks.map(t => `<line class="w-vgrid" x1="${ax.x(t.t)}" x2="${ax.x(t.t)}" y1="2" y2="${H - 2}"/>`).join("");
+  const tickVals = [0, top].filter((v, i, a) => a.indexOf(v) === i);
+  const yl = tickVals.map(v => `<line class="w-grid" x1="${x0}" x2="${ax.x1}" y1="${y(v)}" y2="${y(v)}"/><text class="w-ax" x="${x0 - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("");
+  const lim = places ? `<line class="w-setaside" x1="${x0}" x2="${ax.x1}" y1="${y(places)}" y2="${y(places)}"/>` : "";
+  return `<svg class="w-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}: grants running and waiting over the same time">${vg}${yl}${lim}<path class="w-cnt-run-a" d="${runD} L${ax.x(series[series.length - 1].t)},${y(0)} L${ax.x(series[0].t)},${y(0)}Z"/><path class="w-cnt-run" d="${runD}"/><path class="w-cnt-wait" d="${waitD}"/><line class="w-now" x1="${ax.x1}" x2="${ax.x1}" y1="0" y2="${H}"/></svg>`;
+}
+export function countsLegend(k, places = null) {
+  return `<span class="w-cl"><span class="w-cl__k w-cl__k--run" aria-hidden="true"></span>Grants running</span><span class="w-cl"><span class="w-cl__k w-cl__k--wait" aria-hidden="true"></span>Waiting</span>${places ? `<span class="w-cl"><span class="w-cl__k w-cl__k--max" aria-hidden="true"></span>Most at once: ${places}</span>` : ""}`;
+}
+// the four-way split legend
+export function splitLegend(k) {
+  return `<ul class="w-legend w-split" aria-label="What the CPU is split into">${PARTS.map(p => `<li><span class="w-key w-key--${p.id}" aria-hidden="true"></span><span>${p.label}</span></li>`).join("")}</ul>`;
 }
 
 // A cooperative host has no CPU to draw. It gets a hatched "not measured" band and, honestly labelled, the CPUs that were ASKED for.
@@ -109,12 +133,12 @@ export function axisLabels(ax, { x0 = 38 } = {}) {
 }
 
 // ---- queue rows (host first uses it per host; the others list every host)
-export function queueRow(k, g, scene, { host = false, n = null, open = false, tag = "li" } = {}) {
+export function queueRow(k, g, scene, { host = false, n = null, open = false, tag = "li", why = true } = {}) {
   const h = HOSTS[g.host];
   return `<${tag} class="w-q ${open ? "is-open" : ""}"><span class="w-q__n h-num" aria-label="Place ${g.ahead + 1} in line">${n ?? g.ahead + 1}</span><div class="w-q__b">
 <div class="w-q__r1"><button type="button" class="w-q__cmd h-mono" title="${esc(g.cmd)}">${esc(g.cmd)}</button><span class="w-cpus h-num">${g.cpus} CPUs</span></div>
 <div class="w-q__r2">${who(k, g)}${host ? `<span class="w-q__host">${esc(h.name)}</span>` : ""}<span class="h-grow"></span><span class="w-q__w h-num">${k.ic("clock", 12)}Waited ${dur(waited(g, scene.now))}</span></div>
-<p class="w-q__why">${esc(g.why)}</p></div></${tag}>`;
+${why ? `<p class="w-q__why">${esc(g.why)}</p>` : ""}</div></${tag}>`;
 }
 
 export function runRow(k, g, scene, { host = false, open = false } = {}) {
@@ -152,20 +176,20 @@ ${compact ? "" : out}${acts ? `<div class="w-d__acts">${acts}${k.btn("Open the s
 // ---- summary numbers
 export function totals(scene) {
   const run = scene.grants.filter(g => g.state === "running"), q = scene.grants.filter(g => g.state === "queued");
-  const un = Object.values(scene.ungranted).reduce((a, v) => a + (v || 0), 0);
-  return { running: run.length, queued: q.length, ungranted: un };
+  return { running: run.length, queued: q.length };
 }
 
 // ---- range control: a segmented tab strip of Hero's own tabs
 export const rangeTabs = (k, sel = "1h") => k.tabs(Object.entries(RANGES).map(([id, r]) => ({ label: r.label, selected: id === sel })), { label: "Time range", cls: "w-range" });
 
-// host reading chips ("CPU now", "Waiting for CPU", "Seen without a grant")
+// host reading chips: CPU now, waiting for CPU, agent sessions against their shared limit, containers
 export function readings(k, host, scene) {
   const r = hostReading(host, scene), h = r.host;
-  const un = scene.ungranted[host];
   const chip = (icon, label, value, extra = "") => `<span class="w-read ${extra}"><span class="w-read__l">${k.ic(icon, 12)}${label}</span><span class="w-read__v h-num">${value}</span></span>`;
-  if (h.kind === "cooperative") return [chip("eye", "CPU", "Not measured", "w-read--no"), chip("layers", "Asked now", `${r.held} of ${h.askedLimit} CPUs`), chip("eye", "Without a grant", "Not visible", "w-read--no")].join("");
-  if (r.asleep) return [chip("moon", "Asleep since", r.since, "w-read--sleep"), chip("clock", "CPU", "No reading while asleep", "w-read--no"), chip("alert", "Without a grant", "No reading", "w-read--no")].join("");
-  return [chip("gauge", "CPU now", `${r.cpuNow}%`), chip("clock", "Waiting for CPU", `${r.level} · ${r.press}%`, r.level === "High" ? "w-read--high" : ""), chip("alert", "Without a grant", un ? `${un} seen` : "None seen", un ? "w-read--warn" : "")].join("");
+  const f1 = v => (Math.round(v * 10) / 10).toString();
+  if (h.kind === "cooperative") return [chip("eye", "CPU", "Not measured", "w-read--no"), chip("layers", "Asked now", `${r.held} of ${h.askedLimit} CPUs`), chip("eye", "Sessions and containers", "Not visible", "w-read--no")].join("");
+  if (r.asleep) return [chip("moon", "Asleep since", r.since, "w-read--sleep"), chip("clock", "CPU", "No reading", "w-read--no"), chip("eye", "Sessions and containers", "No reading", "w-read--no")].join("");
+  const cont = h.containers.mode === "limited" ? chip("layers", `Containers share ${h.containers.cpus} CPUs`, `${f1(r.cNow)} in use`) : chip("alert", "Containers", `Not limited · ${f1(r.cNow)} in use`, "w-read--warn");
+  return [chip("gauge", "CPU now", `${r.cpuNow}%`), chip("clock", "Waiting for CPU", `${r.level} · ${r.press}%`, r.level === "High" ? "w-read--high" : ""), chip("bot", "Agent sessions", `${f1(r.sNow)} of ${h.sessions} CPUs`), cont].join("");
 }
 export { HOST_ORDER, HOSTS, STATE, RANGES, fmt, dur, hm, agentName, hostReading, esc, rng };

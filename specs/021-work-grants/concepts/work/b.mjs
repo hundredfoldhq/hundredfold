@@ -1,8 +1,8 @@
 // Concept B, one Capacity page: it folds Auto-Dispatch in. The model allowance and the machines' CPU are two halves of one
 // page, with one timeline of what started when (allowance, the board walk, and every machine's grants on one time axis).
 import { kit, esc } from "../../../../docs/design/hero-theme/mockups/concepts/hero-plus/kit.mjs";
-import { HOST_ORDER, HOSTS, STATE, ALLOWANCE, allowanceFor, fmt, dur, hm, cpuSeries, hostReading, agentName, earlier, walkTicks, allowanceSeries } from "./sample.mjs";
-import { kindChip, legend, grantDetail, totals, rangeTabs, stateIcon, PX, who, waited, ran, runRow, queueRow, packRows } from "./parts.mjs";
+import { HOST_ORDER, HOSTS, STATE, ALLOWANCE, allowanceFor, fmt, dur, hm, cpuParts, countSeries, hostReading, agentName, earlier, walkTicks, allowanceSeries } from "./sample.mjs";
+import { cpuChart, countsChart, splitLegend, countsLegend, timeAxis, kindChip, legend, grantDetail, totals, rangeTabs, stateIcon, PX, who, waited, ran, runRow, queueRow, packRows } from "./parts.mjs";
 import { desktop, phone } from "./shell.mjs";
 
 const RAILOPT = { capacity: true };
@@ -33,15 +33,16 @@ function timeline(k, scene, { W = 1140, openId = "", inert = false } = {}) {
   const wk = walkTicks(scene), wH = 28;
   const marks = wk.map(w => w.started ? `<span class="w-tick w-tick--on" style="left:${ax.x(w.t) - 7}px" title="${fmt(w.t)}: started ${w.started}"><span class="h-num">${w.started}</span></span>` : `<span class="w-tick" style="left:${ax.x(w.t) - 2}px" title="${fmt(w.t)}: started nothing"></span>`).join("");
   lanes.push({ label: "Board walk", sub: "Number = sessions started", h: wH, html: `<div class="w-ticks" style="width:${W}px;height:${wH}px">${marks}</div>` });
+  const cnt = countsChart(k, countSeries(scene, null, "24h", earlier(scene)), timeAxis(scene, "24h", 0, W), { W, H: 40, x0: 0, label: "All machines" });
+  lanes.push({ label: "Grants", sub: "Running (solid) and waiting (dashed), all machines", h: 40, svg: cnt });
   // 3..5: machines
   for (const id of HOST_ORDER) {
     const h = HOSTS[id], enf = h.kind === "enforced", r = hostReading(id, scene);
     const gs = all.filter(g => g.host === id && (g.endedAt ?? scene.now) >= ax.t0);
-    const cH = enf ? 38 : 20, cy = v => PX(2 + (1 - v / 100) * (cH - 4));
+    const cH = enf ? 44 : 20;
     let chart = "";
     if (enf) {
-      const s = cpuSeries(id, scene, "24h"), rr = runsOf(s), gap = s.find(q => q.v == null);
-      chart = `<svg class="w-svg" width="${W}" height="${cH}" role="img" aria-label="${esc(h.name)} CPU over the last 24 hours">${vg}<line class="w-grid" x1="0" x2="${W}" y1="${cy(0)}" y2="${cy(0)}"/>${gap ? `<rect x="${ax.x(gap.t)}" y="0" width="${PX(W - ax.x(gap.t))}" height="${cH}" fill="url(#bh-h)" class="w-asleepband"/>` : ""}${lineSvg(rr, ax.x, cy, "w-line2", W, cH, cy(0))}<line class="w-now" x1="${W - 1}" x2="${W - 1}" y1="0" y2="${cH}"/></svg>`;
+      chart = cpuChart(k, id, scene, "24h", { W: W + 6, H: cH, x0: 0, uid: "b" + id, grid: false, budget: false, labels: false }).svg;
     } else chart = `<svg class="w-svg" width="${W}" height="${cH}" role="img" aria-label="${esc(h.name)}: CPU is not measured"><rect x="0" y="0" width="${W}" height="${cH}" fill="url(#bh-h)" class="w-notmeasured"/><line class="w-now" x1="${W - 1}" x2="${W - 1}" y1="0" y2="${cH}"/></svg>`;
     // grants: a mark from start to end, packed in rows; waiting ones stand at now
     const rowsIn = packRows(gs.map(g => ({ ...g, queuedAt: g.startedAt })), scene.now);
@@ -69,17 +70,23 @@ ${k.meter("Allowance used in this window", A.used, { tone: "accent", out: `${A.u
 <div class="w-walk"><span class="w-walk__h">${k.ic("route", 14)}Board walk</span><span class="w-chip2">${k.ic("check", 12)}On</span><span class="w-walk__i h-num">Last ${w.last} · next ${w.next}</span><span class="w-walk__i">Started <b class="h-num">${w.started}</b></span><span class="w-walk__i ${w.needsPerson ? "w-walk__i--hi" : ""}">${k.ic("user", 12)}${w.needsPerson ? `<b class="h-num">${w.needsPerson}</b> needs a person` : "Nothing needs a person"}</span></div></section>`;
 }
 function machinesCard(k, scene) {
+  const f1 = v => (Math.round(v * 10) / 10).toString();
+  const enfs = HOST_ORDER.filter(id => HOSTS[id].kind === "enforced" && scene.sessionsUse[id] != null);
+  const sUse = enfs.reduce((a, id) => a + scene.sessionsUse[id], 0), sLim = enfs.reduce((a, id) => a + HOSTS[id].sessions, 0);
   const rows = HOST_ORDER.map(id => {
     const h = HOSTS[id], r = hostReading(id, scene), enf = h.kind === "enforced";
-    let bar = "", val = "", press = "";
-    if (enf && !r.asleep) { bar = `<span class="w-mbar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${r.cpuNow}" aria-label="${esc(h.name)} CPU ${r.cpuNow}%"><span class="w-mbar__f" style="width:${r.cpuNow}%"></span><span class="w-mbar__s" style="left:${(h.setAside / h.cpus * 100).toFixed(0)}%" title="${h.setAside} of ${h.cpus} CPUs set aside for grants"></span></span>`; val = `<b class="h-num">${r.cpuNow}%</b> CPU`; press = `Waiting for CPU: <b>${r.level}</b>`; }
-    else if (enf) { bar = `<span class="w-mbar w-mbar--no" aria-label="${esc(h.name)} is asleep"></span>`; val = `<b>Asleep</b> since ${r.since}`; press = "No reading"; }
-    else { bar = `<span class="w-mbar w-mbar--asked" role="meter" aria-valuemin="0" aria-valuemax="${h.askedLimit}" aria-valuenow="${r.held}" aria-label="${esc(h.name)}: ${r.held} of ${h.askedLimit} CPUs asked for, not measured"><span class="w-mbar__f w-mbar__f--asked" style="width:${(r.held / h.askedLimit * 100)}%"></span></span>`; val = `<b class="h-num">${r.held} of ${h.askedLimit}</b> asked`; press = "CPU not measured"; }
+    let bar = "", val = "", sub = "";
     const gl = `${r.run.length} running · ${r.waiting.length} waiting`;
-    return `<li class="w-mrow"><div class="w-mrow__id"><span class="h-mono w-mrow__n">${esc(h.name)}</span>${kindChip(k, h)}</div>${bar}<span class="w-mrow__v">${val}</span><span class="w-mrow__p">${press}</span><span class="w-mrow__g h-num">${gl}</span></li>`;
+    if (enf && !r.asleep) {
+      const p = r.parts;
+      bar = `<span class="w-mbar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${r.cpuNow}" aria-label="${esc(h.name)} CPU ${r.cpuNow}%: grants ${Math.round(p.g)}%, agent sessions ${Math.round(p.s)}%, containers ${Math.round(p.c)}%, everything else ${Math.round(p.o)}%">${["g", "s", "c", "o"].map(x => `<span class="w-mbar__p w-mbar__p--${x}" style="width:${p[x].toFixed(1)}%"></span>`).join("")}<span class="w-mbar__s" style="left:${(h.setAside / h.cpus * 100).toFixed(0)}%" title="${h.setAside} of ${h.cpus} CPUs for grants"></span></span>`;
+      val = `<b class="h-num">${r.cpuNow}%</b> CPU`;
+      sub = `Waiting for CPU: <b>${r.level}</b> · Sessions ${f1(r.sNow)} of ${h.sessions} · ${h.containers.mode === "limited" ? `Containers ${f1(r.cNow)} of ${h.containers.cpus}` : `<b>Containers not limited</b>, using ${f1(r.cNow)}`} · ${gl}`;
+    } else if (enf) { bar = `<span class="w-mbar w-mbar--no" aria-label="${esc(h.name)} is asleep"></span>`; val = `<b>Asleep</b>`; sub = `Since ${r.since}. No reading, not zero. · ${gl}`; }
+    else { bar = `<span class="w-mbar w-mbar--asked" role="meter" aria-valuemin="0" aria-valuemax="${h.askedLimit}" aria-valuenow="${r.held}" aria-label="${esc(h.name)}: ${r.held} of ${h.askedLimit} CPUs asked for, not measured"><span class="w-mbar__f w-mbar__f--asked" style="width:${(r.held / h.askedLimit * 100)}%"></span></span>`; val = `<b class="h-num">${r.held} of ${h.askedLimit}</b> asked`; sub = `CPU, sessions and containers not measured · ${gl}`; }
+    return `<li class="w-mrow"><div class="w-mrow__id"><span class="h-mono w-mrow__n">${esc(h.name)}</span>${kindChip(k, h)}</div>${bar}<span class="w-mrow__v">${val}</span><span class="w-mrow__p">${sub}</span></li>`;
   }).join("");
-  const un = Object.entries(scene.ungranted).filter(([, v]) => v);
-  return `<section class="w-card w-card--mach" aria-label="Machines"><header class="w-card__h"><h2 class="h-h3">Machines</h2><span class="w-card__s">Now</span></header><ul class="w-mlist">${rows}</ul>${un.length ? `<p class="w-mnote2">${k.ic("alert", 14)}<span>${un.map(([id, v]) => `<b>${v}</b> heavy ${v === 1 ? "job" : "jobs"} on ${HOSTS[id].name} seen without a grant`).join(", ")}. Not visible on remote-pool.</span></p>` : `<p class="w-mnote2">${k.ic("check", 14)}<span>No heavy work seen without a grant. Not visible on remote-pool.</span></p>`}</section>`;
+  return `<section class="w-card w-card--mach" aria-label="Machines"><header class="w-card__h"><h2 class="h-h3">Machines</h2><span class="w-card__s">Now · the bar is split four ways, the tick is the grants' share</span></header><ul class="w-mlist">${rows}</ul><div class="w-mnote2">${splitLegend(k)}</div><p class="w-mnote2">${k.ic("bot", 14)}<span>Agent sessions use <b>${f1(sUse)}</b> of their ${sLim} CPUs, shared by all sessions on each machine.</span></p></section>`;
 }
 
 // ---- the list under the timeline, as one table with a row that opens in place
@@ -154,12 +161,19 @@ export const cssB = String.raw`
 .w-walk__i--hi{color:var(--foreground);font-weight:600}
 .w-chip2{display:inline-flex;align-items:center;gap:4px;padding:0 8px;height:22px;border-radius:11px;background:var(--success-soft);color:var(--success-soft-foreground);font-size:var(--fs-xs);font-weight:500}
 .w-mlist{display:flex;flex-direction:column;gap:var(--s3)}
-.w-mrow{display:grid;grid-template-columns:200px minmax(90px,1fr) 108px 138px 126px;align-items:center;gap:var(--s3);font-size:var(--fs-sm)}
+.w-mrow{display:grid;grid-template-columns:200px minmax(90px,1fr) 96px;align-items:center;gap:2px var(--s3);font-size:var(--fs-sm)}
+.w-mrow__p{grid-column:2 / -1}
+.w-mbar{display:flex;overflow:hidden}
+.w-mbar__p{display:block;height:100%}
+.w-mbar__p--g{background:var(--accent)}
+.w-mbar__p--s{background-color:var(--success);background-image:repeating-linear-gradient(-45deg,var(--foreground) 0 1px,transparent 1px 4px)}
+.w-mbar__p--c{background-color:var(--warning);background-image:radial-gradient(var(--foreground) 1px,transparent 1.4px);background-size:5px 5px}
+.w-mbar__p--o{background:var(--muted)}
 .w-mrow__id{display:flex;align-items:center;gap:var(--s2);min-width:0;flex-wrap:wrap}
 .w-mrow__n{font-weight:600}
 .w-mrow__p,.w-mrow__g{color:var(--ink-2);font-size:var(--fs-xs)}
 .w-mrow__p b{color:var(--foreground)}
-.w-mbar{position:relative;display:block;height:10px;border-radius:5px;background:var(--default);overflow:visible}
+.w-mbar{position:relative;display:flex;overflow:hidden;height:12px;border-radius:6px;background:var(--default)}
 .w-mbar__f{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--accent)}
 .w-mbar__f--asked{background:var(--surface);border:1.5px dashed var(--foreground);border-radius:5px}
 .w-mbar__s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--foreground);border-radius:1px}

@@ -10,13 +10,15 @@ export const dur = m => (m >= 60 ? `${Math.floor(m / 60)}h ${String(Math.round(m
 export function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
 // ---------------------------------------------------------------- hosts
-// kind "enforced": the machine holds the limit and Hundredfold can read its CPU.
-// kind "cooperative": agents are asked; an external command runs the work on another machine. Start, end and result
-// are known; that machine's CPU is not. `cpus` and `setAside` are then "not known" and `asked` is the setting.
+// kind "enforced": the machine holds the limits and Hundredfold can read its CPU, split four ways: grants, agent sessions,
+// containers and everything else. kind "cooperative": agents are asked; an external command runs the work on another machine.
+// Start, end and result are known; that machine's CPU is not.
+// atlas-1 is the 64-CPU host of the spec: 32 for grants (8 each, at most four at once), 12 for all agent sessions together,
+// 12 for containers, 8 kept free. atlas-2 has no container limit set up.
 export const HOSTS = {
-  atlas1: { id: "atlas1", name: "atlas-1", kind: "enforced", cpus: 16, setAside: 12, base: 9, sleepsAt: null },
-  atlas2: { id: "atlas2", name: "atlas-2", kind: "enforced", cpus: 8, setAside: 6, base: 6, sleepsAt: "07:22" },
-  pool: { id: "pool", name: "remote-pool", kind: "cooperative", cpus: null, setAside: null, askedLimit: 4, base: 0, sleepsAt: null },
+  atlas1: { id: "atlas1", name: "atlas-1", kind: "enforced", cpus: 64, setAside: 32, perGrant: 8, places: 4, sessions: 12, containers: { mode: "limited", cpus: 12 }, kept: 8, sleepsAt: null },
+  atlas2: { id: "atlas2", name: "atlas-2", kind: "enforced", cpus: 16, setAside: 8, perGrant: 8, places: 1, sessions: 3, containers: { mode: "unlimited" }, kept: 5, sleepsAt: "07:22" },
+  pool: { id: "pool", name: "remote-pool", kind: "cooperative", cpus: null, setAside: null, askedLimit: 4, sleepsAt: null },
 };
 export const HOST_ORDER = ["atlas1", "atlas2", "pool"];
 
@@ -26,37 +28,40 @@ export const agentName = id => AG[id];
 // ---------------------------------------------------------------- grants, busy afternoon (now 15:10)
 // state: queued | running | finished | failed | cancelled | timed_out
 const g = (id, host, cmd, agent, todo, cpus, state, q, s, e, extra = {}) => ({ id, host, cmd, agent, todo, cpus, state, queuedAt: hm(q), startedAt: s ? hm(s) : null, endedAt: e ? hm(e) : null, ...extra });
-
+const FULL1 = "All 4 places are in use (32 of 32 CPUs)";
 export const BUSY = {
   now: hm("15:10"),
   day: "Fri 13 Dec",
+  load: 1,
   grants: [
-    // running (5)
-    g("G-4821", "atlas1", "pnpm test --filter api", "kavya", "PLT-214", 6, "running", "14:52", "14:58", null, { cpuTime: 41, lines: ["PASS  src/export/stream.test.ts", "PASS  src/export/config.test.ts", "RUN   src/export/retry.test.ts"] }),
-    g("G-4823", "atlas1", "docker build -t api .", "bram", "PLT-219", 4, "running", "14:59", "15:01", null, { cpuTime: 17 }),
-    g("G-4826", "atlas1", "tsc -b", "lena", "SUP-79", 2, "running", "15:05", "15:06", null, { cpuTime: 5 }),
-    g("G-4818", "atlas2", "python bench.py --lanes q3", "elio", "RSH-31", 4, "running", "14:48", "14:49", null, { cpuTime: 71 }),
-    g("G-4822", "pool", "cargo test --workspace", "tomas", "PLT-226", 4, "running", "14:58", "15:03", null, { cpuTime: null }),
+    // running (5): four on atlas-1, the fifth on another host
+    g("G-4832", "atlas1", "pnpm lint", "kavya", "PLT-221", 8, "running", "14:43", "14:44", null, { cpuTime: 168 }),
+    g("G-4821", "atlas1", "pnpm test --filter api", "kavya", "PLT-214", 8, "running", "14:52", "14:58", null, { cpuTime: 85, lines: ["PASS  src/export/stream.test.ts", "PASS  src/export/config.test.ts", "RUN   src/export/retry.test.ts"] }),
+    g("G-4823", "atlas1", "docker build -t api .", "bram", "PLT-219", 8, "running", "14:59", "15:01", null, { cpuTime: 62 }),
+    g("G-4826", "atlas1", "tsc -b", "lena", "SUP-79", 8, "running", "15:05", "15:06", null, { cpuTime: 29 }),
+    g("G-4818", "atlas2", "python bench.py --lanes q3", "elio", "RSH-31", 8, "running", "14:48", "14:49", null, { cpuTime: 152 }),
     // queued (7)
-    g("G-4824", "atlas1", "eslint .", "kavya", "PLT-214", 2, "queued", "14:59", null, null, { why: "All 12 CPUs set aside are in use", ahead: 0 }),
-    g("G-4825", "atlas1", "pnpm test --filter web", "bram", "PLT-219", 4, "queued", "15:04", null, null, { why: "All 12 CPUs set aside are in use", ahead: 1 }),
-    g("G-4827", "atlas1", "docker build -t web .", "lena", "SUP-79", 4, "queued", "15:07", null, null, { why: "All 12 CPUs set aside are in use", ahead: 2 }),
-    g("G-4819", "atlas2", "pytest tests/routes", "elio", "RSH-31", 4, "queued", "15:00", null, null, { why: "Needs 4 CPUs, 2 are free", ahead: 0 }),
-    g("G-4820", "atlas2", "go test ./...", "tomas", "PLT-226", 2, "queued", "15:05", null, null, { why: "Waits behind the grant above", ahead: 1 }),
-    g("G-4828", "pool", "cargo clippy --all", "tomas", "PLT-226", 2, "queued", "15:02", null, null, { why: "The 4-CPU limit is used up", ahead: 0 }),
-    g("G-4829", "pool", "cargo build --release", "tomas", "PLT-226", 4, "queued", "15:06", null, null, { why: "The 4-CPU limit is used up", ahead: 1 }),
-    // earlier this hour and before
-    g("G-4801", "atlas1", "pnpm test --filter api", "kavya", "PLT-214", 4, "finished", "14:10", "14:12", "14:31", { cpuTime: 66 }),
-    g("G-4804", "atlas1", "tsc -b", "bram", "PLT-219", 2, "finished", "14:19", "14:20", "14:26", { cpuTime: 11 }),
-    g("G-4807", "atlas1", "pnpm build", "lena", "SUP-79", 4, "failed", "14:32", "14:33", "14:41", { cpuTime: 27, exit: "Exit 1: type error in billing/export.ts" }),
-    g("G-4810", "atlas1", "docker build -t api .", "bram", "PLT-219", 4, "finished", "14:34", "14:35", "14:55", { cpuTime: 58 }),
-    g("G-4803", "atlas2", "pytest tests/export", "elio", "RSH-31", 4, "finished", "14:09", "14:10", "14:44", { cpuTime: 118 }),
-    g("G-4805", "atlas2", "python bench.py --lanes q2", "elio", "RSH-31", 2, "timed_out", "14:17", "14:18", "14:48", { cpuTime: 52, exit: "Stopped at the 30 minute limit" }),
+    g("G-4824", "atlas1", "eslint .", "kavya", "PLT-214", 8, "queued", "14:59", null, null, { why: FULL1, ahead: 0 }),
+    g("G-4825", "atlas1", "pnpm test --filter web", "bram", "PLT-219", 8, "queued", "15:04", null, null, { why: FULL1, ahead: 1 }),
+    g("G-4827", "atlas1", "docker build -t web .", "lena", "SUP-79", 8, "queued", "15:07", null, null, { why: FULL1, ahead: 2 }),
+    g("G-4833", "atlas1", "pnpm build", "kavya", "PLT-221", 8, "queued", "15:08", null, null, { why: FULL1, ahead: 3 }),
+    g("G-4834", "atlas1", "vitest run", "bram", "PLT-219", 8, "queued", "15:09", null, null, { why: FULL1, ahead: 4 }),
+    g("G-4819", "atlas2", "pytest tests/routes", "elio", "RSH-31", 8, "queued", "15:00", null, null, { why: "The one place is in use (8 of 8 CPUs)", ahead: 0 }),
+    g("G-4820", "atlas2", "go test ./...", "tomas", "PLT-226", 8, "queued", "15:05", null, null, { why: "The one place is in use (8 of 8 CPUs)", ahead: 1 }),
+    // earlier this hour
+    g("G-4801", "atlas1", "pnpm test --filter api", "kavya", "PLT-214", 8, "finished", "14:10", "14:12", "14:31", { cpuTime: 118 }),
+    g("G-4804", "atlas1", "tsc -b", "bram", "PLT-219", 8, "finished", "14:19", "14:20", "14:26", { cpuTime: 36 }),
+    g("G-4807", "atlas1", "pnpm build", "lena", "SUP-79", 8, "failed", "14:32", "14:33", "14:41", { cpuTime: 52, exit: "Exit 1: type error in billing/export.ts" }),
+    g("G-4810", "atlas1", "docker build -t api .", "bram", "PLT-219", 8, "finished", "14:34", "14:35", "14:55", { cpuTime: 121 }),
+    g("G-4803", "atlas2", "pytest tests/export", "elio", "RSH-31", 8, "finished", "14:09", "14:10", "14:17", { cpuTime: 44 }),
+    g("G-4805", "atlas2", "python bench.py --lanes q2", "elio", "RSH-31", 8, "timed_out", "14:17", "14:18", "14:48", { cpuTime: 171, exit: "Stopped at the 30 minute limit" }),
     g("G-4809", "pool", "cargo build", "tomas", "PLT-226", 2, "cancelled", "14:24", "14:25", "14:30", { exit: "Cancelled by Tomas" }),
-    g("G-4812", "pool", "cargo test", "tomas", "PLT-226", 4, "finished", "14:35", "14:36", "14:58", { cpuTime: null }),
+    g("G-4812", "pool", "cargo test --workspace", "tomas", "PLT-226", 4, "finished", "14:35", "14:36", "14:58", { cpuTime: null }),
   ],
-  // heavy work seen running with no grant, per host (null: cannot be seen)
-  ungranted: { atlas1: 2, atlas2: 0, pool: null },
+  // CPUs in use now by agent sessions (against their shared limit) and by containers
+  sessionsUse: { atlas1: 10.4, atlas2: 2.4 },
+  containersUse: { atlas1: 8.8, atlas2: 3.2 },
+  uncovered: 3, // running sessions started before work grants were turned on
   walk: { last: "15:00", next: "15:15", started: 3, needsPerson: 1 },
 };
 
@@ -64,14 +69,17 @@ export const BUSY = {
 export const QUIET = {
   now: hm("07:50"),
   day: "Sat 14 Dec",
+  load: 0.25,
   grants: [
-    g("G-4871", "atlas1", "eslint .", "kavya", "PLT-221", 2, "running", "07:41", "07:42", null, { cpuTime: 12, lines: ["Linting 1,284 files", "src/carriers/rates.ts  0 problems"] }),
-    g("G-4868", "atlas1", "pnpm test --filter api", "kavya", "PLT-221", 4, "finished", "07:03", "07:03", "07:24", { cpuTime: 71 }),
-    g("G-4866", "atlas2", "pytest tests/export", "elio", "RSH-31", 4, "finished", "06:34", "06:34", "07:10", { cpuTime: 126 }),
+    g("G-4871", "atlas1", "eslint .", "kavya", "PLT-221", 8, "running", "07:41", "07:42", null, { cpuTime: 31, lines: ["Linting 1,284 files", "src/carriers/rates.ts  0 problems"] }),
+    g("G-4868", "atlas1", "pnpm test --filter api", "kavya", "PLT-221", 8, "finished", "07:03", "07:03", "07:24", { cpuTime: 112 }),
+    g("G-4866", "atlas2", "pytest tests/export", "elio", "RSH-31", 8, "finished", "06:34", "06:34", "07:10", { cpuTime: 151 }),
     g("G-4867", "pool", "cargo test --workspace", "tomas", "PLT-226", 4, "finished", "06:12", "06:13", "06:41", { cpuTime: null }),
     g("G-4862", "pool", "cargo build --release", "tomas", "PLT-226", 4, "failed", "05:20", "05:21", "05:33", { cpuTime: null, exit: "Exit 101: the remote command could not reach the pool" }),
   ],
-  ungranted: { atlas1: 0, atlas2: null, pool: null },
+  sessionsUse: { atlas1: 2.6, atlas2: null },
+  containersUse: { atlas1: 1.4, atlas2: null },
+  uncovered: 0,
   walk: { last: "07:45", next: "08:00", started: 1, needsPerson: 0 },
 };
 
@@ -86,44 +94,67 @@ export const STATE = {
 export const STATE_ORDER = ["running", "queued", "finished", "failed", "timed_out", "cancelled"];
 
 // ---------------------------------------------------------------- CPU series (enforced hosts only)
-// returns [{ t, v }] with v in percent of the host's CPUs, or null for a gap (asleep). Never 0 for asleep.
+// Each point splits the host's CPU four ways, in percent of its CPUs: g grants, s agent sessions, c containers, o everything
+// else; v is the total. A gap is { v: null }: the host was asleep, or idle so long that measuring stopped. Never 0.
 export const RANGES = { "1h": { label: "1 h", span: 60, step: 1 }, "24h": { label: "24 h", span: 1440, step: 5 }, "7d": { label: "7 d", span: 10080, step: 30 } };
+export const PARTS = [
+  { id: "g", label: "Grants" },
+  { id: "s", label: "Agent sessions" },
+  { id: "c", label: "Containers" },
+  { id: "o", label: "Everything else" },
+];
 
-export function cpuSeries(host, scene, range) {
+export function cpuParts(host, scene, range) {
   const h = HOSTS[host];
   if (h.kind !== "enforced") return null;
   const R = RANGES[range], rand = rng(host.length * 977 + R.span);
   const out = [];
-  const sleepAt = h.sleepsAt && scene === QUIET ? hm(h.sleepsAt) : null; // minutes since midnight today
+  const sleepAt = h.sleepsAt && scene === QUIET ? hm(h.sleepsAt) : null;
+  const sUse = scene.sessionsUse[host], cUse = scene.containersUse[host];
   for (let t = scene.now - R.span; t <= scene.now; t += R.step) {
-    const abs = t; // may be negative: previous day(s)
-    const tod = ((abs % 1440) + 1440) % 1440, day = Math.floor(abs / 1440);
-    if (sleepAt != null && abs >= sleepAt) { out.push({ t, v: null }); continue; }
-    // granted work running at minute t (today only; earlier it is a daily pattern)
-    let granted = 0;
-    for (const x of scene.grants) if (x.host === host && x.startedAt != null && abs >= x.startedAt && abs < (x.endedAt ?? scene.now + 1)) granted += x.cpus * (0.82 + rand() * 0.16);
-    let v;
-    if (abs >= scene.now - 100 || (R.span <= 60)) {
-      const ug = (scene.ungranted[host] || 0) * 1.5;
-      v = ((granted + ug + h.base * 0.03 + rand() * 0.9) / h.cpus) * 100;
+    const tod = ((t % 1440) + 1440) % 1440, day = Math.floor(t / 1440);
+    if (sleepAt != null && t >= sleepAt) { out.push({ t, v: null }); continue; }
+    let g0 = 0;
+    for (const x of scene.grants) if (x.host === host && x.startedAt != null && t >= x.startedAt && t < (x.endedAt ?? scene.now + 1)) g0 += x.cpus * (0.84 + rand() * 0.14);
+    let g, s, c, o;
+    if (t >= scene.now - 100 || R.span <= 60) {
+      g = g0; s = Math.min(h.sessions, (sUse ?? 1) * (0.78 + rand() * 0.4)); c = (cUse ?? 1) * (0.7 + rand() * 0.6); if (h.containers.mode === "limited") c = Math.min(h.containers.cpus, c);
+      o = 1 + rand() * 2;
+      if (R.span <= 60) { const ramp = Math.min(1, 0.55 + 0.45 * ((t - (scene.now - 60)) / 60)); s *= scene === BUSY ? ramp : 1; c *= scene === BUSY ? ramp : 1; }
     } else {
-      const wk = ((day % 7) + 7) % 7; // 5, 6 are the weekend in this fixed calendar
-      const weekend = wk === 1 || wk === 2;
+      const weekend = ((day % 7) + 7) % 7 === 1 || ((day % 7) + 7) % 7 === 2;
       const work = tod >= 480 && tod <= 1140 ? 1 : 0.3;
       const bump = Math.sin(tod / 1440 * Math.PI * 2 - 1.9) * 0.5 + 0.5;
-      v = (weekend ? 6 : 14 + work * 42 * bump) + rand() * 14;
+      const tot = ((weekend ? 6 : 14 + work * 40 * bump) + rand() * 14) / 100 * h.cpus;
+      g = tot * 0.42; s = Math.min(h.sessions, tot * 0.2); c = tot * 0.2; o = tot * 0.18;
     }
-    out.push({ t, v: Math.max(2, Math.min(99, v)) });
+    const pg = g / h.cpus * 100, ps = s / h.cpus * 100, pc = c / h.cpus * 100, po = o / h.cpus * 100;
+    out.push({ t, g: pg, s: ps, c: pc, o: po, v: Math.max(2, Math.min(99, pg + ps + pc + po)) });
   }
-  // yesterday for the 24 h view is drawn from the same pattern; the quiet scene reads "last night was busy until 02:00"
   return out;
 }
+export const cpuSeries = (host, scene, range) => { const p = cpuParts(host, scene, range); return p && p.map(q => ({ t: q.t, v: q.v })); };
 
 // "Waiting for CPU": the share of the last minute that work was ready to run and had to wait. Enforced hosts only.
 export function pressureSeries(host, scene, range) {
   const s = cpuSeries(host, scene, range);
   if (!s) return null;
-  return s.map(p => ({ t: p.t, v: p.v == null ? null : Math.max(0, Math.min(60, (p.v - 78) * 1.15)) }));
+  return s.map(p => ({ t: p.t, v: p.v == null ? null : Math.max(0, Math.min(60, (p.v - 70) * 1.1)) }));
+}
+
+// grants running and waiting over time, on the same axis: counts per minute. `extra` adds earlier grants (running only).
+export function countSeries(scene, hostId, range, extra = []) {
+  const R = RANGES[range], out = [];
+  const pool = [...scene.grants.filter(x => !hostId || x.host === hostId), ...extra.filter(x => !hostId || x.host === hostId)];
+  for (let t = scene.now - R.span; t <= scene.now; t += Math.max(R.step, R.span / 240)) {
+    let run = 0, wait = 0;
+    for (const x of pool) {
+      if (x.startedAt != null && t >= x.startedAt && t < (x.endedAt ?? scene.now + 1)) run++;
+      if (x.queuedAt != null && t >= x.queuedAt && t < (x.startedAt ?? scene.now + 1)) wait++;
+    }
+    out.push({ t, run, wait });
+  }
+  return out;
 }
 
 export function hostReading(host, scene) {
@@ -134,13 +165,12 @@ export function hostReading(host, scene) {
   const asleep = h.sleepsAt && scene === QUIET;
   if (h.kind === "cooperative") return { host: h, run, held, waiting, cpuNow: null, press: null, level: null, asleep: false, limit: h.askedLimit };
   if (asleep) return { host: h, run: [], held: 0, waiting, cpuNow: null, press: null, level: null, asleep: true, since: h.sleepsAt };
-  const s = cpuSeries(host, scene, "1h"), p = pressureSeries(host, scene, "1h");
-  const last = s[s.length - 1].v, pr = p[p.length - 1].v;
+  const s = cpuParts(host, scene, "1h"), p = pressureSeries(host, scene, "1h");
+  const last = s[s.length - 1], pr = p[p.length - 1].v;
   const level = pr >= 15 ? "High" : pr >= 5 ? "Some" : "Low";
-  return { host: h, run, held, waiting, cpuNow: Math.round(last), press: Math.round(pr), level, asleep: false };
+  const sNow = scene.sessionsUse[host], cNow = scene.containersUse[host];
+  return { host: h, run, held, waiting, cpuNow: Math.round(last.v), parts: last, press: Math.round(pr), level, asleep: false, sNow, cNow };
 }
-
-export const SPARKS = { atlas1: "24 h peak 97%, usually 38%", atlas2: "24 h peak 91%, usually 31%" };
 
 // ---------------------------------------------------------------- Capacity (concept B): model allowance and the board walk
 export const ALLOWANCE = {
@@ -161,13 +191,13 @@ export const TICKS = [
 export function earlier(scene) {
   const rand = rng(scene.now * 7 + 13), out = [];
   for (const host of HOST_ORDER) {
-    const n = host === "pool" ? 9 : host === "atlas1" ? 22 : 13;
+    const n = host === "pool" ? 9 : host === "atlas1" ? 22 : 11;
     for (let i = 0; i < n; i++) {
       const s = scene.now - 1440 + rand() * (1440 - 75);
       const tod = ((s % 1440) + 1440) % 1440, day = tod >= 480 && tod <= 1140;
       if (!day && rand() < 0.75) continue;
       const d = 4 + rand() * 24, r = rand();
-      const cpus = [2, 4, 4, 6][Math.floor(rand() * 4)];
+      const cpus = host === "pool" ? [2, 4, 4][Math.floor(rand() * 3)] : 8;
       out.push({ host, startedAt: s, endedAt: Math.min(s + d, scene.now - 70), cpus, state: r > 0.92 ? "failed" : r > 0.88 ? "timed_out" : "finished" });
     }
   }
