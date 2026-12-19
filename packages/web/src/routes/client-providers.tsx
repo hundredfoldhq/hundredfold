@@ -1,16 +1,19 @@
 
-import { lazy, Suspense, type ReactNode } from "react"
-import { QueryClientProvider } from '@tanstack/react-query'
+import { lazy, Suspense, useEffect, type ReactNode } from "react"
+import { QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { queryClient } from '@/lib/query-client'
 import { ThemeProvider } from "@/routes/providers"
 import { SettingsProvider, DocumentTitle } from "@/routes/settings-provider"
 import { useQueryInvalidation } from '@/hooks/use-query-invalidation'
+import { prefetchSessions } from '@/hooks/use-sessions'
 import { usePhoneNotices } from '@/hooks/use-phone-notices'
 import { BrandFavicon } from '@/components/brand-favicon'
 import { GatewayProvider } from '@/hooks/use-gateway'
 import { AuthGate, AuthProvider, useAuth } from "@/routes/auth-provider"
 import { TimeZoneProvider } from "@/hooks/use-time-zone"
 import { RouteLoading } from "@/components/route-loading"
+import { opensOnCalendar } from "@/components/shell/shell-section"
+import { warmCalendar } from "@/hooks/use-calendar-warm"
 import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
@@ -33,6 +36,20 @@ export function PhoneNoticesBridge() {
   return null
 }
 
+/** Asks for what the page opens on as soon as the reader is known, ahead of the dozen reads the workspace makes once its code has
+ *  come: the calendar where it is drawn, and the sessions list, which the chat list shows and no tab is restored without. The
+ *  gateway answers one at a time, in the order it is asked: the list is by far its longest answer, so it goes after the small
+ *  reads this same commit makes, and not in front of them. */
+export function FirstReadsBridge() {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (opensOnCalendar(window.location.pathname)) warmCalendar()
+    const list = setTimeout(() => void prefetchSessions(qc))
+    return () => clearTimeout(list)
+  }, [qc])
+  return null
+}
+
 /** Which 3-letter prefixes name a live board, app-wide: a Todo id reads as a
  *  mention in a chat message, a Todo body, and a comment alike, so the answer
  *  cannot belong to one route. */
@@ -45,6 +62,8 @@ function OperatorProviders({ children }: { children: ReactNode }) {
   return (
     <SettingsProvider>
       <GatewayProvider>
+        {/* First, so that the calendar's reads are ahead of every other. */}
+        <FirstReadsBridge />
         <TodoMentionPrefixes>{children}</TodoMentionPrefixes>
         <DocumentTitle />
         <BrandFavicon />

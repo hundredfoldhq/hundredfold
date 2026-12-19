@@ -84,6 +84,13 @@ export const CREATE_LAST_ACTIVITY_INDEX = `
 CREATE INDEX IF NOT EXISTS idx_sessions_last_activity ON sessions (last_activity DESC)
 `;
 
+// Backs every read of the sessions not archived (the sidebar's list and its counts, and the delegated-activity index that each
+// session payload builds). Archived rows are kept for good, so they come to outnumber the rest many times over, and a read of the
+// others walked all of them. Partial: only what is not archived is in it.
+export const CREATE_LIVE_SESSIONS_INDEX = `
+CREATE INDEX IF NOT EXISTS idx_sessions_live ON sessions (last_activity DESC) WHERE archived_at IS NULL
+`;
+
 // Backs the children lookup (was a full-table deserialization + JS filter).
 export const CREATE_PARENT_INDEX = `
 CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions (parent_session_id)

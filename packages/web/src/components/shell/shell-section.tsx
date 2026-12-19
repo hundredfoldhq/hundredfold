@@ -85,3 +85,6 @@ export function rememberSidebarSection(section: string): void {
 export function sectionForPath(pathname: string): string {
   return pathname.replace(/^\/+/, '').split('/')[0] ? lastSidebarSection() : CHATS_SECTION
 }
+
+/** Whether the page at `pathname` draws the calendar as it opens: its tab, or its sidebar beside another page. */
+export const opensOnCalendar = (pathname: string): boolean => pathname === '/calendar' || sectionForPath(pathname) === CALENDAR_SECTION
