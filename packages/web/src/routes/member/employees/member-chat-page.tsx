@@ -39,6 +39,7 @@ function Message({ message, isDark }: { message: MemberChatMessageWire; isDark: 
         <MarkdownView content={message.content} isDark={isDark} density="compact" />
       </div>
       {message.queued && <span className="px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Waiting for its turn</span>}
+      {message.cutOff && <span data-testid={`cut-off-${message.id}`} className="px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Cut off</span>}
     </li>
   )
 }

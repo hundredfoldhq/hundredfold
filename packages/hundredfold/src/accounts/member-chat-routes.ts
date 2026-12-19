@@ -13,6 +13,7 @@ import { messageBodyError } from "../shared/message-body.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { ownChatOf, ownChatToWriteIn } from "./member-chat-access.js";
+import { CUT_OFF, liveHeadOf } from "./member-chat-live.js";
 import { REMOVED_EMPLOYEE, UNREADABLE_EMPLOYEE_NAME } from "../gateway/own-employee-words.js";
 import { makeStanding } from "./member-employees-routes.js";
 import { chatEmployeeStanding, chatKind, chatState, wordsOfMessage } from "./member-chat-view.js";
@@ -121,18 +122,26 @@ function ownChat(ctx: MemberRouteContext): Session | undefined {
   return session;
 }
 
-/** `GET /api/member/chats/:id?before=<message id>&limit=`: the chat, and its words (not how the turn ran) newest last. */
+/**
+ * `GET /api/member/chats/:id?before=<message id>&limit=`: the chat, and its words (not how the turn ran) newest last. While a turn runs it also
+ * carries `liveStream`, the words written so far (`member-chat-live.ts`), read in the same tick as the rows, for the page to join with `chat:delta`.
+ */
 function openChat(ctx: MemberRouteContext): void {
   const session = ownChat(ctx);
   if (!session) return;
   const query = ctx.route.url.searchParams;
   const page = getMessagePage(session.id, { before: query.get("before") ?? undefined, limit: pageSize(query.get("limit")), withoutThinking: true });
   const waiting = pendingTurnMessageIds(session.id, session.sessionKey || session.sourceRef || session.id);
+  const live = liveHeadOf(session);
   json(ctx.res, {
     chat: chatView(ctx, session),
     messages: page.messages.filter((message) => SHOWN_ROLES.has(message.role) && !message.toolCall && !message.partial)
-      .map((message) => ({ id: message.id, role: message.role, content: wordsOfMessage(message.role, message.content), timestamp: message.timestamp, ...(waiting.has(message.id) ? { queued: true } : {}) })),
+      .map((message) => ({
+        id: message.id, role: message.role, content: wordsOfMessage(message.role, message.content), timestamp: message.timestamp,
+        ...(waiting.has(message.id) ? { queued: true } : {}), ...(message.meta?.turnOutcome === CUT_OFF ? { cutOff: true } : {}),
+      })),
     hasOlder: page.hasOlder,
+    ...(live ? { liveStream: live } : {}),
   });
 }
 
