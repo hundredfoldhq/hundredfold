@@ -53,6 +53,7 @@ import { OlderPageRow } from './older-page-row'
 import { useVirtualBlockOffset } from './virtual-block-offset'
 import { captureVisibleAnchor, OLDER_LOAD_THRESHOLD_PX, type ScrollAnchor } from '@/lib/scroll-anchor'
 import { formatTimestamp, shouldShowTimestamp, TimestampDivider } from './message-timestamps'
+import { tabLayoutMinWidth } from '@/lib/tab-layout-width'
 
 export { formatMessage, isFilePath, parseFenceLang } from './message-markdown'
 export { TimestampDivider } from './message-timestamps'
@@ -1263,7 +1264,7 @@ export function ChatMessages({
         .user-msg-bubble { max-width: 90%; overflow-wrap: break-word; word-break: break-word; }
         .notification-msg-bubble { overflow-wrap: break-word; word-break: break-word; white-space: pre-wrap; }
         .assistant-msg-row { padding: 0 var(--space-3) !important; }
-        @media (min-width: 1024px) {
+        @media (min-width: ${tabLayoutMinWidth()}px) {
           .assistant-msg-bubble { max-width: 100%; }
           .user-msg-bubble { max-width: 82%; }
           .assistant-msg-row { padding: 0 var(--space-8) !important; }

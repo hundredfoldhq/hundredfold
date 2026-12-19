@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { act } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { startWindowChrome } from '../window-chrome-state'
 import { fakeWindow, installBridge, removeBridge } from './bridge'
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
+
+const chromeCss = readFileSync(path.resolve(__dirname, '../window-chrome.css'), 'utf8')
 
 describe('the window state the stylesheet keys on', () => {
   let stop: (() => void) | undefined
@@ -33,6 +37,31 @@ describe('the window state the stylesheet keys on', () => {
     await flush()
     expect('windowFullscreen' in document.documentElement.dataset).toBe(false)
     expect('windowMaximized' in document.documentElement.dataset).toBe(true)
+  })
+
+  it('rounds the corners only where the shell leaves them to the page, and never in a window that fills the screen', async () => {
+    const window_ = fakeWindow()
+    installBridge('linux', { ...window_.controls, roundedCorners: true })
+    stop = startWindowChrome()
+    expect(document.documentElement.dataset.windowCorners).toBe('rounded')
+    const rule = /([^{}]*)\{\s*clip-path: inset\(0 round var\(--window-corner-radius\)\);/.exec(chromeCss)![1].replace(/\/\*[\s\S]*?\*\//g, '').trim()
+    const rounded = () => document.documentElement.matches(rule)
+    await flush()
+    expect(rounded()).toBe(true)
+    window_.resizeTo({ maximized: true, fullscreen: false })
+    await flush()
+    expect(rounded()).toBe(false)
+    window_.resizeTo({ maximized: false, fullscreen: true })
+    await flush()
+    expect(rounded()).toBe(false)
+    window_.resizeTo({ maximized: false, fullscreen: false })
+    await flush()
+    expect(rounded()).toBe(true)
+    stop()
+    // macOS and Windows round their own windows, and a Linux screen with no compositor cannot show a clear corner.
+    installBridge('windows', { ...window_.controls, roundedCorners: false })
+    stop = startWindowChrome()
+    expect(document.documentElement.dataset.windowCorners).toBeUndefined()
   })
 
   it('stops listening and clears the document when stopped', async () => {

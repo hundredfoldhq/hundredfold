@@ -26,6 +26,8 @@ function publish(next: Pick<WindowChromeState, 'maximized' | 'fullscreen'>): voi
 /** The attributes the stylesheet keys on (window-chrome.css), so rows that are not React's can follow too. */
 function reflectOnDocument(state: WindowChromeState): void {
   const root = document.documentElement
+  if (state.kind && currentWindowControls()?.roundedCorners) root.dataset.windowCorners = 'rounded'
+  else delete root.dataset.windowCorners
   if (state.kind) root.dataset.windowChrome = state.kind
   else delete root.dataset.windowChrome
   if (state.fullscreen) root.dataset.windowFullscreen = ''
