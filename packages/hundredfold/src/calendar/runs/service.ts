@@ -2,6 +2,7 @@ import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { heldRunVerdict, VERSION_UNREADABLE, type HeldRunVerdict } from "../../sessions/held/turn-gate.js";
+import { TRY_LATER } from "../../sessions/held/failure.js";
 import { TOOLS_NOT_ATTACHED } from "../../sessions/held/handover.js";
 import { onGateSettled, retryDelayMs, NOT_AVAILABLE } from "../../sessions/held/version-gate.js";
 import { createHash } from "node:crypto";
@@ -728,13 +729,17 @@ export class CalendarRuns {
   }
 }
 
-/** The run's words for its record, with what it decided against where that was a choice (FR-057). */
-/** Why a run whose session came to rest without a submit failed. A run whose tools never came says so in its summary. */
+/**
+ * Why a run whose session came to rest without a submit failed. A run whose tools never came says so in its summary; a board
+ * member's is held, and its session is told only to try later, which is said for that reason alone.
+ */
 function failureOf(session: Session): { failReason: StoredFailReason; summary?: string } {
   if (session.status !== "error") return { failReason: "no_submit" };
-  return session.lastError?.includes(TOOLS_NOT_ATTACHED) ? { failReason: "session_error", summary: TOOLS_NOT_ATTACHED } : { failReason: "session_error" };
+  const toolsMissing = [TOOLS_NOT_ATTACHED, TRY_LATER].some((words) => session.lastError?.includes(words));
+  return { failReason: "session_error", ...(toolsMissing ? { summary: TOOLS_NOT_ATTACHED } : {}) };
 }
 
+/** The run's words for its record, with what it decided against where that was a choice (FR-057). */
 function summaryOf({ summary, decidedAgainst }: SubmitBody): string {
   if (decidedAgainst.length === 0) return summary;
   return `${summary}\n\nDecided against:\n${decidedAgainst.map((item) => `- ${item}`).join("\n")}`;

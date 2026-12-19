@@ -516,12 +516,15 @@ describe("what closes one", () => {
     expect(rows().at(-1)).toMatchObject({ status: "failed", fail: "session_error" });
   });
 
-  it("says its tools did not attach when that is why its session failed", async () => {
+  it.each(["TOOLS_NOT_ATTACHED", "TRY_LATER"] as const)("says its tools did not attach when that is why its session failed: %s", async (words) => {
     const { notifySessionSettled } = await import("../../sessions/settled-listeners.js");
     const { TOOLS_NOT_ATTACHED } = await import("../../sessions/held/handover.js");
+    // A board member's run is held, and what its session says is the held chat's own words.
+    const { TRY_LATER } = await import("../../sessions/held/failure.js");
+    const lastError = { TOOLS_NOT_ATTACHED, TRY_LATER }[words];
     await placedTodo("x");
     await fireRun(h);
-    notifySessionSettled({ ...h.spawned[0]!.session, status: "error", lastError: TOOLS_NOT_ATTACHED, totalCost: 0 });
+    notifySessionSettled({ ...h.spawned[0]!.session, status: "error", lastError, totalCost: 0 });
     expect(rows()[0]).toMatchObject({ status: "failed", fail: "session_error" });
     const { readRun } = await import("../runs/store.js");
     const id = h.db.prepare("SELECT id FROM calendar_runs").pluck().get() as string;

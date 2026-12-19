@@ -18,7 +18,10 @@ export const HANDOVER_LIMIT_MS = 20_000;
  */
 export const HANDOVER_SETTLE_MS = 250;
 
-/** Why a turn failed whose tools never came, in the words its session and its record carry. */
+/**
+ * Why a turn failed whose tools never came, in the words its session and its record carry. Stored scheduler runs are told
+ * apart by this exact text (calendar/runs/store.ts `FAIL_REASON_SQL`): reworded, the old ones read as any failed session.
+ */
 export const TOOLS_NOT_ATTACHED = "The gateway's tools did not reach the engine, so the turn was stopped.";
 
 interface Wait {

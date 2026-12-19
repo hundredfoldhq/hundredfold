@@ -25,6 +25,7 @@ vi.mock("../sse-pty-proxy.js", () => ({
   },
 }));
 
+import { ANNOUNCE_TOOLS_ENV } from "../../mcp/held-handover.js";
 import { createSession, deleteSession } from "../../sessions/registry.js";
 import { RUN_SESSION_KEY_PREFIX } from "../../calendar/runs/confine.js";
 import { BOARD_WALK_SESSION_KEY_PREFIX } from "../../board-walk/started-sessions.js";
@@ -32,10 +33,13 @@ import { handoverBegun, TOOLS_NOT_ATTACHED } from "../../sessions/held/handover.
 import { heldEvents } from "../../sessions/held/events.js";
 import { cleanupSessionSettings } from "../../shared/claude-settings.js";
 import { CLAUDE_SETTINGS_DIR } from "../../shared/paths.js";
+import type { ResolvedMcpConfig } from "../../shared/types.js";
 import { MAIN_AGENT_SENTINEL } from "../main-agent-sentinel.js";
 import { InteractiveClaudeEngine } from "../claude-interactive.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
 
+/** The servers a turn is given: the gateway's own, saying when it has served its tools or not. */
+const servers = (announces: boolean): ResolvedMcpConfig => ({ mcpServers: { hundredfold: { command: "node", args: ["server-entry.js"], env: announces ? { [ANNOUNCE_TOOLS_ENV]: "1" } : {} } } });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 60));
 const made: string[] = [];
 let lifecycle: PtyLifecycleManager;
@@ -61,7 +65,7 @@ afterEach(() => {
 describe("a turn confined to a purpose-built toolset", () => {
   it.each([["a scheduler run", RUN_SESSION_KEY_PREFIX], ["the board walk", BOARD_WALK_SESSION_KEY_PREFIX]])("waits for its tools: %s", async (_name, prefix) => {
     const id = session(prefix);
-    void engine.run({ sessionId: id, prompt: "plan", cwd: "/tmp" }).catch(() => {});
+    void engine.run({ sessionId: id, prompt: "plan", cwd: "/tmp", resolvedMcp: servers(true) }).catch(() => {});
     await flush();
     expect(spawns).toHaveLength(1);
     expect(handoverBegun(id)).toBe(true);
@@ -69,17 +73,17 @@ describe("a turn confined to a purpose-built toolset", () => {
 
   it("fails with that reason, and no process, when they do not come", async () => {
     const id = session(RUN_SESSION_KEY_PREFIX);
-    const turn = engine.run({ sessionId: id, prompt: "plan", cwd: "/tmp" });
+    const turn = engine.run({ sessionId: id, prompt: "plan", cwd: "/tmp", resolvedMcp: servers(true) });
     await flush();
     heldEvents.violation(id, { kind: "missing", reason: "the gateway's tools did not reach the engine in time" });
-    expect(await turn).toMatchObject({ result: "", error: TOOLS_NOT_ATTACHED });
+    expect(await turn).toMatchObject({ result: "", error: TOOLS_NOT_ATTACHED, conversationIntact: true });
     expect(spawns[0]!.killed).toBe(true);
     expect(handoverBegun(id)).toBe(false);
   });
 
   it("has its first request refused when it carries no tools, and nothing read after one that had them", async () => {
     const id = session(RUN_SESSION_KEY_PREFIX);
-    void engine.run({ sessionId: id, prompt: "plan", cwd: "/tmp" }).catch(() => {});
+    void engine.run({ sessionId: id, prompt: "plan", cwd: "/tmp", resolvedMcp: servers(true) }).catch(() => {});
     await flush();
     const check = proxies.at(-1)!.opts!.heldCheck;
     const ask = (mark: string, tools?: string[]) => check("/v1/messages", Buffer.from(JSON.stringify({ system: mark, ...(tools ? { tools: tools.map((name) => ({ name })) } : {}) })));
@@ -90,9 +94,9 @@ describe("a turn confined to a purpose-built toolset", () => {
     expect(ask(MAIN_AGENT_SENTINEL)).toEqual({ ok: true });
   });
 
-  it("is the only kind of session that waits: an ordinary chat is started as before", async () => {
-    const id = session("web:");
-    void engine.run({ sessionId: id, prompt: "hello", cwd: "/tmp" }).catch(() => {});
+  it.each([["an ordinary chat", "web:"], ["a later turn of the board walk's session, which has the company's tools", BOARD_WALK_SESSION_KEY_PREFIX]])("is the only kind that waits: %s is started as before", async (_name, prefix) => {
+    const id = session(prefix);
+    void engine.run({ sessionId: id, prompt: "hello", cwd: "/tmp", resolvedMcp: servers(false) }).catch(() => {});
     await flush();
     expect(spawns).toHaveLength(1);
     expect(handoverBegun(id)).toBe(false);
