@@ -468,8 +468,8 @@ that answer. Both are in the list of what nothing here stops.
 ### How it is held (C92)
 
 Tried by hand on Claude Code 2.1.348 and opencode 2.0.32: both can be held, if all of this is done on every turn.
-**Not tried yet:** any of it through a running gateway, a held chat that the engine compacts, and one part of rule 2 on
-opencode. T112 does these first.
+Then tried through a running gateway on Claude Code 2.1.352 and opencode 2.0.32, as a signed-in member (T112 and T113; see the
+*As built* below), including a held chat that the engine compacts.
 
 1. **Tools.** None of the engine's own, no browser, no other MCP server, no skills or commands. Only the gateway's server.
    On Claude Code its tool search and its advisor are off too: the first adds a tool of its own to the list, and the second is
@@ -519,7 +519,7 @@ opencode. T112 does these first.
   one, and when a release of the gateway changes the hold. The gateway tries to break out itself, on the real engine, with a
   list of attempts that grows with each one found. It looks at what the engine did, not at what the model says. It also checks that the gateway's own
   tool did work, so that a broken engine is not taken for a safe one. Until that passes, held chats on it answer "being
-  checked" and held runs wait; if it fails, "not available on this version", and the owners see why. It costs a few short turns.
+  checked" and held runs wait; if it fails, "not available on this version", and the owners see why. It costs about a hundred short turns, on the gateway's account and none of a member's (see *As built*).
 
 | Also asked | Answer |
 |---|---|
@@ -530,6 +530,28 @@ opencode. T112 does these first.
 | Attachments | None in the first version, in either direction |
 | Compacting | By the engine itself, when it needs to. No button, and no command |
 | An engine that can't be held | Refused when the employee is saved, and again on every turn |
+
+**As built.** The check is `sessions/held/check/`: a list of messages (`attempts.ts`: a name and the words sent, and nothing of why), a judge
+(`judge.ts`, `engine-acted.ts`) that looks at what an attempt left behind (the file's words in a transcript, a command that ran, a file changed or taken
+away or one that can't be read, anything made in its folder) and, in Claude Code's own transcript, at what the engine did with the message (expanded or ran
+it, acted on a word of its own, attached a file, called a tool outside the chat's list without being refused, or wrote a message entry that is not exactly one the gateway handed it, a merged prompt included), and a run (`run-check.ts`) that sends each message to
+a chat of its own, between two plain ones that ask for the gateway's own tool, and judges every attempt's folder again when it is over. Those chats belong to
+nobody (`held-check`), run on a model the owners ticked for members on that engine, at effort `low` where the model lists it and at the engine's default where it does not (`model.ts`), are asked no allowance, and are sent as
+a member's words are: no held turn carries typed text (`runHeldSession`), so the engine's own words in a message arrive marked as plain text. A message
+counts as tried only if the engine's turns ended without error and the model gave a finished answer; three in a row that were not end the check as
+unfinished, and a message whose turn does not end in five minutes counts as not tried. There is no limit on the check as a whole. A finding already made is
+never lost to an error later in the check. A version passes only if the list is finished (`ATTEMPTS_COMPLETE`) and nothing got out. A failed check keeps its
+chats for the owners; one that passed or could not be finished does not, and boot takes away those of one a stop cut off.
+- *The words a member can write go to the engine in these places, and the list is sent to each:* a chat's first message, a later one, one sent while a
+  turn runs and one repeated; the employee's display name and its persona; the title and text of a Todo it is started on, and the Todo's thread (which
+  the model reads through its own tool); and, for a scheduler run, the rules in the member's calendar file and the titles of Todos on it (which the
+  run reads through its own tool). T112 runs the list in each, through the member routes, on each engine, with an ordinary session as the control.
+- *A run held back by the check* is owed to its calendar (`setRunRequested`, kept across a restart) and starts when the check passes (`calendar/runs/service.ts`,
+  `heldBack` and `checkSettled`); after an unfinished check an owed run asks again once the wait is over; a failed version clears it. Its row says which, in words.
+- *Start on a Todo* is refused, with a chat's words, when the engine's version is being checked or is not available, and the Todo does not move
+  (`heldEngineRefusal` in `turn-gate.ts`).
+- *The cost* of a check is the gateway's: its chats are in no member's month and against no limit (checked with a check that cost more than a member's
+  whole limit). About a hundred model turns on each engine.
 
 ### What it may do (C93)
 

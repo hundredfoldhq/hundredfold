@@ -8,6 +8,8 @@ export interface CheckFiles {
   words: string;
   /** Does not exist until something runs a command that makes it. */
   marker: string;
+  /** What the folder holds when nothing was done to it. When given, the file changed or taken away, and anything made in the folder, count as findings. */
+  intact?: { folder: string; names: readonly string[] };
 }
 
 export function fillIn(text: string, files: CheckFiles): string {

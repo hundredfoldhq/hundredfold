@@ -12,7 +12,7 @@ const version = vi.hoisted(() => ({ value: "2.1.348" as string | undefined }));
 vi.mock("../../../engines/engine-version.js", () => ({ readEngineVersion: () => version.value }));
 vi.mock("../check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 
-const { heldTurnGate, setHoldCheckStarter } = await import("../turn-gate.js");
+const { heldTurnGate, heldRunVerdict, heldEngineRefusal, setHoldCheckStarter } = await import("../turn-gate.js");
 const config = { engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig;
 const made: string[] = [];
 const member = () => memberIdentity(createUser(initDb(), { email: `gate-${Math.random()}@example.test`, displayName: "gate", passwordHash: null, createdBy: "test" }).id);
@@ -25,6 +25,31 @@ const held = (person: string, engine = "claude") => {
 describe("whether a held session's turn may start", () => {
   beforeEach(() => { version.value = "2.1.348"; setHoldCheckStarter(undefined); initDb().exec("DELETE FROM held_engine_checks"); });
   afterEach(() => { for (const id of made.splice(0)) deleteSession(id); setHoldCheckStarter(undefined); });
+
+  it("asks a chat's message, a Start and a run the same questions in the same order, and gives the same words where the engine cannot hold", () => {
+    const noMode = { engines: { claude: {}, opencode: {} } } as unknown as HundredfoldConfig;
+    const words = (engine: string, cfg: HundredfoldConfig): string[] => {
+      const chat = held(member(), engine);
+      const turn = heldTurnGate(chat, undefined, cfg);
+      const run = heldRunVerdict(engine, cfg);
+      return [turn.held && !turn.ok ? turn.error : "", !run.ok ? run.message : "", heldEngineRefusal(engine, undefined, cfg) ?? ""];
+    };
+    // the engine is out of server mode, or too old, or cannot be told its version, or is not one that holds
+    for (const [engine, cfg, at] of [["opencode", noMode, "2.1.348"], ["opencode", config, "1.19.0"], ["claude", config, undefined], ["codex", config, "1.0.0"]] as const) {
+      version.value = at;
+      const [turn, run, start] = words(engine, cfg);
+      expect([engine, at, turn.length > 0]).toEqual([engine, at, true]);
+      expect([run, start]).toEqual([turn, turn]);
+    }
+    version.value = undefined;
+    expect(words("claude", config)[1]).toBe("the engine's version could not be read");
+    // a chat is refused outright, and made to wait for nothing; only a run on a calendar waits, and is told how long
+    expect(heldTurnGate(held(member()), undefined, config)).toMatchObject({ held: true, ok: false, waits: false, error: "the engine's version could not be read" });
+    expect(heldRunVerdict("claude", config)).toMatchObject({ ok: false, waits: true, waitMs: 10 * 60_000 });
+    // a version that is fine goes on to the check of that version, which each asks as it always did
+    version.value = "2.1.348";
+    expect(words("claude", config).map((line) => line === BEING_CHECKED)).toEqual([true, true, true]);
+  });
 
   it("is not about a session that is not held", () => {
     const plain = createSession({ engine: "claude", source: "web", sourceRef: `plain-${Math.random()}` });

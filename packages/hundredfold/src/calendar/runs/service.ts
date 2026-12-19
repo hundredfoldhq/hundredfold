@@ -1,7 +1,8 @@
 import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from "../../sessions/held/allowance-check.js";
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
-import { heldEngineMayRun } from "../../sessions/held/turn-gate.js";
+import { heldRunVerdict, VERSION_UNREADABLE, type HeldRunVerdict } from "../../sessions/held/turn-gate.js";
+import { onGateSettled, retryDelayMs, NOT_AVAILABLE } from "../../sessions/held/version-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
 import type { HookActor } from "../../board-hooks/types.js";
@@ -184,6 +185,7 @@ export class CalendarRuns {
       addWorkItemEventFollower((event) => this.quietly("a Todo change", () => this.todoChanged(event))),
       addSessionSettledListener((session) => this.quietly("a settled session", () => this.settled(session))),
       addLateTurnCostListener((sessionId) => this.quietly("a late cost", () => this.costed(sessionId))),
+      onGateSettled((engine, _version, status, unfinished) => this.quietly("a check of an engine", () => this.checkSettled(engine, status, unfinished))),
     ];
     if (this.enabled()) for (const owner of requestedOwners(db)) this.arm(owner);
   }
@@ -277,9 +279,9 @@ export class CalendarRuns {
     if (!runningRun(db, owner)) this.arm(owner);
   }
 
-  private arm(owner: string): void {
+  private arm(owner: string, waitMs?: number): void {
     clearTimeout(this.timers.get(owner)?.timer);
-    const quietMs = this.options.quietMs ?? RUN_QUIET_MS;
+    const quietMs = waitMs ?? this.options.quietMs ?? RUN_QUIET_MS;
     const timer = setTimeout(() => {
       this.timers.delete(owner);
       void this.fireQuietly(owner, this.triggers.get(owner) ?? "edit");
@@ -439,9 +441,54 @@ export class CalendarRuns {
       this.tellOverCap(owner, cap, timeZone);
     }
     // A run on a board member's calendar is held: it waits for the check of the engine's version, as it waits for an engine out of allowance.
-    const heldWait = standingOf(db, owner) === "member" && !heldEngineMayRun(runner.engine, config);
-    const reason = cap ?? (runnerRefusal(config, runner, this.now()) || heldWait ? "engine_unavailable" : null);
-    return reason ? this.skip(owner, trigger, reason, fingerprint) : undefined;
+    const refused = cap ?? (runnerRefusal(config, runner, this.now()) ? "engine_unavailable" : null);
+    if (refused) return this.skip(owner, trigger, refused, fingerprint);
+    const verdict = standingOf(db, owner) === "member" ? heldRunVerdict(runner.engine, config) : { ok: true as const };
+    return verdict.ok ? undefined : this.heldBack(owner, trigger, fingerprint, verdict);
+  }
+
+  /**
+   * A run held back by the check of its engine's version. While the version is being checked the run stays owed (`setRunRequested`, kept across a
+   * restart) and nothing is armed: it starts when the check passes, or is tried again once the wait after an unfinished check is over. A version
+   * that cannot be run on clears it. The row says which, in words, and one run that was already said so is not said again.
+   */
+  private heldBack(owner: string, trigger: RunTrigger, fingerprint: string, verdict: Exclude<HeldRunVerdict, { ok: true }>): FireResult {
+    const db = initDb();
+    clearTimeout(this.timers.get(owner)?.timer);
+    this.timers.delete(owner);
+    if (verdict.waits) {
+      this.triggers.set(owner, trigger);
+      setRunRequested(db, owner, this.at());
+      // With no check running the run is asked again for what is left of the wait after an unfinished one (from the check's own record, so a
+      // calendar edit or a restart during it neither loses it nor pushes it back); while a check runs it says when it ends.
+      if (verdict.waitMs !== undefined) this.arm(owner, Math.max(verdict.waitMs, this.options.quietMs ?? RUN_QUIET_MS));
+    } else {
+      this.triggers.delete(owner);
+      setRunRequested(db, owner, null);
+    }
+    // A version that failed its check says so; an engine that cannot hold a chat says why, in the words a Start gets.
+    const why = heldBackWords(verdict);
+    const last = db.prepare("SELECT skip_reason AS reason, summary FROM calendar_runs WHERE owner = ? ORDER BY rowid DESC LIMIT 1").get(owner) as { reason: string | null; summary: string | null } | undefined;
+    if (last?.reason === "engine_unavailable" && last.summary === why) return { skipped: "engine_unavailable", why };
+    return this.skip(owner, trigger, "engine_unavailable", fingerprint, why);
+  }
+
+  /** The board members whose runs wait for a check of this engine: owed a run, their runs on, and a planner that runs on it. */
+  private waitingFor(engine: string): string[] {
+    const db = initDb();
+    const config = this.options.config();
+    const runsOn = (owner: string): boolean => resolveRunner(config, checkConfig(config, owner).settings, this.options.job?.()).engine === engine;
+    return requestedOwners(db).filter((owner) => standingOf(db, owner) === "member" && !this.runsOff(owner) && runsOn(owner));
+  }
+
+  /** A check of an engine ended. The member runs it held back go ahead on a pass and wait out the delay on an unfinished one; on a pass or a fail alike they are asked again, and the version installed then decides (a failed one drops the run). */
+  private checkSettled(engine: string, status: "passed" | "failed" | "unfinished", unfinished: number): void {
+    if (!this.enabled()) return;
+    for (const owner of this.waitingFor(engine)) {
+      // A version that failed need not be the one installed now (an old one's check may end late): the run is asked again and the version that is installed decides.
+      if (status === "unfinished") this.arm(owner, retryDelayMs(unfinished));
+      else this.arm(owner);
+    }
   }
 
   private skip(owner: string, trigger: RunTrigger, reason: SkipReason, fingerprint = "", summary?: string): FireResult {
@@ -688,4 +735,11 @@ function describe(result: FireResult | undefined): string {
   if (!result) return "nothing";
   if ("runId" in result) return "a run started";
   return "followUp" in result ? "a run in progress" : `skipped (${result.skipped})`;
+}
+
+/** What a run held back by its engine's check says in its row: that it waits (for the check, or to read the engine's version again), that this version failed, or why the engine can never hold a chat (the words a Start gets). */
+function heldBackWords(verdict: { waits: boolean; message: string }): string {
+  if (verdict.waits && verdict.message === VERSION_UNREADABLE) return "the version of the engine it runs on could not be read, and the run is tried again by itself";
+  if (verdict.waits) return "the engine it runs on is being checked, and the run starts by itself when that is done";
+  return verdict.message === NOT_AVAILABLE ? "this version of the engine it runs on is not available" : verdict.message;
 }

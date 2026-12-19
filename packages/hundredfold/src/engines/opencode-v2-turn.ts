@@ -1,4 +1,5 @@
 import { checkHeldOpencodeSession, toolOutsideList } from "./opencode-held.js";
+import { markAnswering } from "../sessions/held/handed.js";
 import type { HeldViolation } from "../sessions/held/failure.js";
 import type { EngineResult, EngineRunOpts, ForegroundWork, SteerOutcome, StreamDelta } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
@@ -959,6 +960,8 @@ export class OpencodeV2ServerTurn {
 
   /** Every line an event makes, in order. */
   private feedEvent(event: V2Event): void {
+    // The check of a version needs to know that a held turn is answering while it does (the text itself reaches the chat when it has ended).
+    if (this.opts.held && (event.type === "session.text.delta" || event.type === "session.reasoning.delta")) markAnswering(this.opts.held.sessionId);
     for (const line of this.lines.linesFor(event)) this.feed(line);
   }
 

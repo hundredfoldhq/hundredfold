@@ -14,6 +14,7 @@ const meanwhile = vi.hoisted(() => ({ act: undefined as (() => void) | undefined
 vi.mock("../../sessions/held/turn-gate.js", async (original) => ({
   ...await original<object>(),
   heldEngineMayRun: () => { meanwhile.act?.(); return true; },
+  heldRunVerdict: () => { meanwhile.act?.(); return { ok: true }; },
 }));
 
 /** A run on a member's calendar is always held: a run is never made as an ordinary one because the person's standing was lost or unreadable. */

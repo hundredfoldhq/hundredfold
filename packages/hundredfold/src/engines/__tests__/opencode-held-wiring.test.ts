@@ -132,6 +132,26 @@ describe("a held opencode session's message", () => {
   });
 });
 
+describe("a check chat's turn on opencode", () => {
+  it("is marked as answering once its answer streams, and only for the check's own chats, so the check can send a message into the answer", async () => {
+    const { HOLD_CHECK_PERSON } = await import("../../sessions/held/held-sessions.js");
+    const { isAnswering, rememberHanded, forgetHanded } = await import("../../sessions/held/handed.js");
+    const own = createSession({ engine: "opencode", source: "held-check", sourceRef: `opencode-wiring-${Math.random()}`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] } }).id;
+    made.push(own);
+    rememberHanded(own, heldMessage("hello"));
+    expect(isAnswering(own)).toBe(false);
+    await engine.run(heldOpts(own, "hello"));
+    expect(isAnswering(own)).toBe(true);
+    // the next turn has not begun to answer
+    rememberHanded(own, heldMessage("and again"));
+    expect(isAnswering(own)).toBe(false);
+    forgetHanded(own);
+    const members = heldChat();
+    await engine.run(heldOpts(members, "hello"));
+    expect(isAnswering(members)).toBe(false);
+  });
+});
+
 describe("a call a held opencode session's model makes", () => {
   it("to a tool outside the session's list ends the turn with nothing of its answer", async () => {
     const id = heldChat();

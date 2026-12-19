@@ -8,6 +8,8 @@ import type { PersonalWorld } from "./personal-world.js";
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-take-back-"));
 
 vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
+// The engine's version has passed its check: a start on one that has not is refused first (member-todo-start-held.test.ts).
+vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => "9.9.9" }));
 
 /**
  * What a board member does by hand with a Todo their own employee holds, on their own personal board: a start the assistants
@@ -45,6 +47,7 @@ beforeAll(async () => {
   await w.makePersonalEmployee(h, deeBoard, `user:${dee.userId}`, DEES);
   await w.reloadOrg(h);
   expect((await allow(cleo, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
+  (await import("../../sessions/held/version-gate.js")).writeGate("claude", "9.9.9", "passed");
   registry = await import("../../sessions/registry.js");
   store = await import("../../work-items/store.js");
   (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();

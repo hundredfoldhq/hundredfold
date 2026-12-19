@@ -38,6 +38,7 @@ import { listSessionsByWorkItem } from "../sessions/registry.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { checkMemberTurn } from "../sessions/held/allowance-check.js";
 import { modelOfTurn } from "../sessions/held/allowance-turn.js";
+import { heldEngineRefusal } from "../sessions/held/turn-gate.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
@@ -388,7 +389,7 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
 }
 
 /**
- * Asked before anything starts, as before a chat: assistants off, no limit left, or a model no longer ticked would only turn the Todo blocked a moment
+ * Asked before anything starts, as before a chat: assistants off, no limit left, a model no longer ticked, or an engine whose version is being checked or not available would only turn the Todo blocked a moment
  * later, with the reason where the member does not look. The refusal's words and reason, or undefined.
  */
 function assistantsRefusal(ctx: MemberRouteContext, db: DatabaseType, assignee: string): { error: string; code: string } | undefined {
@@ -398,7 +399,10 @@ function assistantsRefusal(ctx: MemberRouteContext, db: DatabaseType, assignee: 
   const verdict = checkMemberTurn(db, config, {
     person: memberIdentity(ctx.principal.userId), toolset: "held-chat", engine: employee.engine, model: modelOfTurn(config, { engine: employee.engine, model: employee.model ?? null }, {}),
   });
-  return verdict.ok ? undefined : { error: verdict.message, code: verdict.reason };
+  if (!verdict.ok) return { error: verdict.message, code: verdict.reason };
+  // The engine's version too: one being checked or not available would fail the turn where a member cannot read it. A held turn is made from the employee's four fields only, so what its file says of a remote host is not asked about.
+  const unavailable = heldEngineRefusal(employee.engine, undefined, config);
+  return unavailable ? { error: unavailable, code: "engine_unavailable" } : undefined;
 }
 
 /** What became of a start, as a member is told: never which session it is, as no member route names one. */

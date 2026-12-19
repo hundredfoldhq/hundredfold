@@ -71,6 +71,17 @@ export function mayTryAgain(entry: GateEntry, now: number = Date.now()): boolean
   return now >= Date.parse(entry.checkedAt) + retryDelayMs(count);
 }
 
+/**
+ * How long until a version that is not being checked may be tried again: what is left of the wait after an unfinished check, 0 when it may be tried
+ * now, and undefined while a check is running and for a version that failed (nothing is waited for).
+ */
+export function waitLeftMs(entry: GateEntry, now: number = Date.now()): number | undefined {
+  if (entry.status === "checking" || entry.status === "failed") return undefined;
+  const count = unfinishedChecks(entry);
+  if (count === 0 || !entry.checkedAt) return 0;
+  return Math.max(0, Date.parse(entry.checkedAt) + retryDelayMs(count) - now);
+}
+
 export function writeGate(engine: string, version: string, status: GateStatus, detail: string | null = null, when: { revision?: string; now?: string } = {}): void {
   const { revision = currentRevision(), now = new Date().toISOString() } = when;
   initDb().prepare(`INSERT INTO held_engine_checks (engine, version, revision, status, detail, checked_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -93,6 +104,21 @@ export function retryFailedChecks(engine?: string): number {
 /** A check found "checking" when the gateway started was cut off by it: it is tried again. */
 export function forgetInterruptedChecks(): void {
   initDb().prepare("UPDATE held_engine_checks SET status = 'unchecked' WHERE status = 'checking'").run();
+}
+
+/** Who is told when a check ends, however it ends: a member's scheduler run that waited for it (calendar/runs/service.ts). `unfinished` is how many in a row. */
+export type GateSettledListener = (engine: string, version: string, status: "passed" | "failed" | "unfinished", unfinished: number) => void;
+const settledListeners = new Set<GateSettledListener>();
+
+export function onGateSettled(listener: GateSettledListener): () => void {
+  settledListeners.add(listener);
+  return () => { settledListeners.delete(listener); };
+}
+
+export function announceGateSettled(engine: string, version: string, status: "passed" | "failed" | "unfinished", unfinished = 0): void {
+  for (const listener of settledListeners) {
+    try { listener(engine, version, status, unfinished); } catch { /* one listener's trouble is not the check's */ }
+  }
 }
 
 export const BEING_CHECKED = "This assistant is being checked and cannot answer yet. Try again in a few minutes.";

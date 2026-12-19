@@ -8,6 +8,8 @@ import type { PersonalWorld } from "./personal-world.js";
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-held-reach-"));
 
 vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
+// The engine's version has passed its check: a start on one that has not is refused first (member-todo-start-held.test.ts).
+vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => "9.9.9" }));
 
 /**
  * T115 (call C94). Who a board member's own employee may talk to, both ways, by every way there is of reaching an employee
@@ -41,6 +43,7 @@ beforeAll(async () => {
   h = await world.startWorld();
   s = await w.seedPersonal(h, await world.seedWorld(h));
   cleo = await h.join("cleo@example.test", "collaborator", "ops", "Cleo");
+  (await import("../../sessions/held/version-gate.js")).writeGate("claude", "9.9.9", "passed");
   // A start is asked about the member's assistants first, as a chat is.
   expect((await world.asOwner(h, s.op, "PUT", `/api/people/${cleo.userId}/employee-allowance`, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
   bo = await h.join("bo@example.test", "owner", "ops", "Bo Owner");
