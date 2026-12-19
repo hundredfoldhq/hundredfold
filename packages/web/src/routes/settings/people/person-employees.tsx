@@ -54,7 +54,7 @@ function Ticks({ label, options, ticked, onToggle, name, note }: { label: string
           <Input id={filterId} type="search" value={filter} placeholder={`Filter ${options.length} models`} className="min-h-[40px] sm:w-[260px] md:min-h-0" onChange={(event) => setFilter(event.target.value)} />
         </>
       )}
-      <div className="flex max-h-[168px] flex-col gap-0.5 overflow-y-auto">
+      <div className={`flex flex-col gap-0.5 overflow-y-auto ${options.length > FILTER_FROM ? "max-h-[260px]" : "max-h-[168px]"}`}>
         {shown.map((option) => (
           <label key={option.value} className="flex min-h-9 items-center gap-2 rounded-[var(--radius-sm)] px-1 text-[length:var(--text-footnote)] text-[var(--text-primary)] max-md:min-h-11">
             <Checkbox checked={ticked.includes(option.value)} onChange={() => onToggle(option.value)} />
