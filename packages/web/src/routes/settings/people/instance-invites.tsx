@@ -16,6 +16,7 @@ import { SettingsSelect } from "../shared"
 import { useRefreshPeople } from "./use-people"
 import { ERROR, NOTE, SUBHEAD } from "./styles"
 import { useDepartmentName } from "@/hooks/use-department-name"
+import { Checkbox } from "@/components/ui/checkbox"
 
 const INSTANCE_ROLES = [
   { value: "member", label: "Member (no boards until you share one)" },
@@ -70,7 +71,7 @@ export function OwnerWarning({ understood, onChange, testId = "owner-invite-warn
         An owner has the same authority as you over this whole instance: every board, every agent, settings, and anything that starts or spends. {closing}
       </p>
       <label className="flex items-start gap-2 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
-        <input type="checkbox" checked={understood} onChange={(e) => onChange(e.target.checked)} className="mt-1" />
+        <Checkbox checked={understood} onChange={(e) => onChange(e.target.checked)} className="mt-0.5" />
         <span>{checkLabel}</span>
       </label>
     </div>

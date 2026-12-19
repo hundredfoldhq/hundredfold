@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useState } from "react"
+import { createRef, useState } from "react"
 import { describe, expect, it } from "vitest"
 import { Checkbox } from "../checkbox"
 
@@ -29,7 +29,7 @@ describe("Checkbox", () => {
     const mark = container.querySelector("[data-slot=checkbox] svg")
 
     expect(mark?.getAttribute("aria-hidden")).toBe("true")
-    expect(mark?.getAttribute("class")).toContain("peer-checked:opacity-100")
+    expect(mark?.getAttribute("class")).toContain("peer-[:checked:not(:indeterminate)]:opacity-100")
     expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(true)
   })
 
@@ -53,5 +53,23 @@ describe("Checkbox", () => {
 
     expect(box.className).toContain("forced-colors:checked:bg-[Highlight]")
     expect(mark?.getAttribute("class")).toContain("forced-colors:text-[HighlightText]")
+  })
+
+  it("shows a dash instead of the tick for a box set indeterminate, and takes a ref to set it", () => {
+    const ref = createRef<HTMLInputElement>()
+    const { container } = render(
+      <label>
+        <Checkbox ref={ref} checked={false} onChange={() => {}} />
+        All accounts
+      </label>,
+    )
+    const [tick, dash] = Array.from(container.querySelectorAll("[data-slot=checkbox] svg"))
+
+    expect(ref.current?.type).toBe("checkbox")
+    expect(ref.current?.className).toContain("indeterminate:bg-[var(--accent)]")
+    expect(ref.current?.className).toContain("forced-colors:indeterminate:bg-[Highlight]")
+    expect(tick?.getAttribute("class")).not.toContain("peer-indeterminate")
+    expect(dash?.getAttribute("aria-hidden")).toBe("true")
+    expect(dash?.getAttribute("class")).toContain("peer-indeterminate:opacity-100")
   })
 })
