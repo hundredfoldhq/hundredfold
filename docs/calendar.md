@@ -152,7 +152,7 @@ carried to the next sprint when one closed keeps the blocks it already has, and 
 | Progress | Time already done. Only the rest is planned |
 | Min chunk | The shortest piece the work is cut into (30 minutes by default; the last piece may be shorter). **Don't split it** keeps it in one block |
 | Daily cap | The most time it gets in one day |
-| Schedule | Which hours it may use |
+| Hours | Which hours it may use |
 | Deadline | Soft or hard; see [Deadlines](#deadlines) |
 | Fixed time | An exact date, start and length |
 | Preferred time | A time of day to aim at, and how far it may move: see [Give a Todo a preferred time](#give-a-todo-a-preferred-time) |

@@ -66,6 +66,8 @@ describe("scheduling fields", () => {
     expect(field({ progressMin: 20 }, "progress").value).toBe("20m done")
     expect(field({ scheduleId: "work" }, "schedule").value).toBe("Work hours")
     expect(field({ scheduleId: null }, "schedule").value).toBe("Default")
+    // Not "Schedule" (the group's own name) and not a word that says the hours are for work.
+    expect(field({}, "schedule").label).toBe("Hours")
   })
 
   it("offers the deadline's kind only when there is a due date", () => {
@@ -75,8 +77,8 @@ describe("scheduling fields", () => {
 
   it("never calls a set schedule it cannot name the default, and offers no choice where none can be read", () => {
     const named = (scheduleId: string | null, readable?: []) => scheduleFields(view({ scheduleId }), readable, true).find((f) => f.key === "schedule")!
-    expect(named("s-1")).toMatchObject({ value: "Named schedule", readOnly: true })
+    expect(named("s-1")).toMatchObject({ value: "Custom", readOnly: true })
     expect(named(null)).toMatchObject({ value: "Default", readOnly: true })
-    expect(named("s-gone", [])).toMatchObject({ value: "Named schedule", readOnly: false })
+    expect(named("s-gone", [])).toMatchObject({ value: "Custom", readOnly: false })
   })
 })
