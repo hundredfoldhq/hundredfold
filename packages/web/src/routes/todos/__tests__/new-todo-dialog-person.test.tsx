@@ -61,7 +61,7 @@ describe("the New Todo dialog's two slots, on an instance with no accounts", () 
     expect(screen.getByTestId("todo-new-person-chip").textContent).toContain("Person")
   })
 
-  it("lists exactly the operator in the person picker, and the agent picker offers employees only", async () => {
+  it("lists exactly the operator in the person picker, and the agent picker offers agents only", async () => {
     const user = userEvent.setup()
     renderDialog()
     await user.click(screen.getByTestId("todo-new-person-chip"))

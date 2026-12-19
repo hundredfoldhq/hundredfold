@@ -548,7 +548,7 @@ interface TaggableSession {
  * One-shot auto-tagger. Reads related session tags but never writes to them.
  * @param session - The session to tag
  * @param projects - All known projects
- * @param orgDeptMap - Map of employee name → department/project id
+ * @param orgDeptMap - Map of agent name → department/project id
  * @param sessionProjectsMap - Map of session id → project ids (for parent/child lookup)
  * @returns Array of project IDs to assign
  */
@@ -566,7 +566,7 @@ export function autoTagSession(
   const tags = new Set<string>()
   const projectIds = new Set(projects.map(p => p.id))
 
-  // Step 2: Employee → department mapping
+  // Step 2: Agent → department mapping
   if (session.employee && orgDeptMap[session.employee]) {
     const deptProject = orgDeptMap[session.employee]
     if (projectIds.has(deptProject)) {
@@ -833,7 +833,7 @@ Also add two helper functions near the top of api.ts:
 ```typescript
 function buildOrgDeptMap(config: HundredfoldConfig): Record<string, string> {
   const map: Record<string, string> = {}
-  // Read org files to build employee → department mapping
+  // Read org files to build agent → department mapping
   const orgDir = path.join(os.homedir(), '.hundredfold', 'org')
   try {
     const files = fs.readdirSync(orgDir).filter(f => f.endsWith('.yaml') || f.endsWith('.yml'))

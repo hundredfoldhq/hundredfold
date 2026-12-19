@@ -125,7 +125,7 @@ describe("SessionManager.route — engine selection under a spent allowance", ()
     expect(session.model).toBe("gpt-5.6-sol");
   });
 
-  it("keeps the employee's engine and its defaults while the allowance holds", async () => {
+  it("keeps the agent's engine and its defaults while the allowance holds", async () => {
     const session = await routedSession();
 
     expect(session.engine).toBe("codex");

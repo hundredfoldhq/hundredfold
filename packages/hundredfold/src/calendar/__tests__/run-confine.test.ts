@@ -69,7 +69,7 @@ describe("the calendar-run toolset", () => {
 describe("a turn of a run's session", () => {
   const keyed = { sessionKey: "calendar-run:run_1", sourceRef: "calendar-run:run_1", engine: "claude", model: "opus" };
 
-  it("runs as a clamped employee, the chosen one keeping only who it is", async () => {
+  it("runs as a clamped agent, the chosen one keeping only who it is", async () => {
     const { confineRunEmployee, isConfinedTurn } = await import("../runs/confine.js");
     const bare = confineRunEmployee(keyed, undefined)!;
     expect(bare).toMatchObject({ toolset: "calendar-run", mcp: false, hundredfoldMcp: false, engine: "claude" });

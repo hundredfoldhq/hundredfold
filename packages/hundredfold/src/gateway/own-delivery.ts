@@ -98,9 +98,9 @@ export function stopRefusedHeartbeat(delivery: Pick<SessionDelivery, "sourceKind
  */
 export function chatStandingRefusal(session: Pick<Session, "id" | "employee">): string | undefined {
   const standing = sessionStanding(initDb(), session.id, session.employee ?? null);
-  if (standing.kind === "stray") return "that chat's employee is no longer one of its person's own, and is started by nothing";
+  if (standing.kind === "stray") return "that chat's agent is no longer one of its person's own, and is started by nothing";
   if (standing.kind !== "personal" || standing.activeOwner) return undefined;
   // A board member's own employee takes a turn only in a chat that was made held (call C91); the hold's own checks judge the rest.
   if (standing.activeMember) return isHeldSession(session.id) ? undefined : "that chat was not made held, and its person is not an owner: it takes no turn, and a new chat is held";
-  return "that chat's employee belongs to a person who is not an active owner account, and is started by nothing";
+  return "that chat's agent belongs to a person who is not an active owner account, and is started by nothing";
 }

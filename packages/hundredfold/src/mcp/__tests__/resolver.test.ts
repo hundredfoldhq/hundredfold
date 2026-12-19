@@ -59,7 +59,7 @@ describe("resolveMcpServers — `mcp:`-absent default (GRS-012b-0)", () => {
 describe("resolveMcpServers — engine-independent set (wiring guarantee)", () => {
   const globalMcp: McpGlobalConfig = { browser: { enabled: false }, fetch: { enabled: true } };
 
-  it("employee (no mcp field) gets all enabled servers", () => {
+  it("agent (no mcp field) gets all enabled servers", () => {
     const resolved = resolveMcpServers(globalMcp, { name: "e" } as Employee);
     expect(resolved.mcpServers).toHaveProperty("fetch");
     expect(resolved.mcpServers).not.toHaveProperty("browser"); // explicitly disabled
@@ -150,7 +150,7 @@ describe("resolveMcpServers — built-in `hundredfold` gateway server (GRS-012b)
     expect(typeof hundredfold.env?.HUNDREDFOLD_HOME).toBe("string");
   });
 
-  it("respects employee opt-out (mcp: false) and allowlist scoping", () => {
+  it("respects agent opt-out (mcp: false) and allowlist scoping", () => {
     const cfg = { browser: { enabled: false }, gateway: { enabled: true } };
     expect(resolveMcpServers(cfg, { name: "e", mcp: false } as Employee).mcpServers).toEqual({});
     expect(

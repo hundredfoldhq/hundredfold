@@ -78,7 +78,7 @@ fi
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && { [[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -Eq '^(skills|skill-detail|cron|cron-detail|notes|notes-editor|hooks)$'; }; then
   export HUNDREDFOLD_CAPTURE_SEED_PAGES=1
 fi
-# The Cron page's repeating Todos that start an employee need the calendar on, the seeded org (whom they start), the cron fixtures and the series (seed.mjs).
+# The Cron page's repeating Todos that start an agent need the calendar on, the seeded org (whom they start), the cron fixtures and the series (seed.mjs).
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^cron-series$'; then
   export HUNDREDFOLD_CAPTURE_SEED_PAGES=1 HUNDREDFOLD_CAPTURE_SEED_ORG=1 HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_CRON_SERIES=1
 fi

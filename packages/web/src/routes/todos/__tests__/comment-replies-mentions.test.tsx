@@ -159,7 +159,7 @@ describe("who a reply answers", () => {
 describe("the @mention picker", () => {
   const input = () => screen.getByTestId("composer-input") as HTMLTextAreaElement
 
-  it("lists matching employees, leaves system ones out, and matches display names", async () => {
+  it("lists matching agents, leaves system ones out, and matches display names", async () => {
     const user = userEvent.setup()
     renderThread([])
     await user.type(await screen.findByTestId("composer-input"), "@t")
@@ -234,14 +234,14 @@ describe("the @mention picker", () => {
 })
 
 describe("mention chips in a comment body", () => {
-  it("chips a roster employee, with the handle as the title", async () => {
+  it("chips a roster agent, with the handle as the title", async () => {
     renderThread([comment("c", "over to @build-lead, thanks", T1)])
     const chip = await screen.findByTestId("employee-mention")
     expect(chip.textContent).toBe("Build Lead")
     expect(chip.getAttribute("title")).toBe("@build-lead")
   })
 
-  it("leaves unknown names, system employees, emails and code as plain text", async () => {
+  it("leaves unknown names, system agents, emails and code as plain text", async () => {
     renderThread([
       comment("c", "@nobody @ops-bot mail x@mason.com `@mason`\n\n```\n@mason\n```", T1),
     ])

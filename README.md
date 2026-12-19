@@ -4,7 +4,7 @@
 
 <p align="center">
   Hundredfold turns the agent CLIs you already use - Claude Code, Codex, Grok, Hermes, opencode, Muse Code - into a persistent AI company:
-  named employees and a durable Todo ledger,
+  named agents and a durable Todo ledger,
   all operated from a chat and web dashboard.<br/>
   It doesn't replace your agents. <b>It gives them an org to work in.</b>
 </p>
@@ -29,8 +29,8 @@ Hundredfold is a fork of [Jinn](https://github.com/hristo2612/jinn) by hristo261
 Agent CLIs are powerful alone. Hundredfold gives them shared structure, ownership, and history.
 
 - **🎼 Bus, not brain.** Hundredfold conducts the agent CLIs on your `PATH` and adds no AI logic. Better engines make Hundredfold better automatically.
-- **🏢 A real org.** Define named employees, ranks, departments, and reporting lines in YAML. Your COO delegates through the hierarchy.
-- **📋 Durable work.** Todos preserve ownership and review beyond a session; the built-in MCP gives employees typed company tools.
+- **🏢 A real org.** Define named agents, ranks, departments, and reporting lines in YAML. Your COO delegates through the hierarchy.
+- **📋 Durable work.** Todos preserve ownership and review beyond a session; the built-in MCP gives agents typed company tools.
 - **⏰ Work with receipts.** Cron, delegation, and callbacks keep running and leave structured activity in Chat.
 
 > Hundredfold is **beta**. It works today and moves fast; read the upgrade notes when you bump versions.
@@ -47,7 +47,7 @@ Everything in the project Hundredfold was forked from still applies. On top of i
 | Terminal / CLI mode | type straight into the engine's TUI (stdin, paste, mouse, scroll); standalone shells on the gateway or a remote host in the sidebar | display-only CLI view with a composer and key bar |
 | opencode | opencode engine, server mode with a live terminal, usage metering | not supported |
 | Muse Code | Muse Code engine over its session protocol, model discovery, subscription usage on the Engines page | not supported |
-| Remote hosts | Claude, Pi and opencode employees run over SSH on another machine | not supported |
+| Remote hosts | Claude, Pi and opencode agents run over SSH on another machine | not supported |
 | Remote MCP connector | use your instance as a custom connector in claude.ai, Claude Desktop and Claude Code (opt-in) | not supported |
 | Sessions | self-compaction (`compact_session`), engine-aware `/compact`, auto-compaction of long sessions (past a context budget, or cache-cold; both on by default for Claude, opt-in for opencode), fuller restart resume, Claude auth outage handling | Claude-only `/compact`, basic restart resume |
 | Voice mode | talk to any chat hands-free and hear the reply as it is written; interrupt it by speaking; long work moves to the background and its result is spoken; free local speech (Parakeet, Kokoro) or OpenAI-compatible providers; works with a locked phone screen in the mobile app (opt-in, [`docs/voice.md`](docs/voice.md)) | not supported |
@@ -129,7 +129,7 @@ After upgrading, the gateway re-syncs the skills Hundredfold ships on every boot
 
 Hundredfold exposes a small set of building blocks and handles the machinery underneath. The screenshots below are from Hundredfold's dashboard, in its Aero glass look.
 
-**Employees** are editable YAML roles with a name, department, rank, and engine. One employee can run several sessions; different roles can use different engines.
+**Agents** are editable YAML roles with a name, department, rank, and engine. One agent can run several sessions; different roles can use different engines.
 
 **Todos** are the durable work ledger. They track assignee, priority, status, sub-tasks, discussion, approvals, and reviewer-owned completion across sessions.
 
@@ -188,7 +188,7 @@ Claude runs in a real interactive terminal, so eligible turns bill against a Max
 
 ## The org system
 
-Employees live in `~/.hundredfold/org/` as plain YAML:
+Agents live in `~/.hundredfold/org/` as plain YAML:
 
 ```yaml
 name: research-lead
@@ -203,19 +203,19 @@ persona: |
   delegate to your analysts, and synthesize one clear answer.
 ```
 
-Ranks set default reporting lines; `reportsTo` overrides them at any depth. Managers delegate sub-tasks as Todos and roll results back up, while any employee remains directly reachable.
+Ranks set default reporting lines; `reportsTo` overrides them at any depth. Managers delegate sub-tasks as Todos and roll results back up, while any agent remains directly reachable.
 
 Reviewers choose TRUST, VERIFY, or THOROUGH oversight. Money, irreversible or public actions, and legal or security risk route to you.
 
 <div align="center">
-  <img src="assets/org-map.png" alt="Interactive org chart of AI employees across departments" width="900" />
+  <img src="assets/org-map.png" alt="Interactive org chart of AI agents across departments" width="900" />
 </div>
 
 ---
 
 ## Engines - bring your own
 
-Hundredfold detects installed agent CLIs and lets each employee or session choose an engine. It discovers model catalogs when supported and otherwise uses labels from `config.yaml`.
+Hundredfold detects installed agent CLIs and lets each agent or session choose an engine. It discovers model catalogs when supported and otherwise uses labels from `config.yaml`.
 
 | Engine | What it is | Install | Modes | Effort |
 |--------|-----------|---------|-------|--------|
@@ -309,7 +309,7 @@ logging:
 - **Voice mode** — a `voice:` block (`enabled`, default `false`) turns on spoken conversation with chats, with local, OpenAI or OpenAI-compatible speech providers. See [`docs/voice.md`](docs/voice.md) for the pre-installation steps and every setting.
 - **Models** form an extensible per-engine capability registry. CLI discovery can replace fallback entries at runtime.
 - **MCP servers** are optional; enable `mcp.gateway` for the built-in company tools.
-- **Cron, employees, and skills** live in `~/.hundredfold/cron/jobs.json`, `~/.hundredfold/org/`, and `~/.hundredfold/skills/`.
+- **Cron, agents, and skills** live in `~/.hundredfold/cron/jobs.json`, `~/.hundredfold/org/`, and `~/.hundredfold/skills/`.
 - **Plugins** live in `~/.hundredfold/plugins/` and only run when `plugins.enabled` names them; see [`docs/plugins.md`](docs/plugins.md) for the anatomy, lifecycle, and security posture.
 - **Behind a reverse proxy or tunnel**, the proxy must preserve `Host`, or pass the host the browser dialled in `X-Forwarded-Host`. The gateway's WebSockets (the live event stream `/ws`, plugin event sockets and terminals) refuse a browser whose `Origin` is not the gateway's own host, so a proxy that rewrites `Host` and forwards neither leaves the dashboard without live updates. A Cloudflare tunnel's default ingress preserves `Host`; don't set `httpHostHeader` on it. Sign-in rate limiting also needs to know the real client behind a proxy: set `gateway.trustedProxies` (and, for some tunnels, `gateway.clientIpHeader`); see [`docs/behind-a-proxy.md`](docs/behind-a-proxy.md).
 

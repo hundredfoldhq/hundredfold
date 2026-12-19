@@ -161,7 +161,7 @@ describe("what it may say", () => {
     expect(requesterOf(h.db, own.body.id as string)).toMatchObject({ person: "@operator" });
   });
 
-  it("tells a chat the person opened with a company employee, which stays free to write on its own board", async () => {
+  it("tells a chat the person opened with a company agent, which stays free to write on its own board", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
     const theirs = await chat("alice");
@@ -197,7 +197,7 @@ describe("a Todo of the board", () => {
 });
 
 describe("a move off the board", () => {
-  it("is refused to its employee in a chat the operator started, whatever it confirms: the board's own rule would have let the operator", async () => {
+  it("is refused to its agent in a chat the operator started, whatever it confirms: the board's own rule would have let the operator", async () => {
     const { todoBoardMoveRefusal } = await import("../../gateway/todo-board-move.js");
     const planner = await chat(s.planner);
     const ordinary = await chat("alice");

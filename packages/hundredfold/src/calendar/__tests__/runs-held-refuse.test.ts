@@ -60,7 +60,7 @@ describe("a scheduler run on a member's calendar", () => {
     expect(h.spawned[0]!.input.held).toMatchObject({ person: member, toolset: "calendar-run" });
   });
 
-  it("is held for a member and not for an owner with the planner: the planner's run is an ordinary confined run, and the member's has no employee", async () => {
+  it("is held for a member and not for an owner with the planner: the planner's run is an ordinary confined run, and the member's has no agent", async () => {
     // The operator's calendar names its planner, as turning it on makes one.
     await planned("The operator's work", { estimateMin: 60 });
     await settle();

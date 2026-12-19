@@ -92,8 +92,8 @@ const cost = (session: string, usd: number): void => {
     .run(`owners-${Math.random()}`, session, Date.now(), usd);
 };
 
-describe("what the owners see of a member's employees", () => {
-  it("is each employee's name, engine, model, chats, last use, whether one runs, the month's cost and failed holds, and each chat's own figures", async () => {
+describe("what the owners see of a member's agents", () => {
+  it("is each agent's name, engine, model, chats, last use, whether one runs, the month's cost and failed holds, and each chat's own figures", async () => {
     const board = (await mine("GET", "/api/member/boards/personal")).body.department as string;
     const todo = (await mine("POST", `/api/member/boards/${board}/todos`, { title: SECRET_TODO })).body.workItem.id as string;
     const a = heldChat(PLANNER, { todo });
@@ -140,17 +140,17 @@ describe("what the owners never see of a member's chats, by any list, search or 
   /** Whether the same words in a chat that is not a member's are found by it: the proof that what is left out was there to find. */
   it.each([
     ["the session list", "GET", "/api/sessions", true],
-    ["the session list for the employee", "GET", `/api/sessions?group=${PLANNER}`, false],
+    ["the session list for the agent", "GET", `/api/sessions?group=${PLANNER}`, false],
     ["the session list by id", "GET", "/api/sessions?idPrefix=00", false],
     ["a search of sessions", "GET", "/api/search/sessions?text=Heron-merger-title", true],
-    ["a search of sessions by the employee", "GET", `/api/search/sessions?employee=${PLANNER}`, false],
+    ["a search of sessions by the agent", "GET", `/api/search/sessions?employee=${PLANNER}`, false],
     ["a search of sessions by the engine", "GET", "/api/search/sessions?engine=claude&limit=50", true],
     ["a search of messages", "GET", "/api/search/messages?q=Otter-surgery-words", true],
     ["a global search", "GET", "/api/search/global?q=Otter-surgery-words", false],
     ["a global search for the title", "GET", "/api/search/global?q=Heron-merger-title", false],
     ["the engine limits", "GET", "/api/engine-limits", false],
-    ["the organisation, which holds each employee's persona", "GET", "/api/org", false],
-    ["the employee's own page", "GET", `/api/org/employees/${PLANNER}`, false],
+    ["the organisation, which holds each agent's persona", "GET", "/api/org", false],
+    ["the agent's own page", "GET", `/api/org/employees/${PLANNER}`, false],
     ["the cost report", "GET", "/api/cost/report", false],
   ])("%s", async (_name, method, url, finds) => {
     const chat = heldChat(PLANNER, { words: SECRET_WORDS });
@@ -395,7 +395,7 @@ describe("an owner stops a chat, or all of them", () => {
 });
 
 describe("turned off, disabled and removed, each while a turn runs", () => {
-  it("turning their employees off ends a running chat, and starts nothing: not a chat, not a word", async () => {
+  it("turning their agents off ends a running chat, and starts nothing: not a chat, not a word", async () => {
     await allow(true);
     const chat = heldChat(PLANNER);
     setStatus(chat, "running");
@@ -444,7 +444,7 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     h.db.prepare("DELETE FROM calendar_runs WHERE id = 'run_owners'").run();
   });
 
-  it("removing the account ends what runs, takes the employees away, and leaves the chats stored for nobody to open", async () => {
+  it("removing the account ends what runs, takes the agents away, and leaves the chats stored for nobody to open", async () => {
     const doomed = await h.join("doomed-owners@example.test", "viewer", "ops", "Doomed");
     const board = (await h.as(doomed, "GET", "/api/member/boards/personal")).body.department as string;
     await w.makePersonalEmployee(h, board, `user:${doomed.userId}`, "doomeds-planner");
@@ -468,7 +468,7 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     expect((await h.as(doomed, "GET", "/api/member/chats")).status).toBe(401);
   });
 
-  it("removing the account takes the employee off its Todos as the own-employee delete does, and stops every session of it, held or not (call C88)", async () => {
+  it("removing the account takes the agent off its Todos as the own-agent delete does, and stops every session of it, held or not (call C88)", async () => {
     const leaver = await h.join("leaver-owners@example.test", "viewer", "ops", "Leaver");
     const person = `user:${leaver.userId}`;
     const board = (await h.as(leaver, "GET", "/api/member/boards/personal")).body.department as string;
@@ -519,7 +519,7 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     expect(fs.existsSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", board, `${name}.yaml`))).toBe(false);
   });
 
-  it("removing a member's employees releases a calendar that names one, before the account's own calendar goes", async () => {
+  it("removing a member's agents releases a calendar that names one, before the account's own calendar goes", async () => {
     const caller = await h.join("caller-owners@example.test", "viewer", "ops", "Caller");
     const person = `user:${caller.userId}`;
     const board = (await h.as(caller, "GET", "/api/member/boards/personal")).body.department as string;
@@ -536,7 +536,7 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = 'callers-planner'")).toBe(0);
   });
 
-  it("removing the account leaves an employee that cannot be taken off a Todo where it is, whole, and removes the others", async () => {
+  it("removing the account leaves an agent that cannot be taken off a Todo where it is, whole, and removes the others", async () => {
     const stuck = await h.join("stuck-owners@example.test", "viewer", "ops", "Stuck");
     const person = `user:${stuck.userId}`;
     const board = (await h.as(stuck, "GET", "/api/member/boards/personal")).body.department as string;
@@ -556,7 +556,7 @@ describe("turned off, disabled and removed, each while a turn runs", () => {
     expect(count("SELECT COUNT(*) FROM personal_employees WHERE employee = 'stucks-scribe'")).toBe(0);
   });
 
-  it("removing an owner's account leaves their own employees, which could otherwise be left holding Todos", async () => {
+  it("removing an owner's account leaves their own agents, which could otherwise be left holding Todos", async () => {
     const leaving = await h.join("leaving-owners@example.test", "viewer", "ops", "Leaving");
     const board = (await h.as(leaving, "GET", "/api/member/boards/personal")).body.department as string;
     await w.makePersonalEmployee(h, board, `user:${leaving.userId}`, "leavings-planner");

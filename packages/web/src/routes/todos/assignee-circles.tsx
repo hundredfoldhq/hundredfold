@@ -95,7 +95,7 @@ function SlotButton({ slot, assignId, children }: { slot: AssignSlot; assignId: 
       data-assign-trigger={slot}
       data-testid={`assign-trigger-${assignId}-${slot}`}
       aria-haspopup="menu"
-      aria-label={slot === "person" ? `Assign ${assignId} to a person` : `Assign ${assignId} to an employee`}
+      aria-label={slot === "person" ? `Assign ${assignId} to a person` : `Assign ${assignId} to an agent`}
       // The press is the circle's own: it neither lifts the card nor opens the Todo. The picker opens from the board's click handler.
       onPointerDown={(event) => event.stopPropagation()}
       // Raised above the card title's stretched hit area (card.tsx). The hit area is larger than the circle, with the margin taking it back, so the layout is the plain circles'.

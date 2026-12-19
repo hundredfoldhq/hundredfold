@@ -105,12 +105,12 @@ function others(): Array<{ label: string; id: string }> {
 function build(): Array<{ label: string; id: string }> {
   return [
     { label: "another member's chat", id: heldChat(bo, BOS) },
-    { label: "a company employee's chat", id: plainChat(COMPANY) },
+    { label: "a company agent's chat", id: plainChat(COMPANY) },
     { label: "the operator's planner's chat", id: plainChat(s.planner) },
-    { label: "an owner's own employee's chat", id: plainChat(s.sams, [s.other.slot]) },
+    { label: "an owner's own agent's chat", id: plainChat(s.sams, [s.other.slot]) },
     { label: "the operator's scheduler run", id: s.opRun },
     { label: "the member's own scheduler run", id: ownRun(cleo) },
-    { label: "a chat of an employee they had as an owner, made unheld", id: exUnheld },
+    { label: "a chat of an agent they had as an owner, made unheld", id: exUnheld },
     { label: "a scheduler run's session before its row is written: held to the calendar's two tools, and no row names it yet", id: (() => {
       const person = `user:${cleo.userId}`;
       return registry.createSession({
@@ -124,12 +124,12 @@ function build(): Array<{ label: string; id: string }> {
         .run(`run_named_${Math.random()}`, `user:${bo.userId}`, new Date().toISOString(), id);
       return id;
     })() },
-    { label: "a chat held for them with no employee", id: (() => {
+    { label: "a chat held for them with no agent", id: (() => {
       const id = heldChat(cleo, PLANNER);
       h.db.prepare("UPDATE sessions SET employee = NULL WHERE id = ?").run(id);
       return id;
     })() },
-    { label: "their own employee's chat that was never held", id: (() => {
+    { label: "their own agent's chat that was never held", id: (() => {
       // An unheld chat of cleo's own employee: the hold row is taken away, as one made before holds existed has none.
       const id = heldChat(cleo, SCRIBE);
       h.db.prepare("DELETE FROM held_sessions WHERE session_id = ?").run(id);
@@ -151,7 +151,7 @@ const CHAT_ROUTES: Array<{ name: string; method: string; url: (id: string) => st
 ];
 
 describe("a member's own chats", () => {
-  it("are listed, with the employees they can start one with, and nothing of anybody else's", async () => {
+  it("are listed, with the agents they can start one with, and nothing of anybody else's", async () => {
     const mel = heldChat(cleo, PLANNER);
     others();
     const read = await mine("GET", "/api/member/chats");
@@ -225,7 +225,7 @@ describe("a member's own chats", () => {
     expect(opened.body.chat).toMatchObject({ id, employee: PLANNER, archived: false, stopped: null });
   });
 
-  it("read as an ordinary answer, not as an error, while the check has not let the employee answer yet, and still after it has", async () => {
+  it("read as an ordinary answer, not as an error, while the check has not let the agent answer yet, and still after it has", async () => {
     const { BEING_CHECKED } = await import("../../sessions/held/version-gate.js");
     // As the gateway leaves a turn the check refused: the stored refusal with its "⛔ ", and the session in `error` with the same words.
     const refuse = (id: string, words: string): void => {
@@ -258,7 +258,7 @@ describe("a member's own chats", () => {
     expect(await words(waiting)).toEqual([["user", "What is on today?"], ["assistant", BEING_CHECKED]]);
   });
 
-  it("are started with one of their own employees, which holds the chat from the start and has the member alone behind it", async () => {
+  it("are started with one of their own agents, which holds the chat from the start and has the member alone behind it", async () => {
     const started = await mine("POST", "/api/member/chats", { employee: PLANNER, prompt: "Plan my week" });
     expect(started.status, started.text).toBe(201);
     const id = started.body.chat.id as string;
@@ -372,7 +372,7 @@ describe("any other session, to a member", () => {
     }
   });
 
-  it("is not a chat to start with: an employee that is not theirs is one that does not exist", async () => {
+  it("is not a chat to start with: an agent that is not theirs is one that does not exist", async () => {
     const unknown = answer(await mine("POST", "/api/member/chats", { employee: "no-such-employee", prompt: "Hello" }));
     expect(unknown.status).toBe(404);
     for (const employee of [COMPANY, s.planner, s.sams, BOS, s.members, "exs-owned-planner", s.stray]) {
@@ -382,7 +382,7 @@ describe("any other session, to a member", () => {
     }
   });
 
-  it("is not in a member's list, and the filter by employee finds none of them either", async () => {
+  it("is not in a member's list, and the filter by agent finds none of them either", async () => {
     const ids = others().map((other) => other.id);
     for (const query of ["", `?employee=${BOS}`, `?employee=${COMPANY}`, `?employee=${s.planner}`, "?archived=1"]) {
       const listed = (await mine("GET", `/api/member/chats${query}`)).body.chats.map((chat: { id: string }) => chat.id);
@@ -406,7 +406,7 @@ describe("a chat that was closed", () => {
   });
 });
 
-describe("a chat of an employee that is no longer theirs", () => {
+describe("a chat of an agent that is no longer theirs", () => {
   it("is still theirs to read and takes no more words", async () => {
     const id = heldChat(cleo, SCRIBE);
     registry.insertMessage(id, "assistant", "Said before it went");

@@ -77,7 +77,7 @@ function commentAccountOf(comment: WorkItemComment): string | undefined {
 
 function threadHint(comment: WorkItemComment): string {
   return `Reply on the thread with comment_work_item { id: "${comment.workItemId}", body: "<reply>", `
-    + `parentCommentId: "${comment.id}" }. Mention @<employee> in a comment to bring someone else in.`;
+    + `parentCommentId: "${comment.id}" }. Mention @<agent> in a comment to bring someone else in.`;
 }
 
 function mentionPrompt(item: WorkItem, comment: WorkItemComment): string {
@@ -224,7 +224,7 @@ function namesKnownPerson(name: string): boolean {
 function wakeUnrostered(context: ApiContext, item: WorkItem, comment: WorkItemComment, name: string, root: RootMention | null): CommentWake | undefined {
   const byOperator = writtenByOperator(comment);
   if (root?.mention !== name) {
-    if (byOperator && !namesKnownPerson(name)) reportFailedWake(comment, name, `No employee or org root is named "${name}".`);
+    if (byOperator && !namesKnownPerson(name)) reportFailedWake(comment, name, `No agent or org root is named "${name}".`);
     return undefined;
   }
   if (!byOperator) {

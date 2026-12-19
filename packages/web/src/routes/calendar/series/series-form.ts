@@ -126,7 +126,7 @@ function problemWith(form: SeriesForm): string | undefined {
   if (!form.title.trim()) return "Give it a title"
   if (!form.board && !form.parentId) return "Choose a board"
   if (form.kind === "must_do" && form.stackLimit.trim() !== "" && !inRange(whole(form.stackLimit), 1, 100)) return "The stack limit is from 1 to 100"
-  if (form.start && !form.employee) return "Choose the employee to start"
+  if (form.start && !form.employee) return "Choose the agent to start"
   return problemWithDates(form)
 }
 

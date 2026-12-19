@@ -189,7 +189,7 @@ function remoteHostProblems(where: string, entry: Record<string, unknown>): stri
   const bad = typeof entry.remoteHost === "string" ? validateDestination(text(entry.remoteHost), text(entry.remoteUser)) : undefined;
   if (bad) problems.push(`${where}: ${bad.error}`);
   if (entry.fallback !== undefined || entry.fallbackModelMap !== undefined) {
-    problems.push(`${where}: a remote account has no chain of its own; write the chain on its employees' fallback`);
+    problems.push(`${where}: a remote account has no chain of its own; write the chain on its agents' fallback`);
   }
   return problems;
 }

@@ -115,7 +115,7 @@ async function write(call: Call): Promise<string> {
     : await send(call, "changing the repeating Todo", "PATCH", `/api/calendar/series/${segment(fields, "id", "repeat")}`, without(body, "owner"));
   const series = reply.series as Row;
   const lead = creating ? "Made repeating Todo" : fields.paused === true ? "Paused repeating Todo" : "Changed repeating Todo";
-  const later = creating ? "" : " A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its employee also moves the ones not yet started to its new time, employee or switch. A change starts nobody at that moment.";
+  const later = creating ? "" : " A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its agent also moves the ones not yet started to its new time, agent or switch. A change starts nobody at that moment.";
   return `${lead} ${seriesText(series)}${later}`;
 }
 

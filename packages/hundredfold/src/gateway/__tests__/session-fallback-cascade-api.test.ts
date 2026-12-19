@@ -97,7 +97,7 @@ describe("PUT /api/sessions/:id { applyToChildren: true }", () => {
     expect(put.body.cascade.changed.map((c: { sessionId: string }) => c.sessionId)).not.toContain(a.id);
   });
 
-  it("names the employee and title of each changed session", async () => {
+  it("names the agent and title of each changed session", async () => {
     const boss = makeParent(null);
     const kid = child(boss.id, { title: "Review the diff" });
     registry.updateSession(kid.id, { title: "Review the diff" });

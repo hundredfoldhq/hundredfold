@@ -27,7 +27,7 @@ export function rateLimitRemoteTarget(opts: RemoteTarget & {
   if (opts.session.scopeDepartment && opts.remoteHost) {
     throw new Error(
       `Refusing to retry session ${opts.session.id}: it is bound to department "${opts.session.scopeDepartment}" `
-      + "and its employee is not on the roster, so where it runs cannot be worked out",
+      + "and its agent is not on the roster, so where it runs cannot be worked out",
     );
   }
   const { remoteHost, remoteUser, remoteCwd, remoteClaudeConfigDir } = opts;

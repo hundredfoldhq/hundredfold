@@ -92,7 +92,7 @@ describe("a run", () => {
     await submitAs(run.sessionId, report(), 409);
   });
 
-  it("is the planner's when the calendar names one, from its trigger to its submitted changes: the same run, as the person's own employee", async () => {
+  it("is the planner's when the calendar names one, from its trigger to its submitted changes: the same run, as the person's own agent", async () => {
     const todo = await placedTodo("write the report");
     // The calendar file the instance seeds, which names no employee, and the offer the person accepts.
     fs.mkdirSync(path.join(home, "calendar"), { recursive: true });

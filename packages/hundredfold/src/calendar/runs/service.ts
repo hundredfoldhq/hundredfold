@@ -564,7 +564,7 @@ export class CalendarRuns {
       const { session, dispatched } = outcome;
       updateRun(initDb(), runId, { engine: session.engine, model: session.model ?? runner.model ?? null });
       // How the operator finds a run to stop: its ids, and nothing of whose it is or what it holds.
-      logger.info(`[calendar] run ${runId} is session ${session.id} (${session.employee ?? "no employee"}, ${session.engine})`);
+      logger.info(`[calendar] run ${runId} is session ${session.id} (${session.employee ?? "no agent"}, ${session.engine})`);
       // Its owner's account went while the session was being started, when there was no session yet to stop.
       if (readRun(initDb(), runId)?.status === "interrupted") this.options.stopSession(session.id, GONE);
       if (!dispatched) this.close(runId, { status: "failed", failReason: "session_error" });

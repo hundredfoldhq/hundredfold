@@ -105,7 +105,7 @@ describe("a hook's session on the Todo that fired it", () => {
     expect(store.getWorkItem(id)).toMatchObject({ status: "in_review", assignee: "senior-developer" });
   });
 
-  it("does not make its employee the owner of an unassigned Todo", async () => {
+  it("does not make its agent the owner of an unassigned Todo", async () => {
     spawnsRealSession("merger");
     config = { hooks: [reviewHook()] };
     const id = executingTodo();
@@ -115,7 +115,7 @@ describe("a hook's session on the Todo that fired it", () => {
     expect(owner.resolveWorkItemOwner(store.getWorkItem(id)!)).toBeNull();
   });
 
-  it("is not adopted as its employee's session on the Todo while it only consults", async () => {
+  it("is not adopted as its agent's session on the Todo while it only consults", async () => {
     spawnsRealSession("merger");
     config = { hooks: [reviewHook()] };
     const id = executingTodo("senior-developer");
@@ -126,7 +126,7 @@ describe("a hook's session on the Todo that fired it", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM work_item_employee_sessions WHERE work_item_id = ?").get(id)).toEqual({ n: 0 });
   });
 
-  it("counts as its employee's session and the Todo's owner once it starts the Todo itself", async () => {
+  it("counts as its agent's session and the Todo's owner once it starts the Todo itself", async () => {
     spawnsRealSession("merger");
     config = { hooks: [reviewHook()] };
     const id = executingTodo("merger");

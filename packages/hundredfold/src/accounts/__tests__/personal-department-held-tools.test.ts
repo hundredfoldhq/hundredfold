@@ -332,14 +332,14 @@ describe("what it may do, row by row", () => {
 
   it("makes a Todo on the personal board, or on a shared one where its person may, recorded as the member's own, with nothing set off", async () => {
     const id = heldSession(cleo, PLANNER);
-    const personal = await as(id, "POST", "/api/work-items", { title: "From the employee" });
+    const personal = await as(id, "POST", "/api/work-items", { title: "From the agent" });
     expect(personal.status).toBe(201);
     const row = createdBy(personal.body.workItem.id);
     expect(row.created_by).toBe(`user:${cleo.userId}`);
     expect(row.source_ref).toContain(id);
     expect(row.assignee).toBeNull();
     expect(autoStart(personal.body.workItem.id)).toBe(0);
-    const shared = await as(id, "POST", "/api/work-items", { title: "From the employee, shared", department: "ops" });
+    const shared = await as(id, "POST", "/api/work-items", { title: "From the agent, shared", department: "ops" });
     expect(shared.status).toBe(201);
     expect(createdBy(shared.body.workItem.id)).toMatchObject({ created_by: `user:${cleo.userId}`, assignee: null });
     expect(autoStart(shared.body.workItem.id)).toBe(0);
@@ -349,7 +349,7 @@ describe("what it may do, row by row", () => {
       expect([department, refused.status]).toEqual([department, 403]);
     }
     const mel = heldSession(s.member, "mels-planner");
-    const viewer = await as(mel, "POST", "/api/work-items", { title: "A viewer's employee", department: "ops" });
+    const viewer = await as(mel, "POST", "/api/work-items", { title: "A viewer's agent", department: "ops" });
     expect(viewer.status).toBe(403);
     const { count } = h.db.prepare("SELECT COUNT(*) AS count FROM work_items WHERE title = 'A viewer''s employee'").get() as { count: number };
     expect(count).toBe(0);
@@ -362,9 +362,9 @@ describe("what it may do, row by row", () => {
 
   it("comments where its person may comment, recorded as the member's, with the session that wrote it kept beside", async () => {
     const id = heldSession(cleo, PLANNER);
-    const wrote = await as(id, "POST", `/api/work-items/${s.sharedTodo}/comments`, { body: "A word from the employee" });
+    const wrote = await as(id, "POST", `/api/work-items/${s.sharedTodo}/comments`, { body: "A word from the agent" });
     expect(wrote.status).toBe(201);
-    const row = h.db.prepare("SELECT c.author, c.author_kind, m.session_id FROM work_item_comments c LEFT JOIN work_item_comment_meta m ON m.comment_id = c.id WHERE c.body = ?").get("A word from the employee") as { author: string; author_kind: string; session_id: string };
+    const row = h.db.prepare("SELECT c.author, c.author_kind, m.session_id FROM work_item_comments c LEFT JOIN work_item_comment_meta m ON m.comment_id = c.id WHERE c.body = ?").get("A word from the agent") as { author: string; author_kind: string; session_id: string };
     expect(row).toEqual({ author: `user:${cleo.userId}`, author_kind: "system", session_id: id });
     // The member's own page shows it as theirs, not the employee's session.
     const page = await member(cleo, "GET", `/api/member/todos/${s.sharedTodo}/comments`);
@@ -380,9 +380,9 @@ describe("what it may do, row by row", () => {
     // One it made itself: its person's own hand's Todos are theirs, and are not for it to rename (personal-department-held-writes.test.ts).
     const mine = (await as(id, "POST", "/api/work-items", { title: "Edit me" })).body.workItem.id as string;
     const version = (await as(id, "GET", `/api/work-items/${mine}`)).body.workItem.version as number;
-    const edited = await as(id, "PATCH", `/api/work-items/${mine}`, { title: "Edited by the employee", priority: 2, dueAt: "2030-01-02T10:00:00.000Z", expectedVersion: version });
+    const edited = await as(id, "PATCH", `/api/work-items/${mine}`, { title: "Edited by the agent", priority: 2, dueAt: "2030-01-02T10:00:00.000Z", expectedVersion: version });
     expect(edited.status).toBe(200);
-    expect(store.getWorkItem(mine)!.title).toBe("Edited by the employee");
+    expect(store.getWorkItem(mine)!.title).toBe("Edited by the agent");
     const events = h.db.prepare("SELECT actor FROM work_item_events WHERE work_item_id = ? AND kind <> 'created'").pluck().all(mine);
     expect(events.length).toBeGreaterThan(0);
     expect([...new Set(events)]).toEqual([`user:${cleo.userId}`]);
