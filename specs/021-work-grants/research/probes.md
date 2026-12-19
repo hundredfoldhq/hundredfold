@@ -1,6 +1,6 @@
 # Probes run while writing the spec
 
-Four questions the notes left open, answered on the same shared 64-CPU build host as `os-mechanisms.md`
+Questions the notes left open, answered on the same shared 64-CPU build host as `os-mechanisms.md`
 (Linux 6.14, cgroup v2, systemd 257, Node 22.23, Claude Code 2.1.353). Ordinary user, no root. One run each:
 proof that the mechanism works, not a benchmark. All probe units were removed afterwards.
 
@@ -53,10 +53,38 @@ grant-probe-target
 
 The rewritten command ran with no action from the model.
 
+## P5. Ending a grant, lifting a cap, and one ceiling over all sessions
+
+```
+a. grant scope started with BindsTo= and After= its session's scope, then the session scope stopped
+   before: session=active grant=active        1 s after: session=inactive grant=inactive
+b. caller killed with SIGKILL; a supervisor inside the grant's scope watches its parent and stops the scope
+   before: grant=active                       2 s after: grant=inactive, no process left
+   exit code through the supervisor: 7 (the command exited 7)
+c. cap cleared on a running scope with set-property CPUQuota=
+   before: cpu.max 100000 100000              within 1.5 s: no cpu.max left, CPUQuotaPerSecUSec=infinity
+   (an immediate read still showed the old value: wait before reading back)
+d. two scopes capped at 4 CPUs each, four burners each, in one slice with a 2-CPU ceiling
+   4 s: 8043 ms of CPU (ceiling 8000)
+```
+
+## Found in review
+
+The reviewer ran P1 and P2 again with the same result (grant 19984 ms against 5091 ms without; 77% / 23%), and found:
+
+```
+docker run with four burners, from a session capped at 1 CPU, no grant:  20015 ms in 5 s      # not limited at all
+a plain systemd-run --user --scope from that session:                     6020 ms in 3 s      # the allowance can be left on purpose
+second start with a scope name still in use by a leftover child:         exit 1               # names must be new each time
+Node start-up in a scope at its cap:                                      407 to 602 ms, against 52 ms
+test-core-budget.mjs under a 4 or 8 CPU cap, others holding 8:             given 0, so it waits
+```
+
 ## Found in this repository: a core pool for its own tests
 
 None of the notes mention it. `scripts/test-core-budget.mjs` already shares one pool of CPUs between every test run
 on a machine: cores minus 12 kept back, at most 8 per run, a run takes what is free down to 2 and otherwise waits, leases
 are files in the temp directory under a `mkdir` lock, and a lease whose process is dead is reclaimed. It has been in use
-since 2026-10-18. Work grants are that idea made general: any command, any repository, recorded and shown. A command already
-running under a grant must not also queue in that pool.
+since 2026-10-18. Work grants are that idea made general: any command, any repository, recorded and shown. The pool
+sizes itself from the CPUs it can see but counts everyone's leases, so under a cap it can be given nothing. It has to be off both
+under a grant and inside a session allowance.
