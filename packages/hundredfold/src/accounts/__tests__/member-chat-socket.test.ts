@@ -102,6 +102,22 @@ describe("a member's socket, told of their own chat", () => {
     h.rt.memberSockets.remove(socket);
   });
 
+  it("is told a chat that waits for the check is idle with no error, and any other error as an error", async () => {
+    const { BEING_CHECKED } = await import("../../sessions/held/version-gate.js");
+    const waiting = heldChat(cleo, PLANNER);
+    const failing = heldChat(cleo, PLANNER);
+    registry.updateSession(waiting, { status: "error", lastError: BEING_CHECKED });
+    registry.updateSession(failing, { status: "error", lastError: "The engine stopped: out of credit" });
+    const socket = listen(cleo);
+    hear("session:completed", { sessionId: waiting });
+    hear("session:completed", { sessionId: failing });
+    expect(socket.frames[0]!.payload).toMatchObject({ id: waiting, status: "idle" });
+    expect(socket.frames[0]!.payload).not.toHaveProperty("error");
+    expect(socket.frames[1]!.payload).toMatchObject({ id: failing, status: "error", error: "The engine stopped: out of credit" });
+    for (const frame of socket.frames) expect(decodeGatewayEvent(frame), JSON.stringify(frame)).not.toBeNull();
+    h.rt.memberSockets.remove(socket);
+  });
+
   it("hears the words its employee writes as they are written, and an error with no place on the machine in it", () => {
     const chat = heldChat(cleo, PLANNER);
     const socket = listen(cleo);

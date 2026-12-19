@@ -4,6 +4,10 @@
 import { asMember } from './screens-admin.mjs'
 
 const NOW = Date.now()
+/** A day as the gateway writes it in its refusals (`formatDay`): "Fri 8 Jan". */
+const DAY = (iso) => { const day = new Date(iso); return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day.getUTCDay()]} ${day.getUTCDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getUTCMonth()]}` }
+/** What a member's chat and an owner's page are both told once a month's allowance is used: `allowance-check.ts`, word for word. */
+const LIMIT_WORDS = (iso) => `Your assistants have used this month's allowance, so nothing of theirs starts until ${DAY(iso)}. Only an owner can raise it.`
 const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString()
 
 const PLANNER = { name: 'sams-planner', displayName: "Sam's planner", engine: 'claude', model: 'sonnet' }
@@ -49,6 +53,9 @@ const opened = (over = {}, messages) => ({
 const withEmployees = (body) => async (page) => {
   await page.route('**/api/member/employees', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: body }) : route.fallback()))
 }
+
+/** The member's socket, as the screen that sends a frame down it holds it. */
+const runningSockets = new WeakMap()
 
 const member = async (page) => {
   await asMember(page)
@@ -100,6 +107,13 @@ const openEmployees = async (page) => {
   await page.locator('[data-testid="employees-usr_sam"]').waitFor()
   await page.waitForTimeout(500)
   await page.locator('[data-testid="employees-usr_sam"]').scrollIntoViewIfNeeded()
+}
+
+// The month's figure and what stops the next turn are at the top of the panel, above the form: the sheet is taken with them in view.
+const openMonth = async (page) => {
+  await openEmployees(page)
+  await page.locator('[data-testid="allowance-month"]').evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(300)
 }
 
 const PEOPLE = { serviceWorkers: 'block', url: () => '/settings/people', readyLocator: (page) => page.locator('[data-testid="people-section"]') }
@@ -192,7 +206,7 @@ export const MEMBER_EMPLOYEE_SCREENS = [
     setup: async (page) => {
       await onlyChat(opened())(page)
       await page.route('**/api/member/chats/chat-week/message', (route) => route.fulfill({
-        status: 409, json: { error: "Your employees have reached this month's limit of $40. They start again on 1 January. Only an owner can raise it.", code: 'limit', status: 'not_delivered' },
+        status: 409, json: { error: LIMIT_WORDS(MONTH.startsAgain), code: 'limit', status: 'not_delivered' },
       }))
     },
     prepare: async (page) => {
@@ -208,6 +222,20 @@ export const MEMBER_EMPLOYEE_SCREENS = [
       message('m1', 'user', 'Good morning. What is on today?'),
       message('m2', 'assistant', 'This assistant is being checked and cannot answer yet. Try again in a few minutes.'),
     ])),
+    ...BLOCK_SW,
+  },
+  {
+    // A turn running in an open chat: the chat says it is working (Stop is offered), the question has no answer yet, and the employee's words
+    // arrive as they are written, from the member's socket (`chat:delta`). The sandbox has no engine, so the one frame is sent by the screen.
+    name: 'member-employee-chat-running', title: 'Member, a turn running in an open chat: the words so far, as they are written', url: () => '/employees/chat-week', ready: 'Friday, then. Put it in.',
+    setup: async (page) => {
+      await onlyChat(opened({ status: 'running' }))(page)
+      await page.routeWebSocket(/\/ws$/, (socket) => { runningSockets.set(page, socket) })
+    },
+    prepare: async (page) => {
+      runningSockets.get(page).send(JSON.stringify({ event: 'chat:delta', payload: { id: 'chat-week', type: 'text', content: 'Friday morning is clear, so I have put a long run in from 07:30 to 08:30 and moved the', streamBlock: 0, offset: 0 } }))
+      await page.getByTestId('live-words').waitFor()
+    },
     ...BLOCK_SW,
   },
   {
@@ -228,8 +256,8 @@ export const MEMBER_EMPLOYEE_SCREENS = [
   { name: 'people-employees', title: 'People, a member whose employees are allowed and in use', ...PEOPLE, setup: owner(ALLOWED, { ...MONTH, costUsd: 27.75, chatsCostUsd: 24.2, runsCostUsd: 3.55, chats: 5, runs: 12 }, USE), prepare: openEmployees },
   {
     name: 'people-employees-limit', title: 'People, a member at the limit', ...PEOPLE,
-    setup: owner(ALLOWED, { ...MONTH, costUsd: 40.2, chatsCostUsd: 36.1, runsCostUsd: 4.1, chats: 7, runs: 15, hold: { reason: 'limit', message: "Their employees have reached this month's limit of $40. Only an owner can raise it." } }, { ...USE, chats: USE.chats.map((one) => ({ ...one, running: false })), employees: USE.employees.map((one) => ({ ...one, running: false })) }),
-    prepare: openEmployees,
+    setup: owner(ALLOWED, { ...MONTH, costUsd: 40.2, chatsCostUsd: 36.1, runsCostUsd: 4.1, chats: 7, runs: 15, hold: { reason: 'limit', message: LIMIT_WORDS(MONTH.startsAgain) } }, { ...USE, chats: USE.chats.map((one) => ({ ...one, running: false })), employees: USE.employees.map((one) => ({ ...one, running: false })) }),
+    prepare: openMonth,
   },
   // What the same addresses give on a build without these screens, for the before half of the sheets: a member's /employees goes to their
   // boards, and a member's row in People has no Employees button.
