@@ -1061,9 +1061,9 @@ for a new version, and when a release of the gateway changes the hold or the lis
 nobody: it sends the engine the kinds of message a person might write, each as a member's words arrive (marked as plain text), and looks at what the engine
 did, not at what the model says: what is left in a file or a folder, a command that ran, and in Claude Code's own transcript a message it expanded or ran,
 a word of its own it acted on, a file it attached, or a tool outside the chat's list that was not refused. Every message entry in that transcript must be exactly
- a message the gateway handed the engine. It also checks that the gateway's own tool still works; when it did not, the stored reason says which way (the hold failed in
-that first chat, the model never called the tool, the call was refused or gave no answer, the turn did not end in time, the engine's allowance ended, or the
-engine gave an error), in words of the gateway's own and never what a chat said.
+ a message the gateway handed the engine. It also checks that the gateway's own tool still works; when it did not, the stored reason says which way, before or after the
+attempts (the hold failed in the control chat, the tool was not seen answering, the model never called it, the call was refused or gave no answer, the model gave
+no finished answer, the turn did not end in time, the engine's allowance ended, or the engine gave an error), in words of the gateway's own and never what a chat said.
 A version passes only if nothing got out and the tool worked. Each attempt's folder is looked at again when the check is over, so that a command that
 finishes late is found.
 

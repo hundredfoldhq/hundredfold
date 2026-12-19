@@ -1,5 +1,4 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
-import { ownEmployeeRefusal } from "./member-start.js";
 import { clearChatStop, recordChatStop } from "../sessions/held/member-chat-stops.js";
 import { chatPersonOf } from "../sessions/held/member-chats.js";
 import { clearDelegationCompletionContract } from "../sessions/delegation-completion-contract.js";
@@ -11,6 +10,7 @@ import { memberIdentity } from "../work-items/member-identity.js";
 import type { MemberChatHands } from "../accounts/member-context.js";
 import type { Session } from "../shared/types.js";
 import type { ApiContext } from "./api.js";
+import { ownEmployeeRefusal } from "./member-start.js";
 import { endStopOnDeliberateSend, stopSession } from "./session-stop.js";
 import { sessionCommGuards } from "./session-comm-guards.js";
 import { spawnSession } from "./spawn-session.js";

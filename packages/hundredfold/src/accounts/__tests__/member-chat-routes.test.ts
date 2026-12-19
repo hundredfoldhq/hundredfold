@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, BoardReply, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
@@ -158,7 +158,6 @@ const CHAT_ROUTES: Array<{ name: string; method: string; url: (id: string) => st
 ];
 
 describe("a member's own chats", () => {
-  beforeEach(() => { attempts.complete = /^(are started with|cost what they cost)/.test(expect.getState().currentTestName?.split(" > ").pop() ?? ""); });
   afterEach(() => { attempts.complete = false; });
 
   it("are listed, with the employees they can start one with, and nothing of anybody else's", async () => {
@@ -269,6 +268,7 @@ describe("a member's own chats", () => {
   });
 
   it("are started with one of their own employees, which holds the chat from the start and has the member alone behind it", async () => {
+    attempts.complete = true;
     const started = await mine("POST", "/api/member/chats", { employee: PLANNER, prompt: "Plan my week" });
     expect(started.status, started.text).toBe(201);
     const id = started.body.chat.id as string;
@@ -325,6 +325,7 @@ describe("a member's own chats", () => {
   });
 
   it("cost what they cost even when archived while a turn runs: the member has no way to delete a chat, and the turn's cost is theirs", async () => {
+    attempts.complete = true;
     const { spendOfPerson } = await import("../../calendar/runs/spend.js");
     const { recordTurnUsage } = await import("../../sessions/usage-ledger.js");
     const person = `user:${cleo.userId}`;
