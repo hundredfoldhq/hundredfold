@@ -162,10 +162,11 @@ describe("GET /api/calendar", () => {
   });
 
   it("leaves the reply whole while no board is private", async () => {
-    const { late } = await mixedCalendar();
+    const { late, overdue } = await mixedCalendar();
     clearPrivacy(db);
     const reply = await asOperatorCalendar(outsider);
     expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: late, title: "zebrafish late", private: false }));
+    expect(reply.overdue.map((row) => row.todoId)).toContain(overdue);
   });
 });
 
@@ -214,7 +215,10 @@ describe("GET /api/calendar, one viewer kind at a time (T039a)", () => {
     const { upsertGrant } = await import("../../accounts/board-members.js");
     upsertGrant(db, { userId: member.id, department: "home", role: "owner", grantedBy: "@operator" });
     makePrivate(db, "home", { changedBy: `user:${member.id}` });
-    expect(leaks(await asOperatorCalendar({}), ...secrets)).toBe(false);
+    const reply = await asOperatorCalendar({});
+    expect(leaks(reply, ...secrets)).toBe(false);
+    // Nor who holds a hidden Todo, in any list. (Its block's time stays, as busy time with no name.)
+    expect(JSON.stringify(reply)).not.toContain("resident");
   });
 });
 

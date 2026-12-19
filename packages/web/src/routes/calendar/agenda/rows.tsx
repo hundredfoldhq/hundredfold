@@ -85,7 +85,10 @@ const todoLabel = (deadline: DeadlineWire, said: string, by: string | undefined,
   [`${overdue ? "Overdue" : "Due"}: ${deadline.title}`, said, by, deadline.todoId].filter(Boolean).join(", ")
 
 /** What the first column of a deadline's row says: when it was due, or that it is. */
-const todoWhen = (deadline: DeadlineWire, zone: string, overdue: boolean): string => (overdue ? dayMonth(deadlineDay(deadline, zone)) : "Due")
+const todoWhen = (deadline: DeadlineWire, zone: string, overdue: boolean, today: string): string => (overdue ? lateDay(deadlineDay(deadline, zone), today) : "Due")
+
+/** The day something fell due, with its year when that is not this year, so a Todo more than a year late is not read as a recent one. */
+const lateDay = (day: string, today: string): string => (day.slice(0, 4) === today.slice(0, 4) ? dayMonth(day) : `${dayMonth(day)} ${day.slice(0, 4)}`)
 
 /** "by 17:00" for a deadline with a time, which Overdue does not say. */
 const todoBy = (deadline: DeadlineWire, zone: string, overdue: boolean): string | undefined =>
@@ -101,7 +104,7 @@ function TodoRow({ deadline, context, overdue = false }: TodoRowProps) {
   return (
     <li className="cal-ag__r" data-testid={overdue ? "overdue-row" : "due-row"}>
       <button type="button" aria-label={todoLabel(deadline, said, by, overdue)} data-late={late ? "" : undefined} className="cal-pl__r" onClick={() => void navigate(`/todos/${encodeURIComponent(deadline.todoId)}`)}>
-        <i>{todoWhen(deadline, context.zone, overdue)}</i>
+        <i>{todoWhen(deadline, context.zone, overdue, context.today)}</i>
         <Mark size={14} aria-hidden className="cal-ag__m" />
         <span><span className="block">{deadline.title}</span>{said && <small>{said}</small>}</span>
         {by && <em className="cal-pl__e">{by}</em>}
@@ -117,6 +120,9 @@ function RepeatRow({ row, context }: { row: Extract<OverdueRow, { kind: "repeat"
   const { open, disabled } = useOpenRepeat(context.owner, context.sheet, row.series.id, button)
   const { data, now, zone, today } = context
   const title = seriesTitle(row.series)
+  // The repeat's own Todo has no row in `overdue` to carry `nextBlock` (a period end nobody set is left out of it), so this reads the blocks loaded.
+  // That is enough in all but one case: the planner places inside its horizon (14 days), which the first page (32 days on) always holds, and only
+  // a block a person pinned later than that, on a page not yet read, shows "Place" for a Todo that is planned.
   const next = data.blocks.filter((block) => block.todoId === row.head.todoId && Date.parse(block.end) > now && !isDone(block)).map((block) => block.start).sort()[0]
   const holder = row.series.template.assignee
   const board = boardLook(data, row.series.board).name
@@ -124,7 +130,7 @@ function RepeatRow({ row, context }: { row: Extract<OverdueRow, { kind: "repeat"
   return (
     <li className="cal-ag__r" data-testid="overdue-row">
       <button ref={button} type="button" disabled={disabled} aria-label={`Overdue: ${title}, ${said}`} data-late="" className="cal-pl__r" onClick={open}>
-        <i>{dayMonth(row.head.periodStart)}</i>
+        <i>{lateDay(row.head.periodStart, today)}</i>
         <TriangleAlert size={14} aria-hidden className="cal-ag__m" />
         <span><span className="block">{title}</span><small>{said}</small></span>
       </button>
