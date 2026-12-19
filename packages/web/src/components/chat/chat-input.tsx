@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState, useRef, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { keyboardOnTabStrip } from './strip-keyboard-focus'
 import { useDepartmentName } from '@/hooks/use-department-name'
 import type { MediaAttachment } from '@/lib/conversations'
@@ -23,9 +23,9 @@ import { isPlainlyImage, pastedFileCandidates, resolvePastedImages } from './pas
 import { readUnreportedImages } from '@/platform'
 import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-delivery'
 
-// The calendar and the picker load when the first one is opened, not with every chat.
-const SchedulePopoverBody = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.SchedulePopoverBody })))
-const ScheduleSheet = lazy(() => import('./schedule-surfaces').then((m) => ({ default: m.ScheduleSheet })))
+// The calendar and the picker are their own chunk, fetched once Schedule is available and the page is idle (see schedule-surfaces-load).
+import { useIdlePreload } from '@/components/ui/lazy-overlay'
+import { loadedScheduleSurfaces, preloadScheduleSurfaces, preloadScheduleSurfacesQuietly, type ScheduleSurfacesModule } from './schedule-surfaces-load'
 
 /** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it. The model chip and the status
  *  line now live in the inspector, so the row is +, Send and this (and voice or terminal keys when on); below 220px it is hidden
@@ -214,6 +214,10 @@ export function ChatInput({
   // The schedule picker: a popover from the chevron on a pointer device, a sheet from a long press or the + menu on touch.
   const [scheduleShell, setScheduleShell] = useState<'popover' | 'sheet' | null>(null)
   const [scheduleError, setScheduleError] = useState<string | null>(null)
+  // The calendar and picker are their own chunk. A surface is drawn only once it is in hand, so it opens whole, never as an empty shell.
+  const [fetchedSurfaces, setScheduleSurfaces] = useState<ScheduleSurfacesModule | null>(null)
+  // Fetched ahead of any press (idle, hover), it is already in hand when one comes, so the surface opens on that press.
+  const scheduleSurfaces = fetchedSurfaces ?? loadedScheduleSurfaces()
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const longPressed = useRef(false)
@@ -552,6 +556,16 @@ export function ChatInput({
     longPressTimer.current = null
   }
   useEffect(() => cancelLongPress, [])
+  // An open request that finds the chunk not yet loaded waits for it; one that cannot be loaded is dropped, and the next press asks again.
+  useEffect(() => {
+    if (!scheduleShell || scheduleSurfaces) return
+    let live = true
+    preloadScheduleSurfaces().then(
+      (module) => { if (live) setScheduleSurfaces(module) },
+      () => { if (live) setScheduleShell(null) },
+    )
+    return () => { live = false }
+  }, [scheduleShell, scheduleSurfaces])
   // Escape on the popover hands focus back to the chevron it opened from (the keyboard user is not left on the body). Heard in
   // capture on the document and acted on after the popover has closed; an outside press or a pick closes without it.
   useEffect(() => {
@@ -625,6 +639,8 @@ export function ChatInput({
   const sendMode = sendButtonMode({ running: loading, canInterrupt: !!onInterrupt, hasContent, delivery: sendDelivery })
   const hasText = value.trim().length > 0
   const canSchedule = !!onSchedule && !disabled && canScheduleSend({ mode: sendMode, hasSession: !!sessionId, clientCommand: resolveClientCommand(value.trim()) !== null, hasText })
+  // Once Schedule is available and the page is idle, fetch the picker, so the first press finds it loaded.
+  useIdlePreload(useCallback(() => { if (canSchedule) preloadScheduleSurfacesQuietly() }, [canSchedule]))
   const scheduleBlockedHint = scheduleHint({ hasText, hasAttachments: pendingAttachments.length > 0 })
   const touch = isCoarsePointer()
 
@@ -710,10 +726,8 @@ export function ChatInput({
 
       {/* The schedule sheet (touch): a sibling of the card, so the card's click-to-focus does not swallow its presses. The
           popover is the app's, beside the chevron below; the + menu is the app's menu, on the + button. */}
-      {scheduleShell === 'sheet' && onSchedule && (
-        <Suspense fallback={null}>
-          <ScheduleSheet error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
-        </Suspense>
+      {scheduleShell === 'sheet' && onSchedule && scheduleSurfaces && (
+        <scheduleSurfaces.ScheduleSheet error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
       )}
 
       {/* Composer card — borderless: soft fill + shadow do the separating, no
@@ -953,7 +967,7 @@ export function ChatInput({
                   <SendLaterGlyph />
                 </button>
               ) : (
-                <Popover open={scheduleShell === 'popover'} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
+                <Popover open={scheduleShell === 'popover' && !!scheduleSurfaces} onOpenChange={(next) => (next ? openSchedule('popover') : closeSchedule())}>
                   <PopoverTrigger asChild>
                     <button
                       type="button"
@@ -963,6 +977,8 @@ export function ChatInput({
                       title={scheduleTitle}
                       disabled={!canSchedule}
                       onPointerDown={(e) => e.stopPropagation()}
+                      onPointerEnter={preloadScheduleSurfacesQuietly}
+                      onFocus={preloadScheduleSurfacesQuietly}
                       className={segmentClass}
                     >
                       <SendLaterGlyph size={18} />
@@ -978,9 +994,7 @@ export function ChatInput({
                     onPointerDown={(e) => e.stopPropagation()}
                     className="max-h-[min(640px,calc(100dvh-96px))] w-[328px] max-w-[calc(100vw-16px)] overflow-y-auto p-3"
                   >
-                    <Suspense fallback={null}>
-                      <SchedulePopoverBody error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />
-                    </Suspense>
+                    {scheduleSurfaces && <scheduleSurfaces.SchedulePopoverBody error={scheduleError} onPick={(at) => void scheduleText(at)} onClose={closeSchedule} />}
                   </PopoverContent>
                 </Popover>
               ))}
