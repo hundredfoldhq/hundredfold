@@ -189,6 +189,15 @@ describe("more pages", () => {
 describe("overdue", () => {
   const late = (id: string, day: string) => due(id, at(day, "17:00"), { state: "missed", title: `Late ${id}` })
 
+  it("says the year of a Todo that fell due in another year, and not of one from this year", async () => {
+    showAgenda(() => ({ overdue: [late("TSK-old", "2025-10-02"), late("TSK-new", "2026-02-10")] }))
+    const section = within(await screen.findByRole("region", { name: "Overdue" }))
+    const [old, recent] = section.getAllByTestId("overdue-row")
+    expect(old!.textContent).toContain("2 Oct 2025")
+    expect(recent!.textContent).toContain("10 Feb")
+    expect(recent!.textContent).not.toContain("2026")
+  })
+
   it("comes first, in red, and shows five rows and then how many more, which open in place", async () => {
     const overdue = ["01", "02", "03", "04", "05", "06", "07"].map((day) => late(`TSK-${day}`, `2026-02-${day}`))
     showAgenda(() => ({ overdue }))

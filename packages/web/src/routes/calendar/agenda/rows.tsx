@@ -121,8 +121,8 @@ function RepeatRow({ row, context }: { row: Extract<OverdueRow, { kind: "repeat"
   const { data, now, zone, today } = context
   const title = seriesTitle(row.series)
   // The repeat's own Todo has no row in `overdue` to carry `nextBlock` (a period end nobody set is left out of it), so this reads the blocks loaded.
-  // That is enough in all but one case: the planner places inside its horizon (14 days), which the first page (32 days on) always holds, and only
-  // a block a person pinned later than that, on a page not yet read, shows "Place" for a Todo that is planned.
+  // That is enough by default: the planner places inside its horizon (14 days unless it is set higher, up to 60), which the first page (32 days on)
+  // holds. A block a person pinned later than that, or placed past it with a horizon over 32, on a page not yet read, shows "Place" for a Todo that is planned.
   const next = data.blocks.filter((block) => block.todoId === row.head.todoId && Date.parse(block.end) > now && !isDone(block)).map((block) => block.start).sort()[0]
   const holder = row.series.template.assignee
   const board = boardLook(data, row.series.board).name
