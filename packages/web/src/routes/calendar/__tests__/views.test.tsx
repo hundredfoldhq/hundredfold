@@ -13,6 +13,7 @@ import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
 import SidebarDay from "../sidebar-day"
+import { installVirtualLayout } from "@/test/virtual-layout"
 import { calendarFixture, SETTINGS } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
@@ -313,48 +314,41 @@ describe("the calendar tab", () => {
   })
 })
 
-const choose = async (view: "Day" | "Week" | "Month") => {
+const choose = async (view: "Day" | "Agenda" | "Month") => {
   await userEvent.click(screen.getByRole("button", { name: /^View: / }))
   await userEvent.click(await screen.findByRole("menuitemradio", { name: view }))
 }
 
 describe("the phone's daily home", () => {
-  it("shows the day as the grid, at 96px an hour, and the week as lists", async () => {
+  it("shows the day as the grid, at 96px an hour, and the Agenda as a list from today", async () => {
+    const layout = installVirtualLayout(150, 600, { scroller: ".cal-ag", row: "[data-index]", rowId: "data-key" })
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
     const hours = await screen.findByTestId("hours-scroll")
     expect(hours.querySelector<HTMLElement>("[data-cal-column]")!.style.height).toBe(`${24 * 96}px`)
     expect(within(hours).getByTestId("now-line")).toBeTruthy()
     expect(screen.queryByTestId(`agenda-${TODAY}`)).toBeNull()
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today")
-    await choose("Week")
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("This week")
-    expect(screen.getAllByTestId(/^agenda-/)).toHaveLength(7)
+    await choose("Agenda")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("March")
+    expect(await screen.findByTestId(`agenda-day-${TODAY}`)).toBeTruthy()
     expect(screen.queryByTestId("hours-scroll")).toBeNull()
+    layout.release()
   })
 
-  it("keeps the free time in the week's lists", async () => {
-    show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
-    await screen.findByTestId("hours-scroll")
-    await choose("Week")
-    const agenda = await screen.findByTestId(`agenda-${TODAY}`)
-    expect(agenda.textContent).toContain("Free · 2h")
-    expect(within(agenda).getByTestId("now-line").textContent).toContain("20:00")
-  })
-
-  it("marks work by a solid dot in the week's lists, though it is on no board, and an event by a ring", async () => {
+  it("marks work by a solid dot in the week's lists, though it is on no board, and an event by a ring, in the month's list", async () => {
     const external = [{ id: "ev_1", title: "Partner call", start: `${TODAY}T14:00:00.000Z`, end: `${TODAY}T15:00:00.000Z`, allDay: false, busy: true }] as unknown as CalendarWire["external"]
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })], external })
     await screen.findByTestId("hours-scroll")
-    await choose("Week")
+    await choose("Month")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const rings = (name: RegExp) => within(agenda).getByRole("button", { name }).querySelectorAll("[data-event]").length
     expect([rings(/Write the plan/), rings(/Partner call/)]).toEqual([0, 1])
   })
 
-  it("keeps the now mark to the margin of an item going on now, with no line over its card, in the week's lists", async () => {
+  it("keeps the now mark to the margin of an item going on now, with no line over its card, in the month's list", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T19:45:00.000Z`, end: `${TODAY}T20:30:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
-    await choose("Week")
+    await choose("Month")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")
@@ -362,10 +356,10 @@ describe("the phone's daily home", () => {
     expect(mark.querySelector('span[aria-hidden="true"]')).toBeNull()
   })
 
-  it("keeps the full-width line on a now mark between items, in the week's lists", async () => {
+  it("keeps the full-width line on a now mark between items, in the month's list", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
-    await choose("Week")
+    await choose("Month")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")

@@ -67,16 +67,16 @@ const anyProps = (entry: AnyTimeEntry) => ({
 
 export const AnyTimeFace = ({ entry }: { entry: AnyTimeEntry }) => <span {...anyProps(entry)}><Icon entry={entry} size={14} /><span>{entry.title}</span></span>
 
-/** As a row of a phone's list, which has no hour to say. */
-function RowFace({ entry }: { entry: AnyTimeEntry }) {
-  const said = [entry.board.name, entry.kind === "event" ? "All day" : entry.said ?? "Any time"].filter(Boolean).join(" · ")
-  return <><i /><b className="cal-dot" data-event={entry.kind === "event" ? "" : undefined} data-personal={entry.board.personal ? "" : undefined} aria-hidden /><span>{entry.title}<small>{said}</small></span></>
+/** As a row of a phone's list, which has no hour to say. A list that says what each row is in its first column (`column`) does not say it again under the title. */
+function RowFace({ entry, column }: { entry: AnyTimeEntry; column?: string }) {
+  const said = [entry.board.name, column === undefined ? (entry.kind === "event" ? "All day" : entry.said ?? "Any time") : entry.kind === "event" ? undefined : entry.said].filter(Boolean).join(" · ")
+  return <><i>{column}</i><b className="cal-dot" data-event={entry.kind === "event" ? "" : undefined} data-personal={entry.board.personal ? "" : undefined} aria-hidden /><span>{entry.title}{said && <small>{said}</small>}</span></>
 }
 
-const Chip = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { entry: AnyTimeEntry; row?: boolean }>(function Chip({ entry, row, ...props }, ref) {
+const Chip = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { entry: AnyTimeEntry; row?: boolean; column?: string }>(function Chip({ entry, row, column, ...props }, ref) {
   const label = [entry.title, entry.board.name, entry.words].filter(Boolean).join(", ")
   const testId = entry.kind === "event" ? "all-day-event" : "any-time-line"
-  if (row) return <button ref={ref} type="button" aria-label={label} data-testid={testId} className="cal-pl__r" style={boardProps(entry.board).style} {...props}><RowFace entry={entry} /></button>
+  if (row) return <button ref={ref} type="button" aria-label={label} data-testid={testId} className="cal-pl__r" style={boardProps(entry.board).style} {...props}><RowFace entry={entry} column={column} /></button>
   return (
     <button ref={ref} type="button" aria-label={label} title={label} data-testid={testId} {...anyProps(entry)} {...props}>
       <Icon entry={entry} size={12} />
@@ -85,18 +85,18 @@ const Chip = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { en
   )
 })
 
-interface AnyChipProps { data: CalendarWire; owner: string | undefined; sheet: boolean; row?: boolean }
+interface AnyChipProps { data: CalendarWire; owner: string | undefined; sheet: boolean; row?: boolean; /** What the row is called in its first column, in a list that has one. */ column?: string }
 
-function PreviewChip({ entry, owner, sheet, row }: AnyChipProps & { entry: Extract<AnyTimeEntry, { kind: "preview" }> }) {
+function PreviewChip({ entry, owner, sheet, row, column }: AnyChipProps & { entry: Extract<AnyTimeEntry, { kind: "preview" }> }) {
   const chip = useRef<HTMLButtonElement>(null)
   const { open, disabled } = useOpenRepeat(owner, sheet, entry.preview.seriesId, chip)
-  return <Chip ref={chip} entry={entry} row={row} disabled={disabled} onClick={open} />
+  return <Chip ref={chip} entry={entry} row={row} column={column} disabled={disabled} onClick={open} />
 }
 
-function EventChip({ entry, data, owner, sheet, row }: AnyChipProps & { entry: Extract<AnyTimeEntry, { kind: "event" }> }) {
+function EventChip({ entry, data, owner, sheet, row, column }: AnyChipProps & { entry: Extract<AnyTimeEntry, { kind: "event" }> }) {
   const [open, setOpen] = useState(false)
   return (
-    <Anchored sheet={sheet} label={cardText({ kind: "external", key: entry.key, start: 0, end: 0, external: entry.event }, data).title} side="bottom" trigger={<Chip entry={entry} row={row} />} open={open} onOpenChange={setOpen}>
+    <Anchored sheet={sheet} label={cardText({ kind: "external", key: entry.key, start: 0, end: 0, external: entry.event }, data).title} side="bottom" trigger={<Chip entry={entry} row={row} column={column} />} open={open} onOpenChange={setOpen}>
       {(close) => <EventDetail event={entry.event} owner={owner} calendarZone={data.timeZone} sheet={sheet} onClose={close} />}
     </Anchored>
   )
@@ -107,5 +107,5 @@ export function AnyTimeChip({ entry, ...props }: AnyChipProps & { entry: AnyTime
   const navigate = useNavigate()
   if (entry.kind === "preview") return <PreviewChip entry={entry} {...props} />
   if (entry.kind === "event") return <EventChip entry={entry} {...props} />
-  return <Chip entry={entry} row={props.row} onClick={() => void navigate(`/todos/${encodeURIComponent(entry.todoId)}`)} />
+  return <Chip entry={entry} row={props.row} column={props.column} onClick={() => void navigate(`/todos/${encodeURIComponent(entry.todoId)}`)} />
 }

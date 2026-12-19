@@ -38,16 +38,18 @@ export interface ItemCardProps extends ItemContext {
   room?: CardRoom
   /** A row of what is going on now, which shows the time it is in place of its start. */
   now?: string
+  /** What a row says at its end, such as how long it takes; only a list that has room for it asks. */
+  trailing?: string
   className?: string
   onPointerDown?: React.PointerEventHandler<HTMLButtonElement>
 }
 
-type FaceProps = React.ComponentProps<"button"> & Pick<ItemCardProps, "item" | "room" | "now"> & { text: CardText; picked?: boolean }
+type FaceProps = React.ComponentProps<"button"> & Pick<ItemCardProps, "item" | "room" | "now" | "trailing"> & { text: CardText; picked?: boolean }
 
 /** A thing as the grid draws it, or as a list does. */
-const Face = forwardRef<HTMLButtonElement, FaceProps>(function Face({ item, room, now, text, ...props }, ref) {
+const Face = forwardRef<HTMLButtonElement, FaceProps>(function Face({ item, room, now, trailing, text, ...props }, ref) {
   const time = clockRange(item.start, item.end)
-  return room ? <EventCard ref={ref} text={text} time={time} room={room} {...props} /> : <RowCard ref={ref} text={text} time={time} now={now} {...props} />
+  return room ? <EventCard ref={ref} text={text} time={time} room={room} {...props} /> : <RowCard ref={ref} text={text} time={time} now={now} trailing={trailing} {...props} />
 })
 
 const SCROLL_SETTLE_MS = 200
@@ -81,7 +83,7 @@ function useRepeatLook(owner: string | undefined, block: BlockWire): RepeatLook 
   }
 }
 
-function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, room, now, className, onPointerDown }: BlockCardProps & { parentId?: string }) {
+function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, room, now, trailing, className, onPointerDown }: BlockCardProps & { parentId?: string }) {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
   const show = useRef(() => setOpen(true)).current
@@ -95,6 +97,7 @@ function BlockCardBody({ item, block, parentId, data, owner, sheet, focusable, r
       text={text}
       room={room}
       now={now}
+      trailing={trailing}
       picked={open}
       data-block-id={block.id}
       className={className}
@@ -118,7 +121,7 @@ function TodoBlockCard(props: BlockCardProps) {
 /** Blocked time: one button, which opens its editor, where it can be deleted. A Block time is also deleted from where it is, by
  *  Delete or Backspace, and comes back by Undo in Recent changes like any other change (nothing else here repeats, so nothing
  *  else is more than one thing to delete). */
-function BusyCard({ item, busy, owner, data, sheet, room, now, className }: ItemCardProps & { busy: BusyWire }) {
+function BusyCard({ item, busy, owner, data, sheet, room, now, trailing, className }: ItemCardProps & { busy: BusyWire }) {
   const card = useRef<HTMLButtonElement>(null)
   const editor = useEditor(card)
   const zone = useTimeZone()
@@ -134,6 +137,7 @@ function BusyCard({ item, busy, owner, data, sheet, room, now, className }: Item
         text={text}
         room={room}
         now={now}
+        trailing={trailing}
         picked={editor.isOpen}
         className={className}
         onClick={() => editor.open((close) => <BusyEditor busy={busy} owner={owner} zone={zone} sheet={sheet} onClose={close} />)}
@@ -154,10 +158,10 @@ function BusyCard({ item, busy, owner, data, sheet, room, now, className }: Item
   )
 }
 
-function ExternalCard({ item, external, owner, data, sheet, room, now, className }: ItemCardProps & { external: ExternalWire }) {
+function ExternalCard({ item, external, owner, data, sheet, room, now, trailing, className }: ItemCardProps & { external: ExternalWire }) {
   const [open, setOpen] = useState(false)
   const text = cardText(item, data)
-  const card = <Face item={item} text={text} room={room} now={now} picked={open} className={className} />
+  const card = <Face item={item} text={text} room={room} now={now} trailing={trailing} picked={open} className={className} />
   return (
     <Anchored sheet={sheet} label={text.title} trigger={card} open={open} onOpenChange={setOpen}>
       {(close) => <EventDetail event={external} owner={owner} calendarZone={data.timeZone} sheet={sheet} onClose={close} />}
@@ -166,10 +170,10 @@ function ExternalCard({ item, external, owner, data, sheet, room, now, className
 }
 
 /** A repeat's next occurrence at a fixed time: dashed, and it opens the repeat, not a Todo. */
-function PreviewCard({ item, preview, owner, sheet, data, room, now, className }: ItemCardProps & { preview: PreviewWire }) {
+function PreviewCard({ item, preview, owner, sheet, data, room, now, trailing, className }: ItemCardProps & { preview: PreviewWire }) {
   const card = useRef<HTMLButtonElement>(null)
   const { open, disabled } = useOpenRepeat(owner, sheet, preview.seriesId, card)
-  return <Face ref={card} item={item} text={cardText(item, data)} room={room} now={now} className={className} disabled={disabled} onClick={open} />
+  return <Face ref={card} item={item} text={cardText(item, data)} room={room} now={now} trailing={trailing} className={className} disabled={disabled} onClick={open} />
 }
 
 /** A card for anything timed, opening what it can open. */

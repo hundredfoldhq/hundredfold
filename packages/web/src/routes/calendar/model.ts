@@ -200,11 +200,11 @@ export const weekOf = (day: string, today: string): string[] => daysFrom(addDays
 
 /* ── Which days a view shows ────────────────────────────────────────────────── */
 
-export type ViewMode = "day" | "week" | "month"
+export type ViewMode = "day" | "week" | "month" | "agenda"
 
 /** A view as it was kept: the 7-day view an earlier release had is the Week view, which starts on the same day. */
 export function parseView(kept: unknown): ViewMode {
-  if (kept === "day" || kept === "month") return kept
+  if (kept === "day" || kept === "month" || kept === "agenda") return kept
   return "week"
 }
 
@@ -227,7 +227,7 @@ export function weekDayCount(width: number | null): number {
   return Math.min(WEEK_MAX_DAYS, Math.max(WEEK_MIN_DAYS, Math.floor((width - HOUR_GUTTER_PX) / DAY_COLUMN_PX)))
 }
 
-/** The days of the Day and Week views: from `anchor`, one or `count` of them. Month has its own grid (`monthGrid`). */
+/** The days of the Day and Week views: from `anchor`, one or `count` of them. Month has its own grid (`monthGrid`), and Agenda its own list. */
 export const viewDays = (mode: ViewMode, anchor: string, count: number = WEEK_MIN_DAYS): string[] =>
   daysFrom(anchor, mode === "day" ? 1 : count)
 

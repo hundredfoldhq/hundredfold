@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
-import type { BlockWire, DeadlineWire, ExternalWire } from "@/lib/calendar-api"
+import type { BlockWire, DeadlineWire } from "@/lib/calendar-api"
 import { chunkOf, closedBy, dayModel, dueOrder, dueMark, layoutLanes, monthBounds, monthGrid, openingTop, parseView, readBounds, restHours, viewDays, weekDayCount } from "../model"
 import { firstOffer } from "../lists/unscheduled-list"
-import { agenda, freeStretches } from "../phone/agenda"
+import { agenda } from "../agenda/agenda"
 import { clock, daysBetween, instantAt, spanParts, zoned } from "../time"
 import { calendarFixture } from "./fixtures"
 
@@ -193,38 +193,21 @@ describe("the grid's hours and days", () => {
   })
 })
 
-describe("a day as a phone lists it", () => {
+describe("a day as a list shows it", () => {
   const FRIDAY = "2026-03-06"
   const on = (patch: Parameters<typeof calendarFixture>[0]) => dayModel(calendarFixture(patch), FRIDAY, "UTC", FRIDAY)
-  const held = (patch: Partial<ExternalWire>): ExternalWire =>
-    ({ id: "e", start: `${FRIDAY}T00:00:00.000Z`, end: "2026-03-07T00:00:00.000Z", allDay: true, title: "Offsite", busy: true, ignored: false, ...patch })
   const shown = (day: ReturnType<typeof on>, now: number | null) =>
     agenda(day, now).map((row) => [row.kind, row.kind === "item" ? row.item.key : "", row.kind === "item" ? row.now : undefined])
-
-  it("has no free time on a day an event holds the whole of, and has it when the event is free or ignored", () => {
-    expect(freeStretches(on({ external: [held({})] }))).toEqual([])
-    expect(freeStretches(on({ external: [held({ busy: false })] }))).toEqual([[540, 1050]])
-    expect(freeStretches(on({ external: [held({ ignored: true })] }))).toEqual([[540, 1050]])
-  })
-
-  it("takes a time once from the free rows when an event and the Todo it became both hold it", () => {
-    const [start, end] = [`${FRIDAY}T12:00:00.000Z`, `${FRIDAY}T13:00:00.000Z`]
-    const todo = block({ start, end, source: "fixed" })
-    const event = held({ start, end, allDay: false, todoId: "TSK-1" })
-    const free = [[540, 720], [780, 1050]]
-    expect(freeStretches(on({ blocks: [todo] }))).toEqual(free)
-    expect(freeStretches(on({ blocks: [todo], external: [event] }))).toEqual(free)
-  })
 
   it("puts the time across what is going on, and between things only when nothing is", () => {
     const day = on({ blocks: [
       block({ id: "a", start: `${FRIDAY}T09:00:00.000Z`, end: `${FRIDAY}T10:00:00.000Z` }),
       block({ id: "b", start: `${FRIDAY}T10:00:00.000Z`, end: `${FRIDAY}T12:00:00.000Z` }),
     ] })
-    expect(shown(day, 11 * 60)).toEqual([["item", "a", undefined], ["item", "b", 660], ["free", "", undefined]])
-    expect(shown(day, 13 * 60)).toEqual([["item", "a", undefined], ["item", "b", undefined], ["free", "", undefined], ["now", "", undefined]])
+    expect(shown(day, 11 * 60)).toEqual([["item", "a", undefined], ["item", "b", 660]])
+    expect(shown(day, 13 * 60)).toEqual([["item", "a", undefined], ["item", "b", undefined], ["now", "", undefined]])
     expect(shown(day, 8 * 60)[0]).toEqual(["now", "", undefined])
-    expect(shown(day, null)).toHaveLength(3)
+    expect(shown(day, null)).toHaveLength(2)
   })
 })
 
