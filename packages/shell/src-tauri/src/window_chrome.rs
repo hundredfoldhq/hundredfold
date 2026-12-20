@@ -90,6 +90,47 @@ pub fn follow_full_screen<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     });
 }
 
+/// Clears the corners a window had while they were square, once the page has rounded them.
+///
+/// The page rounds them with the resize itself (window-chrome-state.ts), but the web view can put its last square frame
+/// on screen at the new size first (seen at a display scale of 1.5). It never clears what the page then leaves out, and
+/// only a new size gives it a fresh surface. So the web view, not the window, is a pixel shorter for a moment.
+#[cfg(target_os = "linux")]
+pub fn clear_corners<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use gtk::{glib, prelude::*};
+    use std::time::Duration;
+    const PAINTED: Duration = Duration::from_millis(300);
+    const FRESH: Duration = Duration::from_millis(50);
+    let asked = window.with_webview(|platform| {
+        let webview = platform.inner();
+        glib::timeout_add_local_once(PAINTED, move || {
+            webview.set_margin_bottom(1);
+            glib::timeout_add_local_once(FRESH, move || webview.set_margin_bottom(0));
+        });
+    });
+    if let Err(error) = asked {
+        eprintln!("The window's corners could not be cleared: {error}");
+    }
+}
+
+/// Clears the corners each time the window stops being maximised or full screen (`linux_snap` does for a snapped one).
+#[cfg(target_os = "linux")]
+pub fn clear_corners_after_filling<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    use gtk::{gdk::WindowState, glib, prelude::*};
+    let Ok(gtk_window) = window.gtk_window() else {
+        eprintln!("The window's maximised state could not be followed");
+        return;
+    };
+    let target = window.clone();
+    gtk_window.connect_window_state_event(move |_, event| {
+        let filled = WindowState::MAXIMIZED | WindowState::FULLSCREEN;
+        if event.changed_mask().intersects(filled) && !event.new_window_state().intersects(filled) {
+            clear_corners(&target);
+        }
+        glib::Propagation::Proceed
+    });
+}
+
 #[cfg(desktop)]
 pub fn apply<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder: tauri::webview::WebviewWindowBuilder<'a, R, M>,

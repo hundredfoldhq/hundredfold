@@ -321,6 +321,9 @@ pub fn run() {
                     linux_resize::install(&window);
                     window_chrome::follow_full_screen(&window);
                     linux_snap::follow(&window);
+                    if page_rounds_corners {
+                        window_chrome::clear_corners_after_filling(&window);
+                    }
                 }
                 if probe::requested() {
                     probe::open(app.handle())?;
