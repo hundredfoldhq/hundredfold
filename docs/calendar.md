@@ -182,7 +182,7 @@ day**. The Todo says it: "Preferred time: around 12:30, give or take 1 hour".
   back what was there.
 - It matters for a Todo the calendar places, so with Auto-schedule off it waits until it is on. A Todo with no preferred time is
   planned exactly as before.
-- On a [repeating Todo](#make-one), turn on **Around a time** next to **At a fixed time**: every Todo it makes gets that time.
+- On a [repeating Todo](#make-one), choose **Preferred time** the same way: every Todo it makes gets that time.
   A change to a repeat applies to the Todos made from then on, as for any other change.
 
 ### Change the plan by hand
@@ -283,13 +283,17 @@ see the repeating Todo is told nothing of it.
 ### Make one
 
 1. Press **+**, then **Repeating Todo**.
-2. Give it a title and a board.
-3. Choose what happens [if one is missed](#when-one-is-missed): **Must-do** or **Skippable**.
-4. Set how often: every so many days, weeks or months, on the weekdays or the day of the month you choose.
-5. If it has to be at a set time, turn on **At a fixed time**. If it only needs to be near one, turn on **Around a time** and
-   choose how far it may move (see [Give a Todo a preferred time](#give-a-todo-a-preferred-time)). Otherwise the calendar
-   finds the time. A repeat has one of the two: turning on one turns off the other.
-6. Press **Save**.
+2. Give it a title, a description if it needs one, and under **Details** a board.
+3. Under **Repeat**, set how often: every so many days, weeks or months, on the weekdays or the day of the month you choose. Choose
+   there too what happens [if one is missed](#when-one-is-missed): **Must-do** or **Skippable**.
+4. If it has to be at a set time, choose a **Fixed time**. If it only needs to be near one, choose a **Preferred time** and how far
+   it may move (see [Give a Todo a preferred time](#give-a-todo-a-preferred-time)). Otherwise the calendar finds the time. A repeat
+   has one of the two: saving one clears the other.
+5. Press **Save**. It takes a time or a length you typed in a field's list and have not set there. One it cannot use stops the save, which says which it is.
+
+It is laid out as a Todo's page is, with the same properties beside it: **Priority**, **Agent**, and under **Schedule** the
+**Estimate**, **Min chunk** (or **Don't split it**), **Daily cap**, **Hours** and **Deadline type** that each Todo it makes is given
+([what each one does](#put-a-todo-on-the-calendar)). **Default** is the calendar's own.
 
 Each Todo appears up to 12 hours before its day starts. It is not planned before that day, and **it is due at the end of
 the day before the next one**. One that repeats daily is due the same day. One for every Thursday has until the end of
@@ -305,7 +309,7 @@ one to change it. A change applies to the Todos made from then on, never to ones
 A repeating Todo can make each Todo as a **sub-Todo** of one Todo, such as "Weekly report" under "Q1 reporting". Without
 this, its Todos are made on the board itself, as they always were.
 
-- In the editor, **Sub-Todo of** opens the same search as a Todo's **Parent** row. Choose a Todo, or **None**. With one chosen
+- In the editor, the last row under **Details** is the same as a Todo's **Parent** row. Choose a Todo, or **None**. With one chosen
   the repeat is on that Todo's board, and **Board** shows it and cannot be changed.
 - On the parent's page, **Add a repeating sub-Todo** (the repeat icon beside **+** in **Sub-tasks**) opens the editor with the
   parent filled in. The same section lists each repeating Todo under it once, with its rule, and opens it. The Todos it has made are
@@ -420,7 +424,7 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
 - If the Todo has been moved to a board its person may not write on, or given to another person's own agent, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own agent cannot make a repeat that starts it either (`409 personal_employee`).
 - It acts for nobody, as every start by a schedule does.
 
-**In the repeat's editor** the switch is **Start them on each one**, with the **Agent** to start beside it (on a personal board, only that board's own agents are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member sees the switch only to turn it off, since whom it starts is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
+**In the repeat's editor** the switch is **Start them on each one**, under **Dispatch**, and whom it starts is the **Agent** under **Properties** (on a personal board, only that board's own agents are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member sees the switch only to turn it off, since whom it starts is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
 
 **On the calendar** each start is a line on its day, never a block: in the week, the sidebar and a phone's day it is in the row above the hours, which is called **Starts** while everything in it is a start; in the month and the phone's list it is a line of its day. It says whom it starts and when (`starts Ada at 09:30`, or `as the day begins`) in its name, and a repeat to come, with no Todo yet, says when it will start. A repeat's day with a Todo that starts is that one line, not two.
 

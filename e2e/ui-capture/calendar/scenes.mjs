@@ -231,7 +231,7 @@ const EDITORS = [
   over('series-edit', 'Editing a repeating Todo with its stack full', openSeries('Check the backups'), { shows: 'waiting for room' }),
   over('series-edit-foot', 'The same, its foot', async (page) => { await openSeries('Check the backups')(page); await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded() }),
   over('series-monthly', 'Editing a paused monthly one', openSeries('Send the newsletter')),
-  over('series-start', 'Editing a repeat that starts an agent on each one', async (page) => { await openSeries('Tidy the reading list')(page); await inDialog(page).getByRole('combobox', { name: 'Agent to start' }).evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.mouse.move(2, 2) }, { shows: 'Start them on each one' }),
+  over('series-start', 'Editing a repeat that starts an agent on each one', async (page) => { await openSeries('Tidy the reading list')(page); await inDialog(page).getByRole('switch', { name: 'Start them on each one' }).evaluate((el) => el.scrollIntoView({ block: 'center' })); await page.mouse.move(2, 2) }, { shows: 'Start them on each one' }),
   over('series-start-foot', 'The same, its help and its foot', async (page) => { await openSeries('Tidy the reading list')(page); await inDialog(page).getByText(/A change starts nobody at that moment/).scrollIntoViewIfNeeded(); await page.mouse.move(2, 2) }),
   scene('leave-question', 'Leaving the calendar with an editor that has been changed', { root: '[role="alertdialog"]', open: async (page, context) => {
     await fromAddMenu('Block time')(page, context)

@@ -1,11 +1,33 @@
 import type { SeriesInput, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
 import { DEFAULT_FLEX } from "@/lib/preferred-time"
+import type { Typed } from "@/routes/todos/task-page/schedule/editors"
+import type { RepeatSchedule } from "@/routes/todos/task-page/schedule/fields"
 
 /* A repeating Todo as its editor holds it, and as the gateway is sent it. */
 
 export type RepeatFreq = SeriesRuleWire["freq"]
 
-export interface SeriesForm {
+/** The template's fields that a save names only when they were changed here, so it wipes nothing it was not asked to. */
+export interface TemplateFields extends Omit<RepeatSchedule, "estimateMin"> {
+  body: string | null
+  priority: number
+  /** Whom its Todos go to, a name; "" for nobody. */
+  employee: string
+  /** Start them on each one (call C89). */
+  start: boolean
+}
+
+/** A template that names none of them: what a Todo has by itself (Medium, and the calendar's own chunks and hours). */
+const PLAIN: TemplateFields = {
+  body: null, priority: 2, minChunkMin: null, noChunks: false, dailyCapMin: null, scheduleId: null, deadlineKind: "soft",
+  employee: "", start: false,
+}
+
+export interface SeriesForm extends TemplateFields {
+  /** What is typed in a row's picker and not set there, by row: Save may be pressed first, and is not to lose it. */
+  typed: Readonly<Record<string, Typed<Partial<SeriesForm>>>>
+  /** The template's fields as the editor was opened with them. */
+  was: TemplateFields
   title: string
   board: string
   /** The Todo its occurrences are made under, as an id; "" for none. It sets the board, which the form then does not send. */
@@ -25,19 +47,26 @@ export interface SeriesForm {
   preferredFlex: string
   /** It had a preferred time when the editor was opened, so that turning it off says so. */
   preferredWas: boolean
-  estimateMin: string
+  /** In minutes; null for the owner's default. */
+  estimateMin: number | null
   startsOn: string
   endsOn: string
   stackLimit: string
   paused: boolean
-  /** Stop handing its Todos to the employee they go to. */
-  unassign: boolean
-  /** Start the employee on each one (call C89). */
-  start: boolean
-  /** It did when the editor was opened, so that turning it off says so. */
-  startWas: boolean
-  /** Whom to start, a name; "" for nobody chosen. */
-  employee: string
+}
+
+function templateFields({ template }: SeriesWire): TemplateFields {
+  return {
+    body: template.body || null,
+    priority: template.priority ?? PLAIN.priority,
+    minChunkMin: template.minChunkMin ?? null,
+    noChunks: template.noChunks === true,
+    dailyCapMin: template.dailyCapMin ?? null,
+    scheduleId: template.scheduleId ?? null,
+    deadlineKind: template.deadlineKind ?? PLAIN.deadlineKind,
+    employee: template.assignee ?? "",
+    start: template.autoStart === true,
+  }
 }
 
 /** The editor's three fields for a series' preferred time. */
@@ -53,10 +82,18 @@ function preferredFields({ template }: SeriesWire): Pick<SeriesForm, "preferredT
 const blankForm = (today: string, board: string, parentId: string): SeriesForm => ({
   title: "", board, parentId, parentWas: false, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
   preferredTime: "", preferredFlex: String(DEFAULT_FLEX), preferredWas: false,
-  // Left blank, both are the owner's configured defaults.
-  estimateMin: "", startsOn: today, endsOn: "", stackLimit: "", paused: false, unassign: false,
-  start: false, startWas: false, employee: "",
+  // Left out, both are the owner's configured defaults.
+  estimateMin: null, startsOn: today, endsOn: "", stackLimit: "", paused: false,
+  ...PLAIN, was: PLAIN, typed: {},
 })
+
+/**
+ * The same settings for a repeat that does not exist yet, so all of what it has is to be said. Whom it starts is the operator's to
+ * say, so a board member's begins with nobody.
+ */
+export function asNew(form: SeriesForm, member: boolean): SeriesForm {
+  return { ...form, ...(member ? { employee: "", start: false } : {}), was: PLAIN, parentWas: false, preferredWas: false, typed: {} }
+}
 
 /** Where an existing repeat is made. One on a board its owner lost can only go to another, so none is chosen for it. */
 function placeOf(series: SeriesWire): Pick<SeriesForm, "board" | "parentId" | "parentWas"> {
@@ -66,6 +103,7 @@ function placeOf(series: SeriesWire): Pick<SeriesForm, "board" | "parentId" | "p
 
 export function seriesForm(series: SeriesWire | undefined, today: string, board: string, parentId = ""): SeriesForm {
   if (!series) return blankForm(today, board, parentId)
+  const was = templateFields(series)
   return {
     title: series.template.title,
     ...placeOf(series),
@@ -76,17 +114,29 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     monthDay: series.rule.monthDay ? String(series.rule.monthDay) : "",
     fixedTime: series.fixedTime ?? "",
     ...preferredFields(series),
-    estimateMin: series.template.estimateMin ? String(series.template.estimateMin) : "",
+    estimateMin: series.template.estimateMin || null,
     startsOn: series.startsOn,
     endsOn: series.endsOn ?? "",
     stackLimit: String(series.stackLimit),
     paused: series.paused,
-    unassign: false,
-    start: series.template.autoStart === true,
-    startWas: series.template.autoStart === true,
-    employee: series.template.assignee ?? "",
+    ...was,
+    was,
+    typed: {},
   }
 }
+
+/** What is typed in a row's picker now; undefined for nothing. */
+export function typedIn(form: SeriesForm, row: string, typed?: Typed<Partial<SeriesForm>>): Pick<SeriesForm, "typed"> {
+  const { [row]: _, ...rest } = form.typed
+  return { typed: typed ? { ...rest, [row]: typed } : rest }
+}
+
+/** The form with what is typed in its pickers set in it. What cannot be used stays typed, for Save to say so. */
+export function takeTyped(form: SeriesForm): SeriesForm {
+  return Object.entries(form.typed).reduce((taken, [row, typed]) => ("patch" in typed ? { ...taken, ...typed.patch, ...typedIn(taken, row) } : taken), form)
+}
+
+const typedProblem = ({ typed }: SeriesForm): string | undefined => Object.values(typed).flatMap((one) => ("problem" in one ? [one.problem] : []))[0]
 
 const whole = (text: string): number | undefined => (/^\d+$/.test(text.trim()) ? Number(text) : undefined)
 
@@ -98,19 +148,13 @@ function monthlyRule(form: SeriesForm, interval: number): SeriesRuleWire | strin
   return inRange(day, 1, 31) ? { freq: "monthly", interval, monthDay: day } : "The day of the month is from 1 to 31"
 }
 
-function ruleOf(form: SeriesForm): SeriesRuleWire | string {
+/** How often it repeats, or what is wrong with what was typed. */
+export function ruleOf(form: SeriesForm): SeriesRuleWire | string {
   const interval = whole(form.interval)
   if (!inRange(interval, 1, 99)) return "Repeat every a number from 1 to 99"
   if (form.freq === "monthly") return monthlyRule(form, interval)
   if (form.freq === "weekly") return form.days.length > 0 ? { freq: "weekly", interval, days: form.days } : { freq: "weekly", interval }
   return { freq: "daily", interval }
-}
-
-/** The estimate in minutes, null for none, or what is wrong with it. */
-function estimateOf(text: string): number | null | string {
-  if (text.trim() === "") return null
-  const minutes = whole(text)
-  return inRange(minutes, 1, 1440) ? minutes : "The estimate is minutes, from 1 to 1440"
 }
 
 /** Its first day, its last and its time of day. */
@@ -121,7 +165,7 @@ function problemWithDates({ startsOn, endsOn, fixedTime, preferredTime }: Series
   return endsOn && endsOn < startsOn ? "It cannot end before it starts" : undefined
 }
 
-/** What is wrong with the form outside its rule and estimate, if anything. */
+/** What is wrong with the form outside its rule, if anything. */
 function problemWith(form: SeriesForm): string | undefined {
   if (!form.title.trim()) return "Give it a title"
   if (!form.board && !form.parentId) return "Choose a board"
@@ -130,14 +174,19 @@ function problemWith(form: SeriesForm): string | undefined {
   return problemWithDates(form)
 }
 
+const KEPT = ["body", "priority", "minChunkMin", "noChunks", "dailyCapMin", "scheduleId", "deadlineKind"] as const
+
 /**
- * What the template says of whom its Todos go to and whether they start them. Switched on, it names the employee. Otherwise
- * the assignee is only ever taken off here, so it is sent only as nobody, and a save that leaves it alone keeps whoever it goes
- * to; a switch that was on and is now off says so.
+ * What was changed of the rest of the template. The gateway lays a change over the template it has, so what is left out stays as it
+ * is: a save can neither wipe a field nor be refused for one nobody touched (hours that have since been deleted).
  */
-function templateStart(form: SeriesForm): Pick<SeriesInput["template"], "assignee" | "autoStart"> {
-  if (form.start) return { assignee: form.employee, autoStart: true }
-  return { ...(form.unassign ? { assignee: null } : {}), ...(form.startWas ? { autoStart: false } : {}) }
+function templateChanges(form: SeriesForm): Partial<SeriesInput["template"]> {
+  const { was } = form
+  return {
+    ...Object.fromEntries(KEPT.filter((key) => form[key] !== was[key]).map((key) => [key, form[key]])),
+    ...(form.employee !== was.employee ? { assignee: form.employee || null } : {}),
+    ...(form.start !== was.start ? { autoStart: form.start } : {}),
+  }
 }
 
 /**
@@ -160,16 +209,14 @@ function placement(form: SeriesForm): Pick<SeriesInput, "board" | "parentId"> {
 
 /** The body for the gateway, or what is wrong with the form. */
 export function seriesInput(form: SeriesForm): SeriesInput | string {
-  const problem = problemWith(form)
+  const problem = problemWith(form) ?? typedProblem(form)
   if (problem) return problem
   const rule = ruleOf(form)
-  const estimate = estimateOf(form.estimateMin)
   if (typeof rule === "string") return rule
-  if (typeof estimate === "string") return estimate
   const stack = whole(form.stackLimit)
   return {
     ...placement(form),
-    template: { title: form.title.trim(), estimateMin: estimate, ...templatePreferred(form), ...templateStart(form) },
+    template: { title: form.title.trim(), estimateMin: form.estimateMin, ...templatePreferred(form), ...templateChanges(form) },
     rule,
     fixedTime: form.fixedTime || null,
     kind: form.kind,

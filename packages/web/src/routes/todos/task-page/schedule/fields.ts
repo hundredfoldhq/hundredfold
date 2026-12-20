@@ -4,15 +4,15 @@ import { formatMinutes } from "./duration"
 /* What each scheduling field of the Todo rail reads as, and what may be chosen for it (todo.html, the Schedule
  * group). Fixed time is edited apart: it is a date, a time and a length together. */
 
-export interface ScheduleChoice {
+export interface ScheduleChoice<P = SchedulePatchWire> {
   key: string
   label: string
   sub?: string
   checked?: boolean
-  patch: SchedulePatchWire
+  patch: P
 }
 
-export interface ScheduleField {
+export interface ScheduleField<P = SchedulePatchWire> {
   key: string
   label: string
   /** Shown, and not to be changed from here. */
@@ -20,12 +20,16 @@ export interface ScheduleField {
   value: string
   /** Where an estimate came from, when nobody has confirmed it. */
   mark?: string
-  choices: ScheduleChoice[]
-  /** A duration typed by hand, and the smallest the gateway takes. */
-  custom?: { min: number; patch(minutes: number): SchedulePatchWire }
+  choices: ScheduleChoice<P>[]
+  /** A duration typed by hand, and the smallest and largest the gateway takes. */
+  custom?: { min: number; max?: number; patch(minutes: number): P }
 }
 
-const sizes = (minutes: readonly number[], current: number | null, patch: (value: number) => SchedulePatchWire): ScheduleChoice[] =>
+/** The fields a repeating Todo gives each Todo it makes, as the Todo itself holds them. */
+export type RepeatSchedule = Pick<TodoScheduleWire, "estimateMin" | "minChunkMin" | "noChunks" | "dailyCapMin" | "scheduleId" | "deadlineKind">
+type RepeatField = ScheduleField<Partial<RepeatSchedule>>
+
+const sizes = <P>(minutes: readonly number[], current: number | null, patch: (value: number) => P): ScheduleChoice<P>[] =>
   minutes.map((value) => ({ key: String(value), label: formatMinutes(value), checked: current === value, patch: patch(value) }))
 
 /** Picking an estimate confirms it, even when it repeats the guess. */
@@ -55,8 +59,8 @@ function progressField(view: TodoScheduleWire): ScheduleField {
   return { key: "progress", label: "Progress", value: progressValue(view), choices, custom: { min: 0, patch: done } }
 }
 
-function chunkField({ minChunkMin, noChunks }: TodoScheduleWire): ScheduleField {
-  const size = (value: number | null): SchedulePatchWire => ({ minChunkMin: value, noChunks: false })
+function chunkField({ minChunkMin, noChunks }: RepeatSchedule): RepeatField {
+  const size = (value: number | null) => ({ minChunkMin: value, noChunks: false })
   const chosen = noChunks ? null : minChunkMin
   const value = noChunks ? "Don't split" : minChunkMin === null ? "Default" : formatMinutes(minChunkMin)
   return {
@@ -72,8 +76,8 @@ function chunkField({ minChunkMin, noChunks }: TodoScheduleWire): ScheduleField 
   }
 }
 
-function capField({ dailyCapMin }: TodoScheduleWire): ScheduleField {
-  const cap = (value: number | null): SchedulePatchWire => ({ dailyCapMin: value })
+function capField({ dailyCapMin }: RepeatSchedule): RepeatField {
+  const cap = (value: number | null) => ({ dailyCapMin: value })
   return {
     key: "cap",
     label: "Daily cap",
@@ -84,7 +88,7 @@ function capField({ dailyCapMin }: TodoScheduleWire): ScheduleField {
 }
 
 /** `schedules` is undefined where they cannot be read (another person's calendar), and then nothing may be chosen. */
-function namedScheduleField({ scheduleId }: TodoScheduleWire, readable: CalendarScheduleWire[] | undefined): ScheduleField {
+function namedScheduleField({ scheduleId }: RepeatSchedule, readable: CalendarScheduleWire[] | undefined): RepeatField {
   const schedules = readable ?? []
   // A schedule that is set but not named here is still set: calling it "Default" would be wrong.
   const set = scheduleId === null ? "Default" : "Custom"
@@ -100,8 +104,8 @@ function namedScheduleField({ scheduleId }: TodoScheduleWire, readable: Calendar
   }
 }
 
-function deadlineField({ deadlineKind }: TodoScheduleWire): ScheduleField {
-  const kind = (value: "soft" | "hard", label: string, sub: string): ScheduleChoice =>
+function deadlineField({ deadlineKind }: RepeatSchedule): RepeatField {
+  const kind = (value: "soft" | "hard", label: string, sub: string) =>
     ({ key: value, label, sub, checked: deadlineKind === value, patch: { deadlineKind: value } })
   return {
     key: "deadline",
@@ -127,5 +131,36 @@ export function scheduleFields(view: TodoScheduleWire, schedules: CalendarSchedu
     capField(view),
     namedScheduleField(view, schedules),
     ...(hasDueDate && !view.dueFromRepeat ? [deadlineField(view)] : []),
+  ]
+}
+
+/** A repeat with no estimate of its own gives each Todo the calendar's, so none is a choice and not a thing left to set. */
+function repeatEstimateField({ estimateMin }: RepeatSchedule): RepeatField {
+  const estimate = (value: number | null) => ({ estimateMin: value })
+  return {
+    key: "estimate",
+    label: "Estimate",
+    value: estimateMin === null ? "Default" : formatMinutes(estimateMin),
+    choices: [
+      { key: "default", label: "Calendar default", checked: estimateMin === null, patch: estimate(null) },
+      ...sizes([15, 30, 60, 120, 240, 480], estimateMin, estimate),
+    ],
+    custom: { min: 1, max: 1440, patch: estimate },
+  }
+}
+
+const within = (field: RepeatField, min: number, max: number): RepeatField => ({ ...field, custom: field.custom && { ...field.custom, min, max } })
+
+/**
+ * The same fields for a repeating Todo, which gives them to each Todo it makes: in the rail's order and words, with the limits the
+ * gateway keeps a repeat to. Progress is a Todo's own, and the deadline is always the end of the repeat's period, so its type is offered.
+ */
+export function repeatFields(view: RepeatSchedule, schedules: CalendarScheduleWire[] | undefined): RepeatField[] {
+  return [
+    repeatEstimateField(view),
+    within(chunkField(view), 5, 480),
+    within(capField(view), 5, 1440),
+    namedScheduleField(view, schedules),
+    deadlineField(view),
   ]
 }
