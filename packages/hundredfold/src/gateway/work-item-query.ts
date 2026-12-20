@@ -377,11 +377,15 @@ const readWindowFilters: FilterReader = (url, filter) => {
   return undefined;
 };
 
-/** `order=closed`: newest-closed first, for the done and cancelled lists. */
+/** `order=closed`: newest-closed first, for the done and cancelled lists. `order=kept`: manual order with the kept (pinned) Todos in front. */
 const readOrderFilter: FilterReader = (url, filter) => {
   const order = readCleanSearchParam(url, 'order');
   if (!order) return undefined;
-  if (order !== 'closed') return 'order must be closed';
+  if (order === 'kept') {
+    filter.order = order;
+    return undefined;
+  }
+  if (order !== 'closed') return 'order must be closed or kept';
   // Only done and cancelled have no manual order; elsewhere it would silently drop rank ordering.
   if (filter.status !== 'done' && filter.status !== 'cancelled') return 'order=closed needs status=done or status=cancelled';
   filter.order = order;
