@@ -93,7 +93,7 @@ describe("the owner's page for a member's own agents: the allowance", () => {
     fireEvent.click(within(form).getByLabelText("opencode"))
     fireEvent.click(within(within(form).getByTestId("allowance-models-opencode")).getByLabelText("opencode-go/glm-5.3"))
     fireEvent.click(within(within(form).getByTestId("allowance-models-opencode")).getByLabelText("opencode/big-pickle"))
-    fireEvent.click(within(form).getByRole("button", { name: "Allow their employees" }))
+    fireEvent.click(within(form).getByRole("button", { name: "Allow their agents" }))
     await waitFor(() => expect(api.putEmployeeAllowance).toHaveBeenCalledWith("usr_sam", { limitUsd: 5, engines: ["opencode"], models: ["opencode-go/glm-5.3", "opencode/big-pickle"], account: null }))
   })
 
