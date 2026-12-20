@@ -18,7 +18,7 @@ import { takeTurnSlot } from "./turn-slots.js";
  */
 
 export interface AllowedTurn {
-  session: Pick<Session, "id" | "engine" | "model">;
+  session: Pick<Session, "id" | "engine" | "model" | "employee">;
   opts: Pick<EngineRunOpts, "model">;
 }
 
@@ -69,7 +69,7 @@ export async function runWithinAllowance(
   const { person, toolset } = hold;
   const config = loadConfig();
   const model = modelOfTurn(config, session, opts);
-  const ask = () => checkMemberTurn(initDb(), loadConfig(), { person, toolset, engine: session.engine, model });
+  const ask = () => checkMemberTurn(initDb(), loadConfig(), { person, toolset, engine: session.engine, model, withEmployee: toolset === "calendar-run" && session.employee != null });
   const first = ask();
   if (!first.ok) return refusal(person, first);
   // A stop that comes while the turn waits for a place ends it, even if something is sent to the chat straight after.

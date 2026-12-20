@@ -6,11 +6,12 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { modelText } from "@/components/people/own-employees"
 import { useOrg } from "@/hooks/use-employees"
 import { accountsApi } from "@/lib/accounts-api"
-import { makePlanner, type PlannerAnswer, type PlannerWire } from "@/lib/calendar-api"
+import { makePlanner, type MemberPlannerWire, type PlannerAnswer, type PlannerWire } from "@/lib/calendar-api"
+import type { PlanChange, PlanSettings } from "@/lib/calendar-config-api"
 import { slugTitle } from "@/lib/department-name"
 import { engineDisplayName } from "@/lib/engine-names"
 import { CALENDAR_KEY } from "@/routes/calendar/use-calendar"
-import { FieldBlock } from "../../shared"
+import { FieldBlock, FieldRow, SettingsSelect } from "../../shared"
 
 /* The planner (spec 013, personal-department.md section 4; call C86): the scheduler as an employee of the person's own, so that
  * they can ask it why a block moved. A calendar that was on before has none, and the app offers it with one button. */
@@ -22,6 +23,10 @@ const UNAVAILABLE: Record<NonNullable<PlannerWire["unavailable"]>, string> = {
   operator_account_unset: "Agents of your own wait until it is settled which owner account is the operator. Choose it above.",
   board_member: "Your scheduler plans your calendar without an agent of its own. Your own agents take the Todos you give them, and chat.",
 }
+
+/** What a board member is told of their scheduler: it runs on one of their own employees while their owners have their employees on, and plans without one otherwise. */
+const MEMBER_NEVER = "Your scheduler plans your calendar without an agent of its own. Once an owner allows agents of your own, you can choose one of them here to run it."
+const MEMBER_OFF = "Your agents are turned off, so your scheduler plans your calendar without one. It runs on the agent you chose again when an owner turns them back on."
 
 /** What each refusal says, and what to do about it. */
 const REFUSED: Record<string, string> = {
@@ -93,9 +98,75 @@ function Offer({ owner }: { owner?: string }) {
   )
 }
 
-/** The planner, where the calendar has one; the button, where it may have one; and why not, where it may not. Nothing where the calendar is off. */
-export function PlannerRow({ planner, owner }: { planner: PlannerWire | undefined; owner?: string }) {
+const optionLabel = (choice: MemberPlannerWire["choices"][number]): string =>
+  `${choice.displayName} (${engineDisplayName(choice.engine)}${choice.model ? ` · ${choice.model}` : ""})`
+
+/**
+ * A board member's scheduler (calls C86 and C96): while their owners have their employees on, they choose one of their own to run it, and
+ * its runs count against their monthly limit; never allowed or turned off, it plans without one, and the row says which.
+ */
+function MemberRow({ member, settings, locked, onChange }: { member: MemberPlannerWire; settings: PlanSettings; locked: boolean; onChange: (change: PlanChange) => void }) {
+  if (member.allowance !== "on") {
+    return (
+      <FieldBlock>
+        <p className={NOTE} data-testid="planner-unavailable">
+          {member.allowance === "never" ? MEMBER_NEVER : MEMBER_OFF}
+          {" "}<Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your agents</Link>.
+        </p>
+      </FieldBlock>
+    )
+  }
+  const chosen = settings.employee
+  const options = [
+    { value: "", label: "None: a plain scheduler" },
+    ...member.choices.map((choice) => ({ value: choice.name, label: optionLabel(choice), disabled: choice.refusal !== null && choice.name !== chosen })),
+    // A name the file holds that is not one of theirs (any more) stays shown, so the select says what the file says.
+    ...(chosen !== null && !member.choices.some((choice) => choice.name === chosen) ? [{ value: chosen, label: chosen }] : []),
+  ]
+  const refused = member.choices.filter((choice) => choice.refusal !== null)
+  return (
+    <>
+      <FieldRow label="Agent" hint="Who runs your scheduler: one of your own agents, on the engine and model it has. Its runs count against your monthly limit">
+        <fieldset disabled={locked} className="contents">
+          <SettingsSelect ariaLabel="Scheduler agent" value={chosen ?? ""} onChange={(next) => onChange({ employee: next || null })} options={options} />
+        </fieldset>
+      </FieldRow>
+      {member.notUsed && (
+        <FieldBlock>
+          <p className={NOTE} data-testid="planner-not-used">Your scheduler plans without the agent its file names: {member.notUsed.replace(/^agent \S+ is not used: /, "")}</p>
+        </FieldBlock>
+      )}
+      {member.choices.length === 0 && (
+        <FieldBlock>
+          <p className={NOTE} data-testid="planner-unavailable">
+            You have no agents of your own to choose from yet. <Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your agents</Link>.
+          </p>
+        </FieldBlock>
+      )}
+      {refused.length > 0 && (
+        <FieldBlock>
+          <ul className={`${NOTE} list-disc pl-5`} data-testid="planner-choice-refusals">
+            {refused.map((choice) => <li key={choice.name} className="break-words">{choice.displayName} cannot run your scheduler: {choice.refusal}</li>)}
+          </ul>
+        </FieldBlock>
+      )}
+    </>
+  )
+}
+
+/**
+ * The planner, where the calendar has one; the button, where it may have one; and why not, where it may not. A board member gets a choice
+ * among their own employees instead. Nothing where the calendar is off.
+ */
+export function PlannerRow({ planner, owner, settings, locked = false, onChange }: {
+  planner: PlannerWire | undefined
+  owner?: string
+  settings?: PlanSettings
+  locked?: boolean
+  onChange?: (change: PlanChange) => void
+}) {
   if (!planner) return null
+  if (planner.member && settings && onChange) return <MemberRow member={planner.member} settings={settings} locked={locked} onChange={onChange} />
   if (planner.employee) return <Present name={planner.employee} />
   if (planner.offer) return <Offer owner={owner} />
   if (planner.unavailable) {

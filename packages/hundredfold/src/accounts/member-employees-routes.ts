@@ -14,6 +14,7 @@ import { badRequest, json, notFound } from "../gateway/route-helpers.js";
 import { PERSONA_MAX } from "../gateway/own-employee-words.js";
 import { displayNameProblem } from "../gateway/own-employee-words.js";
 import { readAllowance } from "../sessions/held/member-allowance.js";
+import { getHold } from "../sessions/held/held-sessions.js";
 import { getSession } from "../sessions/registry.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -161,6 +162,13 @@ function endChatsOf(ctx: MemberRouteContext, name: string): void {
   const db = ctx.deps.accounts.getDb();
   const ids = db.prepare("SELECT id FROM sessions WHERE employee = ?").pluck().all(name) as string[];
   for (const id of ids) {
+    // A scheduler run on the removed employee is its work as much as a chat is: it ends with it.
+    const hold = getHold(id);
+    if (hold?.toolset === "calendar-run" && hold.person === memberIdentity(ctx.principal.userId)) {
+      const run = getSession(id);
+      if (run && (run.status === "running" || run.status === "waiting")) ctx.deps.chats?.stop(run, "member", "removed");
+      continue;
+    }
     const chat = ownChatOf(db, ctx.principal.userId, id);
     if (!chat) continue;
     const live = getSession(chat.id);

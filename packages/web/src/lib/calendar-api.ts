@@ -321,6 +321,27 @@ export interface PlannerWire {
   offer: boolean
   /** Why none may be made now, or null where one may. */
   unavailable: "operator_account_unset" | "board_member" | null
+  /** Only on a board member's calendar: what their scheduler may run on. A member has no planner made for them; they choose one of their own employees. */
+  member?: MemberPlannerWire
+}
+
+/** One of a board member's own employees, and whether their scheduler may run on it as the calendar is now. */
+export interface PlannerChoiceWire {
+  name: string
+  displayName: string
+  engine: string
+  model: string | null
+  /** Why the scheduler could not run on it, or null where it can. */
+  refusal: string | null
+}
+
+export interface MemberPlannerWire {
+  /** Whether their owners have never allowed their employees, have turned them off, or have them on. */
+  allowance: "never" | "off" | "on"
+  /** Why the scheduler goes on without the employee the file names, or null. */
+  notUsed: string | null
+  /** Their own employees: only while the allowance is on. */
+  choices: PlannerChoiceWire[]
 }
 
 export interface CalendarSettingsWire {

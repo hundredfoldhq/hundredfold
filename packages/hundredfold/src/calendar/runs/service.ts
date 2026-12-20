@@ -511,7 +511,7 @@ export class CalendarRuns {
   private stoppedByAllowance(owner: string, trigger: RunTrigger, runner: Runner, cap: SkipReason | null, fingerprint: string): FireResult | undefined {
     const db = initDb();
     if ((cap !== null && cap !== "concurrency") || standingOf(db, owner) !== "member") return undefined;
-    const refusal = checkMemberTurn(db, this.options.config(), { person: owner, toolset: "calendar-run", engine: runner.engine, model: runner.model }, this.now());
+    const refusal = checkMemberTurn(db, this.options.config(), { person: owner, toolset: "calendar-run", engine: runner.engine, model: runner.model, withEmployee: runner.employee !== undefined }, this.now());
     return refusal.ok ? undefined : this.skipForAllowance(db, owner, trigger, refusal, fingerprint);
   }
 
