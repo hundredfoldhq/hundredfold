@@ -246,7 +246,7 @@ function HtmlModeToggle({ mode, onChange }: { mode: HtmlMode; onChange: (mode: H
           data-testid={`gateway-file-html-mode-${value}`}
           aria-pressed={mode === value}
           onClick={() => onChange(value)}
-          className={`focus-outline inline-flex h-8 items-center rounded-full px-3 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
+          className={`focus-outline inline-flex h-10 items-center rounded-full px-3 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
         >
           {label}
         </button>
