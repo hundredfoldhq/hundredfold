@@ -557,7 +557,7 @@ async function readRemoteHosts(requests: RemoteLoginRequest[], opts?: RemoteRead
 function unusedDefault(info: ClaudeAccountInfo, login: EngineLogin): EngineLogin {
   if (info.key !== DEFAULT_CLAUDE_ACCOUNT || info.employees.length > 0 || login.state !== "expired") return login;
   const { expiresAt: _dated, ...rest } = login;
-  return { ...rest, auth: "unknown", state: "unknown", stored: login.state, detail: "Not signed in, and no employee runs on this login." };
+  return { ...rest, auth: "unknown", state: "unknown", stored: login.state, detail: "Not signed in, and no agent runs on this login." };
 }
 
 async function claudeLogins(c: Collection): Promise<EngineLogin[]> {

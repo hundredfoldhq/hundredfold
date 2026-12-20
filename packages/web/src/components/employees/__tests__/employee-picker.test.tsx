@@ -26,7 +26,7 @@ describe('EmployeePicker', () => {
   it('names the listbox and links its description', () => {
     render(
       <>
-        <p id="grant-help">Adding an employee gives them access.</p>
+        <p id="grant-help">Adding an agent gives them access.</p>
         <EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="People to add" describedBy="grant-help" />
       </>
     )
@@ -35,8 +35,8 @@ describe('EmployeePicker', () => {
   })
 
   it('searches by name and by department', () => {
-    render(<EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Employees" />)
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    render(<EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Agents" />)
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const search = screen.getByPlaceholderText(/filter/i)
 
     fireEvent.change(search, { target: { value: 'developer' } })
@@ -50,8 +50,8 @@ describe('EmployeePicker', () => {
   })
 
   it('moves with the arrow keys and picks with Enter', () => {
-    render(<EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Employees" />)
-    const listbox = screen.getByRole('listbox', { name: 'Employees' })
+    render(<EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Agents" />)
+    const listbox = screen.getByRole('listbox', { name: 'Agents' })
     const first = screen.getByRole('option', { name: /Lead Developer/ })
     const second = screen.getByRole('option', { name: /Content Lead/ })
 
@@ -68,16 +68,16 @@ describe('EmployeePicker', () => {
     const parentKeyDown = vi.fn()
     render(
       <div onKeyDown={parentKeyDown}>
-        <EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Employees" />
+        <EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Agents" />
       </div>
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const search = screen.getByPlaceholderText(/filter/i)
     fireEvent.change(search, { target: { value: 'content' } })
     fireEvent.keyDown(search, { key: 'Escape' })
 
     expect(screen.queryByPlaceholderText(/filter/i)).toBeNull()
-    expect(screen.getByRole('button', { name: /search employees/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /search agents/i })).toBeDefined()
     expect(parentKeyDown).not.toHaveBeenCalled()
     expect(onSelect).not.toHaveBeenCalled()
   })
@@ -88,11 +88,11 @@ describe('EmployeePicker', () => {
         employees={employees}
         selected={null}
         onSelect={onSelect}
-        label="Employees"
+        label="Agents"
         lead={{ label: 'Hundredfold', content: <span>Hundredfold COO</span> }}
       />
     )
-    const listbox = screen.getByRole('listbox', { name: 'Employees' })
+    const listbox = screen.getByRole('listbox', { name: 'Agents' })
     const lead = screen.getByRole('option', { name: 'Hundredfold' })
     expect(lead.getAttribute('aria-selected')).toBe('true')
     expect(listbox.getAttribute('aria-activedescendant')).toBe(lead.id)
@@ -103,9 +103,9 @@ describe('EmployeePicker', () => {
     expect(onSelect).toHaveBeenCalledWith(null)
   })
 
-  it('without lead, starts at the first employee and never lands on an empty row', () => {
-    render(<EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Employees" />)
-    const listbox = screen.getByRole('listbox', { name: 'Employees' })
+  it('without lead, starts at the first agent and never lands on an empty row', () => {
+    render(<EmployeePicker employees={employees} selected={null} onSelect={onSelect} label="Agents" />)
+    const listbox = screen.getByRole('listbox', { name: 'Agents' })
     const first = screen.getByRole('option', { name: /Lead Developer/ })
     expect(listbox.getAttribute('aria-activedescendant')).toBe(first.id)
 
@@ -127,10 +127,10 @@ describe('EmployeePicker', () => {
         added={['two']}
         selected={null}
         onSelect={onSelect}
-        label="Employees"
+        label="Agents"
       />
     )
-    const listbox = screen.getByRole('listbox', { name: 'Employees' })
+    const listbox = screen.getByRole('listbox', { name: 'Agents' })
     const added = screen.getByRole('option', { name: /Two/ })
     expect(added.getAttribute('aria-disabled')).toBe('true')
     expect(added.textContent).toContain('Added')
@@ -153,10 +153,10 @@ describe('EmployeePicker', () => {
         added={['one']}
         selected={null}
         onSelect={onSelect}
-        label="Employees"
+        label="Agents"
       />
     )
-    const listbox = screen.getByRole('listbox', { name: 'Employees' })
+    const listbox = screen.getByRole('listbox', { name: 'Agents' })
     const added = screen.getByRole('option', { name: /One/ })
     expect(added.getAttribute('aria-disabled')).toBe('true')
     expect(listbox.getAttribute('aria-activedescendant')).toBeNull()

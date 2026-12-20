@@ -24,7 +24,7 @@ export function seriesStartRefusal(db: DatabaseType, config: HundredfoldConfig, 
   const gone = seriesGone(series);
   if (gone || !series) return gone;
   const employee = item.assignee && item.assignee !== OPERATOR_ASSIGNEE ? item.assignee : undefined;
-  if (!employee) return "the Todo names no employee to start";
+  if (!employee) return "the Todo names no agent to start";
   const unreachable = employeeRefusal(db, config, series, employee);
   if (unreachable) return unreachable;
   const problem = seriesProblem(db, series);
@@ -40,7 +40,7 @@ export function seriesStartRefusal(db: DatabaseType, config: HundredfoldConfig, 
 function seriesGone(series: Series | undefined): string | undefined {
   if (!series || series.endedAt !== null) return "its repeating Todo has been deleted";
   if (series.paused) return "its repeating Todo is paused";
-  if (!startsEmployee(series.template)) return "its repeating Todo no longer starts an employee";
+  if (!startsEmployee(series.template)) return "its repeating Todo no longer starts an agent";
   return undefined;
 }
 
@@ -54,7 +54,7 @@ function todoRefusal(db: DatabaseType, series: Series, item: WorkItem, employee:
   const mayWrite = board === null ? series.owner === OPERATOR_ASSIGNEE : ownerStanding(db, series.owner, board) === "write";
   if (!mayWrite) return "its repeating Todo's person may no longer write to the board this Todo is on";
   const person = personalEmployeePerson(db, employee);
-  if (person !== undefined && !personalSlots(db, series.owner).includes(person)) return `"${employee}" is not its repeating Todo's person's own employee`;
+  if (person !== undefined && !personalSlots(db, series.owner).includes(person)) return `"${employee}" is not its repeating Todo's person's own agent`;
   return undefined;
 }
 
@@ -63,7 +63,7 @@ function employeeRefusal(db: DatabaseType, config: HundredfoldConfig, series: Se
   if (!orgRegistry(config).get(employee)) return `"${employee}" is no longer in the roster`;
   // A board member's calendar starts only that member's own employee (held, as every session of theirs is), whoever named another.
   if (!personIsActiveOwner(db, series.owner) && personalEmployeePerson(db, employee) !== series.owner) {
-    return "its calendar is a board member's, whose repeating Todos start only that member's own employee";
+    return "its calendar is a board member's, whose repeating Todos start only that member's own agent";
   }
   return undefined;
 }

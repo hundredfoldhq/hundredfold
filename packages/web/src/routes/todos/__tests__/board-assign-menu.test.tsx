@@ -164,19 +164,19 @@ async function openFlyout(id: string, entry: "employee" | "person") {
 }
 
 describe("Assign to, from a card's right-click menu", () => {
-  it("has two separate entries, Employee and Person, under an Assign to heading", async () => {
+  it("has two separate entries, Agent and Person, under an Assign to heading", async () => {
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const menu = within(await screen.findByTestId("board-card-menu"))
 
     expect(menu.getByText("Assign to")).toBeTruthy()
     const entries = [menu.getByTestId("assign-employee"), menu.getByTestId("assign-person")]
-    expect(entries.map((entry) => entry.textContent)).toEqual(["Employee", "Person"])
+    expect(entries.map((entry) => entry.textContent)).toEqual(["Agent", "Person"])
     expect(entries.map((entry) => entry.getAttribute("role"))).toEqual(["menuitem", "menuitem"])
     expect(entries.map((entry) => entry.getAttribute("aria-haspopup"))).toEqual(["menu", "menu"])
   })
 
-  it("lists the employees in the Employee flyout (name, role and department, never a system one) and gives the Todo to the one chosen", async () => {
+  it("lists the agents in the Agent flyout (name, role and department, never a system one) and gives the Todo to the one chosen", async () => {
     renderBoard()
     const flyout = await openFlyout("TSK-1", "employee")
 
@@ -196,20 +196,20 @@ describe("Assign to, from a card's right-click menu", () => {
     expect(screen.queryByTestId("task-probe")).toBeNull()
   })
 
-  it("finds an employee by what is typed in the flyout", async () => {
+  it("finds an agent by what is typed in the flyout", async () => {
     renderBoard()
     const flyout = await openFlyout("TSK-1", "employee")
-    const search = flyout.getByRole("searchbox", { name: "Search employees" })
+    const search = flyout.getByRole("searchbox", { name: "Search agents" })
 
     fireEvent.change(search, { target: { value: "lead" } })
 
     await waitFor(() => expect(flyout.queryByTestId("assign-employee-ada-dev")).toBeNull())
     expect(flyout.getByTestId("assign-employee-max-lead")).toBeTruthy()
     fireEvent.change(search, { target: { value: "nobody" } })
-    await waitFor(() => expect(flyout.getByText('No employee matches "nobody".')).toBeTruthy())
+    await waitFor(() => expect(flyout.getByText('No agent matches "nobody".')).toBeTruthy())
   })
 
-  it("marks the employee who has it, does nothing when they are chosen again, and clears it on Unassigned", async () => {
+  it("marks the agent who has it, does nothing when they are chosen again, and clears it on Unassigned", async () => {
     renderBoard()
     const flyout = await openFlyout("TSK-3", "employee")
     expect(flyout.getByTestId("assign-employee-ada-dev").getAttribute("aria-current")).toBe("true")
@@ -330,7 +330,7 @@ describe("for a board member on their own personal board", () => {
     rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", humanAssignee: "user:me" })] }
   })
 
-  it("opens a menu with Open and the Employee choice only, and gives the Todo to one of their own", async () => {
+  it("opens a menu with Open and the Agent choice only, and gives the Todo to one of their own", async () => {
     renderBoard("personal")
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const menu = within(await screen.findByTestId("board-card-menu"))
@@ -392,7 +392,7 @@ describe("for a board member on their own personal board", () => {
     }
   })
 
-  it("is Open alone for a Todo a company employee holds, in progress, in review or blocked as well", async () => {
+  it("is Open alone for a Todo a company agent holds, in progress, in review or blocked as well", async () => {
     for (const status of ["backlog", "executing", "in_review", "blocked"] as const) {
       rows = { [status]: [compact("TSK-1", status, { personalBoard: true, department: "personal", assignee: "ada-dev" })] }
       renderBoard("personal")
@@ -413,7 +413,7 @@ describe("for a board member on their own personal board", () => {
     expect(await screen.findByText("TSK-1: Started")).toBeTruthy()
   })
 
-  it("offers neither Start nor Give to, and no circle button, while a company employee added before holds it", async () => {
+  it("offers neither Start nor Give to, and no circle button, while a company agent added before holds it", async () => {
     rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", assignee: "ada-dev" })] }
     renderBoard("personal")
     const card = await screen.findByTestId("board-card-TSK-1")
@@ -430,11 +430,11 @@ describe("for a board member on their own personal board", () => {
     renderBoard("personal")
     fireEvent.click(await triggerOf("TSK-1", "employee"))
     const picker = await screen.findByTestId("assign-picker-employee")
-    expect(picker.textContent).toContain("You have no employees of your own yet")
+    expect(picker.textContent).toContain("You have no agents of your own yet")
     expect(within(picker).getByTestId("none-of-your-own-link").getAttribute("href")).toBe("/employees")
   })
 
-  it("takes their employee off through the same route as giving it", async () => {
+  it("takes their agent off through the same route as giving it", async () => {
     rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, department: "personal", assignee: "own-bot" })] }
     renderBoard("personal")
     rightClick(await screen.findByTestId("board-card-TSK-1"))
@@ -464,13 +464,13 @@ describe("the assignee circles", () => {
       expect(trigger.tagName).toBe("BUTTON")
       expect(trigger.getAttribute("aria-haspopup")).toBe("menu")
     }
-    expect(employee.getAttribute("aria-label")).toBe("Assign TSK-1 to an employee")
+    expect(employee.getAttribute("aria-label")).toBe("Assign TSK-1 to an agent")
     expect(person.getAttribute("aria-label")).toBe("Assign TSK-1 to a person")
     expect(employee.querySelector('[data-testid="agent-circle-empty"]')).toBeTruthy()
     expect(person.querySelector('[data-testid="person-circle-empty"]')).toBeTruthy()
   })
 
-  it("open the employee picker straight from the employee circle, and picking assigns", async () => {
+  it("open the agent picker straight from the agent circle, and picking assigns", async () => {
     renderBoard()
     fireEvent.click(await triggerOf("TSK-1", "employee"))
 
@@ -570,7 +570,7 @@ describe("the assignee circles", () => {
     await screen.findByTestId(`assign-picker-${slot}`)
   })
 
-  it("puts focus in the employee picker's search and on the person picker's first row, so typing and the arrow keys work at once", async () => {
+  it("puts focus in the agent picker's search and on the person picker's first row, so typing and the arrow keys work at once", async () => {
     renderBoard()
     const employee = await triggerOf("TSK-1", "employee")
     employee.focus()
@@ -589,13 +589,13 @@ describe("the assignee circles", () => {
 })
 
 describe("from the keyboard", () => {
-  it("opens with Shift+F10 on the card's title, Right opens a flyout on Employee, and Left closes it", async () => {
+  it("opens with Shift+F10 on the card's title, Right opens a flyout on Agent, and Left closes it", async () => {
     renderBoard()
     const card = await screen.findByTestId("board-card-TSK-1")
     titleOf(card).focus()
     fireEvent.keyDown(titleOf(card), { key: "F10", shiftKey: true })
     const menu = await screen.findByTestId("board-card-menu")
-    expect(within(menu).getByRole("menuitem", { name: "Employee" })).toBeTruthy()
+    expect(within(menu).getByRole("menuitem", { name: "Agent" })).toBeTruthy()
 
     const employeeEntry = screen.getByTestId("assign-employee")
     act(() => employeeEntry.focus())
@@ -613,7 +613,7 @@ describe("from the keyboard", () => {
 describe("on a phone", () => {
   beforeEach(() => setViewport(true))
 
-  it("opens the employee list as a sheet straight from the employee circle, and works by tap alone", async () => {
+  it("opens the agent list as a sheet straight from the agent circle, and works by tap alone", async () => {
     renderBoard()
     fireEvent.click(await triggerOf("TSK-1", "employee"))
 
@@ -660,7 +660,7 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     rows = { backlog: [compact("TSK-1", "backlog", { personalBoard: true, humanAssignee: "@operator", department: "personal" })] }
   })
 
-  it("is a row of the card's menu that names the person and opens nothing, where the Employee entry still opens its flyout", async () => {
+  it("is a row of the card's menu that names the person and opens nothing, where the Agent entry still opens its flyout", async () => {
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     const menu = within(await screen.findByTestId("board-card-menu"))
@@ -675,10 +675,10 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     expect(assignWorkItem).not.toHaveBeenCalled()
     // An employee is offered whatever the board allows: on a personal board that is its own, and with none the note says where to add one.
     fireEvent.click(menu.getByTestId("assign-employee"))
-    expect((await screen.findByTestId("assign-employee-flyout")).textContent).toContain("You have no employees yet")
+    expect((await screen.findByTestId("assign-employee-flyout")).textContent).toContain("You have no agents yet")
   })
 
-  it("has a person circle that is no trigger, where the employee circle opens the board's own employees", async () => {
+  it("has a person circle that is no trigger, where the agent circle opens the board's own agents", async () => {
     getOrg.mockResolvedValue({ departments: [], employees: [...EMPLOYEES, employee("own-bot", "Own Bot", "employee", { department: "personal" })] })
     renderBoard()
     const card = within(await screen.findByTestId("board-card-TSK-1"))
@@ -704,10 +704,10 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     expect(assignWorkItem).not.toHaveBeenCalled()
   })
 
-  it("says there are no employees yet when the employee circle opens a board with none", async () => {
+  it("says there are no agents yet when the agent circle opens a board with none", async () => {
     renderBoard()
     fireEvent.click(await triggerOf("TSK-1", "employee"))
-    expect((await screen.findByTestId("assign-picker-employee")).textContent).toContain("You have no employees yet")
+    expect((await screen.findByTestId("assign-picker-employee")).textContent).toContain("You have no agents yet")
   })
 
   it("keeps the Person flyout on any other board", async () => {

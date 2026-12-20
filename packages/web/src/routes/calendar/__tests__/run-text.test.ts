@@ -62,7 +62,7 @@ describe("the answer to Run now", () => {
 })
 
 describe("a run a board member's allowance stopped", () => {
-  const words = "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it."
+  const words = "This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it."
   const stopped = (id: string, hour: string, summary: string | null): RunWire =>
     run({ id, status: "skipped", skipReason: "monthly_cost_cap", summary, startedAt: `2026-03-06T${hour}:00:00.000Z` })
 

@@ -68,7 +68,7 @@ that ships.
 ## 2. The Footprint Ladder
 
 Every core MCP tool ships its name, description, and full input schema to the model on every
-single call, for every employee, forever. That is the cost this ladder exists to protect, and
+single call, for every agent, forever. That is the cost this ladder exists to protect, and
 it is enforced, not aspirational:
 
 - `packages/hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:297` — `toHaveLength(69)`.
@@ -102,10 +102,10 @@ nothing.
   `packages/hundredfold/src/shared/types.ts:911`.
 
 **Rung 4 — a custom, out-of-process MCP server.** Declared under `mcp.custom` in the instance
-`config.yaml` and scoped per employee by the persona's `mcp` field
+`config.yaml` and scoped per agent by the persona's `mcp` field
 (`packages/hundredfold/src/shared/types.ts:565`), which `packages/hundredfold/src/mcp/resolver.ts:30`
 (`resolveMcpServers`) reads: `mcp: false` drops every server, an `mcp:` list keeps only the
-ids it names (`:58`). Know which way the default falls before you add one — an employee with
+ids it names (`:58`). Know which way the default falls before you add one — an agent with
 no `mcp` field gets every configured server (`:77`), so a new custom server reaches the whole
 company until personas scope it out. Documented in
 `packages/hundredfold/template/docs/mcp.md:27`. Either way it costs this repo nothing: the server

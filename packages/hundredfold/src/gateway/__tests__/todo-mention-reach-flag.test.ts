@@ -25,7 +25,7 @@ async function payloadsTo(sessionId: string, kind: string) {
 }
 
 describe("the flag on a mention's delivery", () => {
-  it("is set when the operator mentions the Todo's live employee, and not when an employee does", async () => {
+  it("is set when the operator mentions the Todo's live agent, and not when an agent does", async () => {
     const item = h.store.createWorkItem({ title: "flagged live path" });
     const worker = h.executing(item.id);
     const other = h.employeeSession("bravo");

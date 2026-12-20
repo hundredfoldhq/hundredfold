@@ -7,8 +7,8 @@ import { isConfined, type DepartmentScopeWire } from "@/lib/department-api"
  * else from holding its Todos. */
 
 const LABELS = {
-  scoped: { text: "Scoped", hint: "Its employees work only inside this department. Everyone else can still read it and hold its Todos.", Icon: ShieldHalf, tone: "var(--system-blue)" },
-  dedicated: { text: "Dedicated", hint: "Its employees work only inside this department, and only they can hold its Todos.", Icon: Lock, tone: "var(--system-orange)" },
+  scoped: { text: "Scoped", hint: "Its agents work only inside this department. Everyone else can still read it and hold its Todos.", Icon: ShieldHalf, tone: "var(--system-blue)" },
+  dedicated: { text: "Dedicated", hint: "Its agents work only inside this department, and only they can hold its Todos.", Icon: Lock, tone: "var(--system-orange)" },
 } as const
 
 export function DepartmentScopeBadge({ scope, className = "" }: { scope: DepartmentScopeWire | undefined; className?: string }) {

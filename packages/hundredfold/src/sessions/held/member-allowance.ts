@@ -72,7 +72,7 @@ const FIELDS = ["limitUsd", "engines", "models", "account"] as const;
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
 
 function checkedLimit(value: unknown): number | string {
-  if (value === undefined || value === null) return "limitUsd is required: the dollars a month their employees may cost, and 0 stops them";
+  if (value === undefined || value === null) return "limitUsd is required: the dollars a month their agents may cost, and 0 stops them";
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "limitUsd must be a number of dollars, 0 or more";
   return value;
 }
@@ -80,7 +80,7 @@ function checkedLimit(value: unknown): number | string {
 function checkedEngines(value: unknown): HeldEngine[] | string {
   if (!isStrings(value) || value.length === 0) return `engines must name at least one of ${HELD_ENGINES.join(", ")}`;
   const unholdable = value.filter((engine) => !isHeldEngine(engine));
-  if (unholdable.length > 0) return `${unholdable.join(", ")} cannot be held to the gateway's own tools, so an employee cannot run on it`;
+  if (unholdable.length > 0) return `${unholdable.join(", ")} cannot be held to the gateway's own tools, so an agent cannot run on it`;
   return [...new Set(value)] as HeldEngine[];
 }
 

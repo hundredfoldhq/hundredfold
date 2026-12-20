@@ -104,7 +104,7 @@ describe("a held session's Claude Code process", () => {
     expect(settings.hooks.UserPromptSubmit![0]!.hooks[0]!.command).toMatch(/--hold$/);
   });
 
-  it("is given nothing of its employee's environment, which an ordinary session of the same employee is", async () => {
+  it("is given nothing of its agent's environment, which an ordinary session of the same agent is", async () => {
     const held = chat(true, "helper");
     const ordinary = chat(false, "helper");
     void engine.run(heldOpts(held)).catch(() => {});

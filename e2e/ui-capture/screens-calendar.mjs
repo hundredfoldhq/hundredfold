@@ -62,7 +62,7 @@ const CLOSING = {
   chatsActingForNobody: 2,
   resetLinks: 0,
   ownBrowsers: [{ id: 'd2', name: 'Laptop', lastSeenAt: '2026-12-15T09:30:00.000Z' }],
-  cannotStop: 'This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway\'s machine, in its database or its configuration, or by asking an employee that has a shell to look there. Somebody who sets out to read another person\'s things should be a board member, not an owner.',
+  cannotStop: 'This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway\'s machine, in its database or its configuration, or by asking an agent that has a shell to look there. Somebody who sets out to read another person\'s things should be a board member, not an owner.',
 }
 const asOwnerAccount = (setting, principal = OWNER) => async (page) => {
   await page.route('**/api/auth/state', async (route) => {

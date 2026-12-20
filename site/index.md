@@ -5,7 +5,7 @@ titleTemplate: Run your AI agents as a company
 hero:
   name: Hundredfold
   text: Run your AI agents as a company
-  tagline: Hundredfold turns the agent tools you already use into a persistent AI company, with named employees and a Todo board that keeps track of the work. You run it from a chat and a web dashboard. It doesn't replace your agents. It gives them an organisation to work in.
+  tagline: Hundredfold turns the agent tools you already use into a persistent AI company, with named agents and a Todo board that keeps track of the work. You run it from a chat and a web dashboard. It doesn't replace your agents. It gives them an organisation to work in.
   image:
     src: /logo.svg
     alt: The Hundredfold mark
@@ -30,7 +30,7 @@ features:
     link: /board-hooks
     linkText: Set up a hook
   - title: Remote machines
-    details: Run an employee's sessions over SSH on another machine, such as a build server, and open shells there from the same sidebar.
+    details: Run an agent's sessions over SSH on another machine, such as a build server, and open shells there from the same sidebar.
     link: /remote-execution
     linkText: Run remotely
   - title: Self-running Todos

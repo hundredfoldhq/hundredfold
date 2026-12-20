@@ -156,7 +156,7 @@ describe("GET and PUT /api/calendar/config", () => {
     expect(await check("engine: codex")).toEqual([expect.stringContaining("cannot be confined")]);
     expect(await check("employee: route-worker")).toEqual([expect.stringContaining("cannot be confined")]);
     expect(await check("employee: route-worker\nengine: claude")).toEqual([]);
-    expect(await check("employee: ghost")).toEqual(["employee ghost does not exist"]);
+    expect(await check("employee: ghost")).toEqual(["agent ghost does not exist"]);
   });
 });
 

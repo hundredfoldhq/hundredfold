@@ -373,9 +373,11 @@ const ATTESTED = {
   // Re-measured after merging main (it brought the three rebases above; this branch brought `ask_decision`): the combined
   // manifest is rpc 4534, Pi 4945, OpenAI 4682. That is main's rpc 4399, Pi 4803, OpenAI 4545 plus `ask_decision`'s own
   // +135, +142 and +137, so the ceiling is Pi's measured 4945 and Pi sits 0 under it.
-  rpc: { tokens: 4475, sha256: "242e038407210af68770b9bc55ff4aeba138b2aa30c7cba68c5e101ed5ba8dd1" },
-  pi: { tokens: 4877, sha256: "c4c404069efa2ed3aeb036791caa28f031d20e1fff396990b0c9df62bbadc830" },
-  openai: { tokens: 4620, sha256: "5ba6a4e57efd6820814f96219326878676ce2573ad7ec7b9969c30bd10973c0a" },
+  // Re-pinned for the "employee" to "agent" rename of the tools' descriptions: the words are one token each, so no count moves (rpc 4475,
+  // Pi 4877, OpenAI 4620) and only the hashes change.
+  rpc: { tokens: 4475, sha256: "3a03961c02c29bc95c53d65d72235dc4c6788c99cc52ce368d85d017ef982859" },
+  pi: { tokens: 4877, sha256: "2c2a92ba90fe831e09fa35ac546f8c9fb6d5d3980962aa4b724f21ea210a9fc7" },
+  openai: { tokens: 4620, sha256: "0492415e8032aef4918c51d450f46374aba043b42cf6ca8a2e9ad35fda7d3a93" },
 } as const;
 
 // The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the

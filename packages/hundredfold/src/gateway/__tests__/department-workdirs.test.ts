@@ -94,7 +94,7 @@ describe("a refused working directory", () => {
   });
 });
 
-describe("an employee's Claude profile directory", () => {
+describe("an agent's Claude profile directory", () => {
   it("is refused, and so is anything inside it, once a caller names the profiles", () => {
     mkdir(".claude-friend/projects");
     const options = { claudeConfigDirs: [path.join(home, ".claude-friend")] };

@@ -52,7 +52,7 @@ describe("a change in words", () => {
   ])("says %s", (_name, patch, said) => expect(words(patch)).toEqual(said))
 })
 
-it("names the calendar for what it did with a repeating Todo, and leaves a person or employee to be named", () => {
+it("names the calendar for what it did with a repeating Todo, and leaves a person or agent to be named", () => {
   expect(namedWho(recentChange({ actor: "calendar", source: "api" }))).toBe("The calendar")
   expect(namedWho(recentChange({ actor: "placer", source: "placer" }))).toBe("The planner")
   expect(namedWho(recentChange())).toBeNull()

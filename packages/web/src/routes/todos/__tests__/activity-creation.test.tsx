@@ -80,8 +80,8 @@ function firstLine(source: string, sourceRef: string | null, createdBy: string |
 describe("the Activity tab's first line, by where the Todo came from", () => {
   it.each([
     ["you made it", "human", null, "operator", "You created this Todo"],
-    ["an employee made it from a session", "session", "session:ses_1:abc", "mason", "Mason created this Todo from a session"],
-    ["a chat made it, with no employee", "session", "session:ses_1:abc", "session:ses_1", "Created in chat"],
+    ["an agent made it from a session", "session", "session:ses_1:abc", "mason", "Mason created this Todo from a session"],
+    ["a chat made it, with no agent", "session", "session:ses_1:abc", "session:ses_1", "Created in chat"],
     ["a repeating Todo made it", "connector", "calendar-series:ser_1:2026-07-20", "operator", "Created by a repeating Todo"],
     ["a cron job made it", "cron", "cron:nightly-sweep:2026-07-20T01:00:00Z", "cron:nightly-sweep", "Created by the cron job nightly-sweep"],
     ["a plugin made it", "connector", "plugin:calendar-sync:abc", "plugin:calendar-sync", "Created by the plugin calendar-sync"],
@@ -117,7 +117,7 @@ describe("what a board member is told", () => {
     ["a cron job", "cron", "cron:nightly-sweep:x", "cron:nightly-sweep", "Created by a scheduled job"],
     ["a plugin", "connector", "plugin:calendar-sync:abc", "plugin:calendar-sync", "Created by a plugin"],
     ["the operator", "human", null, "operator", "Operator created this Todo"],
-    ["an employee, with no session to open", "session", "session:ses_1:abc", "mason", "Mason created this Todo from a session"],
+    ["an agent, with no session to open", "session", "session:ses_1:abc", "mason", "Mason created this Todo from a session"],
   ])("names no cron job or plugin, and links no session: %s", (_name, source, sourceRef, createdBy, text) => {
     const line = firstLine(source, sourceRef, createdBy)
     expect(line.textContent).toBe(`${text}20 Jul`)
@@ -140,13 +140,13 @@ describe("what a board member is told, from what the member route returns", () =
   it.each([
     ["the operator, by hand", "human", "operator", "Operator created this Todo"],
     ["the operator, in a chat", "session", "operator", "Operator created this Todo"],
-    ["an employee, from a session", "session", "mason", "Mason created this Todo from a session"],
-    ["a session that has no employee", "session", "agent", "An employee created this Todo from a session"],
+    ["an agent, from a session", "session", "mason", "Mason created this Todo from a session"],
+    ["a session that has no agent", "session", "agent", "An agent created this Todo from a session"],
     ["a cron job", "cron", "system", "Created by a scheduled job"],
     ["a plugin", "connector", "system", "Created from an outside service"],
     ["Telegram, which a member is not told", "connector", "operator", "Created from an outside service"],
     ["a delegation", "delegation", "mason", "Mason created this Todo by delegating work"],
-    ["a delegation by an employee they are not told", "delegation", "agent", "An employee created this Todo by delegating work"],
+    ["a delegation by an agent they are not told", "delegation", "agent", "An agent created this Todo by delegating work"],
     ["a workflow", "workflow", "system", "Created by a workflow"],
     ["a goal", "goal", "system", "Created by a goal"],
     ["a source this version does not know", "teleporter", "system", "Created by something this version does not recognise"],

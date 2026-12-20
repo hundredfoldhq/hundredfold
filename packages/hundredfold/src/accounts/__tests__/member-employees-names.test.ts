@@ -52,7 +52,7 @@ afterAll(async () => { await h?.close(); });
 const leaks = (text: string): string[] => [NAME, mine.name, "Marmalade"].filter((word) => text.includes(word));
 
 describe("a session that is not held", () => {
-  it("is not shown the employee in the org list or by name, and the answer for it is the answer for a made-up name", async () => {
+  it("is not shown the agent in the org list or by name, and the answer for it is the answer for a made-up name", async () => {
     const list = await asSession(companyChat, "GET", "/api/org");
     expect(list.status).toBe(200);
     expect(leaks(list.text)).toEqual([]);
@@ -132,7 +132,7 @@ describe("what counts as a person when /api/org and the search are read", () => 
     return { org: org.text.includes(mine.name), byName: one.status === 200, search: JSON.stringify(found.body.results ?? []).includes(mine.name) };
   };
 
-  it("shows nothing of a member's employee to a session, nor to a connector with nobody behind it", async () => {
+  it("shows nothing of a member's agent to a session, nor to a connector with nobody behind it", async () => {
     const none = await connector(undefined);
     expect(await reads((url) => asSession(none, "GET", url))()).toEqual({ org: false, byName: false, search: false });
     expect(await reads((url) => asSession(companyChat, "GET", url))()).toEqual({ org: false, byName: false, search: false });
@@ -160,14 +160,14 @@ describe("where the member would be shown the file's name where a name belongs",
     return { id: made.workItem?.id ?? made.todo?.id ?? made.id, board };
   };
 
-  it("names their employee by its display name for the app to read, before it has held a single Todo", async () => {
+  it("names their agent by its display name for the app to read, before it has held a single Todo", async () => {
     const people = await h.as(cleo, "GET", "/api/member/people");
     expect(people.body.employees).toContainEqual(expect.objectContaining({ name: mine.name, displayName: NAME }));
     const chats = await h.as(cleo, "GET", "/api/member/chats");
     expect(chats.body.employees).toContainEqual(expect.objectContaining({ name: mine.name, displayName: NAME }));
   });
 
-  it("shows no file name for one they removed: a Todo it was given to reads as given to no one, and a chat with it is with 'a removed employee'", async () => {
+  it("shows no file name for one they removed: a Todo it was given to reads as given to no one, and a chat with it is with 'a removed agent'", async () => {
     const one = (await h.as(cleo, "POST", "/api/member/employees", { displayName: "Goes away", persona: "p", engine: "claude", model: "sonnet" })).body.employee as { name: string };
     const { id, board } = await todoOf("Kept in review");
     h.db.prepare("UPDATE work_items SET assignee = ?, status = 'in_review' WHERE id = ?").run(one.name, id);
@@ -185,7 +185,7 @@ describe("where the member would be shown the file's name where a name belongs",
     const people = await h.as(cleo, "GET", "/api/member/people");
     for (const reply of [single, list, people]) expect(reply.text, reply.status.toString()).not.toContain(one.name);
     const chatReply = await h.as(cleo, "GET", `/api/member/chats/${chat}`);
-    expect(chatReply.body.chat.employeeName).toBe("A removed employee");
+    expect(chatReply.body.chat.employeeName).toBe("A removed agent");
     expect(JSON.stringify(chatReply.body.chat.employeeName)).not.toContain(one.name);
     h.db.prepare("UPDATE work_items SET assignee = NULL WHERE id = ?").run(id);
   });
@@ -222,7 +222,7 @@ describe("the label where the name must show", () => {
     for (const bad of ["a\nb", "a\u202Eb", "a\u200Bb", "x".repeat(81), "", "   ", undefined]) expect(labelName(bad, "the-file-name")).toBe("the-file-name");
   });
 
-  it("shows the member's employee as the spec words it, with the name read again from the file", async () => {
+  it("shows the member's agent as the spec words it, with the name read again from the file", async () => {
     const { heldAuthorLabel } = await import("../../gateway/held/annotation.js");
     const standing = await import("../../sessions/held/standing.js");
     const registry = await import("../../sessions/registry.js");
@@ -240,7 +240,7 @@ describe("the label where the name must show", () => {
     // Its file is gone or broken and it is still hers: no name to show, and the file name is not one.
     fs.rmSync(file);
     (await import("../../gateway/org-registry.js")).refreshOrg(h.context.getConfig());
-    expect(heldAuthorLabel(h.db, held)).toBe("An employee that can no longer be read (for Cleo, a board member)");
+    expect(heldAuthorLabel(h.db, held)).toBe("An agent that can no longer be read (for Cleo, a board member)");
     fs.writeFileSync(file, text);
     (await import("../../gateway/org-registry.js")).refreshOrg(h.context.getConfig());
   });

@@ -108,7 +108,7 @@ describe("MusecodeInteractiveEngine", () => {
     expect(spawnCalls[0].args).not.toContain("resume");
   });
 
-  it("carries the session's MCP set and the employee's flags, with the values in the environment only", () => {
+  it("carries the session's MCP set and the agent's flags, with the values in the environment only", () => {
     const resolvedMcp = { mcpServers: { hundredfold: { command: "/usr/bin/node", args: ["/x/entry.js"], env: { HUNDREDFOLD_SESSION_ID: "s1" } } } } as unknown as ResolvedMcpConfig;
     const { engine } = make({ bin: () => "/opt/muse", resolveLaunch: () => ({ cliFlags: ["--provider", "echo"], resolvedMcp }) });
     engine.ensureIdleSpawn("s1", { engineSessionId: ID, cwd: "/work/a" });

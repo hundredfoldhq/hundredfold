@@ -163,7 +163,7 @@ describe("buildAntigravityHeadlessArgs", () => {
       .toBe(ANTIGRAVITY_TURN_TIMEOUT_MS);
   });
 
-  it("emits its own print timeout after any employee cliFlags", () => {
+  it("emits its own print timeout after any agent cliFlags", () => {
     const args = buildAntigravityHeadlessArgs({
       prompt: "ignored",
       cwd: "/workspace",

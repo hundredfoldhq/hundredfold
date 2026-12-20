@@ -149,7 +149,7 @@ function printAccount(engineName: string, account: EngineLimitAccountSnapshot): 
     console.log(`  Provider: ${account.provider}${account.base ? ` (clones ${account.base})` : ""}`);
     if (account.keyEnv) console.log(`  Key: ${account.keyEnv} (${account.keySet ? "set" : "NOT SET"})`);
   }
-  if (account.employees.length) console.log(`  Employees: ${account.employees.join(", ")}`);
+  if (account.employees.length) console.log(`  Agents: ${account.employees.join(", ")}`);
   if (account.accountPlan) console.log(`  Plan: ${account.accountPlan}`);
   if (account.windows?.length) {
     console.log("  Limits:");

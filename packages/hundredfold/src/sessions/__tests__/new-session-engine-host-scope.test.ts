@@ -66,14 +66,14 @@ afterEach(() => {
 });
 
 describe("newSessionEngineSelection — a dead login on the gateway", () => {
-  it("moves a LOCAL employee's new session onto the chain", () => {
+  it("moves a LOCAL agent's new session onto the chain", () => {
     // The behaviour the auth-outage record exists for, unchanged.
     recordEngineUnavailable("claude", "authentication failed", RESETS_AT, NOW, { host: hostname() });
 
     expect(newSessionEngineSelection(config, engines, { employee: local }).engine).toBe("pi");
   });
 
-  it("leaves a REMOTE employee's new session on Claude", () => {
+  it("leaves a REMOTE agent's new session on Claude", () => {
     // That employee's Claude Code is signed in on build-box, which the gateway
     // can neither read nor speak for. Rerouting it would swap a working engine —
     // and with it the model the employee was configured for — over a login it
@@ -83,7 +83,7 @@ describe("newSessionEngineSelection — a dead login on the gateway", () => {
     expect(newSessionEngineSelection(config, engines, { employee: remote }).engine).toBe("claude");
   });
 
-  it("still moves a remote employee off its own account's spent allowance", () => {
+  it("still moves a remote agent off its own account's spent allowance", () => {
     // A remote login is its own account (FR-070): its usage limit is recorded
     // under its own key, and a remote session gives way to it.
     recordEngineUnavailable("claude@hundredfold@build-box", "usage limit", RESETS_AT, NOW);

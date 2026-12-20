@@ -42,7 +42,7 @@ beforeEach(async () => {
 });
 
 describe("manager visibility with an orchestrator and its children", () => {
-  it("sends nothing to a running sibling child that shares the manager's employee", () => {
+  it("sends nothing to a running sibling child that shares the manager's agent", () => {
     const orchestrator = spawn("lead");
     const child1 = spawn("builder", orchestrator.id);
     const child2 = spawn("reviewer", orchestrator.id);

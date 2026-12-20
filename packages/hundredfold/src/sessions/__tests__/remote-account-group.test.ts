@@ -161,7 +161,7 @@ afterEach(() => {
   registerEmployeeAccountResolver(undefined);
 });
 
-describe("new sessions of a remote employee are spread by headroom", () => {
+describe("new sessions of a remote agent are spread by headroom", () => {
   it("splits ten spaced starts 60/40 between its own login and the declared account on its host, and never takes another host's", async () => {
     const built = build(claudeAnswers(1));
     const ids: string[] = [];
@@ -190,7 +190,7 @@ describe("new sessions of a remote employee are spread by headroom", () => {
     expect(picks.filter((account) => account === SPARE_KEY)).toHaveLength(2);
   }, 60_000);
 
-  it("balances on the engine's chain when the employee writes none, and on its own when it does", async () => {
+  it("balances on the engine's chain when the agent writes none, and on its own when it does", async () => {
     writeUsage({ [OWN_KEY]: 95, [SPARE_KEY]: 5 });
     const onEngine = build(claudeAnswers(1), { onEngine: true });
     const fromEngine = await turn(onEngine, "stub:engine-chain", "go");
@@ -217,7 +217,7 @@ describe("what a pick writes on a remote session's row", () => {
     expect(built.claude.launches[0]!.command).toContain(`CLAUDE_CONFIG_DIR='${SPARE_DIR}'`);
   }, 30_000);
 
-  it("writes nothing for a pick of the employee's own login, and the session runs on the employee's directory", async () => {
+  it("writes nothing for a pick of the agent's own login, and the session runs on the agent's directory", async () => {
     writeUsage({ [OWN_KEY]: 5, [SPARE_KEY]: 95 });
     const built = build(claudeAnswers(1));
     const id = await turn(built, "stub:own-login", "go");
@@ -227,7 +227,7 @@ describe("what a pick writes on a remote session's row", () => {
     expect(built.claude.launches[0]).toMatchObject({ dir: HOME_DIR, hostSaw: HOME_DIR });
   }, 30_000);
 
-  it("ignores a pin made on another user@host: the session runs as its employee's login", async () => {
+  it("ignores a pin made on another user@host: the session runs as its agent's login", async () => {
     writeUsage({ [OWN_KEY]: 95, [SPARE_KEY]: 5 });
     const built = build(claudeAnswers(3));
     const id = await turn(built, "stub:other-host", "go");
@@ -276,7 +276,7 @@ describe("a remote session pinned to an account keeps it", () => {
 });
 
 describe("a remote session pinned to an account at a usage limit", () => {
-  it("hops to its employee's login, then the rest of the chain, and returns to the pinned directory at the reset", async () => {
+  it("hops to its agent's login, then the rest of the chain, and returns to the pinned directory at the reset", async () => {
     writeUsage({ [OWN_KEY]: 95, [SPARE_KEY]: 5 });
     // spare (its own) is limited for three hours; its employee's login, the group's other member on this host, is limited for 90 minutes.
     const built = build([
@@ -333,7 +333,7 @@ describe("a remote session pinned to an account at a usage limit", () => {
 });
 
 describe("a session the balancer leaves alone is untouched", () => {
-  it("has no pin and runs on its employee's login when its chain opens with no group", async () => {
+  it("has no pin and runs on its agent's login when its chain opens with no group", async () => {
     writeUsage({ [OWN_KEY]: 95, [SPARE_KEY]: 5 });
     const built = build(claudeAnswers(1));
     const plain = { ...built.employee, fallback: [OPENCODE] } as Employee;

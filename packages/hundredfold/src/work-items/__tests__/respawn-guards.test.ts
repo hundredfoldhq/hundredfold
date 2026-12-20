@@ -122,7 +122,7 @@ describe("recent_success", () => {
     expect(guards.checkRespawnGuard(id, NOW)).toEqual({ state: "allowed" });
   });
 
-  it("does not count an employee comment as a human having looked", () => {
+  it("does not count an agent comment as a human having looked", () => {
     const id = todoWithSettledRun("self reported", { outcome: "completed", endedAt: minutesBefore(20) });
     comment(id, "built it", minutesBefore(10));
     expect(guards.checkRespawnGuard(id, NOW)).toMatchObject({ state: "held", guard: "recent_success" });

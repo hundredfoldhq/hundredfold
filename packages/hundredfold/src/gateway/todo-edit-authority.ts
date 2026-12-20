@@ -46,7 +46,7 @@ export function resolveTodoEditAuthority(caller: WorkItemCaller): TodoEditAuthor
   return {
     fields: new Set<keyof UpdateWorkItemInput>(TODO_CONTENT_FIELDS),
     actor: employee ?? workItemActor(caller),
-    who: employee ? `employee "${employee}"` : `session ${caller.callerId}`,
+    who: employee ? `agent "${employee}"` : `session ${caller.callerId}`,
   };
 }
 

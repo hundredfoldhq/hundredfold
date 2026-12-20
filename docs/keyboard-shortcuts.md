@@ -42,7 +42,7 @@ prefix is needed anywhere; typing `>` first still goes to the commands alone, fo
 | Go to Tab 1–8, Last Tab | Mod+1 … Mod+8, Mod+9, Mod+Alt+1 … Mod+Alt+9 | Mod+Alt+1 … Mod+Alt+9 |
 | Reload Window | Mod+R | not offered |
 | Switch Gateway | palette only | not offered |
-| New Chat, Next / Previous Session, Next Employee, Copy Chat, Delete Session, Focus Chat | `N`, `J`, `K`, `E`, `C`, Backspace or Delete, `/` | the same |
+| New Chat, Next / Previous Session, Next Agent, Copy Chat, Delete Session, Focus Chat | `N`, `J`, `K`, `E`, `C`, Backspace or Delete, `/` | the same |
 
 Single plain keys (`N`, `J`, `?` and the rest) are ignored while a text field has the focus. Keys with a
 modifier, F1 and Escape work from a composer or any other field.

@@ -252,7 +252,7 @@ describe("joining the words", () => {
 })
 
 describe("a chat that closes while it is open", () => {
-  it("gives the right reason when its employee is removed in another tab: closed at once, and read again for why, with no place to write between", async () => {
+  it("gives the right reason when its agent is removed in another tab: closed at once, and read again for why, with no place to write between", async () => {
     api.openMemberChat.mockReset().mockResolvedValueOnce({ chat: chat({ id: "c1", status: "idle" }), messages: [stored("m1", "user", "What is on this week?")], hasOlder: false })
     renderAt("/employees/c1")
     expect(await screen.findByTestId("chat-composer")).toBeTruthy()
@@ -260,7 +260,7 @@ describe("a chat that closes while it is open", () => {
     api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1", status: "idle", closed: true, employeeRemoved: true }), messages: [stored("m1", "user", "What is on this week?")], hasOlder: false })
     await send(changed({ status: "idle", closed: true }))
     await waitFor(() => expect(screen.queryByTestId("chat-composer")).toBeNull())
-    expect((await screen.findByTestId("chat-employee-removed")).textContent).toContain("You removed this employee")
+    expect((await screen.findByTestId("chat-employee-removed")).textContent).toContain("You removed this agent")
     expect(screen.queryByTestId("chat-closed")).toBeNull()
     expect(api.openMemberChat).toHaveBeenCalledTimes(2)
   })

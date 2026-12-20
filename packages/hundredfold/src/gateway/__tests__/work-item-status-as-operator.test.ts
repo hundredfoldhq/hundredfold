@@ -127,19 +127,19 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("POST /api/work-items/:id/status — asOperator", () => {
-  it("refuses every employee's claim, executive rank included — the COO is not an employee", async () => {
+  it("refuses every agent's claim, executive rank included — the COO is not an agent", async () => {
     for (const [employee, ref] of [["platform-worker", "web:worker-claims"], ["company-coo", "web:executive-claims"]] as const) {
       const item = store.createWorkItem({ title: `Not ${employee}'s to close`, status: "executing" });
       const cap = await setStatus(item.id, { status: "done", asOperator: true, note: "closing it" }, toolHeaders(session(employee, ref)));
 
       expect(cap.status).toBe(403);
       expect(cap.body.error).toMatch(/asOperator is reserved for the operator's coordinator session/);
-      expect(cap.body.error).toMatch(new RegExp(`employee "${employee}" moves Todo`));
+      expect(cap.body.error).toMatch(new RegExp(`agent "${employee}" moves Todo`));
       expect(store.getWorkItem(item.id)?.status).toBe("executing");
     }
   });
 
-  it("refuses a session an employee could produce: a child, and a legacy workflow attempt", async () => {
+  it("refuses a session an agent could produce: a child, and a legacy workflow attempt", async () => {
     const parent = portalSession("web:coo-parent");
     const child = reg.createSession({ engine: "codex", source: "web", sourceRef: "web:coo-child", parentSessionId: parent }).id;
     const attempt = reg.createSession({ engine: "codex", source: "workflow", sourceRef: "wf:attempt" }).id;

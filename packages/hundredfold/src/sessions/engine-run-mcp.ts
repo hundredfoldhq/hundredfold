@@ -52,7 +52,7 @@ function confinedForDepartment(resolved: ResolvedMcpConfig, department: string |
   if (department && Array.isArray(employee?.mcp)) {
     for (const name of employee.mcp) {
       if (resolved.mcpServers[name] && !confined.mcpServers[name]) {
-        logger.warn(`Employee ${employee.name} requests MCP server "${name}" but department "${department}" does not allow it (add it to the department's mcp list)`);
+        logger.warn(`Agent ${employee.name} requests MCP server "${name}" but department "${department}" does not allow it (add it to the department's mcp list)`);
       }
     }
   }

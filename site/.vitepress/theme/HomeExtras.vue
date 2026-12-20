@@ -7,7 +7,7 @@ import orgMap from '../../../assets/org-map.png'
 const shots = [
   { src: todos, alt: 'The Todo board, with tickets in To do, Blocked, In progress, In review and Closed columns', caption: 'The Todo board' },
   { src: chat, alt: 'A chat with the COO drafting a release checklist, with a code block and a linked Todo', caption: 'Chat' },
-  { src: orgMap, alt: 'The org chart of AI employees grouped into departments', caption: 'The org chart' },
+  { src: orgMap, alt: 'The org chart of AI agents grouped into departments', caption: 'The org chart' },
 ]
 </script>
 

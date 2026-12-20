@@ -135,7 +135,7 @@ describe("a session is made with everybody behind it", () => {
 });
 
 describe("with somebody else behind it", () => {
-  it("a session reaches no personal employee, however it was reached by them", async () => {
+  it("a session reaches no personal agent, however it was reached by them", async () => {
     expect(await reachesPlanner(() => chat("alice", ["@operator"]))).toEqual(ALL);
     expect(await reachesPlanner(() => chat("alice", [s.op.slot]))).toEqual(ALL);
     expect(await reachesPlanner(() => chat("alice", ["nobody"]))).toEqual(ALL);
@@ -171,7 +171,7 @@ describe("with somebody else behind it", () => {
     })).toEqual(NONE);
   });
 
-  it("is judged by its employee when the other owner's is the person's own employee too", async () => {
+  it("is judged by its agent when the other owner's is the person's own agent too", async () => {
     // Sam's own planner's chat has Sam behind it, which is not the operator.
     expect(await reachesPlanner(() => chat(s.sams, [s.other.slot], s.other.slot))).toEqual(NONE);
   });
@@ -191,7 +191,7 @@ describe("with somebody else behind it", () => {
 });
 
 describe("a session with no row", () => {
-  it("reaches no personal employee and is reached by none, and loses nothing else", async () => {
+  it("reaches no personal agent and is reached by none, and loses nothing else", async () => {
     const before = await chat("alice", "none");
     expect(behind(before)).toEqual([]);
     expect(await reachesPlanner(() => chat("alice", "none"))).toEqual(NONE);
@@ -334,7 +334,7 @@ describe("who stands for whom, asked when it is needed", () => {
     expect(await planners(mine)).toBeLessThan(300);
   });
 
-  it("@operator is the operator's and nobody else's: it does not reach the other owner's employee", async () => {
+  it("@operator is the operator's and nobody else's: it does not reach the other owner's agent", async () => {
     const operators = () => chat("alice", ["@operator"]);
     const samsOwn = () => chat("alice", [s.other.slot]);
     const reachesSams = async (like: () => Promise<string>): Promise<number> =>
@@ -358,7 +358,7 @@ describe("who stands for whom, asked when it is needed", () => {
     expect(ownBoardOnly(theirs)).toBe(true);
   });
 
-  it("a copy is the person's to make: a personal employee may not make one, and the route's own check of what the copy would act for says so", async () => {
+  it("a copy is the person's to make: a personal agent may not make one, and the route's own check of what the copy would act for says so", async () => {
     const planner = await chat(s.planner);
     const colleague = await chat("alice", ["@operator"]);
     const copy = await tool(planner, "POST", `/api/sessions/${colleague}/duplicate`, {});
@@ -401,7 +401,7 @@ describe("a refusal says why", () => {
     expect([closed.status, closed.body.code, closed.body.workItemId]).toEqual([409, "personal_employee", todo]);
     expect(closed.body.error).toBe(
       `alice's session on Todo ${todo} cannot be written into: that chat has somebody else behind it, or dates from before the gateway recorded who writes in a chat, `
-      + "and a personal employee messages no such chat. Start a new chat for it, which is free; delegate with freshSession: true to start another",
+      + "and a personal agent messages no such chat. Start a new chat for it, which is free; delegate with freshSession: true to start another",
     );
     // Without a personal employee in the way it is the private-board wording, which says nothing of who is behind the chat.
     const alone = await chat("alice", ["@operator"]);
@@ -411,7 +411,7 @@ describe("a refusal says why", () => {
     expect(clear.body.code).not.toBe("personal_employee");
   });
 
-  it("tells whoever asks to reach a personal employee with somebody else behind them what the rule is", async () => {
+  it("tells whoever asks to reach a personal agent with somebody else behind them what the rule is", async () => {
     const taken = await chat("alice", ["@operator", s.other.slot]);
     const refusedDelegation = await tool(taken, "POST", "/api/delegations", { employee: s.planner, task: "x" });
     expect([refusedDelegation.status, refusedDelegation.body.code]).toEqual([409, "personal_employee"]);
@@ -687,7 +687,7 @@ describe("the account is recorded, not who the operator is", () => {
 });
 
 describe("a board member behind a session", () => {
-  it("reaches no personal employee, a company employee's session whose question they answered included, and goes on reaching the company's", async () => {
+  it("reaches no personal agent, a company agent's session whose question they answered included, and goes on reaching the company's", async () => {
     const dec = await import("../../decisions/service.js");
     dec.setDecisionContextProvider(() => h.context);
     const item = store.createWorkItem({ title: "Which?", department: "ops", assignee: "alice", status: "executing" } as never);
@@ -814,7 +814,7 @@ describe("a child's reply", () => {
     expect(await delivery()).toEqual({ kind: "parent-completion", status: "accepted" });
   });
 
-  it("carries the child's people to the session it replies to, and leaves a personal employee's own as they were", async () => {
+  it("carries the child's people to the session it replies to, and leaves a personal agent's own as they were", async () => {
     const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
     await pointDeliveriesAtTheWorld();
     // An ordinary parent: a child somebody else has written in brings them to it when it replies.

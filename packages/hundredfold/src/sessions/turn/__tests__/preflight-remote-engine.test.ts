@@ -93,7 +93,7 @@ describe("preflightTurn — where the engine must be installed", () => {
     expect(preflightTurn(input("musecode")).ok).toBe(true);
   });
 
-  it("still asks the gateway when a remote employee's engine cannot run on a host", () => {
+  it("still asks the gateway when a remote agent's engine cannot run on a host", () => {
     onHost = { codex: true };
     const refused = preflightTurn(input("codex", REMOTE));
     expect(refused.ok === false && refused.error).toMatch(/Engine "codex" is not available/);

@@ -63,7 +63,7 @@ beforeEach(() => {
   } satisfies FallbackChainsResponse
 })
 
-describe("the chain an employee inherits, in the gateway's order", () => {
+describe("the chain an agent inherits, in the gateway's order", () => {
   const profiles = [{ name: "work", account: "claude:k", configDir: "/profiles/work" }]
   const engineChain = subject("engine", "claude", true, [resolved("codex")])
 
@@ -97,8 +97,8 @@ describe("the chain an employee inherits, in the gateway's order", () => {
 })
 
 
-describe("the chain an employee inherits comes from the gateway", () => {
-  it("is the employee subject's effective chain, unchanged, whatever the account and engine subjects say", () => {
+describe("the chain an agent inherits comes from the gateway", () => {
+  it("is the agent subject's effective chain, unchanged, whatever the account and engine subjects say", () => {
     chains.current = {
       profiles: [{ name: "work", account: "claude:k", configDir: "/profiles/work" }],
       subjects: [
@@ -156,7 +156,7 @@ describe("the chain an employee inherits comes from the gateway", () => {
 })
 
 
-describe("the gateway's sentence about a stored employee chain", () => {
+describe("the gateway's sentence about a stored agent chain", () => {
   const sentence = "fallback[1] duplicates fallback[0] (codex): a chain tries each target once, so list it once"
   const stored = { ...EMP, fallback: [{ engine: "codex" }, { engine: "codex" }] } as Employee
   const dup = [{ engine: "codex" }, { engine: "codex" }]
@@ -178,7 +178,7 @@ describe("the gateway's sentence about a stored employee chain", () => {
   })
 })
 
-describe("the gateway's source decides an employee's inherited chain", () => {
+describe("the gateway's source decides an agent's inherited chain", () => {
   it("shows a named profile the gateway reports as none with the undeclared wording, whatever the account subjects say", () => {
     chains.current = {
       profiles: [{ name: "work", account: "claude:k", configDir: "/profiles/work" }],
