@@ -81,6 +81,8 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
   })
   return {
     view: enabled ? view.data : undefined,
+    /** The fields are on their way, and there is nothing of this Todo's to show until they come. */
+    pending: enabled && view.isPending,
     undo: taken.undo,
     /** Undefined until read, and where they may not be: another person's calendar answers 403. */
     schedules,

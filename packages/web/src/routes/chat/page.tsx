@@ -137,8 +137,6 @@ function ChatPage() {
   // tab→URL reconciler must stand down or it re-navigates against the stale
   // URL and clobbers the entry (state included). undefined = nothing pending.
   const pendingNavRef = useRef<string | null | undefined>(undefined)
-  // Whether the reader asked for the selection in flight, as opposed to the page picking one by itself.
-  const pendingNavIsReadersRef = useRef(false)
   // Mobile opens on the PANE when the URL already names a tab (a chat's `/?session=`, a page's own address: refresh,
   // deep link, direct open; the More sheet opens over it) and on the LIST for bare `/` — the pane derives from the
   // URL at mount, not only from tap events.
@@ -330,7 +328,7 @@ function ChatPage() {
   // tab restore) pass `replace`. `from` is a drill-in's origin, carried in
   // history state for the back chip.
   const handleSelect = useCallback(
-    (id: string, opts?: { navigateMobile?: boolean; replace?: boolean; from?: ThreadOrigin; system?: boolean }) => {
+    (id: string, opts?: { navigateMobile?: boolean; replace?: boolean; from?: ThreadOrigin }) => {
       removedSessionIdsRef.current.delete(id)
       // A fresh selection supersedes any archive that overtook an earlier one.
       overtakenSelectionRef.current = null
@@ -359,7 +357,6 @@ function ChatPage() {
       // Off the chat route (a page tab in front) the page's own chat is not the address: choosing it is a navigation too.
       if ((id !== selectedIdRef.current || !onChatRouteRef.current) && (opts?.replace || pendingNavRef.current !== id)) {
         pendingNavRef.current = id
-        pendingNavIsReadersRef.current = !opts?.system
         navigate(sessionPath(id), {
           replace: opts?.replace,
           state: opts?.from ? { from: opts.from } : undefined,
@@ -441,9 +438,9 @@ function ChatPage() {
     // A run is a navigation landing, apart from the first, which is the page mounting: its POP is the initial load,
     // not back/forward, and nothing of ours has landed. Effects run a task after their commit, so a reader's tap can
     // be handled in between: its navigation stays marked in flight, or the tab→URL reconciler picks the tapped chat
-    // again as one nobody asked for. A pick the page made by itself (the warm list's first report primes the newest
-    // chat in this same flush) is dropped as before, so the reconciler still restores the saved active tab over it.
-    if (didMountRef.current || !pendingNavIsReadersRef.current) pendingNavRef.current = undefined
+    // again as one nobody asked for. Only a reader picks a chat that early: the page's own pick waits for its tabs
+    // (handleSessionsLoaded).
+    if (didMountRef.current || typeof pendingNavRef.current !== 'string') pendingNavRef.current = undefined
     // A commit the bulk archive overtook names a chat that is already gone, so it is
     // not an arrival: it must not clear the removed mark or open the tab back up.
     // The route follows the active tab instead — the step the tab→URL reconciler
@@ -455,7 +452,7 @@ function ChatPage() {
       const at = chatTabs.activeTab
       didMountRef.current = true
       if (at && at.kind === 'session') {
-        handleSelect(at.sessionId, { replace: true, navigateMobile: false, system: true })
+        handleSelect(at.sessionId, { replace: true, navigateMobile: false })
       } else if (!at) {
         pendingNavRef.current = null
         navigate('/', { replace: true })
@@ -581,22 +578,33 @@ function ChatPage() {
     handleSelect(id)
   }, [handleSelect, workingSet.split])
 
+  // The list can be read before the page mounts, and then reports in the same flush as the tabs are restored, or before.
+  const earlyListRef = useRef<{ id: string }[] | null>(null)
   const handleSessionsLoaded = useCallback(
     (sessions: { id: string }[]) => {
+      if (!chatTabs.hydrated) { earlyListRef.current = sessions; return }
       // The list reports its first load from a transition, so a reader can tap a row before this runs:
       // that navigation is in flight and `selectedId` is still the stale null, but the pick is theirs and
       // the auto-select must not replace it (nor re-mark the tapped chat as one nobody asked for).
       if (typeof pendingNavRef.current === 'string') return
       if (!selectedId && !newChatIntentRef.current && sessions.length > 0) {
-        // Background auto-select of the most-recent session: primes the desktop
-        // thread, but stays on the chat LIST on mobile (navigateMobile: false),
-        // so tapping the Chat tab opens the list to pick/start a chat. REPLACE —
-        // a system pick must not create a history entry.
-        handleSelect(sessions[0].id, { navigateMobile: false, replace: true, system: true })
+        // Background auto-select: the chat the restored tabs have active, else the most-recent session. The tab is
+        // asked here because a list read early reports ahead of the tab→URL reconciler, which stands down for a pick
+        // in flight and would never restore it. Primes the desktop thread, but stays on the chat LIST on mobile
+        // (navigateMobile: false), so tapping the Chat tab opens the list to pick/start a chat. REPLACE — a system
+        // pick must not create a history entry.
+        const open = chatTabs.activeTab
+        handleSelect(open?.kind === 'session' ? open.sessionId : sessions[0].id, { navigateMobile: false, replace: true })
       }
     },
-    [selectedId, handleSelect]
+    [chatTabs.activeTab, chatTabs.hydrated, selectedId, handleSelect]
   )
+  useEffect(() => {
+    const early = earlyListRef.current
+    if (!chatTabs.hydrated || !early) return
+    earlyListRef.current = null
+    handleSessionsLoaded(early)
+  }, [chatTabs.hydrated, handleSessionsLoaded])
 
   const splitLayout = workingSet.split.layout
   const routeAfterTabClose = useCallback((sessionId: string) => routeAfterClose(splitLayout, sessionId), [splitLayout])
@@ -988,7 +996,7 @@ function ChatPage() {
     // open-chats list's last chat.
     const noChatByIntent = !selectedId && newChatIntentRef.current
     if (at && at.kind === 'session' && at.sessionId !== selectedId && !noChatByIntent) {
-      handleSelect(at.sessionId, { replace: true, navigateMobile: false, system: true })
+      handleSelect(at.sessionId, { replace: true, navigateMobile: false })
       return
     }
 

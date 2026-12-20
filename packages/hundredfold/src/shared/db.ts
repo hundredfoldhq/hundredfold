@@ -26,7 +26,7 @@ import { migrateUsageLedger } from '../sessions/usage-ledger.js';
 import { ensureUsageAnalyticsIndexes } from '../sessions/usage-analytics-store.js';
 import { CREATE_SCHEDULED_MESSAGES_TABLE } from '../sessions/scheduled-messages-schema.js';
 import { migrateMessageEvents } from '../sessions/message-events-schema.js';
-import { CREATE_TABLE, CREATE_MESSAGES_TABLE, CREATE_MESSAGES_INDEX, CREATE_META_TABLE, CREATE_MESSAGES_ORDER_INDEX, CREATE_MESSAGES_PARTIAL_INDEX, CREATE_SESSION_KEY_INDEX, CREATE_DELEGATION_IDEMPOTENCY_INDEX, CREATE_LAST_ACTIVITY_INDEX, CREATE_PARENT_INDEX, CREATE_WORKFLOW_RUN_INDEX, CREATE_STATUS_INDEX, CREATE_WORK_ITEM_SESSION_INDEX, CREATE_QUEUE_ITEMS_TABLE, CREATE_FILES_TABLE, CREATE_CHAT_PINS_TABLE, CREATE_TOOL_DETAILS_TABLE, migrateMessagesSchema, migrateFtsSchema, migrateSessionsSchema, migrateQueueItemsSchema, migrateCallbackDeliveriesSchema, runImmediateMigrationWithRetry, runSqliteBusyRetry } from '../sessions/migrate.js';
+import { CREATE_TABLE, CREATE_MESSAGES_TABLE, CREATE_MESSAGES_INDEX, CREATE_META_TABLE, CREATE_MESSAGES_ORDER_INDEX, CREATE_MESSAGES_PARTIAL_INDEX, CREATE_SESSION_KEY_INDEX, CREATE_DELEGATION_IDEMPOTENCY_INDEX, CREATE_LAST_ACTIVITY_INDEX, CREATE_PARENT_INDEX, CREATE_WORKFLOW_RUN_INDEX, CREATE_STATUS_INDEX, CREATE_LIVE_SESSIONS_INDEX, CREATE_WORK_ITEM_SESSION_INDEX, CREATE_QUEUE_ITEMS_TABLE, CREATE_FILES_TABLE, CREATE_CHAT_PINS_TABLE, CREATE_TOOL_DETAILS_TABLE, migrateMessagesSchema, migrateFtsSchema, migrateSessionsSchema, migrateQueueItemsSchema, migrateCallbackDeliveriesSchema, runImmediateMigrationWithRetry, runSqliteBusyRetry } from '../sessions/migrate.js';
 
 let db: Database.Database | undefined;
 
@@ -267,6 +267,7 @@ export function initDb(): Database.Database {
     database.exec(CREATE_PARENT_INDEX);
     database.exec(CREATE_WORKFLOW_RUN_INDEX);
     database.exec(CREATE_STATUS_INDEX);
+    database.exec(CREATE_LIVE_SESSIONS_INDEX);
     // The next public release is the first Todo release: create the clean model
     // directly, or replace only a read-only-preflighted empty prerelease shape.
     migrateWorkItemsSchema(database, todoPreflight);

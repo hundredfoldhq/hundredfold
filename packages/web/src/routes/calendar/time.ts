@@ -61,8 +61,17 @@ export function minuteOf(text: string): number | undefined {
 
 export const clockRange = (start: number, end: number): string => `${clock(start)}–${clock(end)}`
 
-const format = (day: string, options: Intl.DateTimeFormatOptions): string =>
-  new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }).format(new Date(`${day}T00:00:00Z`))
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+/** Making a formatter costs far more than using one, and a view names its days hundreds of times as it is drawn. */
+function formatterFor(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options)
+  let found = formatters.get(key)
+  if (!found) formatters.set(key, found = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }))
+  return found
+}
+
+const format = (day: string, options: Intl.DateTimeFormatOptions): string => formatterFor(options).format(new Date(`${day}T00:00:00Z`))
 
 /** `Fri` */
 export const weekdayShort = (day: string): string => format(day, { weekday: "short" })

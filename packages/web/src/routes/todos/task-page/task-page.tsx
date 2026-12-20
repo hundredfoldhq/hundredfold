@@ -55,7 +55,7 @@ import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
 import { onComposerFocusRequest } from "./composer-focus"
-import { TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
+import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 
 /* Todo detail (spec 014 US3): the title, the description in full, then one tab row
@@ -128,7 +128,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const departments = useDepartments()
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
-  const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
+  const { tree: sessionTree, treePending, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── The tab row: Comments for each Todo, and again when a move into Blocked asks for the composer ──
   const [tab, setTab] = useState<TaskTabId>("comments")
@@ -481,7 +481,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         repeating={repeating}
                       />
                     ),
-                    sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
+                    sessions: () => (treePending ? <SessionsPending /> : sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
                       ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
                       : (member && agentOf(item.assignee) !== null && isOwn(item.assignee!)
                         ? <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">Nothing shows here for an agent of your own. Its work, and the reason if it could not start, is in its chats under <Link to="/employees" className="underline">Agents</Link>.</p>

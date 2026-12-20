@@ -740,7 +740,9 @@ describe("a repeat's days to come, before there is a Todo", () => {
 
   it("is in the sidebar's day and the phone's day too, as lines and not Todos", async () => {
     show(<SidebarDay />, [seriesFixture()], { previews: [preview({ date: FRIDAY, start: null, end: null })] })
-    expect(await screen.findByRole("button", { name: "Stretch, Repeating, not a Todo yet, any time" })).toBeTruthy()
+    // The row has room for one: the repeat's Todo of today, which is there from the start. The day to come is in the count after it.
+    fireEvent.click(await screen.findByRole("button", { name: /^1 more for any time/ }))
+    expect(screen.getByRole("button", { name: "Stretch, Repeating, not a Todo yet, any time" })).toBeTruthy()
     show(<PhoneCalendar />, [seriesFixture()], { previews: [preview({ date: FRIDAY, start: null, end: null }), preview({ date: FRIDAY, start: `${FRIDAY}T14:00:00.000Z`, end: `${FRIDAY}T14:30:00.000Z`, title: "Call" })] })
     // The phone's day is the grid: the repeat with no hour is in its Any time row, and the other is on the hours.
     expect((await screen.findAllByRole("button", { name: "Stretch, Repeating, not a Todo yet, any time" })).length).toBeGreaterThan(0)
