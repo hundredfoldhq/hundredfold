@@ -86,8 +86,8 @@ export default function SkillsPage() {
             title="Skills"
             subtitle={
               skillsQuery.isSuccess
-                ? `${skills.length} ${skills.length === 1 ? "skill" : "skills"} · playbooks your employees load on demand`
-                : "Playbooks your employees load on demand"
+                ? `${skills.length} ${skills.length === 1 ? "skill" : "skills"} · playbooks your agents load on demand`
+                : "Playbooks your agents load on demand"
             }
             trailing={
               <label className="relative inline-flex w-[220px] items-center max-[500px]:w-full">

@@ -151,7 +151,7 @@ describe("payloads", () => {
     expect(build(lastOf("escalated", item.id))).toMatchObject({ event: "todo.status_changed", to: "blocked", text: posted.body });
   });
 
-  it("actor: an employee by session, by actorEmployee, the operator, and system", () => {
+  it("actor: an agent by session, by actorEmployee, the operator, and system", () => {
     const item = store.createWorkItem({ title: "Actors" });
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:actor", employee: "merger" });
     const bare = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:bare" });
@@ -165,7 +165,7 @@ describe("payloads", () => {
     expect(build(lastOf("status_change", item.id)).actor).toEqual({ raw: "reconciler", kind: "system" });
   });
 
-  it("actor: an operator's close an employee carried out names the employee, and stays the operator's", () => {
+  it("actor: an operator's close an agent carried out names the agent, and stays the operator's", () => {
     const item = store.createWorkItem({ title: "Closed on the operator's word", status: "in_review" });
     transitions.transition(item.id, "done", "operator", { manual: true, detail: { asOperator: "session:chat", asOperatorEmployee: "closer" } });
     expect(build(lastOf("status_change", item.id)).actor).toEqual({ raw: "operator", kind: "operator", employee: "closer" });

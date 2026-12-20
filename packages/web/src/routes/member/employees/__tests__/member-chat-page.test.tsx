@@ -17,7 +17,7 @@ vi.mock("@/lib/accounts-api", async (importActual) => {
 
 import MemberChatPage from "../member-chat-page"
 
-const message = (id: string, role: "user" | "assistant", content: string, queued?: true) => ({ id, role, content, timestamp: 1, ...(queued ? { queued } : {}) })
+const message = (id: string, role: "user" | "assistant", content: string, queued?: true, cutOff?: true) => ({ id, role, content, timestamp: 1, ...(queued ? { queued } : {}), ...(cutOff ? { cutOff } : {}) })
 
 function renderChat() {
   return render(
@@ -36,7 +36,7 @@ beforeEach(() => {
   api.openMemberChat.mockResolvedValue(opened())
 })
 
-describe("one chat of a member's with their own employee", () => {
+describe("one chat of a member's with their own agent", () => {
   it("shows the words, who it is with, and a place to write", async () => {
     renderChat()
     expect((await screen.findByTestId("chat-title")).textContent).toBe("Plan the week")
@@ -45,14 +45,22 @@ describe("one chat of a member's with their own employee", () => {
     expect(screen.queryByTestId("chat-stopped")).toBeNull()
   })
 
+  it("marks an answer its turn did not finish, and only that one", async () => {
+    api.openMemberChat.mockResolvedValue(opened({ closed: true, employeeRemoved: true }, [message("m1", "user", "What is on this week?"), message("m2", "assistant", "Two meet", undefined, true)]))
+    renderChat()
+    expect((await screen.findByTestId("cut-off-m2")).textContent).toBe("Cut off")
+    expect(screen.getByText("Two meet")).toBeTruthy()
+    expect(screen.queryByTestId("cut-off-m1")).toBeNull()
+  })
+
   it("writes into it, and says what the gateway said when the limit is reached, as it worded it", async () => {
-    api.writeInMemberChat.mockRejectedValue(new AccountsError(409, "Your employees have reached this month's limit. They start again on 1 January.", undefined, "limit"))
+    api.writeInMemberChat.mockRejectedValue(new AccountsError(409, "Your agents have reached this month's limit. They start again on 1 January.", undefined, "limit"))
     renderChat()
     const box = await screen.findByPlaceholderText("Write to Sam's planner")
     fireEvent.change(box, { target: { value: " And next week? " } })
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     await waitFor(() => expect(api.writeInMemberChat).toHaveBeenCalledWith("c1", "And next week?"))
-    expect((await screen.findByTestId("chat-refusal")).textContent).toBe("Your employees have reached this month's limit. They start again on 1 January.")
+    expect((await screen.findByTestId("chat-refusal")).textContent).toBe("Your agents have reached this month's limit. They start again on 1 January.")
     // What they wrote is kept, so a refusal loses nothing.
     expect((box as HTMLTextAreaElement).value).toBe(" And next week? ")
   })
@@ -60,7 +68,7 @@ describe("one chat of a member's with their own employee", () => {
   it("says an owner stopped it, and why, and keeps the place to write so a message starts it again", async () => {
     api.openMemberChat.mockResolvedValue(opened({ stopped: { by: "owner", reason: "turned-off", at: "2026-12-10T10:00:00Z" } }))
     renderChat()
-    expect((await screen.findByTestId("chat-stopped")).textContent).toBe("An owner turned your employees off, so this stopped. Send a message to start it again.")
+    expect((await screen.findByTestId("chat-stopped")).textContent).toBe("An owner turned your agents off, so this stopped. Send a message to start it again.")
     expect(screen.getByTestId("chat-composer")).toBeTruthy()
   })
 
@@ -94,17 +102,17 @@ describe("one chat of a member's with their own employee", () => {
   it.each([
     ["one that was stopped when it was removed", { closed: true, employeeRemoved: true, stopped: { by: "you" as const, reason: "removed" as const, at: "2026-01-01T00:00:00Z" }, status: "interrupted" as const }],
     ["one that was idle when it was removed", { closed: true, employeeRemoved: true }],
-  ])("says the employee was removed, and offers no composer and no 'send a message', for %s", async (_name, over) => {
+  ])("says the agent was removed, and offers no composer and no 'send a message', for %s", async (_name, over) => {
     api.openMemberChat.mockResolvedValue(opened(over))
     renderChat()
-    expect((await screen.findByTestId("chat-employee-removed")).textContent).toContain("You removed this employee")
+    expect((await screen.findByTestId("chat-employee-removed")).textContent).toContain("You removed this agent")
     expect(screen.queryByTestId("chat-composer")).toBeNull()
     expect(screen.queryByTestId("chat-closed")).toBeNull()
     expect(screen.queryByText(/Send a message to start it again/)).toBeNull()
   })
 
-  it("says plainly that the employee can no longer be read, not that they removed it, and offers no composer", async () => {
-    api.openMemberChat.mockResolvedValue(opened({ closed: true, employeeUnreadable: true, employeeName: "An employee that can no longer be read" }))
+  it("says plainly that the agent can no longer be read, not that they removed it, and offers no composer", async () => {
+    api.openMemberChat.mockResolvedValue(opened({ closed: true, employeeUnreadable: true, employeeName: "An agent that can no longer be read" }))
     renderChat()
     expect((await screen.findByTestId("chat-employee-unreadable")).textContent).toContain("can no longer be read")
     expect(screen.queryByTestId("chat-employee-removed")).toBeNull()

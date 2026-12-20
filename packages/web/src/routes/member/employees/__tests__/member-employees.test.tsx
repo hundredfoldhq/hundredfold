@@ -8,7 +8,7 @@ import { ALLOWED, chat, listOf, own, standingOf } from "./fixtures"
 
 vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
-const api = vi.hoisted(() => ({ listMemberChats: vi.fn(), startMemberChat: vi.fn(), listMemberEmployees: vi.fn(), makeMemberEmployee: vi.fn(), changeMemberEmployee: vi.fn(), removeMemberEmployee: vi.fn() }))
+const api = vi.hoisted(() => ({ listMemberChats: vi.fn(), startMemberChat: vi.fn(), listMemberEmployees: vi.fn(), getMemberAllowance: vi.fn(), makeMemberEmployee: vi.fn(), changeMemberEmployee: vi.fn(), removeMemberEmployee: vi.fn() }))
 vi.mock("@/lib/accounts-api", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/accounts-api")>()
   return { ...actual, accountsApi: { ...actual.accountsApi, ...api } }
@@ -35,16 +35,17 @@ beforeEach(() => {
   api.listMemberChats.mockReset().mockResolvedValue(listOf())
   api.startMemberChat.mockReset()
   api.listMemberEmployees.mockReset().mockResolvedValue(standingOf())
+  api.getMemberAllowance.mockReset().mockResolvedValue({ allowed: false })
   api.makeMemberEmployee.mockReset()
   api.changeMemberEmployee.mockReset()
   api.removeMemberEmployee.mockReset()
 })
 
-describe("a board member's employees, before an owner has allowed any", () => {
+describe("a board member's agents, before an owner has allowed any", () => {
   it("says plainly that an owner has to allow them first, and shows the notice where they would add one, with no button", async () => {
     api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [] }))
     renderPage()
-    expect((await screen.findByTestId("employees-none")).textContent).toBe("You have no employees yet. An owner has to allow them first.")
+    expect((await screen.findByTestId("employees-none")).textContent).toBe("You have no agents yet. An owner has to allow them first.")
     expect(screen.getByTestId("add-employee-notice").textContent).toBe(MACHINE_NOTICE)
     expect(MACHINE_NOTICE).toBe(
       "The people who run this machine pay for this and can see how much you use it. The app doesn't show them what you say. It is stored on their machine, and they could read it there.",
@@ -72,7 +73,7 @@ describe("a board member's employees, before an owner has allowed any", () => {
   })
 })
 
-describe("their chats and their employees' Todo work", () => {
+describe("their chats and their agents' Todo work", () => {
   it("are shown apart, and the work names the Todo and its title where they may read it", async () => {
     api.listMemberChats.mockResolvedValue(listOf({
       chats: [
@@ -102,7 +103,7 @@ describe("their chats and their employees' Todo work", () => {
       ],
     }))
     renderPage()
-    expect((await screen.findByTestId("chat-a")).textContent).toContain("An owner turned your employees off, so this stopped.")
+    expect((await screen.findByTestId("chat-a")).textContent).toContain("An owner turned your agents off, so this stopped.")
     expect(screen.getByTestId("chat-b").textContent).toContain("An owner stopped this.")
     expect(screen.getByTestId("chat-c").textContent).toContain("You stopped this.")
     expect(screen.getAllByText("Stopped").length).toBe(3)
@@ -115,7 +116,7 @@ describe("their chats and their employees' Todo work", () => {
     expect(screen.getByTestId("chat-phase-x").textContent).toBe("Closed")
   })
 
-  it("start a chat with one of their employees and open it", async () => {
+  it("start a chat with one of their agents and open it", async () => {
     api.startMemberChat.mockResolvedValue({ chat: chat({ id: "new-one" }) })
     renderPage()
     fireEvent.click(await screen.findByRole("button", { name: "Start a chat with Sam's planner" }))
@@ -127,13 +128,13 @@ describe("their chats and their employees' Todo work", () => {
   })
 
   it("say what the gateway said when a chat cannot start, as it worded it", async () => {
-    api.startMemberChat.mockRejectedValue(new AccountsError(409, "Your employees have reached this month's limit. They start again on 1 January.", undefined, "limit"))
+    api.startMemberChat.mockRejectedValue(new AccountsError(409, "Your agents have reached this month's limit. They start again on 1 January.", undefined, "limit"))
     renderPage()
     fireEvent.click(await screen.findByRole("button", { name: "Start a chat with Sam's planner" }))
     const form = screen.getByTestId("start-chat-sams-planner")
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "Hello" } })
     fireEvent.click(within(form).getByRole("button", { name: "Start chat" }))
-    expect((await screen.findByTestId("start-chat-error")).textContent).toBe("Your employees have reached this month's limit. They start again on 1 January.")
+    expect((await screen.findByTestId("start-chat-error")).textContent).toBe("Your agents have reached this month's limit. They start again on 1 January.")
   })
 
   it("page on from where the gateway says the list continues, and read the archived ones when asked", async () => {
@@ -156,9 +157,9 @@ describe("when they may not add one", () => {
     const reasons = [
       ["employees_not_allowed", "Your owners have not allowed assistants for you yet. Ask one of them to turn them on."],
       ["employees_off", "Your owners have turned your assistants off. Ask one of them to turn them on again."],
-      ["operator_account_unset", "Several owner accounts still share the operator: say which one is the operator before anyone makes an employee of their own"],
+      ["operator_account_unset", "Several owner accounts still share the operator: say which one is the operator before anyone makes an agent of their own"],
       ["employees_being_checked", "Assistants are not ready on this machine yet: the engines are still being checked. Try again later."],
-      ["employees_at_limit", "You have 10 employees, the most you can have. Remove one to add another."],
+      ["employees_at_limit", "You have 10 agents, the most you can have. Remove one to add another."],
     ] as const
     for (const [code, message] of reasons) {
       api.listMemberEmployees.mockResolvedValue(standingOf({ makeRefusal: { code, message } }))
@@ -297,13 +298,13 @@ describe("one refused removal, and an owner who turns them on meanwhile", () => 
   })
 })
 
-describe("an employee whose file can no longer be read", () => {
+describe("an agent whose file can no longer be read", () => {
   it("is shown without a name, with Remove as its only action, and asked once more before it goes", async () => {
     api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [own(), { name: "assistant-ab12cd", unreadable: true }] }))
     api.removeMemberEmployee.mockResolvedValue({ deleted: "assistant-ab12cd", todos: [], chatsKept: true })
     renderPage()
     const card = await screen.findByTestId("employee-assistant-ab12cd")
-    expect(within(card).getByTestId("employee-unreadable").textContent).toBe("An employee that can no longer be read")
+    expect(within(card).getByTestId("employee-unreadable").textContent).toBe("An agent that can no longer be read")
     expect(card.textContent).not.toContain("assistant-ab12cd")
     expect(within(card).queryByRole("button", { name: /Change|New chat|Start a chat/ })).toBeNull()
     fireEvent.click(within(card).getByRole("button", { name: /^Remove/ }))
@@ -314,12 +315,61 @@ describe("an employee whose file can no longer be read", () => {
 
   it("says why a refusal happened on its own card", async () => {
     api.listMemberEmployees.mockResolvedValue(standingOf({ employees: [own(), { name: "assistant-ab12cd", unreadable: true }] }))
-    api.removeMemberEmployee.mockRejectedValue(new AccountsError(409, "This employee is working on TST-4 now.", undefined, "employee_working"))
+    api.removeMemberEmployee.mockRejectedValue(new AccountsError(409, "This agent is working on TST-4 now.", undefined, "employee_working"))
     renderPage()
     const card = await screen.findByTestId("employee-assistant-ab12cd")
     fireEvent.click(within(card).getByRole("button", { name: /^Remove/ }))
     fireEvent.click(within(within(card).getByRole("group")).getByRole("button", { name: "Remove" }))
     expect((await within(card).findByTestId("remove-employee-error")).textContent).toContain("is working on TST-4")
     expect(within(screen.getByTestId("employee-sams-planner")).queryByTestId("remove-employee-error")).toBeNull()
+  })
+})
+
+describe("a board member's own use against their limit", () => {
+  const base = { allowed: true as const, on: true, limitUsd: 20, costUsd: 4.5, since: "2026-12-01", startsAgain: "2027-01-01", timeZone: "UTC", hold: null }
+
+  it("says nothing for a member who was never allowed", async () => {
+    renderPage()
+    await screen.findByTestId("add-employee")
+    expect(screen.queryByTestId("own-allowance")).toBeNull()
+  })
+
+  it("is one plain line while under the limit", async () => {
+    api.getMemberAllowance.mockResolvedValue(base)
+    renderPage()
+    const line = await screen.findByTestId("own-allowance")
+    expect(line.textContent).toBe("$4.50 of $20.00 used this month, starts again Fri 1 Jan.")
+    expect(line.getAttribute("data-state")).toBe("under")
+  })
+
+  it("says it is used up at the limit, with the refusal's words", async () => {
+    api.getMemberAllowance.mockResolvedValue({ ...base, costUsd: 20, hold: { reason: "limit", message: "Your assistants have used this month's allowance, so nothing of theirs starts until Fri 1 Jan. Only an owner can raise it." } })
+    renderPage()
+    const line = await screen.findByTestId("own-allowance")
+    expect(line.getAttribute("data-state")).toBe("limit")
+    expect(line.textContent).toBe("$20.00 of $20.00 used this month. Your assistants have used this month's allowance, so nothing of theirs starts until Fri 1 Jan. Only an owner can raise it.")
+  })
+
+  it("says what holds them when a turn's cost is not known", async () => {
+    api.getMemberAllowance.mockResolvedValue({ ...base, hold: { reason: "cost-unknown", message: "What a turn of your assistants cost this month is not known, so nothing of theirs starts until an owner saves your allowance, or until Fri 1 Jan. The owners have been told." } })
+    renderPage()
+    const line = await screen.findByTestId("own-allowance")
+    expect(line.getAttribute("data-state")).toBe("held")
+    expect(line.textContent).toContain("is not known")
+  })
+
+  it("says they are off, and not the figure, once an owner has turned them off", async () => {
+    api.getMemberAllowance.mockResolvedValue({ ...base, on: false })
+    renderPage()
+    const line = await screen.findByTestId("own-allowance")
+    expect(line.getAttribute("data-state")).toBe("off")
+    expect(line.textContent).toBe("Your assistants are turned off. An owner can turn them on.")
+  })
+
+  it("does not stop the page when the figure cannot be read", async () => {
+    api.getMemberAllowance.mockRejectedValue(new Error("down"))
+    renderPage()
+    expect(await screen.findByTestId("add-employee")).toBeTruthy()
+    expect(screen.queryByTestId("own-allowance")).toBeNull()
   })
 })

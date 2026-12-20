@@ -14,6 +14,8 @@ import { badRequest, json, notFound } from "../gateway/route-helpers.js";
 import { PERSONA_MAX } from "../gateway/own-employee-words.js";
 import { displayNameProblem } from "../gateway/own-employee-words.js";
 import { readAllowance } from "../sessions/held/member-allowance.js";
+import { monthFigures } from "../sessions/held/member-month.js";
+import { getHold } from "../sessions/held/held-sessions.js";
 import { getSession } from "../sessions/registry.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -71,6 +73,20 @@ function list(ctx: MemberRouteContext): void {
   json(ctx.res, { employees: [...employees.map((employee) => viewOf(db, employee)), ...unreadable], ...makeStanding(db, configOf(ctx), person) });
 }
 
+/**
+ * What the member's own use stands at against their limit (call C96), for them alone: the limit, the month's figure (the one the owners see, from
+ * the same code), the day it starts again, whether their assistants are on, and what holds them for money in the refusal's own words. A member
+ * never allowed has no allowance to show: `allowed` is false and nothing else is said, as the list says nothing of one today.
+ */
+function allowance(ctx: MemberRouteContext): void {
+  const db = ctx.deps.accounts.getDb();
+  const person = memberIdentity(ctx.principal.userId);
+  const row = readAllowance(db, person);
+  if (!row) return json(ctx.res, { allowed: false });
+  const { since, startsAgain, timeZone, costUsd, hold } = monthFigures(db, configOf(ctx), person, ctx.deps.accounts.now(), "member");
+  json(ctx.res, { allowed: true, on: row.on, limitUsd: row.limitUsd, costUsd, since, startsAgain, timeZone, hold });
+}
+
 /** A JSON object with only the four fields, or undefined once the refusal is written. */
 async function readFields(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
   const parsed = await readJsonBody(req, res, { maxBytes: BODY_MAX_BYTES, rejectDuplicateTopLevelKeys: true });
@@ -102,7 +118,7 @@ function checkedChange(ctx: MemberRouteContext, current: Employee, body: Record<
   const problem = wordsProblem(body);
   if (problem) return problem;
   const checked = validateEmployeeUpdate(configOf(ctx), current, body);
-  if (!checked.ok || !checked.updates) return checked.error ?? "invalid employee";
+  if (!checked.ok || !checked.updates) return checked.error ?? "invalid agent";
   const updates: EmployeeUpdate = {};
   for (const key of FIELDS) if (checked.updates[key] !== undefined) (updates as Record<string, unknown>)[key] = checked.updates[key];
   return updates;
@@ -114,7 +130,7 @@ async function make(ctx: MemberRouteContext): Promise<void> {
   const body = await readFields(ctx.req, ctx.res);
   if (!body) return;
   const missing = FIELDS.filter((key) => body[key] === undefined);
-  if (missing.length > 0) return badRequest(ctx.res, `${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} required: all four of ${FIELDS.join(", ")} make an employee`);
+  if (missing.length > 0) return badRequest(ctx.res, `${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} required: all four of ${FIELDS.join(", ")} make an agent`);
   const problem = wordsProblem(body);
   if (problem) return badRequest(ctx.res, problem);
   const refusal = memberMakeRefusal(db, person);
@@ -161,6 +177,13 @@ function endChatsOf(ctx: MemberRouteContext, name: string): void {
   const db = ctx.deps.accounts.getDb();
   const ids = db.prepare("SELECT id FROM sessions WHERE employee = ?").pluck().all(name) as string[];
   for (const id of ids) {
+    // A scheduler run on the removed employee is its work as much as a chat is: it ends with it.
+    const hold = getHold(id);
+    if (hold?.toolset === "calendar-run" && hold.person === memberIdentity(ctx.principal.userId)) {
+      const run = getSession(id);
+      if (run && (run.status === "running" || run.status === "waiting")) ctx.deps.chats?.stop(run, "member", "removed");
+      continue;
+    }
     const chat = ownChatOf(db, ctx.principal.userId, id);
     if (!chat) continue;
     const live = getSession(chat.id);
@@ -184,6 +207,7 @@ async function remove(ctx: MemberRouteContext): Promise<void> {
 
 export const MEMBER_EMPLOYEE_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/employees", run: list },
+  { method: "GET", pattern: "/api/member/employee-allowance", run: allowance },
   { method: "POST", pattern: "/api/member/employees", run: make },
   { method: "PATCH", pattern: "/api/member/employees/:name", run: change },
   { method: "DELETE", pattern: "/api/member/employees/:name", run: remove },

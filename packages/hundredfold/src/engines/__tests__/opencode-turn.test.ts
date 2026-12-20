@@ -290,3 +290,55 @@ describe("OpencodeTurn: words shown as they are written", () => {
     expect(() => new OpencodeTurn("").readLine(chunk("text", "p1", "x"), null)).not.toThrow();
   });
 });
+
+describe("OpencodeTurn — a turn that produced something and reported no usage", () => {
+  const lines = (...parts: Array<Record<string, unknown>>) => parts.map((part) => JSON.stringify({ sessionID: SES, ...part }));
+  const resultOf = (events: string[], outcome: { code: number | null } = { code: 0 }) => {
+    const turn = new OpencodeTurn("");
+    for (const line of events) turn.readLine(line, null);
+    return turn.result({ ...outcome, terminationReason: null, stderr: "" });
+  };
+  const text = { type: "text", part: { type: "text", text: "an answer" } };
+  const tool = { type: "tool_use", part: { type: "tool", tool: "held_check", callID: "c1", state: { status: "completed", input: {}, output: "ok" } } };
+  const reasoning = { type: "reasoning", part: { type: "reasoning", text: "thinking it over" } };
+  const finish = (tokens: unknown, cost: number) => ({ type: "step_finish", part: { type: "step-finish", reason: "stop", tokens, cost } });
+  const none = { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
+
+  it("says so for a turn that ended normally with an answer and a step that reported nothing", () => {
+    expect(resultOf(lines(text, finish(none, 0)), { code: 0 })).toMatchObject({ result: "an answer", producedWithoutUsage: true });
+  });
+
+  it("does not for a turn that ended partway, whatever the model had said", () => {
+    const turn = (events: Array<Record<string, unknown>>, outcome: { code: number | null; terminationReason?: string | null; failure?: string }) => {
+      const t = new OpencodeTurn("");
+      for (const line of lines(...events)) t.readLine(line, null);
+      return t.result({ code: outcome.code, terminationReason: outcome.terminationReason ?? null, stderr: "", ...(outcome.failure ? { failure: outcome.failure } : {}) });
+    };
+    const stopped = turn([text], { code: null, terminationReason: "Interrupted by user" });
+    expect(stopped.error).toBe("Interrupted by user");
+    expect(stopped).not.toHaveProperty("producedWithoutUsage");
+    const timedOut = turn([text], { code: null, terminationReason: "opencode turn timed out" });
+    expect(timedOut.error).toBeDefined();
+    expect(timedOut).not.toHaveProperty("producedWithoutUsage");
+    const dropped = turn([text], { code: 0, failure: "event stream closed" });
+    expect(dropped.error).toBeDefined();
+    expect(dropped).not.toHaveProperty("producedWithoutUsage");
+    for (const output of [text, tool, reasoning]) {
+      const failed = turn([output, { type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }], { code: 1 });
+      expect(failed.error).toBeDefined();
+      expect(failed).not.toHaveProperty("producedWithoutUsage");
+    }
+  });
+
+  it("does not for a turn that produced nothing and failed", () => {
+    const failed = resultOf(lines({ type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }), { code: 1 });
+    expect(failed.error).toBeDefined();
+    expect(failed).not.toHaveProperty("producedWithoutUsage");
+  });
+
+  it("does not for a turn that reported tokens or a cost", () => {
+    const tokens = { total: 120, input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } };
+    expect(resultOf(lines(text, finish(tokens, 0))).producedWithoutUsage).toBeUndefined();
+    expect(resultOf(lines(text, finish(none, 0.5))).producedWithoutUsage).toBeUndefined();
+  });
+});

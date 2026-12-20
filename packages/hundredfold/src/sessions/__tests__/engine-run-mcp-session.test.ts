@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { setHundredfoldAttachGate } from "../../mcp/attachment.js";
+import { ANNOUNCE_TOOLS_ENV } from "../../mcp/held-handover.js";
 import { resolveEngineRunMcp, resolveSessionEngineMcp } from "../engine-run-mcp.js";
 import type { HundredfoldConfig, McpGlobalConfig } from "../../shared/types.js";
 
@@ -34,5 +35,19 @@ describe("resolveSessionEngineMcp", () => {
     const session = { id: "sess-plain" } as never;
     const viaSession = resolveSessionEngineMcp({ config, session, engine: "opencode" });
     expect(viaSession.resolvedMcp).toEqual(resolveEngineRunMcp({ config, engine: "opencode", sessionId: "sess-plain" }).resolvedMcp);
+  });
+});
+
+describe("the server of a session whose message waits for its tools", () => {
+  const announces = (engine: string, toolset?: "calendar-run") => {
+    const employee = { name: "e", displayName: "e", department: "d", rank: "employee", engine, model: "", persona: "", ...(toolset ? { toolset } : {}) } as never;
+    const { resolvedMcp } = resolveEngineRunMcp({ config, engine, employee, sessionId: "sess-toolset" });
+    return Object.values(resolvedMcp!.mcpServers).map((spec) => (spec as { env?: Record<string, string> }).env?.[ANNOUNCE_TOOLS_ENV]);
+  };
+
+  it("is told to say when it has served them: on Claude Code with a purpose-built toolset, and no other", () => {
+    expect(announces("claude", "calendar-run")).toEqual(["1"]);
+    expect(announces("claude")).toEqual([undefined]);
+    expect(announces("opencode", "calendar-run")).toEqual([undefined]);
   });
 });

@@ -44,7 +44,7 @@ export const startWhen = (at: string | null | undefined, zone: string): string =
   (at ? `at ${clock(zoned(at, zone).minute)}` : "as the day begins")
 
 /** Who a start starts: its employee by the name the app knows it by, and when it is not told, just its employee. */
-const startsWho = (employee: string | null, nameOf: (employee: string) => string): string => (employee ? nameOf(employee) : "its employee")
+const startsWho = (employee: string | null, nameOf: (employee: string) => string): string => (employee ? nameOf(employee) : "its agent")
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
 

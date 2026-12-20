@@ -175,7 +175,7 @@ function resolveProfile(
   const name = profile.trim();
   const employee = employeeOf(config, session);
   if (isRemoteTarget(employee)) {
-    return refusal("not-allowed", `employee "${employee.name}" runs on a remote host and uses that host's Claude login; it cannot switch to the local profile "${name}"`) as Extract<SwitchResolution, { ok: false }>;
+    return refusal("not-allowed", `agent "${employee.name}" runs on a remote host and uses that host's Claude login; it cannot switch to the local profile "${name}"`) as Extract<SwitchResolution, { ok: false }>;
   }
   const declared = declaredClaudeAccounts(config);
   const account = declared.find((candidate) => candidate.name === name);

@@ -100,7 +100,7 @@ describe("the member app's routes", () => {
     expect(screen.getByTestId("where").textContent).toBe("/calendar/settings")
   })
 
-  it("has their employees and a chat of one, with or without the calendar: nothing there is opened by a flag", async () => {
+  it("has their agents and a chat of one, with or without the calendar: nothing there is opened by a flag", async () => {
     renderAt("/employees")
     expect(await screen.findByTestId("employees-probe")).toBeTruthy()
     expect(screen.getByTestId("where").textContent).toBe("/employees")

@@ -73,8 +73,8 @@ describe("POST /api/work-items/:id/dispatch reads the Todo's dispatch config", (
 });
 
 describe("POST /api/delegations reads the Todo's dispatch config", () => {
-  it("runs the delegate on the Todo's engine, beating the employee's configured default", async () => {
-    const item = workItems.createWorkItem({ title: "delegate over employee default", source: "human" });
+  it("runs the delegate on the Todo's engine, beating the agent's configured default", async () => {
+    const item = workItems.createWorkItem({ title: "delegate over agent default", source: "human" });
     await call("PUT", `/api/work-items/${item.id}/dispatch-config`, { engine: "claude", model: "opus" });
 
     const delegated = await call("POST", "/api/delegations", {
@@ -112,7 +112,7 @@ describe("POST /api/delegations reads the Todo's dispatch config", () => {
     expect(prompt).toContain("Do the bounded work.");
   });
 
-  it("leaves a delegation with no Todo override on the employee's own engine", async () => {
+  it("leaves a delegation with no Todo override on the agent's own engine", async () => {
     const item = workItems.createWorkItem({ title: "delegate untouched", source: "human" });
 
     const delegated = await call("POST", "/api/delegations", {

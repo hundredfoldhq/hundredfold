@@ -18,7 +18,7 @@ export function runsOnlyOnClaude(employee: string | null | undefined): boolean {
 export function scopedEngineRefusal(employee: string | null | undefined, engine: string): string | null {
   const department = scopedDepartmentOf(employee);
   if (!department || engine === "claude") return null;
-  return `employee "${employee}" is confined to department "${department}", whose sessions run only on the claude engine, `
+  return `agent "${employee}" is confined to department "${department}", whose sessions run only on the claude engine, `
     + `so it cannot start on "${engine}". Name "claude" or no engine (a Todo's own engine override counts as naming one).`;
 }
 

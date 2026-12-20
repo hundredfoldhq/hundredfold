@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react"
 import { flushSync } from "react-dom"
 import { EDGE_GUTTER_PX } from "@/components/edge-back/use-edge-back-gesture"
-import { isSwipe } from "./use-swipe"
+import { isSwipe, ownTouch } from "./use-swipe"
 
 /** How far a finger travels before it is a sideways drag or a scroll. Until then nothing moves, as in the chat rows. */
 const AXIS_LOCK_PX = 8
@@ -85,14 +85,14 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
   return {
     layer,
     handlers: {
-      onTouchStart: (event: React.TouchEvent) => {
+      onTouchStart: ownTouch((event) => {
         // Whatever was still moving is over at once: the step it was bringing in is made, and its timer and style are cleared, or they would cut across this finger's drag.
         finish.current?.()
         rest()
         const touch = event.touches[0]!
         press.current = { x: touch.clientX, y: touch.clientY, axis: null, follows: event.touches.length === 1 && touch.clientX > EDGE_GUTTER_PX }
-      },
-      onTouchMove: (event: React.TouchEvent) => {
+      }),
+      onTouchMove: ownTouch((event) => {
         const now = press.current
         const element = layer.current
         if (!now || !now.follows || !element) return
@@ -103,8 +103,8 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
         if (now.axis !== "x" || calm()) return
         const width = element.clientWidth || window.innerWidth
         Object.assign(element.style, { transition: "none", transform: `translateX(${Math.max(-width, Math.min(width, dx))}px)` })
-      },
-      onTouchEnd: (event: React.TouchEvent) => {
+      }),
+      onTouchEnd: ownTouch((event) => {
         const now = press.current
         press.current = null
         const element = layer.current
@@ -118,11 +118,11 @@ export function useSlideSwipe(step: (by: 1 | -1) => void) {
         if (!element || !now.follows) return isSwipe(dx, dy) ? stepRef.current(by) : undefined
         if (isSwipe(dx, dy)) commit(element, by)
         else if (element.style.transform) snapBack(element)
-      },
-      onTouchCancel: () => {
+      }),
+      onTouchCancel: ownTouch(() => {
         press.current = null
         if (layer.current?.style.transform) snapBack(layer.current)
-      },
+      }),
     },
   }
 }

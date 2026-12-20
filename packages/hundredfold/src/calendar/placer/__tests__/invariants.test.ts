@@ -181,7 +181,16 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
   for (const block of input.blocks.filter((other) => !movable(other, now) && other.source !== "fixed")) {
     const closedFuture = jobs.get(block.todoId)!.todo.closed && block.start >= now
     const after = plan.blocks.find((other) => other.id === block.id)
-    if (!closedFuture && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
+    // A placed block that ended unworked gives way, and only to its Todo's work placed again from now on (FR-031): the work shows
+    // as an add, or as the move of another block let go in the same pass, and the block itself as a remove or a move.
+    const lapsed = block.source === "placer" && !block.pinned && block.doneMin === 0 && block.end <= now
+    const move = result.moves.find((other) => other.blockId === block.id)
+    const placedAgain =
+      result.adds.some((add) => add.todoId === block.todoId && add.start >= now) ||
+      result.moves.some((other) => other.todoId === block.todoId && other.start >= now)
+    const reasons = [move?.reason, result.removes.find((other) => other.blockId === block.id)?.reason]
+    const gave = lapsed && placedAgain && reasons.some((reason) => reason?.startsWith("Ended without being worked") ?? false)
+    if (!closedFuture && !gave && JSON.stringify(after) !== JSON.stringify(block)) found.push(`held ${block.id} changed`)
   }
   found.push(...untouchable(input, plan, jobs, now), ...fixedTimes(input, plan, now))
   for (const block of plan.blocks.filter((other) => movable(other, now))) {

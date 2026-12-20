@@ -67,7 +67,7 @@ async function reach(config: HundredfoldConfig, over: { session?: Record<string,
 }
 
 describe("reachableOpencodeProviders", () => {
-  it("is the providers of an employee's own chain, and not the other account's", async () => {
+  it("is the providers of an agent's own chain, and not the other account's", async () => {
     const found = await reach(configWith(), { session: {}, employee: employee([link("go-a/alpha")]) });
     expect([...found]).toEqual(["go-a"]);
   });

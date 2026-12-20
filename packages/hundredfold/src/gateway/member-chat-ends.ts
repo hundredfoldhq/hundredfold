@@ -19,7 +19,7 @@ import { stopSession } from "./session-stop.js";
  * running is ended, what waits is dropped, and nothing is started after. The rest is the hold's own refusal at the next turn, so what
  * this does is the part a refusal cannot reach, a turn already running.
  *
- *   turned-off   their employees' chats and Todo work. The scheduler goes on without an employee, within its limit.
+ *   turned-off   their employees' chats and Todo work, and a scheduler run that runs as one of them. The scheduler goes on without an employee, within its limit.
  *   disabled     everything of theirs, scheduler runs included. Switched on again they find what was kept.
  *   removed      the same, and a member's employees are taken away (an owner's stay): their sessions stop, their Todos come off them and their
  *                calendars release them first. Their chats stay stored, and nobody can open them.
@@ -40,6 +40,11 @@ function runsOf(db: DatabaseType, person: string): string[] {
   return db.prepare("SELECT session_id FROM held_sessions WHERE person = ? AND toolset = 'calendar-run'").pluck().all(person) as string[];
 }
 
+/** The person's scheduler runs that run as one of their employees. */
+function employeeRunsOf(db: DatabaseType, person: string): string[] {
+  return runsOf(db, person).filter((id) => getSession(id)?.employee);
+}
+
 /** Chats with their own employees that were never held (made as an owner, or before holds): `role-changed` stops what runs in them. */
 function unheldChatsOf(db: DatabaseType, person: string): string[] {
   const employees = personalEmployeesOf(db, person);
@@ -55,7 +60,8 @@ export function endMemberChatsOf(context: ApiContext, person: string, reason: En
     const hands = memberChats(context);
     const chats = sessionsOf(chatSessionsOf(db, [person])).filter((session) => isBusy(db, session));
     for (const chat of chats) hands.stop(chat, "owner", reason);
-    const others = reason === "turned-off" ? [] : [...runsOf(db, person), ...(reason === "role-changed" ? unheldChatsOf(db, person) : [])];
+    // Turned off: a run on one of their employees is that employee's work and ends with it; a run with no employee goes on, within its limit.
+    const others = reason === "turned-off" ? employeeRunsOf(db, person) : [...runsOf(db, person), ...(reason === "role-changed" ? unheldChatsOf(db, person) : [])];
     const rest = sessionsOf(others).filter((session) => isBusy(db, session));
     for (const session of rest) stopSession(context, session, session.status);
     if (reason === "removed") removeEmployeesOf(context, db, person);

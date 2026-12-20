@@ -129,7 +129,7 @@ A session can also move itself to another engine, Claude profile or model throug
 
 ### The instructions survive every compaction
 
-A compacted session comes back under the same instructions a fresh one of its employee starts with (persona, operating rules, session context, and a scoped department's own scope), whether the compaction was auto, the operator's `/compact`, the session's own `compact_session`, or the engine's own (see below). Nothing is pasted into the resume turn, so a compaction does not cost the instructions again.
+A compacted session comes back under the same instructions a fresh one of its agent starts with (persona, operating rules, session context, and a scoped department's own scope), whether the compaction was auto, the operator's `/compact`, the session's own `compact_session`, or the engine's own (see below). Nothing is pasted into the resume turn, so a compaction does not cost the instructions again.
 
 - **Claude.** The system prompt is given at spawn and sits outside the conversation, so a summary cannot drop it. Claude Code also reads the working directory's `CLAUDE.md` again after compacting, which for a scoped department is the department's own file, not the root one. Checked live on Claude Code 2.1.328: a fact present only in the appended system prompt, and one present only in `CLAUDE.md`, were both answered correctly after `/compact` with no file read.
 

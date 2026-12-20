@@ -206,7 +206,7 @@ beforeEach(() => {
   processKill.mockClear();
 });
 
-describe("PiEngine — a remote employee's turn runs on the other machine", () => {
+describe("PiEngine — a remote agent's turn runs on the other machine", () => {
   it("spawns ssh, never the gateway's own pi", async () => {
     const result = await engine().run(runOpts());
 
@@ -353,7 +353,7 @@ describe("PiEngine — a remote employee's turn runs on the other machine", () =
     expect(hoisted.spawns).toHaveLength(0);
   });
 
-  it("leaves a local employee entirely alone", async () => {
+  it("leaves a local agent entirely alone", async () => {
     const result = await engine().run({ prompt: "hi", cwd: HUNDREDFOLD_HOME, sessionId: "local-1" });
 
     expect(result.result).toBe("done on the desktop");

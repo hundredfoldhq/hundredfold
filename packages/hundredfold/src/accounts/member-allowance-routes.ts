@@ -1,9 +1,7 @@
 import { accountOfPerson } from "../calendar/privacy/request-person.js";
-import { spendOfPerson } from "../calendar/runs/spend.js";
 import { json } from "../gateway/route-helpers.js";
-import { checkMemberTurn, holdForOwner, unknownSince, unknownTurnsOf } from "../sessions/held/allowance-check.js";
-import { monthOfPerson } from "../sessions/held/allowance-month.js";
 import { allowanceChoices, allowMember, checkedAllowance, readAllowance, turnOffMember } from "../sessions/held/member-allowance.js";
+import { monthFigures } from "../sessions/held/member-month.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -33,22 +31,8 @@ function whoWrites(ctx: AccountRouteContext): string {
   return userId === undefined ? OPERATOR_ASSIGNEE : memberIdentity(userId);
 }
 
-/**
- * What the month has cost them so far, as the one count says it, and the day it starts again. `hold` is what stops their next turn
- * for money, if anything: the limit, or a turn whose cost is not known, which an owner clears by saving the allowance.
- */
 function monthView(ctx: AccountRouteContext, person: string): Record<string, unknown> {
-  const db = ctx.rt.getDb();
-  const month = monthOfPerson(db, configOf(ctx), person, ctx.rt.now());
-  const spend = spendOfPerson(db, person, month.since);
-  const from = unknownSince(readAllowance(db, person), month.since);
-  const verdict = checkMemberTurn(db, configOf(ctx), { person, toolset: "calendar-run", engine: "" }, ctx.rt.now());
-  return {
-    hold: verdict.ok ? null : { reason: verdict.reason, message: holdForOwner(db, person, verdict) },
-    since: month.since, startsAgain: month.startsAgain, timeZone: month.zone,
-    costUsd: spend.costUsd, runsCostUsd: spend.runsCostUsd, chatsCostUsd: spend.chatsCostUsd, chats: spend.chats, runs: spend.runs,
-    costUnknownTurns: unknownTurnsOf(db, person, from),
-  };
+  return monthFigures(ctx.rt.getDb(), configOf(ctx), person, ctx.rt.now(), "owner");
 }
 
 function view(ctx: AccountRouteContext, userId: string): Record<string, unknown> {
@@ -67,7 +51,7 @@ function isMember(ctx: AccountRouteContext, userId: string): boolean {
 
 export async function putAllowance(ctx: AccountRouteContext, params: Record<string, string>): Promise<void> {
   const userId = params.id!;
-  if (!isMember(ctx, userId)) return json(ctx.res, { error: "Only a board member's employees have an allowance: an owner's run on the company's account as they do", code: "not_a_member" }, 409);
+  if (!isMember(ctx, userId)) return json(ctx.res, { error: "Only a board member's agents have an allowance: an owner's run on the company's account as they do", code: "not_a_member" }, 409);
   const body = await readObjectBody(ctx);
   if (!body) return;
   const input = checkedAllowance(body, configOf(ctx));
@@ -79,7 +63,7 @@ export async function putAllowance(ctx: AccountRouteContext, params: Record<stri
 export function deleteAllowance(ctx: AccountRouteContext, params: Record<string, string>): void {
   const userId = params.id!;
   const person = memberIdentity(userId);
-  if (!readAllowance(ctx.rt.getDb(), person)) return json(ctx.res, { error: "Their employees were never allowed", code: "not_allowed" }, 404);
+  if (!readAllowance(ctx.rt.getDb(), person)) return json(ctx.res, { error: "Their agents were never allowed", code: "not_allowed" }, 404);
   turnOffMember(ctx.rt.getDb(), person, whoWrites(ctx), new Date(ctx.rt.now()).toISOString());
   // Their chats and Todo work that run stop now, and none starts: the member is told it was an owner (call C97).
   ctx.deps.endMemberChats?.(person, "turned-off");

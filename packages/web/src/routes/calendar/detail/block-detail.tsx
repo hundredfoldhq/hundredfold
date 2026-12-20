@@ -9,11 +9,11 @@ import { WITHHELD } from "../labels"
 import { isDone, isMovable } from "../model"
 import { todayIn, zoned } from "../time"
 import { ActionList, type BlockAction } from "./action-list"
-import { AutoSchedule, BlockFacts } from "./block-facts"
+import { AutoSchedule, BlockFacts, useBlockSchedule } from "./block-facts"
 import { MoveFields } from "./move-fields"
 import { QuickFixes } from "./quick-fixes"
 import { useOccurrences } from "../use-series"
-import { PART_MIN, useBlockActions, type BlockActions } from "./use-block-actions"
+import { useBlockActions, type BlockActions } from "./use-block-actions"
 
 export interface BlockDetailProps {
   block: BlockWire
@@ -48,13 +48,25 @@ function Header({ block, data, onClose }: Pick<BlockDetailProps, "block" | "data
   )
 }
 
+/** The one part of a block that may be counted alone: its Todo's own minimum chunk. With none (the calendar's default
+ *  size, or a Todo kept in one block) there is no part, and nor while the Todo is unread. */
+function usePieceMin(todoId: string): number | null {
+  const schedule = useBlockSchedule(todoId).data
+  return schedule && !schedule.noChunks ? schedule.minChunkMin : null
+}
+
+/** Marks one minimum chunk done, while more than that is left to do. */
+function partAction(block: BlockWire, actions: BlockActions, pieceMin: number | null): BlockAction | false {
+  if (isDone(block) || pieceMin === null || actions.length - block.doneMin <= pieceMin) return false
+  return { icon: Clock, label: `Mark ${formatMinutes(pieceMin)} done`, hint: "The rest stays scheduled", run: () => actions.markPart(pieceMin) }
+}
+
 /** Done, part done, pin and re-plan, as this block allows them (FR-008). */
-function actionsFor(block: BlockWire, actions: BlockActions, skippable: boolean): BlockAction[] {
+function actionsFor(block: BlockWire, actions: BlockActions, skippable: boolean, pieceMin: number | null): BlockAction[] {
   const open = !isDone(block)
   const list: Array<BlockAction | false> = [
     open && { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(actions.length)}`, run: actions.markDone },
-    open && actions.length - block.doneMin > PART_MIN &&
-      { icon: Clock, label: `Mark ${PART_MIN}m done`, hint: "The rest stays scheduled", run: actions.markPart },
+    partAction(block, actions, pieceMin),
     open && block.source !== "fixed" && {
       icon: block.pinned ? PinOff : Pin,
       label: block.pinned ? "Unpin" : "Pin here",
@@ -93,11 +105,12 @@ function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailP
   // An occurrence that is still open can be skipped by hand.
   const found = useOccurrences(owner).get(block.todoId ?? "")
   const skippable = found !== undefined && found.occurrence.closedAt === null
+  const pieceMin = usePieceMin(block.todoId!)
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(block.todoId!)}`) }
   return (
     <>
       {isDone(block) && <p className="cal-said2">Done: {formatMinutes(actions.length)} counted</p>}
-      <ActionList actions={actionsFor(block, actions, skippable)} sheet={sheet} disabled={actions.pending} />
+      <ActionList actions={actionsFor(block, actions, skippable, pieceMin)} sheet={sheet} disabled={actions.pending} />
       {movable && moving && <Move block={block} actions={actions} onClose={onClose} />}
       <div className="cal-pop__f">
         {movable && !moving && <button type="button" className="cal-bt cal-bt--soft" onClick={() => setMoving(true)}><ArrowRight size={14} aria-hidden />Move…</button>}

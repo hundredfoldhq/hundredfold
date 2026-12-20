@@ -72,8 +72,8 @@ Nothing is hardcoded. The host list comes from the instance's configuration:
 
 1. **The gateway itself**, labelled with its hostname.
 2. **Every `terminal.hosts` entry** (below).
-3. **Every distinct `remoteHost` the org's employees run on**, reached with the
-   same `ssh` destination the employees use, starting in `remote.root`. A
+3. **Every distinct `remoteHost` the org's agents run on**, reached with the
+   same `ssh` destination the agents use, starting in `remote.root`. A
    configured host with the same destination replaces the derived one.
 
 **On by default on every install**, including one that requires auth — no
@@ -85,7 +85,7 @@ reason instead of a list.
 ```yaml
 terminal:
   enabled: true            # the default; false turns terminals off
-  employeeHosts: true      # offer employees' remoteHosts (3)
+  employeeHosts: true      # offer agents' remoteHosts (3)
   localLabel: Pi           # label for the gateway; default its hostname
   shell: /bin/zsh          # local shell; default $SHELL, else /bin/sh
   maxLive: 16              # live shells at once, across every host

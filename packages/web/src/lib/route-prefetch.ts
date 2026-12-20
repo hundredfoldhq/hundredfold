@@ -4,6 +4,7 @@ export function registerRoutePrefetch(href: string, prefetch: () => Promise<void
   routePrefetchers.set(href, prefetch)
 }
 
+/** Speculative, so a failure is nobody's: what it would have fetched is asked for again where it is drawn. */
 export function prefetchRoute(href: string): void {
-  void routePrefetchers.get(href)?.()
+  routePrefetchers.get(href)?.().catch(() => {})
 }

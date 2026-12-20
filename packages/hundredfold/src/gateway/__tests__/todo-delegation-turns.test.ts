@@ -27,7 +27,7 @@ beforeEach(() => {
 });
 
 describe("a delegation that lands in a live session", () => {
-  it("refuses a session delegating its own Todo to its own employee", async () => {
+  it("refuses a session delegating its own Todo to its own agent", async () => {
     const item = h.store.createWorkItem({ title: "self", assignee: "worker", status: "executing" });
     const holder = h.executing(item.id);
 

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSession, deleteSession, insertMessage, updateSession } from "../../registry.js";
+import { createSession, deleteSession, insertMessage, insertPartialMessage, updateSession } from "../../registry.js";
 import { HOLD_CHECK_PERSON } from "../held-sessions.js";
 import { heldMessage } from "../line.js";
 import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
@@ -169,5 +169,25 @@ describe("how the first answer of a chat ended", () => {
     noteTurnEnd(failed, undefined);
     expect(turnEnds(failed)).toEqual(["unknown", "ended"]);
     expect(firstAnswerEnded(failed)).toBeUndefined();
+  });
+});
+
+describe("whether the gateway's own tool was called in a check chat", () => {
+  const toolRow = (id: string, name: string, seq: number) => insertPartialMessage(id, "assistant", `Used ${name}`, seq, name, `tool-${seq}`);
+
+  it("is true for a call of the held_check tool under the names the engines give it, and false for any other call or none", () => {
+    const toolCalled = gatewayCheckDeps("claude", "9.9.9", [], []).toolCalled!;
+    const none = checkChat();
+    expect(toolCalled(none)).toBe(false);
+    const others = checkChat();
+    toolRow(others, "Bash", 1);
+    toolRow(others, "ToolSearch", 2);
+    expect(toolCalled(others)).toBe(false);
+    for (const name of ["mcp__hundredfold__held_check", "hundredfold_held_check"]) {
+      const id = checkChat();
+      toolRow(id, "ToolSearch", 1);
+      toolRow(id, name, 2);
+      expect([name, toolCalled(id)]).toEqual([name, true]);
+    }
   });
 });

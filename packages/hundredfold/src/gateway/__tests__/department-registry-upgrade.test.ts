@@ -33,7 +33,7 @@ describe("an upgraded instance with an old department.yaml the parser refuses", 
   it.each([
     ["an unquoted colon that does not parse", LEGACY, /does not parse/],
     ["a name that is not the directory's", "name: Engineering\n", /does not match the directory/],
-  ])("keeps its employees on the roster and its Todos moving as they did: %s", (_label, text, why) => {
+  ])("keeps its agents on the roster and its Todos moving as they did: %s", (_label, text, why) => {
     writeDepartmentFile("engineering", text);
     writeEmployeeFile("engineering", "alice", { department: "platform" });
     refreshOrg();

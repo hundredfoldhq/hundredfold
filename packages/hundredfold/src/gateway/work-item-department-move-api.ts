@@ -64,15 +64,15 @@ export function operatorIsAsking(caller: WorkItemCaller): boolean {
 
 function refusalFor(caller: WorkItemCaller, id: string): string {
   const employee = caller.kind === "session" ? caller.session.employee : undefined;
-  const who = employee ? `employee "${employee}"` : `session ${caller.callerId ?? "unknown"}`;
+  const who = employee ? `agent "${employee}"` : `session ${caller.callerId ?? "unknown"}`;
   const standard = `moving Todo ${id} to another department is the operator's decision: it works only in a chat the operator opened, on a turn the operator's own message started `
-    + `(the coordinator, or an employee the operator has granted closeTodos, in a web chat opened with it)`;
+    + `(the coordinator, or an agent the operator has granted closeTodos, in a web chat opened with it)`;
   if (employee && caller.kind === "session" && closerOf(caller) === undefined && isOperatorEmployeeTurn(caller.session)) {
-    return `${standard}. ${who} is in such a chat, but it does not hold the closeTodos grant, which is what lets an employee act for the operator: `
-      + `the operator grants it with \`closeTodos: true\` on the employee, or can move the Todo themselves`;
+    return `${standard}. ${who} is in such a chat, but it does not hold the closeTodos grant, which is what lets an agent act for the operator: `
+      + `the operator grants it with \`closeTodos: true\` on the agent, or can move the Todo themselves`;
   }
   return `${standard}. ${who} is not that: this turn was started by something else (a cron run, a delegation or spawn, a message from another session, `
-    + `a brief or a sub-task's report), or the employee has no closeTodos grant, so ask the operator to move it, or to say so in a chat of their own`;
+    + `a brief or a sub-task's report), or the agent has no closeTodos grant, so ask the operator to move it, or to say so in a chat of their own`;
 }
 
 interface TreeNode { id: string; parent_id: string | null }

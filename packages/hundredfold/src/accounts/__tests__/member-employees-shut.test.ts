@@ -29,7 +29,7 @@ beforeAll(async () => {
 afterAll(async () => { await h?.close(); });
 
 describe("with the list of attempts unfinished", () => {
-  it("says the engines are being checked, on the employees list and the chat list alike", async () => {
+  it("says the engines are being checked, on the agents list and the chat list alike", async () => {
     const [employees, chats] = await Promise.all([h.as(member, "GET", "/api/member/employees"), h.as(member, "GET", "/api/member/chats")]);
     for (const reply of [employees, chats]) {
       expect(reply.body.mayMakeEmployees).toBe(false);

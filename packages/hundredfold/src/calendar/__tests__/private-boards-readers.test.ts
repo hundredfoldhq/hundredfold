@@ -125,7 +125,7 @@ describe("who is on a private board", () => {
     expect([see(person()), see(person(owner)), see(person(member))].map((v) => v.canReadTodo(homeTodo))).toEqual([true, true, false]);
   });
 
-  it("an employee of its department or granted on it", () => {
+  it("an agent of its department or granted on it", () => {
     makePrivate(db, "home");
     expect(see(session("a", "home-hand")).canReadTodo(homeTodo)).toBe(true);
     expect(see(session("b", "ops-hand")).canReadTodo(homeTodo)).toBe(false);
@@ -133,7 +133,7 @@ describe("who is on a private board", () => {
     expect(see(session("b", "ops-hand")).canReadTodo(homeTodo)).toBe(true);
   });
 
-  it("on a personal board, only an employee its owner granted", () => {
+  it("on a personal board, only an agent its owner granted", () => {
     makePrivate(db, "home", { personalOwner: "@operator" });
     expect(see(session("a", "home-hand")).canReadTodo(homeTodo)).toBe(false);
     grantEmployee(db, "home", "home-hand");

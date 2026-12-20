@@ -155,7 +155,7 @@ function removedStanding(db: DatabaseType, employee: string, row: Row | undefine
 /** Why a marked name is not started, or undefined when it is not marked (or still has its row): the employee was removed and its name is never an ordinary employee's. */
 export function removedEmployeeRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
   if (!employee || rowOf(db, employee) || !removedMemberEmployee(db, employee)) return undefined;
-  return "this employee was removed";
+  return "this agent was removed";
 }
 
 /**
@@ -246,7 +246,7 @@ export function personalEmployeePerson(db: DatabaseType, employee: string | null
  */
 export function personalEmployeeStartRefusal(db: DatabaseType, employee: string | null | undefined): string | undefined {
   const standing = employeeStanding(db, employee);
-  if (standing.kind === "stray") return `"${employee}" is not one of its person's employees now (a file left over from a removed one, or one not made for them), and is started by nothing`;
+  if (standing.kind === "stray") return `"${employee}" is not one of its person's agents now (a file left over from a removed one, or one not made for them), and is started by nothing`;
   if (standing.kind === "personal" && !standing.activeOwner) return `"${employee}" belongs to a person who is not an active owner account, and is started by nothing`;
   return undefined;
 }
@@ -258,7 +258,7 @@ export function personalEmployeeStartRefusal(db: DatabaseType, employee: string 
  */
 export function personalEmployeeJobRefusal(db: DatabaseType, employee: string | null | undefined, how: "connector" | "cron" = "connector"): string | undefined {
   if (employeeStanding(db, employee).kind === "ordinary") return undefined;
-  const refusal = `"${employee}" is one of a person's own employees (or sits in a personal department), which only that person starts; no cron job or connector may name it`;
+  const refusal = `"${employee}" is one of a person's own agents (or sits in a personal department), which only that person starts; no cron job or connector may name it`;
   // Work that recurs for them is a repeating Todo on their personal board, which starts them as their person's own.
   return how === "cron" ? `${refusal}. To repeat work for it, use a repeating Todo on the personal board` : refusal;
 }
@@ -374,9 +374,9 @@ export function reachRefusal(
 ): string | undefined {
   const { onOwnBoard, member = false } = typeof where === "boolean" ? { onOwnBoard: where } : where;
   const refuse = member
-    ? `"${employee}" is one of a board member's own employees: only that member and their other own employees reach it, and it reaches no one else. `
-      + "It is not started, written to, given a Todo, tagged or answered by a company employee, the gateway on its own, or anybody else's employee. Write on a Todo that both can read"
-    : `"${employee}" is one of a person's own employees: only that person, their other personal employees and a session that has nobody else behind it reach it. `
+    ? `"${employee}" is one of a board member's own agents: only that member and their other own agents reach it, and it reaches no one else. `
+      + "It is not started, written to, given a Todo, tagged or answered by a company agent, the gateway on its own, or anybody else's agent. Write on a Todo that both can read"
+    : `"${employee}" is one of a person's own agents: only that person, their other personal agents and a session that has nobody else behind it reach it. `
       + "Whoever asked has somebody else behind it, dates from before the gateway recorded who writes in a chat, or was started by the gateway on its own. Start a new chat and ask from there";
   return (member ? reachesMember(db, person, starter, onOwnBoard) : reaches(db, person, starter, onOwnBoard)) ? undefined : refuse;
 }
@@ -393,8 +393,9 @@ function reachesMember(db: DatabaseType, person: string, starter: Starter, onOwn
     case "behind": return onlyTheMemberBehind(db, starter.tokens, person);
     // A repeating Todo on the member's own calendar starts the member's own employee, on the member's own personal board (call C89); a hook never does.
     case "hook": return starter.series === person && onOwnBoard;
-    // A scheduler run starts no board member's employee yet: a member's calendar has no planner of its own, so nothing opens here.
-    case "run":
+    // A scheduler run starts the employee of the member whose calendar it is, and nobody else's (call C86): the calendar names it only while
+    // their allowance is on, and the run is asked of the allowance before it starts.
+    case "run": return starter.slots.includes(person);
     case "nobody": return false;
   }
 }
@@ -467,7 +468,7 @@ export function writtenIntoRefusal(db: DatabaseType, person: string, target: { i
   if (employeeStanding(db, target.employee).kind === "personal" && sessionIsOfPerson(db, person, target.employee ?? null)) return undefined;
   return sessionHasOnlyPersonBehind(db, target.id, person)
     ? undefined
-    : "that chat has somebody else behind it, or dates from before the gateway recorded who writes in a chat, and a personal employee messages no such chat";
+    : "that chat has somebody else behind it, or dates from before the gateway recorded who writes in a chat, and a personal agent messages no such chat";
 }
 
 /**
@@ -489,7 +490,7 @@ export function personalSenderRefusal(db: DatabaseType, senderSessionId: string 
 export function memberWrittenIntoRefusal(db: DatabaseType, person: string, target: { id: string; employee?: string | null }): string | undefined {
   return sessionIsOfMember(db, person, target.employee ?? null)
     ? undefined
-    : "a board member's employee writes only into the chats of its member's own employees";
+    : "a board member's agent writes only into the chats of its member's own agents";
 }
 
 /** A person's personal employees, as the roster's names, in name order: the department the person's board shows. */

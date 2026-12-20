@@ -26,6 +26,7 @@ describe('Settings shortcuts section', () => {
 
     const rows = screen.getAllByRole('listitem')
     expect(rows).toHaveLength(withKeys('desktop').length)
+    expect(rows.some(r => r.textContent?.includes('Ctrl+N'))).toBe(true)
     expect(rows.some(r => r.textContent?.includes('Ctrl+Shift+T'))).toBe(true)
 
     for (const meta of withKeys('desktop')) {

@@ -87,7 +87,7 @@ describe("cron and connectors", () => {
   const cronTodos = (): number => h.db.prepare("SELECT COUNT(*) FROM work_items WHERE source = 'cron'").pluck().get() as number;
 
   it.each([["the operator's own", "planner"], ["another owner's", "sams-planner"], ["a board member's", "mels-planner"], ["one no row backs", "found-in-the-folder"]])(
-    "refuses to save a job naming %s, and saves one naming an ordinary employee", async (_label, employee) => {
+    "refuses to save a job naming %s, and saves one naming an ordinary agent", async (_label, employee) => {
       for (const who of [op, sam]) {
         const refused = await who("POST", "/api/cron", { id: `j-${employee}`, name: `Ask ${employee}`, schedule: "0 9 * * *", employee, prompt: "What is on your board?" });
         // 409 personal_employee, and it says where to go instead (T111).
@@ -101,7 +101,7 @@ describe("cron and connectors", () => {
       await op("DELETE", "/api/cron/j-ordinary");
     });
 
-  it("refuses to change a saved job to name a person's own employee, and leaves the stored job as it was", async () => {
+  it("refuses to change a saved job to name a person's own agent, and leaves the stored job as it was", async () => {
     const saved = await op("POST", "/api/cron", { id: "j-changed", name: "Ask alice", schedule: "0 9 * * *", employee: "alice", prompt: "Hello" });
     expect(saved.status, saved.text).toBeLessThan(300);
     const { loadJobs } = await import("../../cron/jobs.js");
@@ -149,12 +149,12 @@ describe("cron and connectors", () => {
   /** Where in the source a session is made for an employee, and what judges whether it may be. A new place has to be put here. */
   const CREATES_SESSIONS: Record<string, string> = {
     "gateway/api.ts": "a delegation: dispatchRefusal, with the reach of whoever asked",
-    "gateway/remote-mcp/principal.ts": "the connector's anchor, which runs as no employee",
+    "gateway/remote-mcp/principal.ts": "the connector's anchor, which runs as no agent",
     "gateway/spawn-session.ts": "resolveSpawnEmployee, with the starter of the request",
-    "gateway/terminal-api.ts": "a terminal, which runs as no employee",
-    "gateway/todo-dispatch.ts": "the Todo Dispatcher, and Dispatch of a personal employee through dispatchRefusal",
+    "gateway/terminal-api.ts": "a terminal, which runs as no agent",
+    "gateway/todo-dispatch.ts": "the Todo Dispatcher, and Dispatch of a personal agent through dispatchRefusal",
     "gateway/todo-employee-session.ts": "wakeRefusal, with the starter of the wake",
-    "sessions/held/check/start.ts": "the gateway's own chats for checking an engine version, which run as no employee",
+    "sessions/held/check/start.ts": "the gateway's own chats for checking an engine version, which run as no agent",
     "sessions/manager.ts": "route: refusePersonalEmployeeSession, for connectors, cron and the board walk",
   };
   const sourceFiles = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -304,7 +304,7 @@ describe("where its persona is read", () => {
 });
 
 describe("a reply to its comment", () => {
-  it("wakes it only when its person or one of their other employees wrote the reply", async () => {
+  it("wakes it only when its person or one of their other agents wrote the reply", async () => {
     const boardOwner = await h.join("bo-reply@example.test", "owner", "ops", "Bo Owner");
     const { addComment } = await import("../../work-items/comment-add.js");
     const todo = (await op("POST", "/api/work-items", { title: "Shared, answered", department: "ops" })).body.workItem.id as string;
@@ -404,7 +404,7 @@ describe("a chat of one that has since gone, or moved", () => {
 });
 
 describe("a message to its chat", () => {
-  it("is taken only from its person and their other personal employees", async () => {
+  it("is taken only from its person and their other personal agents", async () => {
     const { mayMessageSession } = await import("../../gateway/private-session-gate.js");
     const { Visibility } = await import("../../calendar/privacy/readable.js");
     const planner = await chat(s.planner, "op");
@@ -463,7 +463,7 @@ describe("Dispatch of a Todo it was already woken on", () => {
 });
 
 describe("an answer its own person gave, when the gateway stops before the wake", () => {
-  it("is told at the next boot to its employee, and one another owner gave never is", async () => {
+  it("is told at the next boot to its agent, and one another owner gave never is", async () => {
     const dec = await import("../../decisions/service.js");
     dec.setDecisionContextProvider(() => h.context);
     const ask = async (employee: string) => {
@@ -515,7 +515,7 @@ describe("what it is lent and told", () => {
     expect((await sam("GET", `/api/boards/${s.hiringBoard}/employees`)).body.employees).toEqual([s.outsider]);
   });
 
-  it("is told a Todo of its person's board only when it is its person's employee, and not an outside employee on the person's behalf", async () => {
+  it("is told a Todo of its person's board only when it is its person's agent, and not an outside agent on the person's behalf", async () => {
     const { deliveryRefused } = await import("../../calendar/privacy/dispatch-refusal.js");
     const item = store.getWorkItem(s.opTodo)!;
     const sessionOf = async (employee: string) => registry.getSession(await chat(employee, "op"))!;
@@ -548,7 +548,7 @@ describe("a ~ tag", () => {
     expect(await thread(todo)).toEqual([]);
   });
 
-  it("wakes nobody when its author may not reach the employee: the operator tags a chat of the other owner's personal employee", async () => {
+  it("wakes nobody when its author may not reach the agent: the operator tags a chat of the other owner's personal agent", async () => {
     const theirs = await chat(s.sams, "other");
     const todo = await sharedTodo("Tag, unreachable");
     expect((await op("POST", `/api/work-items/${todo}/comments`, { body: `look ~${prefix(theirs)}` })).status).toBeLessThan(300);
@@ -588,7 +588,7 @@ describe("the gateway's own sends into a chat", () => {
     return kinds(sessionId).find((delivery) => delivery.kind === kind)?.status;
   }
 
-  it("is let into the chat it was claimed for: a second owner's employee, taking a tag while its chat is live", async () => {
+  it("is let into the chat it was claimed for: a second owner's agent, taking a tag while its chat is live", async () => {
     await pointDeliveriesAtTheWorld();
     const todo = (await sam("POST", "/api/work-items", { title: "Sam's, tagged twice", department: s.otherBoard })).body.workItem.id as string;
     expect((await sam("POST", `/api/work-items/${todo}/comments`, { body: `@${s.sams} first` })).status).toBeLessThan(300);
@@ -598,7 +598,7 @@ describe("the gateway's own sends into a chat", () => {
     expect(await settled(live.id, "todo-mention")).toBe("accepted");
   });
 
-  it("is let into an ordinary employee's chat on a private board the operator is not on", async () => {
+  it("is let into an ordinary agent's chat on a private board the operator is not on", async () => {
     await pointDeliveriesAtTheWorld();
     expect((await sam("PUT", `/api/boards/${s.hiringBoard}/employees/${s.outsider}`, {})).status).toBeLessThan(300);
     const todo = (await sam("POST", "/api/work-items", { title: "Hiring, tagged twice", department: s.hiringBoard })).body.workItem.id as string;
@@ -631,7 +631,7 @@ describe("the gateway's own sends into a chat", () => {
   }
   const statusOf = (id: string): string => h.db.prepare("SELECT status FROM callback_deliveries WHERE id = ?").pluck().get(id) as string;
 
-  it("carries a heartbeat, whatever armed it, into no chat whose employee is not its person's now, stops it, and carries a new one once the chat is", async () => {
+  it("carries a heartbeat, whatever armed it, into no chat whose agent is not its person's now, stops it, and carries a new one once the chat is", async () => {
     await pointDeliveriesAtTheWorld();
     (await import("../../sessions/callbacks.js")).__resetCallbackRetrySweepForTest();
     const { armHeartbeat } = await import("../../heartbeats/store.js");
@@ -751,7 +751,7 @@ describe("the gateway's own sends into a chat", () => {
     }
   });
 
-  it("says a person's spoken words into no chat whose employee is not its person's now", async () => {
+  it("says a person's spoken words into no chat whose agent is not its person's now", async () => {
     const { deliverVoiceMessage } = await import("../../voice/deliver.js");
     const say = (sessionId: string) => deliverVoiceMessage(h.context, { sessionId, text: "hello there", envelope: "", meta: {}, mode: "queue", operator: true });
     const strayChat = await chat(s.stray, "op");
@@ -879,7 +879,7 @@ describe("the gateway's own sends into a chat", () => {
     expect(accepted.status, accepted.text).toBeLessThan(300);
   });
 
-  it("is what a child's reply is, so a session with another person behind it cannot name a personal employee's chat as its child's parent", async () => {
+  it("is what a child's reply is, so a session with another person behind it cannot name a personal agent's chat as its child's parent", async () => {
     await pointDeliveriesAtTheWorld();
     const { notifyParentSessionAndWait } = await import("../../sessions/callbacks.js");
     const planner = await chat(s.planner, "op");
@@ -929,7 +929,7 @@ describe("a chat of one that has gone, in the calendar", () => {
   });
 });
 
-describe("a name given to another person's employee", () => {
+describe("a name given to another person's agent", () => {
   it("does not hand the old chat to the new person: a chat started as Sam's reads nothing once the name is the operator's", async () => {
     const id = await chat(s.sams);
     expect(await readsTodo(id, s.otherTodo)).toBe(200);
@@ -965,7 +965,7 @@ describe("a file in the department that no row backs, changed through the organi
 });
 
 describe("a renamed or linked file", () => {
-  it("is known by its own name: and a link to an employee's file reads as the file", async () => {
+  it("is known by its own name: and a link to an agent's file reads as the file", async () => {
     const { readsUnreadablePersona } = await import("../../gateway/org-file-read.js");
     const hidesPlanner = (name: string) => name !== s.planner;
     const home = process.env.HUNDREDFOLD_HOME!;

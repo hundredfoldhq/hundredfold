@@ -68,7 +68,7 @@ describe("the repro: A owns the root, closes its own work and a grandchild, then
     expect(listComments(own.id).comments.at(-1)?.body).toBe(`Accepted as done by owner-dev, who owns the parent Todo. Reason: ${closeBody.note}`);
   });
 
-  it("closes the grandchild G of another employee's Todo, naming the ancestor", async () => {
+  it("closes the grandchild G of another agent's Todo, naming the ancestor", async () => {
     const { root, grandchild, owner } = await tree("Grandchild");
     const res = await statusPost(owner.id, grandchild.id, closeBody);
     expect([res.status, statusOf(grandchild.id)]).toEqual([200, "done"]);
@@ -137,7 +137,7 @@ describe("the work in flight", () => {
 });
 
 describe("what stays refused", () => {
-  it("refuses an employee outside the tree, on C1 and on G", async () => {
+  it("refuses an agent outside the tree, on C1 and on G", async () => {
     const { own, grandchild } = await tree("Outsider");
     const outsider = await sessionOf("third-dev");
     for (const id of [own.id, grandchild.id]) {
@@ -178,7 +178,7 @@ describe("what stays refused", () => {
   });
 
   /** The caller itself is the ancestor's assignee, so only the live-org and system-employee checks refuse it. */
-  it.each([["an employee missing from the org", "ghost-dev"], ["a system employee", "todo-dispatcher"]] as const)(
+  it.each([["an agent missing from the org", "ghost-dev"], ["a system agent", "todo-dispatcher"]] as const)(
     "gives no standing to %s that is assigned the executing ancestor",
     async (_label, employee) => {
       const ancestor = todo("Caller root", "executing", employee);
@@ -225,7 +225,7 @@ describe("what stays refused", () => {
     expect(statusOf(grandchild.id)).toBe("in_review");
   });
 
-  it("still refuses a cascade from an employee, whatever its standing", async () => {
+  it("still refuses a cascade from an agent, whatever its standing", async () => {
     const { middle, grandchild, owner } = await tree("Cascade");
     expect((await statusPost((await sessionOf("child-dev")).id, middle.id, { status: "in_review", note: "Rolled up" })).status).toBe(200);
     const res = await statusPost(owner.id, middle.id, { ...closeBody, cascade: true });
@@ -359,7 +359,7 @@ describe("closing a duplicate or unneeded sub-Todo without review", () => {
     updateSession(b.id, { status: "idle" });
   });
 
-  it("refuses both moves to an employee that is neither an ancestor owner nor the operator", async () => {
+  it("refuses both moves to an agent that is neither an ancestor owner nor the operator", async () => {
     const { tracked, dup } = await duplicate("Outsider duplicate");
     const outsider = await sessionOf("third-dev");
     const silence = await dispatchPut(outsider.id, dup.id, { autoStart: false });

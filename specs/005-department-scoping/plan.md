@@ -1,4 +1,4 @@
-# Implementation Plan: Department-Scoped Employees and Per-Employee Claude Profiles
+# Implementation Plan: Department-Scoped Agents and Per-Agent Claude Profiles
 
 **Branch**: `feat/project-scoping-spec` | **Date**: 2026-10-06 | **Spec**: [spec.md](./spec.md)
 
@@ -9,12 +9,12 @@
 - **Unit of scope:** the department, defined in `org/<slug>/department.yaml` (D1).
 - **MCP:** no new parameter.
 - **Instructions:** the department's own instructions only.
-- **Existing employees:** unchanged (Q6 = b).
+- **Existing agents:** unchanged (Q6 = b).
 - **Holding Todos:** `scope: dedicated`.
 - **Replies:** live replies.
-- **Accounts:** a per-employee local Claude profile, `claudeConfigDir` (D2). It is independent
+- **Accounts:** a per-agent local Claude profile, `claudeConfigDir` (D2). It is independent
   of scope, with no owner marker (D4).
-- **Hosts:** scoped employees run locally or on a remote host (D5).
+- **Hosts:** scoped agents run locally or on a remote host (D5).
 
 ## Existing infrastructure (constitution VII)
 
@@ -25,8 +25,8 @@ against `origin/main` at `3c032251`.
 | --- | --- |
 | `packages/hundredfold/src/gateway/org-registry.ts:42` | `refreshOrg` / last-good roster: the shape for `department-registry.ts` |
 | `packages/hundredfold/src/gateway/org.ts:31` | The org walker skips `department.yaml`. It keeps doing so; the department registry reads it |
-| `packages/hundredfold/src/gateway/org.ts:81` | An employee's department: the field, else the directory |
-| `packages/hundredfold/src/gateway/org.ts:112` | Per-employee validation that skips a bad employee. The scope and profile checks go beside it |
+| `packages/hundredfold/src/gateway/org.ts:81` | An agent's department: the field, else the directory |
+| `packages/hundredfold/src/gateway/org.ts:112` | Per-agent validation that skips a bad agent. The scope and profile checks go beside it |
 | `packages/hundredfold/src/gateway/watcher.ts:130` | The `org/` watcher, which already covers `department.yaml` |
 | `packages/hundredfold/src/work-items/assignment.ts:72` | `departmentAfterAssignment`: keeps a non-open department (FR-003) |
 | `packages/hundredfold/src/gateway/api.ts:2650` | The assign route passes `employee?.department ?? null`, so `@operator` nulls the department |
@@ -69,7 +69,7 @@ PR (FR-043 to FR-045).
 1. **Phase 1: departments carry a scope.** This covers:
    - `department.yaml` loading, validation and the last-good `department_scopes` table;
    - assignment and sub-task rules for non-open departments (FR-003, FR-004);
-   - the employee field-and-directory check (FR-007);
+   - the agent field-and-directory check (FR-007);
    - `GET /api/departments` gaining the definition, `GET /api/departments/:slug`, and the
      operator-only `PATCH /api/departments/:slug`;
    - FR-033 validation;
@@ -78,7 +78,7 @@ PR (FR-043 to FR-045).
    Nobody is restricted yet. Writes that set a non-open scope through the API are refused
    until Phase 2, because nothing enforces them yet. YAML can set them, and Phase 1's
    assignment rules then apply.
-2. **Phase 2: scoped employees.** This covers:
+2. **Phase 2: scoped agents.** This covers:
    - the session binding;
    - the scoped-caller gate and its read module;
    - `mayHoldTodo` with `dedicated` and the last-good fallback;
@@ -87,14 +87,14 @@ PR (FR-043 to FR-045).
    - `HUNDREDFOLD_DEPARTMENT`;
    - web: session badges, and scope editing in the department panel.
 
-   Until Phase 3, scoped employees still load the company `CLAUDE.md` and skills, on whatever
-   profile their YAML names (D4). Scoped employees with a `remoteHost` are refused until
+   Until Phase 3, scoped agents still load the company `CLAUDE.md` and skills, on whatever
+   profile their YAML names (D4). Scoped agents with a `remoteHost` are refused until
    Phase 5.
 3. **Phase 3: scoped context.** This covers:
    - the stage dir as cwd, with its own trust seed;
    - skill copies and the generated `CLAUDE.md`, including the scope paragraph;
    - Notes and state roots.
-4. **Phase 4: per-employee Claude profiles.** This covers:
+4. **Phase 4: per-agent Claude profiles.** This covers:
    - `claudeConfigDir` validation;
    - the environment on every launch path;
    - the per-profile trust seed;
@@ -106,13 +106,13 @@ PR (FR-043 to FR-045).
      (FR-056);
    - the remote profile fix (FR-058);
    - web: the profile badge and the read-only profile row.
-5. **Phase 5: scoped employees on remote hosts.** This covers:
+5. **Phase 5: scoped agents on remote hosts.** This covers:
    - pushing the stage dir to each remote host a scoped member uses (FR-060);
    - the remote stage dir as cwd on every remote launch path (FR-061);
    - a scoped variant of the remote home that links nothing from the company home (FR-062);
    - the remote trust seed, binding and `HUNDREDFOLD_DEPARTMENT` (FR-063, FR-064);
    - the FR-018 path limit in the remote MCP server (FR-065);
-   - lifting the Phase 2 refusal of scoped employees with a `remoteHost`.
+   - lifting the Phase 2 refusal of scoped agents with a `remoteHost`.
 6. **Phase 6: limits and auto-dispatch per account.** This covers:
    - the account helper (FR-070);
    - live readings per local account, and remote accounts without them (FR-071, FR-072);
@@ -130,7 +130,7 @@ PR (FR-043 to FR-045).
 **Storage**:
 - `department.yaml` under each `org/<slug>/`;
 - one additive registry table, plus one added `sessions` column;
-- one employee YAML field;
+- one agent YAML field;
 - generated stage dirs outside the home.
 
 **Testing**:
@@ -156,7 +156,7 @@ PR (FR-043 to FR-045).
 - **Scoped enforcement** lives at the gate and in `gateway/department-scope/*`. No existing
   handler is edited for scoping.
 - **Profile threading** goes through one value, `ClaudeProfile` (`{ dir, key }` or null),
-  resolved once per session from the employee in `shared/claude-profile.ts`. No launch site
+  resolved once per session from the agent in `shared/claude-profile.ts`. No launch site
   reads `process.env.CLAUDE_CONFIG_DIR` directly.
 - **Manifest.** Nothing adds a parameter. The core and unscoped manifests are unchanged, so
   SC-004 holds. The scoped profile is smaller than the core manifest.
@@ -168,7 +168,7 @@ PR (FR-043 to FR-045).
 | --- | --- |
 | I | Pass |
 | II | Rung 4, justified in spec.md "Why This Matters" |
-| III | Every premise has a `path:line` in research.md. Phase 1 opens with a red test: on `main`, assigning a Todo in department D to an Engineering employee moves it to Engineering. Phase 2 opens with one: a session of an employee in a scoped department can list company Todos. Phase 4 opens with one: an employee with `claudeConfigDir` set spawns without `CLAUDE_CONFIG_DIR`. Phase 5 opens with one: a scoped remote employee's session home links the company home |
+| III | Every premise has a `path:line` in research.md. Phase 1 opens with a red test: on `main`, assigning a Todo in department D to an Engineering agent moves it to Engineering. Phase 2 opens with one: a session of an agent in a scoped department can list company Todos. Phase 4 opens with one: an agent with `claudeConfigDir` set spawns without `CLAUDE_CONFIG_DIR`. Phase 5 opens with one: a scoped remote agent's session home links the company home |
 | IV | Rung 1 throughout. No new core tool, and the manifest does not grow (attested hash) |
 | V | Every table, field and key has a v1 consumer. Secrets, sandboxing and department cron are deferred |
 | VI | Enforcement tests assert allow and refuse outcomes. The route-enumeration test fails on an unclassified route. No snapshots: SC-002 is one-off PR evidence |
@@ -177,7 +177,7 @@ PR (FR-043 to FR-045).
 
 ## Scoped-caller route table (FR-010)
 
-**Who it applies to**: a capability-verified session whose employee is scoped. **D** is
+**Who it applies to**: a capability-verified session whose agent is scoped. **D** is
 `sessions.scope_department`.
 
 **Where it lives**: `packages/hundredfold/src/gateway/department-scope/rules.ts`.
@@ -225,9 +225,9 @@ classifies each one. The enumeration test (SC-001) keeps the table complete from
 always the department of the Todo's **root** (FR-002): every caller resolves the root first,
 and no caller passes a sub-task's own column. It returns true when any of these holds:
 
-- the employee is `@operator`;
-- the employee is scoped, and the Todo is in its department;
-- the employee is unscoped, or not on the roster, and the Todo's department is not
+- the agent is `@operator`;
+- the agent is scoped, and the Todo is in its department;
+- the agent is unscoped, or not on the roster, and the Todo's department is not
   `dedicated`.
 
 A department's scope is its loaded scope, else its last good scope (`department_scopes`), else
@@ -242,7 +242,7 @@ resolver, it refuses nothing.
 - `assignWorkItem`'s own `UPDATE` (`work-items/assignment.ts:98`).
 
 The work-items layer does not know the roster. A resolver injected at gateway boot answers
-"what is this employee's department, and what is that department's scope?" so the store can
+"what is this agent's department, and what is that department's scope?" so the store can
 decide. That covers every caller:
 
 - `assignWorkItem`, and with it the assign, delegation and talk paths;
@@ -261,7 +261,7 @@ decide. That covers every caller:
 
 - a Todo's department change (the operator's metadata pen);
 - a department's scope change through `PATCH /api/departments/:slug`;
-- an employee's department change through `PATCH /api/org/employees/:name`.
+- an agent's department change through `PATCH /api/org/employees/:name`.
 
 A violation that comes from a hand edit to the YAML is reported by the org scan instead.
 
@@ -289,14 +289,14 @@ attested hash test proves it.
 `shared/claude-profile.ts` owns one type and four helpers:
 
 - `ClaudeProfile = { dir: string; key: string } | null`, where `null` is the default profile;
-- `resolveEmployeeClaudeProfile(employee)`: `null` unless the employee is local and sets
+- `resolveEmployeeClaudeProfile(employee)`: `null` unless the agent is local and sets
   `claudeConfigDir`;
 - `claudeConfigDirFor(profile)` and `claudeJsonPathFor(profile)`, which return today's values
   for `null`;
 - `claudeKeychainService(profile)`: `Claude Code-credentials`, plus `-<key>` for a named
   profile.
 
-The value is resolved once per run from the employee and passed down. It reaches:
+The value is resolved once per run from the agent and passed down. It reaches:
 
 - **Environment**: `buildEngineChildEnv` takes the profile and sets `CLAUDE_CONFIG_DIR` for a
   named one. The call sites are the turn spawn, the idle PTY spawn and the redelivery
@@ -318,7 +318,7 @@ The value is resolved once per run from the employee and passed down. It reaches
   starts here, in Phase 4, with the local accounts). The default profile's keys are unchanged.
   The limits reading is Phase 6.
 - **Fallback**: the rate-limit handler skips engine fallback and profile substitution for a
-  **local** named profile until Phase 6 (FR-056). Remote employees, `remoteClaudeConfigDir`
+  **local** named profile until Phase 6 (FR-056). Remote agents, `remoteClaudeConfigDir`
   included, keep main's behaviour.
 - **Settings** (FR-052a): for a named profile, `buildSessionSettings`
   (`shared/claude-settings.ts:70`) copies `attribution`, `hooks.PreToolUse` and
@@ -333,7 +333,7 @@ The value is resolved once per run from the employee and passed down. It reaches
 
 The remote path gets the same treatment for `remoteClaudeConfigDir`: `engine-run.ts:55` passes
 it, which fixes FR-058 for ordinary turns and auto-compaction. `rate-limit-turn.ts:166` passes
-it too, although the rate-limit handler already rebuilds it from the employee.
+it too, although the rate-limit handler already rebuilds it from the agent.
 
 ## Phases
 
@@ -366,16 +366,16 @@ Senior QA, because it changes assignment for non-open departments.
 **Visual**: `scripts/verify-departments.sh`, a Playwright config and a seed script, captured in
 light and dark and attached to the PR.
 
-### Phase 2: scoped employees (senior-developer; junior sub-Todos for the test matrix and the web; senior QA)
+### Phase 2: scoped agents (senior-developer; junior sub-Todos for the test matrix and the web; senior QA)
 
 Senior, because it is the enforcement itself.
 
 **Gateway**
 
-- The scope resolver, injected at boot: an employee's department and that department's
+- The scope resolver, injected at boot: an agent's department and that department's
   effective scope.
 - `sessions.scope_department` and the binding in `spawnSession`. Connector sessions for scoped
-  employees are refused.
+  agents are refused.
 - `gateway/department-scope/{caller,rules,paths,gate,todo-reads,session-routes,knowledge-routes}.ts`,
   the gate line, and the upgrade-guard refusal.
 - `mayHoldTodo` and the guard at every SQL writer of `assignee`, with the stranding refusals.
@@ -388,7 +388,7 @@ Senior, because it is the enforcement itself.
 - The `refuseTurn` lost-binding check.
 - An `escalated` event when a Todo leaves D.
 - Hidden counts.
-- Cron validation, and claude-only validation for scoped employees. A scoped employee with a
+- Cron validation, and claude-only validation for scoped agents. A scoped agent with a
   `remoteHost` is refused, with the reason, until Phase 5 lifts it (FR-026).
 
 **Web (junior sub-Todo)**
@@ -422,7 +422,7 @@ The stage dir lives at `<parent of home>/.hundredfold-departments/.instances/<ba
   sync and Phase 5's remote sync apply exactly the same content. It refuses a skill containing
   a symlink. The sync is one shared routine (file by file, FR-020a), with a `sh` form for
   remote hosts.
-- **Use.** A cwd helper (session or employee to cwd) gives the stage dir for scoped sessions.
+- **Use.** A cwd helper (session or agent to cwd) gives the stage dir for scoped sessions.
   All four local spawn sites use it: `engine-run.ts:46`, the rate-limit handler's Branch A
   (`:185`) and Branch B (`:301`), and `pty-ws.ts:139`. A grep test, with an allow-list,
   catches any new `cwd: HUNDREDFOLD_HOME` at a session-spawn site (FR-020b). Scoped sessions skip
@@ -458,7 +458,7 @@ Four residual risks from Phase 3, closed after Phase 5 merged:
   its binding alone; it now asks `sessionScopeDepartment`, as the cwd, transcript, prompt and gate do, so a session
   whose binding was lost still stays on Claude.
 
-### Phase 4: per-employee Claude profiles (senior-developer; junior sub-Todo for the transcript readers and their tests; senior QA)
+### Phase 4: per-agent Claude profiles (senior-developer; junior sub-Todo for the transcript readers and their tests; senior QA)
 
 Senior, because it touches auth, engine health and every launch path.
 
@@ -479,19 +479,19 @@ Senior, because it touches auth, engine health and every launch path.
   snapshot changes neither the default reading nor the reset time. The other accounts'
   readings are Phase 6.
 - No fallback for local named profiles until Phase 6 (FR-056). A test pins that a remote
-  employee with `remoteClaudeConfigDir` still inherits the engine chain, limited to engines its
+  agent with `remoteClaudeConfigDir` still inherits the engine chain, limited to engines its
   host can run, as on `main`.
 - FR-058, with a red test first.
 - FR-052a, with a test per key.
-- FR-059: no scope check on profiles. A test pins that an unscoped and a scoped employee with
+- FR-059: no scope check on profiles. A test pins that an unscoped and a scoped agent with
   `claudeConfigDir` both spawn on it.
-- Web: the profile badge on the org tree and a read-only profile row in the employee panel.
+- Web: the profile badge on the org tree and a read-only profile row in the agent panel.
 
-### Phase 5: scoped employees on remote hosts (senior-developer; junior sub-Todo for the tests; senior QA)
+### Phase 5: scoped agents on remote hosts (senior-developer; junior sub-Todo for the tests; senior QA)
 
 Senior, because it changes the SSH staging every remote session goes through.
 
-- **Opening red test.** On `main`, a scoped employee with a `remoteHost` (Phase 2's refusal
+- **Opening red test.** On `main`, a scoped agent with a `remoteHost` (Phase 2's refusal
   bypassed in the test) gets a session home that links the company home, and the company
   `CLAUDE.md` is linked into its `remoteCwd`.
 - **Sync** (`engines/remote-department-stage.ts`): before every scoped spawn on a host, the
@@ -516,29 +516,29 @@ Senior, because it changes the SSH staging every remote session goes through.
   - The trust seed takes the remote stage dir as its cwd.
   - The session environment file gains `HUNDREDFOLD_DEPARTMENT`.
 - **cwd.** `employeeRemoteTarget` (`shared/remote-target.ts:207`) takes the scope resolver as
-  a required argument and returns the remote stage dir as `remoteCwd` for a scoped employee.
+  a required argument and returns the remote stage dir as `remoteCwd` for a scoped agent.
   Three sites read `employee.remoteCwd` directly and move onto the helper by hand:
   `engine-run.ts:55`, the rate-limit handler's inline target (`rate-limit-handler.ts:104`,
-  whose `?? remoteCwd` fallback refuses a scoped retry with no employee record) and
-  `rate-limit-turn.ts:168`. A grep test fails on any other read of an employee's `remoteCwd`
+  whose `?? remoteCwd` fallback refuses a scoped retry with no agent record) and
+  `rate-limit-turn.ts:168`. A grep test fails on any other read of an agent's `remoteCwd`
   outside `remote-target.ts`. The callers are then: `engine-run.ts` (which auto-compaction also uses), `rate-limit-turn.ts`,
   the rate-limit handler, `pty-ws.ts:134`, `turn/remote-ready.ts:76` (host only),
   `session-file-read.ts:67` (relative chat links resolve against the stage dir) and
   `cli/remote.ts:58` (shows the stage dir and the work area). Fork has no remote path. The
-  employee's own `remoteCwd` goes into the scoped prompt section as the work area.
-- **Validation.** In `gateway/org.ts`: a scoped employee's `remoteCwd` must not be, contain or
+  agent's own `remoteCwd` goes into the scoped prompt section as the work area.
+- **Validation.** In `gateway/org.ts`: a scoped agent's `remoteCwd` must not be, contain or
   lie inside `<remote.root>/.hundredfold-departments` or `remote.mount`. Phase 2's refusal of scoped
-  remote employees is removed.
+  remote agents is removed.
 - **File reads.** Both MCP tools that read a path themselves, `publish_attachment`
   (`mcp/file-tools.ts:98`) and `uploadWorkItemAttachment` (`mcp/work-item-attachments.ts:103`),
-  apply the FR-018 limit against the roots in the staged MCP config: the employee's
+  apply the FR-018 limit against the roots in the staged MCP config: the agent's
   `remoteCwd` and the remote stage dir. This is the same tool-side check T046 adds locally.
   The gateway's JSON `{path}` route refuses remote scoped sessions.
 - **Tests (junior sub-Todo).**
   - Per `employeeRemoteTarget` caller, the rate-limit retry included: the cwd, and
-    `HUNDREDFOLD_DEPARTMENT` in the environment file. A scoped retry with no employee record is
+    `HUNDREDFOLD_DEPARTMENT` in the environment file. A scoped retry with no agent record is
     refused.
-  - The grep test: no read of an employee's `remoteCwd` outside `remote-target.ts`.
+  - The grep test: no read of an agent's `remoteCwd` outside `remote-target.ts`.
   - The scoped farm script, run under `sh` against temporary directories standing in for the
     mount and the remote root: no link into the mount, no `CLAUDE.md`, and the `asset=` report
     present.
@@ -633,10 +633,10 @@ Senior, because it reads account tokens and changes what the walk starts.
 | Item | Why | Simpler alternative rejected because |
 | --- | --- | --- |
 | A last good scope in the registry | A typo or a deleted `department.yaml` must not open a scoped department | Reading only the file, which fails open on any edit mistake |
-| Scope on the department, not on the employee | One department per employee means one scope per employee with no new field, and the board, prefix and org tree already exist | A separate project concept, which duplicates all three and needs its own rules on every route (research.md, "Found and rejected") |
+| Scope on the department, not on the agent | One department per agent means one scope per agent with no new field, and the board, prefix and org tree already exist | A separate project concept, which duplicates all three and needs its own rules on every route (research.md, "Found and rejected") |
 | A second route table beside the connector's | The scoped principal differs from the connector in almost every row | One table with a principal column is harder to audit |
 | A scoped read module instead of filters inside handlers | Handlers are over budget and have unfiltered branches (`ids=`, `pinned`, `q`) | Threading `department` through every branch is where a missed branch leaks |
 | A stage dir outside the home, with copied skills | Claude loads the ancestor `CLAUDE.md`, and the shared skills dir sits under the home | A prompt-only "do not use skill X" is not a restriction |
 | A synced copy of the stage dir on each remote host | A remote session cannot use a local cwd, and the remote home today is a farm over the whole company home | Linking the stage dir through the sshfs mount, which works only while the mount is up and puts the session's cwd on a network filesystem |
 | An in-place sync instead of a directory swap | The transcript slug and the trust key derive from the cwd, and a running session must not lose its cwd | Rename-over-directory, which fails on a non-empty target, and a two-step swap, which deletes running sessions' cwd |
-| One `ClaudeProfile` value threaded from the employee | About fifteen places assume one profile today | Setting `CLAUDE_CONFIG_DIR` in the environment only, which leaves transcripts, trust, auth and health reading the wrong account |
+| One `ClaudeProfile` value threaded from the agent | About fifteen places assume one profile today | Setting `CLAUDE_CONFIG_DIR` in the environment only, which leaves transcripts, trust, auth and health reading the wrong account |

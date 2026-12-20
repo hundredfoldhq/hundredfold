@@ -38,7 +38,7 @@ const COMPANY = "company-employee";
 const MIN = 60_000;
 
 describe("the quiet watch on a member's Todo", () => {
-  it("nudges their own employee's session once, then comments on the Todo, and tells no company employee's session", () => {
+  it("nudges their own agent's session once, then comments on the Todo, and tells no company agent's session", () => {
     const base = Date.now();
     const sessionOn = (employee: string, workItemId: string | null) => {
       const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:q-${Math.random()}`, employee } as never);

@@ -18,7 +18,7 @@ import { claudeAccountsFor } from "../../shared/engine-limits-accounts.js";
 function scopes(employee: Employee, config: HundredfoldConfig): { turn: string; watch: string } {
   hoisted.config = config;
   const info = claudeAccountsFor([employee], config).find((account) => account.employees.includes(employee.name));
-  if (!info) throw new Error("employee has no account");
+  if (!info) throw new Error("agent has no account");
   return { turn: claudeAuthScope(employee), watch: claudeOutageScope(info) };
 }
 

@@ -1,5 +1,5 @@
 import type { ModelInfo } from "./types.js";
-import { cloneFromApiRecord, collectClone, type CloneSink } from "./opencode-clone.js";
+import { cloneFromApiRecord, collectClone, costFromRecord, type CloneSink } from "./opencode-clone.js";
 
 /**
  * What opencode says about one model, as `opencode-models.ts` reads it: the
@@ -32,6 +32,21 @@ export function contextWindowOf(record: Record<string, unknown>): number | undef
   return typeof context === "number" && Number.isFinite(context) && context > 0 ? context : undefined;
 }
 
+/** What a record says the model costs, in USD per million tokens: 1.x gives `cost` as one object, 2.x as a list of tiers, of which the base
+ *  price is the entry with no `tier` (else the first, whatever order the list comes in, so a tier for long prompts never prices the model).
+ *  Undefined when it states no input and output price: such a model's price is not known, which is not free. */
+export function costOfRecord(record: Record<string, unknown>): { input: number; output: number } | undefined {
+  const list = Array.isArray(record.cost) ? record.cost : undefined;
+  const base = list?.find((entry) => typeof entry === "object" && entry !== null && !("tier" in entry)) ?? list?.[0];
+  const cost = costFromRecord(list ? base : record.cost);
+  return cost ? { input: cost.input, output: cost.output } : undefined;
+}
+
+const statedPrice = (record: Record<string, unknown>): Pick<ModelInfo, "cost"> => {
+  const cost = costOfRecord(record);
+  return cost ? { cost } : {};
+};
+
 /** The effort levels a record's `variants` name, in the order opencode lists
  *  them. 1.x gives an object keyed by level; 2.x's API gives an array of
  *  `{id}`. Missing, null, empty or any other shape names none. */
@@ -53,7 +68,7 @@ function modelFromApiRecord(item: unknown): ModelInfo | undefined {
   if (typeof providerID !== "string" || typeof modelId !== "string") return undefined;
   const id = `${providerID}/${modelId}`;
   if (!MODEL_LINE.test(id)) return undefined;
-  const model: ModelInfo = { id, label: modelId, supportsEffort: false, effortLevels: [] };
+  const model: ModelInfo = { id, label: modelId, supportsEffort: false, effortLevels: [], ...statedPrice(record) };
   const window = contextWindowOf(record);
   if (window !== undefined) model.contextWindow = window;
   const levels = effortLevelsOf(record);

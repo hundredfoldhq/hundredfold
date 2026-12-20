@@ -31,7 +31,7 @@ describe("assignment in a scoped department", () => {
     loadOrg();
   });
 
-  it("keeps a Todo in its department when an employee elsewhere is assigned", () => {
+  it("keeps a Todo in its department when an agent elsewhere is assigned", () => {
     const item = todoIn("side-project");
     expect(assign(item.id, "eng-dev", "engineering")?.department).toBe("side-project");
     expect(getWorkItem(item.id)?.assignee).toBe("eng-dev");
@@ -42,7 +42,7 @@ describe("assignment in a scoped department", () => {
     expect(assign(item.id, "@operator", null)?.department).toBe("side-project");
   });
 
-  it("keeps it for an engine-only delegate that has no employee", () => {
+  it("keeps it for an engine-only delegate that has no agent", () => {
     const item = todoIn("side-project");
     expect(assign(item.id, "codex", null)?.department).toBe("side-project");
   });
@@ -72,7 +72,7 @@ describe("assignment in a scoped department", () => {
 });
 
 describe("assignment in a dedicated department", () => {
-  it("refuses an employee who is not a member (FR-015), and the Todo stays where it is", () => {
+  it("refuses an agent who is not a member (FR-015), and the Todo stays where it is", () => {
     writeDepartmentFile("side-project", "name: side-project\nscope: dedicated\n");
     loadOrg();
     const item = todoIn("side-project");
@@ -125,25 +125,25 @@ describe("open departments keep today's behaviour", () => {
     expect(assign(item.id, "@operator", null)?.department).toBeNull();
   });
 
-  it("still follows a later employee's department after the operator held it", () => {
+  it("still follows a later agent's department after the operator held it", () => {
     const item = todoIn("platform");
     assign(item.id, "@operator", null);
     expect(assign(item.id, "eng-dev", "engineering")?.department).toBe("engineering");
   });
 
-  it("refuses a scoped employee on an open Todo (FR-015), and the Todo stays in its open department", () => {
+  it("refuses a scoped agent on an open Todo (FR-015), and the Todo stays in its open department", () => {
     const item = todoIn("platform");
     expect(() => assign(item.id, "side-dev", "side-project")).toThrow(DepartmentBoundaryError);
     expect(getWorkItem(item.id)).toMatchObject({ department: "platform", assignee: null });
   });
 
-  it("refuses a scoped employee on a company Todo, which stays out of the scoped department", () => {
+  it("refuses a scoped agent on a company Todo, which stays out of the scoped department", () => {
     const item = todoIn(null);
     expect(() => assign(item.id, "side-dev", "side-project")).toThrow(DepartmentBoundaryError);
     expect(getWorkItem(item.id)?.department).toBeNull();
   });
 
-  it("keeps a scoped Todo in its department when an open employee is assigned (the other direction)", () => {
+  it("keeps a scoped Todo in its department when an open agent is assigned (the other direction)", () => {
     const item = todoIn("side-project");
     expect(assign(item.id, "eng-dev", "engineering")?.department).toBe("side-project");
   });
@@ -158,7 +158,7 @@ describe("open departments keep today's behaviour", () => {
 });
 
 describe("a sub-task of an open root", () => {
-  it("is not moved into a scoped department: a scoped employee cannot be assigned it at all", () => {
+  it("is not moved into a scoped department: a scoped agent cannot be assigned it at all", () => {
     writeDepartmentFile("side-project", "name: side-project\nscope: scoped\n");
     loadOrg();
     const root = todoIn("platform");
@@ -178,7 +178,7 @@ describe("under a closed department policy", () => {
   });
   afterEach(() => fs.rmSync(config, { force: true }));
 
-  it("still fills an empty department with the default, and still refuses a scoped employee on it", () => {
+  it("still fills an empty department with the default, and still refuses a scoped agent on it", () => {
     // Created before the policy, so the Todo is still unclassified when it is assigned.
     const item = createWorkItem({ title: "unclassified" });
     expect(item.department).toBeNull();

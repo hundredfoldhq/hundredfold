@@ -529,7 +529,7 @@ const EmployeeRow = React.memo(function EmployeeRow({
               <DropdownMenuTrigger asChild>
                 <button
                   onClick={(e) => e.stopPropagation()}
-                  aria-label="Employee chat actions"
+                  aria-label="Agent chat actions"
                   className="absolute right-1 top-1/2 flex size-9 shrink-0 -translate-y-1/2 items-center justify-center rounded-[var(--radius-sm)] text-muted-foreground transition-colors hover:text-foreground lg:right-2 lg:size-7 lg:hidden group-hover/emp:lg:flex group-has-[[data-menu-open]]/emp:lg:flex"
                 >
                   <EllipsisVertical className="size-3.5" />

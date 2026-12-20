@@ -43,9 +43,11 @@ vi.mock("@/hooks/use-principal", async (importOriginal) => ({
 
 let where = ""
 let focused: string | undefined
+let focusedBlock: string | undefined
 function Where() {
   where = useLocation().pathname
   focused = useCalendarUi().focusSeries
+  focusedBlock = useCalendarUi().focusBlock
   return null
 }
 
@@ -57,7 +59,7 @@ const view: TodoScheduleWire = {
 
 const detail = { workItem: { id: "TSK-1", version: 3, dueAt: null } } as unknown as WorkItemDetailWire
 
-function renderGroup(caps: TodoCapabilities = OPERATOR_CAPABILITIES) {
+function renderGroup(caps: TodoCapabilities = OPERATOR_CAPABILITIES, first: WorkItemDetailWire = detail) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const group = (shown: WorkItemDetailWire) => (
     <QueryClientProvider client={queryClient}>
@@ -69,7 +71,7 @@ function renderGroup(caps: TodoCapabilities = OPERATOR_CAPABILITIES) {
       </TodoCapabilitiesProvider>
     </QueryClientProvider>
   )
-  const { rerender } = render(group(detail))
+  const { rerender } = render(group(first))
   /** The page reads the Todo again at the version a write left it. */
   return { queryClient, readTodoAt: (version: number) => rerender(group({ workItem: { ...detail.workItem, version } } as WorkItemDetailWire)) }
 }
@@ -92,7 +94,41 @@ describe("the rail's Schedule group", () => {
     await waitFor(() => expect(getFeatures).toHaveBeenCalled())
     expect(screen.getByTestId("dates")).toBeTruthy()
     expect(screen.queryByTestId("rail-schedule-estimate")).toBeNull()
+    expect(screen.queryByTestId("rail-schedule-pending")).toBeNull()
     expect(getTodoSchedule).not.toHaveBeenCalled()
+  })
+
+  /** The rows' names in the order they are drawn: each row's first word, without its value. */
+  const namesIn = (testId: string) => [...screen.getByTestId(testId).querySelectorAll("span.flex-none.font-normal, [data-testid=rail-schedule-auto] > span:first-child, h4")].map((name) => name.textContent)
+
+  it.each([["a due date", "2027-01-09T00:00:00.000Z"], ["no due date", null]])("names its rows at once, with %s, where they stay when their values come", async (_what, dueAt) => {
+    let answer: (schedule: TodoScheduleWire) => void = () => {}
+    getTodoSchedule.mockReturnValue(new Promise<TodoScheduleWire>((resolve) => { answer = resolve }))
+    renderGroup(OPERATOR_CAPABILITIES, { workItem: { ...detail.workItem, dueAt } } as WorkItemDetailWire)
+    const waiting = await screen.findByTestId("rail-schedule-pending")
+    const names = namesIn("rail-schedule-pending")
+    expect(names).toContain("Estimate")
+    expect(names.includes("Deadline type")).toBe(dueAt !== null)
+    expect(screen.getByTestId("rail-schedule").getAttribute("aria-busy")).toBe("true")
+    expect(waiting.querySelectorAll("[data-testid=late-skeleton]").length).toBe(names.length)
+    expect(waiting.querySelector("button")).toBeNull()
+
+    answer({ ...view, planned: { state: "not_scheduled", why: "auto_off", text: "Auto-schedule is off" } })
+    await screen.findByTestId("rail-schedule-estimate")
+    expect(screen.queryByTestId("rail-schedule-pending")).toBeNull()
+    expect(screen.getByTestId("rail-schedule").hasAttribute("aria-busy")).toBe(false)
+    expect(namesIn("rail-schedule")).toEqual(names)
+  })
+
+  it("waits for no plan on a closed Todo, and for nothing once the fields cannot be read", async () => {
+    getTodoSchedule.mockReturnValueOnce(new Promise(() => {}))
+    renderGroup(OPERATOR_CAPABILITIES, { workItem: { ...detail.workItem, status: "done" } } as WorkItemDetailWire)
+    expect((await screen.findByTestId("rail-schedule-pending")).textContent).not.toContain("Planned")
+    cleanup()
+    getTodoSchedule.mockRejectedValue(new ApiError(500, "no"))
+    renderGroup()
+    expect((await screen.findByRole("alert")).textContent).toBe("Couldn't load the scheduling fields")
+    expect(screen.queryByTestId("rail-schedule-pending")).toBeNull()
   })
 
   it("is the same group for a collaborator on the board, whoever made the Todo, and saves what they set", async () => {
@@ -177,6 +213,43 @@ describe("the rail's Schedule group", () => {
     expect(screen.queryByTestId("rail-add-to-calendar")).toBeNull()
     fireEvent.click(open)
     expect(where).toBe("/calendar")
+  })
+
+  it("has Open in calendar with the fields when they name the next block, and reads no calendar for it", async () => {
+    const start = new Date(Date.now() + 86_400_000).toISOString()
+    const end = new Date(Date.now() + 90_000_000).toISOString()
+    getTodoSchedule.mockResolvedValue({
+      ...view, autoSchedule: true, estimateMin: 60, estimateKind: "confirmed",
+      planned: { state: "planned", timeZone: "UTC", atFixedTime: false, removable: 1, blocks: [{ id: "wb_9", start, end, pinned: false, fixed: false, doneMin: 0 }] },
+    })
+    renderGroup()
+    await screen.findByTestId("rail-schedule-estimate")
+    fireEvent.click(screen.getByTestId("rail-open-in-calendar"))
+    expect([where, focusedBlock]).toEqual(["/calendar", "wb_9"])
+    expect(getCalendar).not.toHaveBeenCalled()
+  })
+
+  it("passes over a block that has ended since the fields were read", async () => {
+    const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+    const block = (id: string, from: number) => ({ id, start: at(from), end: at(from + 1), pinned: false, fixed: false, doneMin: 0 })
+    getTodoSchedule.mockResolvedValue({
+      ...view, autoSchedule: true,
+      planned: { state: "planned", timeZone: "UTC", atFixedTime: false, removable: 1, blocks: [block("wb_ended", -2), block("wb_next", 24)] },
+    })
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-open-in-calendar"))
+    expect(focusedBlock).toBe("wb_next")
+  })
+
+  it("asks the calendar about a fixed time that no block has been made of yet, which there is nothing to open on", async () => {
+    const start = new Date(Date.now() + 86_400_000).toISOString()
+    getTodoSchedule.mockResolvedValue({
+      ...view, fixedStart: start, fixedDurationMin: 60,
+      planned: { state: "planned", timeZone: "UTC", atFixedTime: true, removable: 0, blocks: [{ id: "", start, end: start, pinned: false, fixed: true, doneMin: 0 }] },
+    })
+    renderGroup()
+    await waitFor(() => expect(getCalendar).toHaveBeenCalled())
+    expect(screen.queryByTestId("rail-open-in-calendar")).toBeNull()
   })
 
   it("still offers Add to calendar when the Todo's only blocks are from earlier days", async () => {

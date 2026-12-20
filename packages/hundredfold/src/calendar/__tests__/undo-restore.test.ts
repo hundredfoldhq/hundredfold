@@ -66,7 +66,7 @@ const expectBack = async (todoId: string, block: Block): Promise<void> => {
 };
 
 describe("a deleted block put back", () => {
-  it.each([["its owner", () => ({})], ["an employee", () => agent]])("by %s is where it was, and what was placed in its stead goes", async (_who, who) => {
+  it.each([["its owner", () => ({})], ["an agent", () => agent]])("by %s is where it was, and what was placed in its stead goes", async (_who, who) => {
     const { todoId, block } = await afternoon();
     await remove(block, { ...sized, ...who() });
     expect(spans(await blocksOf(todoId))).toEqual(["04 09:00-10:00"]);
@@ -279,7 +279,7 @@ describe("several deleted blocks of one Todo put back", () => {
     }
   });
 
-  it("by an employee are too", async () => {
+  it("by an agent are too", async () => {
     const { todoId, first, second } = await twoBlocks();
     for (const block of [first, second]) {
       await remove(block, agent);

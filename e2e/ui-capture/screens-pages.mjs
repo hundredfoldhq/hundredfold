@@ -50,10 +50,10 @@ export const PAGE_SCREENS = [
   {
     // The calendar is on and three repeating Todos start an employee: a set time, a day's start, and a paused one.
     name: 'cron-series',
-    title: 'Cron jobs, with the repeating Todos that start an employee',
+    title: 'Cron jobs, with the repeating Todos that start an agent',
     calendar: true,
     url: () => '/cron',
-    ready: 'Repeating Todos that start an employee',
+    ready: 'Repeating Todos that start an agent',
     prepare: async (page) => {
       await page.waitForTimeout(500)
     },

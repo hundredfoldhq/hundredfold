@@ -185,7 +185,7 @@ export interface DayLoadWire {
 
 export type RunStatusWire = "skipped" | "refused" | "running" | "applied" | "failed" | "interrupted" | "undone"
 export type RunTriggerWire = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook"
-export type RunFailWire = "deadline" | "no_submit" | "session_error"
+export type RunFailWire = "deadline" | "no_submit" | "session_error" | "tools_missing"
 export type RunSkipWire =
   "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" | "unpriced_model"
 
@@ -321,6 +321,27 @@ export interface PlannerWire {
   offer: boolean
   /** Why none may be made now, or null where one may. */
   unavailable: "operator_account_unset" | "board_member" | null
+  /** Only on a board member's calendar: what their scheduler may run on. A member has no planner made for them; they choose one of their own employees. */
+  member?: MemberPlannerWire
+}
+
+/** One of a board member's own employees, and whether their scheduler may run on it as the calendar is now. */
+export interface PlannerChoiceWire {
+  name: string
+  displayName: string
+  engine: string
+  model: string | null
+  /** Why the scheduler could not run on it, or null where it can. */
+  refusal: string | null
+}
+
+export interface MemberPlannerWire {
+  /** Whether their owners have never allowed their employees, have turned them off, or have them on. */
+  allowance: "never" | "off" | "on"
+  /** Why the scheduler goes on without the employee the file names, or null. */
+  notUsed: string | null
+  /** Their own employees: only while the allowance is on. */
+  choices: PlannerChoiceWire[]
 }
 
 export interface CalendarSettingsWire {
@@ -376,8 +397,15 @@ export interface SeriesRuleWire {
 export interface SeriesTemplateWire {
   title: string
   body?: string | null
+  /** 0 to 3, as a Todo's; left out, a Todo's own default. */
   priority?: number
   estimateMin?: number | null
+  /** What the Todo rail's Schedule group holds, given to each Todo: null is the calendar's default, or no cap. */
+  deadlineKind?: "soft" | "hard"
+  minChunkMin?: number | null
+  noChunks?: boolean
+  scheduleId?: string | null
+  dailyCapMin?: number | null
   /** The employee each Todo is handed to. */
   assignee?: string | null
   /** Each Todo starts that employee at its time, or as its day begins (call C89). On for a series only with an assignee. */
