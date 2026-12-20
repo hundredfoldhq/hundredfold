@@ -307,7 +307,7 @@ describe("what it may do, row by row", () => {
     store.linkSession(mine, outside, "alice", "execute", { via: "dispatch" } as never);
     await member(cleo, "POST", `/api/member/todos/${mine}/comments`, { body: "a word from the member" });
     for (const [heldUrl, memberUrl, pick] of [
-      [`/api/work-items/${mine}`, `/api/member/todos/${mine}`, (b: any) => b],
+      [`/api/work-items/${mine}`, `/api/member/todos/${mine}`, ({ employeeWork: _work, ...rest }: any) => rest],
       [`/api/work-items/${mine}/tree`, `/api/member/todos/${mine}/tree`, (b: any) => b],
       [`/api/work-items/${mine}/comments`, `/api/member/todos/${mine}/comments`, (b: any) => ({ ...b, limit: undefined, offset: undefined })],
       [`/api/work-items/${mine}/attachments`, `/api/member/todos/${mine}/attachments`, (b: any) => b],
