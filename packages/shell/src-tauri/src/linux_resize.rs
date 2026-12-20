@@ -10,8 +10,8 @@
 //! and goes no further. Everywhere else the event passes on untouched.
 
 use std::{
-    cell::RefCell,
-    sync::atomic::{AtomicBool, Ordering},
+    cell::{Cell, RefCell},
+    time::{Duration, Instant},
 };
 
 use gtk::{
@@ -26,14 +26,21 @@ pub const EDGE: f64 = 6.0;
 /// How far along an edge, from either end, the corner's own two-way resize reaches.
 pub const CORNER: f64 = 18.0;
 
-/// Whether the window is being resized from one of these edges: from the press until the pointer is back over the
-/// window (the window manager holds it in between) or the resize has been counted.
-static BY_HAND: AtomicBool = AtomicBool::new(false);
+/// How long a resize from an edge counts as still going when nothing more is heard of it: the pointer can be let go
+/// outside the window (one at its smallest size), and the next change of size may then be the keyboard's.
+const HELD: Duration = Duration::from_secs(3);
 
-/// Whether the change of size that just ended was made at one of these edges. Asking uses it up: the next change may be
-/// made with the keyboard, before the pointer moves again.
-pub fn take_by_hand() -> bool {
-    BY_HAND.swap(false, Ordering::Relaxed)
+thread_local! {
+    /// When a resize from one of these edges was last heard of: from the press until the pointer is back over the window.
+    /// The window manager holds the pointer in between. GTK's thread only.
+    static BY_HAND: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Whether a size the window takes now is from a drag at one of these edges.
+pub fn by_hand() -> bool {
+    let held = BY_HAND.get().is_some_and(|last| last.elapsed() < HELD);
+    BY_HAND.set(held.then(Instant::now));
+    held
 }
 
 /// The edge or corner a point in a `width` x `height` window resizes, or none in its middle.
@@ -117,7 +124,7 @@ fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Op
         return glib::Propagation::Proceed;
     }
     if kind == EnterNotify {
-        BY_HAND.store(false, Ordering::Relaxed);
+        BY_HAND.set(None);
     }
     let press = matches!(kind, ButtonPress | DoubleButtonPress | TripleButtonPress);
     if !press && kind != MotionNotify {
@@ -129,7 +136,7 @@ fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Op
             state.intersects(gdk::ModifierType::BUTTON1_MASK | gdk::ModifierType::BUTTON2_MASK | gdk::ModifierType::BUTTON3_MASK)
         });
     if kind == MotionNotify && !dragging {
-        BY_HAND.store(false, Ordering::Relaxed);
+        BY_HAND.set(None);
     }
     let under = (!dragging).then(|| resizable_window(webview)).flatten().and_then(|window| {
         edge_under(&window, event).map(|at| (window, at))
@@ -147,7 +154,7 @@ fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Op
     }
     // The second and third press of a multiple click arrive twice, as themselves and as a plain press.
     if kind == ButtonPress {
-        BY_HAND.store(true, Ordering::Relaxed);
+        BY_HAND.set(Some(Instant::now()));
         window.begin_resize_drag(edge, gdk::BUTTON_PRIMARY as i32, root_x as i32, root_y as i32, event.time());
     }
     glib::Propagation::Stop

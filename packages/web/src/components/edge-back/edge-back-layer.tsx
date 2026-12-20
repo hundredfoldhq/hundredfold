@@ -195,7 +195,12 @@ export function EdgeBackLayer({ contentRef }: { contentRef: RefObject<HTMLElemen
         ref={hostRef}
         aria-hidden
         data-testid="edge-back-layer"
-        className={cn("pointer-events-none fixed inset-0 z-0 bg-background", !active && "hidden")}
+        className={cn(
+          "pointer-events-none fixed z-0 bg-background",
+          // Over the page it stands in for: the screen, or the card the desktop app's narrow window draws it on.
+          "inset-x-[var(--window-card-inset)] bottom-[var(--window-card-inset)] top-[var(--window-card-top)] overflow-hidden rounded-[var(--window-card-radius)]",
+          !active && "hidden",
+        )}
       >
         <div ref={cloneRef} className="size-full overflow-hidden" />
         <div ref={scrimRef} className="absolute inset-0 bg-[var(--scrim)]" />

@@ -42,6 +42,8 @@ const PALETTE = [
   "rounded-[var(--radius-2xl)]",
   "max-[480px]:top-0 max-[480px]:left-0 max-[480px]:translate-x-0",
   "max-[480px]:h-[100dvh] max-[480px]:w-full max-[480px]:max-w-full max-[480px]:rounded-none",
+  // It fills the window there, so it clears what is over the window's top: a notch, or the desktop app's buttons.
+  "max-[480px]:pt-[var(--safe-top)]",
 ].join(" ")
 
 const SCRIM = "bg-[var(--scrim)]"

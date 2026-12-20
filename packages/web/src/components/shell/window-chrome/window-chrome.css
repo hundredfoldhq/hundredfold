@@ -25,6 +25,7 @@
   /* How far the phone layout's card is in from the window's edges, and its corners: none but in the desktop app. */
   --window-card-inset: 0px;
   --window-card-radius: 0px;
+  --window-card-top: 0px;
 }
 
 /*

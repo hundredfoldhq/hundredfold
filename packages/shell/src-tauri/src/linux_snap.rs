@@ -3,7 +3,8 @@
 //! A window snapped to a half or a quarter is told so: GDK carries it as "tiled" states. KDE's custom grid (Shift and
 //! drag, or the tile editor's layout) says nothing: the window is only given the cell's size. So on KDE the sizes are
 //! read as well (`GridCell`): a snap is one large change nobody is dragging for, and letting go gives the window back
-//! the very size it had before. A resize by hand is a run of small changes.
+//! the very size it had before. A resize by hand is a run of small changes, or comes from the window's own edge; a
+//! change of the displays can resize the window too, and is no snap.
 //!
 //! The page is told through an attribute on the document (window-chrome-state.ts), again after each page load.
 
@@ -11,7 +12,7 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use gtk::{gdk::WindowState, glib, prelude::*};
@@ -26,6 +27,8 @@ static SNAPPED: AtomicBool = AtomicBool::new(false);
 const SETTLE: Duration = Duration::from_millis(250);
 /// The smallest change, in logical pixels, that can be a snap.
 const JUMP: i32 = 24;
+/// How long after the displays change a new size is put down to that.
+const REFIT: Duration = Duration::from_millis(1500);
 
 type Size = (i32, i32);
 
@@ -35,55 +38,74 @@ struct GridCell {
     /// The size the window has when it floats free: what it goes back to when it leaves a cell.
     floating: Option<Size>,
     size: Option<Size>,
-    /// The changes since the size last settled, and whether the latest can be a snap: a large one, or the first out of a
-    /// filled window, which can be a hair's breadth (a half of the screen to the cell in that half).
+    /// The changes since the size last settled, whether any was made by hand, and whether the latest can be a snap: a
+    /// large one, or the first out of a filled window, which can be a hair's breadth (a half of the screen to the cell
+    /// in that half).
     changes: u32,
+    by_hand: bool,
     far: bool,
     filled: bool,
     snapped: bool,
+    /// The displays changed while the window was in a cell, so the size it goes back to may not be the one it had.
+    unsure: bool,
 }
 
 impl GridCell {
-    /// A new size. Returns whether it is one; a window back at its floating size has left its cell.
-    fn resized(&mut self, size: Size) -> bool {
+    /// A new size. Returns whether it is one. A window back at its floating size has left its cell, and is counted from
+    /// there: dragged out of one cell and dropped in another, it has that size only in passing.
+    fn resized(&mut self, size: Size, by_hand: bool) -> bool {
         if self.size == Some(size) {
             return false;
         }
         let (width, height) = self.size.unwrap_or(size);
         self.far = std::mem::take(&mut self.filled) || (size.0 - width).abs().max((size.1 - height).abs()) >= JUMP;
         self.size = Some(size);
-        self.changes += 1;
+        self.by_hand |= by_hand;
         if self.floating == Some(size) {
+            self.changes = 0;
             self.snapped = false;
+            self.unsure = false;
+        } else {
+            self.changes += 1;
         }
         true
     }
 
-    /// The size has held still. One large change that nobody dragged for is a snap; anything else in a window that is
-    /// not in a cell is its new floating size.
-    fn settled(&mut self, by_hand: bool) {
-        if self.changes == 0 {
+    /// The size has held still. One large change that nobody dragged for is a snap, unless the displays changed with it:
+    /// the window manager then fits the window to the new ones. Anything else in a window that is not in a cell is its
+    /// new floating size.
+    fn settled(&mut self, displays_changed: bool) {
+        let (changes, by_hand) = (std::mem::take(&mut self.changes), std::mem::take(&mut self.by_hand));
+        if changes == 0 {
             return;
         }
-        let snap = self.changes == 1 && self.far && !by_hand;
-        self.changes = 0;
-        if self.floating.is_none() {
-            self.floating = self.size;
-        } else if self.size != self.floating {
-            if snap {
-                self.snapped = true;
-            } else if !self.snapped {
+        let run = by_hand || changes > 1;
+        if self.snapped {
+            // A cell resized by its border is still a cell, where the window is known to be in one.
+            if self.unsure && run {
+                self.snapped = false;
+                self.unsure = false;
                 self.floating = self.size;
             }
+        } else if self.floating.is_some() && self.far && !run && !displays_changed {
+            self.snapped = true;
+        } else {
+            self.floating = self.size;
         }
+    }
+
+    fn displays_changed(&mut self) {
+        self.unsure = self.snapped;
     }
 
     /// The window is maximised, full screen or tiled at an edge: its size says nothing of a cell, nor of how it floats.
     fn filled(&mut self, size: Size) {
         self.size = Some(size);
         self.changes = 0;
+        self.by_hand = false;
         self.filled = true;
         self.snapped = false;
+        self.unsure = false;
     }
 }
 
@@ -146,6 +168,17 @@ pub fn follow<R: Runtime>(window: &WebviewWindow<R>) {
     }
     let target = window.clone();
     let latest = Rc::new(Cell::new(0u32));
+    let displays = Rc::new(Cell::new(None::<Instant>));
+    if let Some(screen) = gtk::prelude::GtkWindowExt::screen(&gtk_window) {
+        let (cell, displays) = (cell.clone(), displays.clone());
+        let changed = move || {
+            displays.set(Some(Instant::now()));
+            cell.borrow_mut().displays_changed();
+        };
+        let also = changed.clone();
+        screen.connect_monitors_changed(move |_| changed());
+        screen.connect_size_changed(move |_| also());
+    }
     gtk_window.connect_configure_event(move |gtk_window, event| {
         let Some(surface) = gtk_window.window() else { return false };
         let size = event.size();
@@ -154,7 +187,7 @@ pub fn follow<R: Runtime>(window: &WebviewWindow<R>) {
         let filled = is_tiled(state) || state.intersects(WindowState::MAXIMIZED | WindowState::FULLSCREEN);
         if filled {
             cell.borrow_mut().filled(size);
-        } else if !cell.borrow_mut().resized(size) {
+        } else if !cell.borrow_mut().resized(size, linux_resize::by_hand()) {
             return false;
         }
         tell(&target, state, &cell.borrow());
@@ -163,9 +196,11 @@ pub fn follow<R: Runtime>(window: &WebviewWindow<R>) {
         latest.set(change);
         if !filled {
             let (target, cell, latest) = (target.clone(), cell.clone(), latest.clone());
+            let displays = displays.clone();
             glib::timeout_add_local_once(SETTLE, move || {
                 if latest.get() == change {
-                    cell.borrow_mut().settled(linux_resize::take_by_hand());
+                    let refit = displays.get().is_some_and(|changed| changed.elapsed() < REFIT);
+                    cell.borrow_mut().settled(refit);
                     tell(&target, surface.state(), &cell.borrow());
                 }
             });
@@ -183,7 +218,7 @@ mod tests {
 
     fn floating() -> GridCell {
         let mut cell = GridCell::default();
-        cell.resized(FLOATING);
+        cell.resized(FLOATING, false);
         cell.settled(false);
         assert!(!cell.snapped, "a window opens floating, whatever its size");
         cell
@@ -191,7 +226,7 @@ mod tests {
 
     fn snapped() -> GridCell {
         let mut cell = floating();
-        cell.resized(CELL);
+        cell.resized(CELL, false);
         cell.settled(false);
         assert!(cell.snapped);
         cell
@@ -201,11 +236,11 @@ mod tests {
     fn one_large_change_nobody_drags_for_is_a_snap_and_the_old_size_ends_it() {
         let mut cell = snapped();
         // Another cell.
-        cell.resized((419, 992));
+        cell.resized((419, 992), false);
         cell.settled(false);
         assert!(cell.snapped);
         // Let go: at once, ahead of the size reaching the page.
-        cell.resized(FLOATING);
+        cell.resized(FLOATING, false);
         assert!(!cell.snapped);
     }
 
@@ -214,15 +249,15 @@ mod tests {
         // From the window manager (Alt and drag): a run of changes, however large one is.
         let mut cell = floating();
         for width in [1200, 1100, 900] {
-            cell.resized((width, 860));
+            cell.resized((width, 860), false);
         }
         cell.settled(false);
         assert!(!cell.snapped);
         assert_eq!(cell.floating, Some((900, 860)), "and it is the window's size from then on");
         // From the window's own edge, in one go, and a nudge too small to be a snap.
-        cell.resized((700, 860));
-        cell.settled(true);
-        cell.resized((705, 860));
+        cell.resized((700, 860), true);
+        cell.settled(false);
+        cell.resized((705, 860), false);
         cell.settled(false);
         assert!(!cell.snapped);
         assert_eq!(cell.floating, Some((705, 860)));
@@ -232,9 +267,9 @@ mod tests {
     fn a_cell_resized_by_its_border_is_still_a_cell() {
         let mut cell = snapped();
         for width in [840, 820, 800] {
-            cell.resized((width, 992));
+            cell.resized((width, 992), true);
         }
-        cell.settled(true);
+        cell.settled(false);
         assert!(cell.snapped);
         assert_eq!(cell.floating, Some(FLOATING));
     }
@@ -244,7 +279,7 @@ mod tests {
         let mut cell = floating();
         cell.filled((1700, 1000));
         cell.settled(false);
-        cell.resized(FLOATING);
+        cell.resized(FLOATING, false);
         cell.settled(false);
         assert!(!cell.snapped);
         assert_eq!(cell.floating, Some(FLOATING));
@@ -254,17 +289,77 @@ mod tests {
     fn a_half_of_the_screen_to_the_cell_in_it_is_a_snap_however_small_the_change() {
         let mut cell = floating();
         cell.filled((850, 1000));
-        cell.resized(CELL);
+        cell.resized(CELL, false);
         cell.settled(false);
         assert!(cell.snapped);
-        cell.resized(FLOATING);
+        cell.resized(FLOATING, false);
         assert!(!cell.snapped);
+    }
+
+    #[test]
+    fn a_window_dropped_in_another_cell_before_its_size_settles_is_snapped() {
+        // Dragged out of a cell, or off a maximised window, it has its floating size only until it is dropped.
+        let mut maximised = floating();
+        maximised.filled((1700, 1000));
+        for mut cell in [snapped(), maximised] {
+            cell.resized(FLOATING, false);
+            assert!(!cell.snapped);
+            cell.resized((419, 992), false);
+            cell.settled(false);
+            assert!(cell.snapped);
+            assert_eq!(cell.floating, Some(FLOATING));
+            cell.resized(FLOATING, false);
+            assert!(!cell.snapped);
+        }
+    }
+
+    #[test]
+    fn a_drag_through_the_old_size_is_still_a_drag() {
+        let mut cell = floating();
+        cell.resized((1200, 860), true);
+        cell.resized(FLOATING, true);
+        cell.resized((1400, 860), false);
+        cell.settled(false);
+        assert!(!cell.snapped);
+        // And it ended there: the next change is judged on its own.
+        cell.resized(CELL, false);
+        cell.settled(false);
+        assert!(cell.snapped);
+    }
+
+    #[test]
+    fn a_window_refitted_to_changed_displays_is_no_snap() {
+        let mut cell = floating();
+        cell.displays_changed();
+        cell.resized((1133, 667), false);
+        cell.settled(true);
+        assert!(!cell.snapped);
+        assert_eq!(cell.floating, Some((1133, 667)));
+        cell.resized(CELL, false);
+        cell.settled(false);
+        assert!(cell.snapped, "and a snap after that is one");
+    }
+
+    #[test]
+    fn a_cell_left_after_the_displays_changed_is_over_at_the_latest_with_a_resize_by_hand() {
+        let mut cell = snapped();
+        cell.displays_changed();
+        // The cell on the new display, then the old size made to fit it: one change each, so nothing tells them apart.
+        for size in [(560, 660), (1133, 667)] {
+            cell.resized(size, false);
+            cell.settled(false);
+            assert!(cell.snapped);
+        }
+        cell.resized((1000, 667), true);
+        cell.settled(false);
+        assert!(!cell.snapped);
+        assert_eq!(cell.floating, Some((1000, 667)));
     }
 
     #[test]
     fn the_same_size_again_is_no_change() {
         let mut cell = floating();
-        assert!(!cell.resized(FLOATING));
+        assert!(!cell.resized(FLOATING, false));
     }
 
     #[test]
