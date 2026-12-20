@@ -229,6 +229,18 @@ describe("the rail's Schedule group", () => {
     expect(getCalendar).not.toHaveBeenCalled()
   })
 
+  it("passes over a block that has ended since the fields were read", async () => {
+    const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+    const block = (id: string, from: number) => ({ id, start: at(from), end: at(from + 1), pinned: false, fixed: false, doneMin: 0 })
+    getTodoSchedule.mockResolvedValue({
+      ...view, autoSchedule: true,
+      planned: { state: "planned", timeZone: "UTC", atFixedTime: false, removable: 1, blocks: [block("wb_ended", -2), block("wb_next", 24)] },
+    })
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-open-in-calendar"))
+    expect(focusedBlock).toBe("wb_next")
+  })
+
   it("asks the calendar about a fixed time that no block has been made of yet, which there is nothing to open on", async () => {
     const start = new Date(Date.now() + 86_400_000).toISOString()
     getTodoSchedule.mockResolvedValue({
