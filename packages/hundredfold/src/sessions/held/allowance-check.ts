@@ -126,14 +126,14 @@ export function holdForOwner(db: DatabaseType, person: string, refusal: TurnRefu
 export function whyRunSkipped(db: DatabaseType, person: string, refusal: TurnRefusal): string {
   const allowance = readAllowance(db, person);
   const day = formatDay(refusal.startsAgain);
-  const off = allowance && !allowance.on ? " Their employees are not on." : "";
+  const off = allowance && !allowance.on ? " Their agents are not on." : "";
   if (refusal.reason === "limit" && allowance) {
     return allowance.limitUsd === 0
-      ? `This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it.${off}`
+      ? `This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it.${off}`
       : `This member's limit of $${allowance.limitUsd} a month has been reached, so no scheduler run starts until ${day}. An owner can raise it.${off}`;
   }
   if (refusal.reason === "cost-unknown") {
-    return `A turn of this member's employees has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until ${day}.${off}`;
+    return `A turn of this member's agents has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until ${day}.${off}`;
   }
   return refusal.message;
 }

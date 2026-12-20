@@ -185,7 +185,7 @@ export interface DayLoadWire {
 
 export type RunStatusWire = "skipped" | "refused" | "running" | "applied" | "failed" | "interrupted" | "undone"
 export type RunTriggerWire = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook"
-export type RunFailWire = "deadline" | "no_submit" | "session_error"
+export type RunFailWire = "deadline" | "no_submit" | "session_error" | "tools_missing"
 export type RunSkipWire =
   "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" | "unpriced_model"
 
@@ -397,8 +397,15 @@ export interface SeriesRuleWire {
 export interface SeriesTemplateWire {
   title: string
   body?: string | null
+  /** 0 to 3, as a Todo's; left out, a Todo's own default. */
   priority?: number
   estimateMin?: number | null
+  /** What the Todo rail's Schedule group holds, given to each Todo: null is the calendar's default, or no cap. */
+  deadlineKind?: "soft" | "hard"
+  minChunkMin?: number | null
+  noChunks?: boolean
+  scheduleId?: string | null
+  dailyCapMin?: number | null
   /** The employee each Todo is handed to. */
   assignee?: string | null
   /** Each Todo starts that employee at its time, or as its day begins (call C89). On for a series only with an assignee. */

@@ -16,7 +16,7 @@ beforeAll(async () => {
 });
 
 describe("chat pins", () => {
-  it("stores session and employee pins idempotently", () => {
+  it("stores session and agent pins idempotently", () => {
     const session = registry.createSession({
       engine: "claude",
       source: "web",

@@ -84,7 +84,7 @@ All content is invented sample data.
      minimum chunk, deadline, Add to calendar), Dispatch (held by, Open / Detach, Dispatch
      later…), Auto-start and Spend.
 5. **Consoles.** They get their own rail item and sidebar, like chats. Console tabs live in the
-   shared strip. An employee's console is read-only with Take over.
+   shared strip. An agent's console is read-only with Take over.
 6. **Board.** The shipped kanban, plus a clock chip on Todos with a scheduled dispatch
    ("Starts Mon 09:00").
 7. **Calendar** (the product spec is `specs/013-todo-calendar` on the `spec/todo-calendar` branch).

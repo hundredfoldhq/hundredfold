@@ -5,7 +5,7 @@ import { PageLayout } from "@/components/page-layout"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { PrimaryAction } from "@/components/shell/primary-action"
 import { ApiError, type Employee, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
-import { compareRank, deriveNeedsYou, operatorSafeTodoError, rankBetween, isPositiveTodoVersion, STATUS_LABEL } from "@/lib/todos"
+import { clampDropIndex, compareBoardOrder, deriveNeedsYou, dropRankNeighbours, operatorSafeTodoError, rankBetween, isPositiveTodoVersion, STATUS_LABEL } from "@/lib/todos"
 import { activeFilterCount } from "@/lib/todo-filters"
 import { useDepartments } from "@/hooks/use-departments"
 import {
@@ -186,7 +186,7 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
         })
         .map(withRank)
       // A closed column keeps the order the gateway returned (newest-closed first); manual rank is for open work.
-      if (!isClosedStatus(status)) base.sort(compareRank)
+      if (!isClosedStatus(status)) base.sort(compareBoardOrder)
       out[status] = base
     }
     // Insert moved cards into their optimistic column at the drop index. The card
@@ -295,16 +295,17 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
     (item: WorkItemCompactWire, to: WorkItemStatusWire, dropIndex: number, { announceMove = false, cascade = false } = {}) => {
       // A card entering Done or Cancelled is the newest closed: it lands on top and takes no manual rank.
       const closing = isClosedStatus(to)
-      const index = closing ? 0 : dropIndex
+      // A pinned card stays among the pinned ones of its new column, an unpinned one after them.
+      const kept = item.kept === true
+      const columnSiblings = (itemsByStatus[to] ?? []).filter((it) => it.id !== item.id)
+      const index = closing ? 0 : clampDropIndex(columnSiblings, kept, dropIndex)
       // The drop position is a promise: once the status PUT lands, write the
       // rank at the landing slot too (Stage-A review F3) so the next refetch
       // never reorders a drop the gateway accepted. A flat sub-board is the
       // exception — its columns mix sibling groups, so no slot there names a
       // sibling rank (see commitRank).
-      const siblings = closing || flat ? [] : (itemsByStatus[to] ?? []).filter((it) => it.id !== item.id)
-      const before = index > 0 ? siblings[Math.min(index, siblings.length) - 1] : null
-      const after = index < siblings.length ? siblings[index] : null
-      const rank = closing || flat ? null : rankBetween(before?.rank ?? null, after?.rank ?? null)
+      const neighbours = closing || flat ? null : dropRankNeighbours(columnSiblings, kept, index)
+      const rank = neighbours === null ? null : rankBetween(neighbours.before, neighbours.after)
       setMoves((prev) => new Map(prev).set(item.id, { status: to, index, item, board: key }))
       if (rank !== null) setRankOverrides((prev) => new Map(prev).set(item.id, rank))
       const clearRankOverride = () =>
@@ -430,12 +431,12 @@ export function TodoBoard({ embedded = false, pageHeading = false }: { embedded?
       const list = itemsByStatus[item.status] ?? []
       const index = list.findIndex((it) => it.id === item.id)
       if (index < 0) return
-      const target = event.key === "ArrowUp" ? index - 1 : index + 1
-      if (target < 0 || target >= list.length) return
       const without = list.filter((it) => it.id !== item.id)
-      const before = target > 0 ? without[target - 1] : null
-      const after = target < without.length ? without[target] : null
-      commitRank(item, before?.rank ?? null, after?.rank ?? null)
+      // The move stops at the pinned/unpinned boundary: a pinned card cannot leave the pinned group, nor an unpinned one enter it.
+      const target = clampDropIndex(without, item.kept === true, event.key === "ArrowUp" ? index - 1 : index + 1)
+      if (target === index) return
+      const { before, after } = dropRankNeighbours(without, item.kept === true, target)
+      commitRank(item, before, after)
       if (liveRef.current) {
         liveRef.current.textContent = `${item.id} moved to position ${target + 1} of ${list.length}`
       }

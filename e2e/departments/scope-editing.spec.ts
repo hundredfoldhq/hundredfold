@@ -55,7 +55,7 @@ for (const theme of THEMES) {
         const writes: string[] = []
         page.on('request', (request) => { if (request.method() === 'PATCH') writes.push(request.url()) })
         await radio(page, 'Scoped').click()
-        await expect(page.getByTestId('department-scope')).toContainText('Its employees are confined to this department')
+        await expect(page.getByTestId('department-scope')).toContainText('Its agents are confined to this department')
         await expect(page.getByRole('button', { name: 'Save scope' })).toBeVisible()
         await expect(radio(page, 'Scoped')).toHaveAttribute('aria-checked', 'true')
         await page.waitForTimeout(400) // the pills fade between states; capture them settled

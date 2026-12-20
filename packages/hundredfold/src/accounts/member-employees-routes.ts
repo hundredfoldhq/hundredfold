@@ -103,7 +103,7 @@ function checkedChange(ctx: MemberRouteContext, current: Employee, body: Record<
   const problem = wordsProblem(body);
   if (problem) return problem;
   const checked = validateEmployeeUpdate(configOf(ctx), current, body);
-  if (!checked.ok || !checked.updates) return checked.error ?? "invalid employee";
+  if (!checked.ok || !checked.updates) return checked.error ?? "invalid agent";
   const updates: EmployeeUpdate = {};
   for (const key of FIELDS) if (checked.updates[key] !== undefined) (updates as Record<string, unknown>)[key] = checked.updates[key];
   return updates;
@@ -115,7 +115,7 @@ async function make(ctx: MemberRouteContext): Promise<void> {
   const body = await readFields(ctx.req, ctx.res);
   if (!body) return;
   const missing = FIELDS.filter((key) => body[key] === undefined);
-  if (missing.length > 0) return badRequest(ctx.res, `${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} required: all four of ${FIELDS.join(", ")} make an employee`);
+  if (missing.length > 0) return badRequest(ctx.res, `${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} required: all four of ${FIELDS.join(", ")} make an agent`);
   const problem = wordsProblem(body);
   if (problem) return badRequest(ctx.res, problem);
   const refusal = memberMakeRefusal(db, person);

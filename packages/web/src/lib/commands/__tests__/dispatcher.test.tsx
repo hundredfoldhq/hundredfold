@@ -179,16 +179,16 @@ describe('modal guard', () => {
 describe('the primary modifier is Command on a Mac and Control elsewhere', () => {
   const stroke = (key: string, ...modifiers: KeyStroke['modifiers'] & string[]): KeyStroke => ({ key, modifiers: modifiers as KeyStroke['modifiers'] })
 
-  it('reads ⌘T as Command on macOS and refuses Ctrl+T there', () => {
-    const newTab = stroke('t', 'meta')
-    expect(matchesKeyStroke(keydown({ key: 't', metaKey: true }), newTab, 'mac')).toBe(true)
-    expect(matchesKeyStroke(keydown({ key: 't', ctrlKey: true }), newTab, 'mac')).toBe(false)
+  it('reads ⌘N as Command on macOS and refuses Ctrl+N there', () => {
+    const newTab = stroke('n', 'meta')
+    expect(matchesKeyStroke(keydown({ key: 'n', metaKey: true }), newTab, 'mac')).toBe(true)
+    expect(matchesKeyStroke(keydown({ key: 'n', ctrlKey: true }), newTab, 'mac')).toBe(false)
   })
 
-  it.each(['windows', 'linux'] as const)('reads Ctrl+T as the primary modifier on %s and refuses the logo key', (platform) => {
-    const newTab = stroke('t', 'meta')
-    expect(matchesKeyStroke(keydown({ key: 't', ctrlKey: true }), newTab, platform)).toBe(true)
-    expect(matchesKeyStroke(keydown({ key: 't', metaKey: true }), newTab, platform)).toBe(false)
+  it.each(['windows', 'linux'] as const)('reads Ctrl+N as the primary modifier on %s and refuses the logo key', (platform) => {
+    const newTab = stroke('n', 'meta')
+    expect(matchesKeyStroke(keydown({ key: 'n', ctrlKey: true }), newTab, platform)).toBe(true)
+    expect(matchesKeyStroke(keydown({ key: 'n', metaKey: true }), newTab, platform)).toBe(false)
   })
 
   it('keeps Ctrl+Tab on the literal Control key on every platform, never Command', () => {
@@ -257,7 +257,7 @@ describe('the desktop shell menu delivers the same command', () => {
   it('does not act twice when the key and the menu both deliver one press', () => {
     const run = vi.fn()
     mount({ 'new-tab': { run } }, 'windows')
-    press('t', { ctrlKey: true })
+    press('n', { ctrlKey: true })
     menu('new-tab')
     expect(run).toHaveBeenCalledOnce()
   })
@@ -266,7 +266,7 @@ describe('the desktop shell menu delivers the same command', () => {
     const run = vi.fn()
     mount({ 'new-tab': { run } }, 'windows')
     menu('new-tab')
-    press('t', { ctrlKey: true })
+    press('n', { ctrlKey: true })
     expect(run).toHaveBeenCalledOnce()
   })
 
@@ -350,7 +350,7 @@ describe('the embedded terminal keeps its own Ctrl keys', () => {
     const showCommands = vi.fn()
     mount({ 'new-tab': { run: newTab }, 'quick-open': { run: quickOpen }, 'show-commands': { run: showCommands } }, 'linux')
     const terminal = focusTerminal()
-    press('t', { ctrlKey: true }, terminal)
+    press('n', { ctrlKey: true }, terminal)
     press('p', { ctrlKey: true }, terminal)
     press('P', { ctrlKey: true, shiftKey: true }, terminal)
     press('F1', {}, terminal)

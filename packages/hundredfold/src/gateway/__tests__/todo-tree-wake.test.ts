@@ -78,7 +78,7 @@ describe("startTodoTreeWake", () => {
     }
   });
 
-  it("an employee outside the roster is not woken", async () => {
+  it("an agent outside the roster is not woken", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     const stop = wiring.startTodoTreeWake(context);
     try {

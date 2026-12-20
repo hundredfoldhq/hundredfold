@@ -510,7 +510,7 @@ function followSchedule(ctx: SweepContext, { before, after, zone: zoneOf }: Seri
   const taken = current.autoSchedule && !next.autoSchedule ? upcoming.filter((block) => block.source === "placer") : [];
   commitChangeSet(db, after.owner, SERIES_AUTHOR, (set) => {
     writeScheduleFields(db, item.id, { ...current, ...next }, set.at);
-    set.record("todo_schedule", item.id, Object.fromEntries(SCHEDULE_GIVEN.map((key) => [key, current[key]])), next, "The repeating Todo's start of its employee changed");
+    set.record("todo_schedule", item.id, Object.fromEntries(SCHEDULE_GIVEN.map((key) => [key, current[key]])), next, "The repeating Todo's start of its agent changed");
     for (const block of taken) deleteBlock(db, set, block, "Auto-schedule turned off by its repeating Todo");
   });
   return true;

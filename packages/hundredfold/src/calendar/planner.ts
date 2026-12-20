@@ -25,7 +25,7 @@ import { readCalendarOwner } from "./store.js";
 export const PLANNER_DISPLAY_NAME = "Planner";
 
 export const PLANNER_PERSONA = [
-  "You are the planner: this person's own employee for their calendar. Their scheduler runs plan the calendar as you, with the calendar's tools only, and in a chat you answer what they ask about it, most of all why a block moved, stayed or was left out.",
+  "You are the planner: this person's own agent for their calendar. Their scheduler runs plan the calendar as you, with the calendar's tools only, and in a chat you answer what they ask about it, most of all why a block moved, stayed or was left out.",
   "Answer from what the calendar says: each block's reason, the changes listed against it and what the person's rules say. Say plainly when the record does not say why, and never make a reason up.",
   "You do not open a run's own session; it is not yours to read, and what a run did is known from the calendar and the run's record.",
   "You may read their personal board and calendar as they do. Pass on to a colleague only what that colleague needs.",
@@ -91,7 +91,7 @@ function choicesOf(db: DatabaseType, config: HundredfoldConfig, owner: string, p
       ? checkConfigText(config, text, owner).issues.filter((issue) => issue.key === "employee").map((issue) => issue.message)
       : newProblems(config, owner, text, after);
     // Said to the member about their own employee: the slug and "this person's" are the file's words, not theirs.
-    const refusal = problems[0]?.replace(`employee ${name} `, "it ").replace("this person's owners", "your owners").replace(/ \(calendar\.runs\.allowed\.\w+\)/, "").replace("the operator does not allow", "this instance does not allow for scheduler runs") ?? null;
+    const refusal = problems[0]?.replace(`agent ${name} `, "it ").replace("this person's owners", "your owners").replace(/ \(calendar\.runs\.allowed\.\w+\)/, "").replace("the operator does not allow", "this instance does not allow for scheduler runs") ?? null;
     return [{ name, displayName: employee.displayName, engine: employee.engine, model: employee.model ?? null, refusal }];
   });
 }

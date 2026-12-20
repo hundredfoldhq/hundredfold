@@ -238,7 +238,7 @@ describe("POST .../detach", () => {
 });
 
 describe("POST .../reattach", () => {
-  it("restores the session, takes the employee's session, and says so", async () => {
+  it("restores the session, takes the agent's session, and says so", async () => {
     const { item, session } = heldTodo("reattach");
     await operator(detachUrl(item.id, session.id));
 
@@ -266,7 +266,7 @@ describe("POST .../reattach", () => {
     expect((await operator(reattachUrl("nope", session.id))).status).toBe(400);
   });
 
-  it("409s REATTACH_CONFLICT naming the live session of the same employee, and succeeds once that one is detached", async () => {
+  it("409s REATTACH_CONFLICT naming the live session of the same agent, and succeeds once that one is detached", async () => {
     const { item, session } = heldTodo("conflict");
     await operator(detachUrl(item.id, session.id));
     const s2 = linkedAttempt(item.id, "first-worker", "idle", "conflict:s2");
@@ -329,7 +329,7 @@ describe("Dispatch after a detach", () => {
     expect((await dispatch(item.id)).status).toBe(201);
   });
 
-  it("delegating to the same employee after a detach starts a new session and never lands in the detached one", async () => {
+  it("delegating to the same agent after a detach starts a new session and never lands in the detached one", async () => {
     const { item, session } = heldTodo("delegate after detach");
     const first = await dispatch(item.id);
     expect(first.status).toBe(409); // S still holds it
@@ -528,7 +528,7 @@ describe("the session payload", () => {
   });
 });
 
-describe("detach racing a delegation to the same employee", () => {
+describe("detach racing a delegation to the same agent", () => {
   it("a delegation that lands first is withdrawn by the detach, and the next one starts a new session", async () => {
     const { item, session } = heldTodo("delegation first");
     const landed = await delegateAsOperator(item.id, "first-worker");

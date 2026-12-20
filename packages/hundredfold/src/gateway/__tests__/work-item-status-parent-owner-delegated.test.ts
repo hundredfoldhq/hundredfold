@@ -93,7 +93,7 @@ describe("the parent's owner accepting a delegated child", () => {
     expect(statusOf(child.id)).toBe("executing");
   });
 
-  it("does not let another employee, nor the child's own assignee, close it from executing", async () => {
+  it("does not let another agent, nor the child's own assignee, close it from executing", async () => {
     const { child } = await delegatedChild("Not the owner");
     for (const name of ["third-dev", "child-dev"]) {
       const res = await statusPost((await sessionOf(name)).id, child.id, accept);
@@ -108,7 +108,7 @@ describe("the parent's owner accepting a delegated child", () => {
     closedUnreviewed(await statusPost((await sessionOf("owner-dev")).id, child.id, accept), child.id, { ownWork: true });
   });
 
-  it.each([["unassigned", null], ["the operator's", "@operator"], ["not an employee's", "nobody-dev"]] as const)(
+  it.each([["unassigned", null], ["the operator's", "@operator"], ["not an agent's", "nobody-dev"]] as const)(
     "closes without review an executing child that is %s: nobody is producing it, so there is nothing to accept",
     async (_label, assignee) => {
       const parent = workItems.createWorkItem({ title: "Parent", status: "executing", assignee: "owner-dev" });

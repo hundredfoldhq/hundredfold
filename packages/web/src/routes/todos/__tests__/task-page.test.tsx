@@ -485,6 +485,19 @@ describe("the task page", () => {
     await waitFor(() => expect(tab.textContent).toBe(`Sessions${listed.length}`))
   })
 
+  it("says nobody has worked on it only once the sessions have come", async () => {
+    let answer: (tree: unknown) => void = () => {}
+    getSessionTree.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+    renderTask("/todos/TSK-12")
+    await openTaskTab("Sessions")
+    expect(screen.getByTestId("task-sessions-pending")).toBeTruthy()
+    expect(screen.queryByTestId("task-sessions-empty")).toBeNull()
+    await act(async () => { answer(emptyTree()) })
+    expect(await screen.findByTestId("task-sessions-empty")).toBeTruthy()
+    expect(screen.queryByTestId("task-sessions-pending")).toBeNull()
+  })
+
   it("starts the Dispatcher, shows its linked session, and removes the repeat action while live", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "backlog" })))
     listWorkItemSessions

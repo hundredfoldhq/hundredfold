@@ -170,7 +170,7 @@ describe("org tree layout with several managers per department", () => {
   const byId = new Map(employeeNodes.map((n) => [n.id, n]))
   const departmentOf = new Map(employees.map((e) => [e.name, e.department]))
 
-  it("draws every employee once, inside its own department box", () => {
+  it("draws every agent once, inside its own department box", () => {
     expect(employeeNodes).toHaveLength(employees.length)
     for (const node of employeeNodes) {
       const department = departmentOf.get(node.id)

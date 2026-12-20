@@ -97,7 +97,7 @@ export function forbid(g: GateRequest, message: string): true {
 }
 
 function memberRefusal(g: GateRequest, who: unknown, action: string): true {
-  return forbid(g, `${typeof who === "string" && who ? who : "an employee outside the roster"} is not a member of department "${g.caller.department}"; a department-scoped session can ${action} only its own department's members`);
+  return forbid(g, `${typeof who === "string" && who ? who : "an agent outside the roster"} is not a member of department "${g.caller.department}"; a department-scoped session can ${action} only its own department's members`);
 }
 
 /** Narrow a Todo list or search to D's Todos (by root), and drop ids outside D. */

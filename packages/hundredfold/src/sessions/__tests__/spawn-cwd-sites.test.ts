@@ -14,11 +14,11 @@ const SRC = path.resolve(__dirname, "..", "..");
 /** Where a literal `cwd: HUNDREDFOLD_HOME` is allowed, and how many times, with the reason. */
 const ALLOWED: Record<string, { count: number; why: string }> = {
   "engines/claude-interactive.ts": { count: 2, why: "the ssh client's own local cwd; the session's cwd is the `cd` in the remote command" },
-  "engines/musecode.ts": { count: 1, why: "Muse Code, the remote turn's local ssh client: a scoped employee cannot use it (FR-026)" },
-  "engines/opencode-interactive.ts": { count: 1, why: "opencode: a scoped employee cannot use it (FR-026)" },
-  "engines/opencode-launch.ts": { count: 1, why: "opencode: a scoped employee cannot use it (FR-026)" },
-  "engines/opencode-server.ts": { count: 2, why: "opencode: a scoped employee cannot use it (FR-026)" },
-  "engines/pi.ts": { count: 1, why: "pi: a scoped employee cannot use it (FR-026)" },
+  "engines/musecode.ts": { count: 1, why: "Muse Code, the remote turn's local ssh client: a scoped agent cannot use it (FR-026)" },
+  "engines/opencode-interactive.ts": { count: 1, why: "opencode: a scoped agent cannot use it (FR-026)" },
+  "engines/opencode-launch.ts": { count: 1, why: "opencode: a scoped agent cannot use it (FR-026)" },
+  "engines/opencode-server.ts": { count: 2, why: "opencode: a scoped agent cannot use it (FR-026)" },
+  "engines/pi.ts": { count: 1, why: "pi: a scoped agent cannot use it (FR-026)" },
 };
 
 const HARD_CODED_CWD = /\bcwd:\s*(?:HUNDREDFOLD_HOME|resolveHundredfoldHome\(\)|process\.env\.HUNDREDFOLD_HOME)\b/g;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { WorkItemCompactWire, WorkItemStatusWire } from "@/lib/api"
 import { canDropOn } from "@/lib/legal-targets"
+import { clampDropIndex, dropRankNeighbours } from "@/lib/todos"
 import { selectionFeedback } from "@/platform"
 
 /* Todos v2 slice 6 — board drag (design-doc §5, states mock specimen 4).
@@ -103,9 +104,9 @@ export function useBoardDrag(
       const siblings = (itemsRef.current[fromStatus] ?? []).filter((it) => it.id !== item.id)
       // Dropping back into its own gap is a no-op.
       if (overIndex === fromIndex) return
-      const before = overIndex > 0 ? siblings[overIndex - 1] : null
-      const after = overIndex < siblings.length ? siblings[overIndex] : null
-      callbacksRef.current.onRank(item, before?.rank ?? null, after?.rank ?? null)
+      // Neighbours come from the card's own group: pinned cards stay in front of unpinned ones.
+      const { before, after } = dropRankNeighbours(siblings, item.kept === true, overIndex)
+      callbacksRef.current.onRank(item, before, after)
       return
     }
     callbacksRef.current.onTransition(item, overStatus, overIndex)
@@ -185,7 +186,9 @@ export function useBoardDrag(
             for (let i = 0; i < col.cardTops.length; i++) {
               if (y > col.cardTops[i] + col.cardHeights[i] / 2) above++
             }
-            overIndex = above
+            // A drop on the wrong side of the pinned/unpinned boundary lands on the boundary.
+            const siblings = (itemsRef.current[col.status] ?? []).filter((it) => it.id !== state.id)
+            overIndex = clampDropIndex(siblings, state.item.kept === true, above)
             break
           }
         }

@@ -56,7 +56,7 @@ const CALLERS: Array<[name: string, who: () => Promise<string | undefined>, writ
   ["a session acting for another owner account", async () => session(started(owner2)), true],
   ["a remote connector, which acts for the operator", async () => session({ person: "@operator", source: "connector", scopeBoard: null }), true],
   ["a session acting for a member", async () => session(started(member)), false],
-  ["an employee that acts for nobody", async () => session(), false],
+  ["an agent that acts for nobody", async () => session(), false],
   ["a session that acts for the operator on one board only", async () => session({ person: "@operator", source: "dispatch", scopeBoard: "ops" }), false],
   ["a scheduler run, by what the gateway recorded for it", async () => session({ person: "@operator", source: "calendar_run", scopeBoard: null }), false],
   ["a scheduler run, by the key its session was given", async () => session(started("@operator"), { key: "calendar-run:run_x" }), false],
@@ -211,7 +211,7 @@ describe("the calendar tool, repeating Todos", () => {
     expect(await agent.calendar({ op: "repeat", args: { board: "elsewhere" } })).toBe("@operator has no repeating Todos.");
     const changed = await agent.calendar({ op: "repeat", args: { id, rule: { freq: "weekly", interval: 2, days: ["mon", "thu"] }, template: { title: "Fortnightly review" }, fixedTime: "10:00" } });
     expect(changed).toContain(`${id} "Fortnightly review" on platform, every 2 weeks on mon, thu at 10:00`);
-    expect(changed).toContain("A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its employee also moves the ones not yet started to its new time, employee or switch. A change starts nobody at that moment.");
+    expect(changed).toContain("A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its agent also moves the ones not yet started to its new time, agent or switch. A change starts nobody at that moment.");
     // What the change left out stays.
     expect(changed).toContain("30 minutes each");
     expect(await agent.calendar({ op: "repeat", args: { id, paused: true } })).toMatch(new RegExp(`^Paused repeating Todo ${id} .*paused, `));
@@ -318,7 +318,7 @@ describe("the calendar tool, repeating Todos on a private board", () => {
   };
   const employeeSession = async (employee: string) => mcpClient(await session(undefined, { employee }));
 
-  it("is made by an employee on the board, listed for them when they name it, and left out of everyone else's list", async () => {
+  it("is made by an agent on the board, listed for them when they name it, and left out of everyone else's list", async () => {
     await withBoard();
     const insider = await employeeSession("insider");
     const id = idOf(await insider.calendar({ op: "repeat", args: SECRET }));

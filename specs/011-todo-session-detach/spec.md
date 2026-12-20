@@ -12,9 +12,9 @@ cleanly. Modelled on the existing session detach (`specs/010-session-detach`).
 
 ## Problem
 
-A Todo keeps one session per employee. The first time an employee is started on a Todo, by
-Dispatch, a delegation or an @mention, that session becomes the employee's session on the
-Todo. Every later Dispatch, delegation, @mention and comment reply for that employee is
+A Todo keeps one session per agent. The first time an agent is started on a Todo, by
+Dispatch, a delegation or an @mention, that session becomes the agent's session on the
+Todo. Every later Dispatch, delegation, @mention and comment reply for that agent is
 delivered into it, for as long as it can take a message (idle, waiting and interrupted all
 count).
 
@@ -45,8 +45,8 @@ and even then the old tree stays on the page.
 - **Link**: the record that a session belongs to a Todo, and why (execute, review, consult).
 - **Root**: a session linked to the Todo directly; the top rows of the Todo's session tree.
 - **Subtree of a root**: the root and every session that reports up to it.
-- **Employee session on a Todo**: the one session per (Todo, employee) that Dispatch,
-  delegations, @mentions and comment replies for that employee are delivered into.
+- **Agent session on a Todo**: the one session per (Todo, agent) that Dispatch,
+  delegations, @mentions and comment replies for that agent are delivered into.
 - **Todo detachment**: a durable record "session `S` is detached from Todo `T`", with when, by
   whom, and when (if ever) it was re-attached.
 
@@ -73,17 +73,17 @@ starts a new session `S2`, linked to the Todo; the tree's live roots are the Dis
    Detached group with when and by whom, and Dispatch is offered.
 2. **Given** `S` detached, **When** the operator presses Dispatch, **Then** a Dispatcher
    starts and the assignee is started in a new session; nothing is delivered to `S`.
-3. **Given** `S` detached, **When** anyone delegates the Todo to `S`'s employee, **Then** a
+3. **Given** `S` detached, **When** anyone delegates the Todo to `S`'s agent, **Then** a
    new session is started for them; `S` receives nothing.
-4. **Given** `S` detached and a new session `S2` started for the same employee, **When** the
-   operator @mentions that employee in a comment, or replies to `S2`'s comment, **Then** it
-   reaches `S2`. If no live session exists for the employee, it starts one as an @mention does
+4. **Given** `S` detached and a new session `S2` started for the same agent, **When** the
+   operator @mentions that agent in a comment, or replies to `S2`'s comment, **Then** it
+   reaches `S2`. If no live session exists for the agent, it starts one as an @mention does
    today. It never reaches `S`.
 5. **Given** `S` detached, **When** anything in `S`'s subtree settles, errors or goes quiet,
    **Then** nothing about the Todo is routed to `S`, and the Todo's own escalations (the stall
    check, the quiet watch, the operator's desk) behave as they do for a Todo with no worker.
 6. **Given** `S` detached, **When** the Todo's cost is shown, **Then** it still includes `S`'s
-   spend, and the Todo's history still says `S`'s employee worked it.
+   spend, and the Todo's history still says `S`'s agent worked it.
 
 ---
 
@@ -117,11 +117,11 @@ row returns it to the live tree.
 
 **Acceptance Scenarios**:
 
-1. **Given** `S` detached and no other live session of the same employee working the Todo,
+1. **Given** `S` detached and no other live session of the same agent working the Todo,
    **When** the operator re-attaches `S`, **Then** `S` and its subtree return to the live tree
-   and `S` is the employee's session on the Todo again (subject to the rules that already
+   and `S` is the agent's session on the Todo again (subject to the rules that already
    decide whether a session can take a message).
-2. **Given** `S` detached and a newer live session `S2` of the same employee working the Todo,
+2. **Given** `S` detached and a newer live session `S2` of the same agent working the Todo,
    **When** the operator re-attaches `S`, **Then** it is refused with a message naming `S2`.
    Detach `S2` first.
 3. **Given** a re-attach, **When** it completes, **Then** nothing that happened while `S` was
@@ -157,7 +157,7 @@ by whom, with a link to the Todo, the way a detached child session shows its not
 - **A Dispatcher root.** A Todo Dispatcher session is a root like any other and can be
   detached; Dispatch never counts a Dispatcher as the worker anyway.
 - **A reviewer or consulted root.** Can be detached. A detached reviewer's verdict is no longer
-  routed to the Todo. The self-review ban still treats the detached session's employee as
+  routed to the Todo. The self-review ban still treats the detached session's agent as
   having reviewed, not produced.
 - **The only worker of an `executing` Todo.** Detaching it leaves the Todo `executing` with no
   worker; the status does not move. The page offers Dispatch; the existing stranded-Todo
@@ -170,7 +170,7 @@ by whom, with a link to the Todo, the way a detached child session shows its not
   record for the first Todo remains as history.
 - **A session-detached child (spec 010) and a Todo-detached session** are independent: neither
   implies the other.
-- **Concurrency.** Detach racing a delegation or Dispatch for the same employee: exactly one
+- **Concurrency.** Detach racing a delegation or Dispatch for the same agent: exactly one
   outcome. Either the delegation landed in `S` before the detach, and the detach then removes
   it, or it starts a new session. Never a delegation delivered into a session after its detach
   committed.
@@ -187,11 +187,11 @@ by whom, with a link to the Todo, the way a detached child session shows its not
   page and over HTTP.
 - **FR-002**: Detaching MUST keep what the link meant for cost and history: the Todo's spend
   still includes the session, the record of the link (who, which role, when) and its audit
-  events remain, and the self-review ban treats the session's employee exactly as before. The
+  events remain, and the self-review ban treats the session's agent exactly as before. The
   live link itself is cleared (amended at the plan gate; see plan.md).
 - **FR-003**: A detached session MUST NOT count as the Todo's worker anywhere that question is
   asked: Dispatch's "already being worked" check, the "unlinked executor" check, the claim on
-  the Todo (released on detach), the employee's session on the Todo (cleared on detach), the
+  the Todo (released on detach), the agent's session on the Todo (cleared on detach), the
   Todo's open run (closed on detach), status derivation, the stall and quiet watches, and
   recovery.
 - **FR-004**: Nothing about the Todo MUST be delivered to a detached session automatically:
@@ -208,8 +208,8 @@ by whom, with a link to the Todo, the way a detached child session shows its not
   message naming the detachment. Its comments MUST be accepted and shown with a "detached"
   marker.
 - **FR-008**: Re-attach MUST restore the session to the live tree and, when it can take a
-  message, as the employee's session on the Todo, and MUST be refused while another live
-  session of the same employee is working the Todo. Nothing suppressed while detached is
+  message, as the agent's session on the Todo, and MUST be refused while another live
+  session of the same agent is working the Todo. Nothing suppressed while detached is
   replayed.
 - **FR-009**: Every detach and re-attach MUST be recorded on the Todo's event log (actor,
   session, whether it was stopped), visible in the Todo's activity, and available to board
@@ -269,7 +269,7 @@ The operator approved the spec as written, including the three defaults put to t
 
 1. A detached session left running may comment but may not change the Todo's status,
    assignee or dispatch settings (FR-007).
-2. Re-attach is refused while a newer live session of the same employee works the Todo (FR-008).
+2. Re-attach is refused while a newer live session of the same agent works the Todo (FR-008).
 3. Detaching the only worker leaves the Todo `executing`; no automatic status move.
 
 ## Assumptions

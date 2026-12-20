@@ -141,20 +141,20 @@ describe('AI runs', () => {
   })
 })
 
-describe('the employee that runs the scheduler', () => {
+describe('the agent that runs the scheduler', () => {
   it('is a choice among those the operator allows, and None', async () => {
     file = { ...file, allowed: { engines: ['claude'], models: ['opus'], employees: ['planner', 'helper'] } }
     show()
-    const choice = await screen.findByRole('combobox', { name: 'Employee' }) as HTMLSelectElement
+    const choice = await screen.findByRole('combobox', { name: 'Agent' }) as HTMLSelectElement
     expect([...choice.options].map((option) => option.textContent)).toEqual(['None', 'planner', 'helper'])
-    expect(screen.queryByText(/No employee is allowed/)).toBeNull()
+    expect(screen.queryByText(/No agent is allowed/)).toBeNull()
     fireEvent.change(choice, { target: { value: 'planner' } })
     await waitFor(() => expect(writes[0]!.body).toMatchObject({ set: { employee: 'planner' } }))
   })
 
   it('says what to do when none is allowed, and offers none', async () => {
     show()
-    const choice = await screen.findByRole('combobox', { name: 'Employee' }) as HTMLSelectElement
+    const choice = await screen.findByRole('combobox', { name: 'Agent' }) as HTMLSelectElement
     expect([...choice.options].map((option) => option.textContent)).toEqual(['None'])
     expect(screen.getByText(/add their name under calendar.runs.allowed.employees in config.yaml/)).toBeTruthy()
   })

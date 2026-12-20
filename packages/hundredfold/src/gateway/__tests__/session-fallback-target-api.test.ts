@@ -180,7 +180,7 @@ describe("POST /api/sessions { fallbackTarget }", () => {
   });
 });
 
-describe("POST /api/sessions { fallbackTarget } for a department-scoped employee", () => {
+describe("POST /api/sessions { fallbackTarget } for a department-scoped agent", () => {
   afterEach(() => { setEmployeeDepartmentResolver(null); setDepartmentScopeResolver(null); });
   const confine = () => { setEmployeeDepartmentResolver((name) => (name === "a-worker" ? "platform" : undefined)); setDepartmentScopeResolver(() => "scoped"); };
 
@@ -197,7 +197,7 @@ describe("POST /api/sessions { fallbackTarget } for a department-scoped employee
     expect(storedTarget(taken.body.id)).toEqual(own);
   });
 
-  it("is not refused for an unscoped employee, which may fall back to any engine", async () => {
+  it("is not refused for an unscoped agent, which may fall back to any engine", async () => {
     const taken = await spawn({ employee: "a-worker", fallbackTarget: target });
     expect(taken.status).toBe(201);
     expect(storedTarget(taken.body.id)).toEqual(target);
@@ -221,7 +221,7 @@ describe("GET /api/fallback-preview", () => {
     expect(preview.body.fallback).toMatchObject({ mode: "auto-resume", modeSource: "default" });
   });
 
-  it("takes an employee into account", async () => {
+  it("takes an agent into account", async () => {
     const preview = await call("GET", "/api/fallback-preview?engine=claude&model=opus&employee=a-worker");
     expect(preview.status).toBe(200);
     expect(preview.body.fallback.mode).toBe("fallback");

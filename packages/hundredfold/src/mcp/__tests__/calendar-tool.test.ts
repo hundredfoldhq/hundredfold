@@ -370,7 +370,7 @@ describe("link_event", () => {
     expect(await agent.calendar({ op: "link_event", args: { calendarId: WORK } })).toBe("Error: link_event needs eventId");
   });
 
-  it("is refused an employee who may not read the calendar's events, who sees them as busy", async () => {
+  it("is refused an agent who may not read the calendar's events, who sees them as busy", async () => {
     const { client } = await session();
     expect(await read(client, { owner: "@operator" })).toMatch(/Mon 2027-01-04 11:00–12:00 Busy \[event\]/);
     expect(await client.calendar({ op: "link_event", owner: "@operator", args: event })).toMatch(/refused \(403\)/);

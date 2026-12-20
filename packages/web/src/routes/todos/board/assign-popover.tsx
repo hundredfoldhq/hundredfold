@@ -36,7 +36,7 @@ export function AssignPopover({ item, slot, assign, point, onClose }: { item: Wo
     slot === "employee"
       ? <AssigneePickerContent detail={detail} employees={assign.employees} sheet={sheet} onDone={onClose} commit={(employee) => assign.onEmployee(item, employee)} />
       : <PersonPickerContent detail={detail} sheet={sheet} onDone={onClose} commit={(person) => assign.onPerson(item, person)} board={item.department} />
-  const label = `Assign ${item.id} to ${slot === "employee" ? "an employee" : "a person"}`
+  const label = `Assign ${item.id} to ${slot === "employee" ? "an agent" : "a person"}`
   if (sheet) {
     return <PickerSheet title={label} onClose={onClose} testId={`assign-picker-${slot}`}>{content}</PickerSheet>
   }

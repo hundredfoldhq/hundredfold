@@ -99,7 +99,7 @@ describe("another owner turning on their own calendar", () => {
 });
 
 describe("where none may be made", () => {
-  it("is a board member's own calendar: it is turned on, no employee is made, and the reply says why", async () => {
+  it("is a board member's own calendar: it is turned on, no agent is made, and the reply says why", async () => {
     const before = [rows(), employeeFiles()];
     const reply = await mel("PATCH", SETTINGS, { enabled: true });
     expect(reply.status, reply.text).toBe(200);
@@ -157,7 +157,7 @@ function snapshot(): Record<string, string> {
 }
 
 describe("a calendar that was on before", () => {
-  it("is changed by no upgrade: not its file, not the organisation's, and no employee is made, with past runs there", async () => {
+  it("is changed by no upgrade: not its file, not the organisation's, and no agent is made, with past runs there", async () => {
     expect(h.db.prepare("SELECT COUNT(*) FROM calendar_runs WHERE owner = '@operator'").pluck().get()).toBeGreaterThan(0);
     const before = snapshot();
     // What an upgrade does to a home: its database is migrated again, its hourly job is looked at, and its organisation is read.
@@ -417,7 +417,7 @@ const seeded = (employee: string, extra = ""): string => template().replace("emp
 const issuesOf = (reply: { body: { issues?: Array<{ key: string; message: string }> } }): string[] => (reply.body.issues ?? []).map((issue) => `${issue.key}: ${issue.message}`);
 
 describe("what a calendar file may name", () => {
-  it("is one of its own person's employees without a place in the operator's list, and no other person's, listed or not", async () => {
+  it("is one of its own person's agents without a place in the operator's list, and no other person's, listed or not", async () => {
     const config = h.context.getConfig();
     const original = config.calendar!.runs;
     try {
@@ -428,19 +428,19 @@ describe("what a calendar file may name", () => {
       // Another person's is refused for the person it is not: whether or not the operator listed it.
       const others = await save(op, seeded("planner-2"));
       expect([others.status, others.body.code]).toEqual([422, "calendar_config_invalid"]);
-      expect(issuesOf(others)).toEqual([expect.stringMatching(/^employee: employee planner-2 is not one of this calendar's person's own employees/)]);
+      expect(issuesOf(others)).toEqual([expect.stringMatching(/^employee: agent planner-2 is not one of this calendar's person's own agents/)]);
       // So is a file in a personal department that no row backs, listed or not.
       const { writeEmployee, reloadOrg } = await import("./personal-world.js");
       writeEmployee(s.opBoard, "found-in-the-folder");
       await reloadOrg(h);
-      expect(issuesOf(await save(op, seeded("found-in-the-folder")))).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
+      expect(issuesOf(await save(op, seeded("found-in-the-folder")))).toEqual([expect.stringMatching(/not one of this calendar's person's own agents/)]);
       // An ordinary employee still needs the list, and is let by it.
       expect((await save(op, seeded("alice"))).status).toBe(200);
       config.calendar!.runs = { allowed: { employees: [] } };
       expect(issuesOf(await save(op, seeded("alice")))).toEqual([expect.stringMatching(/not one the operator allows/)]);
       // The other owner's own is theirs, and not the operator's.
       expect((await save(sam, seeded("planner-2"))).status).toBe(200);
-      expect(issuesOf(await save(sam, seeded("planner")))).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
+      expect(issuesOf(await save(sam, seeded("planner")))).toEqual([expect.stringMatching(/not one of this calendar's person's own agents/)]);
       expect(rowOf("found-in-the-folder")).toBeUndefined();
     } finally {
       config.calendar!.runs = original;
@@ -458,12 +458,12 @@ describe("what a calendar file may name", () => {
     expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(seeded("alice"));
   });
 
-  it("still has its engine and model on the operator's list: the person's own employee is theirs, the machine is not", async () => {
+  it("still has its engine and model on the operator's list: the person's own agent is theirs, the machine is not", async () => {
     const made = await op("POST", "/api/personal-employees", { displayName: "Scribe", persona: "I write the notes.", engine: "opencode", model: "some-model" });
     expect(made.status, made.text).toBe(201);
     const refused = await save(op, seeded("scribe"));
     expect([refused.status, issuesOf(refused)]).toEqual([422, [
-      expect.stringMatching(/employee scribe runs on opencode, which the operator does not allow \(calendar\.runs\.allowed\.engines\)/),
+      expect.stringMatching(/agent scribe runs on opencode, which the operator does not allow \(calendar\.runs\.allowed\.engines\)/),
       expect.stringMatching(/the model some-model, which the operator does not allow/),
     ]]);
     const config = h.context.getConfig();
@@ -532,7 +532,7 @@ describe("who reads the planner's run, and who answers for it", () => {
     };
   });
 
-  it("is read by its person alone: not by the planner's own chat, another of their employees, an outside employee or the other owner", async () => {
+  it("is read by its person alone: not by the planner's own chat, another of their agents, an outside agent or the other owner", async () => {
     const { createSession } = await import("../../sessions/registry.js");
     const made = await op("POST", "/api/personal-employees", { displayName: "Scribe", persona: "I write the notes." });
     expect(made.status, made.text).toBe(201);
@@ -542,7 +542,7 @@ describe("who reads the planner's run, and who answers for it", () => {
     // Its own chat is read by the person, and by the department's other employees, as every chat of theirs is; a run's is not.
     expect((await op("GET", `/api/sessions/${plannerChat}`)).status).toBe(200);
     expect((await op("GET", `/api/sessions/${runSession}`)).status).toBe(200);
-    for (const [who, id] of [["the planner's own chat", plannerChat], ["another of their employees", scribeChat], ["an outside employee", alice]] as const) {
+    for (const [who, id] of [["the planner's own chat", plannerChat], ["another of their agents", scribeChat], ["an outside agent", alice]] as const) {
       const closed = await tool(id, "GET", `/api/sessions/${runSession}`);
       const unknown = await tool(id, "GET", "/api/sessions/11111111-1111-4111-8111-111111111111");
       expect([who, closed.status, closed.body]).toEqual([who, unknown.status, unknown.body]);
@@ -569,13 +569,13 @@ describe("who reads the planner's run, and who answers for it", () => {
   });
 });
 
-describe("what starts a run as an employee", () => {
+describe("what starts a run as an agent", () => {
   const finish = (): void => {
     h.db.prepare("UPDATE calendar_runs SET status = 'applied', ended_at = ? WHERE status = 'running'").run(new Date().toISOString());
   };
   const sessions = (): number => h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get() as number;
 
-  it("is the gateway, for the calendar's own person, and only their own employees: judged as it starts, and `nobody` still starts none", async () => {
+  it("is the gateway, for the calendar's own person, and only their own agents: judged as it starts, and `nobody` still starts none", async () => {
     const { reachRefusalFor } = await import("../../calendar/privacy/dispatch-refusal.js");
     const { NOBODY } = await import("../../calendar/privacy/personal-employees.js");
     const { ownerSlots } = await import("../../calendar/google/boards.js");
@@ -598,7 +598,7 @@ describe("what starts a run as an employee", () => {
     try {
       // A person who is no longer an active owner has a board member's employees now: only a run on their own calendar reaches them, and no other person's run does.
       expect(reachRefusalFor(h.db, "planner-2", slots(s.other.slot))).toBeUndefined();
-      expect(reachRefusalFor(h.db, "planner-2", slots("@operator"))?.message).toMatch(/one of a board member's own employees/);
+      expect(reachRefusalFor(h.db, "planner-2", slots("@operator"))?.message).toMatch(/one of a board member's own agents/);
     } finally {
       h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
     }
@@ -610,7 +610,7 @@ describe("what starts a run as an employee", () => {
     expect(unsaid).toMatchObject({ ok: false, status: 403 });
   });
 
-  it("starts the employee of a person who is no longer an owner, held to the run's tools, while their owners have their employees on", async () => {
+  it("starts the agent of a person who is no longer an owner, held to the run's tools, while their owners have their agents on", async () => {
     const { checkConfigText, resolveRunner } = await import("../../calendar/runs/gates.js");
     const { spawnInput } = await import("../../calendar/runs/session.js");
     const { spawnSession } = await import("../../gateway/spawn-session.js");
@@ -640,7 +640,7 @@ describe("what starts a run as an employee", () => {
     }
   });
 
-  it("starts no employee of a person who is no longer an owner: their own calendar's run goes ahead as a run with none, held, on the instance's own engine and model", async () => {
+  it("starts no agent of a person who is no longer an owner: their own calendar's run goes ahead as a run with none, held, on the instance's own engine and model", async () => {
     const { checkConfigText, resolveRunner } = await import("../../calendar/runs/gates.js");
     const { spawnInput } = await import("../../calendar/runs/session.js");
     const { spawnSession } = await import("../../gateway/spawn-session.js");
@@ -657,7 +657,7 @@ describe("what starts a run as an employee", () => {
       // A file that still names it is no config problem for a person whose employees are not on (C96): the name is ignored, with a warning, the file is left as it is, and the run goes ahead without an employee.
       const named = checkConfigText(config, seeded("planner-2"), owner);
       expect(named.problems).toEqual([]);
-      expect(named.warnings).toEqual([expect.stringMatching(/employee planner-2 is not used.*without one/)]);
+      expect(named.warnings).toEqual([expect.stringMatching(/agent planner-2 is not used.*without one/)]);
       expect(named.settings.employee).toBeNull();
       // A file that names none: the run starts as the scheduler, which is how a member's run starts today.
       const check = checkConfigText(config, template(), owner);
@@ -674,14 +674,14 @@ describe("what starts a run as an employee", () => {
       expect(started.session.employee ?? null).toBeNull();
       expect(started.session.engine).toBe(runner.engine);
       if (planner?.model) expect(started.session.model).not.toBe(planner.model);
-      expect(JSON.stringify((await import("../../sessions/registry.js")).getMessages(started.session.id))).not.toContain(planner?.persona ?? "an employee persona that is not there");
+      expect(JSON.stringify((await import("../../sessions/registry.js")).getMessages(started.session.id))).not.toContain(planner?.persona ?? "an agent persona that is not there");
       expect(getHold(started.session.id)).toMatchObject({ person: expect.any(String) });
     } finally {
       h.db.prepare("UPDATE users SET instance_role = 'owner' WHERE id = ?").run(s.other.id);
     }
   });
 
-  it("is refused for a file that names another person's employee, saved by hand past the form: the run is held, and none starts as anybody", async () => {
+  it("is refused for a file that names another person's agent, saved by hand past the form: the run is held, and none starts as anybody", async () => {
     finish();
     const before = [sessions(), runsOf("@operator").length];
     fs.writeFileSync(calendarFile("@operator"), seeded("planner-2"));
@@ -698,7 +698,7 @@ describe("what starts a run as an employee", () => {
     await (await import("./personal-world.js")).reloadOrg(h);
     const before = sessions();
     const read = await op("GET", CONFIG);
-    expect(read.body.problems).toEqual([expect.stringMatching(/employee planner is not one of this calendar's person's own employees/)]);
+    expect(read.body.problems).toEqual([expect.stringMatching(/agent planner is not one of this calendar's person's own agents/)]);
     const fired = await op("POST", "/api/calendar/runs", {});
     expect([fired.status, fired.body]).toEqual([200, { skipped: "config_problem" }]);
     expect(sessions()).toBe(before);
@@ -745,7 +745,7 @@ describe("what a month costs a person", () => {
   const since = (): string => new Date(Date.UTC(MONTH.getUTCFullYear(), MONTH.getUTCMonth(), 1)).toISOString();
   const spendOf = async (who: typeof op) => ((await who("GET", CONFIG)).body.spend as Array<Record<string, unknown>>);
 
-  it("is their runs and their own employees' chats, with a run counted once", async () => {
+  it("is their runs and their own agents' chats, with a run counted once", async () => {
     const { spendOfPerson } = await import("../../calendar/runs/spend.js");
     const plannerName = h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() as string;
     const before = spendOfPerson(h.db, "@operator", since());
@@ -920,7 +920,7 @@ describe("why a block moved, asked of the calendar tool", () => {
     expect(text).not.toContain("withheld");
   });
 
-  it("says a reason is withheld to a company employee started for a Todo on an ordinary board, who may read that board's Todos and not the personal one a run carried", async () => {
+  it("says a reason is withheld to a company agent started for a Todo on an ordinary board, who may read that board's Todos and not the personal one a run carried", async () => {
     // A run that also touched an ordinary board's Todo: the employee reads that one, and not the run's words, which the personal board is in.
     const { id } = runs.alone;
     h.db.prepare("UPDATE calendar_runs SET changes = ? WHERE id = ?").run(JSON.stringify([
@@ -1013,7 +1013,7 @@ describe("the model a run will really use is the one judged", () => {
     }
   });
 
-  it("is not said to be sonnet where its runs use another: the employee's own list shows the file's model and the model its runs use", async () => {
+  it("is not said to be sonnet where its runs use another: the agent's own list shows the file's model and the model its runs use", async () => {
     try {
       withDefault("opus");
       const listed = (await op("GET", "/api/personal-employees")).body.employees as Array<Record<string, unknown>>;
@@ -1062,7 +1062,7 @@ describe("the model a run will really use is the one judged", () => {
     expect((await op("PATCH", SETTINGS, { enabled: true })).body.plannerMade).toMatchObject({ made: true });
   });
 
-  it("refuses a file that names sonnet under a list of opus, whoever's employee runs it", async () => {
+  it("refuses a file that names sonnet under a list of opus, whoever's agent runs it", async () => {
     const config = h.context.getConfig();
     const original = config.calendar!.runs;
     const bytes = fs.readFileSync(calendarFile("@operator"), "utf-8");
@@ -1078,7 +1078,7 @@ describe("the model a run will really use is the one judged", () => {
     }
   });
 
-  it("is judged against a list the operator wrote, for an own employee that names none: held with a reason naming the model, never swapped", async () => {
+  it("is judged against a list the operator wrote, for an own agent that names none: held with a reason naming the model, never swapped", async () => {
     const config = h.context.getConfig();
     const original = config.calendar!.runs;
     try {
@@ -1088,7 +1088,7 @@ describe("the model a run will really use is the one judged", () => {
       expect(await fired("Listed and default agree")).toEqual({ model: "opus" });
       // The default moves on and the list does not: the model the run would use is not on it.
       withDefault("sonnet");
-      expect(await problems()).toEqual([expect.stringMatching(new RegExp(`employee ${plannerOf()} runs on the model sonnet, which the operator does not allow: add it to calendar\\.runs\\.allowed\\.models`))]);
+      expect(await problems()).toEqual([expect.stringMatching(new RegExp(`agent ${plannerOf()} runs on the model sonnet, which the operator does not allow: add it to calendar\\.runs\\.allowed\\.models`))]);
       expect(await fired("Held for want of the model")).toEqual({ skipped: "config_problem" });
     } finally {
       config.calendar!.runs = original;
@@ -1097,7 +1097,7 @@ describe("the model a run will really use is the one judged", () => {
   });
 });
 
-describe("a person's own employees after the operator is handed over", () => {
+describe("a person's own agents after the operator is handed over", () => {
   it("are still theirs, and what their chats cost is still in the month's figure, under whichever slot the person holds", async () => {
     const world2 = await import("./operator-world.js");
     const { checkConfig } = await import("../../calendar/runs/gates.js");
@@ -1157,7 +1157,7 @@ describe("a reason that is held back is said to be", () => {
   });
 });
 
-describe("a run's own employee, after a handover and before a confirmation", () => {
+describe("a run's own agent, after a handover and before a confirmation", () => {
   it("is let start by the rule that let the file name it: Sam's planner on both of Sam's calendars, and no other person's", async () => {
     const world2 = await import("./operator-world.js");
     const { checkConfigText } = await import("../../calendar/runs/gates.js");
@@ -1173,8 +1173,8 @@ describe("a run's own employee, after a handover and before a confirmation", () 
         expect([calendar, reachRefusal(h.db, samPlanner, s.other.slot, runStarter(calendar), false)]).toEqual([calendar, undefined]);
       }
       // Another person's is refused at the check and at the start: Sam's planner on the account that was the operator's own-name calendar.
-      expect(problemsFor(s.op.slot, samPlanner)).toEqual([expect.stringMatching(/not one of this calendar's person's own employees/)]);
-      expect(reachRefusal(h.db, samPlanner, s.other.slot, runStarter(s.op.slot), false)).toMatch(/one of a person's own employees/);
+      expect(problemsFor(s.op.slot, samPlanner)).toEqual([expect.stringMatching(/not one of this calendar's person's own agents/)]);
+      expect(reachRefusal(h.db, samPlanner, s.other.slot, runStarter(s.op.slot), false)).toMatch(/one of a person's own agents/);
     } finally {
       world2.forgetChoice(h);
       expect((await world2.confirm(h, s.op)).status).toBe(200);
@@ -1217,7 +1217,7 @@ describe("what a month costs, whatever state the operator's account is in", () =
 });
 
 describe("what takes a planner back, and what leaves a calendar alone", () => {
-  it("clears the planner from the file only when the employee removed is the one it names", async () => {
+  it("clears the planner from the file only when the agent removed is the one it names", async () => {
     const before = fs.readFileSync(calendarFile("@operator"), "utf-8");
     expect(before).toMatch(/^employee: planner/m);
     const made = await op("POST", "/api/personal-employees", { displayName: "Bystander", persona: "I stand by." });
@@ -1227,7 +1227,7 @@ describe("what takes a planner back, and what leaves a calendar alone", () => {
     expect(fs.readFileSync(calendarFile("@operator"), "utf-8")).toBe(before);
   });
 
-  it("gives no planner to a calendar file that has a problem of its own, and makes no employee", async () => {
+  it("gives no planner to a calendar file that has a problem of its own, and makes no agent", async () => {
     const name = h.db.prepare("SELECT employee FROM personal_employees WHERE person = '@operator' AND employee LIKE 'planner%'").pluck().get() as string;
     expect((await op("DELETE", `/api/personal-employees/${name}`)).status).toBe(200);
     expect((await op("PATCH", SETTINGS, { enabled: false })).status).toBe(200);
@@ -1249,8 +1249,8 @@ describe("what takes a planner back, and what leaves a calendar alone", () => {
   });
 });
 
-describe("a person's own employees are those of every name that is them", () => {
-  it("lists, edits and removes, after a handover, an employee made under the new operator's own name; the old operator and a member reach none of them", async () => {
+describe("a person's own agents are those of every name that is them", () => {
+  it("lists, edits and removes, after a handover, an agent made under the new operator's own name; the old operator and a member reach none of them", async () => {
     const world2 = await import("./operator-world.js");
     const samPlanner = h.db.prepare("SELECT employee FROM personal_employees WHERE person = ?").pluck().get(s.other.slot) as string;
     const opBytes = fs.readFileSync(calendarFile("@operator"), "utf-8");

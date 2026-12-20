@@ -134,11 +134,11 @@ describe("host.sessions.spawn", () => {
   });
 
   it("surfaces a refusal as a failure, not as an absent session", async () => {
-    linkGateway({ spawnSession: async () => ({ ok: false as const, error: 'unknown employee "nobody"' }) });
+    linkGateway({ spawnSession: async () => ({ ok: false as const, error: 'unknown agent "nobody"' }) });
 
     await expect(
       host.createPluginHost("mailbox").sessions.spawn({ prompt: "hi", employee: "nobody" }),
-    ).rejects.toThrow(/unknown employee "nobody"/);
+    ).rejects.toThrow(/unknown agent "nobody"/);
   });
 });
 

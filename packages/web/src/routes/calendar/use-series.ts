@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query"
 import { getSeries, type OccurrenceWire, type SeriesWire } from "@/lib/calendar-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { CALENDAR_KEY } from "./use-calendar"
@@ -9,13 +9,17 @@ type SeriesReply = Awaited<ReturnType<typeof getSeries>>
 const seriesOf = (reply: SeriesReply) => reply.series
 const boardsOf = (reply: SeriesReply) => reply.boards ?? []
 
-/** The reply, under the calendar's key so a change to a Todo or a series reads it again. */
+/** The read of an owner's repeating Todos, under the calendar's key so a change to a Todo or a series reads it again. */
+export const seriesRead = (owner: string | undefined) => queryOptions({
+  queryKey: [...CALENDAR_KEY, owner ?? null, "series"],
+  queryFn: () => getSeries(owner),
+  ...TODO_QUERY_FRESHNESS,
+})
+
 function useSeriesReply<T>(owner: string | undefined, select: (reply: SeriesReply) => T, enabled = true) {
   return useQuery({
-    queryKey: [...CALENDAR_KEY, owner ?? null, "series"],
-    queryFn: () => getSeries(owner),
+    ...seriesRead(owner),
     select,
-    ...TODO_QUERY_FRESHNESS,
     enabled,
     placeholderData: keepPreviousData,
     // Periods start and fall due as time passes, with nothing written to say so.

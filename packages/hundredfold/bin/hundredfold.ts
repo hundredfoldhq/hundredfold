@@ -216,10 +216,10 @@ registerFallbackCommand(program);
 {
   const remoteCmd = program
     .command("remote")
-    .description("Inspect and wake hosts that run remote employees");
+    .description("Inspect and wake hosts that run remote agents");
 
   remoteCmd
-    .command("status [employee]")
+    .command("status [agent]")
     .description("Report what a turn would find on each remote host (never wakes one)")
     .action(async (employee?: string) => {
       const { remoteStatus } = await import("../src/cli/remote.js");
@@ -227,7 +227,7 @@ registerFallbackCommand(program);
     });
 
   remoteCmd
-    .command("wake [employee]")
+    .command("wake [agent]")
     .description("Bring a remote host up and wait for it, without queueing work")
     .action(async (employee?: string) => {
       const { remoteWake } = await import("../src/cli/remote.js");

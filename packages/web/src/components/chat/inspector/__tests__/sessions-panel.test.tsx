@@ -95,7 +95,7 @@ describe('the Sessions tab', () => {
     expect(screen.getByText('4 sessions')).toBeTruthy()
   })
 
-  it('draws each session with the sidebar row: its title, employee avatar and actions menu', () => {
+  it('draws each session with the sidebar row: its title, agent avatar and actions menu', () => {
     renderPanel()
     const qa = row('qa1')
     expect(within(qa).getByText('Title qa1')).toBeTruthy()

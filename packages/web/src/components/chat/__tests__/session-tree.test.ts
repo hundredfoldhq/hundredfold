@@ -61,7 +61,7 @@ describe('buildSessionForest', () => {
     expect(forest[0].rootKind).toBe('orphan')
   })
 
-  it('nests across employee groups: grouping is not part of the tree', () => {
+  it('nests across agent groups: grouping is not part of the tree', () => {
     const forest = buildSessionForest([
       s('coo', null, 1, { employee: undefined }),
       s('dev', 'coo', 2, { employee: 'builder', source: 'workflow' }),

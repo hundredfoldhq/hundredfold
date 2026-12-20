@@ -101,19 +101,19 @@ describe("a department-scoped session's MCP servers", () => {
     expect(serverNames(run("side-dev", "side-project", session.id, "opencode"))).toEqual(["hundredfold"]);
   });
 
-  it("are confined by the employee's scope when the session carries no binding", () => {
+  it("are confined by the agent's scope when the session carries no binding", () => {
     loadOrg();
     expect(serverNames(run("side-dev", "side-project", "no-such-session"))).toEqual(["hundredfold"]);
   });
 
-  it("are confined by the turn's employee when the session record names no employee and carries no binding", () => {
+  it("are confined by the turn's agent when the session record names no agent and carries no binding", () => {
     loadOrg();
     const session = createSession({ engine: "claude", source: "web", sourceRef: "web:anonymous" });
     expect(session.scopeDepartment).toBeNull();
     expect(serverNames(run("side-dev", "side-project", session.id))).toEqual(["hundredfold"]);
   });
 
-  it("name a server the employee's own mcp list asks for that the department does not allow", () => {
+  it("name a server the agent's own mcp list asks for that the department does not allow", () => {
     loadOrg();
     const warn = vi.spyOn(logger, "warn");
     const session = createSession({ engine: "claude", source: "web", sourceRef: "web:own", employee: "side-dev" });

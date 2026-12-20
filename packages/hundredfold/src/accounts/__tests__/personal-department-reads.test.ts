@@ -52,7 +52,7 @@ const asSession = (sessionId: string) => ({
   [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
 });
 
-describe("what an employee of the personal department reads", () => {
+describe("what an agent of the personal department reads", () => {
   it("is the board and the Todos of its person, and nothing of anybody else's", async () => {
     const see = visibility(await chat(s.planner), s.planner);
     expect([see.canReadBoard(s.opBoard), see.canReadTodo(s.opTodo)]).toEqual([true, true]);
@@ -109,7 +109,7 @@ describe("what an employee of the personal department reads", () => {
     expect(visibility(id, s.sams).canReadTodo(s.otherTodo)).toBe(true);
   });
 
-  it("opens the calendar's Google titles to its person's employee and to no other's", async () => {
+  it("opens the calendar's Google titles to its person's agent and to no other's", async () => {
     const planner = await chat(s.planner);
     const sams = await chat(s.sams);
     expect([readable.readsExternalEvents(h.db, { kind: "session", sessionId: planner, employee: s.planner }, "@operator"),
@@ -119,7 +119,7 @@ describe("what an employee of the personal department reads", () => {
 });
 
 describe("the calendars it uses", () => {
-  it("are its person's alone: neither owner's employees open the other's, and a file with no row opens none", async () => {
+  it("are its person's alone: neither owner's agents open the other's, and a file with no row opens none", async () => {
     const { sessionCalendars } = await import("../../calendar/privacy/session-calendars.js");
     const calendars = async (employee: string, startedBy?: "op" | "other") =>
       sessionCalendars(h.db, { kind: "session", sessionId: await chat(employee, startedBy), employee });
@@ -196,7 +196,7 @@ describe("its persona and the role made from it", () => {
   });
 });
 
-describe("a file in the department that no row backs, and an employee moved in by the organisation's route", () => {
+describe("a file in the department that no row backs, and an agent moved in by the organisation's route", () => {
   it("reads nothing, even through the person who started its session", async () => {
     const id = await chat(s.stray, "op");
     const see = visibility(id, s.stray);
@@ -218,7 +218,7 @@ describe("a file in the department that no row backs, and an employee moved in b
     expect([assign.status, assign.body.code]).toEqual([409, "personal_employee"]);
   });
 
-  it("is not made by the organisation's route: nobody is moved in or out of a personal department, and a person's employee is not changed", async () => {
+  it("is not made by the organisation's route: nobody is moved in or out of a personal department, and a person's agent is not changed", async () => {
     const moved = await as("op", "PATCH", `/api/org/employees/${s.outsider}`, { department: s.opBoard });
     expect([moved.status, moved.body.code]).toEqual([409, "personal_department"]);
     // A file no row backs is nobody's to change, moved out of the department or not.
@@ -303,7 +303,7 @@ describe("one whose person is not an active owner account", () => {
     expect((await refusalFor(s.members, false))?.code).toBe("personal_employee");
     expect(standing.personalEmployeeStartRefusal(h.db, s.members)).toContain("not an active owner");
     const spawn = await h.operator("POST", "/api/sessions", { employee: s.members, prompt: "hello" });
-    expect([spawn.status, spawn.body.error]).toEqual([403, expect.stringContaining("board member's own employees")]);
+    expect([spawn.status, spawn.body.error]).toEqual([403, expect.stringContaining("board member's own agents")]);
     const assign = await h.operator("POST", `/api/work-items/${s.sharedTodo}/assign`, { assignee: s.members });
     expect([assign.status, assign.body.code]).toEqual([409, "personal_employee"]);
     const delegate = await h.operator("POST", "/api/delegations", { employee: s.members, task: "do it" });

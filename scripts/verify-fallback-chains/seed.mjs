@@ -82,7 +82,7 @@ function fakeLogin(dir) {
 function employee(name, extra) {
   const dir = path.join(sandboxHome, "org", "fallback-harness");
   fs.mkdirSync(dir, { recursive: true });
-  const lines = [`name: ${name}`, `displayName: ${name}`, "department: fallback-harness", "rank: senior", ...extra, "persona: |", `  You are ${name}, a stand-in employee for the fallback chain harness.`, ""];
+  const lines = [`name: ${name}`, `displayName: ${name}`, "department: fallback-harness", "rank: senior", ...extra, "persona: |", `  You are ${name}, a stand-in agent for the fallback chain harness.`, ""];
   fs.writeFileSync(path.join(dir, `${name}.yaml`), lines.join("\n"));
 }
 

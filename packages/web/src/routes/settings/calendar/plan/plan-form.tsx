@@ -102,8 +102,8 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
       <NameRow label="Model" none="The engine's default" value={settings.model} names={allowed.models} say={(id) => models.find((model) => model.id === id)?.label ?? id} onChange={(model) => onChange({ model })} />
       <NameRow label="Effort" none="The model's default" value={settings.effort} names={efforts} onChange={(effort) => onChange({ effort })} />
       <NameRow
-        label="Employee"
-        hint="Who runs the scheduler. None: a plain session. Lists the employees calendar.runs.allowed.employees permits"
+        label="Agent"
+        hint="Who runs the scheduler. None: a plain session. Lists the agents calendar.runs.allowed.employees permits"
         none="None"
         value={settings.employee}
         names={allowed.employees}
@@ -112,7 +112,7 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
       {allowed.employees.length === 0 && (
         <FieldBlock>
           <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            No employee is allowed to run the scheduler, so runs are plain sessions. To allow one, add their name under
+            No agent is allowed to run the scheduler, so runs are plain sessions. To allow one, add their name under
             calendar.runs.allowed.employees in config.yaml; it then appears in the list above.
           </p>
         </FieldBlock>
@@ -145,7 +145,7 @@ export function Scheduler({ settings, locked, onChange, allowed, planner }: Prop
           <FieldBlock>
             <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
               {planner?.member?.allowance === "on" && !locked && settings.employee !== null && planner.member.notUsed === null
-                ? "Runs use the engine and model of the employee you chose, and count against your monthly limit."
+                ? "Runs use the engine and model of the agent you chose, and count against your monthly limit."
                 : "Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below."}
             </p>
           </FieldBlock>

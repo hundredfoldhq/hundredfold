@@ -228,7 +228,7 @@ beforeEach(() => {
   processKill.mockClear();
 });
 
-describe("OpencodeEngine — a remote employee's turn runs on the other machine", () => {
+describe("OpencodeEngine — a remote agent's turn runs on the other machine", () => {
   it("spawns ssh, never the gateway's own opencode", async () => {
     const result = await engine().run(runOpts());
 

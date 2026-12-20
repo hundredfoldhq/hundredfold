@@ -160,8 +160,8 @@ describe('ChatPane', () => {
     localStorage.clear()
   })
 
-  describe('new chat employee, reported for the page header', () => {
-    it('reports the employee the picker chooses', () => {
+  describe('new chat agent, reported for the page header', () => {
+    it('reports the agent the picker chooses', () => {
       const onNewChatEmployeeChange = vi.fn()
       renderPane({ sessionId: null, onNewChatEmployeeChange })
       expect(onNewChatEmployeeChange).not.toHaveBeenCalled()
@@ -366,7 +366,7 @@ describe('ChatPane', () => {
     }
   })
 
-  it('passes parent delegated activity and employee display names to the inspector status', () => {
+  it('passes parent delegated activity and agent display names to the inspector status', () => {
     renderPane({
       delegatedActivity: { activeSessions: 1, employees: ['platform-lead'] },
     })

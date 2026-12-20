@@ -335,9 +335,10 @@ export function memberTreePayload(payload: ReturnType<typeof workItemTreePayload
 
 /** A comment as a member reads it: the member kind derived from the stored author (before it is mapped), and no session behind it. */
 export function memberComment(comment: WorkItemComment, viewer: Viewer): ReturnType<typeof outwardComment<WorkItemComment>> {
-  const { sessionId: _sessionId, ...rest } = comment;
+  const { sessionId: _sessionId, editedBy, ...rest } = comment;
   const label = heldAuthorLabel(initDb(), comment.sessionId);
-  return { ...outwardComment(rest as WorkItemComment), author: memberWho(comment.author, viewer), ...(label ? { authorLabel: label } : {}) };
+  // Who edited it, when that was not the one who wrote it: read as an author is (a person this reader does not know is the generic member).
+  return { ...outwardComment(rest as WorkItemComment), author: memberWho(comment.author, viewer), ...(label ? { authorLabel: label } : {}), ...(editedBy ? { editedBy: memberWho(editedBy, viewer) } : {}) };
 }
 
 export function memberCommentPage(page: { comments: WorkItemComment[]; total: number }, viewer: Viewer, item?: Pick<WorkItem, "id" | "rootId" | "department">): { comments: Array<ReturnType<typeof memberComment> & { decision?: DecisionWire }>; total: number } {

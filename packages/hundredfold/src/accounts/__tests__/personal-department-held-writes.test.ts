@@ -99,7 +99,7 @@ describe("what a held session writes of a Todo's schedule, judged by its member'
     ["a fixed start", { fixedStart: "2031-05-05T09:00:00.000Z" }],
   ];
 
-  it("refuses what the member's own route refuses, a viewer's employee included, and allows what it allows", async () => {
+  it("refuses what the member's own route refuses, a viewer's agent included, and allows what it allows", async () => {
     const mel = heldSession(s.member, "mels-planner");
     const cleoEmployee = heldSession(cleo, PLANNER);
     for (const [name, patch] of PATCHES) {
@@ -211,7 +211,7 @@ describe("what a held session edits: a Todo it made or holds", () => {
     const sibling = heldSession(cleo, SCRIBE);
     const read = async (todo: string) => (await as(id, "GET", `/api/work-items/${todo}`)).body.workItem.version as number;
     // Made by its own write.
-    const made = (await as(id, "POST", "/api/work-items", { title: "Made by the employee" })).body.workItem.id as string;
+    const made = (await as(id, "POST", "/api/work-items", { title: "Made by the agent" })).body.workItem.id as string;
     expect((await as(id, "PATCH", `/api/work-items/${made}`, { title: "Made, renamed", expectedVersion: await read(made) })).status).toBe(200);
     // Made by another of its person's employees: also made by their own department.
     expect((await as(sibling, "PATCH", `/api/work-items/${made}`, { title: "Renamed by the sibling", expectedVersion: await read(made) })).status).toBe(200);
@@ -317,7 +317,7 @@ describe("whose a held session's writes are, afterwards", () => {
     const { heldMemberIdOf, heldSessionOfRef } = await import("../../sessions/held/author.js");
     const eve = await h.join("eve2@example.test", "collaborator", "ops", "Eve");
     const session = heldSession(eve, "eves-planner");
-    const made = (await as(session, "POST", "/api/work-items", { title: "Eve's employee made this", department: "ops" })).body.workItem.id as string;
+    const made = (await as(session, "POST", "/api/work-items", { title: "Eve's agent made this", department: "ops" })).body.workItem.id as string;
     expect(heldMemberIdOf(session)).toBe(eve.userId);
     expect(heldSessionOfRef(store.getWorkItem(made)!.sourceRef)).toBe(session);
     h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(eve.userId);
@@ -349,7 +349,7 @@ describe("what it starts and delegates: judged as the start it ends in", () => {
   }
   const sessionsOn = (todo: string): number => h.db.prepare("SELECT COUNT(*) FROM sessions WHERE work_item_id = ?").pluck().get(todo) as number;
 
-  it("starts nothing on a closed Todo: the member's start, the employee's dispatch and its delegation all answer as the ordinary route does", async () => {
+  it("starts nothing on a closed Todo: the member's start, the agent's dispatch and its delegation all answer as the ordinary route does", async () => {
     const planner = heldSession(cleo, PLANNER);
     const todo = await givenTo(SCRIBE, "Already done");
     closed(todo);
@@ -363,7 +363,7 @@ describe("what it starts and delegates: judged as the start it ends in", () => {
     expect(store.getWorkItem(todo)!.status).toBe("done");
   });
 
-  it("starts nothing in a tree that is not its member's own: a company employee anywhere in it leaves the member commenting only", async () => {
+  it("starts nothing in a tree that is not its member's own: a company agent anywhere in it leaves the member commenting only", async () => {
     const planner = heldSession(cleo, PLANNER);
     const root = await givenTo(SCRIBE, "Root of the tree");
     const child = await givenTo(SCRIBE, "Child of the tree", root);
@@ -388,7 +388,7 @@ describe("what it starts and delegates: judged as the start it ends in", () => {
     expect([again.status, again.body.code], again.text).toEqual([409, "TODO_ALREADY_EXECUTING"]);
   });
 
-  it("leaves the Todo with its employee when the delegation is refused", async () => {
+  it("leaves the Todo with its agent when the delegation is refused", async () => {
     const planner = heldSession(cleo, PLANNER);
     const todo = await givenTo(SCRIBE, "Scribe is on it");
     expect((await as(planner, "POST", `/api/work-items/${todo}/dispatch`, {})).status).toBeLessThan(300);
@@ -475,7 +475,7 @@ describe("dates an edit carries", () => {
 });
 
 describe("who a reader is told wrote it", () => {
-  it("is the employee, for its member, to a second member, the operator and a company employee it is woken for, and the member alone for the member's own words", async () => {
+  it("is the agent, for its member, to a second member, the operator and a company agent it is woken for, and the member alone for the member's own words", async () => {
     const planner = heldSession(cleo, PLANNER);
     const made = (await as(planner, "POST", "/api/work-items", { title: "Made by the planner", body: "A plan in words", department: "ops" })).body.workItem.id as string;
     expect((await as(planner, "POST", `/api/work-items/${made}/comments`, { body: "A word from the planner" })).status).toBe(201);
@@ -518,7 +518,7 @@ describe("who a reader is told wrote it", () => {
 });
 
 describe("a scheduler run's chat", () => {
-  it("is nobody's to read, list, write into or stop, whoever's employee ran it", async () => {
+  it("is nobody's to read, list, write into or stop, whoever's agent ran it", async () => {
     const planner = heldSession(cleo, PLANNER);
     const run = heldSession(cleo, SCRIBE);
     registry.updateSession(run, { parentSessionId: planner } as never);

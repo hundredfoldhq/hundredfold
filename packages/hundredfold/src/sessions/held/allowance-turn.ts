@@ -1,5 +1,7 @@
 import { initDb } from "../../shared/db.js";
 import { loadConfig } from "../../shared/config.js";
+import { priceFor } from "../../shared/model-pricing.js";
+import { opencodeModelCost } from "../../shared/opencode-catalogue.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig, Session } from "../../shared/types.js";
 import { stopCountOf } from "../stopped-marker.js";
 import { checkMemberTurn, recordUnknownTurn, tellOwnersOnce, type TurnRefusal } from "./allowance-check.js";
@@ -39,6 +41,21 @@ export function modelOfTurn(config: HundredfoldConfig, session: Pick<AllowedTurn
   return opts.model ?? session.model ?? configured ?? undefined;
 }
 
+/**
+ * A turn the engine said it could not cost holds the member's next ones, as one that reported tokens with no figure does. So does an
+ * opencode turn that produced something on a model priced above 0 and reported no tokens and no cost: that is a turn nobody could cost.
+ */
+function noteIfCostUnknown(person: string, result: EngineResult, engine: string, model: string | undefined): void {
+  if ((result.unpricedTurns ?? 0) > 0 || producedWithoutUsageOnPricedModel(result, engine, model)) recordUnknownTurn(initDb(), person);
+}
+
+/** Whether an opencode turn produced output on a model whose listed price is above 0 and reported no usage at all. */
+function producedWithoutUsageOnPricedModel(result: EngineResult, engine: string, model: string | undefined): boolean {
+  if (engine !== "opencode" || !result.producedWithoutUsage || !model) return false;
+  const price = priceFor(model) ?? opencodeModelCost(model);
+  return price !== undefined && (price.input > 0 || price.output > 0);
+}
+
 export async function runWithinAllowance(
   { session, opts }: AllowedTurn,
   run: () => Promise<EngineResult>,
@@ -66,8 +83,7 @@ export async function runWithinAllowance(
       if (!second.ok) return refusal(person, second);
     }
     const result = await run();
-    // A turn the engine said it could not cost holds the member's next ones, as one that reported tokens with no figure does.
-    if ((result.unpricedTurns ?? 0) > 0) recordUnknownTurn(initDb(), person);
+    noteIfCostUnknown(person, result, session.engine, model);
     return result;
   } finally {
     slot.release();
