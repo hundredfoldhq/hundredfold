@@ -14,6 +14,7 @@ import { TimeZoneProvider } from "@/hooks/use-time-zone"
 import { RouteLoading } from "@/components/route-loading"
 import { opensOnCalendar } from "@/components/shell/shell-section"
 import { warmCalendar } from "@/hooks/use-calendar-warm"
+import { calendarEnabledRead } from "@/routes/todos/task-page/schedule/use-calendar-enabled"
 import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
@@ -37,13 +38,14 @@ export function PhoneNoticesBridge() {
 }
 
 /** Asks for what the page opens on as soon as the reader is known, ahead of the dozen reads the workspace makes once its code has
- *  come: the calendar where it is drawn, and the sessions list, which the chat list shows and no tab is restored without. The
+ *  come: the calendar where it is drawn, whether it is on at all, which a Todo's page waits for, and the sessions list, which the chat list shows and no tab is restored without. The
  *  gateway answers one at a time, in the order it is asked: the list is by far its longest answer, so it goes after the small
  *  reads this same commit makes, and not in front of them. */
 export function FirstReadsBridge() {
   const qc = useQueryClient()
   useEffect(() => {
     if (opensOnCalendar(window.location.pathname)) warmCalendar()
+    void qc.prefetchQuery(calendarEnabledRead)
     const list = setTimeout(() => void prefetchSessions(qc))
     return () => clearTimeout(list)
   }, [qc])
