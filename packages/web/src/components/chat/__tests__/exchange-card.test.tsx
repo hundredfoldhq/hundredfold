@@ -271,6 +271,30 @@ describe('a delegation', () => {
       }
     })
 
+    // The path that has the bug: a card made of messages (no block id) takes its arrival from the transcript's
+    // arrival bookkeeping, which never lets go of it. The block path above is deleted by the live session at
+    // delayMs + 420ms, before this timer, so on its own it would pass without the fix.
+    it('ends the entrance of a card made of messages, whose arrival is never cleared', () => {
+      vi.useFakeTimers()
+      try {
+        const before: Message = { id: 'before', role: 'user', content: 'Ask the other chat.', timestamp: T0 - 60_000 }
+        const { container, rerender } = render(<ChatMessages messages={[before]} loading={false} />)
+        act(() => { vi.advanceTimersByTime(50) })
+        rerender(<ChatMessages messages={[before, asked]} loading={false} />)
+        rerender(<ChatMessages messages={[before, asked, answered]} loading={false} />)
+        const arrived = container.querySelector<HTMLElement>('.exchange-arrival')
+        expect(arrived).toBeTruthy()
+        const before2 = card()
+
+        act(() => { vi.advanceTimersByTime(2000) })
+        expect(container.querySelector('.exchange-arrival, .exchange-arrival-inner')).toBeNull()
+        expect(card()).toBe(before2)
+        expect(arrived!.isConnected).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('plays again for a card that arrives afterwards', () => {
       vi.useFakeTimers()
       try {

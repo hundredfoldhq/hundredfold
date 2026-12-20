@@ -261,7 +261,7 @@ function CardBody({ halves, open, name, failed, onOpen }: { halves: Exchange['ha
   )
 }
 
-/** The entrance's own length (the grid track grows in 220ms, the card fades in over 180ms after a 35ms lead), with slack. */
+/** The entrance's own length, with slack: `exchange-arrival` is 220ms and `exchange-arrival-inner` 35ms + 180ms (routes/globals.css). */
 const ARRIVAL_PLAY_MS = 600
 
 /**
@@ -269,8 +269,8 @@ const ARRIVAL_PLAY_MS = 600
  *
  * The wrapper is a grid whose row grows from 0fr to 1fr, and a grid left standing keeps the row height it last
  * resolved in some engines (WebKit's, which the Linux desktop app runs on): narrow the pane after the card
- * arrived and its header wraps, but the row, and the card clipped to it, stay as tall as before. The arrival is
- * kept in the transcript for good, so the entrance has to end itself: once it has played the wrapper drops its
+ * arrived and its header wraps, but the row, and the card clipped to it, stay as tall as before. A card made of messages keeps its arrival in the
+ * transcript for good (a card from a block has it cleared by the live session after about 420ms), so the entrance has to end itself: once it has played the wrapper drops its
  * classes, in place, and is two plain blocks. Nothing remounts, so the card keeps its focus and state.
  */
 function Arriving({ arrival, children }: { arrival: ExchangeCardProps['arrival']; children: ReactNode }) {
