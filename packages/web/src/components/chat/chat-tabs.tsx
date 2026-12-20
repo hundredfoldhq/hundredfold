@@ -8,7 +8,7 @@ import { useTitleArrival } from './title-arrival'
 import { useEndTabSwitchWhile } from './tab-switch-mark'
 import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
 import { SessionsButton } from '@/components/chat/inspector/sessions-button'
-import { dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
+import { currentWindowChromeKind, dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
 import { cn } from '@/lib/utils'
 
 export interface ChatHeaderPillsProps {
@@ -112,6 +112,12 @@ function DesktopThreadChrome({ title, chatId, backTo, onNew, moreMenu }: Pick<Ch
 type MobileNavBarProps = Pick<ChatHeaderPillsProps, 'subtitle' | 'chatId' | 'backTo' | 'onBack' | 'onNew' | 'moreMenu'> & { navTitle: string; titleEntering: boolean }
 
 // The phone's nav row: back · centred title · compose · more.
+/** The nav bar runs up beside the window controls, and moves the window as a title bar does, on Windows and Linux
+ *  only: macOS keeps a row of its own for its buttons above the card (window-chrome.css). */
+function besideWindowControls(): boolean {
+  return currentWindowChromeKind() === 'custom-controls'
+}
+
 function MobileNavBar({ navTitle, titleEntering, subtitle, chatId, backTo, onBack, onNew, moreMenu }: MobileNavBarProps) {
   // Mobile nav bar: both side tracks are locked to the wider cluster, which is
   // what puts the middle track on the header's centre line. Callback refs keep
@@ -140,7 +146,7 @@ function MobileNavBar({ navTitle, titleEntering, subtitle, chatId, backTo, onBac
   // the room.
   return (
     <div
-      {...dragRegionProps()}
+      {...dragRegionProps(undefined, besideWindowControls())}
       className="relative grid h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 pl-1.5 pr-[calc(0.375rem+var(--window-cutout-clear,0px))]"
       style={{ gridTemplateColumns: `var(--nav-side-track, ${sideTrack}px) minmax(0,1fr) var(--nav-side-track, ${sideTrack}px)` }}
     >

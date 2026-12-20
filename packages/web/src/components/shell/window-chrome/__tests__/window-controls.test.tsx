@@ -182,9 +182,10 @@ describe('WindowControls', () => {
     expect(chatTabsSource).toContain('pr-[calc(0.375rem+var(--window-cutout-clear,0px))]')
     expect(chatTabsSource).toContain("top && 'pr-[var(--window-cutout-clear,0px)]'")
     expect(chatTabsSource).toContain('<MobileSessionTabsRow top={stripOnly}>')
-    expect(narrow).toMatch(/\[data-chat-list-controls\] > :first-child \{\s*padding-right: var\(--window-cutout-clear\);/)
+    expect(narrow).toMatch(/html\[data-window-chrome="custom-controls"\] \[data-shell="sheet"\] \[data-chat-list-controls\] > :first-child \{\s*padding-right: var\(--window-cutout-clear\);/)
     // The nav bar runs up beside the controls, so it moves the window, as a wide pane's bar does.
-    expect(/function MobileNavBar[\s\S]*?return \(\s*<div\s*\{\.\.\.dragRegionProps\(\)\}/.test(chatTabsSource)).toBe(true)
+    expect(/function MobileNavBar[\s\S]*?return \(\s*<div\s*\{\.\.\.dragRegionProps\(undefined, besideWindowControls\(\)\)\}/.test(chatTabsSource)).toBe(true)
+    expect(chatTabsSource).toContain("return currentWindowChromeKind() === 'custom-controls'")
     // At the narrowest widths its title is not held to the centre line, which would leave it no room.
     expect(chatTabsSource).toContain('var(--nav-side-track, ${sideTrack}px) minmax(0,1fr) var(--nav-side-track, ${sideTrack}px)')
     expect(narrow).toMatch(/@media \(max-width: 519\.99px\) \{\s*html\[data-window-chrome="custom-controls"\] \[data-shell="sheet"\] \{\s*--nav-side-track: auto;/)

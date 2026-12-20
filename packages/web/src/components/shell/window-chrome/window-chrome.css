@@ -119,7 +119,7 @@ html[data-window-chrome="custom-controls"] {
     }
   }
   /* The chat list's header has no nav bar: its first row (the workspace's name, or the list's controls) keeps clear. */
-  html[data-window-chrome] [data-shell="sheet"] [data-chat-list-controls] > :first-child {
+  html[data-window-chrome="custom-controls"] [data-shell="sheet"] [data-chat-list-controls] > :first-child {
     padding-right: var(--window-cutout-clear);
   }
   /* The card's header is a band of the panes' bar colour (globals.css, [data-pane-bar]). */
