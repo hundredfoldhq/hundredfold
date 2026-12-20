@@ -161,7 +161,7 @@ describe("the surfaces that hand out a session", () => {
 });
 
 /** Who may not read a member's run: the operator and an employee, as HTTP callers. */
-const REFUSED = [["the operator", () => ({})], ["an unrelated employee", () => employee]] as const;
+const REFUSED = [["the operator", () => ({})], ["an unrelated agent", () => employee]] as const;
 
 describe.each(CASES)("a run on the calendar of a member %s", (_case, startCase) => {
   describe.each(REFUSED)("to %s", (who, headers) => {
@@ -313,7 +313,7 @@ describe("a member's run", () => {
     expect([session.title, session.promptExcerpt]).toEqual(["Calendar run (manual)", "Calendar run (manual)"]);
   });
 
-  it("is stopped by the operator, who is told nothing of what it holds, and by no employee", async () => {
+  it("is stopped by the operator, who is told nothing of what it holds, and by no agent", async () => {
     await setUp(member);
     const id = await start(member);
     expect((await call("POST", `/api/sessions/${id}/stop`, {}, employee)).status).toBe(404);
@@ -358,7 +358,7 @@ describe("a member's run", () => {
     expect(h.db.prepare("SELECT COUNT(*) FROM sessions WHERE parent_session_id = ?").pluck().get(id)).toBe(0);
   });
 
-  it("is not told apart from no session by a `~` tag in an employee's comment", async () => {
+  it("is not told apart from no session by a `~` tag in an agent's comment", async () => {
     const todo = await setUp(member);
     const id = await start(member);
     const tagged = async (session: string) => {
@@ -405,7 +405,7 @@ describe("a member's run", () => {
 });
 
 /** Who may not read the operator's own run (call C86.3): every employee's session, a connector, a person with no `@operator`, a member. */
-const STRANGERS = [["an unrelated employee", () => employee]] as const;
+const STRANGERS = [["an unrelated agent", () => employee]] as const;
 
 describe.each([
   ["whose only Todo is on an open board", async () => { await setUp("@operator"); return start("@operator"); }],
@@ -445,7 +445,7 @@ describe.each([
     expect([await canRead(person("@operator"), id), await canRead(person(boss, "@operator"), id), await canRead(session(id), id)]).toEqual([true, true, true]);
   });
 
-  it("is read by no session: not an employee's, one acting for the operator, a connector's or another personal employee's", async () => {
+  it("is read by no session: not an agent's, one acting for the operator, a connector's or another personal agent's", async () => {
     const id = await startCase();
     const { recordRequester, recordRemoteConnectorRequester } = await import("../privacy/requesters.js");
     const { hiddenSessionIds } = await import("../privacy/session-access.js");
@@ -547,7 +547,7 @@ describe("a run on the operator's calendar, besides who reads it", () => {
     expect([await read({}), await read(employee)]).toEqual([200, 404]);
   });
 
-  it("is stopped by an owner and by no employee, as any run is", async () => {
+  it("is stopped by an owner and by no agent, as any run is", async () => {
     await setUp("@operator");
     const id = await start("@operator");
     expect((await call("POST", `/api/sessions/${id}/stop`, {}, employee)).status).toBe(404);

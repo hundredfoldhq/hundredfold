@@ -31,19 +31,19 @@ and the Settings editor.
 |---|---|---|
 | Engine default | `engines.<engine>.fallback` | sessions on that engine (for Claude: the default profile) |
 | Claude account | `engines.claude.accounts.<name>.fallback` | sessions on that declared profile |
-| Employee | `fallback` in the employee's YAML | that employee's sessions; overrides the two above |
+| Agent | `fallback` in the agent's YAML | that agent's sessions; overrides the two above |
 
 A session's chain is chosen in this order, first match wins:
 
 1. the session's own fallback target (chosen from the fallback chip): a
    one-link chain, as before;
-2. the employee's `fallback` (`fallback: []` means no fallback);
+2. the agent's `fallback` (`fallback: []` means no fallback);
 3. the session's account chain (`engines.claude.accounts.<name>.fallback`);
 4. the engine default (`engines.<engine>.fallback`), for the default Claude
    profile and every other engine.
 
 A local named profile that is not declared under `engines.claude.accounts`, and
-whose employee writes no `fallback`, has no chain: it waits for its own reset,
+whose agent writes no `fallback`, has no chain: it waits for its own reset,
 as before.
 
 ### Entries
@@ -65,37 +65,47 @@ The same engine may appear several times with another profile or model, so
 chains. Only an exact duplicate (same engine, profile and model) is a problem,
 as is a link equal to the target the chain falls back from.
 
-### Applying an employee's chain to their reports
+### Applying an agent's chain to their reports
 
 `PATCH /api/org/employees/:name` takes `applyToReports: true` beside `fallback`
-(a chain, or `null` to inherit) and writes that chain to the employee's reports as well, in
+(a chain, or `null` to inherit) and writes that chain to the agent's reports as well, in
 one request. The web editor asks before it does: when a changed chain is saved on an
-employee with reports, it offers "Just this one", "This one and all N", or Cancel.
+agent with reports, it offers "Just this one", "This one and all N", or Cancel.
 
-- **Who:** everyone below the employee on the org map. A direct report is always
-  included, in any department; a deeper one only when it is in the employee's own
-  department, and the walk goes on only through included employees, so another
-  department's team keeps its own chains. Built-in system employees, whose chain is
+- **Who:** everyone below the agent on the org map. A direct report is always
+  included, in any department; a deeper one only when it is in the agent's own
+  department, and the walk goes on only through included agents, so another
+  department's team keeps its own chains. Built-in system agents, whose chain is
   not writable, are left out. `GET /api/org/employees/:name` lists them as
   `fallbackReports`.
 - **Validity:** each report's chain is checked as its own update, so a chain naming a
   report's own target is refused for it. One report that cannot take the chain refuses the
   whole request with a `400` (`failed` names each one, with the reason) and nothing is
-  written, the employee included.
+  written, the agent included.
 - **Writes:** only `fallback` goes to the reports, whatever else the request changes on
-  the employee. The response carries `cascade: { changed, failed }`; a report whose file
+  the agent. The response carries `cascade: { changed, failed }`; a report whose file
   could not be written comes back in `failed` with a `207`, and the rest are still
   written. Sending the same request again is safe.
 
-A save (`PUT /api/config`, the employee `PATCH`) refuses a duplicate. A config
+A save (`PUT /api/config`, the agent `PATCH`) refuses a duplicate. A config
 that already repeats a target still loads, so an upgrade never stops a gateway
 starting: the repeat is warned about at startup (naming the config path and the
 target), the chain lists the target once, the chain's `problems` in
 `GET /api/fallback-chains` and `hundredfold doctor` report it, and an unrelated save
 leaves it untouched until that chain is edited. A link equal to the target the
 chain falls back from, an unknown engine, an undeclared profile and a bad model
-are still load errors; in an employee's YAML they drop that employee's chain
+are still load errors; in an agent's YAML they drop that agent's chain
 (it inherits) and are reported as `problems`.
+
+A link naming a model its engine does not serve is never an error, because the
+catalog is not known when a file loads, but it can never run: the chain skips it
+as `model-not-served`. Once an engine's models have been discovered (at startup,
+every six hours and on a config reload), the gateway warns about each such link
+once, naming the chain's owner; the chain's `problems` in `GET /api/fallback-chains`
+and an employee's `fallbackProblems` in `GET /api/org/employees/<name>` list it.
+An employee on a remote host is not judged against the gateway's catalog. The
+Claude family aliases `opus`, `sonnet`, `fable` and `haiku` each stand for the
+latest model of their family, so a link naming one is served wherever that family is.
 
 ### Balanced groups
 
@@ -117,7 +127,7 @@ engines:
 ```
 
 A group is `{ group: [<link>, ...] }`, written wherever a chain is written: an
-employee's `fallback`, `engines.claude.fallback` and
+agent's `fallback`, `engines.claude.fallback` and
 `engines.claude.accounts.<name>.fallback`. It is valid when:
 
 - it lists at least two members;
@@ -139,7 +149,7 @@ chain says "balance across these accounts, mine included". A chain with no
 group parses, resolves and walks exactly as before.
 
 In the web app, a group is one row in the chain editor (Settings > Engines, each
-account card, and the employee editor): tick the accounts it holds from the default
+account card, and the agent editor): tick the accounts it holds from the default
 login and the declared accounts, and reorder or remove it like any link. A group is
 saved as `{ group: [...] }` from the members as written, never the models the gateway
 resolved them to, and the gateway's validation sentences show under its row. The
@@ -150,9 +160,9 @@ it was pinned to and why: each account's headroom and share (weighted by headroo
 "most headroom"), when it was picked and on what trigger. A department-scoped viewer is
 sent the pick without the numbers, and sees the accounts, their states and the reason.
 In the new-chat picker the default option reads "Balanced (by headroom)" when the chosen
-employee's chain opens with a group holding its own account, and sends no profile;
+agent's chain opens with a group holding its own account, and sends no profile;
 choosing a profile still sends `claude:<name>`. Beside it the picker offers "Main login" (the
-gateway's own login; "Own login" when the employee's own login is a named profile), which sends
+gateway's own login; "Own login" when the agent's own login is a named profile), which sends
 `claude:@own`: the session starts on the own login with no balancing. The row is offered only
 where Balanced is, because without a group the plain row already is the own login.
 
@@ -181,17 +191,17 @@ engines:
   no strings. A `profile` on a standalone opencode link is still refused: outside
   a group an opencode account is named by its provider in the model
   (`opencode-go-b/glm-5`).
-- Valid only where the chain's own target runs on opencode: an opencode employee's
-  `fallback` and `engines.opencode.fallback`. Anywhere else (a Claude employee, an
+- Valid only where the chain's own target runs on opencode: an opencode agent's
+  `fallback` and `engines.opencode.fallback`. Anywhere else (a Claude agent, an
   engine or account chain of another engine) a member has no model of its own to
   run, so it is a load error.
 - Three refusals have fixed sentences, shared with the Settings editor:
   `a group's members all run on one engine`; `an opencode group member names its
   account with profile`; and `an opencode group balances an opencode session's own
-  model; put it in an opencode employee's chain or engines.opencode.fallback`.
+  model; put it in an opencode agent's chain or engines.opencode.fallback`.
   `hundredfold doctor` prints them, with the rest of a group's problems.
 - A group's **own account** is the declared account whose `provider` is the
-  provider of the subject's own model (the employee's `model`, else
+  provider of the subject's own model (the agent's `model`, else
   `engines.opencode.model`). A subject whose model's provider is no declared
   account has none and is never balanced: declare the built-in provider as an
   account (`go-a` above) to include it. The **model key** is the model without its
@@ -224,7 +234,7 @@ engines:
   those of [balanced groups at runtime](#balanced-groups-at-runtime); the credit
   table is shared and its keys never collide with Claude's. A config reload that
   changes a group in any chain (`engines.opencode.fallback` included) forgets the
-  credits. `GET /api/fallback-chains` shows `startPick` for an opencode employee or
+  credits. `GET /api/fallback-chains` shows `startPick` for an opencode agent or
   the opencode engine subject whose chain opens with a home group.
 
 Pinning a session to its pick (a model `<picked provider>/<model key>`) is separate,
@@ -357,13 +367,13 @@ loop guard, so a different ordering between two resolutions can neither skip a
 member nor revisit one.
 
 A group at the head of a chain that holds the subject's own account is that
-subject's **home group**. For an employee or engine subject with one,
+subject's **home group**. For an agent or engine subject with one,
 `GET /api/fallback-chains` reports `startPick`: the member a new session would
 be balanced onto now, why (`weighted`, `only-candidate`, `no-readings`,
 `all-exhausted`) and the candidates by headroom with their `weight` and
 `sharePercent`. A group holds a subject's own login only when it names it: the
 default login is `{ engine: claude }`, a profile is `{ engine: claude, profile }`.
-The default login is not a candidate for an employee whose own login is a named
+The default login is not a candidate for an agent whose own login is a named
 profile. A session
 the balancer has pinned records its choice in `transportMeta.accountPick` and
 resolves against the chain the group came from (`source`), ahead of the pinned
@@ -375,13 +385,13 @@ members by headroom, then the rest of the chain.
 Every way a session starts on Claude goes through the same pick
 (`pinAccountAtCreation`): a new chat, a spawn, a delegation, a Todo wake or
 dispatch, a connector-routed session. The session starts on the member it picks, stored where a chosen
-profile already lives (`claudeConfigDir`; a pick equal to the employee's own login
+profile already lives (`claudeConfigDir`; a pick equal to the agent's own login
 stores nothing, so that row is as it was before groups), and records the pick in
 `transportMeta.accountPick`. A caller that names a profile (`engine:
-claude:<name>`, or `claude:@own` for the employee's own login) is pinned there and
+claude:<name>`, or `claude:@own` for the agent's own login) is pinned there and
 not balanced, and records no pick; naming `engine: claude` or a model is still balanced. Nothing starts a new pick afterwards: not a turn, a
 resume, a restart, a session reset or a revert. A limit walks the chain and the
-return at the reset goes back to the pinned account, not to the employee's login
+return at the reset goes back to the pinned account, not to the agent's login
 and not to the group's first member.
 
 Members are chosen by a smooth weighted round-robin over their headroom. The
@@ -424,7 +434,7 @@ link before.
   engine health, the store the chain walk reads and the limits readout writes. When
   the window has passed, health is asked once more, under the own target's key
   (its account for Claude; its provider for an opencode model, from the model the
-  session pins, else its employee's or the engine's default; the engine for the
+  session pins, else its agent's or the engine's default; the engine for the
   rest). If the target is recorded as spent, typically because another session's
   probe or the limits readout found it limited again, the window moves out to that
   return and the session stays where it is, with no turn spent probing. The first
@@ -462,26 +472,26 @@ Whether a remote host has an engine's CLI comes from the facts the gateway
 learned when it last spawned a session there (`command -v` over a
 non-interactive ssh). A host this gateway has not probed since it started counts
 as having it, and the spawn then says if it does not. `GET /api/fallback-chains`
-judges an employee on a remote host the same way, so its chain shows what its
+judges an agent on a remote host the same way, so its chain shows what its
 turns would do.
 ### Remote sessions and remote accounts
 
 A session on a remote host follows its chain on that host: engines that run
 there, and Claude **accounts declared on its own `user@host`** (an entry under
-`engines.claude.accounts` with `remoteHost`, and `remoteUser` when the employee
+`engines.claude.accounts` with `remoteHost`, and `remoteUser` when the agent
 has one; `configDir` is the profile directory on the host). A link naming such
 an account runs the session on that directory, with the recent history in the
 prompt, under the account's key (`claude@<user>@<host>:<key>`), the key a remote
-employee on that directory has. A remote account has no chain of its own: its
-employees write theirs. When the employee's own login is a declared account,
-its own link carries that profile, so a chain naming it is the employee's own
+agent on that directory has. A remote account has no chain of its own: its
+agents write theirs. When the agent's own login is a declared account,
+its own link carries that profile, so a chain naming it is the agent's own
 target and is refused. A local profile is refused on a remote session, a remote
 account on a local one, and a remote account on another `user@host` is refused
 on both. `employeeFallbackProblems` reports each at load, and a chain that
 still names one passes it over as `remote`.
 
-**A remote employee's home group balances its new sessions.** When the group at
-the head of a remote employee's chain (its own `fallback`, else
+**A remote agent's home group balances its new sessions.** When the group at
+the head of a remote agent's chain (its own `fallback`, else
 `engines.claude.fallback`) holds its own login (the member naming no profile, or
 the declared account of its own directory), each new session is pinned to a
 member by headroom, as a gateway session is, and the other members stay its
@@ -490,8 +500,8 @@ takes over SSH for each login. A member on another `user@host` is no candidate.
 The pin is kept in the session's `transportMeta.remoteAccountPin`
 (`{ account, configDir }`), never in its profile column, which is a directory on
 the gateway, and every launch, wake and return of the session runs on that
-directory. It is honoured only while the employee still runs on the same
-`user@host`: move the employee and its sessions run on its own login again.
+directory. It is honoured only while the agent still runs on the same
+`user@host`: move the agent and its sessions run on its own login again.
 `GET /api/fallback-chains?employee=<name>` reports the next pick as `startPick`.
 
 ### Health keys
@@ -507,7 +517,7 @@ engine keeps one key.
 An opencode link is read under its provider's key and the engine-wide
 `opencode` key (`[opencode/<provider>, opencode]`): the provider's own limit, or
 the engine as a whole being out. An opencode target that names no model (an
-employee who pins none) is read under the provider of `engines.opencode.model`,
+agent who pins none) is read under the provider of `engines.opencode.model`,
 the model its session runs on, without pinning the session's model; it is
 resolved on the own link only, and shows as `healthProvider` in
 `GET /api/fallback-chains`.
@@ -591,25 +601,25 @@ session API reports the chain, its position, the next hop and the hops under
 
 ## A session started on a chosen profile
 
-A session's own target is normally its employee's Claude login. A session created with `engine: "claude:<name>"` (see [Starting on a chosen profile](session-fallback-mode.md#starting-on-a-chosen-profile)) has that declared account as its own target instead: its chain starts there, an employee-less session inherits the account's chain from `engines.claude.accounts.<name>.fallback`, and an entry that names the chosen account is the own target, so it is not listed a second time. An account swap made at a usage limit still returns to the chosen account, not to the employee's.
+A session's own target is normally its agent's Claude login. A session created with `engine: "claude:<name>"` (see [Starting on a chosen profile](session-fallback-mode.md#starting-on-a-chosen-profile)) has that declared account as its own target instead: its chain starts there, an agent-less session inherits the account's chain from `engines.claude.accounts.<name>.fallback`, and an entry that names the chosen account is the own target, so it is not listed a second time. An account swap made at a usage limit still returns to the chosen account, not to the agent's.
 
 ## API
 
 - `GET /api/fallback-chains`: declared profiles, plus every engine and account
   chain as written and as effective. Each link carries its limit state, its
   `written` form (what an editor writes back) and why it would be skipped.
-  `?employee=<name>` adds that employee's chain, with the `source` it comes from.
+  `?employee=<name>` adds that agent's chain, with the `source` it comes from.
   The route is the operator's: a department-scoped caller is refused.
   A group entry appears whole in `configured`; its members appear in `effective`
-  with `group`; an employee or engine subject with a home group also carries
+  with `group`; an agent or engine subject with a home group also carries
   `startPick` (`AccountPick`).
 - Engine and account chains are written through `PUT /api/config`; an
-  employee's through `PATCH /api/org/employees/<name>` with `fallback` (a list,
+  agent's through `PATCH /api/org/employees/<name>` with `fallback` (a list,
   or `null` to inherit).
 - `GET /api/fallback-preview?engine=claude:<name>` previews the chain a session started on that account would get.
 - `GET /api/sessions/<id>`: `fallback.chain` (`SessionFallbackChainView`): the
   links, the position, the next hop, the hops, `servedBy`, and `origin`: where the
-  chain is written (`source`, and `id`, the employee, account or engine), also
+  chain is written (`source`, and `id`, the agent, account or engine), also
   while the session has a fallback model of its own. A
   department-scoped session reading its own session gets each link's `state`
   and `until`, but not `usedPercent` or `window`, and a balanced session's
@@ -731,7 +741,7 @@ remote host, since the host does not know which project a session will run in.
    host's `rate-limit-fallback.json` (`--write` adds it to the config).
    `fallbackModels: [a, b]` becomes
    `engines.opencode.fallback: [{engine: opencode, model: a}, {engine: opencode, model: b}]`;
-   per-model lists become employee chains for the employees pinned to that
+   per-model lists become agent chains for the agents pinned to that
    model, and `"*"` the engine default.
 2. Remove the plugin from the host's opencode config (`plugin` in
    `opencode.json`, or `model-fallback.js` from the plugin directory) and delete

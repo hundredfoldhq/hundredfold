@@ -259,7 +259,7 @@ describe("a repeating Todo made on an open board by a session that has read a pr
 describe("a member's calendar", () => {
   const kinds: Array<[string, () => Promise<Agent>]> = [
     ["their own session", () => session({ employee: null, actsFor: bob })],
-    ["an employee they granted", async () => { grantEmployee(h.db, "attic", "route-worker"); return session(); }],
+    ["an agent they granted", async () => { grantEmployee(h.db, "attic", "route-worker"); return session(); }],
   ];
 
   it.each(kinds)("takes titles and reasons from %s after it has read the calendar", async (_who, open) => {

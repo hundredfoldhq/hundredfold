@@ -50,12 +50,12 @@ function idleSpawn(): PtyIdleSpawnOpts {
 }
 
 describe("the dashboard PTY and Claude profiles", () => {
-  it("carries the employee's named profile into the idle spawn", () => {
+  it("carries the agent's named profile into the idle spawn", () => {
     roster.employee = { claudeConfigDir: "/Users/operator/.claude-friend" };
     expect(idleSpawn().claudeProfile).toEqual(claudeProfileFromDir("/Users/operator/.claude-friend"));
   });
 
-  it("carries no profile for an employee on the default one", () => {
+  it("carries no profile for an agent on the default one", () => {
     roster.employee = {};
     expect(idleSpawn().claudeProfile).toBeNull();
   });

@@ -115,7 +115,7 @@ effortLevel: high
     expect(data.effortLevel).toBeUndefined();
   });
 
-  it("returns false for non-existent employee", () => {
+  it("returns false for non-existent agent", () => {
     const result = updateEmployeeYaml("ghost", { alwaysNotify: false });
     expect(result).toBe(false);
   });

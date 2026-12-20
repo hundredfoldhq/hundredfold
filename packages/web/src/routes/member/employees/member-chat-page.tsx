@@ -39,6 +39,7 @@ function Message({ message, isDark }: { message: MemberChatMessageWire; isDark: 
         <MarkdownView content={message.content} isDark={isDark} density="compact" />
       </div>
       {message.queued && <span className="px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Waiting for its turn</span>}
+      {message.cutOff && <span data-testid={`cut-off-${message.id}`} className="px-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Cut off</span>}
     </li>
   )
 }
@@ -109,7 +110,7 @@ function Actions({ chat }: { chat: MemberChatWire }) {
 function Header({ chat }: { chat: MemberChatWire }) {
   return (
     <header className="flex flex-col gap-[var(--space-3)]">
-      <Link to="/employees" className="focus-outline -ml-1 flex w-fit items-center gap-1 rounded-full px-1 py-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none max-md:min-h-11"><ArrowLeft size={16} aria-hidden />Your employees</Link>
+      <Link to="/employees" className="focus-outline -ml-1 flex w-fit items-center gap-1 rounded-full px-1 py-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none max-md:min-h-11"><ArrowLeft size={16} aria-hidden />Your agents</Link>
       <div className="flex flex-wrap items-center gap-[var(--space-3)]">
         <EmployeeAvatar name={chat.employee} size={36} />
         <div className="min-w-40 flex-1">
@@ -176,7 +177,7 @@ function Live({ words, isDark }: { words: LiveWords; isDark: boolean }) {
   return (
     <ul className="flex flex-col gap-[var(--space-3)]" data-testid="chat-live" aria-live="polite" aria-label="Being written">
       {shown.map((block) => (
-        <li key={block.block} data-testid="live-words" data-role="assistant" className="flex max-w-full flex-col items-start gap-1">
+        <li key={`${block.block}:${block.endedAt ?? "now"}`} data-testid="live-words" data-role="assistant" className="flex max-w-full flex-col items-start gap-1">
           <div className="max-w-[min(100%,560px)] rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-3)]">
             <MarkdownView content={shownText(block)} isDark={isDark} density="compact" />
           </div>
@@ -207,7 +208,7 @@ function Opened({ chatId, chat, page, live }: { chatId: string; chat: MemberChat
 function Missing() {
   return (
     <div className="flex flex-col gap-2">
-      <Link to="/employees" className="focus-outline flex w-fit items-center gap-1 rounded-full text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none"><ArrowLeft size={16} aria-hidden />Your employees</Link>
+      <Link to="/employees" className="focus-outline flex w-fit items-center gap-1 rounded-full text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none"><ArrowLeft size={16} aria-hidden />Your agents</Link>
       <p data-testid="chat-missing" className={NOTE}>There is no such chat.</p>
     </div>
   )

@@ -57,9 +57,9 @@ function suggestionLines(migration: OpencodeMigration): string[] {
   if (migration.employeeSuggestions.length === 0) return [];
   return [
     "",
-    "# Suggested employee chains (not written). Add `fallback` to the employee's YAML:",
+    "# Suggested agent chains (not written). Add `fallback` to the agent's YAML:",
     ...migration.employeeSuggestions.flatMap((s) => [
-      `# ${s.model}: ${s.employees.length ? `employees ${s.employees.join(", ")}` : "no employee on the opencode engine is pinned to this model"}`,
+      `# ${s.model}: ${s.employees.length ? `agents ${s.employees.join(", ")}` : "no agent on the opencode engine is pinned to this model"}`,
       flow({ fallback: s.chain }, 2),
     ]),
   ];

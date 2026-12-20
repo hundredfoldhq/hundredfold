@@ -38,7 +38,7 @@ const MEL = () => URL_OF(member.userId);
 const rowOf = (id: string) => h.db.prepare("SELECT * FROM member_employee_allowance WHERE person = ?").get(`user:${id}`) as Record<string, unknown> | undefined;
 const good = { limitUsd: 25, engines: ["claude"], models: ["claude-sonnet-4-5"] };
 
-describe("what an owner has allowed a member's employees", () => {
+describe("what an owner has allowed a member's agents", () => {
   it("is off until an owner allows it: no row, no limit shown, and nothing to fill in", async () => {
     const read = await op("GET", MEL());
     expect(read.status, read.text).toBe(200);
@@ -98,7 +98,7 @@ describe("what an owner has allowed a member's employees", () => {
     expect(on.body.allowance).toMatchObject({ on: true, turnedOffAt: null, turnedOffBy: null });
   });
 
-  it("turns off nothing that was never allowed, for nobody who does not exist, and allows no owner's employees", async () => {
+  it("turns off nothing that was never allowed, for nobody who does not exist, and allows no owner's agents", async () => {
     const other = await h.join("allowance-nia@example.test", "viewer", "ops", "Nia");
     const never = await op("DELETE", URL_OF(other.userId));
     expect([never.status, never.body.code]).toEqual([404, "not_allowed"]);

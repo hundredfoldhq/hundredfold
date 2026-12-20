@@ -34,6 +34,11 @@ export interface PickerContentProps {
   memberCreator?: MemberCreator
 }
 
+/** What a picker reads of a Todo, so that what makes Todos and is none (a repeating Todo) can be chosen for by the same one. */
+type Held<K extends keyof WorkItemDetailWire["workItem"]> = Omit<PickerContentProps, "detail"> & {
+  detail: Partial<Omit<WorkItemDetailWire, "workItem">> & { workItem: Pick<WorkItemDetailWire["workItem"], K> }
+}
+
 /** The board member who created the root of the Todo page being shown, for a picker (a sub-task's assign picker) that is not handed one. */
 const MemberCreatorContext = createContext<MemberCreator | null>(null)
 export const MemberCreatorProvider = MemberCreatorContext.Provider
@@ -64,7 +69,7 @@ export function PriorityPickerContent({
   commit,
   sheet,
   onDone,
-}: PickerContentProps & { commit: (priority: number) => void }) {
+}: Held<"priority"> & { commit: (priority: number) => void }) {
   const current = detail.workItem.priority
   return (
     <>
@@ -100,7 +105,7 @@ export function AssigneePickerContent({
   onDone,
   memberCreator: given,
   offerOperator = false,
-}: PickerContentProps & { employees: Employee[]; commit: (assignee: string | null) => void; offerOperator?: boolean }) {
+}: Held<"assignee" | "department" | "personalBoard"> & { employees: Employee[]; commit: (assignee: string | null) => void; offerOperator?: boolean }) {
   const inherited = useContext(MemberCreatorContext)
   const memberCreator = given ?? inherited ?? undefined
   const [query, setQuery] = useState("")

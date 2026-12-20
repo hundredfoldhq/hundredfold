@@ -70,13 +70,13 @@ export function resolveMcpServers(
         // copying here (list order) keeps the pre-017e set shape when attached.
         // Either reserved name asks for it: the list may predate the instance's switch-over.
         if (hundredfoldDecision.attach) servers[builtin] = available[builtin] ?? buildHundredfoldServerSpec();
-        else warn(`Employee ${employee?.name} requests MCP server "${name}" but it is not attached: ${hundredfoldDecision.reason}`);
+        else warn(`Agent ${employee?.name} requests MCP server "${name}" but it is not attached: ${hundredfoldDecision.reason}`);
         continue;
       }
       if (available[name]) {
         servers[name] = available[name];
       } else {
-        warn(`Employee ${employee?.name} requests MCP server "${name}" but it's not configured`);
+        warn(`Agent ${employee?.name} requests MCP server "${name}" but it's not configured`);
       }
     }
     // Force-on (hundredfoldMcp: true) attaches even when the allowlist omits "hundredfold".

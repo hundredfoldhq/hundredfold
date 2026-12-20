@@ -57,7 +57,7 @@ describe("resolveOrgHierarchy", () => {
     expect(Object.keys(h.nodes)).toHaveLength(0);
   });
 
-  it("single employee, no reportsTo → reports to root", () => {
+  it("single agent, no reportsTo → reports to root", () => {
     const h = resolveOrgHierarchy(registry(emp("alice")));
     expect(h.root).toBeNull();
     expect(h.nodes["alice"].parentName).toBeNull();
@@ -190,7 +190,7 @@ describe("resolveOrgHierarchy", () => {
     expect(h.nodes["dev"].parentName).toBe("mgr");
   });
 
-  it("smart defaults: employee alone in dept reports to root", () => {
+  it("smart defaults: agent alone in dept reports to root", () => {
     const h = resolveOrgHierarchy(
       registry(emp("lonely", { rank: "employee", department: "solo" })),
     );

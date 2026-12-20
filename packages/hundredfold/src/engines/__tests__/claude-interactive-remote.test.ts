@@ -185,7 +185,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
 
   // ── run() ──────────────────────────────────────────────────────────────────
 
-  describe("a turn for a remote employee", () => {
+  describe("a turn for a remote agent", () => {
     /** Kick off a remote turn and let it reach pty.spawn. The turn itself never
      *  settles (no hooks are fired); afterEach tears it down. */
     async function startRemoteTurn(extra: Record<string, unknown> = {}): Promise<void> {
@@ -390,7 +390,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       }
     });
 
-    it("a purely local employee is unaffected — local claude, with a proxy", async () => {
+    it("a purely local agent is unaffected — local claude, with a proxy", async () => {
       void engine.run({ sessionId: "local-sess", prompt: "hi", cwd: "/tmp" } as any).catch(() => {});
       await flush();
       expect(hoisted.spawns).toHaveLength(1);
@@ -404,7 +404,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
   // ── ensureIdleSpawn() ──────────────────────────────────────────────────────
 
   describe("the dashboard's idle PTY", () => {
-    it("goes over SSH for a remote employee — it must not relocate the session to the gateway", async () => {
+    it("goes over SSH for a remote agent — it must not relocate the session to the gateway", async () => {
       // The invisible regression this guards: a locally-spawned idle PTY is
       // adopted as the warm PTY, so the NEXT real turn pastes its prompt into a
       // gateway-local claude and the employee quietly runs here after all.
@@ -481,7 +481,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(lifecycle.getWarm(SID)).toBeUndefined();
     });
 
-    it("a local employee's idle PTY still spawns claude locally", async () => {
+    it("a local agent's idle PTY still spawns claude locally", async () => {
       engine.ensureIdleSpawn("local-idle", { cwd: "/tmp" } as any);
       await flush();
       expect(hoisted.spawns).toHaveLength(1);
@@ -542,7 +542,7 @@ describe("InteractiveClaudeEngine — claude profile", () => {
     expect(cmd).toContain("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=");
   });
 
-  it("lets the employee's own profile win", async () => {
+  it("lets the agent's own profile win", async () => {
     const cmd = await remoteCommandFor(
       { ...REMOTE_CONFIG, claudeConfigDir: "/home/u/.claude-profiles/personal" },
       { remoteClaudeConfigDir: "/home/u/.claude-profiles/alt" },

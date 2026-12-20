@@ -38,7 +38,7 @@ function renderWithCachedQueries(inputProps: { isActive?: boolean; focusTrigger?
   })
   client.setQueryData(queryKeys.skills.all, [
     { name: "custom", description: "Custom skill" },
-    { name: "sync", description: "Sync employee context" },
+    { name: "sync", description: "Sync agent context" },
   ])
   seed?.(client)
 

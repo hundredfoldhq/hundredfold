@@ -69,7 +69,7 @@ vi.mock('@/components/chat/chat-messages', () => ({
 }))
 vi.mock('@/components/chat/chat-employee-picker', () => ({
   ChatEmployeePicker: ({ onSelect }: { onSelect: (name: string | null) => void }) => (
-    <button type="button" onClick={() => onSelect('remote-lead')}>pick remote employee</button>
+    <button type="button" onClick={() => onSelect('remote-lead')}>pick remote agent</button>
   ),
 }))
 vi.mock('@/components/chat/background-activity-status', () => ({ BackgroundActivityStatus: () => null }))
@@ -175,7 +175,7 @@ describe('the new-chat pane and the Claude profile', () => {
     expect(remembered().profile).toBe('gone')
   })
 
-  it('sends the bare engine once a remote employee is picked, and keeps the remembered profile for later', async () => {
+  it('sends the bare engine once a remote agent is picked, and keeps the remembered profile for later', async () => {
     renderPane()
     // A deliberate pick in the selector marks the composer as hand-edited, so the employee does not reset it.
     fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
@@ -183,7 +183,7 @@ describe('the new-chat pane and the Claude profile', () => {
     fireEvent.click(await engines().findByRole('button', { name: /claude · work/i }))
     expect(remembered().profile).toBe('work')
 
-    fireEvent.click(screen.getByRole('button', { name: 'pick remote employee' }))
+    fireEvent.click(screen.getByRole('button', { name: 'pick remote agent' }))
     await send()
     expect(apiMocks.createSession.mock.calls[0][0]).toMatchObject({ employee: 'remote-lead', engine: 'claude' })
     expect(remembered().profile).toBe('work')
@@ -194,7 +194,7 @@ describe('the new-chat pane and the Claude profile', () => {
     await pickRow(/claude · work/i)
     fireEvent.click(screen.getByRole('button', { name: 'Model' }))
     expect(screen.queryByRole('button', { name: /model and effort/i })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'pick remote employee' }))
+    fireEvent.click(screen.getByRole('button', { name: 'pick remote agent' }))
     await send()
     expect(apiMocks.createSession.mock.calls[0][0]).toMatchObject({ employee: 'remote-lead', engine: 'claude' })
   })
@@ -262,7 +262,7 @@ describe('an existing chat and the Claude profile', () => {
     expect(await screen.findByText(/Cannot switch engine or profile while a turn is running/)).toBeTruthy()
   })
 
-  it('offers the rows from the session\'s own employee, whatever employee the new-chat picker holds', async () => {
+  it('offers the rows from the session\'s own agent, whatever agent the new-chat picker holds', async () => {
     // The pane's own session belongs to a remote employee: no rows, even though nothing is picked.
     const remote = renderExisting({ employee: 'remote-lead' })
     fireEvent.click(await screen.findByRole('button', { name: /model and effort/i }))
@@ -320,7 +320,7 @@ describe('an existing chat and the Claude profile', () => {
     expect(apiMocks.updateSession.mock.calls[0][1]).not.toHaveProperty('profile')
   })
 
-  it('shows no profile segment for a remote employee\'s chat', () => {
+  it('shows no profile segment for a remote agent\'s chat', () => {
     renderExisting({ employee: 'remote-lead' })
     expect(chipLabel()).toMatch(/^Model and effort: Claude · Opus/)
   })

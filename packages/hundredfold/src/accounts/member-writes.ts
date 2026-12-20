@@ -36,6 +36,7 @@ import { hasAttemptInFlight } from "../work-items/attempt-evidence.js";
 import { gatewayOwesTurn } from "../sessions/owed-turns.js";
 import { listSessionsByWorkItem } from "../sessions/registry.js";
 import { ownEmployeeRefusal } from "../gateway/member-start.js";
+import { itemForPress, settleArmedPress } from "../gateway/dispatch-schedule-routes.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 
 export const actorOf = (ctx: MemberRouteContext): string => memberIdentity(ctx.principal.userId);
@@ -167,7 +168,7 @@ export async function createTodo(ctx: MemberRouteContext): Promise<void> {
   }
 }
 
-const PATCH_FIELDS = new Set(["title", "body", "priority", "labels", "expectedVersion", "idempotencyKey"]);
+const PATCH_FIELDS = new Set(["title", "body", "priority", "labels", "startAt", "expectedVersion", "idempotencyKey"]);
 
 /** The version a patch is held to: required to change content (as on the operator's route); a labels-only call replaces a set and, like the operator's, needs none. */
 function patchVersion(ctx: MemberRouteContext, body: Record<string, unknown>, input: PatchInput): { expected: number | undefined } | undefined {
@@ -200,12 +201,26 @@ function writePatch(ctx: MemberRouteContext, granted: GrantedTodo, input: PatchI
   }).immediate());
 }
 
-/** `PATCH /api/member/todos/:id`: title, body, priority and labels, in a member-only tree. */
+/** A start date in an edit is one a member may clear on their own personal board, and nothing else: answered when it is anything more. */
+function refusedStartAt(ctx: MemberRouteContext, body: Record<string, unknown>, granted: GrantedTodo): boolean {
+  if (body.startAt === undefined) return false;
+  if (body.startAt !== null) {
+    json(ctx.res, { error: "startAt can only be set by the operator; a member may clear it" }, 403);
+    return true;
+  }
+  return !onOwnPersonalBoard(ctx, initDb(), granted, "Clearing a start date");
+}
+
+/**
+ * `PATCH /api/member/todos/:id`: title, body, priority and labels, in a member-only tree; and on their own personal board, taking off the
+ * start date a repeating Todo's next Todo was made with (the operator's own edit of it, `startAt: null`). Setting a date stays the operator's.
+ */
 export async function patchTodo(ctx: MemberRouteContext): Promise<void> {
   const granted = grantedTodo(ctx, ctx.params.id);
   if (!granted || !requireBoardRole(ctx, granted, "collaborator")) return;
   const body = await readObject(ctx, { strict: true });
   if (!body || refuseUnsupported(ctx, body, PATCH_FIELDS)) return;
+  if (refusedStartAt(ctx, body, granted)) return;
   const input = parsePatch(body);
   if (!input.ok) return json(ctx.res, { error: input.error, code: "todo_invalid_patch" }, 400);
   const version = patchVersion(ctx, body, input.value);
@@ -246,10 +261,10 @@ function takeBack(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, 
     throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
   }
   if (current.status === "in_review" && target === "backlog") {
-    throw new TransitionError("illegal-edge", "A Todo in review is marked done. To send it back to its employee, start the employee again.");
+    throw new TransitionError("illegal-edge", "A Todo in review is marked done. To send it back to its agent, start the agent again.");
   }
   if (somethingRunsOn(current.id)) {
-    throw new TransitionError("conflict", "This Todo is being worked on. Stop its employee in their chat first, then move it.");
+    throw new TransitionError("conflict", "This Todo is being worked on. Stop its agent in their chat first, then move it.");
   }
   return transition(current.id, target, actorOf(ctx), MEMBER_MOVE).item;
 }
@@ -310,7 +325,7 @@ function onOwnPersonalBoard(ctx: MemberRouteContext, db: DatabaseType, granted: 
 function assignRefusal(ctx: MemberRouteContext, db: DatabaseType, item: WorkItem, assignee: unknown): { status: number; body: Record<string, unknown> } | undefined {
   if (assignee === null) return undefined;
   if (typeof assignee !== "string" || !isOwnEmployeeOf(db, assignee, memberIdentity(ctx.principal.userId))) {
-    return { status: 403, body: { error: "A Todo is given to your own employees only", code: "personal_employee" } };
+    return { status: 403, body: { error: "A Todo is given to your own agents only", code: "personal_employee" } };
   }
   const unreached = dispatchRefusal(db, item, assignee, starterOfMember(db, ctx.principal.userId));
   return unreached ? { status: 409, body: { error: unreached.message, code: unreached.code } } : undefined;
@@ -332,7 +347,7 @@ export async function assignTodo(ctx: MemberRouteContext): Promise<void> {
   const body = await readObject(ctx, { strict: true });
   if (!body || refuseUnsupported(ctx, body, new Set(["assignee"]))) return;
   const db = initDb();
-  if (!onOwnPersonalBoard(ctx, db, granted, "Giving a Todo to an employee")) return;
+  if (!onOwnPersonalBoard(ctx, db, granted, "Giving a Todo to an agent")) return;
   const refusal = assignRefusal(ctx, db, granted.item, body.assignee);
   if (refusal) return void json(ctx.res, refusal.body, refusal.status);
   try {
@@ -353,7 +368,7 @@ export async function assignTodo(ctx: MemberRouteContext): Promise<void> {
 /** Why this Todo's employee is not started by this member now, or undefined: not one of their own, not reachable, or assistants that cannot run it. */
 function startRefusal(ctx: MemberRouteContext, db: DatabaseType, item: WorkItem): { status: number; body: Record<string, unknown> } | undefined {
   if (!item.assignee || !isOwnEmployeeOf(db, item.assignee, memberIdentity(ctx.principal.userId))) {
-    return { status: 409, body: { error: "Give the Todo to one of your own employees first", code: "personal_employee" } };
+    return { status: 409, body: { error: "Give the Todo to one of your own agents first", code: "personal_employee" } };
   }
   const refused = dispatchRefusal(db, item, item.assignee, starterOfMember(db, ctx.principal.userId));
   if (refused) return { status: 409, body: { error: refused.message, code: refused.code } };
@@ -371,17 +386,24 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
   const body = await readObject(ctx, { strict: true });
   if (!body || refuseUnsupported(ctx, body, new Set())) return;
   const db = initDb();
-  if (!onOwnPersonalBoard(ctx, db, granted, "Starting an employee")) return;
+  if (!onOwnPersonalBoard(ctx, db, granted, "Starting an agent")) return;
   const start = ctx.deps.startTodo;
   if (!start) return void json(ctx.res, { error: "Starting is not available here" }, 503);
   const item = granted.item;
   const refused = startRefusal(ctx, db, item);
   if (refused) return void json(ctx.res, refused.body, refused.status);
   const by = starterOfMember(db, ctx.principal.userId);
-  const started = start(item, {
+  // As the operator's press is: on a Todo armed to start on its day (a repeating Todo's), Start means now, and a started one is no longer armed
+  // and has no start date left. A date nobody armed still holds it until they clear it.
+  const press = itemForPress(item);
+  const started = start(press.item, {
     actor: actorOf(ctx), userId: ctx.principal.userId, by,
     emitProjectionEvent: (id, action) => announce(ctx, id, action),
   });
+  if (started.ok && press.armed) {
+    settleArmedPress(item, press.armed, press.dateAhead, actorOf(ctx));
+    announce(ctx, item.id, "dispatch-schedule-cancelled");
+  }
   json(ctx.res, toldOfStart(started.body), started.status);
 }
 
@@ -389,6 +411,6 @@ export async function startTodo(ctx: MemberRouteContext): Promise<void> {
 function toldOfStart(body: object): Record<string, unknown> {
   const { sessionId: _sessionId, error, ...told } = body as Record<string, unknown>;
   // A run that is live: plain words, naming neither the employee's file nor a session, and pointing to where its chat is.
-  if (told.code === "TODO_ALREADY_EXECUTING") return { ...told, error: "Your employee is already working on this Todo. To start it again, stop it in its chat under Employees first." };
+  if (told.code === "TODO_ALREADY_EXECUTING") return { ...told, error: "Your agent is already working on this Todo. To start it again, stop it in its chat under Agents first." };
   return typeof error === "string" ? { ...told, error: error.replace(/ in session [0-9a-f-]{36}/gi, "") } : told;
 }

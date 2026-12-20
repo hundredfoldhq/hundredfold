@@ -350,7 +350,7 @@ describe("work-item tools — unit (stub gateway)", () => {
   });
 
   it("assign validates through the route and maps readable 400 near-match errors", async () => {
-    const { calls, ctx } = stub(() => ({ status: 400, body: { error: 'unknown employee "platfrom-dev". Did you mean "platform-dev"? Check find_employees.' } }), "sess-1");
+    const { calls, ctx } = stub(() => ({ status: 400, body: { error: 'unknown agent "platfrom-dev". Did you mean "platform-dev"? Check find_employees.' } }), "sess-1");
     await expect(tool("assign_work_item").handler({ id: "JIN-1", assignee: "platfrom-dev" }, ctx)).rejects.toThrow(
       /Did you mean "platform-dev".*find_employees/,
     );
@@ -549,7 +549,7 @@ describe("work-item tools — integration against the real API + store", () => {
     expect(closed.workItem.status).toBe("done");
   });
 
-  it("lets any employee report status but forbids backlog to done through an agent caller", async () => {
+  it("lets any agent report status but forbids backlog to done through an agent caller", async () => {
     const owner = registry.createSession({ engine: "codex", source: "web", sourceRef: "owner", title: "owner", employee: "platform-dev" });
     const other = registry.createSession({ engine: "codex", source: "web", sourceRef: "other", title: "other", employee: "other-dev" });
 
@@ -785,7 +785,7 @@ describe("work-item relation + label tools (Todos v2 slice 3)", () => {
   it("edit_work_item surfaces the route's authority words verbatim", async () => {
     const { ctx } = stub((call) => {
       if (call.method === "GET") return { status: 200, body: { workItem: { id: "JIN-9", version: 1 } } };
-      return { status: 403, body: { error: 'field "rank" is not editable by employee "platform-dev": assignee, department, rank are operator-only' } };
+      return { status: 403, body: { error: 'field "rank" is not editable by agent "platform-dev": assignee, department, rank are operator-only' } };
     });
     await expect(tool("edit_work_item").handler({ id: "JIN-9", body: "x" }, ctx)).rejects.toThrow(/refused \(403\).*"rank"/);
   });

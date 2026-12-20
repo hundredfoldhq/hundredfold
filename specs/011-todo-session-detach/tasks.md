@@ -26,7 +26,7 @@ Every part:
   - the no-op cases;
   - `NOT_A_ROOT`, `REATTACH_CONFLICT`, `ANCESTOR_DETACHED`, `SESSION_LINKED_ELSEWHERE`, `NOT_DETACHED`;
   - step 5 (brief rows) and step 7b (the X set computed before `delegator_session_id` is cleared; spec 010 rows written with actor `todo-detachment:<wid>`; an already-open operator S→X row is skipped and survives re-attach; re-attach removes only rows with this actor).
-- [x] T003 Concurrency: detach against a delegation to the same employee, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
+- [x] T003 Concurrency: detach against a delegation to the same agent, in both orders (a brief queued first is withdrawn; a delegation that comes after starts a new session), and against `resolveEmployeeSession`.
 - [x] T004 D2a evidence floor: execute-role detaches only, at S's last activity; `latestEvidenceFloorAt` gets its `session_detached` clause; `runsSinceOperatorResume` / `latestOperatorResumeAt` take the same floor; both floor functions return the maximum across their clauses; recovery drops runs with `error = 'detached'`. Required tests:
   - detach an idle S that has an open run and an older failed attempt E (a separate session), run reconcile and recovery: T stays `executing` with no incident;
   - detach S after a newer S2 failed: S2's failure still classifies;

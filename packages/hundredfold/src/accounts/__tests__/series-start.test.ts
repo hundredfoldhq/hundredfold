@@ -14,6 +14,8 @@ vi.mock("../../shared/paths.js", async (original) => ({
   TEMPLATE_DIR: fileURLToPath(new URL("../../../template", import.meta.url)),
 }));
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// A board member's own employee runs held, on an engine version that has passed its check.
+vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => "9.9.9" }));
 
 /**
  * T110: a repeating Todo that starts its employee (call C89). The clock is the test's: the calendar's sweep is given the
@@ -63,6 +65,11 @@ async function make(who: typeof op, body: Record<string, unknown> = {}) {
 }
 const todoOf = (seriesId: string, period: string): string =>
   h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? AND period_start = ?").pluck().get(seriesId, period) as string;
+/** Turn a person's assistants on, as an owner does for a board member: a start of their own employee is judged by it. */
+const allowAssistants = async (userId: string, body: Record<string, unknown> = {}) => {
+  (await import("../../sessions/held/version-gate.js")).writeGate("claude", "9.9.9", "passed");
+  return world.asOwner(h, s.op, "PUT", `/api/people/${userId}/employee-allowance`, { limitUsd: 100, engines: ["claude"], models: ["sonnet"], ...body });
+};
 const armOf = (todoId: string) => schedule.armedDispatchOf(h.db, todoId);
 
 beforeAll(async () => {
@@ -88,7 +95,7 @@ beforeEach(() => {
 afterEach(() => { vi.setSystemTime(new Date(at(MONDAY, "08:00"))); });
 
 describe("when each one starts", () => {
-  it("starts the employee as the day begins, once, for nobody, with no block and no auto-schedule", async () => {
+  it("starts the agent as the day begins, once, for nobody, with no block and no auto-schedule", async () => {
     const created = await make(op);
     const todo = todoOf(created.id, MONDAY);
     expect(armOf(todo)).toMatchObject({ armedBy: `series:${created.id}`, at: at(MONDAY, "00:00") });
@@ -192,7 +199,7 @@ describe("when it starts nobody", () => {
     expect(startedIds()).toEqual([wednesday]);
   });
 
-  it("makes its Todo all the same and starts nobody when the employee has gone, and says why once on the Todo", async () => {
+  it("makes its Todo all the same and starts nobody when the agent has gone, and says why once on the Todo", async () => {
     w.writeEmployee("ops", "temp-hand");
     await w.reloadOrg(h);
     const created = await make(op, { template: { title: "Tidy", assignee: "temp-hand", autoStart: true }, fixedTime: "09:30" });
@@ -235,8 +242,8 @@ describe("judged each time it fires", () => {
     await fireWithout(() => sql("UPDATE calendar_series SET board = ?", s.opBoard), /can no longer read the board/, {}, sam);
   });
 
-  it("when the Todo no longer names an employee, or is not open", async () => {
-    await fireWithout(() => sql("UPDATE work_items SET assignee = NULL WHERE source_ref LIKE 'calendar-series:%'"), /names no employee/);
+  it("when the Todo no longer names an agent, or is not open", async () => {
+    await fireWithout(() => sql("UPDATE work_items SET assignee = NULL WHERE source_ref LIKE 'calendar-series:%'"), /names no agent/);
     for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) sql(`DELETE FROM ${table}`);
     await fireWithout(() => sql("UPDATE work_items SET status = 'executing' WHERE source_ref LIKE 'calendar-series:%' AND status = 'backlog'"), /executing, not backlog/);
   });
@@ -252,18 +259,18 @@ describe("judged each time it fires", () => {
     expect(JSON.stringify(events(two.todo, "dispatch_schedule_skipped"))).not.toContain(s.opBoard);
   });
 
-  it("when the Todo has been given to the employee of another person, on a board its person may write on", async () => {
-    await fireWithout(() => sql("UPDATE work_items SET assignee = ? WHERE source_ref LIKE 'calendar-series:%'", s.planner), /not its repeating Todo's person's own employee/, {}, sam);
+  it("when the Todo has been given to the agent of another person, on a board its person may write on", async () => {
+    await fireWithout(() => sql("UPDATE work_items SET assignee = ? WHERE source_ref LIKE 'calendar-series:%'", s.planner), /not its repeating Todo's person's own agent/, {}, sam);
   });
 
-  it("when its person has stopped being an active owner, for an employee that is not theirs", async () => {
+  it("when its person has stopped being an active owner, for an agent that is not theirs", async () => {
     // Made while they were an owner, on a board others read, naming the company's employee: a member's calendar starts only their own.
     await fireWithout(() => sql("UPDATE users SET instance_role = 'member' WHERE id = ?", s.other.id), /board member's/,
       { board: "ops", template: { title: "Plan", assignee: "alice", autoStart: true } }, sam);
     sql("UPDATE users SET instance_role = 'owner' WHERE id = ?", s.other.id);
   });
 
-  it("when the employee is no longer of the personal department, or the Todo is no longer on its board", async () => {
+  it("when the agent is no longer of the personal department, or the Todo is no longer on its board", async () => {
     const ownBoard = { board: s.opBoard, template: { title: "Plan", assignee: s.planner, autoStart: true } };
     const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", s.opBoard, `${s.planner}.yaml`);
     const kept = fs.readFileSync(file, "utf-8");
@@ -275,19 +282,19 @@ describe("judged each time it fires", () => {
     for (const table of ["calendar_series", "calendar_occurrences", "work_item_dispatch_schedules"]) sql(`DELETE FROM ${table}`);
     starts = [];
     // The Todo was moved off the personal board: a personal employee is reached by a repeating Todo on its own board and nowhere else.
-    await fireWithout(() => sql("UPDATE work_items SET department = 'ops' WHERE source_ref LIKE 'calendar-series:%'"), /one of a person's own employees/, ownBoard);
+    await fireWithout(() => sql("UPDATE work_items SET department = 'ops' WHERE source_ref LIKE 'calendar-series:%'"), /one of a person's own agents/, ownBoard);
   });
 });
 
 describe("saving one", () => {
-  it("needs an employee to start", async () => {
+  it("needs an agent to start", async () => {
     const reply = await op("POST", "/api/calendar/series", { board: "ops", template: { title: "x", autoStart: true }, rule: { freq: "daily", interval: 1 }, kind: "skippable" });
     expect(reply.status).toBe(400);
     expect(reply.body.error).toMatch(/template.autoStart needs template.assignee/);
     expect((await op("POST", "/api/calendar/series", { board: "ops", template: { title: "x", autoStart: "yes" }, rule: { freq: "daily", interval: 1 }, kind: "skippable" })).status).toBe(400);
   });
 
-  it("on a personal board takes only an employee of that department, else 409 personal_board", async () => {
+  it("on a personal board takes only an agent of that department, else 409 personal_board", async () => {
     const body = (assignee: string) => ({ board: s.opBoard, template: { title: "Plan", assignee, autoStart: true }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0 });
     for (const outside of [s.outsider, s.sams, s.members, s.stray]) {
       const reply = await op("POST", "/api/calendar/series", body(outside));
@@ -299,7 +306,7 @@ describe("saving one", () => {
     expect(quiet.status).toBe(201);
   });
 
-  it("starts a personal employee on its own board, through the same rules as pressing Dispatch", async () => {
+  it("starts a personal agent on its own board, through the same rules as pressing Dispatch", async () => {
     const created = await make(op, { board: s.opBoard, template: { title: "Plan the day", assignee: s.planner, autoStart: true } });
     expect(pass(at(MONDAY, "08:00")).fired).toBe(1);
     expect(startedIds()).toEqual([todoOf(created.id, MONDAY)]);
@@ -333,7 +340,7 @@ describe("saving one", () => {
     expect(refused.status).toBeGreaterThanOrEqual(400);
   });
 
-  it("is refused for a save that changes only its board, to a personal board whose department its employee is not of", async () => {
+  it("is refused for a save that changes only its board, to a personal board whose department its agent is not of", async () => {
     const created = await make(op);
     const moved = await op("PATCH", `/api/calendar/series/${created.id}`, { board: s.opBoard });
     expect([moved.status, moved.body.code ?? moved.body.error]).toEqual([409, "personal_board"]);
@@ -351,7 +358,7 @@ describe("saving one", () => {
     expect(on.body.error).toMatch(/operator's to set/);
   });
 
-  it("is the operator's to switch on even where an employee is already named", async () => {
+  it("is the operator's to switch on even where an agent is already named", async () => {
     const made = await member("POST", "/api/calendar/series", {
       board: s.memberBoard, template: { title: "Read" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
     });
@@ -363,7 +370,132 @@ describe("saving one", () => {
   });
 });
 
-describe("a chat that may not reach a personal employee", () => {
+describe("a board member's own employee on their own repeating Todo", () => {
+  const series = (body: Record<string, unknown> = {}) => ({
+    board: s.memberBoard, template: { title: "Read", assignee: s.members, autoStart: true }, rule: { freq: "daily", interval: 1 }, kind: "skippable",
+    startsOn: MONDAY, leadMin: 0, ...body,
+  });
+  const memberId = (): string => s.member.userId;
+  const reasonOf = (todo: string): string | undefined => events(todo, "dispatch_schedule_skipped")[0]?.detail?.reason as string | undefined;
+  const state = (id: string) => ((h.db.prepare("SELECT template FROM calendar_series WHERE id = ?").pluck().get(id) as string) && JSON.parse(h.db.prepare("SELECT template FROM calendar_series WHERE id = ?").pluck().get(id) as string));
+  afterEach(async () => { await world.asOwner(h, s.op, "DELETE", `/api/people/${memberId()}/employee-allowance`); });
+
+  it("may name their own employee and switch the start on, on their own personal board", async () => {
+    const made = await member("POST", "/api/calendar/series", series());
+    expect(made.status, made.text).toBe(201);
+    expect(made.body.series.template).toMatchObject({ assignee: s.members, autoStart: true });
+    // And take it off again, as before.
+    const off = await member("PATCH", `/api/calendar/series/${made.body.series.id}`, { template: { assignee: null, autoStart: false } });
+    expect(off.status, off.text).toBe(200);
+    const back = await member("PATCH", `/api/calendar/series/${made.body.series.id}`, { template: { assignee: s.members, autoStart: true } });
+    expect(back.status, back.text).toBe(200);
+    expect(state(made.body.series.id)).toMatchObject({ assignee: s.members, autoStart: true });
+  });
+
+  it("is refused any other employee in the words it always had: a company one, another person's, the operator's", async () => {
+    for (const other of ["alice", s.sams, s.planner]) {
+      const made = await member("POST", "/api/calendar/series", series({ template: { title: "Read", assignee: other, autoStart: true } }));
+      expect([other, made.status, made.body.error]).toEqual([other, 400, "template.assignee is the operator's to set"]);
+      const quiet = await member("POST", "/api/calendar/series", series({ template: { title: "Read", assignee: other } }));
+      expect([other, quiet.status, quiet.body.error]).toEqual([other, 400, "template.assignee is the operator's to set"]);
+    }
+    expect((await member("GET", "/api/calendar/series")).body.series).toEqual([]);
+  });
+
+  it("is refused the switch for an employee that was named before: not theirs to turn on", async () => {
+    const made = await member("POST", "/api/calendar/series", series({ template: { title: "Read" } }));
+    h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', ?) WHERE id = ?").run(s.sams, made.body.series.id);
+    const on = await member("PATCH", `/api/calendar/series/${made.body.series.id}`, { template: { autoStart: true } });
+    expect([on.status, on.body.error]).toEqual([400, "template.autoStart is the operator's to set"]);
+  });
+
+  it("is refused the start with no employee to start, and an employee on a board that is not their personal one", async () => {
+    const none = await member("POST", "/api/calendar/series", series({ template: { title: "Read", autoStart: true } }));
+    expect([none.status, none.body.error]).toEqual([400, expect.stringMatching(/autoStart needs template.assignee/)]);
+    const elsewhere = await member("POST", "/api/calendar/series", series({ board: "ops" }));
+    expect(elsewhere.status).toBeGreaterThanOrEqual(400);
+    const kept = await member("POST", "/api/calendar/series", series());
+    expect(kept.status, kept.text).toBe(201);
+    const moved = await member("PATCH", `/api/calendar/series/${kept.body.series.id}`, { board: "ops" });
+    expect(moved.status).toBeGreaterThanOrEqual(400);
+    expect((await member("GET", "/api/calendar/series")).body.series.find((one: { id: string }) => one.id === kept.body.series.id).board).toBe(s.memberBoard);
+  });
+
+  it("is unchanged for the operator, who names any employee on a board of theirs", async () => {
+    const made = await op("POST", "/api/calendar/series", series({ board: "ops", template: { title: "Read", assignee: "alice", autoStart: true } }));
+    expect(made.status, made.text).toBe(201);
+  });
+
+  it("starts their employee when it fires, once, for nobody, when their assistants can take the turn", async () => {
+    expect((await allowAssistants(memberId())).status).toBe(200);
+    const made = await member("POST", "/api/calendar/series", series({ fixedTime: "09:30" }));
+    expect(made.status, made.text).toBe(201);
+    const todo = todoOf(made.body.series.id, MONDAY);
+    expect(pass(at(MONDAY, "09:30")).fired).toBe(1);
+    expect(startedIds()).toEqual([todo]);
+    expect(starts[0]!.opts).toMatchObject({ by: { kind: "hook", series: `user:${memberId()}` }, behind: ["nobody"] });
+    expect(pass(at(MONDAY, "09:31")).fired).toBe(0);
+    expect(startedIds()).toEqual([todo]);
+  });
+
+  it.each([
+    ["their assistants are not turned on", async () => undefined, /not turned on/],
+    ["the limit is reached", async () => { await allowAssistants(memberId(), { limitUsd: 0 }); }, /limit/i],
+    ["its model is no longer ticked", async () => { await allowAssistants(memberId(), { models: ["opus"] }); }, /model/],
+  ])("is refused when %s: the reason is on the Todo, once, and nothing starts", async (_why, stop, words) => {
+    const made = await member("POST", "/api/calendar/series", series({ fixedTime: "09:30" }));
+    expect(made.status, made.text).toBe(201);
+    const todo = todoOf(made.body.series.id, MONDAY);
+    await stop();
+    pass(at(MONDAY, "09:30"));
+    pass(at(MONDAY, "09:31"));
+    expect(startedIds()).toEqual([]);
+    expect(events(todo, "dispatch_schedule_skipped")).toHaveLength(1);
+    expect(reasonOf(todo)).toMatch(words);
+    expect(store.getWorkItem(todo)!.status).toBe("backlog");
+  });
+});
+
+describe("a board member who may write on a shared board", () => {
+  let collab: Awaited<ReturnType<BoardHarness["join"]>>;
+  let own: string;
+  let personal: string;
+  const as = (method: string, url: string, body?: unknown) => h.as(collab, method, url, body);
+  const shape = (autoStart: boolean) => ({
+    board: personal, template: { title: "Read", assignee: own, autoStart }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
+  });
+
+  beforeAll(async () => {
+    collab = await h.join("dana-series@example.test", "collaborator", "ops", "Dana");
+    await allowAssistants(collab.userId);
+    await w.reloadOrg(h);
+    const made = await as("POST", "/api/member/employees", { displayName: "Reader", persona: "Reads.", engine: "claude", model: "sonnet" });
+    expect(made.status, made.text).toBe(201);
+    own = made.body.employee.name;
+    personal = (await as("GET", "/api/member/boards/personal")).body.department;
+    expect((await as("PATCH", "/api/calendar/settings", { enabled: true })).status).toBe(200);
+  }, 60_000);
+
+  it.each([[false], [true]])("cannot carry their own employee to the shared board by moving the repeat (start %s)", async (autoStart) => {
+    const made = await as("POST", "/api/calendar/series", shape(autoStart));
+    expect(made.status, made.text).toBe(201);
+    const moved = await as("PATCH", `/api/calendar/series/${made.body.series.id}`, { board: "ops", confirm: true });
+    expect([moved.status, moved.body.error]).toEqual([400, "template.assignee is the operator's to set"]);
+    const kept = (await as("GET", "/api/calendar/series")).body.series.find((one: { id: string }) => one.id === made.body.series.id);
+    expect(kept.board).toBe(personal);
+  });
+
+  it("may move it with the employee taken off, and is refused naming theirs on the shared board", async () => {
+    const made = await as("POST", "/api/calendar/series", shape(false));
+    const named = await as("POST", "/api/calendar/series", { ...shape(false), board: "ops" });
+    expect([named.status, named.body.error]).toEqual([400, "template.assignee is the operator's to set"]);
+    const moved = await as("PATCH", `/api/calendar/series/${made.body.series.id}`, { board: "ops", confirm: true, template: { assignee: null } });
+    expect(moved.status, moved.text).toBe(200);
+    expect(moved.body.series.board).toBe("ops");
+  });
+});
+
+describe("a chat that may not reach a personal agent", () => {
   const path = (id?: string) => (id ? `/api/calendar/series/${id}` : "/api/calendar/series");
   async function chatBehind(rows: "none" | "unrecorded" | "operator"): Promise<Record<string, string>> {
     const registry = await import("../../sessions/registry.js");
@@ -387,7 +519,7 @@ describe("a chat that may not reach a personal employee", () => {
     board: s.opBoard, template: { title: "Plan", assignee, autoStart }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
   });
 
-  it("cannot make a repeat that starts a person's own employee: no row, and from before the records, as delegating is refused", async () => {
+  it("cannot make a repeat that starts a person's own agent: no row, and from before the records, as delegating is refused", async () => {
     for (const rows of ["none", "unrecorded"] as const) {
       const refused = await asChat(await chatBehind(rows), "POST", path(), own(s.planner));
       expect([rows, refused.status, refused.body.code]).toEqual([rows, 409, "personal_employee"]);
@@ -397,7 +529,7 @@ describe("a chat that may not reach a personal employee", () => {
     expect(allowed.status, allowed.text).toBe(201);
   });
 
-  it("cannot switch it on for one, nor change the employee to one", async () => {
+  it("cannot switch it on for one, nor change the agent to one", async () => {
     await w.makePersonalEmployee(h, s.opBoard, "@operator", "planner2");
     await w.reloadOrg(h);
     const quiet = await op("POST", path(), own(s.planner, false));
@@ -416,7 +548,7 @@ describe("a chat that may not reach a personal employee", () => {
 });
 
 describe("a board member's calendar", () => {
-  it("makes its Todo and starts nobody, whoever gave it the employee, and the member can change the words", async () => {
+  it("makes its Todo and starts nobody, whoever gave it the agent, and the member can change the words", async () => {
     const made = await member("POST", "/api/calendar/series", {
       board: s.memberBoard, template: { title: "Read" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", startsOn: MONDAY, leadMin: 0,
     });
@@ -438,7 +570,7 @@ describe("a board member's calendar", () => {
     expect(startedIds()).toEqual([]);
   });
 
-  it("makes its Todo and starts nobody for an owner made a member, whatever company employee it named before", async () => {
+  it("makes its Todo and starts nobody for an owner made a member, whatever company agent it named before", async () => {
     const created = await make(sam, { board: "ops", template: { title: "Plan", assignee: "alice", autoStart: true }, fixedTime: "09:30" });
     const todo = todoOf(created.id, MONDAY);
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
@@ -452,10 +584,11 @@ describe("a board member's calendar", () => {
     }
   });
 
-  it("starts the employee of an owner made a member, now a member's own, for them alone (held, as every one of theirs is)", async () => {
+  it("starts the agent of an owner made a member, now a member's own, for them alone (held, as every one of theirs is)", async () => {
     const created = await make(sam, { board: s.otherBoard, template: { title: "Plan", assignee: s.sams, autoStart: true }, fixedTime: "09:30" });
     const todo = todoOf(created.id, MONDAY);
     h.db.prepare("UPDATE users SET instance_role = 'member' WHERE id = ?").run(s.other.id);
+    await allowAssistants(s.other.id);
     try {
       pass(at(MONDAY, "09:30"));
       expect(startedIds()).toEqual([todo]);
@@ -469,7 +602,7 @@ describe("a board member's calendar", () => {
 describe("changing the series", () => {
   const patch = (id: string, body: Record<string, unknown>) => op("PATCH", `/api/calendar/series/${id}`, body);
 
-  it("moves what has not been started to the new time and the new employee, and leaves a started one alone", async () => {
+  it("moves what has not been started to the new time and the new agent, and leaves a started one alone", async () => {
     w.writeEmployee("ops", "bob");
     await w.reloadOrg(h);
     const created = await make(op, { fixedTime: "09:30" });
@@ -527,7 +660,7 @@ describe("changing the series", () => {
   }
   const startOf = (id: string) => store.getWorkItem(id)?.startAt;
 
-  it("does not replace a dispatch somebody set by hand on one, and leaves its time and employee as they are", async () => {
+  it("does not replace a dispatch somebody set by hand on one, and leaves its time and agent as they are", async () => {
     const { created, first, second } = await threeOpen();
     schedule.armDispatchSchedule(h.db, first, "operator", null);
     expect((await patch(created.id, { fixedTime: "11:00", template: { assignee: "bob" } })).status).toBe(200);
@@ -558,7 +691,7 @@ describe("changing the series", () => {
     expect(armOf(third)).toMatchObject({ armedBy: `series:${created.id}`, at: at("2027-01-06", "16:00") });
   });
 
-  it("does not hand a Todo to a new employee when somebody had already given it to another", async () => {
+  it("does not hand a Todo to a new agent when somebody had already given it to another", async () => {
     const { created, second, third } = await threeOpen();
     store.updateWorkItem(third, { assignee: "bob" }, "operator");
     expect((await patch(created.id, { template: { assignee: "carol" } })).status).toBe(200);
@@ -724,7 +857,7 @@ describe("what today's series editor sends", () => {
     fixedTime: "09:30", kind: "skippable", startsOn: MONDAY, endsOn: null, paused: false,
   });
 
-  it("keeps the switch, the employee and the armed starts when only its words change", async () => {
+  it("keeps the switch, the agent and the armed starts when only its words change", async () => {
     const created = await make(op, { fixedTime: "09:30" });
     const todo = todoOf(created.id, MONDAY);
     const saved = await patch(created.id, editorBody("Daily standup, renamed"));
@@ -735,7 +868,7 @@ describe("what today's series editor sends", () => {
     expect(startedIds()).toEqual([todo]);
   });
 
-  it("answers clearly, and changes nothing, when it hands the Todos to nobody while they start an employee", async () => {
+  it("answers clearly, and changes nothing, when it hands the Todos to nobody while they start an agent", async () => {
     const created = await make(op, { fixedTime: "09:30" });
     const todo = todoOf(created.id, MONDAY);
     const refused = await patch(created.id, editorBody("Daily standup", true));

@@ -96,7 +96,7 @@ async function todoFor(board: string, employee: string | undefined, title = "Pla
 const employeesOn = (id: string): Array<string | null> => registry.listSessionsByWorkItem(id).map((session) => session.employee);
 const boardOf = (id: string) => store.getWorkItem(id)!.department;
 
-describe("the table of routes that hand work to an employee", () => {
+describe("the table of routes that hand work to an agent", () => {
   it("is read from the source, and each route has its case here", () => {
     const routes = startRoutes();
     expect(routes.length).toBeGreaterThan(6);
@@ -106,8 +106,8 @@ describe("the table of routes that hand work to an employee", () => {
 
 /** The routes of the table, once with the outside employee and once with the person's own, by the person on their own board. */
 describe.each([
-  ["an outside employee", "alice", false],
-  ["one of the person's own employees", PERSONAL, true],
+  ["an outside agent", "alice", false],
+  ["one of the person's own agents", PERSONAL, true],
 ] as const)("%s, on a Todo of the personal board", (_label, employee, own) => {
   it("is started by Dispatch only when it is the person's own, and with no Todo Dispatcher between", async () => {
     const id = await todoFor(s.opBoard, employee);
@@ -165,7 +165,7 @@ describe.each([
   });
 });
 
-describe("a personal employee is reached by no other route, and by nobody else", () => {
+describe("a personal agent is reached by no other route, and by nobody else", () => {
   it("is not started by the board walk, auto-start or a sweep", async () => {
     const id = await todoFor(s.opBoard, PERSONAL);
     const { startTodoDispatcher } = await import("../../gateway/todo-dispatch.js");
@@ -173,12 +173,12 @@ describe("a personal employee is reached by no other route, and by nobody else",
     const { noAutoStartReason } = await import("../../board-walk/board.js");
     expect(noAutoStartReason(store.getWorkItem(id)!)).toBe("on a personal board");
     const shared = await todoFor("ops", PERSONAL);
-    expect(noAutoStartReason(store.getWorkItem(shared)!)).toBe("assigned to a personal employee");
+    expect(noAutoStartReason(store.getWorkItem(shared)!)).toBe("assigned to a personal agent");
     expect(startTodoDispatcher(store.getWorkItem(shared)!, h.context, {})).toMatchObject({ ok: false, status: 409 });
     expect([employeesOn(id), employeesOn(shared)]).toEqual([[], []]);
   });
 
-  it("is reached by another of the person's own, and by no outside employee's session and no other person's", async () => {
+  it("is reached by another of the person's own, and by no outside agent's session and no other person's", async () => {
     // On the personal board the others cannot even read the Todo; on a shared one they can, and are refused the employee.
     const mine = await todoFor(s.opBoard, SECOND);
     const shared = await todoFor("ops", undefined, "Shared, to be given");
@@ -206,7 +206,7 @@ describe("a personal employee is reached by no other route, and by nobody else",
     expect(dispatchRefusal(h.db, mine, PERSONAL)?.code).toBe("personal_employee");
   });
 
-  it("is started in a new chat only by its person and their own employees", async () => {
+  it("is started in a new chat only by its person and their own agents", async () => {
     const chatOf = (who: "op" | "other" | "gateway") =>
       who === "gateway" ? h.operator("POST", "/api/sessions", { employee: PERSONAL, prompt: "hello" })
         : (who === "op" ? op : other)("POST", "/api/sessions", { employee: PERSONAL, prompt: "hello" });
@@ -219,7 +219,7 @@ describe("a personal employee is reached by no other route, and by nobody else",
   });
 });
 
-describe("a shared Todo given to a personal employee", () => {
+describe("a shared Todo given to a personal agent", () => {
   it("stays on its own board, whoever gave it, and by every route that gives one", async () => {
     const assigned = await todoFor("ops", PERSONAL);
     expect([boardOf(assigned), store.getWorkItem(assigned)!.assignee]).toEqual(["ops", PERSONAL]);

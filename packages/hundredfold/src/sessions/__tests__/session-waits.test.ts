@@ -42,7 +42,7 @@ function build(sessions: Session[], overrides: Partial<SessionWaitsInput> = {}) 
 const sessionItems = (response: ReturnType<typeof build>) => response.items.filter((item) => item.kind === "session");
 
 describe("buildSessionWaits", () => {
-  it("lists a monitor and two delegated children with their employee, relation and status", () => {
+  it("lists a monitor and two delegated children with their agent, relation and status", () => {
     const sessions = [
       session("root", { lastActivity: at(-10) }),
       session("dev", { parentSessionId: "root", employee: "builder", workItemId: "TODO-1", status: "running", createdAt: at(-20) }),

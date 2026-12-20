@@ -337,12 +337,25 @@ export interface MemberChatMessageWire {
   content: string
   timestamp: number | string
   queued?: true
+  /** An answer its turn did not finish: the employee was removed while it was being written. */
+  cutOff?: true
+}
+
+/**
+ * The words a running turn has written so far, when a read is made while it runs. `block` and `text` are the text block being written, whole,
+ * to be joined with `chat:delta` by `streamBlock` and `offset`; `before` is the turn's earlier text blocks, oldest first.
+ */
+export interface MemberChatLiveWire {
+  block: number
+  text: string
+  before?: string[]
 }
 
 export interface MemberChatOpenWire {
   chat: MemberChatWire
   messages: MemberChatMessageWire[]
   hasOlder: boolean
+  liveStream?: MemberChatLiveWire
 }
 
 /** A refusal the gateway words for the member: the limit reached, their employees off, and the like. `code` says which. */

@@ -58,7 +58,7 @@ export function validateEmployeeClaudeConfigDir(
   if (raw === undefined) return undefined;
   if (typeof raw !== "string" || !raw.trim()) return "claudeConfigDir must be a non-empty path";
   if (employee.remoteHost) {
-    return "claudeConfigDir is for local employees; a remote employee names its profile with remoteClaudeConfigDir";
+    return "claudeConfigDir is for local agents; a remote agent names its profile with remoteClaudeConfigDir";
   }
   const value = raw.trim();
   if (value.startsWith("~")) return `claudeConfigDir "${value}" must be an absolute path, not home-relative`;

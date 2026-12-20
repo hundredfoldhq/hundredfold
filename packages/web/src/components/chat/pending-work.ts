@@ -92,6 +92,7 @@ export function joinParts(parts: string[]): string {
  */
 export function answerCaption(outcome: string | undefined, work: PendingWork | null): string {
   if (outcome === 'error') return 'Turn failed'
+  if (outcome === 'cut-off') return 'Cut off'
   if (!work) return 'Final answer'
   return pendingCaption(work)
 }

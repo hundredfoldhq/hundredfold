@@ -44,7 +44,7 @@ describe("matchesHook", () => {
     expect(fits({ label: "a" }, basePayload({ todo: { ...payload.todo, labels: [] } }))).toBe(false);
   });
 
-  it("matches the actor by kind or by employee slug", () => {
+  it("matches the actor by kind or by agent slug", () => {
     const employee = basePayload({ actor: { raw: "session:s1", kind: "employee", employee: "merger", sessionId: "s1" } });
     expect(fits({ actor: "employee" }, employee)).toBe(true);
     expect(fits({ actor: "merger" }, employee)).toBe(true);

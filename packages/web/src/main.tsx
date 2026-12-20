@@ -7,6 +7,7 @@ import { ContributedRoute } from './routes/contributed-route'
 import { registerHostNavigator } from './plugins/sdk/host-bridge'
 import { lazyRoute } from './lib/lazy-route'
 import { registerRoutePrefetch } from './lib/route-prefetch'
+import { queryClient } from './lib/query-client'
 import { startKeyboardInset } from './platform'
 import { RouteLoading } from './components/route-loading'
 import { RouteFailure } from './components/route-failure'
@@ -14,6 +15,7 @@ import { PublicShell } from './routes/auth/public-shell'
 import { AriaRouter } from './components/ui/aria-router'
 import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
 import { WorkspaceShell } from './components/shell/workspace-shell'
+import { opensOnCalendar } from './components/shell/shell-section'
 import { CronPage, LimitsPage, StatisticsPage, LogsPage, AutoDispatchPage, HooksPage, MorePage, NotesPage, OrgPage, PAGE_ROUTE_ELEMENTS, RESERVED_SEGMENTS, SettingsPage, SkillsPage } from './components/shell/page-routes'
 import { APP_ROUTES, type AppRouteId } from './lib/app-routes'
 import type { NativeGatewayProfiles, NativeGatewayProfilesSnapshot } from './lib/native-gateway-profiles'
@@ -38,6 +40,13 @@ registerRoutePrefetch('/cron', CronPage.prefetch)
 registerRoutePrefetch('/todos', async () => {
   await Promise.all([ChatPage.prefetch(), import('./routes/todos/board/todos-tab-view')])
 })
+let calendarWarm: typeof import('./routes/calendar/warm') | undefined
+const loadCalendarWarm = async () => (calendarWarm ??= await import('./routes/calendar/warm'))
+// Once its code is here the reads go out in the caller's own turn: a browser keeps six connections to the gateway, so a read made
+// a moment after six others waits for one of them to end.
+registerRoutePrefetch('/calendar', async () => (calendarWarm ?? await loadCalendarWarm()).warmCalendar(queryClient))
+// The code is fetched while the gateway is still being asked who this is, so that it is here when that is known.
+if (opensOnCalendar(window.location.pathname)) void loadCalendarWarm().catch(() => {})
 registerRoutePrefetch('/notes', NotesPage.prefetch)
 registerRoutePrefetch('/logs', LogsPage.prefetch)
 registerRoutePrefetch('/limits', LimitsPage.prefetch)

@@ -106,7 +106,7 @@ describe("every route to done archives a top-level Todo's tree", () => {
     expect(events.filter((e) => e.event === "session:updated").length).toBeGreaterThanOrEqual(3);
   });
 
-  it("an employee granted closeTodos, from review", async () => {
+  it("an agent granted closeTodos, from review", async () => {
     const t = await tree("Closer", "in_review");
     transition(t.child.id, "done", "operator", { human: true });
     const closer = await sessionOf("closer-dev");
@@ -580,7 +580,7 @@ describe("POST /api/work-items/archive-done-sessions", () => {
     }
   });
 
-  it("is refused to a session of an employee, to a department-scoped session, and to the remote MCP connector", async () => {
+  it("is refused to a session of an agent, to a department-scoped session, and to the remote MCP connector", async () => {
     const plain = await sessionOf("owner-dev");
     const plainRes = await as(plain.id)("POST", "/api/work-items/archive-done-sessions", { dryRun: true });
     expect(plainRes.status).toBe(403);

@@ -177,7 +177,7 @@ No violations; Complexity Tracking is empty.
   session is linked to T, or a `view:` tab opened from T. Group membership is computed, not stored.
   Members are kept adjacent in their strip, headed by the Todo tab when it is there.
 - **D15 Consoles.** "Consoles" is the UI word for terminal sessions (A2). The sidebar groups them by
-  host, with status, New console (today's host menu) and search. There are no employee-owned
+  host, with status, New console (today's host menu) and search. There are no agent-owned
   consoles (Out of scope).
 - **D16 Scheduling UI.** Send-later and dispatch-later are on `feat/scheduled-dispatch-send-later`,
   which conflicts with the viewer branch on gateway files and is not merged here. If it is on

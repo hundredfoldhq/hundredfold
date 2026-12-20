@@ -78,7 +78,7 @@ fi
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && { [[ $# -eq 0 ]] || printf '%s\n' "$@" | grep -Eq '^(skills|skill-detail|cron|cron-detail|notes|notes-editor|hooks)$'; }; then
   export HUNDREDFOLD_CAPTURE_SEED_PAGES=1
 fi
-# The Cron page's repeating Todos that start an employee need the calendar on, the seeded org (whom they start), the cron fixtures and the series (seed.mjs).
+# The Cron page's repeating Todos that start an agent need the calendar on, the seeded org (whom they start), the cron fixtures and the series (seed.mjs).
 if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^cron-series$'; then
   export HUNDREDFOLD_CAPTURE_SEED_PAGES=1 HUNDREDFOLD_CAPTURE_SEED_ORG=1 HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_CRON_SERIES=1
 fi
@@ -113,7 +113,7 @@ if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '
   export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_REPEATS=1
 fi
 # The Planned line's screens read a Todo planned over three days, one with no plan and one a repeating Todo made (seed.mjs).
-if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "planned-live.mjs" ]] || { [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^todo-planned-'; }; then
+if [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" =~ ^(planned|repeat)-live\.mjs$ ]] || { [[ "${HUNDREDFOLD_CAPTURE_TOOL:-capture.mjs}" == "capture.mjs" ]] && printf '%s\n' "$@" | grep -Eq '^todo-planned-'; }; then
   export HUNDREDFOLD_CAPTURE_SEED_CALENDAR=1 HUNDREDFOLD_CAPTURE_SEED_PLANNED=1
 fi
 "$NODE_BIN" "$CAPTURE_DIR/seed.mjs" db "$SANDBOX_HOME" "$REPO"

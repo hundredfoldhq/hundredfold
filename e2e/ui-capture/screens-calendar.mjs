@@ -62,7 +62,7 @@ const CLOSING = {
   chatsActingForNobody: 2,
   resetLinks: 0,
   ownBrowsers: [{ id: 'd2', name: 'Laptop', lastSeenAt: '2026-12-15T09:30:00.000Z' }],
-  cannotStop: 'This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway\'s machine, in its database or its configuration, or by asking an employee that has a shell to look there. Somebody who sets out to read another person\'s things should be a board member, not an owner.',
+  cannotStop: 'This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway\'s machine, in its database or its configuration, or by asking an agent that has a shell to look there. Somebody who sets out to read another person\'s things should be a board member, not an owner.',
 }
 const asOwnerAccount = (setting, principal = OWNER) => async (page) => {
   await page.route('**/api/auth/state', async (route) => {
@@ -216,7 +216,7 @@ export const GRID_SCREENS = [
     ...GRID,
     name: 'calendar-preferred-editor',
     viewports: ['desktop'],
-    title: 'The repeat editor: Around a time, next to At a fixed time, and how far it may move',
+    title: 'The repeat editor: a preferred time, and how far it may move',
     prepare: async (page) => {
       await openCalendarSection(page)
       const place = page.getByRole('complementary', { name: 'Calendar' })
@@ -227,13 +227,14 @@ export const GRID_SCREENS = [
       const dialog = page.getByRole('dialog', { name: 'New repeating Todo' })
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByLabel('Title').fill('Walk the dog')
-      // A build from before the preferred time has no such switch: the editor is photographed with what it has.
+      // A build from before the editor had the Todo rail's rows has a switch for it instead.
       const around = dialog.getByRole('switch', { name: 'Around a time' })
       if (await around.count()) {
         await around.click({ force: true })
         await dialog.getByTestId('series-preferred-time').fill('12:30')
       } else {
-        await dialog.getByRole('switch', { name: 'At a fixed time' }).click({ force: true })
+        await dialog.getByRole('button', { name: /^Preferred time/ }).click()
+        await dialog.getByTestId('schedule-preferred-time').fill('12:30')
       }
       await page.mouse.move(700, 450)
       await page.waitForTimeout(500)

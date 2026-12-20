@@ -1,4 +1,4 @@
-# Research: Department-Scoped Employees and Per-Employee Claude Profiles
+# Research: Department-Scoped Agents and Per-Agent Claude Profiles
 
 Read against `origin/main` at `60e675d6`, and re-verified at `3c032251` for every row spec.md
 and plan.md cite. The "Departments today", "Claude profiles" and "Remote targets" sections
@@ -8,12 +8,12 @@ they start with `packages/`.
 **After the operator's decisions (2026-10-05):**
 
 - Q1 = A: no sandbox in this feature.
-- Q6 = b: existing employees read as today.
+- Q6 = b: existing agents read as today.
 
 **After the operator's decisions (2026-10-06):**
 
 - D1: the department is the unit of scope. The project registry is dropped.
-- D2: local employees can name their own Claude profile.
+- D2: local agents can name their own Claude profile.
 
 So the "Local file reads" rows and the "Containment" section below stay as findings, but
 nothing in this feature acts on them. They apply only to scoped callers (FR-018, FR-028), or
@@ -34,8 +34,8 @@ withdrawn.
 | `sessions/migrate.ts:342` | Sessions use add-column-if-missing | `sessions.scope_department` is a plain added column. The FR-013 requester reuses `parent_session_id` (`sessions/migrate.ts:26`) |
 | `sessions/migrate.ts:117` | The `files` table has no session or owner column | Managed files cannot be scoped, so FR-018 refuses them for scoped callers |
 | `shared/types.ts:515` | `Employee` | Gains `claudeConfigDir` (FR-050). Scope needs no field |
-| `shared/types.ts:520` | `department: string` | One department per employee, so one scope per employee |
-| `shared/types.ts:529` | `mcp` allow-list, the only per-employee allow-list today | Precedent for an optional field on the employee |
+| `shared/types.ts:520` | `department: string` | One department per agent, so one scope per agent |
+| `shared/types.ts:529` | `mcp` allow-list, the only per-agent allow-list today | Precedent for an optional field on the agent |
 | `gateway/org.ts:170` | `WRITABLE_FIELDS` for `PATCH /api/org/employees/:name` | Already has `department`. `claudeConfigDir` stays YAML-only, like the remote fields |
 | `gateway/api.ts:2187` | Create refuses `assignee` | There is no create-with-assignee path |
 | `gateway/api.ts:2192` | `parentId` is accepted only at create | There is no re-parent path |
@@ -46,11 +46,11 @@ withdrawn.
 | --- | --- | --- |
 | `gateway/org.ts:31` | The org walker skips `department.yaml` | Nothing reads the file today. The department registry reads it (FR-001) |
 | `shared/types.ts:594` | A `Department {name, displayName, description}` type, re-exported but unused | The definition type extends it |
-| `gateway/org.ts:81` | An employee's department is the YAML field, else the directory name | The two can disagree. FR-007 refuses a mismatch that touches a non-open department |
-| `gateway/org-api.ts:25` | `GET /api/org` lists departments as directory names | Three lists can diverge: directories, employee fields and registry slugs. Scope is read only from `department.yaml` in a directory |
+| `gateway/org.ts:81` | An agent's department is the YAML field, else the directory name | The two can disagree. FR-007 refuses a mismatch that touches a non-open department |
+| `gateway/org-api.ts:25` | `GET /api/org` lists departments as directory names | Three lists can diverge: directories, agent fields and registry slugs. Scope is read only from `department.yaml` in a directory |
 | `work-items/departments.ts:40` | `resolveDepartmentPrefix` registers a slug lazily on first use | Any writer can mint an open department in open mode. Scope cannot be minted that way (FR-005) |
 | `shared/todo-departments-config.ts:14` | `gateway.todoDepartments`: open when unset (this instance), closed when set | Both modes keep working. FR-003 only changes behaviour for non-open departments |
-| `work-items/assignment.ts:72` | Open mode moves a Todo to the assignee's department on assignment | The leak FR-003 closes: assigning a scoped Todo to an Engineering employee would move it to Engineering |
+| `work-items/assignment.ts:72` | Open mode moves a Todo to the assignee's department on assignment | The leak FR-003 closes: assigning a scoped Todo to an Engineering agent would move it to Engineering |
 | `gateway/api.ts:2650` | The assign route passes `employee?.department ?? null` | `@operator` and engine-only delegates null the department in open mode |
 | `gateway/api.ts:3461` / `:3501` | Delegation passes the delegate's department in open mode | Also kept for non-open departments |
 | `work-items/store.ts:324` | Create takes the named department, else the parent's, else the policy default | A sub-task can name a different department today. FR-004 refuses that across a non-open boundary |
@@ -80,7 +80,7 @@ withdrawn.
 | `shared/claude-settings.ts:70` | `buildSessionSettings`: the per-session `--settings` holds only the hook relay and the status line | The operator's `attribution`, `hooks.PreToolUse` (the Slack guard on this instance) and bypass consent live in `~/.claude/settings.json`, which a named profile does not read. FR-052a |
 | `shared/child-env.ts:55` | The child environment copies `process.env` | An inherited `CLAUDE_SECURESTORAGE_CONFIG_DIR` would override the Keychain name. FR-051 removes it for named profiles |
 | `shared/claude-auth.ts:134` | `readClaudeCredentialStatus` takes a `configDir`, but every caller omits it. On darwin a missing file reads as `unknown` (`:147`) | FR-054 uses the Keychain by name instead |
-| `sessions/claude-auth-watch.ts:51`, `shared/claude-auth-outage.ts:18` | One outage scope, `local`, for every local employee | FR-055 |
+| `sessions/claude-auth-watch.ts:51`, `shared/claude-auth-outage.ts:18` | One outage scope, `local`, for every local agent | FR-055 |
 | `shared/claude-models.ts:262` / `:304` | Reads the Keychain entry `Claude Code-credentials` by fixed name, then the default credentials file | Stays on the default profile (FR-057) |
 | `shared/engine-limits-claude.ts:111`, `connectors/telegram/auth-providers.ts:60` | `claude auth status` for the plan, and the Telegram auth providers | Stay on the default profile (FR-057) |
 | `shared/engine-health.ts:54` / `:127` | Health is keyed by engine, optionally host | FR-055 adds a profile key |
@@ -107,7 +107,7 @@ and the decision. This reading was matched by content in minified code, so Phase
 | `shared/remote-target.ts:114` / `:230` | Its validation and its precedence over `remote.claudeConfigDir` | Copied for the local field |
 | `engines/remote-stage.ts:658` | `verifyClaudeProfile`, which caches only successes (`:639`) | Copied for the local check |
 | `sessions/turn/engine-run.ts:55` | Passes host, user and cwd, but not the profile | A bug: ordinary remote turns and auto-compaction fall back to the instance default. FR-058 |
-| `sessions/rate-limit-handler.ts:104` | Rebuilds the remote target from the employee, profile included | The rate-limit path keeps the profile. `rate-limit-turn.ts:166`'s omission is redundant |
+| `sessions/rate-limit-handler.ts:104` | Rebuilds the remote target from the agent, profile included | The rate-limit path keeps the profile. `rate-limit-turn.ts:166`'s omission is redundant |
 | `shared/config-types.ts:268` / `:274` | `remoteCwd` must sit under `remote.root`, and the remote `$HUNDREDFOLD_HOME` is a link farm over the gateway's real knowledge, docs, org and skills | A scoped remote session gets a home with no farm links, and a stage dir under `remote.root` (FR-060, FR-062) |
 | `engines/remote-stage.ts:966` | `FARM_SCRIPT`: links every top-level entry of the mount into the session home, and links the company `CLAUDE.md` into `remoteCwd` when it is not a git tree | Left untouched. Scoped sessions run a scoped variant (FR-062) |
 | `engines/remote-stage.ts:792` / `:167` | `serializePerHost`, and `stageRemoteFile` (temp file, then rename) | The stage-dir push runs inside the first and follows the second's discipline (FR-060) |
@@ -203,10 +203,10 @@ and the decision. This reading was matched by content in minified code, so Phase
 | `sessions/context.ts:298` | Working roster | Filtered to members |
 | `sessions/context.ts:345` | Knowledge section | Points at the department Notes root |
 | `sessions/turn/preflight.ts:52` | `refuseTurn`, the gate before every engine spawn | Lost binding, wrong engine, profile not signed in |
-| `sessions/turn/preflight.ts:63` | Per-employee monthly budget check | Already a per-scope cap, since a scoped employee works only in its department |
+| `sessions/turn/preflight.ts:63` | Per-agent monthly budget check | Already a per-scope cap, since a scoped agent works only in its department |
 | `sessions/fork.ts:164` / `engines/claude-interactive.ts:271` | Transcripts are keyed by the cwd slug | Resume, fork and compaction must resolve the stage-dir slug |
 | `shared/claude-settings.ts:124` | Trust entries per directory in `~/.claude.json` | The only seed today is boot-time (`gateway/server.ts:565`). Phase 3 adds one per stage dir |
-| `board-walk/route-turn.ts:45` | Employee `cliFlags` come after the gateway's `--chrome`, so `--no-chrome` in `cliFlags` wins | Unchanged. It does not hold on the PTY idle-spawn path (`engines/claude-interactive.ts:3183`) |
+| `board-walk/route-turn.ts:45` | Agent `cliFlags` come after the gateway's `--chrome`, so `--no-chrome` in `cliFlags` wins | Unchanged. It does not hold on the PTY idle-spawn path (`engines/claude-interactive.ts:3183`) |
 | `gateway/org-registry.ts:42` | `refreshOrg`, which keeps the last good roster | Shape for `department-registry.ts` |
 
 ### Limits and the board walk (Phase 6)
@@ -265,7 +265,7 @@ to an over-budget file is paid for in the same PR by moving existing code out.
   unscoped by design. Scoping reuses its *pattern* (a route table at the gate), not its
   principal.
 - **A separate project concept beside departments** (the first draft of this spec). It would
-  allow an employee in several scopes, and grouping a department's work by client without
+  allow an agent in several scopes, and grouping a department's work by client without
   changing its numbering. Neither is a requirement, and a department already gives the
   board, the prefix and the org tree group. Two overlapping scopes would double the rules on
   every scoped route. The operator chose departments (D1). Grouping by client, if it is ever
@@ -285,7 +285,7 @@ to an over-budget file is paid for in the same PR by moving existing code out.
   check, the outage ledger, engine health and the limits would all keep reading the default
   account, so one account's limit would stop the other and resume would not find
   transcripts.
-- **Refusing scoped employees on remote targets** (the draft before D5). The operator wants
+- **Refusing scoped agents on remote targets** (the draft before D5). The operator wants
   the system to work off this Mac (D5), so Phase 5 stages scoped remote sessions instead.
 - **Replacing the stage dir by a directory rename.** `rename(2)` onto a non-empty directory
   fails, `mv` nests the new directory inside the old one, and a two-step swap deletes running
@@ -362,10 +362,10 @@ If any of items 1–4 or 10 cannot be made to hold:
 | Issue question | Answer |
 | --- | --- |
 | 1. Project vs working directory or repo | A scoped department has zero or more working directories. It is not a repo (Decided by default) |
-| 2. Persona per scope | No. Scope is an allow-list, and a different role means a different employee (Assumptions) |
-| 3. What belongs to a scope in v1 | Todos in the department, with their comments, attachments, events, runs and relations; sessions of scoped employees, through the binding; Notes, in the department folder. Out of v1: cron, workflows (removed upstream), managed files (refused), labels and sprints (company-wide). Spend is capped by the existing per-employee budgets |
+| 2. Persona per scope | No. Scope is an allow-list, and a different role means a different agent (Assumptions) |
+| 3. What belongs to a scope in v1 | Todos in the department, with their comments, attachments, events, runs and relations; sessions of scoped agents, through the binding; Notes, in the department folder. Out of v1: cron, workflows (removed upstream), managed files (refused), labels and sprints (company-wide). Spend is capped by the existing per-agent budgets |
 | 4. Company-wide vs scoped skills and knowledge | FR-027 to FR-029, Q5 |
-| 5. Concurrent employees in a scope | Worktrees, unchanged (Assumptions) |
-| 6. Secrets | Deferred with containment (Q1 = A). A friend's account is a per-employee Claude profile (FR-050 to FR-059), signed in once by the operator |
+| 5. Concurrent agents in a scope | Worktrees, unchanged (Assumptions) |
+| 6. Secrets | Deferred with containment (Q1 = A). A friend's account is a per-agent Claude profile (FR-050 to FR-059), signed in once by the operator |
 | 7. Client layer | No, and nothing is reserved for it (Assumptions) |
-| 8. Where config lives and how it is backed up | `department.yaml` and employee YAML under `org/` (operator, Q3), already in `ARCHIVE_INCLUDES` (`backup/archive.ts:9`). Last good scopes and session bindings live in the registry, carried by the registry backup (`backup/snapshot.ts:38`) |
+| 8. Where config lives and how it is backed up | `department.yaml` and agent YAML under `org/` (operator, Q3), already in `ARCHIVE_INCLUDES` (`backup/archive.ts:9`). Last good scopes and session bindings live in the registry, carried by the registry backup (`backup/snapshot.ts:38`) |

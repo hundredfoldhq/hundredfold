@@ -136,7 +136,7 @@ describe("handleRateLimit — the retry spawn keeps the session on its remote ho
     getSessionMock.mockImplementation(() => makeSession({ status: "waiting" }));
   });
 
-  it("forwards the employee's remote target to the same-engine retry", async () => {
+  it("forwards the agent's remote target to the same-engine retry", async () => {
     // No substitute is installed, so Branch A is skipped for the ordinary reason
     // and this case measures the threading alone, not the suppression.
     engineAvailableMock.mockReturnValue(false);
@@ -152,7 +152,7 @@ describe("handleRateLimit — the retry spawn keeps the session on its remote ho
     expect(retryRun).toHaveBeenCalledWith(expect.objectContaining(REMOTE));
   });
 
-  it("keeps the employee's Claude profile on the retry, not the instance default", async () => {
+  it("keeps the agent's Claude profile on the retry, not the instance default", async () => {
     // Dropping it does not fall back to "no profile": resolveRemoteClaudeConfigDir
     // then returns the instance-wide remote.claudeConfigDir, so the respawn runs
     // as a DIFFERENT profile from the one the session was staged and
@@ -172,7 +172,7 @@ describe("handleRateLimit — the retry spawn keeps the session on its remote ho
     );
   });
 
-  it("forwards a remote target passed on the opts when no employee record carries one", async () => {
+  it("forwards a remote target passed on the opts when no agent record carries one", async () => {
     engineAvailableMock.mockReturnValue(false);
     const retryRun = answered("retried");
 
@@ -181,7 +181,7 @@ describe("handleRateLimit — the retry spawn keeps the session on its remote ho
     expect(retryRun).toHaveBeenCalledWith(expect.objectContaining(REMOTE));
   });
 
-  it("names no host on a local employee's retry, so it stays on the gateway", async () => {
+  it("names no host on a local agent's retry, so it stays on the gateway", async () => {
     engineAvailableMock.mockReturnValue(false);
     const retryRun = answered("retried");
 
@@ -193,7 +193,7 @@ describe("handleRateLimit — the retry spawn keeps the session on its remote ho
   });
 });
 
-describe("handleRateLimit — a remote employee only substitutes onto an engine that can follow it", () => {
+describe("handleRateLimit — a remote agent only substitutes onto an engine that can follow it", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getSessionMock.mockImplementation(() => makeSession({ status: "waiting" }));
@@ -241,7 +241,7 @@ describe("handleRateLimit — a remote employee only substitutes onto an engine 
     expect(outcome.kind).toBe("resumed");
   });
 
-  it("still substitutes for a local employee — the fallback is not disabled for everyone", async () => {
+  it("still substitutes for a local agent — the fallback is not disabled for everyone", async () => {
     const substituteRun = answered("from-codex");
     const retryRun = answered("retried-on-claude");
 
@@ -264,7 +264,7 @@ describe("handleRateLimit — a remote employee only substitutes onto an engine 
     expect(ran[0]).toMatchObject({ model: expect.any(String) });
   });
 
-  it("still substitutes when no employee record is attached to the turn", async () => {
+  it("still substitutes when no agent record is attached to the turn", async () => {
     const substituteRun = answered("from-codex");
 
     const outcome = await handleRateLimit(makeOpts({ substituteRun, retryRun: vi.fn() }));

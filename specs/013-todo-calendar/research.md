@@ -63,7 +63,7 @@ calendar is what an instance serves by default, so the second case's total is th
 **Alternatives**: extending `edit_work_item` (rung 1), rejected because it taxes every session
 on every instance whether or not the calendar is used, and `edit_work_item` would grow by
 about 120 tokens with nine fields; a CLI command (rung 2), rejected because sessions of
-non-Claude engines and members' requests through employees need a tool; several separate
+non-Claude engines and members' requests through agents need a tool; several separate
 tools, rejected for cost (each tool pays name and description).
 
 ## R5. How the scheduler session is driven (call C4)
@@ -194,7 +194,7 @@ opened by a connector message or connector voice call, because connectors belong
 operator; inherited, with its scope, by spawned and delegated sessions; the Todo's human
 assignee for a dispatched session, scoped to that Todo's board only; the owner for a scheduler
 run; none for cron, hooks and the board walk. A session is a member of a private board when
-its employee is, or its requester is and the requester's scope covers that board. Department
+its agent is, or its requester is and the requester's scope covers that board. Department
 scope stays the outer limit. For identified sessions, default lists and searches leave
 private boards out unless the request names the board or a Todo on it, so marks are only
 written when a session deliberately reads private content; people in the app see their
@@ -218,9 +218,9 @@ allow-list chosen by the operator, rejected as unworkable for every delegation.
 changes only when repair changed something); per-user caps of 30 runs a day and a monthly
 cost (default 10 USD, summed from run records); an instance concurrency cap (default 2) with
 a stable per-owner stagger inside the hour; an operator allow-list of the engines, models and
-employees users may name in their config; and a 15-minute run deadline.
+agents users may name in their config; and a 15-minute run deadline.
 
-**Rationale**: an employee-less session is never budget-capped today
+**Rationale**: an agent-less session is never budget-capped today
 (`G/sessions/turn/preflight.ts:75`), and members choose their own model, so the calendar must
 carry its own bound (Principle II).
 

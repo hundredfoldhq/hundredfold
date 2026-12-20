@@ -229,8 +229,8 @@ describe("turns that never move", () => {
   });
 });
 
-describe("an unprofiled Claude link reached from another engine runs as the employee's own account", () => {
-  it("on the employee's profile, judged on the employee's account", () => {
+describe("an unprofiled Claude link reached from another engine runs as the agent's own account", () => {
+  it("on the agent's profile, judged on the agent's account", () => {
     const WORK = path.join(os.tmpdir(), "claude-chain-work");
     const config = configWith({}, { pi: { bin: "pi", model: "m", fallback: ["claude", "codex"] } });
     const onPi = { engine: "pi" } as const;

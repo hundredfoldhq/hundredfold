@@ -133,7 +133,7 @@ describe("an opencode turn that produced something and reported no usage", () =>
   });
 });
 
-describe("the check before every turn of a member's employee", () => {
+describe("the check before every turn of a member's agent", () => {
   it("lets a turn start within the limit, on an engine and a model that were ticked", async () => {
     const person = allowed();
     spend(person, 9);
@@ -142,7 +142,7 @@ describe("the check before every turn of a member's employee", () => {
     expect(engine.run).toHaveBeenCalledTimes(1);
   });
 
-  it("starts nothing for a member whose employees were never allowed, and says so", async () => {
+  it("starts nothing for a member whose agents were never allowed, and says so", async () => {
     const engine = answers();
     const result = await timedEngine(engine).run(opts(chat(member())));
     expect(result).toMatchObject({ result: "", error: expect.stringMatching(/not turned on/) });

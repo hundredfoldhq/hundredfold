@@ -130,7 +130,7 @@ function untimedItems(day: DayModel, data: CalendarWire, left: EveryDay, nameOf:
   const starts = day.starts.filter((start) => !left.todoIds.has(start.todoId)).map((start): Ordered => {
     const title = start.title || "Repeating Todo"
     const board = boardLook(data, start.board)
-    const said = `starts ${start.employee ? nameOf(start.employee) : "its employee"} ${startWhen(start.dateOnly ? null : start.at, day.zone)}`
+    const said = `starts ${start.employee ? nameOf(start.employee) : "its agent"} ${startWhen(start.dateOnly ? null : start.at, day.zone)}`
     return { key: `start-${start.todoId}`, kind: "work", title, tone: "work", board, label: [title, board.name, "repeating", said].filter(Boolean).join(", "), at: -1 }
   })
   const events = day.allDay.map((event): Ordered => {

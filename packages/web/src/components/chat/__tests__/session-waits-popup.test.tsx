@@ -22,13 +22,13 @@ describe('the waiting-on status as a button', () => {
   it('does not fetch until it is opened, and exposes the popup to assistive tech', async () => {
     getSessionWaits().mockResolvedValue(respond([monitor, builder, reviewer]))
     mount()
-    const trigger = screen.getByRole('button', { name: /working|employees/i })
+    const trigger = screen.getByRole('button', { name: /working|agents/i })
 
     expect(getSessionWaits()).not.toHaveBeenCalled()
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
     // The live region is still the status text.
-    expect(screen.getByRole('status').textContent).toContain('2 employees working')
+    expect(screen.getByRole('status').textContent).toContain('2 agents working')
 
     const { popup } = await openPopup()
     await waitFor(() => expect(getSessionWaits()).toHaveBeenCalledTimes(1))
@@ -56,7 +56,7 @@ describe('the waiting-on status as a button', () => {
     getSessionWaits().mockResolvedValue(respond([]))
     mount()
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /working|employees/i }))
+    await user.click(screen.getByRole('button', { name: /working|agents/i }))
 
     expect(await screen.findByText('Nothing pending')).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: EMPTY_CLOSE_MS + 1500 })
@@ -73,7 +73,7 @@ describe('the waiting-on status as a button', () => {
     getSessionWaits().mockResolvedValue(respond([builder]))
     mount()
     const user = userEvent.setup()
-    const trigger = screen.getByRole('button', { name: /working|employees/i })
+    const trigger = screen.getByRole('button', { name: /working|agents/i })
 
     await user.tab()
     expect(document.activeElement).toBe(trigger)
@@ -123,7 +123,7 @@ describe('the waiting-on status as a button', () => {
     }
     render(<QueryClientProvider client={client}><MemoryRouter><Churn /></MemoryRouter></QueryClientProvider>)
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /working|employees/i }))
+    await user.click(screen.getByRole('button', { name: /working|agents/i }))
 
     expect(await screen.findByText('Nothing pending')).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull(), { timeout: EMPTY_CLOSE_MS + 1500 })

@@ -156,12 +156,12 @@ describe("where a group may be written", () => {
   });
 });
 
-describe("an employee's chain", () => {
+describe("an agent's chain", () => {
   const config = { engines: { default: "claude", claude: { bin: "claude", model: "opus", accounts: { work: { configDir: "/srv/operator/.claude-work" }, spare: { configDir: "/srv/operator/.claude-spare" } } } } } as unknown as HundredfoldConfig;
   const worker = { engine: "claude", model: "opus" };
   const onWork = { engine: "claude", model: "opus", claudeConfigDir: "/srv/operator/.claude-work" };
 
-  it("accepts a group that lists the employee's own account, and keeps it whole on update", () => {
+  it("accepts a group that lists the agent's own account, and keeps it whole on update", () => {
     const chain = [{ group: [DEFAULT, WORK, SPARE] }, { engine: "opencode", model: "opencode-go/glm" }];
     expect(employeeFallbackProblems(config, worker, chain)).toEqual([]);
     expect(employeeFallbackUpdate(config, worker, chain)).toEqual({ ok: true, value: chain });
@@ -179,7 +179,7 @@ describe("an employee's chain", () => {
     expect(employeeFallbackProblems(config, worker, [DEFAULT]).join(";")).toContain("is the target this chain falls back from");
   });
 
-  it("loads a group chain from an employee file whole, and an invalid one is left out with its problems", () => {
+  it("loads a group chain from an agent file whole, and an invalid one is left out with its problems", () => {
     const good = [{ group: [DEFAULT, WORK] }, { engine: "codex", model: "gpt" }];
     expect(loadEmployeeFallback(good, { ...worker, name: "dev" }, config, "dev.yaml")).toEqual({ fallback: good });
     const bad = loadEmployeeFallback([{ group: [WORK] }], { ...worker, name: "dev" }, config, "dev.yaml");
@@ -187,7 +187,7 @@ describe("an employee's chain", () => {
     expect(bad.problems).toEqual(["fallback[0].group needs at least two accounts to balance between"]);
   });
 
-  it("rechecks a stored group chain when the employee's target changes", () => {
+  it("rechecks a stored group chain when the agent's target changes", () => {
     const stored = { ...worker, fallback: [{ group: [DEFAULT, WORK] }] };
     expect(storedFallbackProblems(config, stored, { engine: "claude", model: "sonnet" })).toEqual([]);
     // A group of Claude accounts is still valid on another engine's employee: it is a block of fallback links there.

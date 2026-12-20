@@ -106,7 +106,7 @@ function refuseTurn(input: TurnInput): Refusal | undefined {
   const missing = missingEngineMessage(input);
   if (missing) return { error: missing };
   if (session.employee && isBudgetExhausted(session.employee, input.config.budgets?.employees)) {
-    return { error: `Budget limit exceeded for employee "${session.employee}". Session blocked.` };
+    return { error: `Budget limit exceeded for agent "${session.employee}". Session blocked.` };
   }
   return refuseScopedOrLogin(input);
 }
