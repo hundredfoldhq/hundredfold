@@ -152,7 +152,7 @@ function fateSentences(sends: WaitingSends): string[] {
   }
   sentences.push("Read the session to see where it stands.");
   if (sends.queued.length + sends.unowned.length > 0) {
-    sentences.push("To change what the session receives, send again with `supersedes` set to a message's id, or message another employee if the work cannot wait.");
+    sentences.push("To change what the session receives, send again with `supersedes` set to a message's id, or message another agent if the work cannot wait.");
   }
   return sentences;
 }

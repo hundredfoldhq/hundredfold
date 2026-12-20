@@ -79,7 +79,7 @@ function attach(engine: FakeEngine, options: Record<string, unknown>): FakeWebSo
 
 beforeEach(() => { hoisted.registryCalls.length = 0; });
 
-describe("the dashboard PTY resolves the employee against the live config", () => {
+describe("the dashboard PTY resolves the agent against the live config", () => {
   it("carries the remote target into the idle spawn", () => {
     const engine = new FakeEngine();
     attach(engine, { getConfig: () => CONFIG });

@@ -59,7 +59,7 @@ describe("a refused change to the settings", () => {
     expect(readFile()).toBe(FRONT("horizonDays: 7"));
   });
 
-  it("names an employee who may not run it", async () => {
+  it("names an agent who may not run it", async () => {
     const { client } = await operatorClient();
     const said = await client.calendar({ op: "settings", args: { set: { employee: "nobody" } } });
     expect(said).toMatch(/^Error: /);

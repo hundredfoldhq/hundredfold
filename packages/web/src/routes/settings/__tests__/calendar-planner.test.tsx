@@ -90,13 +90,13 @@ describe('the planner', () => {
     expect(screen.queryByRole('button', { name: 'Add the planner' })).toBeNull()
   })
 
-  it("tells a board member the scheduler plans without an employee of its own, and where their own employees are", async () => {
+  it("tells a board member the scheduler plans without an agent of its own, and where their own agents are", async () => {
     planner = { employee: null, offer: false, unavailable: 'board_member' }
     show()
     const note = await screen.findByTestId('planner-unavailable')
-    expect(note.textContent).toMatch(/without an employee of its own/)
+    expect(note.textContent).toMatch(/without an agent of its own/)
     expect(note.textContent).not.toMatch(/come later|once an owner/i)
-    expect(within(note).getByRole('link', { name: 'Your employees' }).getAttribute('href')).toBe('/employees')
+    expect(within(note).getByRole('link', { name: 'Your agents' }).getAttribute('href')).toBe('/employees')
     expect(screen.queryByRole('button', { name: 'Add the planner' })).toBeNull()
   })
 

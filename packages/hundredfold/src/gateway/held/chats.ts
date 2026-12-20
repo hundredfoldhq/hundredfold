@@ -51,7 +51,7 @@ export async function startChat(held: HeldContext): Promise<void> {
   if (!body) return;
   const { prompt, employee } = body;
   if (!validText(prompt)) return badRequest(held.res, "prompt is required and must be a non-empty string");
-  if (!ownEmployee(held, employee)) return json(held.res, { error: "A chat is started with the member's own employees only: name one", code: "personal_employee" }, 403);
+  if (!ownEmployee(held, employee)) return json(held.res, { error: "A chat is started with the member's own agents only: name one", code: "personal_employee" }, 403);
   const refused = reachRefusalFor(held.db, employee, starterOf(held));
   if (refused) return json(held.res, { error: refused.message, code: refused.code }, 409);
   const spawned = await spawnSession(held.context, {

@@ -112,7 +112,7 @@ export const CONTROL_SCREENS = [
   {
     // The private board's employee dialog with the picker open and one employee already on it.
     name: 'board-employees-dialog',
-    title: 'Board employees, the picker with one already added',
+    title: 'Board agents, the picker with one already added',
     url: () => '/todos/b/personal',
     ready: BOARD_READY,
     setup: asPersonalBoardOwner,

@@ -43,7 +43,7 @@ function systemSession(employee: string, sourceRef: string) {
   });
 }
 
-const WHY = "No Workflow covers this and no employee is a credible fit; the operator must name the owner. @operator";
+const WHY = "No Workflow covers this and no agent is a credible fit; the operator must name the owner. @operator";
 
 async function blockForOperator(itemId: string, sessionId: string) {
   const commented = await call("POST", `/api/work-items/${itemId}/comments`, { body: WHY }, callerHeaders(sessionId));
@@ -59,7 +59,7 @@ afterAll(async () => {
   await stopRouteHarness();
 });
 
-describe("POST /api/work-items/:id/status: the system employee's way out", () => {
+describe("POST /api/work-items/:id/status: the system agent's way out", () => {
   it("lets the Dispatcher block a Todo its session is linked to, with a comment", async () => {
     const dispatcher = systemSession(TODO_DISPATCHER_NAME, "todo-dispatcher:escalate-1");
     const item = workItems.createWorkItem({
@@ -78,7 +78,7 @@ describe("POST /api/work-items/:id/status: the system employee's way out", () =>
   });
 
   // The lane is bounded: a system employee can stop a Todo, not close it.
-  it("still refuses a system employee closing a Todo", async () => {
+  it("still refuses a system agent closing a Todo", async () => {
     const dispatcher = systemSession(TODO_DISPATCHER_NAME, "todo-dispatcher:escalate-2");
     const item = workItems.createWorkItem({
       title: "Someone else's Todo",

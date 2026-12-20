@@ -78,7 +78,7 @@ describe("no id outside the department in a successful answer", () => {
 });
 
 describe("a scope change through the API", () => {
-  it("is refused, naming them, when a member could not be a scoped employee", async () => {
+  it("is refused, naming them, when a member could not be a scoped agent", async () => {
     const dir = path.join(home, "org", "workshop");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "department.yaml"), "name: workshop\n");
@@ -92,7 +92,7 @@ describe("a scope change through the API", () => {
   });
 });
 
-describe("a scope change that would drop an employee whose file disagrees", () => {
+describe("a scope change that would drop an agent whose file disagrees", () => {
   const write = (file: string, text: string) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);

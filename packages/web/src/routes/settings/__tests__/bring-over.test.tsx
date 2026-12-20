@@ -99,7 +99,7 @@ describe("the dialog", () => {
     expect(shown.textContent).toContain("1 changed day")
     expect(shown.textContent).toContain("1 Google account")
     expect(shown.textContent).toContain("3 titles and notes you typed, and the reasons of changed days, become private words")
-    expect(shown.textContent).toContain('everyone else, employees included, reads "Busy"')
+    expect(shown.textContent).toContain('everyone else, agents included, reads "Busy"')
     expect(shown.textContent).toContain("Mornings")
     expect(screen.getByTestId("bring-over-file").textContent).toBe("Be brief.")
     expect(shown.textContent).toContain("Asia/Tokyo")

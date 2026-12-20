@@ -96,7 +96,7 @@ export function routeTurn(deps: Pick<BoardWalkDeps, "getConfig" | "context">): (
     const configured = orgRegistry(config).get(settings.employee);
     const refusal = runnerRefusal(settings, config, configured ? lockedDownEmployee(configured, settings, config) : undefined);
     if (refusal) return { error: refusal };
-    if (!configured) return { error: `employee ${settings.employee} named in board-walk.md does not exist` };
+    if (!configured) return { error: `agent ${settings.employee} named in board-walk.md does not exist` };
     const employee = lockedDownEmployee(configured, settings, config);
     const connector = new CronConnector(new Map());
     const routed = await deps.context.sessionManager.route(

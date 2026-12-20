@@ -83,7 +83,7 @@ describe("a walk tool's call", () => {
   });
 });
 
-describe("a turn whose employee names the walk's toolset", () => {
+describe("a turn whose agent names the walk's toolset", () => {
   const config = {
     hundredfold: { mcpServerName: "hundredfold" }, // a new instance records the built-in server's name
     engines: { claude: {} },
@@ -105,7 +105,7 @@ describe("a turn whose employee names the walk's toolset", () => {
     expect(JSON.parse(fs.readFileSync(mcpConfigPath!, "utf-8"))).toEqual(resolvedMcp);
   });
 
-  it("leaves every other employee's servers as they were", () => {
+  it("leaves every other agent's servers as they were", () => {
     const { resolvedMcp } = m.runMcp.resolveEngineRunMcp({
       config, engine: "claude", sessionId: "other-session",
       employee: { name: "worker", persona: "", mcp: true } as never,

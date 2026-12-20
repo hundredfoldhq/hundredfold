@@ -137,8 +137,8 @@ describe("the bubble", () => {
     const operator = screen.getByTestId("comment-header-op")
     expect(operator.textContent).toContain("Operator")
     expect(within(operator).getByText("Operator").className).toContain("bg-[var(--bg)]")
-    expect(screen.getByTestId("comment-header-emp").textContent).toContain("Employee")
-    expect(within(screen.getByTestId("comment-header-emp")).getByText("Employee").className).toContain("bg-[var(--bg)]")
+    expect(screen.getByTestId("comment-header-emp").textContent).toContain("Agent")
+    expect(within(screen.getByTestId("comment-header-emp")).getByText("Agent").className).toContain("bg-[var(--bg)]")
   })
 
   it("has no card, border or divider around a thread", () => {

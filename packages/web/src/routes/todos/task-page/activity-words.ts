@@ -98,7 +98,7 @@ const AUTOMATIC: Readonly<Record<string, string>> = {
   system: "the gateway", reconciler: "the gateway", "quiet-watch": "the gateway", "todo-recovery": "the gateway", migration: "the gateway",
   calendar: "A repeating Todo", placer: "The calendar", google: "Google Calendar",
   delegation: "A delegation", human: "A person", cron: "A scheduled job", workflow: "A workflow", goal: "A goal",
-  connector: "An outside service", session: "A session", agent: "An employee",
+  connector: "An outside service", session: "A session", agent: "An agent",
 }
 
 /** The words for an actor that is none of the named ones, or null when `actor` is not one of these. */

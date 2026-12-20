@@ -614,7 +614,7 @@ describe("live frames", () => {
 });
 
 describe("the member people list", () => {
-  it("names the employee a moved tree is assigned to, so the card renders them as an agent", async () => {
+  it("names the agent a moved tree is assigned to, so the card renders them as an agent", async () => {
     const t = await patRoot();
     await assign(t.root, "alice");
     const people = await h.as(pat, "GET", "/api/member/people");

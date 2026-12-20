@@ -233,8 +233,8 @@ export interface FallbackEmployeeHost {
  * validator refuses it as naming no account.
  */
 export function employeeProfileHostProblem(at: string, remote: { destination: string } | undefined, employee: FallbackEmployeeHost | undefined): string | undefined {
-  if (!employee) return remote ? `${at} is declared on ${remote.destination}; a local employee falls back only to a local account` : undefined;
-  if (!remote) return `${at} is a local profile; a remote employee falls back only to an account declared with remoteHost ${employee.host}`;
+  if (!employee) return remote ? `${at} is declared on ${remote.destination}; a local agent falls back only to a local account` : undefined;
+  if (!remote) return `${at} is a local profile; a remote agent falls back only to an account declared with remoteHost ${employee.host}`;
   return remote.destination === employee.destination ? undefined : `${at} is declared on ${remote.destination}, not ${employee.destination}`;
 }
 
@@ -467,7 +467,7 @@ function groupEngineProblems(at: string, group: readonly unknown[], ctx: Fallbac
   if (engine !== undefined && engine !== "claude" && engine !== "opencode") return [`${at}: a group holds Claude or opencode accounts only`];
   const own = ctx.ownEngine ?? ctx.self?.engine;
   if (engine === "opencode" && own !== undefined && own !== "opencode") {
-    return [`${at}: an opencode group balances an opencode session's own model; put it in an opencode employee's chain or engines.opencode.fallback`];
+    return [`${at}: an opencode group balances an opencode session's own model; put it in an opencode agent's chain or engines.opencode.fallback`];
   }
   return [];
 }

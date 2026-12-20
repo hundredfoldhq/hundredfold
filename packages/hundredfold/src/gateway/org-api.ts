@@ -15,6 +15,8 @@ import { strandedByEmployeeMove, strandingMessage } from "./department-scope/str
 import type { Starter } from "../calendar/privacy/personal-employees.js";
 import type { PersonaReader } from "./org-personal.js";
 import { memberEmployeeIsHidden, withoutMemberEmployees } from "../shared/personal-persona.js";
+import { employeeUnservedProblems } from "../shared/fallback-chain-served.js";
+import { getModelRegistry } from "../shared/models.js";
 import { fallbackCascadeReports, planFallbackCascade, splitApplyToReports, writeFallbackCascade, type FallbackCascadeOutcome, type FallbackCascadeUpdates } from "./org-fallback-cascade.js";
 
 /**
@@ -89,6 +91,7 @@ export async function employeePayload(name: string, context: ApiContext, readsPe
   const { persona: _persona, ...visible } = emp;
   return {
     ...(mayReadPersona(name) ? emp : visible),
+    ...withUnservedProblems(emp, context.getConfig()),
     claudeProfile: claudeProfileWire(emp),
     // Who `applyToReports` would write a changed fallback to.
     fallbackReports: fallbackCascadeReports(roster, name, personal.isPersonalEmployee),
@@ -184,6 +187,12 @@ async function patchEmployee(
   await respondUpdated(res, context, name, outcome);
 }
 
+/** The employee's load problems with the links its chain names that their engine does not serve; nothing to add when there are none. */
+function withUnservedProblems(employee: Employee, config: ReturnType<ApiContext["getConfig"]>): { fallbackProblems?: string[] } {
+  const unserved = employeeUnservedProblems(employee, getModelRegistry(config));
+  return unserved.length > 0 ? { fallbackProblems: [...new Set([...(employee.fallbackProblems ?? []), ...unserved])] } : {};
+}
+
 /** The PATCH answer: the employee as the roster now holds it, and what a cascade did (207 when a report's file could not be written). */
 async function respondUpdated(res: ServerResponse, context: ApiContext, name: string, outcome: FallbackCascadeOutcome | undefined): Promise<void> {
   const { refreshOrg } = await import("./org-registry.js");
@@ -192,7 +201,7 @@ async function respondUpdated(res: ServerResponse, context: ApiContext, name: st
   // pre-write cache back to whoever just made the change.
   const registry = refreshOrg(context.getConfig()).registry;
   const updated = registry.get(name);
-  const employee = updated ? { ...updated, fallbackReports: fallbackCascadeReports(registry, name) } : null;
+  const employee = updated ? { ...updated, ...withUnservedProblems(updated, context.getConfig()), fallbackReports: fallbackCascadeReports(registry, name) } : null;
   if (!outcome) return json(res, { status: "ok", employee });
   const partial = outcome.failed.length > 0;
   json(res, { status: partial ? "partial" : "ok", employee, cascade: outcome }, partial ? 207 : 200);

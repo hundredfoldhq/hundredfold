@@ -95,7 +95,7 @@ describe("resolveSwitchTarget", () => {
     expect(resolved).toMatchObject({ ok: true, target: { engine: "claude", claudeConfigDir: FRIEND, profile: "friend", balanced: true }, accountPick: { trigger: "switch", picked: friendKey } });
   });
 
-  it("pins the employee's own login by storing no profile when that is the pick", () => {
+  it("pins the agent's own login by storing no profile when that is the pick", () => {
     writeUsage({ claude: 1, [friendKey]: 90, [spareKey]: 90 });
     const session = codexSession("web:s2", { claudeConfigDir: SPARE });
     const resolved = resolveSwitchTarget(config, session, { engine: "claude" }, { caller: "operator" });
@@ -130,7 +130,7 @@ describe("resolveSwitchTarget", () => {
     for (let i = 0; i < 3; i++) expect(pickOfResolution()).toEqual(first);
   });
 
-  it("makes no pick for a session of an employee whose chain has no group", () => {
+  it("makes no pick for a session of an agent whose chain has no group", () => {
     const plain = { ...config, engines: { ...config.engines, claude: { ...(config.engines.claude as object), fallback: ["codex"] } } } as unknown as HundredfoldConfig;
     const resolved = resolveSwitchTarget(plain, codexSession("web:s6"), { engine: "claude" }, { caller: "operator" });
     expect(resolved).toMatchObject({ ok: true, target: { claudeConfigDir: null } });

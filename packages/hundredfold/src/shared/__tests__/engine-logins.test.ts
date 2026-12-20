@@ -146,10 +146,10 @@ describe("collectEngineLogins: Claude", () => {
     expect(login.detail).toContain("environment token");
   });
 
-  it("a default login that no employee runs on is listed as unknown, not as a fault; a used or declared one is judged", async () => {
+  it("a default login that no agent runs on is listed as unknown, not as a fault; a used or declared one is judged", async () => {
     const used: ClaudeAccountInfo = { ...DEFAULT_ACCOUNT, employees: ["dev"] };
     const [unused] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: [DEFAULT_ACCOUNT], employees: [], env: env() });
-    expect(unused).toMatchObject({ state: "unknown", detail: "Not signed in, and no employee runs on this login." });
+    expect(unused).toMatchObject({ state: "unknown", detail: "Not signed in, and no agent runs on this login." });
     const [judged] = await collectEngineLogins(config, ["claude"], { now: NOW, claudeAccounts: [used], employees: [], env: env() });
     expect(judged.state).toBe("expired");
   });
@@ -319,7 +319,7 @@ describe("where an engine is installed", () => {
     expect(keys((await read(["pi"], employees, ["pi"])).logins)).toEqual(["pi"]);
   });
 
-  it("a host that does not answer keeps what employees there run, chains included, and nothing else", async () => {
+  it("a host that does not answer keeps what agents there run, chains included, and nothing else", async () => {
     registerRemoteLoginReader(async () => undefined);
     const reading = await read(["musecode", "pi", "grok"], [remote("musecode", { fallback: [{ engine: "pi" }] })], []);
     expect([...reading.installed].sort()).toEqual(["musecode", "pi"]);
@@ -333,7 +333,7 @@ describe("where an engine is installed", () => {
     expect((await read(["pi"], [remote("claude")], [])).installed.has("pi")).toBe(true);
   });
 
-  it("a host that says it lacks an engine employees run there does not count as having it", async () => {
+  it("a host that says it lacks an engine agents run there does not count as having it", async () => {
     answers(["claude"]);
     const reading = await read(["musecode"], [remote("musecode")], []);
     expect(reading.logins).toEqual([]);

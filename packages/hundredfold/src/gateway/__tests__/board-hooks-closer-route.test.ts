@@ -20,7 +20,7 @@ const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-board-hooks-c
 process.env.HUNDREDFOLD_HOME = tmpHome;
 fs.mkdirSync(path.join(tmpHome, "org"), { recursive: true });
 const employeeYaml = (name: string, extra: string[] = []) =>
-  [`name: ${name}`, `displayName: ${name}`, "department: ops", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: Route test employee", ...extra, ""].join("\n");
+  [`name: ${name}`, `displayName: ${name}`, "department: ops", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: Route test agent", ...extra, ""].join("\n");
 fs.writeFileSync(path.join(tmpHome, "org", "closer-emp.yaml"), employeeYaml("closer-emp", ["closeTodos: true"]));
 fs.writeFileSync(path.join(tmpHome, "org", "worker-emp.yaml"), employeeYaml("worker-emp"));
 
@@ -105,7 +105,7 @@ beforeEach(() => {
 afterEach(() => boardHooks.stopBoardHooks());
 afterAll(() => boardHooks.stopBoardHooks());
 
-describe("a to: in_review hook that spawns a closeTodos employee", () => {
+describe("a to: in_review hook that spawns a closeTodos agent", () => {
   it("fires on the handoff, and the close it makes does not fire it again", async () => {
     config.hooks = [reviewHook];
     const closers: string[] = [];

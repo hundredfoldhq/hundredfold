@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(path.dirname(orgDir), { recursive: true, force: true }));
 
-describe("employee fallback at load", () => {
+describe("agent fallback at load", () => {
   it("reads links, an explicit empty list, and nothing for an absent or empty key", () => {
     employee("linked", [{ engine: "claude", profile: "A", model: "opus" }, { engine: "codex" }]);
     employee("none", []);
@@ -49,7 +49,7 @@ describe("employee fallback at load", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("an invalid chain is logged and left out; the employee still loads and inherits", () => {
+  it("an invalid chain is logged and left out; the agent still loads and inherits", () => {
     employee("bad", [{ engine: "gemini" }]);
     employee("ghost", [{ engine: "claude", profile: "nobody" }]);
     employee("strings", ["codex"]);
@@ -60,20 +60,20 @@ describe("employee fallback at load", () => {
     }
     expect(warn).toHaveBeenCalledTimes(3);
     // The warning names the employee and the problem, and the problem stays on the roster entry.
-    expect(String(warn.mock.calls[0]?.[0])).toContain("employee bad");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("agent bad");
     expect(String(warn.mock.calls[0]?.[0])).toContain('"gemini" is not a known engine');
     expect(roster.get("bad")?.fallbackProblems?.[0]).toContain('"gemini" is not a known engine');
     expect(roster.get("ghost")?.fallbackProblems?.[0]).toContain('profile "nobody" names no account');
     expect(roster.get("strings")?.fallbackProblems?.[0]).toContain("must be a mapping");
   });
 
-  it("a repeated target is kept like config.yaml's: warned about by employee, listed once, and reported", () => {
+  it("a repeated target is kept like config.yaml's: warned about by agent, listed once, and reported", () => {
     employee("twice", [{ engine: "codex", model: "m" }, { engine: "codex", model: "m" }]);
     const worker = scanOrg(config).get("twice");
     expect(worker?.fallback).toEqual([{ engine: "codex", model: "m" }, { engine: "codex", model: "m" }]);
     expect(worker?.fallbackProblems).toEqual(["fallback[1] duplicates fallback[0] (codex · m): a chain tries each target once, so list it once"]);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain("Employee twice");
+    expect(String(warn.mock.calls[0]?.[0])).toContain("Agent twice");
   });
 
   it("reports every problem at once: a string entry does not hide an undeclared profile", () => {

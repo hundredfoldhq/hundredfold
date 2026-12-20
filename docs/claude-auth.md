@@ -37,8 +37,8 @@ Two consequences shape everything below:
 
 1. **Observe.** Every Claude turn reports how it ended. `authentication_failed`
    or `oauth_org_not_allowed` opens an outage for the session's *scope* — the
-   gateway host (`local`), a local employee's named profile
-   (`local:<profile key>`, from `claudeConfigDir`), or a remote employee's
+   gateway host (`local`), a local agent's named profile
+   (`local:<profile key>`, from `claudeConfigDir`), or a remote agent's
    `user@host[:profile]`. A turn that authenticated closes it.
 2. **Alert once.** The first failure of an outage sends one operator message
    naming the host, the reason, what it costs (every Claude turn and cron job
@@ -54,7 +54,7 @@ Two consequences shape everything below:
    started from the dashboard or a terminal is launched all the same, and Claude
    Code's own answer stands. The refusal is a
    cooldown, not a lock: one launch per hour re-probes, and a login lifts it
-   immediately because the pair on disk changes. Remote employees are never
+   immediately because the pair on disk changes. Remote agents are never
    refused — their credentials are on a host the gateway cannot read. A turn
    on a local named profile is checked differently: the profile directory must
    exist and hold a login (its Keychain item by name on macOS, its
@@ -164,7 +164,7 @@ What is known about it:
   parked sessions.
 - Only a fresh login (a new pair, a new `profileFetchedAt`) recovers.
 - Nothing else on the host reads or refreshes that file; the gateway's own
-  readers use the access token only. Remote employees log in on their own host.
+  readers use the access token only. Remote agents log in on their own host.
 
 What is not known is *why* the refresh token was refused. Claude Code does not
 log the refresh response by default. The two candidates are a rotation race —

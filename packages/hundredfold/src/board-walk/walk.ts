@@ -143,11 +143,11 @@ function errorText(error: unknown): string {
 
 export function dispatcherSuffix(decision: StartDecision, exhausted: readonly string[] = []): string {
   const prefer = decision.engine
-    ? ` It prefers engine ${decision.engine}${decision.model ? ` (model ${decision.model})` : ""}: route the Todo to an employee on that engine if one fits the work.`
+    ? ` It prefers engine ${decision.engine}${decision.model ? ` (model ${decision.model})` : ""}: route the Todo to an agent on that engine if one fits the work.`
     : "";
   // Advice, as the preferred engine is (FR-075): a Todo routed onto one of these waits for its reset.
   const limited = exhausted.length > 0
-    ? ` These Claude accounts are recorded at their limit: ${exhausted.join(", ")}. Route the Todo to an employee on another account if one fits; on one of these it waits for that account's reset.`
+    ? ` These Claude accounts are recorded at their limit: ${exhausted.join(", ")}. Route the Todo to an agent on another account if one fits; on one of these it waits for that account's reset.`
     : "";
   return `The board walk started this Todo. Its reason: ${decision.reason}${prefer}${limited}`;
 }

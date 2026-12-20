@@ -30,7 +30,7 @@ beforeAll(async () => {
 });
 
 describe("fallback.chain for a scoped session reading its own session", () => {
-  it("is served with the employee's chain, the non-Claude link passed over as scoped", async () => {
+  it("is served with the agent's chain, the non-Claude link passed over as scoped", async () => {
     const got = await as(self.id)("GET", `/api/sessions/${self.id}`);
     expect(got.status).toBe(200);
     const { chain } = got.body.fallback;

@@ -35,7 +35,7 @@ const isUnsettled = (error: unknown): boolean => error instanceof AccountsError 
 function NotYet() {
   return (
     <p className={NOTE} data-testid="own-employees-not-yet">
-      Employees of your own wait until it is settled which owner account is the operator.{" "}
+      Agents of your own wait until it is settled which owner account is the operator.{" "}
       <Link to="/settings/calendar" className="text-[var(--accent)] underline underline-offset-2">Choose it in Settings → Calendar</Link>.
     </p>
   )
@@ -182,7 +182,7 @@ export function OwnEmployees() {
   const { save, remove } = useChanges(() => { setEditing(null); section.current?.focus() }, () => section.current?.focus())
   if (list.isPending) return <p className={NOTE}>Loading…</p>
   if (isUnsettled(list.error)) return <NotYet />
-  if (list.isError) return <p role="alert" className={ERROR}>{accountsErrorText(list.error, "Couldn't load your employees.")}</p>
+  if (list.isError) return <p role="alert" className={ERROR}>{accountsErrorText(list.error, "Couldn't load your agents.")}</p>
   const employees = list.data
   const busy = save.isPending || remove.isPending
   const form = (name: string | null, employee?: OwnEmployeeWire) => (
@@ -195,8 +195,8 @@ export function OwnEmployees() {
     />
   )
   return (
-    <div ref={section} tabIndex={-1} className="outline-none" data-testid="own-employees" role="group" aria-label="Your employees">
-      <h3 className={HEADING}>Your employees</h3>
+    <div ref={section} tabIndex={-1} className="outline-none" data-testid="own-employees" role="group" aria-label="Your agents">
+      <h3 className={HEADING}>Your agents</h3>
       <p className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{INTRO}</p>
       {employees.length === 0 && editing === null && <p className={NOTE}>You have none yet.</p>}
       <ul className="flex flex-col gap-2">
@@ -207,7 +207,7 @@ export function OwnEmployees() {
       {remove.isError && <p role="alert" className={`mt-2 ${ERROR}`}>{accountsErrorText(remove.error)}</p>}
       {editing === "new" ? <div className="mt-2">{form(null)}</div> : (
         <div className="mt-2">
-          <Button ref={adding} variant="secondary" disabled={editing !== null} onClick={() => { save.reset(); setEditing("new") }}>Add an employee</Button>
+          <Button ref={adding} variant="secondary" disabled={editing !== null} onClick={() => { save.reset(); setEditing("new") }}>Add an agent</Button>
         </div>
       )}
     </div>

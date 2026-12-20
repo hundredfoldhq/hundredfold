@@ -792,7 +792,7 @@ export interface Employee extends RemoteTarget {
   /** Services this employee provides to the org */
   provides?: ServiceDeclaration[];
   fallback?: import("./fallback-chain-wire.js").FallbackWrittenEntry[]; // chain override; absent inherits, [] is none
-  fallbackProblems?: string[]; // why a written chain was ignored at load (the employee then inherits)
+  fallbackProblems?: string[]; // problems of the written chain: why it was ignored at load (the employee then inherits), a repeated target, and links naming a model their engine does not serve (always skipped)
 }
 
 /** A service that an employee can provide to other employees/departments. */

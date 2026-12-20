@@ -160,7 +160,7 @@ describe("the operator's Needs-you feed", () => {
   const queue = async (who: string) => ((await h.call("GET", `/api/work-items?needsAttentionFor=${who}&limit=100`, {})).body.workItems as Array<{ id: string; openDecision?: { id: string; question: string; state: string } }>);
 
   it("holds a Todo blocked on an open decision whoever it is assigned to, and drops it when the decision resolves", async () => {
-    const { item, session } = h.executingTodo("alpha", "assigned to an employee");
+    const { item, session } = h.executingTodo("alpha", "assigned to an agent");
     const plain = h.executingTodo("alpha", "plainly blocked");
     expect((await h.call("POST", `/api/work-items/${plain.item.id}/status`, { status: "blocked" }, sessionHeaders(plain.session.id))).status).toBeLessThan(500);
     const id = (await askOn(item.id, session.id)).body.decision.id;

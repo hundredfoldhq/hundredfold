@@ -70,8 +70,8 @@ afterAll(() => {
   registerRemoteAccountReader(undefined);
 });
 
-describe("the engine-health refresh, for a remote employee's group", () => {
-  it("reads the declared remote account and the employee's own remote login into their usage histories", async () => {
+describe("the engine-health refresh, for a remote agent's group", () => {
+  it("reads the declared remote account and the agent's own remote login into their usage histories", async () => {
     const accounts = await collectClaudeAccounts(config, defaultSnapshot);
     expect(accounts?.map((account) => account.account).sort()).toEqual(["claude", OWN_KEY, SPARE_KEY].sort());
     expect(latestAccountReading(OWN_KEY)?.windows[0]).toMatchObject({ usedPercent: 40 });

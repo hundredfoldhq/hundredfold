@@ -159,7 +159,7 @@ describe("a member's calendar in the run log (C41)", () => {
     expect(JSON.stringify((await call(`/api/hooks/runs/${member}`)).body)).not.toContain(SECRET);
   });
 
-  it("is refused to an employee's session, on the list and on one run", async () => {
+  it("is refused to an agent's session, on the list and on one run", async () => {
     const id = calendarRun("h", T0, { owner: "user:ghost" });
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:x:hooks", employee: "x" });
     const headers = {

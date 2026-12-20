@@ -186,7 +186,7 @@ beforeEach(() => {
   engineRun = () => new Promise(() => {});
 });
 
-describe("delegating to a department-scoped employee", () => {
+describe("delegating to a department-scoped agent", () => {
   it("starts the delegate on claude when the caller runs on another engine and claude's allowance is spent", async () => {
     claudeSpent();
     const { id, dispatcherId } = await dispatchedTodo("Routed while claude is spent");
@@ -201,7 +201,7 @@ describe("delegating to a department-scoped employee", () => {
     expect((child.transportMeta as Record<string, unknown> | null)?.engineOverride).toBeUndefined();
   });
 
-  it("still reroutes an open employee off a spent engine", async () => {
+  it("still reroutes an open agent off a spent engine", async () => {
     claudeSpent();
     const delegated = await call("/api/delegations", { employee: "open-dev", task: BRIEF });
     expect(delegated.status).toBe(201);

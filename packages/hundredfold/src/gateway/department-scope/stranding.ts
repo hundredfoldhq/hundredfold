@@ -78,5 +78,5 @@ export function reportHoldingViolations(warn: (message: string) => void): void {
   reported = signature;
   if (violations.length === 0) return;
   const shown = violations.slice(0, 10).map((hold) => `${hold.todo} (held by ${hold.assignee})`).join(", ");
-  warn(`${violations.length} Todo(s) are held by an employee the department rules no longer allow, after a hand edit; reassign them: ${shown}${violations.length > 10 ? " and more" : ""}`);
+  warn(`${violations.length} Todo(s) are held by an agent the department rules no longer allow, after a hand edit; reassign them: ${shown}${violations.length > 10 ? " and more" : ""}`);
 }

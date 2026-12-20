@@ -131,7 +131,7 @@ describe("template company doctrine", () => {
     expect(template).not.toContain("/api/connectors/<name>/send");
     expect(template).not.toContain("/api/sessions/<your-session-id>/attachments");
     expect(template).not.toContain("HUNDREDFOLD_GATEWAY_TOKEN");
-    expect(template).not.toContain("Employees are YAML persona files");
+    expect(template).not.toContain("Agents are YAML persona files");
     expect(template).not.toContain("editing YAML");
     expect(template).not.toContain("hand-editing roster files");
     expect(template).not.toContain("~/.hundredfold/org/");
@@ -166,7 +166,7 @@ describe("template company doctrine", () => {
 
   it("ships exactly four public blocks", () => {
     for (const rel of ["CLAUDE.md", "docs/company-doctrine.md", "docs/overview.md"]) {
-      expect(readTemplate(rel), rel).toContain("Employees, Todos, Chats, and Notes");
+      expect(readTemplate(rel), rel).toContain("Agents, Todos, Chats, and Notes");
     }
     const notesSkill = readTemplate("skills/notes/SKILL.md");
     expect(notesSkill).toContain("read it before updating and pass its returned revision as expectedRevision");
@@ -184,7 +184,7 @@ describe("template company doctrine", () => {
     expect(template).toContain("Delegate through Hundredfold, never through the engine's own sub-agents");
     expect(template).toContain("`delegate_task`");
     expect(template).toContain("`spawn_session`");
-    expect(delegation).toContain("spawning another session of your own employee");
+    expect(delegation).toContain("spawning another session of your own agent");
     expect(delegation).toContain("Select by role and persona fit");
     expect(delegation).toContain("The child's reply wakes the parent session");
     expect(delegation).toContain("Delegate through the relevant manager");

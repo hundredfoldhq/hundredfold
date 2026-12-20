@@ -57,7 +57,7 @@ Project mounts live in `docker-compose.yml` itself, under **Project mounts** —
 
 **At least one is required.** With none, the container starts fine but `/work` is empty and the agents have nothing to act on. Check with `docker compose exec hundredfold ls /work`.
 
-Point your employees' working directories at the container paths (`/work/my-project`), not the host paths.
+Point your agents' working directories at the container paths (`/work/my-project`), not the host paths.
 
 Prefer `:ro` wherever the agents only need to read — that list is the blast radius, and everything on it is writable without a prompt.
 
@@ -173,4 +173,4 @@ docker compose exec hundredfold node -e 'console.log(require(process.env.CLAUDE_
 
 **Model discovery returns 0 models.** Authentication, not the container. `readClaudeOAuthToken()` in `packages/hundredfold/src/shared/claude-models.ts` is the single reader for the whole codebase; on Linux it expects `~/.claude/.credentials.json`. Re-run `docker compose exec hundredfold claude` and `/login`.
 
-**Agent can't see a project.** It isn't mounted, or the employee's working directory still points at a host path. Check `docker compose exec hundredfold ls /work`.
+**Agent can't see a project.** It isn't mounted, or the agent's working directory still points at a host path. Check `docker compose exec hundredfold ls /work`.

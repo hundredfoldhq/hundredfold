@@ -18,6 +18,7 @@ import { AgendaList } from "./agenda-list"
 import { DueSheet } from "./due-sheet"
 import { PhoneMonth } from "./phone-month"
 import { PhoneTop } from "./phone-top"
+import { useSlideSwipe } from "./use-slide-swipe"
 import { useSwipe } from "./use-swipe"
 
 /** An hour of the phone's day is this tall: a quarter of an hour is 24px, the least a block is drawn (WCAG 2.5.8), and a short block's touch area reaches up to 44px. */
@@ -34,17 +35,19 @@ interface HomeProps {
 
 const select = (day: string) => setCalendarUi({ anchor: day })
 
-/** The day: the same grid as the desktop's. A swipe across the row of days steps a week, and across the hours a day. */
+/** The day: the same grid as the desktop's. A swipe across the row of days steps a week, and across the hours a day, which slides in the way the finger went. */
 function DayHome({ data, owner, week, day, bare, onDrop }: HomeProps) {
   const { zone, now } = useToday()
   const [due, setDue] = useState(false)
   const weeks = useSwipe((by) => select(addDays(day.day, 7 * by)))
-  const days = useSwipe((by) => select(addDays(day.day, by)))
+  const days = useSlideSwipe((by) => select(addDays(day.day, by)))
   return (
     <>
       <div {...weeks}><DayStrip days={week.map(stripDay)} selected={day.day} onSelect={select} /></div>
-      <div className="flex min-h-0 flex-1 flex-col" {...days}>
-        <TimeGrid days={[day]} pxPerHour={PX_PER_HOUR} zone={zone} now={now} bare={bare} data={data} owner={owner} sheet focusable onDrop={onDrop} onOpenDue={() => setDue(true)} />
+      <div className="cal-ph__day flex min-h-0 flex-1 flex-col" data-testid="phone-day" {...days.handlers}>
+        <div ref={days.layer} className="flex min-h-0 flex-1 flex-col">
+          <TimeGrid days={[day]} pxPerHour={PX_PER_HOUR} zone={zone} now={now} bare={bare} data={data} owner={owner} sheet focusable onDrop={onDrop} onOpenDue={() => setDue(true)} />
+        </div>
       </div>
       {due && <DueSheet day={day} data={data} owner={owner} zone={zone} onClose={() => setDue(false)} />}
     </>
