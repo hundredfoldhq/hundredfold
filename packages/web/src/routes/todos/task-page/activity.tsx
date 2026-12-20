@@ -219,7 +219,7 @@ export function CommentsSection({
       ref={barRef}
       data-testid="task-composer-mobile"
       hidden={barHidden}
-      className="fixed inset-x-0 bottom-0 z-20 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
+      className="fixed inset-x-[var(--window-card-inset)] bottom-[var(--window-card-inset)] z-20 rounded-b-[var(--window-card-radius)] px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-2.5"
       style={{
         background: "linear-gradient(to bottom, transparent, var(--bg) 18%)",
       }}

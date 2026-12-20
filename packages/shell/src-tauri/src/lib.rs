@@ -16,6 +16,8 @@ mod linux_keys;
 mod linux_media;
 #[cfg(target_os = "linux")]
 mod linux_resize;
+#[cfg(target_os = "linux")]
+mod linux_snap;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
@@ -265,6 +267,10 @@ pub fn run() {
                     if window.label() == MAIN_WINDOW {
                         menu::hide_bar(&window.window());
                     }
+                    #[cfg(target_os = "linux")]
+                    if window.label() == MAIN_WINDOW {
+                        linux_snap::announce(window);
+                    }
                 }
             }
             #[cfg(mobile)]
@@ -314,6 +320,7 @@ pub fn run() {
                     linux_media::install(&window);
                     linux_resize::install(&window);
                     window_chrome::follow_full_screen(&window);
+                    linux_snap::follow(&window);
                 }
                 if probe::requested() {
                     probe::open(app.handle())?;

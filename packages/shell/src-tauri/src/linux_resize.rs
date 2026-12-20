@@ -9,7 +9,10 @@
 //! that the toolkit and WebKit listen on: in the band the cursor becomes the edge's own and a press starts the resize
 //! and goes no further. Everywhere else the event passes on untouched.
 
-use std::cell::RefCell;
+use std::{
+    cell::RefCell,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use gtk::{
     gdk::{self, WindowEdge},
@@ -22,6 +25,16 @@ use tauri::{Runtime, WebviewWindow};
 pub const EDGE: f64 = 6.0;
 /// How far along an edge, from either end, the corner's own two-way resize reaches.
 pub const CORNER: f64 = 18.0;
+
+/// Whether the window is being resized from one of these edges: from the press until the pointer is back over the
+/// window (the window manager holds it in between) or the resize has been counted.
+static BY_HAND: AtomicBool = AtomicBool::new(false);
+
+/// Whether the change of size that just ended was made at one of these edges. Asking uses it up: the next change may be
+/// made with the keyboard, before the pointer moves again.
+pub fn take_by_hand() -> bool {
+    BY_HAND.swap(false, Ordering::Relaxed)
+}
 
 /// The edge or corner a point in a `width` x `height` window resizes, or none in its middle.
 pub fn edge_at(x: f64, y: f64, width: f64, height: f64) -> Option<WindowEdge> {
@@ -97,11 +110,14 @@ fn restore_page_cursor(webview: &webkit2gtk::WebView, held: &RefCell<Option<Page
 }
 
 fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Option<PageCursor>>) -> glib::Propagation {
-    use gdk::EventType::{ButtonPress, DoubleButtonPress, LeaveNotify, MotionNotify, TripleButtonPress};
+    use gdk::EventType::{ButtonPress, DoubleButtonPress, EnterNotify, LeaveNotify, MotionNotify, TripleButtonPress};
     let kind = event.event_type();
     if kind == LeaveNotify {
         restore_page_cursor(webview, held);
         return glib::Propagation::Proceed;
+    }
+    if kind == EnterNotify {
+        BY_HAND.store(false, Ordering::Relaxed);
     }
     let press = matches!(kind, ButtonPress | DoubleButtonPress | TripleButtonPress);
     if !press && kind != MotionNotify {
@@ -112,6 +128,9 @@ fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Op
         && event.state().is_some_and(|state| {
             state.intersects(gdk::ModifierType::BUTTON1_MASK | gdk::ModifierType::BUTTON2_MASK | gdk::ModifierType::BUTTON3_MASK)
         });
+    if kind == MotionNotify && !dragging {
+        BY_HAND.store(false, Ordering::Relaxed);
+    }
     let under = (!dragging).then(|| resizable_window(webview)).flatten().and_then(|window| {
         edge_under(&window, event).map(|at| (window, at))
     });
@@ -128,6 +147,7 @@ fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Op
     }
     // The second and third press of a multiple click arrive twice, as themselves and as a plain press.
     if kind == ButtonPress {
+        BY_HAND.store(true, Ordering::Relaxed);
         window.begin_resize_drag(edge, gdk::BUTTON_PRIMARY as i32, root_x as i32, root_y as i32, event.time());
     }
     glib::Propagation::Stop

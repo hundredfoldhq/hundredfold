@@ -10,6 +10,8 @@ import { fakeWindow, installBridge, removeBridge } from './bridge'
 const chromeCss = readFileSync(path.resolve(__dirname, '../window-chrome.css'), 'utf8')
 const globalsCss = readFileSync(path.resolve(__dirname, '../../../../routes/globals.css'), 'utf8')
 const chatTabsSource = readFileSync(path.resolve(__dirname, '../../../chat/chat-tabs.tsx'), 'utf8')
+const tabBarSource = readFileSync(path.resolve(__dirname, '../../../chat/mobile-tab-bar.tsx'), 'utf8')
+const commentBarSource = readFileSync(path.resolve(__dirname, '../../../../routes/todos/task-page/activity.tsx'), 'utf8')
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
 
@@ -160,8 +162,19 @@ describe('WindowControls', () => {
     expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
     expect(narrow.getAttribute('data-tauri-drag-region')).toBe('')
     // Below 701px the phone layout clears the row through its top inset; above it the cutout shows.
-    expect(chromeCss).toMatch(/@media \(max-width: 700\.99px\) \{\s*html\[data-window-chrome="custom-controls"\],\s*html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);/)
+    expect(chromeCss).toMatch(/@media \(max-width: 700\.99px\) \{[^@]*html\[data-window-chrome="custom-controls"\],\s*html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);/)
     expect(chromeCss).toMatch(/@media \(min-width: 701px\) \{[^@]*\[data-window-controls-cutout\] \{\s*display: block;/)
+  })
+
+  it('draws the narrow window\'s workspace as a card, and keeps the bars fixed to the window\'s bottom on it', () => {
+    const narrow = /@media \(max-width: 700\.99px\) \{([\s\S]*?)\n\}/.exec(chromeCss)![1]
+    expect(narrow).toMatch(/html\[data-window-chrome\] \[data-shell="sheet"\] \{[^}]*--safe-top: 0px;[^}]*border-radius: var\(--window-card-radius\);/)
+    // A browser and a phone have no card: their bars stay on the screen's edges.
+    expect(/:root \{([\s\S]*?)\n\}/.exec(chromeCss)![1]).toMatch(/--window-card-inset: 0px;\s*--window-card-radius: 0px;/)
+    for (const source of [tabBarSource, commentBarSource]) {
+      expect(source).toContain('fixed inset-x-[var(--window-card-inset)] bottom-[var(--window-card-inset)]')
+      expect(source).toContain('rounded-b-[var(--window-card-radius)]')
+    }
   })
 
   it('lays the narrow strip over the phone headers that paint the row, and under dialogs and sheets', async () => {

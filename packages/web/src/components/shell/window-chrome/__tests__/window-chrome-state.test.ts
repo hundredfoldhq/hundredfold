@@ -73,6 +73,29 @@ describe('the window state the stylesheet keys on', () => {
     expect(document.documentElement.dataset.windowCorners).toBeUndefined()
   })
 
+  it('squares the corners of a snapped window, and keeps them square while it is resized there', async () => {
+    const window_ = fakeWindow()
+    const root = document.documentElement
+    // The shell marks the document, then has the page look again (linux_snap.rs).
+    const snap = (snapped: boolean) => { root.toggleAttribute('data-window-snapped', snapped); window.dispatchEvent(new Event('resize')) }
+    installBridge('linux', { ...window_.controls, roundedCorners: true })
+    stop = startWindowChrome()
+    await flush()
+    expect(root.dataset.windowCorners).toBe('rounded')
+    snap(true)
+    expect(root.dataset.windowCorners).toBe('square')
+    await flush()
+    expect(root.dataset.windowCorners).toBe('square')
+    window.dispatchEvent(new Event('resize'))
+    expect(root.dataset.windowCorners).toBe('square')
+    await flush()
+    // Released: rounded at once, ahead of the size the window then takes.
+    snap(false)
+    expect(root.dataset.windowCorners).toBe('rounded')
+    await flush()
+    expect(root.dataset.windowCorners).toBe('rounded')
+  })
+
   it('stops listening and clears the document when stopped', async () => {
     const window_ = fakeWindow()
     installBridge('linux', window_.controls)

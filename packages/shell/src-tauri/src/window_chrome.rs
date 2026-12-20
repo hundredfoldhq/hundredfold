@@ -10,7 +10,7 @@
 //! - Windows and Linux draw no frame at all. The page draws minimise, maximise and close at the
 //!   top right and moves the window by its empty top-row space. Windows keeps the sizing border of
 //!   a window without a title bar; on Linux the shell answers the edges itself (`linux_resize.rs`).
-//! - The corners of a window that is not maximised are rounded. macOS and Windows 11 round them; Linux
+//! - The corners of a window that is not maximised or snapped are rounded. macOS and Windows 11 round them; Linux
 //!   leaves them to the window, so there it is transparent and the page clips itself (`page_rounds_corners`).
 //!
 //! The row's height is the page's `--window-top-row-height` (`window-chrome.css`); a shell test
