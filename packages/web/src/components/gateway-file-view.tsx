@@ -231,26 +231,33 @@ function HtmlPreview({ file, text }: { file: GatewayFileRef; text: string }) {
   )
 }
 
-const HTML_MODES = [["preview", "Preview"], ["source", "Source"]] as const
+type HtmlMode = "preview" | "source"
 
-function HtmlBody({ file, text }: { file: GatewayFileRef; text: string }) {
-  const [mode, setMode] = useState<"preview" | "source">("preview")
+const HTML_MODES: readonly (readonly [HtmlMode, string])[] = [["preview", "Preview"], ["source", "Source"]]
+
+/** The Preview / Source switch for an HTML file. It sits in the header, on the row of the Open and Save buttons. */
+function HtmlModeToggle({ mode, onChange }: { mode: HtmlMode; onChange: (mode: HtmlMode) => void }) {
+  return (
+    <div role="group" aria-label="HTML view" className="flex flex-none items-center gap-1">
+      {HTML_MODES.map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          data-testid={`gateway-file-html-mode-${value}`}
+          aria-pressed={mode === value}
+          onClick={() => onChange(value)}
+          className={`focus-outline inline-flex h-8 items-center rounded-full px-3 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function HtmlBody({ file, text, mode }: { file: GatewayFileRef; text: string; mode: HtmlMode }) {
   return (
     <div data-testid="gateway-file-html" className="flex min-h-0 flex-1 flex-col">
-      <div role="group" aria-label="HTML view" className="flex flex-none gap-1 px-[var(--space-4)] py-2">
-        {HTML_MODES.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            data-testid={`gateway-file-html-mode-${value}`}
-            aria-pressed={mode === value}
-            onClick={() => setMode(value)}
-            className={`focus-outline inline-flex h-10 items-center rounded-full px-4 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
       {mode === "preview" ? <HtmlPreview file={file} text={text} /> : <TextBody file={file} text={text} markdown={false} />}
     </div>
   )
@@ -288,26 +295,26 @@ function Loading() {
 }
 
 /** A text kind of file the probe has read, drawn as a page, markdown or highlighted text; null for any other. */
-function readableText(file: GatewayFileRef, probe: Extract<GatewayFileProbe, { status: "ready" }>): ReactNode {
+function readableText(file: GatewayFileRef, probe: Extract<GatewayFileProbe, { status: "ready" }>, htmlMode: HtmlMode): ReactNode {
   if (probe.text === undefined) return null
-  if (probe.kind === "html") return <HtmlBody file={file} text={probe.text} />
+  if (probe.kind === "html") return <HtmlBody file={file} text={probe.text} mode={htmlMode} />
   if (probe.kind === "text" || probe.kind === "markdown") return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
   return null
 }
 
 /** What the probe settled the file to be, drawn the one way each kind is drawn. */
-function Body({ file, probe, embedded, onZoom, onSwipe }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean; onZoom: (zoom: number) => void; onSwipe?: (swipe: Swipe) => void }) {
+function Body({ file, probe, embedded, htmlMode, onZoom, onSwipe }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean; htmlMode: HtmlMode; onZoom: (zoom: number) => void; onSwipe?: (swipe: Swipe) => void }) {
   if (probe.status === "loading") return <Loading />
   if (probe.status === "error") return <Notice>{probe.message}</Notice>
   if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} onZoom={onZoom} onSwipe={onSwipe} />
   if (probe.kind === "video") return <VideoBody file={file} embedded={embedded} />
   if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
-  const text = readableText(file, probe)
+  const text = readableText(file, probe, htmlMode)
   if (text) return text
   return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} embedded={embedded} />
 }
 
-function Header({ file, embedded, onBack, position, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; position?: ReactNode; actions?: ReactNode; save: ReactNode }) {
+function Header({ file, embedded, onBack, view, position, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; view?: ReactNode; position?: ReactNode; actions?: ReactNode; save: ReactNode }) {
   return (
     <header
       className="flex flex-none items-center gap-1 border-b border-[var(--separator)] px-2"
@@ -322,6 +329,7 @@ function Header({ file, embedded, onBack, position, actions, save }: { file: Gat
         <h1 data-testid="gateway-file-name" className={`min-w-0 flex-1 truncate px-1 text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)] ${embedded ? "sr-only" : ""}`}>
           {file.name}
         </h1>
+        {view}
       </div>
       {position}
       {actions}
@@ -449,6 +457,14 @@ function useGalleryFocus(root: RefObject<HTMLDivElement | null>, stepping: boole
   }, [root, stepping, url])
 }
 
+/** The HTML Preview / Source choice, which the header shows; it starts at Preview for each file opened. */
+function useHtmlMode(url: string, probe: GatewayFileProbe): { htmlMode: HtmlMode; htmlToggle: ReactNode } {
+  const [choice, setChoice] = useState<{ url: string; mode: HtmlMode }>({ url, mode: "preview" })
+  const htmlMode = choice.url === url ? choice.mode : "preview"
+  const isHtml = probe.status === "ready" && probe.kind === "html" && probe.text !== undefined
+  return { htmlMode, htmlToggle: isHtml ? <HtmlModeToggle mode={htmlMode} onChange={(mode) => setChoice({ url, mode })} /> : undefined }
+}
+
 /** A file shown inside the app: in a tab beside a chat (`embedded`), or full screen as the `/view` route's page. */
 export function GatewayFileView({ file: opened, embedded = false, onBack, actions }: {
   file: GatewayFileRef
@@ -461,6 +477,8 @@ export function GatewayFileView({ file: opened, embedded = false, onBack, action
   // What the gateway calls the file, once it has answered, rather than the text of the link that opened it.
   const shown = probe.status === "ready" && probe.name ? { url: file.url, name: probe.name } : file
   useFullPageTitle(embedded, shown.name)
+
+  const { htmlMode, htmlToggle } = useHtmlMode(file.url, probe)
 
   const stepping = count > 1
   const root = useRef<HTMLDivElement>(null)
@@ -483,11 +501,12 @@ export function GatewayFileView({ file: opened, embedded = false, onBack, action
         embedded={embedded}
         onBack={onBack}
         actions={actions}
+        view={htmlToggle}
         position={stepping ? <GalleryPosition index={index} count={count} /> : undefined}
         save={<HeaderSave file={shown} probe={probe} />}
       />
       <Stage stepping={stepping} step={step}>
-        <Body key={file.url} file={shown} probe={probe} embedded={embedded} onZoom={onZoom} onSwipe={stepping ? onSwipe : undefined} />
+        <Body key={file.url} file={shown} probe={probe} embedded={embedded} htmlMode={htmlMode} onZoom={onZoom} onSwipe={stepping ? onSwipe : undefined} />
       </Stage>
     </div>
   )

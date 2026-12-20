@@ -419,6 +419,12 @@ describe('the gateway file viewer', () => {
     expect(requests).toEqual(['/api/files/f1'])
     expect(frame.outerHTML).not.toMatch(/token|authorization|blob:/i)
 
+    // Preview / Source share the header row with the file's Save button, not a row of their own in the body.
+    const header = container.querySelector('header') as HTMLElement
+    expect(header.contains(screen.getByTestId('gateway-file-html-mode-preview'))).toBe(true)
+    expect(header.contains(screen.getByTestId('gateway-file-html-mode-source'))).toBe(true)
+    expect(screen.getByTestId('gateway-file-html').contains(screen.getByTestId('gateway-file-html-mode-source'))).toBe(false)
+
     fireEvent.click(screen.getByTestId('gateway-file-html-mode-source'))
     const code = await screen.findByTestId('highlighted')
     expect(code.textContent).toBe(page)
