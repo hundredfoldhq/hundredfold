@@ -226,7 +226,7 @@ describe("sprints through the Todo tools", () => {
     expect(retried.sprint.name).toBe("Create Idem Late");
   });
 
-  it("an employee moves their own Todo between sprints, to `active` and to null, on the board's rules", async () => {
+  it("an agent moves their own Todo between sprints, to `active` and to null, on the board's rules", async () => {
     const dev = registry.createSession({ engine: "codex", source: "web", sourceRef: "mcp-sprint-parity", title: "dev", employee: "platform-dev" });
     const other = registry.createSession({ engine: "codex", source: "web", sourceRef: "mcp-sprint-parity-other", title: "other", employee: "platform-lead" });
     const devCtx = ctxFor(dev.id);

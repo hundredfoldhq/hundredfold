@@ -109,7 +109,7 @@ function Actions({ chat }: { chat: MemberChatWire }) {
 function Header({ chat }: { chat: MemberChatWire }) {
   return (
     <header className="flex flex-col gap-[var(--space-3)]">
-      <Link to="/employees" className="focus-outline -ml-1 flex w-fit items-center gap-1 rounded-full px-1 py-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none max-md:min-h-11"><ArrowLeft size={16} aria-hidden />Your employees</Link>
+      <Link to="/employees" className="focus-outline -ml-1 flex w-fit items-center gap-1 rounded-full px-1 py-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none max-md:min-h-11"><ArrowLeft size={16} aria-hidden />Your agents</Link>
       <div className="flex flex-wrap items-center gap-[var(--space-3)]">
         <EmployeeAvatar name={chat.employee} size={36} />
         <div className="min-w-40 flex-1">
@@ -207,7 +207,7 @@ function Opened({ chatId, chat, page, live }: { chatId: string; chat: MemberChat
 function Missing() {
   return (
     <div className="flex flex-col gap-2">
-      <Link to="/employees" className="focus-outline flex w-fit items-center gap-1 rounded-full text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none"><ArrowLeft size={16} aria-hidden />Your employees</Link>
+      <Link to="/employees" className="focus-outline flex w-fit items-center gap-1 rounded-full text-[length:var(--text-footnote)] text-[var(--text-secondary)] outline-none"><ArrowLeft size={16} aria-hidden />Your agents</Link>
       <p data-testid="chat-missing" className={NOTE}>There is no such chat.</p>
     </div>
   )

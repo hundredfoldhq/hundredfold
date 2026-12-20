@@ -2000,6 +2000,20 @@ export function listSessionsByWorkItem(workItemId: string): Session[] {
   return rows.map(rowToSession);
 }
 
+/**
+ * The sessions whose `column` holds one of `values`, archived ones included and workflow phases left out, newest first.
+ * Each of these columns has an index, and the cross join has SQLite look each value up in it: left to itself it may read
+ * the whole table in date order instead. So the read costs what it finds and not what the registry holds.
+ */
+export function listSessionsIn(column: 'id' | 'parent_session_id' | 'work_item_id' | 'status', values: readonly string[]): Session[] {
+  if (values.length === 0) return [];
+  const rows = initDb()
+    .prepare(`SELECT sessions.* FROM (SELECT DISTINCT value FROM json_each(?)) AS wanted CROSS JOIN sessions ON sessions.${column} = wanted.value
+      WHERE sessions.workflow_kind IS NULL ORDER BY sessions.last_activity DESC`)
+    .all(JSON.stringify(values)) as Record<string, unknown>[];
+  return rows.map(rowToSession);
+}
+
 /** Total session count per group, so the UI can show accurate "+N more". */
 export function getSessionGroupCounts(portalSlug?: string | null, excludeIds?: readonly string[]): Record<string, number> {
   const db = initDb();

@@ -76,14 +76,14 @@ describe("the acceptance chain", () => {
 });
 
 describe("precedence", () => {
-  it("an employee's chain overrides the engine's, and [] means no fallback", () => {
+  it("an agent's chain overrides the engine's, and [] means no fallback", () => {
     const own = [{ engine: "codex", model: "gpt-mini" }];
     expect(resolve({ employee: employee({ fallback: own }), session: { employee: "dev" } })).toMatchObject({ source: "employee" });
     expect(chainOf(resolve({ employee: employee({ fallback: own }) }).links)).toEqual(["claude||opus", "codex||gpt-mini"]);
     expect(resolve({ employee: employee({ fallback: [] }) })).toMatchObject({ source: "employee", links: [expect.objectContaining({ key: "claude||opus" })] });
   });
 
-  it("a session's own fallback target is a one-link chain and beats the employee's", () => {
+  it("a session's own fallback target is a one-link chain and beats the agent's", () => {
     const { source, links } = resolve({ employee: employee({ fallback: [{ engine: "codex" }] }), session: { fallbackTarget: { engine: "opencode", model: "openrouter/x" } } });
     expect(source).toBe("session");
     expect(chainOf(links)).toEqual(["claude||opus", "opencode||openrouter/x"]);
@@ -98,7 +98,7 @@ describe("precedence", () => {
     expect(resolve({ config: c, employee: employee({ claudeConfigDir: DIR_B }) })).toMatchObject({ source: "account", links: [expect.anything()] });
   });
 
-  it("an undeclared named profile with no employee chain has none; an employee chain still applies", () => {
+  it("an undeclared named profile with no agent chain has none; an agent chain still applies", () => {
     const undeclared = employee({ claudeConfigDir: "/srv/operator/.claude-other" });
     expect(resolve({ employee: undeclared })).toMatchObject({ source: "none", links: [expect.objectContaining({ key: "claude||opus" })] });
     expect(resolve({ employee: { ...undeclared, fallback: [{ engine: "codex" }] } }).source).toBe("employee");
@@ -115,7 +115,7 @@ describe("precedence", () => {
 describe("origin: the written chain an editor opens", () => {
   const c = config({ accounts: { A: { configDir: DIR_A, fallback: [{ engine: "codex" }] }, B: { configDir: DIR_B } } });
 
-  it("names the employee, the account or the engine the chain is written on", () => {
+  it("names the agent, the account or the engine the chain is written on", () => {
     expect(resolve({ employee: employee({ fallback: [] }), session: { employee: "dev" } }).origin).toEqual({ source: "employee", id: "dev" });
     expect(resolve({ config: c, employee: employee({ claudeConfigDir: DIR_B }), session: { employee: "dev" } }).origin).toEqual({ source: "account", id: "B" });
     expect(resolve({ employee: employee(), session: { employee: "dev" } }).origin).toEqual({ source: "engine", id: "claude" });

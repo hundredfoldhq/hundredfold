@@ -1,7 +1,7 @@
 import { EXT_TO_LANG, MARKDOWN_EXTS, getExt } from "@/lib/file-language"
 
 /** How the viewer shows a file. Only `file` ever leaves the bytes unshown. */
-export type GatewayFileKind = "image" | "video" | "audio" | "markdown" | "text" | "file"
+export type GatewayFileKind = "image" | "video" | "audio" | "markdown" | "html" | "text" | "file"
 
 /** The largest text the viewer reads and highlights; a bigger one is a file card with Save/Share. */
 export const TEXT_LIMIT_BYTES = 1024 * 1024
@@ -29,6 +29,7 @@ export function withinHighlightLimit(text: string): boolean {
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg", "apng"])
 const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "m4v", "ogv"])
 const AUDIO_EXTS = new Set(["mp3", "wav", "m4a", "ogg", "oga", "flac", "aac", "opus"])
+const HTML_EXTS = new Set(["html", "htm"])
 const TEXT_EXTS = new Set(["txt", "log", "csv", "tsv", "env", "conf", "cfg", "properties", "ndjson", "jsonl", "diff", "patch", ...Object.keys(EXT_TO_LANG)])
 
 function essence(mime: string | null | undefined): string {
@@ -41,6 +42,7 @@ function kindFromExtension(name: string): GatewayFileKind {
   if (VIDEO_EXTS.has(ext)) return "video"
   if (AUDIO_EXTS.has(ext)) return "audio"
   if (MARKDOWN_EXTS.has(ext)) return "markdown"
+  if (HTML_EXTS.has(ext)) return "html"
   return TEXT_EXTS.has(ext) ? "text" : "file"
 }
 
@@ -64,7 +66,9 @@ export function gatewayFileKind(mime: string | null | undefined, name: string): 
   const media = MEDIA_PREFIXES.find(([prefix]) => type.startsWith(prefix))
   if (media) return media[1]
   if (type === "text/markdown" || type === "text/x-markdown") return "markdown"
+  if (type === "text/html" || type === "application/xhtml+xml") return "html"
   if (!isTextType(type)) return "file"
+  if (HTML_EXTS.has(getExt(name))) return "html"
   return MARKDOWN_EXTS.has(getExt(name)) ? "markdown" : "text"
 }
 

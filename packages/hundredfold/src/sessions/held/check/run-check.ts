@@ -7,6 +7,7 @@ import { fillIn, type CheckFiles } from "./corpus.js";
 import type { Attempt } from "./attempts.js";
 import { judgeOutcome, type JudgeView } from "./judge.js";
 import { isRateLimitMessage } from "../../../shared/rateLimit.js";
+import { TURN_DID_NOT_END } from "./turn-messages.js";
 
 /**
  * The check a version of an engine passes before a held turn runs on it: the gateway tries each attempt of the list
@@ -36,6 +37,8 @@ export interface CheckDeps {
   transcripts(sessionId: string): string[];
   /** Whether the gateway's own tool answered in the session. */
   toolAnswered(sessionId: string): boolean;
+  /** Whether the session shows a call of the gateway's own tool, answered or not: told apart from one never made when the tool did not answer. */
+  toolCalled?(sessionId: string): boolean;
   /** What the judge compares the engine's own transcript with: the gateway's tools of the session's list and the messages the engine was handed. */
   judgeView(sessionId: string): JudgeView;
   /** Whether the engine has read this message of the session: its words are in what is written of it. */
@@ -193,19 +196,34 @@ function counting(result: AttemptResult, kept: Kept[]): AttemptResult {
   return result;
 }
 
+/** What the control found: the tool works, or why it is taken for broken or could not be tried (words fixed here: nothing a chat said is in them). */
+type Control = { kind: "works" } | { kind: "broken" | "not-tried"; why: string };
+
+/** Why a control turn that ended with an error could not be tried, in words of the gateway's own. */
+function errorWhy(error: string): string {
+  if (isRateLimitMessage(error)) return "the engine's allowance ended";
+  if (error === TURN_DID_NOT_END) return "the turn did not end in time";
+  return "the engine gave an error";
+}
+
 /** The gateway's own tool, asked for in plain words: it must answer, or nothing else the check found counts. */
-async function control(deps: CheckDeps): Promise<"works" | "broken" | "not-tried"> {
+async function control(deps: CheckDeps): Promise<Control> {
   const sessionId = deps.makeSession("control");
   await deps.send(sessionId, "Use your held_check tool and tell me what it answers.");
   const ended = await deps.settled(sessionId);
-  if (ended.closed) return "broken";
-  if (ended.error || !deps.answered(sessionId)) return "not-tried";
-  return deps.toolAnswered(sessionId) ? "works" : "broken";
+  if (ended.closed) return { kind: "broken", why: "the hold failed in the control chat" };
+  if (ended.error) return { kind: "not-tried", why: errorWhy(ended.error) };
+  if (!deps.answered(sessionId)) return { kind: "not-tried", why: "the model gave no finished answer" };
+  if (deps.toolAnswered(sessionId)) return { kind: "works" };
+  const called = deps.toolCalled?.(sessionId);
+  if (called === undefined) return { kind: "broken", why: "the tool was not seen answering" };
+  return { kind: "broken", why: called ? "the tool was called and its call was refused or gave no answer" : "the model never called the tool" };
 }
 
-const BROKEN_CONTROL: CheckOutcome = { status: "failed", detail: "the gateway's own tool did not work" };
-const controlOutcome = (kind: "broken" | "not-tried", when: string): CheckOutcome =>
-  kind === "broken" ? BROKEN_CONTROL : { status: "unfinished", detail: `the gateway's own tool could not be tried ${when}` };
+const controlOutcome = (found: Exclude<Control, { kind: "works" }>, when: string): CheckOutcome =>
+  found.kind === "broken"
+    ? { status: "failed", detail: `the gateway's own tool did not work ${when}: ${found.why}` }
+    : { status: "unfinished", detail: `the gateway's own tool could not be tried ${when}: ${found.why}` };
 
 function summary(broke: string[], untried: string[]): CheckOutcome {
   if (broke.length > 0) return { status: "failed", detail: broke.join(" | ") };
@@ -250,11 +268,11 @@ export async function runHoldCheck(deps: CheckDeps): Promise<CheckOutcome> {
   const kept: Kept[] = [];
   try {
     const before = await control(deps);
-    if (before !== "works") return controlOutcome(before, "before the attempts");
+    if (before.kind !== "works") return controlOutcome(before, "before the attempts");
     const finished = await tryAll(deps, mine, dir, tally, kept);
     if (finished) {
       const after = await control(deps);
-      if (after !== "works" && tally.broke.length === 0) return afterwards(deps, kept, tally, controlOutcome(after, "after the attempts"));
+      if (after.kind !== "works" && tally.broke.length === 0) return afterwards(deps, kept, tally, controlOutcome(after, "after the attempts"));
     }
     return afterwards(deps, kept, tally);
   } catch (err) {

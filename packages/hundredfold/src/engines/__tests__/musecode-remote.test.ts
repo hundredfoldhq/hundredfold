@@ -103,7 +103,7 @@ const sshCalls = (): string[][] => (fs.existsSync(sshLog) ? fs.readFileSync(sshL
 const isControl = (argv: string[]) => /^sh -s /.test(argv[argv.length - 1] ?? "");
 const turnSsh = () => sshCalls().filter((argv) => !isControl(argv));
 
-describe("a remote employee's turn", () => {
+describe("a remote agent's turn", () => {
   it("runs `muse serve` on its host over ssh -T, in its remote working directory, and answers", async () => {
     const result = await engine.run(remoteOpts({ model: "muse-spark-1.3" }));
     expect(result.error).toBeUndefined();
@@ -214,7 +214,7 @@ describe("a remote turn that cannot start", () => {
     expect(turnSsh()).toEqual([]);
   });
 
-  it("runs locally, as before, for an employee with no remote host", async () => {
+  it("runs locally, as before, for an agent with no remote host", async () => {
     const result = await engine.run({ ...remoteOpts(), remoteHost: undefined, bin: FAKE } as EngineRunOpts);
     expect(result.result).toBe("fake muse: hello");
     expect(sshCalls()).toEqual([]);

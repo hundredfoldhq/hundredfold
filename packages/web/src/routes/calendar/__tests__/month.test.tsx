@@ -207,7 +207,7 @@ describe("the month's cells", () => {
   })
 })
 
-describe("a repeat that starts its employee, in the month", () => {
+describe("a repeat that starts its agent, in the month", () => {
   const start = (todoId: string, day: string, patch: Partial<StartWire> = {}): StartWire =>
     ({ todoId, title: "Water the plants", employee: "ada", at: `${day}T09:30:00.000Z`, dateOnly: false, ...patch })
   const grid = monthGrid("2026-03-15")

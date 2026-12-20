@@ -67,7 +67,7 @@ describe("a mention from a scoped session", () => {
   });
 });
 
-describe("a mention from a scoped session of the employee who created the Todo", () => {
+describe("a mention from a scoped session of the agent who created the Todo", () => {
   const createdBy = (owner: Session): WorkItem =>
     workItems.createWorkItem({ title: `owned-${seq++}`, department: "side-project", source: "session", sourceRef: `session:${owner.id}:owned` });
 

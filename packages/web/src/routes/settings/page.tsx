@@ -1076,7 +1076,7 @@ export default function SettingsPage() {
                   Connector Instances
                 </WellSubheading>
                 <WellHint>
-                  Add multiple connector instances of the same type, each bound to a specific employee.
+                  Add multiple connector instances of the same type, each bound to a specific agent.
                 </WellHint>
                 {(config.connectors?.instances || []).map((instance: any, idx: number) => (
                   <div
@@ -1128,9 +1128,9 @@ export default function SettingsPage() {
                         ]}
                       />
                     </FieldRow>
-                    <FieldRow label="Employee">
+                    <FieldRow label="Agent">
                       <SettingsSelect
-                        ariaLabel={`${instance.id || `Instance ${idx + 1}`} employee`}
+                        ariaLabel={`${instance.id || `Instance ${idx + 1}`} agent`}
                         value={instance.employee ?? ""}
                         onChange={(v) => {
                           const instances = [...(config.connectors?.instances || [])]

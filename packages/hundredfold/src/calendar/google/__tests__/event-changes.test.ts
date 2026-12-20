@@ -51,7 +51,7 @@ const todoOf = async (id: string) => (await expectStatus(call("GET", `/api/work-
 const edit = async (id: string, patch: Record<string, unknown>) =>
   expectStatus(call("PATCH", `/api/work-items/${id}`, { ...patch, expectedVersion: (await todoOf(id)).version }), 200);
 
-describe("an employee's doing with an external event", () => {
+describe("an agent's doing with an external event", () => {
   it("is listed as theirs, with the reason given: ignored, made a Todo, unlinked", async () => {
     await asAgent("PATCH", EVENT, { ignored: true, reason: "you said it is optional" });
     const [ignored] = await listed();
@@ -94,7 +94,7 @@ describe("an employee's doing with an external event", () => {
   });
 });
 
-describe("an employee taken off the board while Google is answering", () => {
+describe("an agent taken off the board while Google is answering", () => {
   it("makes no Todo of the event, and leaves nothing behind", async () => {
     const count = (table: string) => h.db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get();
     const before = [count("work_items"), count("calendar_changes")];
@@ -242,7 +242,7 @@ describe("taking it back", () => {
   });
 });
 
-describe("the sync, after an employee made the Todo", () => {
+describe("the sync, after an agent made the Todo", () => {
   it("finds nothing to push back or to take over", async () => {
     const todoId = await makeTodo();
     const before = { version: (await todoOf(todoId)).version, sent: writes().length };

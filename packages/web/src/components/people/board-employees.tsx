@@ -14,7 +14,7 @@ import { endpoints, HEADING, type ShareMode } from "./share-support"
 /** What being added gives an employee on a board that lends them. A personal board lends none (it has employees of its own),
  *  so only a member's other private boards come here. */
 export function grantText(mode: ShareMode): string {
-  const todos = "An employee you add can read and change this board's Todos, and be given them to work on."
+  const todos = "An agent you add can read and change this board's Todos, and be given them to work on."
   return mode === "member" ? `${todos} Adding it here does not open your calendar to it.` : todos
 }
 
@@ -53,8 +53,8 @@ export function BoardEmployees({ department, mode, personal, titled = false }: {
   // The button pressed goes with its row, and the dialog would lose the keyboard with it.
   const onChange = (employee: string, add: boolean) => change.mutate({ employee, add }, { onSuccess: () => section.current?.focus() })
   return (
-    <section ref={section} tabIndex={-1} aria-label="Employees" className={`outline-none ${titled ? "mt-1" : "mt-5"}`} data-testid="board-employees">
-      {!titled && <h3 className={HEADING}>Employees</h3>}
+    <section ref={section} tabIndex={-1} aria-label="Agents" className={`outline-none ${titled ? "mt-1" : "mt-5"}`} data-testid="board-employees">
+      {!titled && <h3 className={HEADING}>Agents</h3>}
       {own && <div className="mb-5"><OwnEmployees /></div>}
       {!personal && <p id={grantId} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{grantText(mode)}</p>}
       <GrantState granted={granted} own={own} department={department} mode={mode} personal={personal} busy={change.isPending} onChange={onChange} describedBy={grantId} />
@@ -68,7 +68,7 @@ type GrantProps = { department: string; mode: ShareMode; personal: boolean; busy
 /** What the list of grants is: waiting for, failed, or there. The operator's personal board shows its own employees without waiting for it. */
 function GrantState({ granted, own, ...rest }: GrantProps & { granted: ReturnType<typeof useBoardEmployees>["granted"]; own: boolean }) {
   if (granted.isPending) return own ? null : <p className={NOTE}>Loading…</p>
-  if (granted.isError) return <p role="alert" className={ERROR}>{accountsErrorText(granted.error, "Couldn't load the employees.")}</p>
+  if (granted.isError) return <p role="alert" className={ERROR}>{accountsErrorText(granted.error, "Couldn't load the agents.")}</p>
   return <Granted names={granted.data} {...rest} />
 }
 
@@ -85,11 +85,11 @@ function Granted({ names, department, mode, personal, busy, onChange, describedB
   const org = useOrg()
   const known = org.data?.employees ?? []
   const nameOf = (employee: string) => known.find((one) => one.name === employee)?.displayName ?? slugTitle(employee)
-  if (personal && names.length === 0) return mode === "member" ? <p className={NOTE}>No employee has been added to this board.</p> : null
+  if (personal && names.length === 0) return mode === "member" ? <p className={NOTE}>No agent has been added to this board.</p> : null
   return (
     <>
       {personal && <AddedBeforeHead describedBy={describedBy} />}
-      {names.length === 0 && <p className={NOTE}>No employee has been added to this board yet.</p>}
+      {names.length === 0 && <p className={NOTE}>No agent has been added to this board yet.</p>}
       <GrantRows names={names} nameOf={nameOf} busy={busy} onChange={onChange} />
       {!personal && <Adding org={org} names={names} department={department} mode={mode} busy={busy} onChange={onChange} describedBy={describedBy} />}
     </>
@@ -99,13 +99,13 @@ function Granted({ names, department, mode, personal, busy, onChange, describedB
 /** Whom may be added: those the app knows of, for whoever may add them. */
 function Adding({ org, names, department, mode, busy, onChange, describedBy }: Omit<GrantProps, "personal"> & { org: ReturnType<typeof useOrg>; names: string[] }) {
   const known = org.data?.employees ?? []
-  if (org.isError) return <p role="alert" className={`mt-2 ${ERROR}`}>Couldn't load the employees you can add.</p>
+  if (org.isError) return <p role="alert" className={`mt-2 ${ERROR}`}>Couldn't load the agents you can add.</p>
   if (!org.isSuccess) return null
   return (
     <AddEmployee
       choices={choicesFrom(known, department)}
       added={names}
-      none={known.length === 0 && mode === "member" ? "You can add an employee once it has worked on a board you are on." : "There is no other employee to add."}
+      none={known.length === 0 && mode === "member" ? "You can add an agent once it has worked on a board you are on." : "There is no other agent to add."}
       busy={busy}
       onAdd={(employee) => onChange(employee, true)}
       describedBy={describedBy}
@@ -119,7 +119,7 @@ function AddedBeforeHead({ describedBy }: { describedBy: string }) {
     <>
       <h3 className={HEADING}>Added before</h3>
       <p id={describedBy} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-        Lent to this board before it had employees of its own. They keep what they could read, are never given your Todos, and can be removed.
+        Lent to this board before it had agents of its own. They keep what they could read, are never given your Todos, and can be removed.
       </p>
     </>
   )
@@ -162,7 +162,7 @@ function AddEmployee({ choices, added, none, busy, onAdd, describedBy }: {
         selected={pickedEmployee?.name ?? null}
         onSelect={setPicked}
         added={added}
-        label="Employee to add"
+        label="Agent to add"
         describedBy={describedBy}
       />
       <div className="flex items-center justify-end gap-2">

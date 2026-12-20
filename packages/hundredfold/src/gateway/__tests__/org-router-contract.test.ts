@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 describe("org routes still answer identically through handleOrgApi", () => {
-  it("GET /api/org returns departments, employees and hierarchy", async () => {
+  it("GET /api/org returns departments, agents and hierarchy", async () => {
     const r = await call("GET", "/api/org");
     expect(r.status).toBe(200);
     // persona is replaced by the compact role on this surface; the exact match proves it.
@@ -54,7 +54,7 @@ describe("org routes still answer identically through handleOrgApi", () => {
     });
   });
 
-  it("GET /api/org/employees/:name returns the employee with its hierarchy edges, 404 for unknown", async () => {
+  it("GET /api/org/employees/:name returns the agent with its hierarchy edges, 404 for unknown", async () => {
     const r = await call("GET", "/api/org/employees/worker");
     expect(r.status).toBe(200);
     // fallbackReports: who a fallback saved with applyToReports reaches (nobody reports to the worker here).

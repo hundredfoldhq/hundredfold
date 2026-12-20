@@ -318,6 +318,9 @@ button.cal-ghost { display: flex; align-items: flex-start; }
    every card of the day, so a tap on any part of a card that can be seen is that card's. For that the cards are stacked by
    themselves and not with the place that holds them. */
 .cal-ph .cal-col { isolation: isolate; }
+/* The day slides sideways inside this and is clipped at its edges, so the page itself never scrolls across. Up and down stays the browser's, for the hours. */
+.cal-ph__day { overflow-x: clip; }
+.cal-ph__day, .cal-ph__day .cal-scroll { touch-action: pan-y pinch-zoom; }
 .cal-ph .cal-slot { z-index: auto; pointer-events: none; }
 .cal-ph .cal-slot > .cal-ev, .cal-ph .cal-slot[data-short]::after { pointer-events: auto; }
 .cal-ph .cal-slot > .cal-ev { z-index: 1; }

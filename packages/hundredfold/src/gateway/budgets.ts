@@ -9,7 +9,7 @@ function warnUnpricedTurns(employee: string, monthStart: string, unpricedTurns: 
   const key = `${employee} ${monthStart}`;
   if (unpricedTurns <= 0 || warnedUnpriced.has(key)) return;
   warnedUnpriced.add(key);
-  logger.warn(`Budget for employee "${employee}": ${unpricedTurns} turn(s) since ${monthStart} have no known cost and do not count towards the cap.`);
+  logger.warn(`Budget for agent "${employee}": ${unpricedTurns} turn(s) since ${monthStart} have no known cost and do not count towards the cap.`);
 }
 
 /** True when the employee has spent at or above their calendar-month cap.

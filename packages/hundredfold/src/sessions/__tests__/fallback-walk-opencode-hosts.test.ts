@@ -53,7 +53,7 @@ function heldDueReprobe(key: string, failureClass: EngineHealth["failureClass"])
   });
 }
 
-describe("a remote employee's opencode failure", () => {
+describe("a remote agent's opencode failure", () => {
   it("on its own link is recorded against its host", async () => {
     const { engines } = scripted((call) => answer(`served by ${call.model}`));
     const { opts } = turn(remote(), engines, EXPIRED, { refused: "auth" });
@@ -127,7 +127,7 @@ describe("an opencode turn the retry after a wait served", () => {
   });
 });
 
-describe("this machine's opencode failure and a remote employee", () => {
+describe("this machine's opencode failure and a remote agent", () => {
   // A stored credential on this machine, so a dead key here is held until the credential changes: the longest hold there is.
   beforeEach(() => {
     const dir = path.join(tmp, "xdg-data", "opencode");
@@ -142,7 +142,7 @@ describe("this machine's opencode failure and a remote employee", () => {
   it.each([
     ["a dead key", EXPIRED, "opencode/opencode-go-b"],
     ["a refused model", NO_ACCESS, "opencode/opencode-go-b/x"],
-  ])("leaves the remote employee's walk trying that link after %s here", async (_what, error, key) => {
+  ])("leaves the remote agent's walk trying that link after %s here", async (_what, error, key) => {
     const here = scripted((call) => (call.model === GO_B.model ? failed(error) : answer(`served by ${call.model}`)));
     await handleRateLimit(turn(local(), here.engines, FUNDS, { billing: true }).opts);
     expect(readStore()[key]).toMatchObject({ state: "exhausted", host: os.hostname() });
@@ -152,7 +152,7 @@ describe("this machine's opencode failure and a remote employee", () => {
     expect(there.calls.map((c) => c.model)).toEqual([GO_B.model]);
   });
 
-  it("does not hold the provider out for a remote employee after a spent allowance here", async () => {
+  it("does not hold the provider out for a remote agent after a spent allowance here", async () => {
     const here = scripted((call) => answer(`served by ${call.model}`));
     await handleRateLimit(turn(local([ROUTER]), here.engines, FUNDS, { billing: true }).opts);
     expect(readStore()["opencode/opencode-go"]).toMatchObject({ failureClass: "quota", host: os.hostname() });

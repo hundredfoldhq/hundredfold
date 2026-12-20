@@ -73,7 +73,7 @@ afterAll(async () => {
 });
 
 describe("re-attaching a detached Todo", () => {
-  it("lets the employee who detached a child put it back under the parent it left", async () => {
+  it("lets the agent who detached a child put it back under the parent it left", async () => {
     const { parent, child } = family();
     expect((await move(child.id, null, "child-owner", "detach")).status).toBe(200);
     const back = await move(child.id, parent.id, "child-owner", "reattach");
@@ -82,7 +82,7 @@ describe("re-attaching a detached Todo", () => {
     expect(back.body).toMatchObject({ parentId: parent.id, rootId: parent.id, depth: 1, changed: true });
   });
 
-  it("lets the same employee detach and re-attach a second time", async () => {
+  it("lets the same agent detach and re-attach a second time", async () => {
     const { parent, child } = family();
     for (const round of ["one", "two"]) {
       expect((await move(child.id, null, "child-owner", `detach-${round}`)).status).toBe(200);
@@ -100,7 +100,7 @@ describe("re-attaching a detached Todo", () => {
     expect(workItems.getWorkItem(child.id)).toMatchObject({ parentId: parent.id, rootId: parent.id });
   });
 
-  it("lets a parent's owner take back an unassigned child another employee detached", async () => {
+  it("lets a parent's owner take back an unassigned child another agent detached", async () => {
     const { parent, child } = family(null);
     expect((await move(child.id, null, "boss", "boss-detach")).status).toBe(200);
     expect((await move(child.id, parent.id, "parent-owner", "adopt")).status).toBe(200);
@@ -123,7 +123,7 @@ describe("re-attaching a detached Todo", () => {
 });
 
 describe("re-parenting stays bounded", () => {
-  it("refuses an unrelated employee, on a detached child and on an attached one", async () => {
+  it("refuses an unrelated agent, on a detached child and on an attached one", async () => {
     const { parent, child } = family();
     const attached = await move(child.id, null, "outsider", "outsider-detach");
     expect(attached.status).toBe(403);
@@ -167,7 +167,7 @@ describe("re-parenting stays bounded", () => {
     expect((await move(child.id, parent.id, "child-owner", "straight-back")).status).toBe(403);
   });
 
-  it("does not let a parent's owner take another employee's child", async () => {
+  it("does not let a parent's owner take another agent's child", async () => {
     const { parent, child } = family();
     expect((await move(child.id, null, "parent-owner", "detach")).status).toBe(200);
     const refused = await move(child.id, parent.id, "parent-owner", "take-assigned");
@@ -222,7 +222,7 @@ describe("re-parenting stays bounded", () => {
     expect(refused.body.error).toContain(`does not own Todo ${parent.id}`);
   });
 
-  it("does not let an employee overrule a detach the operator made", async () => {
+  it("does not let an agent overrule a detach the operator made", async () => {
     const { parent, child } = family();
     expect((await call("PUT", `/api/work-items/${child.id}/parent`, { parentId: null })).status).toBe(200);
     expect((await move(child.id, parent.id, "child-owner", "overrule")).status).toBe(403);

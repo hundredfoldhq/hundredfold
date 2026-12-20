@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react"
+import { Checkbox } from "@/components/ui/checkbox"
 import { ChevronDownIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -51,7 +52,7 @@ function OptionRow({ option, selected, onToggle }: { option: ChoiceOption; selec
   return (
     <li>
       <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-2 py-2 text-[length:var(--text-footnote)] text-[var(--text-primary)] hover:bg-[var(--fill-tertiary)]">
-        <input type="checkbox" checked={selected.includes(option.value)} onChange={() => onToggle(option.value)} className="size-4 shrink-0 accent-[var(--accent)]" />
+        <Checkbox checked={selected.includes(option.value)} onChange={() => onToggle(option.value)} />
         <span className="min-w-0 break-words" title={option.value}>{option.label}</span>
       </label>
     </li>
@@ -71,7 +72,7 @@ function GroupChoice({ group, selected, onChange }: { group: ChoiceGroup; select
   return (
     <li>
       <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-[var(--radius-md)] px-2 py-2 text-[length:var(--text-footnote)] font-[var(--weight-medium)] text-[var(--text-primary)] hover:bg-[var(--fill-tertiary)]">
-        <input ref={box} type="checkbox" data-group-choice={group.id} checked={all} onChange={toggle} className="size-4 shrink-0 accent-[var(--accent)]" />
+        <Checkbox ref={box} data-group-choice={group.id} checked={all} onChange={toggle} />
         <span className="min-w-0 break-words">{group.allLabel}</span>
       </label>
     </li>

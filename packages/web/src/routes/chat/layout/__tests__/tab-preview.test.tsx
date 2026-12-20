@@ -38,7 +38,7 @@ function mount(id: string, title: string, filePath?: string) {
 }
 
 describe('TabPreview', () => {
-  it('shows a chat\'s title, employee, state, last activity and Todo on keyboard focus, and leaves focus on the tab', async () => {
+  it('shows a chat\'s title, agent, state, last activity and Todo on keyboard focus, and leaves focus on the tab', async () => {
     const tab = mount('s1', 'Nightly export')
     act(() => tab.focus())
     const card = await screen.findByTestId('tab-preview', undefined, { timeout: 2000 })

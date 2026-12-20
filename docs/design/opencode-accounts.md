@@ -178,7 +178,7 @@ same on 1.x and 2.x:
 - **A session gets only the accounts its chain reaches.** An account's block and
   key are staged for a session only when its provider is the provider of the
   session's own model, of an opencode link in its resolved chain (the same
-  resolution `sessionFallbackChain` gives, so its employee's, its account's or
+  resolution `sessionFallbackChain` gives, so its agent's, its account's or
   its engine's chain, or a stored per-session target; links the session can
   never walk, such as a department-scoped session's, count for nothing), or of
   the model the turn runs on. None reachable stages no account block and no
@@ -272,7 +272,7 @@ problem and every account problem above.
   `opencodeCredentialFingerprint`.
 - **New sessions.** When a new session's own opencode link is exhausted, it
   starts on the first healthy link of its chain, as for Claude accounts. An
-  employee with no pinned model is keyed by the provider of
+  agent with no pinned model is keyed by the provider of
   `engines.opencode.model`; the session's model is not pinned by this.
 
 ## API

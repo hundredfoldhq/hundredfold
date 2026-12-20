@@ -218,7 +218,7 @@ describe("Dispatch on a Todo whose session is not linked to it", () => {
 
   // An operator chat has no employee at all. It creates a Todo, hands it to an
   // employee and moves it to executing itself, then keeps working it.
-  it("refuses a Todo a running chat session with no employee started and assigned to someone else", async () => {
+  it("refuses a Todo a running chat session with no agent started and assigned to someone else", async () => {
     const chat = registry.createSession({ engine: "codex", source: "web", sourceRef: "chat:operator-run", connector: "web", prompt: "build it" });
     registry.updateSession(chat.id, { status: "running" });
     const created = await callAs(chat.id, "POST", "/api/work-items", { title: "Chat-run Todo", autoStart: false });
@@ -414,7 +414,7 @@ describe("Dispatch on a Todo whose session is not linked to it", () => {
     expect((await dispatch(item.id)).status).toBe(201);
   });
 
-  it("refuses a Todo a board hook's session moved to executing before the operator assigned it to that employee", async () => {
+  it("refuses a Todo a board hook's session moved to executing before the operator assigned it to that agent", async () => {
     const hook = registry.createSession({ engine: "codex", source: "hook", sourceRef: "hook:f1", employee: "first-worker", prompt: "act on it" });
     const item = workItems.createWorkItem({ title: "Started by a hook", source: "human", status: "backlog", department: "platform" });
     workItems.linkSession(item.id, hook.id, "hook:triage", "consult", { via: "hook", hook: "triage" });

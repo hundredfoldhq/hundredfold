@@ -24,7 +24,7 @@ const employee: Employee = { name: "helper", displayName: "Helper", department: 
 const runner = { employee: undefined, engine: "claude", model: undefined, effort: undefined };
 
 describe("what a turn runs as", () => {
-  it("clamps a held session to the held toolset, whatever started it, and drops what the employee's file adds", () => {
+  it("clamps a held session to the held toolset, whatever started it, and drops what the agent's file adds", () => {
     const held = session({ source: "cron", held: { person: member(), toolset: "held-chat", tools: ["held_check"] }, employee: "helper" });
     const turn = confineRunEmployee(held, employee)!;
     expect(turn).toMatchObject({ toolset: "held-chat", mcp: false, hundredfoldMcp: false, cliFlags: [...HELD_CLAUDE_FLAGS], persona: "You help." });
@@ -50,7 +50,7 @@ describe("what a turn runs as", () => {
     expect(confineRunEmployee({ ...run, engine: "opencode" }, undefined)?.cliFlags).toEqual([...OPENCODE_WALK_FLAGS]);
   });
 
-  it("leaves an ordinary session's employee as it was", () => {
+  it("leaves an ordinary session's agent as it was", () => {
     const ordinary = session({ employee: "helper" });
     expect(confineRunEmployee(ordinary, employee)).toBe(employee);
   });

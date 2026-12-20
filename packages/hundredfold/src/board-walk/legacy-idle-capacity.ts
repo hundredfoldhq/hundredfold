@@ -211,7 +211,7 @@ export function renderDispatchSection(policy: LegacyIdleCapacityPolicy): string 
     "**Which Todo.** Only Todos in `backlog` that are ready." + (policy.requireLabel ? ` Only Todos labelled \`${policy.requireLabel}\`.` : "") + " Highest priority first,",
     "then the oldest. Skip a Todo whose dispatch override names an engine other than",
     "Claude: it would not use the Claude allowance. Prefer that the Todo goes to an",
-    "employee on Claude.",
+    "agent on Claude.",
     "",
     ...UNROUTED_LIMIT,
   ];

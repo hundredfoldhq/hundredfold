@@ -156,7 +156,7 @@ describe("busy time", () => {
     expect((await call("PATCH", `/api/calendar/busy/${made.busy.id}`, { owner: "user:other", title: "y" })).status).toBe(400);
   });
 
-  it("applies the calendar's owner rules, and records a session's writes as its employee's", async () => {
+  it("applies the calendar's owner rules, and records a session's writes as its agent's", async () => {
     const mine = { title: "x", start: at(MONDAY, "09:00"), end: at(MONDAY, "10:00") };
     const agent = await toolCaller();
     expect((await call("POST", "/api/calendar/busy", mine, agent)).body.code).toBe("calendar_owner_required");

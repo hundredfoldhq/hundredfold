@@ -1,7 +1,7 @@
 # Detaching a session from a Todo
 
-A Todo keeps one session per employee, and every Dispatch, delegation, @mention and comment reply
-for that employee is delivered into it. When that session has gone stale (it spawned helpers instead
+A Todo keeps one session per agent, and every Dispatch, delegation, @mention and comment reply
+for that agent is delivered into it. When that session has gone stale (it spawned helpers instead
 of delegating, or it sits idle on a direction the operator has abandoned) the operator can take it off
 the Todo and start a fresh run with Dispatch, without reassigning anything. This is separate from
 [detaching a session from its children](session-detach.md), which governs which wakes reach a parent
@@ -13,7 +13,7 @@ The link is **moved**. The session's own `work_item_id` and role are cleared, so
 "is this session linked to the Todo" now answers no, and a row in `work_item_session_detachments`
 holds the link of record: the Todo, the role it had, who detached it and when. In one transaction:
 
-- the session is no longer the employee's session on the Todo, and the briefs that landed in it are
+- the session is no longer the agent's session on the Todo, and the briefs that landed in it are
   forgotten;
 - the claim it held on the Todo is released, and its open run is closed `abandoned` with the error
   text `detached` (the run outcomes are a fixed set, so there is no `detached` outcome);
@@ -87,12 +87,12 @@ refused with a 403, and members of a board cannot reach them. An unknown Todo is
 | --- | --- |
 | 200 | Re-attached, or already attached (`alreadyAttached: true`) |
 | 409 `NOT_DETACHED` | The session was never detached from this Todo |
-| 409 `REATTACH_CONFLICT` | Another live session of the same employee works the Todo (`sessionId` names it) |
+| 409 `REATTACH_CONFLICT` | Another live session of the same agent works the Todo (`sessionId` names it) |
 | 409 `ANCESTOR_DETACHED` | The session is still detached from a Todo above (`workItemId` names it; `sessionId` is this session): re-attach it there first |
 | 409 `department-boundary` | A department or scope rule refuses the link; the answer is the link rule's own |
 | 409 `SESSION_LINKED_ELSEWHERE` | The session carries another Todo now (`workItemId` names it) |
 
-Re-attach is a link: it runs the checks any link runs. It restores the link and role, closes the row (which also ends the detachment's evidence floor), and makes the session the employee's session
+Re-attach is a link: it runs the checks any link runs. It restores the link and role, closes the row (which also ends the detachment's evidence floor), and makes the session the agent's session
 again when it can take a message. Nothing suppressed while it was detached is replayed.
 
 Moving a Todo (`PUT /api/work-items/:id/parent`) is refused with 409 `REPARENT_SESSION_DETACHED` when a session

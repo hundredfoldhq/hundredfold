@@ -85,7 +85,7 @@ export function buildCronTools(): HundredfoldMcpTool[] {
       return {
         cronJobs,
         ...(series.length > 0 ? { series } : {}),
-        ...(seriesUnread ? { seriesUnread: "The repeating Todos that start an employee could not be read, so none are shown here." } : {}),
+        ...(seriesUnread ? { seriesUnread: "The repeating Todos that start an agent could not be read, so none are shown here." } : {}),
         hint: cronJobs.length ? "Next: get_cron_run_history { id }." : "No cron jobs configured.",
       };
     },
