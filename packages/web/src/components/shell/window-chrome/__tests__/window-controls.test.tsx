@@ -36,8 +36,9 @@ describe('WindowControls', () => {
     expect(buttons.every((button) => button.tagName === 'BUTTON' && button.type === 'button' && button.tabIndex === 0)).toBe(true)
     // HeroUI's button classes, with its icon-only shape.
     expect(buttons.every((button) => button.classList.contains('button') && button.classList.contains('button--icon-only'))).toBe(true)
-    // 44px wide, the height of the top row.
-    expect(buttons.every((button) => button.className.includes('w-11') && button.className.includes('h-[var(--window-top-row-height)]'))).toBe(true)
+    // 44px wide, the height of the controls' row (the top row, or below 701px the card's header).
+    expect(buttons.every((button) => button.className.includes('w-11') && button.className.includes('h-[var(--window-controls-row-height)]'))).toBe(true)
+    expect(group.getAttribute('class')).toMatch(/h-\[var\(--window-controls-row-height\)\]/)
   })
 
   it('gives every button, close included, the same slight grey lift under the pointer', async () => {
@@ -153,6 +154,42 @@ describe('WindowControls', () => {
     expect(ring).toBe('M0 7.5A16.5 16.5 0 0 1 16.5 24V34A7.5 7.5 0 0 0 24 41.5H132A16.5 16.5 0 0 1 148.5 58')
   })
 
+  it('draws a second cutout for the narrow card, as tall as the card\'s inset and the phone\'s nav bar', async () => {
+    const { container } = await mount('linux')
+    const narrow = container.querySelector<SVGElement>('[data-window-controls-cutout="narrow"]')!
+    expect(container.querySelector('[data-window-controls-cutout="wide"]')).not.toBeNull()
+    const navBar = /function MobileNavBar[\s\S]*?className="relative grid (h-\d+)/.exec(chatTabsSource)?.[1]
+    expect(navBar).toBe('h-12')
+    const row = Number(/--window-controls-row-height:\s*(\d+)px/.exec(chromeCss)?.[1])
+    expect(row).toBe(8 + 48)
+    expect(narrow.getAttribute('height')).toBe(String(row + 16))
+    expect(narrow.getAttribute('viewBox')).toBe(`0 0 156 ${row + 16}`)
+    const [fill, ring] = Array.from(narrow.querySelectorAll('path')).map((path) => path.getAttribute('d')!)
+    // The same shape as the wide one, its row 14px deeper.
+    expect(fill).toBe('M0 0H156V72H148A16 16 0 0 0 132 56H24A8 8 0 0 1 16 48V24A16 16 0 0 0 0 8Z')
+    expect(ring).toBe('M0 7.5A16.5 16.5 0 0 1 16.5 24V48A7.5 7.5 0 0 0 24 55.5H132A16.5 16.5 0 0 1 148.5 72')
+  })
+
+  it('starts the narrow card 8px down on Windows and Linux, the controls in its corner, and leaves macOS its row', () => {
+    const narrow = /@media \(max-width: 700\.99px\) \{([\s\S]*?)\n\}/.exec(chromeCss)![1]
+    expect(narrow).toMatch(/html\[data-window-chrome\] \{[^}]*--window-card-top: 8px;/)
+    expect(narrow).toMatch(/html\[data-window-chrome="custom-controls"\] \{\s*--window-controls-row-height: 56px;\s*--safe-top: var\(--window-controls-row-height\);/)
+    expect(narrow).toMatch(/html\[data-window-chrome="custom-controls"\] \[data-window-controls-cutout="narrow"\] \{\s*display: block;/)
+    expect(narrow).toMatch(/html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);\s*--window-card-top: var\(--window-top-row-height\);/)
+    // Inside the card the header's top row stops short of the cutout; outside it, and on macOS, nothing does.
+    expect(/:root \{([\s\S]*?)\n\}/.exec(chromeCss)![1]).toMatch(/--window-cutout-clear: 0px;/)
+    expect(narrow).toMatch(/html\[data-window-chrome="custom-controls"\] \[data-shell="sheet"\] \{\s*--window-cutout-clear: var\(--window-controls-cutout-width\);/)
+    expect(chatTabsSource).toContain('pr-[calc(0.375rem+var(--window-cutout-clear,0px))]')
+    expect(chatTabsSource).toContain("top && 'pr-[var(--window-cutout-clear,0px)]'")
+    expect(chatTabsSource).toContain('<MobileSessionTabsRow top={stripOnly}>')
+    expect(narrow).toMatch(/\[data-chat-list-controls\] > :first-child \{\s*padding-right: var\(--window-cutout-clear\);/)
+    // The nav bar runs up beside the controls, so it moves the window, as a wide pane's bar does.
+    expect(/function MobileNavBar[\s\S]*?return \(\s*<div\s*\{\.\.\.dragRegionProps\(\)\}/.test(chatTabsSource)).toBe(true)
+    // At the narrowest widths its title is not held to the centre line, which would leave it no room.
+    expect(chatTabsSource).toContain('var(--nav-side-track, ${sideTrack}px) minmax(0,1fr) var(--nav-side-track, ${sideTrack}px)')
+    expect(narrow).toMatch(/@media \(max-width: 519\.99px\) \{\s*html\[data-window-chrome="custom-controls"\] \[data-shell="sheet"\] \{\s*--nav-side-track: auto;/)
+  })
+
   it('gives a narrow window\'s workspace the strip as well, and a wide one none', async () => {
     const { container } = await mount('linux')
     const pairing = container.querySelector('[data-window-drag-strip]')!
@@ -161,9 +198,10 @@ describe('WindowControls', () => {
     const narrow = render(<WindowDragStrip narrowOnly />).container.querySelector('[data-window-drag-strip]')!
     expect(narrow.getAttribute('class')).toMatch(/lg:hidden/)
     expect(narrow.getAttribute('data-tauri-drag-region')).toBe('')
-    // Below 701px the phone layout clears the row through its top inset; above it the cutout shows.
-    expect(chromeCss).toMatch(/@media \(max-width: 700\.99px\) \{[^@]*html\[data-window-chrome="custom-controls"\],\s*html\[data-window-chrome="macos-overlay"\]:not\(\[data-window-fullscreen\]\) \{\s*--safe-top: var\(--window-top-row-height\);/)
-    expect(chromeCss).toMatch(/@media \(min-width: 701px\) \{[^@]*\[data-window-controls-cutout\] \{\s*display: block;/)
+    // Below 701px it covers the canvas above the card; above 701px the wide cutout shows.
+    expect(narrow.getAttribute('class')).toMatch(/h-\[var\(--window-card-top\)\]/)
+    expect(pairing.getAttribute('class')).toMatch(/h-\[var\(--window-top-row-height\)\]/)
+    expect(chromeCss).toMatch(/@media \(min-width: 701px\) \{[^@]*\[data-window-controls-cutout="wide"\] \{\s*display: block;/)
   })
 
   it('draws the narrow window\'s workspace as a card, and keeps the bars fixed to the window\'s bottom on it', () => {

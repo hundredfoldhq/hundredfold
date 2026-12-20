@@ -19,12 +19,16 @@
 :root {
   --window-corner-radius: 12px;
   --window-top-row-height: 42px;
+  /* The caption buttons' row: the top row on a wide window, the card's header below 701px (window-controls.tsx). */
+  --window-controls-row-height: var(--window-top-row-height);
   --window-controls-inset-right: 0px;
   --window-controls-inset-left: 0px;
   --window-controls-notch: 0px;
   /* How far the phone layout's card is in from the window's edges, and its corners: none but in the desktop app. */
   --window-card-inset: 0px;
   --window-card-radius: 0px;
+  /* How far the top row of the card's header stops short of its right edge, for the controls' cutout. */
+  --window-cutout-clear: 0px;
 }
 
 /*
@@ -67,8 +71,12 @@ html[data-window-chrome="custom-controls"] {
 
 /*
  * Below 701px the workspace is the phone's, on one card: a rounded panel on the window's canvas, as the panes are above
- * it. The controls get a row of their own over the card, on macOS's left as on Windows' and Linux's right. Outside the
- * card that row is the phone's top inset, which every phone surface already clears for a notch; inside it there is
+ * it. On Windows and Linux the card starts 8px down, as the panes do, and its header runs up beside the controls, which
+ * sit in a cutout of its top-right corner as they do in a wide window's top-right pane. Their row is as tall as the
+ * card's inset and the phone's 48px nav bar (56px), so the cutout ends with the header, and the top row of the header
+ * stops short of it: --window-cutout-clear is the 132px from the card's edge to the cutout's wall and an 8px gutter. macOS's buttons
+ * are the OS's, at a fixed height, so there the card keeps a row of its own above it for them. Outside the card the
+ * controls' row is the phone's top inset, which every phone surface already clears for a notch; inside it there is
  * nothing left to clear. The bars that are fixed to the window's bottom edge keep to the card by its inset and radius
  * (mobile-tab-bar.tsx, the Todo's comment bar).
  */
@@ -78,7 +86,16 @@ html[data-window-chrome="custom-controls"] {
     --window-card-radius: var(--radius-lg);
     --window-card-top: 8px;
   }
-  html[data-window-chrome="custom-controls"],
+  html[data-window-chrome="custom-controls"] {
+    --window-controls-row-height: 56px;
+    --safe-top: var(--window-controls-row-height);
+  }
+  html[data-window-chrome="custom-controls"] [data-window-controls-cutout="narrow"] {
+    display: block;
+  }
+  html[data-window-chrome="custom-controls"] [data-shell="sheet"] {
+    --window-cutout-clear: var(--window-controls-cutout-width);
+  }
   html[data-window-chrome="macos-overlay"]:not([data-window-fullscreen]) {
     --safe-top: var(--window-top-row-height);
     --window-card-top: var(--window-top-row-height);
@@ -94,6 +111,16 @@ html[data-window-chrome="custom-controls"] {
   /* A board member's page has its own header over the sheet, which clears the controls' row itself. */
   html[data-window-chrome] [data-member-shell] [data-shell="sheet"] {
     margin-top: 0;
+  }
+  /* Too narrow to centre the nav bar's title and still show it: each side is as wide as its own buttons (chat-tabs.tsx). */
+  @media (max-width: 519.99px) {
+    html[data-window-chrome="custom-controls"] [data-shell="sheet"] {
+      --nav-side-track: auto;
+    }
+  }
+  /* The chat list's header has no nav bar: its first row (the workspace's name, or the list's controls) keeps clear. */
+  html[data-window-chrome] [data-shell="sheet"] [data-chat-list-controls] > :first-child {
+    padding-right: var(--window-cutout-clear);
   }
   /* The card's header is a band of the panes' bar colour (globals.css, [data-pane-bar]). */
   html[data-window-chrome] [data-shell="sheet"] [data-chat-mobile-header] {
@@ -122,7 +149,7 @@ html[data-window-chrome="custom-controls"] {
     isolation: isolate;
     padding-left: var(--window-controls-gutter);
   }
-  html[data-window-chrome="custom-controls"] [data-window-controls-cutout] {
+  html[data-window-chrome="custom-controls"] [data-window-controls-cutout="wide"] {
     display: block;
   }
   html[data-window-chrome="custom-controls"] [data-pane-top-right] [data-window-top-row] {
