@@ -10,11 +10,11 @@
   <img src="https://raw.githubusercontent.com/hundredfoldhq/hundredfold/main/assets/chat.png" alt="Hundredfold web dashboard" width="800" />
 </p>
 
-Hundredfold turns installed agent CLIs into a persistent AI company: named employees, a Todo ledger, reusable Workflows, and one chat and dashboard. It delegates to the official CLIs instead of replacing them.
+Hundredfold turns installed agent CLIs into a persistent AI company: named agents, a Todo ledger, reusable Workflows, and one chat and dashboard. It delegates to the official CLIs instead of replacing them.
 
 ## Engines
 
-Mix the eight shipped engines. Hundredfold hides unavailable binaries and lets each employee or session choose one:
+Mix the eight shipped engines. Hundredfold hides unavailable binaries and lets each agent or session choose one:
 
 - **claude** - Anthropic Claude Code
 - **codex** - OpenAI Codex CLI
@@ -56,7 +56,7 @@ Then open [http://localhost:7777](http://localhost:7777).
 
 ## Company building blocks
 
-- **Employees** are YAML roles with personas, departments, ranks, reporting lines, and engine defaults.
+- **Agents** are YAML roles with personas, departments, ranks, reporting lines, and engine defaults.
 - **Todos** preserve assignment, priority, status, sub-tasks, labels, comments, links, attachments, approvals, and reviewer-owned completion across sessions.
 - **Workflows** combine sequential, conditional, parallel, and switch paths, per-node engines and models, native approvals, schema-validated completion, evidence, and durable run history.
 - **Hundredfold MCP** gives capable engines typed tools for org, sessions, delegation, Todos, Workflows, Triggers, approvals, Notes, cron, connectors, attachments, and managed files.

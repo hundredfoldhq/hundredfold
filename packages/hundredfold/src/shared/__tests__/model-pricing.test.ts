@@ -28,6 +28,7 @@ describe("model pricing", () => {
         { id: "claude-fable-5-2", display_name: "Claude Fable 5.2", created_at: "2026-10-20T00:00:00Z" },
         { id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5", created_at: "2026-09-20T00:00:00Z" },
         { id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-09-10T00:00:00Z" },
+        { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5", created_at: "2026-09-05T00:00:00Z" },
         { id: "claude-opus-5", display_name: "Claude Opus 5", created_at: "2026-07-20T00:00:00Z" },
         { id: "claude-sonnet-5", display_name: "Claude Sonnet 5", created_at: "2026-06-20T00:00:00Z" },
       ],

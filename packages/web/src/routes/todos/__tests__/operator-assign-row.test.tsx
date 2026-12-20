@@ -33,7 +33,7 @@ describe("assigning yourself where there is no person slot", () => {
     expect(commit).toHaveBeenCalledWith(null)
   })
 
-  it("keeps the agent picker beside a person slot to employees only", () => {
+  it("keeps the agent picker beside a person slot to agents only", () => {
     render(<AssigneePickerContent detail={{ workItem: workItemNode("TSK-13", { assignee: "@operator" }), spendUsd: 0, events: [] }} employees={employees} commit={vi.fn()} onDone={vi.fn()} />)
     expect(screen.queryByTestId("assignee-option-@operator")).toBeNull()
     expect(screen.queryByTestId("assignee-option-unassign")).toBeNull()

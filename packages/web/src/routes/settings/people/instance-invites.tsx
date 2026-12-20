@@ -16,6 +16,7 @@ import { SettingsSelect } from "../shared"
 import { useRefreshPeople } from "./use-people"
 import { ERROR, NOTE, SUBHEAD } from "./styles"
 import { useDepartmentName } from "@/hooks/use-department-name"
+import { Checkbox } from "@/components/ui/checkbox"
 
 const INSTANCE_ROLES = [
   { value: "member", label: "Member (no boards until you share one)" },
@@ -67,10 +68,10 @@ export function OwnerWarning({ understood, onChange, testId = "owner-invite-warn
     <div role="alert" data-testid={testId} className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-warning-soft p-3">
       <p className="text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--warning-soft-foreground)]">This makes them a co-operator.</p>
       <p className={NOTE}>
-        An owner has the same authority as you over this whole instance: every board, every employee, settings, and anything that starts or spends. {closing}
+        An owner has the same authority as you over this whole instance: every board, every agent, settings, and anything that starts or spends. {closing}
       </p>
       <label className="flex items-start gap-2 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
-        <input type="checkbox" checked={understood} onChange={(e) => onChange(e.target.checked)} className="mt-1" />
+        <Checkbox checked={understood} onChange={(e) => onChange(e.target.checked)} className="mt-0.5" />
         <span>{checkLabel}</span>
       </label>
     </div>

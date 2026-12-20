@@ -43,6 +43,7 @@ const FAILED = {
   deadline: "Stopped at its deadline",
   no_submit: "Ended without a plan",
   session_error: "Its session failed",
+  tools_missing: "Its tools did not attach",
 } as const
 
 type Outcome = Pick<RunWire, "status" | "failReason"> & { skipReason?: RunSkipWire | null; summary?: string | null }

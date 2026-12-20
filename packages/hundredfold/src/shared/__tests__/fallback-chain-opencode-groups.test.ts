@@ -124,7 +124,7 @@ describe("expansion to the session's model key on each member's provider", () =>
     expect(keyless.links.filter((link) => link.group).map((link) => link.skip)).toEqual(["model-not-served", "model-not-served"]);
   });
 
-  it("expands a group in an opencode employee's chain, in the written place", () => {
+  it("expands a group in an opencode agent's chain, in the written place", () => {
     const links = resolve({ employee: worker([TAIL, GROUP]), session: { employee: "dev" } }).links;
     expect(keys(links)).toEqual(["opencode||opencode-go/glm-5", "claude||", "opencode||opencode-go-c/glm-5", "opencode||opencode-go-b/glm-5"]);
   });
@@ -237,7 +237,7 @@ describe("the start pick of an opencode subject", () => {
     expect(picks).toEqual([A, B, A, B, A]);
   });
 
-  it("is an employee subject's own: its model's provider is the own account", () => {
+  it("is an agent subject's own: its model's provider is the own account", () => {
     const employee = worker([GROUP, TAIL], "opencode-go-b/glm-5");
     const subject = employeeSubject(env(), employee, { scoped: false, remote: false });
     expect(subject.source).toBe("employee");

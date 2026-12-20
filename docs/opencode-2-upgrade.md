@@ -142,9 +142,9 @@ Run these as the user that runs opencode on that host. `ARCH` is `x64` or
 
 ## Check it works
 
-- **A turn.** Send an opencode employee on each host a message. The gateway
+- **A turn.** Send an opencode agent on each host a message. The gateway
   log shows `opencode server ready` for that session, and the turn answers.
-- **The hundredfold tools.** Ask the employee to call one, for example to read its
+- **The hundredfold tools.** Ask the agent to call one, for example to read its
   Todo. A `MCP server(s) not connected` warning in the gateway log means the
   hundredfold MCP server did not start on that host.
 - **The terminal view.** Open the opencode CLI view of that chat. It shows the

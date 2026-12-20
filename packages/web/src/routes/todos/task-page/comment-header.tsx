@@ -42,9 +42,9 @@ function useRoleName(comment: WorkItemCommentWire): string {
   const viewer = useViewer()
   if (comment.authorKind === "operator") return "Operator"
   // A member's employee is an employee, whatever the row it writes under is stored as.
-  if (comment.authorLabel) return "Employee"
+  if (comment.authorLabel) return "Agent"
   if (isMemberComment(comment, viewer)) return "Member"
-  return comment.authorKind === "employee" ? "Employee" : "System"
+  return comment.authorKind === "employee" ? "Agent" : "System"
 }
 
 /** The role, and for a comment written from a session, the link that opens it. */

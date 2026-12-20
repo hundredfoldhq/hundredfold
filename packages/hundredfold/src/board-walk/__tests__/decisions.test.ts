@@ -42,7 +42,7 @@ function settings(over: Partial<BoardWalkSettings> = {}): BoardWalkSettings {
 }
 
 describe("the walk's turn has only the walk's tools", () => {
-  it("runs as the employee on Claude, on the gateway, with the board-walk toolset alone, no built-in tools and none of its own flags", () => {
+  it("runs as the agent on Claude, on the gateway, with the board-walk toolset alone, no built-in tools and none of its own flags", () => {
     const employee = {
       name: "assistant", engine: "opencode", model: "x", cliFlags: ["--agent", "build"], mcp: true,
       remoteHost: "box", remoteUser: "u", remoteCwd: "/w",

@@ -65,7 +65,7 @@ describe("board-walk.md settings", () => {
     expect(missing.problems).toEqual(["board-walk.md does not exist"]);
   });
 
-  it("an empty model means the employee's own", () => {
+  it("an empty model means the agent's own", () => {
     expect(parseRules("---\nmodel: \"\"\n---\n").settings.model).toBeUndefined();
     expect(splitFrontmatter("no frontmatter here").frontmatter).toBeNull();
   });

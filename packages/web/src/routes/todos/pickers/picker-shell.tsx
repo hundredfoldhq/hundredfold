@@ -26,11 +26,14 @@ const ROW_H = 36
 const fieldOpen = (picker: HTMLElement | null): boolean =>
   picker?.querySelector('[data-slot="time-field"] [aria-expanded="true"], [data-slot="date-field"][aria-expanded="true"]') != null
 
+/** Closes a picker, told when it was by Escape: what was typed in it and not set is then not wanted. */
+export type PickerClose = (by?: "escape") => void
+
 /** Popover keyboard contract (§7.3): ↑↓ moves among focusable option rows
  *  (disabled rows are focusable so screen readers hear the reason — skipped by
  *  Enter, which each row enforces via aria-disabled); Esc closes and returns
  *  focus to the anchor row. */
-function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
+function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, onClose: PickerClose) {
   // Esc is heard on the document, in capture, rather than on the picker: the
   // sheet shell takes no focus of its own, so on the phone the key never enters
   // the picker's subtree and a container listener never fires. Capture also puts
@@ -42,7 +45,7 @@ function usePickerKeyboard(containerRef: React.RefObject<HTMLElement | null>, on
       if (event.key !== "Escape" || fieldOpen(containerRef.current)) return
       event.preventDefault()
       event.stopPropagation()
-      onClose()
+      onClose("escape")
     }
     document.addEventListener("keydown", onKey, true)
     return () => document.removeEventListener("keydown", onKey, true)
@@ -116,7 +119,7 @@ export function PickerPopover({
   label,
   role = "menu",
 }: {
-  onClose: () => void
+  onClose: PickerClose
   /** `dialog` for a picker that holds more than option rows (the calendar's days, a time field): a menu may hold only items. */
   role?: "menu" | "dialog"
   /** Index of the current value's option row — the one that superimposes the
@@ -169,7 +172,7 @@ export function PickerSheet({
   testId,
 }: {
   title: string
-  onClose: () => void
+  onClose: PickerClose
   children: React.ReactNode
   testId?: string
 }) {

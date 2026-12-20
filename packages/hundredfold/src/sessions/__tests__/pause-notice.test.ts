@@ -66,7 +66,7 @@ describe("takePauseNotice", () => {
     expect(notice.takePauseNotice(session)).toContain(`${todo} moved executing → in_review (by operator)`);
   });
 
-  it("names another session by its employee, or just as another session", async () => {
+  it("names another session by its agent, or just as another session", async () => {
     const session = fx.newSession();
     const named = await fx.workedTodo(session);
     const unnamed = await fx.workedTodo(session);
@@ -286,7 +286,7 @@ describe("who the line says moved it", () => {
     return /\(by ([^)]*)\)/.exec(line)![1]!;
   }
 
-  it("names the operator, the reconciler, another session's employee and a board member", async () => {
+  it("names the operator, the reconciler, another session's agent and a board member", async () => {
     expect(await labelFor("operator")).toBe("operator");
     expect(await labelFor("reconciler")).toBe("reconciler");
     expect(await labelFor("session:s-other", { actorEmployee: "parent-dev" })).toBe("parent-dev");

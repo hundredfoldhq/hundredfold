@@ -8,7 +8,7 @@
     "### JIN-2: Tidy the fixtures\nstatus backlog since 2026-10-06T13:20Z · priority 1 · assignee nobody-on-the-roster\ncreated 2026-10-06T13:20Z · updated 2026-10-06T13:20Z"
   ],
   "dispatcherSuffix": [
-    "The board walk started this Todo. Its reason: the five-hour window lapses in 70 minutes at 22% It prefers engine claude: route the Todo to an employee on that engine if one fits the work."
+    "The board walk started this Todo. Its reason: the five-hour window lapses in 70 minutes at 22% It prefers engine claude: route the Todo to an agent on that engine if one fits the work."
   ],
   "decisions": [
     {
@@ -32,5 +32,5 @@
       "outcome": "started the Todo Dispatcher"
     }
   ],
-  "limits": "{\"generatedAt\":\"2026-10-06T13:20:00.000Z\",\"default\":\"claude\",\"engines\":{\"claude\":{\"name\":\"claude\",\"available\":true,\"status\":\"live\",\"source\":\"claude oauth usage api\",\"refreshedAt\":\"2026-10-06T13:20:00.000Z\",\"defaultModel\":\"opus\",\"models\":[{\"id\":\"opus\",\"label\":\"Opus (Latest)\",\"supportsEffort\":true,\"effortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"featured\":true},{\"id\":\"sonnet\",\"label\":\"Sonnet (Latest)\",\"supportsEffort\":true,\"effortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"featured\":true},{\"id\":\"fable\",\"label\":\"Fable (Latest)\",\"supportsEffort\":true,\"effortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"featured\":true}],\"windows\":[{\"name\":\"5h\",\"usedPercent\":22,\"windowDurationMins\":300,\"resetsAt\":1791297000,\"resetsAtIso\":\"2026-10-06T14:30:00.000Z\"}]}}}"
+  "limits": "{\"generatedAt\":\"2026-10-06T13:20:00.000Z\",\"default\":\"claude\",\"engines\":{\"claude\":{\"name\":\"claude\",\"available\":true,\"status\":\"live\",\"source\":\"claude oauth usage api\",\"refreshedAt\":\"2026-10-06T13:20:00.000Z\",\"defaultModel\":\"opus\",\"models\":[{\"id\":\"opus\",\"label\":\"Opus (Latest)\",\"supportsEffort\":true,\"effortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"featured\":true},{\"id\":\"sonnet\",\"label\":\"Sonnet (Latest)\",\"supportsEffort\":true,\"effortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"featured\":true},{\"id\":\"fable\",\"label\":\"Fable (Latest)\",\"supportsEffort\":true,\"effortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"],\"featured\":true},{\"id\":\"haiku\",\"label\":\"Haiku (Latest)\",\"supportsEffort\":true,\"effortLevels\":[\"low\",\"medium\",\"high\",\"xhigh\",\"max\"]}],\"windows\":[{\"name\":\"5h\",\"usedPercent\":22,\"windowDurationMins\":300,\"resetsAt\":1791297000,\"resetsAtIso\":\"2026-10-06T14:30:00.000Z\"}]}}}"
 }

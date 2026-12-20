@@ -68,7 +68,7 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
         const name = String(data.name);
         if (/^(operator|system)$/i.test(name) || /^(session|cron|workflow):/i.test(name) || name.startsWith("@") || /^usr_[0-9a-f]{12}$/i.test(name)) {
           logger.warn(
-            `Skipping employee file ${fullPath}: the name "${name}" collides with a reserved author identity (operator, system, session:*, cron:*, workflow:*, an @-prefixed assignee, or a user id)`,
+            `Skipping agent file ${fullPath}: the name "${name}" collides with a reserved author identity (operator, system, session:*, cron:*, workflow:*, an @-prefixed assignee, or a user id)`,
           );
           return undefined;
         }
@@ -84,7 +84,7 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
           if (typeof data.alwaysNotify === "boolean") employee.alwaysNotify = data.alwaysNotify;
           const engineProblem = removedEngineProblem(employee.engine);
           if (engineProblem) {
-            logger.error(`Skipping employee file ${fullPath}: ${engineProblem}`);
+            logger.error(`Skipping agent file ${fullPath}: ${engineProblem}`);
             return undefined;
           }
           registry.set(name, employee);
@@ -133,7 +133,7 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
           // A roster entry naming an engine that was removed would still spawn and
           // fail on every turn; refuse it at load, and say which name and what to
           // set instead.
-          logger.error(`Skipping employee file ${fullPath}: ${engineProblem}`);
+          logger.error(`Skipping agent file ${fullPath}: ${engineProblem}`);
           return undefined;
         }
         const chain = loadEmployeeFallback(data.fallback, employee, config, fullPath);
@@ -144,7 +144,7 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
           // Same containment as a bad remote target: this employee does not load, the
           // rest of the org does. A scoped department's members are confined by what
           // the roster says their department is, so an ambiguous one is refused.
-          logger.error(`Skipping employee file ${fullPath}: ${departmentProblem}`);
+          logger.error(`Skipping agent file ${fullPath}: ${departmentProblem}`);
           return undefined;
         }
         const problem = validateEmployeeTargets(employee, config?.remote);
@@ -153,13 +153,13 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
           // reserved-name guard above uses. Dropping the whole org because one
           // YAML names an unconfigured host would be a worse outage than the
           // misconfiguration it reports.
-          logger.error(`Skipping employee file ${fullPath}: ${problem}`);
+          logger.error(`Skipping agent file ${fullPath}: ${problem}`);
           return undefined;
         }
         registry.set(employee.name, employee);
       }
     } catch (err) {
-      logger.warn(`Failed to parse employee file ${fullPath}: ${err}`);
+      logger.warn(`Failed to parse agent file ${fullPath}: ${err}`);
     }
     return undefined; // keep walking — scanOrg visits every file
   });
@@ -214,7 +214,7 @@ export function validateEmployeeUpdate(
     if (protectedFields.length > 0) {
       return {
         ok: false,
-        error: `system employee field(s) cannot be changed: ${protectedFields.join(", ")}`,
+        error: `system agent field(s) cannot be changed: ${protectedFields.join(", ")}`,
       };
     }
   }
@@ -345,7 +345,7 @@ export function validateEmployeeUpdate(
   } else {
     // A new engine or model can make the chain already written one that names the employee's own target.
     const stale = storedFallbackProblems(config, current, target);
-    if (stale.length > 0) return { ok: false, error: `the engine or model change leaves the employee's fallback invalid (send a new fallback, or null to inherit): ${stale.join("; ")}` };
+    if (stale.length > 0) return { ok: false, error: `the engine or model change leaves the agent's fallback invalid (send a new fallback, or null to inherit): ${stale.join("; ")}` };
   }
 
   if (Object.keys(updates).length === 0) {

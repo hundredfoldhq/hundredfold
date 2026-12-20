@@ -31,7 +31,7 @@ function EmployeesEntry() {
   const navigate = useNavigate()
   return (
     <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} data-testid="account-employees" onSelect={() => void navigate("/employees")}>
-      Your employees
+      Your agents
     </DropdownMenuItem>
   )
 }

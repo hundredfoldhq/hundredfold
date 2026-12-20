@@ -92,12 +92,12 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
   beforeEach(() => { auth.value = AS[reader] })
 
   describe("a comment", () => {
-    it("is headed by the words for the employee, in full, and its role is Employee, with no session beside it", async () => {
+    it("is headed by the words for the agent, in full, and its role is Agent, with no session beside it", async () => {
       renderActivity(detailOf({ comments: { comments: [patsComment("wic_p", 1)], total: 1 } }))
       const header = screen.getByTestId("comment-header-wic_p")
       expect(header.textContent).toContain(LABEL)
       // Once the words are taken out, what is left is the role and the time: no "Member", and nothing of a session.
-      expect(header.textContent!.replace(LABEL, "")).toMatch(/^Employee\d/)
+      expect(header.textContent!.replace(LABEL, "")).toMatch(/^Agent\d/)
       // No link or chip of a session, whoever reads (an owner is sent the session id, and it is a member's private chat).
       expect(header.querySelector("a, button")).toBeNull()
       const entry = screen.getByTestId("activity-comment-wic_p")
@@ -110,7 +110,7 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
       renderActivity(detailOf({ comments: { comments: [miasComment("wic_m", 1)], total: 1 } }))
       await waitFor(() => expect(screen.getByTestId("comment-header-wic_m").textContent).toContain("Mia Member"))
       expect(screen.getByTestId("comment-header-wic_m").textContent).toContain("Member")
-      expect(screen.getByTestId("comment-header-wic_m").textContent).not.toContain("Employee")
+      expect(screen.getByTestId("comment-header-wic_m").textContent).not.toContain("Agent")
       expect(screen.getByTestId("activity-comment-wic_m").querySelector('[data-testid="human-avatar"]')).toBeTruthy()
     })
 
@@ -143,7 +143,7 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
       comments: { comments: [miasComment("wic_root", 1), patsComment("wic_r1", 2, { parentCommentId: "wic_root" }), miasComment("wic_r2", 3, { parentCommentId: "wic_root" })], total: 3 },
     })
 
-    it("counts the member and their employee as two names, in the faces and in who spoke last", async () => {
+    it("counts the member and their agent as two names, in the faces and in who spoke last", async () => {
       renderActivity(thread())
       const summary = screen.getByTestId("comment-replies-summary-wic_root")
       await waitFor(() => expect(summary.textContent).toContain("2 replies · last by Mia Member"))
@@ -153,14 +153,14 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
       expect(toggle.querySelector("[aria-hidden]")?.children).toHaveLength(2)
     })
 
-    it("says the employee was the last to reply, in its words", () => {
+    it("says the agent was the last to reply, in its words", () => {
       renderActivity(detailOf({ comments: { comments: [miasComment("wic_root", 1), patsComment("wic_r1", 3, { parentCommentId: "wic_root" })], total: 2 } }))
       expect(screen.getByTestId("comment-replies-summary-wic_root").textContent).toContain(`last by ${LABEL}`)
     })
   })
 
   describe("the Activity tab", () => {
-    it("words a comment line, a move, a field change and the Todo's creation with the employee's words", () => {
+    it("words a comment line, a move, a field change and the Todo's creation with the agent's words", () => {
       renderActivity(detailOf({
         item: { createdByLabel: LABEL },
         events: [
@@ -178,7 +178,7 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
       expect(screen.getByTestId("whisper-wie_m").textContent).not.toMatch(/^Mia Member/)
     })
 
-    it("names the member and their employee as two in a group of comments", async () => {
+    it("names the member and their agent as two in a group of comments", async () => {
       renderActivity(detailOf({ comments: { comments: [miasComment("wic_1", 1), patsComment("wic_2", 2), miasComment("wic_3", 3), patsComment("wic_4", 4)], total: 4 } }))
       const group = screen.getAllByTestId(/^feed-group-/).find((one) => /4 comments/.test(one.textContent ?? ""))!
       // Each once, whoever wrote more of them: the member, then their employee, and not "Mia Member, Mia Member".
@@ -187,14 +187,14 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
       expect(group.querySelectorAll('[data-testid="employee-for-member"]')).toHaveLength(1)
     })
 
-    it("words the reason an older move into Blocked carries as the employee's, in its words", () => {
+    it("words the reason an older move into Blocked carries as the agent's, in its words", () => {
       renderActivity(detailOf({ events: [event("wie_b", "status_change", "2026-07-20T08:30:00.000Z", { actor: "user:mia1", actorLabel: LABEL, fromStatus: "executing", toStatus: "blocked", detail: { note: "Waiting on the supplier" } })] }))
       const note = screen.getByTestId("activity-blocked-note-wie_b")
       expect(note.textContent).toContain(LABEL)
       expect(note.querySelector('[data-testid="human-avatar"], [data-testid="human-avatar-pending"]')).toBeNull()
     })
 
-    it("keeps the member's own line as theirs, with no employee beside it", async () => {
+    it("keeps the member's own line as theirs, with no agent beside it", async () => {
       renderActivity(detailOf({ events: [event("wie_o", "metadata_edited", "2026-07-20T08:45:00.000Z", { actor: "user:mia1", detail: { updatedFields: ["title"] } })] }))
       await waitFor(() => expect(screen.getByTestId("whisper-wie_o").textContent).toContain("Mia Member"))
       expect(screen.getByTestId("whisper-wie_o").textContent).not.toContain("Pat")
@@ -204,7 +204,7 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
   describe("the rail", () => {
     const rail = (detail: WorkItemDetailWire) => wrap(<PropsRail detail={detail} byName={new Map()} departments={[]} />)
 
-    it("names the employee as the creator, and as the one who touched it last, in its words", () => {
+    it("names the agent as the creator, and as the one who touched it last, in its words", () => {
       rail(detailOf({
         item: { createdByLabel: LABEL },
         events: [event("wie_1", "metadata_edited", "2026-07-20T09:00:00.000Z", { actor: "user:mia1", actorLabel: LABEL })],
@@ -235,9 +235,9 @@ describe.each(Object.keys(AS))("as %s", (reader) => {
 describe("the line for the operator on an open Todo a member created", () => {
   beforeEach(() => { auth.value = AS.owner })
 
-  it("says whose employee made it when it did, and who made it when the member did", async () => {
+  it("says whose agent made it when it did, and who made it when the member did", async () => {
     const view = wrap(<VisibleToCreatorHint reader={{ identity: "user:mia1", byEmployee: true }} testId="hint" />)
-    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("Visible to Mia Member, whose employee created it"))
+    await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("Visible to Mia Member, whose agent created it"))
     view.unmount()
     wrap(<VisibleToCreatorHint reader={{ identity: "user:mia1", byEmployee: false }} testId="hint" />)
     await waitFor(() => expect(screen.getByTestId("hint").textContent).toBe("Visible to Mia Member, who created it"))

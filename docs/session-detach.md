@@ -125,7 +125,7 @@ a child settle with the outcome `detached`.
 10. A quiet-child escalation: it falls through to the next target and never reaches `P`.
 11. The hourly child check: a detached child is not an open child.
 12. The stall notice about `P`'s own message to a detached child.
-13. An @mention of `P`'s employee by the subtree, when it would wake `P`.
+13. An @mention of `P`'s agent by the subtree, when it would wake `P`.
 14. A reply to `P`'s comment by the subtree.
 
 The subtree of a comment's author includes a session that works a Todo below the detached child's Todo

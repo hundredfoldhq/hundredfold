@@ -259,7 +259,7 @@ describe("who may read an event's title", () => {
     }
   });
 
-  it("gives an employee granted on the owner's personal board the titles", async () => {
+  it("gives an agent granted on the owner's personal board the titles", async () => {
     h.db.prepare("INSERT INTO board_privacy (department, private, personal_owner, changed_by, changed_at) VALUES ('mine', 1, '@operator', '@operator', 'x')").run();
     h.db.prepare("INSERT INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES ('mine', 'route-worker', '@operator', 'x')").run();
     expect((await external(await toolHeaders()))[0].title).toBe("Doctor");

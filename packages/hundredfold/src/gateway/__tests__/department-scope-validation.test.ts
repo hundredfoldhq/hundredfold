@@ -48,7 +48,7 @@ describe("a connector-originated session", () => {
   const connector = () => ({ name: "telegram", reconstructTarget: vi.fn(() => ({ channel: "c" })), sendMessage: vi.fn(async () => undefined) }) as unknown as Connector & { sendMessage: ReturnType<typeof vi.fn> };
   const incoming = (source: string) => ({ connector: "telegram", source, sessionKey: "k", replyContext: {}, channel: "c", user: "u", userId: "1", text: "hi", attachments: [], raw: {} }) as IncomingMessage;
 
-  it("is refused for a scoped employee when it comes from Telegram, and the sender is told why", () => {
+  it("is refused for a scoped agent when it comes from Telegram, and the sender is told why", () => {
     const telegram = connector();
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
     expect(refuseScopedConnectorSession(incoming("telegram"), "side-dev", telegram)).toBe(true);
@@ -56,7 +56,7 @@ describe("a connector-originated session", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("Refused a telegram session for side-dev"));
   });
 
-  it("is not refused from the web, for an unscoped employee, or with no employee", () => {
+  it("is not refused from the web, for an unscoped agent, or with no agent", () => {
     const telegram = connector();
     expect(refuseScopedConnectorSession(incoming("web"), "side-dev", telegram)).toBe(false);
     expect(refuseScopedConnectorSession(incoming("telegram"), "eng-dev", telegram)).toBe(false);
@@ -68,13 +68,13 @@ describe("a connector-originated session", () => {
 describe("cron", () => {
   const job = (employee: string) => ({ name: "scoped job", schedule: "0 * * * *", prompt: "go", employee, enabled: false });
 
-  it("refuses a job that targets a scoped employee", async () => {
+  it("refuses a job that targets a scoped agent", async () => {
     const refused = await call("POST", "/api/cron", job("side-dev"));
     expect(refused.status).toBe(400);
     expect(refused.body.error).toBe('cron jobs cannot target side-dev, who is confined to department "side-project"; cron stays company-level');
   });
 
-  it("still takes a job for an unscoped employee", async () => {
+  it("still takes a job for an unscoped agent", async () => {
     expect((await call("POST", "/api/cron", job("eng-dev"))).status).toBe(201);
   });
 });
@@ -87,31 +87,31 @@ describe("the org scan", () => {
     return { error, loaded: orgRegistry(context.getConfig()).has(name) };
   };
 
-  it("drops a scoped employee on another engine, and logs why", () => {
+  it("drops a scoped agent on another engine, and logs why", () => {
     const { error, loaded } = dropped("codex-dev", { engine: "codex", model: "gpt-5.6-sol" });
     expect(loaded).toBe(false);
-    expect(error).toHaveBeenCalledWith(expect.stringMatching(/codex-dev\.yaml: it is in non-open department "side-project", whose employees must use the claude engine .*not "codex"/));
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/codex-dev\.yaml: it is in non-open department "side-project", whose agents must use the claude engine .*not "codex"/));
   });
 
-  it("no longer drops a scoped employee for having a remote host: only the remote target rules apply", () => {
+  it("no longer drops a scoped agent for having a remote host: only the remote target rules apply", () => {
     const { error, loaded } = dropped("remote-dev", { remoteHost: "build-box" });
     expect(loaded).toBe(false);
     expect(error).toHaveBeenCalledWith(expect.stringMatching(/remote-dev\.yaml: remoteHost "build-box" is set but the instance has no `remote` config block/));
     expect(error).not.toHaveBeenCalledWith(expect.stringMatching(/remote-dev\.yaml: it is in non-open department/));
   });
 
-  it("loads an unscoped employee on any engine, so the rule is the department's", () => {
+  it("loads an unscoped agent on any engine, so the rule is the department's", () => {
     writeEmployeeFile("engineering", "codex-eng", { engine: "codex", model: "gpt-5.6-sol" });
     refreshOrg(context.getConfig());
     expect(orgRegistry(context.getConfig()).has("codex-eng")).toBe(true);
   });
 
-  it("refuses an engine change for a scoped employee through the API, and leaves the file", async () => {
+  it("refuses an engine change for a scoped agent through the API, and leaves the file", async () => {
     const file = path.join(home, "org", "side-project", "side-dev.yaml");
     const before = fs.readFileSync(file, "utf-8");
     const refused = await call("PATCH", "/api/org/employees/side-dev", { engine: "codex", model: "gpt-5.6-sol" });
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toMatch(/^side-dev cannot be updated: it is in non-open department "side-project", whose employees must use the claude engine/);
+    expect(refused.body.error).toMatch(/^side-dev cannot be updated: it is in non-open department "side-project", whose agents must use the claude engine/);
     expect(fs.readFileSync(file, "utf-8")).toBe(before);
     expect((await call("PATCH", "/api/org/employees/eng-dev", { engine: "codex", model: "gpt-5.6-sol" })).status).toBe(200);
   });

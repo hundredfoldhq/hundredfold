@@ -54,7 +54,7 @@ describe("a tree that changes board is announced Todo by Todo", () => {
     }
   });
 
-  it("by assigning the root to an employee whose department is another board", async () => {
+  it("by assigning the root to an agent whose department is another board", async () => {
     const t = tree("design");
     h.broadcasts.length = 0;
     expect((await h.operator("POST", `/api/work-items/${t.root.id}/assign`, { assignee: "alice" })).status).toBe(200);

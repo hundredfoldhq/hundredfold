@@ -192,7 +192,7 @@ describe("prepareLateralSend — the route-side transform", () => {
     }
   });
 
-  it("falls back to the caller's source when it has no employee", () => {
+  it("falls back to the caller's source when it has no agent", () => {
     const g = createSessionCommGuards(() => 0);
     const out = prepareLateralSend({ caller: sess("s1", { source: "cron" }), targetSessionId: "s2", message: "m", guards: g });
     expect(out.ok && out.prompt.includes("cron")).toBe(true);

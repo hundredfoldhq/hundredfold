@@ -49,7 +49,7 @@ function Words({ plan }: { plan: BringOverWire }) {
     <Group title="Private words">
       {plan.privateWords > 0 && (
         <Note>
-          {`${plural(plan.privateWords, "title or note", "titles and notes")} you typed, and the reasons of changed days, become private words, under your personal board. You read them as you typed them; everyone else, employees included, reads "Busy". The times become visible as busy time.`}
+          {`${plural(plan.privateWords, "title or note", "titles and notes")} you typed, and the reasons of changed days, become private words, under your personal board. You read them as you typed them; everyone else, agents included, reads "Busy". The times become visible as busy time.`}
         </Note>
       )}
       {plan.replacedReasons > 0 && (

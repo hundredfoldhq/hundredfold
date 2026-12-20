@@ -31,7 +31,7 @@ function session(id: string, overrides: Partial<Session> = {}): Session {
 }
 
 describe("buildDelegatedActivityIndex", () => {
-  it("marks the direct parent of an active employee session", () => {
+  it("marks the direct parent of an active agent session", () => {
     const sessions = [
       session("parent"),
       session("child", { parentSessionId: "parent", employee: "platform-lead" }),
@@ -56,7 +56,7 @@ describe("buildDelegatedActivityIndex", () => {
     expect(index.has("worker")).toBe(false);
   });
 
-  it("counts parallel sessions while de-duplicating employee identities", () => {
+  it("counts parallel sessions while de-duplicating agent identities", () => {
     const sessions = [
       session("parent"),
       session("first", { parentSessionId: "parent", employee: "researcher" }),

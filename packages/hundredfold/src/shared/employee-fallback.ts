@@ -118,9 +118,9 @@ export function loadEmployeeFallback(
   const problems = employeeFallbackProblems(config, employee, raw, ({ problem }) => { seen.add(problem); return true; });
   const repeats = [...seen];
   if (problems.length > 0) {
-    logger.warn(`Ignoring the fallback of employee ${employee.name} (${source}), which inherits its account's or engine's chain instead: ${problems.join("; ")}`);
+    logger.warn(`Ignoring the fallback of agent ${employee.name} (${source}), which inherits its account's or engine's chain instead: ${problems.join("; ")}`);
     return { problems: [...problems, ...repeats] };
   }
-  if (repeats.length > 0) logger.warn(`Employee ${employee.name} (${source}): ${repeats.join("; ")}; the repeat is ignored. Remove it from the employee file.`);
+  if (repeats.length > 0) logger.warn(`Agent ${employee.name} (${source}): ${repeats.join("; ")}; the repeat is ignored. Remove it from the agent file.`);
   return { fallback: entriesOf(raw as unknown[]), ...(repeats.length > 0 ? { problems: repeats } : {}) };
 }

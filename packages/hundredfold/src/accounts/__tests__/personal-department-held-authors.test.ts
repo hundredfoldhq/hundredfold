@@ -318,7 +318,7 @@ const SCENARIOS: Record<string, Scenario> = {
       const finished = await ready(async () => { const todo = await givenTo(PLANNER, "To start again"); reviewWithoutSession(todo); return todo; });
       ok(await as(session, "POST", `/api/work-items/${finished}/dispatch`, {}), "start from review");
       const consulted = await ready(() => givenWithConsultation(SCRIBE, "To start where a colleague is consulted"));
-      ok(await as(session, "POST", `/api/work-items/${consulted}/dispatch`, {}), "start where the employee already has a session on it");
+      ok(await as(session, "POST", `/api/work-items/${consulted}/dispatch`, {}), "start where the agent already has a session on it");
     },
     own: async (ready) => {
       const fresh = await ready(() => givenTo(SCRIBE, "To start"));
@@ -326,7 +326,7 @@ const SCENARIOS: Record<string, Scenario> = {
       const finished = await ready(async () => { const todo = await givenTo(PLANNER, "To start again"); reviewWithoutSession(todo); return todo; });
       ok(await h.as(cleo, "POST", `/api/member/todos/${finished}/start`, {}), "start from review");
       const consulted = await ready(() => givenWithConsultation(SCRIBE, "To start where a colleague is consulted"));
-      ok(await h.as(cleo, "POST", `/api/member/todos/${consulted}/start`, {}), "start where the employee already has a session on it");
+      ok(await h.as(cleo, "POST", `/api/member/todos/${consulted}/start`, {}), "start where the agent already has a session on it");
     },
   },
   "POST /api/delegations": {
@@ -407,7 +407,7 @@ describe("every write a held session makes", () => {
     expect([...new Set(written)].sort()).toEqual(Object.keys(SCENARIOS).sort());
   });
 
-  it("is told, on every event it causes, as the employee for its member to the member, a second member and the operator; the member's own is told as hers alone; no session id reaches a member", async () => {
+  it("is told, on every event it causes, as the agent for its member to the member, a second member and the operator; the member's own is told as hers alone; no session id reaches a member", async () => {
     for (const [method, pattern] of routes()) {
       const key = `${method} ${pattern}`;
       const scenario = SCENARIOS[key]!;
@@ -420,8 +420,8 @@ describe("every write a held session makes", () => {
         const run = new Run();
         await scenario.held!(planner, run.ready);
         const rows = run.finish();
-        await expectTold(rows, true, `${key}, by the employee`);
-        expectRecorded(rows, planner, `${key}, by the employee`);
+        await expectTold(rows, true, `${key}, by the agent`);
+        expectRecorded(rows, planner, `${key}, by the agent`);
         const stillTheMembers = rows.filter((row) => row.actor?.startsWith("user:"));
         for (const row of stillTheMembers) expect(row.actor, `${key}: ${row.kind}`).toBe(MEMBER());
         // The reconciler's own move is the reconciler's, whoever started the run it saw.
@@ -446,7 +446,7 @@ describe("every write a held session makes", () => {
 describe("a board hook, and anybody a write would wake", () => {
   afterEach(() => hooks.stopBoardHooks());
 
-  it("sees what an employee does as the member's, the session beside it, and wakes nobody and starts nothing", async () => {
+  it("sees what an agent does as the member's, the session beside it, and wakes nobody and starts nothing", async () => {
     const planner = heldSession(cleo, PLANNER);
     const todo = await givenTo(PLANNER, "Hooked");
     const parent = await givenTo(PLANNER, "Parent");

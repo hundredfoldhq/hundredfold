@@ -75,7 +75,7 @@ describe.each([
   ["the full tab", () => <DesktopCalendar withLists={false} />],
   ["a phone", () => <PhoneCalendar />],
 ])("the calendar open in %s", (_where, view) => {
-  it("shows what an employee changed, with no reload", async () => {
+  it("shows what an agent changed, with no reload", async () => {
     render(tree(view(), new QueryClient({ defaultOptions: { queries: { retry: false } } })))
     await waitFor(() => expect(calls.getCalendar).toHaveBeenCalled())
     expect(screen.queryByText(/Review the offer/)).toBeNull()

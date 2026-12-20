@@ -39,7 +39,7 @@ describe("boards and people", () => {
     expect(reply.body).toEqual({ boards: [{ department: "ops", role: "viewer", prefix: "OPS" }] });
   });
 
-  it("lists people on the member's boards and the employees on its Todos, as {id, displayName, initials} and {name, displayName, emoji}", async () => {
+  it("lists people on the member's boards and the agents on its Todos, as {id, displayName, initials} and {name, displayName, emoji}", async () => {
     store.updateWorkItem(rootId, { assignee: "alice" });
     const reply = await h.as(collab, "GET", "/api/member/people");
     expect(reply.status).toBe(200);
@@ -51,7 +51,7 @@ describe("boards and people", () => {
     store.updateWorkItem(rootId, { assignee: null });
   });
 
-  it("says which of those employees are the gateway's own, so a member is not offered one for a board", async () => {
+  it("says which of those agents are the gateway's own, so a member is not offered one for a board", async () => {
     const id = store.createWorkItem({ title: "System-created", department: "ops", createdBy: "todo-dispatcher" }).id;
     const { employees } = (await h.as(collab, "GET", "/api/member/people")).body;
     expect(employees.find((one: any) => one.name === "todo-dispatcher")).toMatchObject({ system: true });

@@ -26,7 +26,7 @@ export function isBuiltinMcpName(name: string, names: Names = NAMES): boolean {
 export function allowlistOmission(employee: { name: string; mcp?: unknown } | undefined, names: Names = NAMES): string | undefined {
   const listed = employee?.mcp;
   if (!Array.isArray(listed) || listed.some((name) => typeof name === "string" && isBuiltinMcpName(name, names))) return undefined;
-  return `employee ${employee?.name}'s mcp allowlist omits "${builtinMcpNames(names)[0]}"`;
+  return `agent ${employee?.name}'s mcp allowlist omits "${builtinMcpNames(names)[0]}"`;
 }
 
 /** The instance block of a config document, under either spelling of the codename. */

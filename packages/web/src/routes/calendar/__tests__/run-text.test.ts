@@ -15,6 +15,7 @@ describe("the scheduler's line", () => {
     ["finished with changes", { changeCount: 3 }, "Up to date", "Last run 11:02 · 3 changes · next\u00a0~13:00"],
     ["finished with none", { changeCount: 0 }, "Up to date", "Last run 11:02 · No changes · next\u00a0~13:00"],
     ["failed", { status: "failed", failReason: "no_submit" }, "Failed", "Last run 11:02 · Ended without a plan · next\u00a0~13:00"],
+    ["failed without its tools", { status: "failed", failReason: "tools_missing" }, "Failed", "Last run 11:02 · Its tools did not attach · next\u00a0~13:00"],
     ["stopped at its deadline", { status: "failed", failReason: "deadline" }, "Stopped", "Last run 11:02 · Stopped at its deadline · next\u00a0~13:00"],
     ["not started", { status: "refused" }, "Not started", "Last run 11:02 · Its session could not be started · next\u00a0~13:00"],
     ["cut off by a restart", { status: "interrupted" }, "Interrupted", "Last run 11:02 · The gateway restarted during it · next\u00a0~13:00"],
@@ -62,7 +63,7 @@ describe("the answer to Run now", () => {
 })
 
 describe("a run a board member's allowance stopped", () => {
-  const words = "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it."
+  const words = "This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it."
   const stopped = (id: string, hour: string, summary: string | null): RunWire =>
     run({ id, status: "skipped", skipReason: "monthly_cost_cap", summary, startedAt: `2026-03-06T${hour}:00:00.000Z` })
 

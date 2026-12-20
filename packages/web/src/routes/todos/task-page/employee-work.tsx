@@ -9,7 +9,7 @@ const STATE_WORD: Record<string, string> = { running: "working now", waiting: "w
 
 export function EmployeeWork({ work }: { work: EmployeeWorkWire[] }) {
   if (work.length === 0) {
-    return <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">Nothing shows here yet. Its work, and the reason if it could not start, is in its chats under <Link to="/employees" className="underline">Employees</Link>.</p>
+    return <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">Nothing shows here yet. Its work, and the reason if it could not start, is in its chats under <Link to="/employees" className="underline">Agents</Link>.</p>
   }
   return (
     <ul data-testid="employee-work" className="m-0 flex list-none flex-col gap-1 p-0 pt-3">

@@ -147,7 +147,7 @@ async function commentWakingWorker(todoId: string, headers: Record<string, strin
   return woken[0]!.id;
 }
 
-describe("a Todo comment that wakes an employee", () => {
+describe("a Todo comment that wakes an agent", () => {
   it("attributes the new session to the signed-in owner who wrote it, on the row and on the session API", async () => {
     const olive = await joinAsOwner(h, "olive@example.test");
     const omar = await joinAsOwner(h, "omar@example.test");

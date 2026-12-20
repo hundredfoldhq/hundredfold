@@ -166,14 +166,20 @@ function settleFixed(state: State, job: Job, current: PlanBlock, want: Span): vo
   else release(state, current, goneReason(job))
 }
 
+/** A fixed block that ended with nothing done, left behind by a Todo whose fixed time has been cleared. */
+function missedAfterClearing({ todo }: Job, block: PlanBlock, now: number): boolean {
+  return !todo.closed && !todo.fixed && block.end <= now && block.doneMin === 0
+}
+
 /** A fixed-time Todo has exactly one block, at its time (FR-012). */
 function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   const { now } = state.calendar
   const want = fixedSpan(job)
   const current = want ? currentFixed(own, want, now) : undefined
   for (const block of own.filter((other) => other !== current)) {
-    // Other started blocks are history: kept even when the fixed time has since changed.
-    if (block.start < now) keep(state, block)
+    // Other started blocks are history: kept even when the fixed time has since changed, unless the fixed time was cleared
+    // and the block is over with no work on it: that is a missed slot the Todo no longer holds, not a record.
+    if (block.start < now && !missedAfterClearing(job, block, now)) keep(state, block)
     else release(state, block, goneReason(job))
   }
   if (!want) return

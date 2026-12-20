@@ -48,7 +48,7 @@ describe("the agent lane", () => {
     ["blocked", "backlog"],
     ["blocked", "executing"],
     ["blocked", "in_review"],
-  ] as const)("lets any employee session move %s → %s", async (from, to) => {
+  ] as const)("lets any agent session move %s → %s", async (from, to) => {
     const item = todo(from);
     const mover = employeeSession();
     // A block rests on a comment its mover posted; every other move takes a note.
@@ -65,7 +65,7 @@ describe("the agent lane", () => {
     ["in_review", "backlog"],
     ["done", "backlog"],
     ["cancelled", "backlog"],
-  ] as const)("refuses an employee session %s → %s and leaves the Todo where it was", async (from, to) => {
+  ] as const)("refuses an agent session %s → %s and leaves the Todo where it was", async (from, to) => {
     const item = todo(from);
     const cap = await post(item.id, { status: to }, toolHeaders(employeeSession().id));
     expect(cap.status).toBe(403);
@@ -134,7 +134,7 @@ describe("the coordinator's done lane", () => {
     expect(store.getWorkItem(item.id)?.status).toBe("executing");
   });
 
-  it("refuses asOperator from an employee session, and to reopen closed work", async () => {
+  it("refuses asOperator from an agent session, and to reopen closed work", async () => {
     const live = todo("executing");
     const byEmployee = await post(live.id, { status: "done", asOperator: true, note: "x" }, toolHeaders(employeeSession().id));
     expect(byEmployee.status).toBe(403);
@@ -233,7 +233,7 @@ describe("assignment", () => {
     expect([toOperator.status, toOperator.body.workItem?.status, toOperator.body.workItem?.assignee]).toEqual([200, "backlog", "@operator"]);
   });
 
-  it("lets the operator's pen restore @operator, and refuses it a system employee", async () => {
+  it("lets the operator's pen restore @operator, and refuses it a system agent", async () => {
     const item = store.createWorkItem({ title: "Pen restore" });
     const restored = await call("PATCH", `/api/work-items/${item.id}`, { expectedVersion: item.version, assignee: "@operator" }, operatorHeaders);
     expect([restored.status, restored.body.workItem?.assignee]).toEqual([200, "@operator"]);
@@ -251,7 +251,7 @@ describe("assignment", () => {
 
   // A dead end the Dispatcher stopped for the operator keeps its assignee,
   // which for an unassigned Todo is nobody: it must still reach them.
-  it("puts a blocked Todo nobody holds in the operator's queue, and not a blocked one an employee holds", async () => {
+  it("puts a blocked Todo nobody holds in the operator's queue, and not a blocked one an agent holds", async () => {
     const unheld = store.createWorkItem({ title: "Dead end, nobody holds it", status: "blocked" });
     const employeeHeld = store.createWorkItem({ title: "Blocked on its worker", status: "blocked", assignee: "platform-worker" });
     const ids = async (headers: Record<string, string>) =>
@@ -262,14 +262,14 @@ describe("assignment", () => {
     expect(await ids(toolHeaders(employeeSession().id))).not.toContain(unheld.id);
   });
 
-  it.each(["todo-dispatcher"])("never assigns the system employee %s, by assign or by delegation", async (name) => {
+  it.each(["todo-dispatcher"])("never assigns the system agent %s, by assign or by delegation", async (name) => {
     const item = store.createWorkItem({ title: `Not for ${name}` });
     const assigned = await call("POST", `/api/work-items/${item.id}/assign`, { assignee: name }, operatorHeaders);
     expect(assigned.status).toBe(400);
-    expect(assigned.body.error).toMatch(/system employee/);
+    expect(assigned.body.error).toMatch(/system agent/);
     const delegated = await call("POST", "/api/delegations", { employee: name, task: "route it", workItemId: item.id }, operatorHeaders);
     expect(delegated.status).toBe(400);
-    expect(delegated.body.error).toMatch(/system employee/);
+    expect(delegated.body.error).toMatch(/system agent/);
     expect(store.getWorkItem(item.id)?.assignee).toBeNull();
   });
 });

@@ -5,7 +5,7 @@
 # When the walk runs is the cron job "board-walk" (Cron, or cron/jobs.json):
 # run it now, change its schedule or switch it off there. Its timezone is the
 # one "local time" below is read in (none = the gateway host's zone).
-# Who the walk's one turn per tick runs as, and on what: the employee, the
+# Who the walk's one turn per tick runs as, and on what: the agent, the
 # engine, the model and (optionally) the effort level. It runs on the gateway
 # with only the walk's own tools — the walk decides and the gateway acts — so
 # only an engine whose tools the gateway can clamp to the walk's own may be
@@ -16,10 +16,10 @@
 employee: assistant
 # The engine for that turn: claude or opencode.
 engine: claude
-# Model for that turn. Empty = the employee's own, or the engine's default. It
+# Model for that turn. Empty = the agent's own, or the engine's default. It
 # must belong to the engine above.
 model: sonnet
-# Effort level for that turn. Empty = the employee's own.
+# Effort level for that turn. Empty = the agent's own.
 effortLevel: ""
 # Hard switches. false means the gateway refuses that action whatever the prose
 # below says. The prose can narrow what a switch allows; it cannot widen it.
@@ -153,7 +153,7 @@ walk.
 **Which Todo.** Only Todos in `backlog` that are ready. Highest priority first,
 then the oldest. Skip a Todo whose dispatch override names an engine other than
 Claude: it would not use the Claude allowance. Prefer that the Todo goes to an
-employee on Claude.
+agent on Claude.
 
 **Known limit.** An unrouted Todo's account is known only once the Dispatcher
 routes it. The gateway tells the Dispatcher which accounts are spent, but a

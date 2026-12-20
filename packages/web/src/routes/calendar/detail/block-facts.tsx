@@ -46,7 +46,7 @@ type Row = [label: string, value: string]
 function todoRows(view: TodoScheduleWire, item: Preview | undefined, data: CalendarWire, zone: string): Row[] {
   const schedule = data.schedules.find((other) => other.id === view.scheduleId)?.name ?? ""
   return [
-    ["Due", dueText(view, item, zone)], ["Preferred time", view.preferredTime ? preferredWords(view.preferredTime, view.preferredFlexMin) : ""], ["Estimate", estimateText(view)], ["Progress", progressText(view)], ["Pieces", chunkText(view)], ["Schedule", schedule],
+    ["Due", dueText(view, item, zone)], ["Preferred time", view.preferredTime ? preferredWords(view.preferredTime, view.preferredFlexMin) : ""], ["Estimate", estimateText(view)], ["Progress", progressText(view)], ["Pieces", chunkText(view)], ["Hours", schedule],
     ["Sub-task of", item?.parentId ?? ""],
   ]
 }

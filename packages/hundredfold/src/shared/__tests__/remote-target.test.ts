@@ -81,7 +81,7 @@ describe("isUnderRoot — containment", () => {
 });
 
 describe("validateRemoteTarget", () => {
-  it("returns undefined for a purely local employee — unaffected", () => {
+  it("returns undefined for a purely local agent — unaffected", () => {
     expect(validateRemoteTarget({}, remote())).toBeUndefined();
     expect(validateRemoteTarget({}, undefined)).toBeUndefined();
   });
@@ -217,16 +217,16 @@ describe("employeeRemoteTarget", () => {
   const target = (employee: Employee | undefined) => employeeRemoteTarget(employee, { departmentOf: () => null, remoteRoot: ROOT });
   const base = { name: "bee", displayName: "Bee", department: "eng", rank: "employee", engine: "claude", model: "m", persona: "p" } as unknown as Employee;
 
-  it("is undefined for a purely local employee", () => {
+  it("is undefined for a purely local agent", () => {
     expect(target({ ...base })).toBeUndefined();
     expect(target(undefined)).toBeUndefined();
   });
 
-  it("is undefined for an employee with remoteCwd but no remoteHost", () => {
+  it("is undefined for an agent with remoteCwd but no remoteHost", () => {
     expect(target({ ...base, remoteCwd: `${ROOT}/proj` })).toBeUndefined();
   });
 
-  it("carries host, user and cwd through for a remote employee", () => {
+  it("carries host, user and cwd through for a remote agent", () => {
     expect(target({ ...base, remoteHost: "build-box", remoteUser: "builder", remoteCwd: `${ROOT}/proj` })).toEqual({ remoteHost: "build-box", remoteUser: "builder", remoteCwd: `${ROOT}/proj` });
   });
 
@@ -324,7 +324,7 @@ describe("resolveRemoteClaudeConfigDir", () => {
       .toBe("/home/u/.claude-profiles/personal");
   });
 
-  it("lets an employee override the instance default", () => {
+  it("lets an agent override the instance default", () => {
     // One box commonly holds several profiles; which one an employee uses is a
     // property of the employee, not the machine.
     expect(resolveRemoteClaudeConfigDir(

@@ -135,7 +135,7 @@ async function spawnInDepartment(g: GateRequest): Promise<boolean> {
   if (body === null) return true;
   if (!body) return false;
   if (!isMember(body.employee, g.caller.department)) {
-    const who = typeof body.employee === "string" && body.employee ? body.employee : "a session with no employee";
+    const who = typeof body.employee === "string" && body.employee ? body.employee : "a session with no agent";
     return forbid(g, `${who} is not a member of department "${g.caller.department}"; a department-scoped session can spawn only its own department's members`);
   }
   // A parent outside D reads as unknown, which the route answers by using the caller itself.

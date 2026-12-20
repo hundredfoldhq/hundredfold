@@ -75,7 +75,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("chat pin API", () => {
-  it("round-trips session and employee keys through the same idempotent routes", async () => {
+  it("round-trips session and agent keys through the same idempotent routes", async () => {
     const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:session-api" });
     expect(await request("POST", "/api/pins", { key: session.id })).toMatchObject({ status: 200 });
     expect(await request("POST", "/api/pins", { key: session.id })).toMatchObject({ status: 200 });

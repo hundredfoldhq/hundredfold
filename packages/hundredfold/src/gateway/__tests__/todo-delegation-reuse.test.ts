@@ -26,7 +26,7 @@ beforeEach(() => {
   delivered.length = 0;
 });
 
-describe("delegation onto a Todo where the employee already has a session", () => {
+describe("delegation onto a Todo where the agent already has a session", () => {
   it("lands in the mention session, which takes the claim and the execute role", async () => {
     const item = h.store.createWorkItem({ title: "mentioned, then handed over" });
     await h.comment(item.id, "@alpha can you look?");
@@ -73,7 +73,7 @@ describe("delegation onto a Todo where the employee already has a session", () =
     expect(h.registry.getSession(holder.id)?.workItemRole).toBe("execute");
   });
 
-  it("delivers into the employee's own running session that already holds the claim", async () => {
+  it("delivers into the agent's own running session that already holds the claim", async () => {
     const item = h.store.createWorkItem({ title: "more for the worker", assignee: "worker", status: "executing" });
     const holder = h.executing(item.id);
 
@@ -83,7 +83,7 @@ describe("delegation onto a Todo where the employee already has a session", () =
     expect(h.claims.getWorkItemClaim(item.id)?.sessionId).toBe(holder.id);
   });
 
-  it("is refused while another employee's session holds the claim", async () => {
+  it("is refused while another agent's session holds the claim", async () => {
     const item = h.store.createWorkItem({ title: "someone else has it", assignee: "worker", status: "executing" });
     h.executing(item.id);
     await h.comment(item.id, "@alpha thoughts?");

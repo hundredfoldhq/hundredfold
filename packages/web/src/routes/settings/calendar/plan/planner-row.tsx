@@ -19,16 +19,16 @@ const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
 
 /** Why none may be made now, in words. */
 const UNAVAILABLE: Record<NonNullable<PlannerWire["unavailable"]>, string> = {
-  operator_account_unset: "Employees of your own wait until it is settled which owner account is the operator. Choose it above.",
-  board_member: "Your scheduler plans your calendar without an employee of its own. Your own employees take the Todos you give them, and chat.",
+  operator_account_unset: "Agents of your own wait until it is settled which owner account is the operator. Choose it above.",
+  board_member: "Your scheduler plans your calendar without an agent of its own. Your own agents take the Todos you give them, and chat.",
 }
 
 /** What each refusal says, and what to do about it. */
 const REFUSED: Record<string, string> = {
   operator_account_unset: UNAVAILABLE.operator_account_unset,
   planner_not_for_members: UNAVAILABLE.board_member,
-  planner_not_needed: "The config file already names the employee that runs the scheduler. Change it in the file.",
-  calendar_config_uneditable: "The config file has problems, or can't be changed without touching the rest of it. Put them right, or name an employee in the file yourself, and ask again.",
+  planner_not_needed: "The config file already names the agent that runs the scheduler. Change it in the file.",
+  calendar_config_uneditable: "The config file has problems, or can't be changed without touching the rest of it. Put them right, or name an agent in the file yourself, and ask again.",
   planner_no_engine: "No engine that scheduler runs can be held to is allowed, so a planner could never run. Allow one under calendar.runs.allowed.engines in config.yaml.",
   planner_would_hold_runs: "A planner would hold this calendar's runs back, so none was made.",
   planner_failed: "The planner could not be made, and nothing of it was kept. Try again.",
@@ -78,7 +78,7 @@ function Offer({ owner }: { owner?: string }) {
   })
   return (
     <FieldBlock>
-      <p className={NOTE}>Your scheduler can be an employee of your own, so that you can ask it why a block moved.</p>
+      <p className={NOTE}>Your scheduler can be an agent of your own, so that you can ask it why a block moved.</p>
       <div>
         <Button disabled={make.isPending} onClick={() => { setRefused(null); make.mutate() }}>Add the planner</Button>
       </div>
@@ -103,7 +103,7 @@ export function PlannerRow({ planner, owner }: { planner: PlannerWire | undefine
       <FieldBlock>
         <p className={NOTE} data-testid="planner-unavailable">
           {UNAVAILABLE[planner.unavailable]}
-          {planner.unavailable === "board_member" && <>{" "}<Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your employees</Link>.</>}
+          {planner.unavailable === "board_member" && <>{" "}<Link to="/employees" className="text-[var(--accent)] underline underline-offset-2">Your agents</Link>.</>}
         </p>
       </FieldBlock>
     )
