@@ -256,7 +256,7 @@ describe("filters written before the multi-value fields", () => {
 })
 
 describe("the single Assignee filter this replaced", () => {
-  it("opens on the Agent filter, which is the slot it always matched: the operator, none, or an employee", () => {
+  it("opens on the Agent filter, which is the slot it always matched: the operator, none, or an agent", () => {
     expect(filtersFromSearchParams(new URLSearchParams("assignee=@operator"))).toEqual({ status: "open", fields: { agent: { values: ["@operator"] } } })
     expect(filtersFromSearchParams(new URLSearchParams("assignee=@unassigned"))).toEqual({ status: "open", fields: { agent: { values: ["@unassigned"] } } })
     expect(filtersFromSearchParams(new URLSearchParams("assignee=scout&status=blocked"))).toEqual({ status: "blocked", fields: { agent: { values: ["scout"] } } })

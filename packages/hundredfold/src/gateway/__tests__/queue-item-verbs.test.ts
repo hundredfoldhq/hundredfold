@@ -248,7 +248,7 @@ describe("GET /api/sessions/:id/queue", () => {
 });
 
 describe("operator-only control-plane authority", () => {
-  it("refuses both verbs to a capability-bound employee session", async () => {
+  it("refuses both verbs to a capability-bound agent session", async () => {
     const { context, session } = await sessionWithParkedMessages(["parked"], "authority");
     const [parked] = await parkedRows(context, session.id);
     const worker = createParent("authority-worker");

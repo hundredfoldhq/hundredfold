@@ -26,8 +26,8 @@ cron, cost, managed files), **ledger writes**, **session control** and, while ca
 - tail a session's transcript (`read_session`, `last` = how many recent messages;
   `last: 0` returns the whole transcript, uncapped);
 - message a session (`send_to_session`); the session answers in its own transcript;
-- hand a named employee new work (`delegate_task`), which mints the Todo and starts
-  that employee's session. Given an existing `workItemId` it hands on that Todo instead,
+- hand a named agent new work (`delegate_task`), which mints the Todo and starts
+  that agent's session. Given an existing `workItemId` it hands on that Todo instead,
   whoever created it and whatever its status, including one in `in_review`. A pending
   approval on it stays pending: only the operator surface decides it.
   Both `delegate_task` and `spawn_session` take `notifyParent: false` to create the child

@@ -11,7 +11,7 @@ function node(partial: Partial<WorkItemTreeNodeWire> & { id: string }, children:
 }
 
 describe("member-only trees", () => {
-  it("lets a member give, take off and start their own employee on their personal board only, where they collaborate", () => {
+  it("lets a member give, take off and start their own agent on their personal board only, where they collaborate", () => {
     for (const role of ["collaborator", "owner"] as const) {
       expect(memberCapabilities(role, true, true).employee).toBe(true)
       expect(memberCapabilities(role, true, false).employee).toBe(false)
@@ -32,12 +32,12 @@ describe("member-only trees", () => {
     expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2", createdBy: "agent" })]))).toBe(false)
   })
 
-  it("fails on one Todo the operator or an employee made, however deep", () => {
+  it("fails on one Todo the operator or an agent made, however deep", () => {
     expect(isMemberOnlyTree(node({ id: "A-1" }, [node({ id: "A-2" }, [node({ id: "A-3", createdBy: "operator" })])]))).toBe(false)
     expect(isMemberOnlyTree(node({ id: "A-1", createdBy: "hundredfold-dev" }))).toBe(false)
   })
 
-  it("on their own personal board keeps counting while every assignee is one of their own, whatever status their employee reached", () => {
+  it("on their own personal board keeps counting while every assignee is one of their own, whatever status their agent reached", () => {
     const own = (name: string) => name === "mine"
     const tree = node({ id: "A-1", assignee: "mine", status: "executing" }, [node({ id: "A-2", status: "in_review" }), node({ id: "A-3", assignee: "mine", status: "blocked" })])
     expect(isMemberOnlyTree(tree, own)).toBe(true)

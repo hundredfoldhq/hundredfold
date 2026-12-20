@@ -14,6 +14,7 @@ import { useIsTaskMobile } from "../use-task-mobile"
 import { formatMinutes } from "./duration"
 import { ChoiceEditor, FixedTimeEditor, PreferredTimeEditor } from "./editors"
 import { FieldRow } from "./field-row"
+import { FieldsPending } from "./fields-pending"
 import { PlannedLine } from "./planned-line"
 import { RepeatLine } from "./repeat-line"
 import { scheduleFields } from "./fields"
@@ -127,8 +128,9 @@ export function ScheduleGroup({ detail, children }: { detail: WorkItemDetailWire
   return (
     <>
       <RailKicker later aside={schedule.view && <State view={schedule.view} />}>Schedule</RailKicker>
-      <div data-testid="rail-schedule">
+      <div data-testid="rail-schedule" aria-busy={schedule.pending || undefined}>
         {children}
+        {schedule.pending && <FieldsPending detail={detail} />}
         {schedule.view && <Fields detail={detail} view={schedule.view} schedule={schedule} />}
         {schedule.error && <p role="alert" className="mt-1 text-[11.5px] text-[var(--system-red)]">{schedule.error}</p>}
       </div>

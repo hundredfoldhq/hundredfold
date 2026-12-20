@@ -47,7 +47,7 @@ const ACCENT_PRESETS = [
 // ---------------------------------------------------------------------------
 
 const FEATURES = [
-  { icon: MessageSquare, name: "Chat", desc: "Direct conversations with any employee" },
+  { icon: MessageSquare, name: "Chat", desc: "Direct conversations with any agent" },
   { icon: Users, name: "Organization", desc: "Visual org chart of your AI team" },
   { icon: Clock, name: "Cron", desc: "Scheduled jobs with status monitoring" },
   { icon: DollarSign, name: "Engines", desc: "Token usage and rate-limit monitoring" },

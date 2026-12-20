@@ -49,7 +49,7 @@ export const ORG_SCREENS = [
     prepare: async (page) => {
       const node = page.locator('.react-flow__node', { hasText: text }).first()
       await node.waitFor({ timeout: 10_000 })
-      await page.getByRole('button', { name: 'Edit employee' }).waitFor({ timeout: 10_000 })
+      await page.getByRole('button', { name: 'Edit agent' }).waitFor({ timeout: 10_000 })
       await page.waitForTimeout(900)
       const box = await node.boundingBox()
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -62,22 +62,22 @@ export const ORG_SCREENS = [
   {
     // A selected employee: the detail panel beside the map (over it on a phone).
     name: 'org-employee',
-    title: 'Org employee panel',
+    title: 'Org agent panel',
     url: () => '/org?employee=eng-platform',
     ready: 'Platform Developer',
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'Edit employee' }).waitFor({ timeout: 10_000 })
+      await page.getByRole('button', { name: 'Edit agent' }).waitFor({ timeout: 10_000 })
       await page.waitForTimeout(900)
     },
   },
   {
     // The employee editor, open on a manager's report.
     name: 'org-employee-editor',
-    title: 'Employee editor',
+    title: 'Agent editor',
     url: () => '/org?employee=eng-platform',
     ready: 'Platform Developer',
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'Edit employee' }).click()
+      await page.getByRole('button', { name: 'Edit agent' }).click()
       await page.getByText('Display name', { exact: true }).waitFor({ timeout: 10_000 })
       await page.waitForTimeout(900)
     },

@@ -62,7 +62,7 @@ describe('ChatEmployeePicker', () => {
 
   // --- Department grouping ---
 
-  it('groups employees by department with section headers', () => {
+  it('groups agents by department with section headers', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees}
@@ -79,7 +79,7 @@ describe('ChatEmployeePicker', () => {
     expect(screen.getByText('Marketing')).toBeDefined()
   })
 
-  it('renders employees within their department groups', () => {
+  it('renders agents within their department groups', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees}
@@ -98,7 +98,7 @@ describe('ChatEmployeePicker', () => {
 
   // --- Selection ---
 
-  it('calls onSelect with employee name when row is clicked', () => {
+  it('calls onSelect with agent name when row is clicked', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees}
@@ -111,7 +111,7 @@ describe('ChatEmployeePicker', () => {
     expect(onChange).toHaveBeenCalledWith('lead-developer')
   })
 
-  it('shows selected state on the chosen employee', () => {
+  it('shows selected state on the chosen agent', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees}
@@ -146,7 +146,7 @@ describe('ChatEmployeePicker', () => {
     // No prominent text input at rest (so it can't be mistaken for the composer)
     expect(screen.queryByPlaceholderText(/filter|search/i)).toBeNull()
     // A quiet magnifier action button is present
-    expect(screen.getByRole('button', { name: /search employees/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /search agents/i })).toBeDefined()
   })
 
   it('reveals the search field when the magnifier button is clicked', () => {
@@ -158,7 +158,7 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     expect(screen.getByPlaceholderText(/filter|search/i)).toBeDefined()
   })
 
@@ -205,20 +205,20 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const searchInput = screen.getByPlaceholderText(/filter|search/i)
     fireEvent.change(searchInput, { target: { value: 'demo' } })
     fireEvent.keyDown(searchInput, { key: 'Escape' })
 
     // Field gone, magnifier back, full list restored
     expect(screen.queryByPlaceholderText(/filter|search/i)).toBeNull()
-    expect(screen.getByRole('button', { name: /search employees/i })).toBeDefined()
+    expect(screen.getByRole('button', { name: /search agents/i })).toBeDefined()
     expect(screen.getByText('Lead Developer')).toBeDefined()
   })
 
   // --- Search / filter ---
 
-  it('filters employees by name once the search is revealed', () => {
+  it('filters agents by name once the search is revealed', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees}
@@ -227,7 +227,7 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const searchInput = screen.getByPlaceholderText(/filter|search/i)
 
     fireEvent.change(searchInput, { target: { value: 'developer' } })
@@ -248,13 +248,13 @@ describe('ChatEmployeePicker', () => {
     expect(screen.getByText('Core Systems')).toBeDefined()
     expect(screen.queryByText('Platform')).toBeNull()
     expect(screen.getByText('Content')).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     fireEvent.change(screen.getByPlaceholderText(/filter|search/i), { target: { value: 'core sys' } })
     expect(screen.getByText('Lead Developer')).toBeDefined()
     expect(screen.queryByText('Content Lead')).toBeNull()
   })
 
-  it('keeps a department slugged "other" apart from the employees with no department', () => {
+  it('keeps a department slugged "other" apart from the agents with no department', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     render(
       <ChatEmployeePicker
@@ -273,7 +273,7 @@ describe('ChatEmployeePicker', () => {
     errors.mockRestore()
   })
 
-  it('filters employees by department name', () => {
+  it('filters agents by department name', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees}
@@ -282,7 +282,7 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const searchInput = screen.getByPlaceholderText(/filter|search/i)
     fireEvent.change(searchInput, { target: { value: 'content' } })
 
@@ -302,11 +302,11 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const searchInput = screen.getByPlaceholderText(/filter|search/i)
     fireEvent.change(searchInput, { target: { value: 'zzzzzzz' } })
 
-    expect(screen.getByText(/no employees/i)).toBeDefined()
+    expect(screen.getByText(/no agents/i)).toBeDefined()
   })
 
   it('COO row is always visible regardless of search', () => {
@@ -318,7 +318,7 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const searchInput = screen.getByPlaceholderText(/filter|search/i)
     fireEvent.change(searchInput, { target: { value: 'developer' } })
 
@@ -361,7 +361,7 @@ describe('ChatEmployeePicker', () => {
 
   // --- Avatars ---
 
-  it('renders avatars for employees', () => {
+  it('renders avatars for agents', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees.slice(0, 3)}
@@ -402,7 +402,7 @@ describe('ChatEmployeePicker', () => {
         portalName="Hundredfold"
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /search employees/i }))
+    fireEvent.click(screen.getByRole('button', { name: /search agents/i }))
     const searchInput = screen.getByPlaceholderText(/filter|search/i)
 
     // Arrow down once from COO → first employee, Enter selects — all from the field
@@ -411,7 +411,7 @@ describe('ChatEmployeePicker', () => {
     expect(onChange).toHaveBeenCalledWith('lead-developer')
   })
 
-  it('ArrowUp from first employee goes to COO', () => {
+  it('ArrowUp from first agent goes to COO', () => {
     render(
       <ChatEmployeePicker
         employees={mockEmployees}
@@ -431,7 +431,7 @@ describe('ChatEmployeePicker', () => {
 
   // --- Empty state ---
 
-  it('renders only COO when employees array is empty', () => {
+  it('renders only COO when agents array is empty', () => {
     render(
       <ChatEmployeePicker
         employees={[]}

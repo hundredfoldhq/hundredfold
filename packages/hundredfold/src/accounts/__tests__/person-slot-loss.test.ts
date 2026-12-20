@@ -53,7 +53,7 @@ beforeAll(async () => {
   h = await startBoardHarness({ sessions: true });
   store = await import("../../work-items/store.js");
   // A second agent on alice's team, for a delegation that moves a Todo from one agent to another.
-  fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "ops", "mason.yaml"), "name: mason\ndisplayName: Mason\ndepartment: ops\nrank: employee\nreportsTo: alice\nengine: claude\nmodel: sonnet\npersona: test employee\n");
+  fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "org", "ops", "mason.yaml"), "name: mason\ndisplayName: Mason\ndepartment: ops\nrank: employee\nreportsTo: alice\nengine: claude\nmodel: sonnet\npersona: test agent\n");
   collab = await h.join("collab@example.test", "collaborator", "ops", "Casey Collab");
   peer = await h.join("peer@example.test", "collaborator", "ops", "Pia Peer");
 }, 60_000);

@@ -162,9 +162,9 @@ describe("GET /api/calendar, one viewer kind at a time (T039a)", () => {
 
   const viewers: Array<[string, () => Record<string, string> | Promise<Record<string, string>>, "whole" | "busy"]> = [
     ["the operator, on a board the operator made private", () => ({}), "whole"],
-    ["a session of an employee of the board's department", () => toolCaller("resident"), "whole"],
-    ["a session of a granted employee", () => insider, "whole"],
-    ["a session of any other employee", () => outsider, "busy"],
+    ["a session of an agent of the board's department", () => toolCaller("resident"), "whole"],
+    ["a session of a granted agent", () => insider, "whole"],
+    ["a session of any other agent", () => outsider, "busy"],
     ["a session acting for a person who is on the board", () => actingFor("route-worker", "@operator"), "whole"],
     ["a session acting for them on that board only", () => actingFor("route-worker", "@operator", "home"), "whole"],
     ["a session acting for them on another board only", () => actingFor("route-worker", "@operator", "platform"), "busy"],
@@ -220,10 +220,10 @@ describe("external events, one viewer kind at a time (T039a)", () => {
   const viewers: Array<[string, () => Record<string, string> | Promise<Record<string, string>>, typeof TIMES]> = [
     ["the owner", () => ({}), TITLED],
     ["a session acting for the owner", () => actingFor("@operator"), TITLED],
-    ["a session of an employee granted on the owner's personal board", () => toolCaller("clerk"), TITLED],
+    ["a session of an agent granted on the owner's personal board", () => toolCaller("clerk"), TITLED],
     ["a session acting for the owner on one board only", () => actingFor("@operator", "home"), TIMES],
-    ["a session of an employee granted on another private board", () => insider, TIMES],
-    ["a session of any other employee", () => outsider, TIMES],
+    ["a session of an agent granted on another private board", () => insider, TIMES],
+    ["a session of any other agent", () => outsider, TIMES],
     ["a session acting for someone else", () => actingFor("user:nobody"), TIMES],
   ];
 

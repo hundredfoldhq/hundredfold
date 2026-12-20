@@ -67,7 +67,7 @@ function chatCost(cost: number | null): void {
 }
 
 describe("a scheduler run on a board member's calendar", () => {
-  it("starts as it does today for a member whose employees were never allowed", async () => {
+  it("starts as it does today for a member whose agents were never allowed", async () => {
     await h.runs.fire(member, "manual");
     expect(h.spawned).toHaveLength(1);
     expect(h.spawned[0]!.input.employee).toBeNull();
@@ -93,31 +93,31 @@ describe("a scheduler run on a board member's calendar", () => {
     expect(result).toEqual({ skipped: "monthly_cost_cap", why: expect.stringMatching(words) });
   });
 
-  it("does not start at a limit of 0, and does not start once their employees are turned off at 0", async () => {
+  it("does not start at a limit of 0, and does not start once their agents are turned off at 0", async () => {
     await allow(0);
-    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap", why: "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it." });
+    expect(await h.runs.fire(member, "manual")).toEqual({ skipped: "monthly_cost_cap", why: "This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it." });
     await allow(0, true);
     expect(await h.runs.fire(member, "manual")).toEqual({
-      skipped: "monthly_cost_cap", why: "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it. Their employees are not on.",
+      skipped: "monthly_cost_cap", why: "This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it. Their agents are not on.",
     });
     expect(h.spawned).toHaveLength(0);
   });
 
-  it("starts when their employees are turned off, without an employee and within the limit they had, and stops at it", async () => {
+  it("starts when their agents are turned off, without an agent and within the limit they had, and stops at it", async () => {
     await allow(5, true);
     await h.runs.fire(member, "manual");
     expect(h.spawned).toHaveLength(1);
     expect(h.spawned[0]!.input.employee).toBeNull();
     emptyRuns(h);
     chatCost(5);
-    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "monthly_cost_cap", why: expect.stringMatching(/limit of \$5 a month has been reached.* Their employees are not on\.$/) });
+    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "monthly_cost_cap", why: expect.stringMatching(/limit of \$5 a month has been reached.* Their agents are not on\.$/) });
   });
 
   it("does not start after a turn of theirs whose cost is not known, and says why", async () => {
     await allow(100);
     chatCost(null);
     const result = await h.runs.fire(member, "manual");
-    const words = /^A turn of this member's employees has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until \w{3} 1 \w{3}\.$/;
+    const words = /^A turn of this member's agents has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until \w{3} 1 \w{3}\.$/;
     expect(result).toEqual({ skipped: "unpriced_model", why: expect.stringMatching(words) });
     expect(rows()[0]).toMatchObject({ reason: "unpriced_model", summary: expect.stringMatching(words) });
     // It is not an unpriced model, and says nothing of one.
@@ -210,11 +210,11 @@ describe("a scheduler run for an owner who was made a member, whose file still n
     h.db.prepare("DELETE FROM calendar_runs").run();
   });
 
-  it("goes without the employee when they were never allowed: it is no config problem, and the file is left alone", async () => {
+  it("goes without the agent when they were never allowed: it is no config problem, and the file is left alone", async () => {
     const { checkConfig } = await import("../runs/gates.js");
     const check = checkConfig(h.context.getConfig(), member);
     expect(check.problems).toEqual([]);
-    expect(check.warnings).toEqual([expect.stringMatching(/employee planner is not used.*without one/)]);
+    expect(check.warnings).toEqual([expect.stringMatching(/agent planner is not used.*without one/)]);
     expect(check.settings.employee).toBeNull();
     await h.runs.fire(member, "manual");
     expect(h.spawned).toHaveLength(1);
@@ -223,14 +223,14 @@ describe("a scheduler run for an owner who was made a member, whose file still n
     expect(fs.readFileSync(file, "utf-8")).toBe(text);
   });
 
-  it("goes without it once their employees are turned off, within their limit, and not at all at 0", async () => {
+  it("goes without it once their agents are turned off, within their limit, and not at all at 0", async () => {
     await allow(5, true);
     await h.runs.fire(member, "manual");
     expect(h.spawned).toHaveLength(1);
     expect(h.spawned[0]!.input.employee).toBeNull();
     emptyRuns(h);
     await allow(0, true);
-    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "monthly_cost_cap", why: expect.stringMatching(/limit is \$0.*Their employees are not on\./) });
+    expect(await h.runs.fire(member, "manual")).toMatchObject({ skipped: "monthly_cost_cap", why: expect.stringMatching(/limit is \$0.*Their agents are not on\./) });
     expect(h.spawned).toHaveLength(0);
     expect(fs.readFileSync(file, "utf-8")).toBe(text);
   });
@@ -241,8 +241,8 @@ describe("a scheduler run for an owner who was made a member, whose file still n
     expect(h.spawned).toHaveLength(0);
   });
 
-  it("is still a config problem for an owner whose own employee is not theirs: only a member's scheduler goes without", async () => {
+  it("is still a config problem for an owner whose own agent is not theirs: only a member's scheduler goes without", async () => {
     const { checkConfigText } = await import("../runs/gates.js");
-    expect(checkConfigText(h.context.getConfig(), text, OPERATOR_ASSIGNEE).problems).toEqual([expect.stringMatching(/employee planner is not one of this calendar's person's own/)]);
+    expect(checkConfigText(h.context.getConfig(), text, OPERATOR_ASSIGNEE).problems).toEqual([expect.stringMatching(/agent planner is not one of this calendar's person's own/)]);
   });
 });

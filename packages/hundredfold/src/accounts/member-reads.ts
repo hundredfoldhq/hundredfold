@@ -14,6 +14,7 @@ import { isPersonalDepartment, personalEmployeesOf } from "../calendar/privacy/p
 import { personSlots, privateBoards, visibleFilter, Visibility } from "../calendar/privacy/readable.js";
 import { listGrantsForBoard, listGrantsForUser } from "./board-members.js";
 import { creatorAccess, grantedBoard, grantedTodo, mayWriteTodo } from "./member-access.js";
+import { memberTodoWork } from "./member-todo-work.js";
 import type { MemberRouteContext } from "./member-context.js";
 import {
   memberAttachments, memberCommentPage, memberDetailPayload, memberPagePayload, memberTreePayload, readFilterAsViewer, viewerOf,
@@ -107,7 +108,7 @@ const reopensSkipped = (ctx: MemberRouteContext, item: WorkItem): boolean =>
 export function showTodo(ctx: MemberRouteContext): void {
   const granted = grantedTodo(ctx, ctx.params.id);
   if (!granted) return;
-  const payload = memberDetailPayload(viewerOf(ctx), granted.item);
+  const payload = { ...memberDetailPayload(viewerOf(ctx), granted.item), employeeWork: memberTodoWork(ctx, granted.item.id) } as Record<string, unknown>;
   json(ctx.res, reopensSkipped(ctx, granted.item) ? { ...payload, workItem: { ...payload.workItem as object, memberCanReopen: true } } : payload);
 }
 

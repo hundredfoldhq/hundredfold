@@ -41,7 +41,7 @@ afterEach(() => {
   for (const name of rows.splice(0)) db().prepare("DELETE FROM personal_employees WHERE employee = ?").run(name);
 });
 
-describe("a member's own employee", () => {
+describe("a member's own agent", () => {
   it("has every session held, whatever started it, and whatever its file says", () => {
     const member = person("member", "held-employee-member@example.test");
     const employee = employeeOf(member);
@@ -81,7 +81,7 @@ describe("a member's own employee", () => {
     }
   });
 
-  it("is not started when the database cannot say whose it is: nothing is made, and it is not taken for an ordinary employee", () => {
+  it("is not started when the database cannot say whose it is: nothing is made, and it is not taken for an ordinary agent", () => {
     const member = person("member", "held-employee-error@example.test");
     const employee = employeeOf(member);
     db().exec("ALTER TABLE personal_employees RENAME TO personal_employees_away");
@@ -110,7 +110,7 @@ describe("a member's own employee", () => {
 });
 
 describe("what is not held", () => {
-  it("is an owner's own employee, and the operator's", () => {
+  it("is an owner's own agent, and the operator's", () => {
     const owner = person("owner", "held-employee-owner@example.test");
     for (const who of [owner, OPERATOR_ASSIGNEE]) {
       const employee = employeeOf(who);
@@ -119,7 +119,7 @@ describe("what is not held", () => {
     }
   });
 
-  it("is an ordinary employee, or none", () => {
+  it("is an ordinary agent, or none", () => {
     expect(heldGrantForEmployee(db(), "an-ordinary-employee")).toBeUndefined();
     expect(heldGrantForEmployee(db(), null)).toBeUndefined();
     expect(isHeldSession(session("an-ordinary-employee").id)).toBe(false);

@@ -92,7 +92,7 @@ async function tally(start: (n: number) => Promise<Session>): Promise<Record<str
 const SIX_FOUR = { [OWN]: 6, [FRIEND]: 4 };
 
 describe("ten opencode starts at 60/40 headroom through each path", () => {
-  it("a Todo wake of an employee", async () => {
+  it("a Todo wake of an agent", async () => {
     expect(await tally(async (n) => {
       const item = workItems.createWorkItem({ title: `Todo ${n}`, source: "human" });
       const woken = wakeEmployeeOnTodo(context(), {
@@ -112,7 +112,7 @@ describe("ten opencode starts at 60/40 headroom through each path", () => {
     })).toEqual(SIX_FOUR);
   });
 
-  it("a new chat naming the opencode engine, and one naming the employee's own model", async () => {
+  it("a new chat naming the opencode engine, and one naming the agent's own model", async () => {
     expect(await tally(async (n) => {
       const created = await spawn(n % 2 === 0 ? { employee: "an-ocworker", engine: "opencode" } : { employee: "an-ocworker", model: MODEL });
       expect(created.status).toBe(201);
@@ -120,7 +120,7 @@ describe("ten opencode starts at 60/40 headroom through each path", () => {
     })).toEqual(SIX_FOUR);
   });
 
-  it("a new chat of the instance default (no employee)", async () => {
+  it("a new chat of the instance default (no agent)", async () => {
     expect(await tally(async () => {
       const created = await spawn({});
       expect(created.status).toBe(201);
@@ -146,7 +146,7 @@ describe("ten opencode starts at 60/40 headroom through each path", () => {
     })).toEqual(SIX_FOUR);
   });
 
-  it("a Todo dispatch to an employee", async () => {
+  it("a Todo dispatch to an agent", async () => {
     expect(await tally(async (n) => {
       const item = workItems.createWorkItem({ title: `Dispatch ${n}`, source: "human", assignee: "an-ocworker" });
       const started = await call("POST", `/api/work-items/${item.id}/dispatch`, {});

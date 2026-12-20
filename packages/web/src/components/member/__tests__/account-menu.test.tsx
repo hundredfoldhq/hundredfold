@@ -34,7 +34,7 @@ describe("the member's account menu", () => {
     expect(screen.getByTestId("where").textContent).toBe("/calendar/settings")
   })
 
-  it("takes a member to their employees, with the calendar on or off", async () => {
+  it("takes a member to their agents, with the calendar on or off", async () => {
     calendarEnabled.current = false
     open()
     fireEvent.click(await screen.findByTestId("account-employees"))

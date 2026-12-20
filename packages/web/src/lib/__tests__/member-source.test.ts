@@ -287,7 +287,7 @@ describe("member request source", () => {
     expect(org.departments).toEqual(["platform"])
   })
 
-  it("builds the org's employees from the member's people, own ones included, by display name and department", async () => {
+  it("builds the org's agents from the member's people, own ones included, by display name and department", async () => {
     request.mockImplementation(async (path: string) =>
       path === "/api/member/boards" ? ok({ boards: [{ department: "me", role: "owner", prefix: "ME", personal: true, private: true }] })
         : path === "/api/member/people" ? ok({ people: [], employees: [{ name: "assistant-ab12", displayName: "Planner Pat", department: "me" }, { name: "mason", displayName: "Mason" }] })
@@ -297,7 +297,7 @@ describe("member request source", () => {
     expect(calls().some((c) => c.path.startsWith("/api/member/chats"))).toBe(false)
   })
 
-  it("gives a Todo to an employee, or takes it off, on the member's own assign route", async () => {
+  it("gives a Todo to an agent, or takes it off, on the member's own assign route", async () => {
     await source("/api/work-items/A-1/assign", { method: "POST", ...json, body: JSON.stringify({ assignee: "assistant-ab12" }) })
     await source("/api/work-items/A-1/assign", { method: "POST", ...json, body: JSON.stringify({ assignee: null }) })
     expect(calls()).toEqual([
@@ -318,13 +318,13 @@ describe("member request source", () => {
     expect(calls()).toEqual([{ path: "/api/member/todos/A-1", method: "PATCH", body: edited }])
   })
 
-  it("refuses an edit that takes the employee off and changes something else, rather than dropping the rest", async () => {
+  it("refuses an edit that takes the agent off and changes something else, rather than dropping the rest", async () => {
     const res = await source("/api/work-items/A-1", { method: "PATCH", ...json, body: JSON.stringify({ assignee: null, title: "New", expectedVersion: 3, idempotencyKey: "k" }) })
     expect(res.status).toBe(400)
     expect(request).not.toHaveBeenCalled()
   })
 
-  it("starts the Todo's employee on the member's start route with an empty body, and refuses a start for later", async () => {
+  it("starts the Todo's agent on the member's start route with an empty body, and refuses a start for later", async () => {
     await source("/api/work-items/A-1/dispatch", { method: "POST", ...json, body: "{}" })
     expect(calls()).toEqual([{ path: "/api/member/todos/A-1/start", method: "POST", body: {} }])
     vi.clearAllMocks()

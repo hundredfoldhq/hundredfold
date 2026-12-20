@@ -57,7 +57,7 @@ export function takeOffTodos(employee: string, actor: string): { taken: string[]
 export function standDown(employee: string): { failed: string } | undefined {
   for (const id of workingOn(employee)) {
     try {
-      transition(id, "backlog", ACCOUNT_REMOVAL_ACTOR, { agent: true, detail: { reason: "the employee was removed with its person's account" } });
+      transition(id, "backlog", ACCOUNT_REMOVAL_ACTOR, { agent: true, detail: { reason: "the agent was removed with its person's account" } });
     } catch {
       return { failed: id };
     }

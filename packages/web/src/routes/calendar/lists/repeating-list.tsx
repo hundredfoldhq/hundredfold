@@ -3,7 +3,8 @@ import { Plus, Repeat, TriangleAlert } from "@/components/ui/icon"
 import type { CalendarWire, SeriesWire } from "@/lib/calendar-api"
 import { boardLook, boardProps, type BoardLook } from "../board"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
-import { useEditor } from "../editors/editor-host"
+import { HeldFormProvider, type HeldForm } from "../editors/calendar-dialog"
+import { holdOutside, useEditor } from "../editors/editor-host"
 import { useSeries } from "../use-series"
 import { SeriesEditor, type ParentTodo } from "../series/series-editor"
 import { KIND_LABEL, seriesDetail, seriesTitle, seriesWarning, stackText } from "../series/series-text"
@@ -73,6 +74,13 @@ export function RepeatingList({ data, owner, sheet }: ListProps) {
   )
 }
 
+/** An editor nothing on the page opened: what is typed in it is lost with the page all the same, which asks first (leave-guard.tsx). */
+function Held({ children }: { children: React.ReactNode }) {
+  const [form] = useState<HeldForm>(() => ({ changed: false }))
+  useEffect(() => holdOutside(form), [form])
+  return <HeldFormProvider value={form}>{children}</HeldFormProvider>
+}
+
 /**
  * A Todo's page opened the repeat that made it, or a new repeat of its sub-Todos, once. The view answers, whether or not its lists
  * are open.
@@ -96,8 +104,8 @@ export function FocusedSeries({ owner, sheet }: Omit<ListProps, "data">) {
   }, [newSeriesUnder])
   return (
     <>
-      {editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
-      {making && <SeriesEditor parent={making} day={day} owner={owner} sheet={sheet} onClose={() => setMaking(null)} />}
+      {editing && <Held><SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} /></Held>}
+      {making && <Held><SeriesEditor parent={making} day={day} owner={owner} sheet={sheet} onClose={() => setMaking(null)} /></Held>}
     </>
   )
 }

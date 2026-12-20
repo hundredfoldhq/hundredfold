@@ -2,7 +2,7 @@ import type { CommandHandler, CommandId } from '@/lib/commands'
 
 /** What the chat page can do to its tabs, which the desktop app's browser-style keys drive. */
 export interface DesktopTabActions {
-  /** Mod+T: a new chat in a new tab. */
+  /** Mod+N: a new chat in a new tab. */
   newTab: () => void
   /** Mod+Shift+T: the last closed tab, back. */
   reopenTab: () => void

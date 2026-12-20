@@ -66,6 +66,7 @@ export function PropsRail({
   dispatchPending,
   onDispatch,
   onCancelScheduledDispatch,
+  onClearStartDate,
   sessionTree,
   working,
   waiting,
@@ -83,6 +84,8 @@ export function PropsRail({
   onDispatch?: () => void
   /** Cancels the Todo's scheduled dispatch. Absent: the row shows the time and offers no Cancel. */
   onCancelScheduledDispatch?: () => void
+  /** Takes the start date off a Todo that has one, for a member on their own personal board (the operator has the date's own picker). */
+  onClearStartDate?: () => void
   sessionTree?: SessionTreeWire
   /** Elapsed time of the live worker; the rail shows it under the status when the chip row is not on the page. */
   working?: string | null
@@ -319,6 +322,10 @@ export function PropsRail({
               <span className="text-[var(--text-tertiary)]">No start date</span>
             )}
           </RailRow>
+          {item.startAt && onClearStartDate && (
+            <RemoveButton label="Clear start date" title="Clear the start date, so it can be started now" testId="rail-start-clear" onClick={onClearStartDate}
+              className="absolute right-5 top-1/2 size-6 -translate-y-1/2 max-[700px]:size-[34px]" />
+          )}
           {startPick?.picker}
         </div>
         <div className="relative">

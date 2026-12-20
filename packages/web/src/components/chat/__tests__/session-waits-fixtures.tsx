@@ -96,7 +96,7 @@ export function mount(props: Partial<Parameters<typeof Harness>[0]> = {}): { cli
 
 export async function openPopup() {
   const user = userEvent.setup()
-  await user.click(screen.getByRole('button', { name: /working|employees/i }))
+  await user.click(screen.getByRole('button', { name: /working|agents/i }))
   const popup = await screen.findByRole('dialog')
   // The popup's code loads on first open (empty until it has), then its first answer.
   await waitFor(() => expect(popup.textContent).not.toMatch(/^(Loading…)?$/))

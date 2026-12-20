@@ -1,4 +1,4 @@
-# Tasks: Department-Scoped Employees and Per-Employee Claude Profiles
+# Tasks: Department-Scoped Agents and Per-Agent Claude Profiles
 
 These tasks follow the operator's decisions (spec.md, "Operator decisions").
 
@@ -14,10 +14,10 @@ in PR #93. The phase-to-PR map:
 | Phase | PR |
 |---|---|
 | 1: departments carry a scope | #105 |
-| 2: scoped employees | #107 |
+| 2: scoped agents | #107 |
 | 3: scoped context | #109 |
-| 4: per-employee Claude profiles | #103 |
-| 5: scoped employees on remote hosts | #112 |
+| 4: per-agent Claude profiles | #103 |
+| 5: scoped agents on remote hosts | #112 |
 | 6: limits and auto-dispatch per account | #106 |
 | Stage hardening | #115 (remote capability fix: #119) |
 
@@ -48,7 +48,7 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
 ### Backend
 
 - [x] T020 Write a red test first: on `main`, assigning a Todo in department `side-project` to
-  an Engineering employee moves it to Engineering.
+  an Engineering agent moves it to Engineering.
 - [x] T021 Write `gateway/department-registry.ts`.
   - It reads every `org/<slug>/department.yaml` with the parser `org.ts` uses, during the org
     scan, so the existing `org/` watcher (`gateway/watcher.ts:130`) covers it.
@@ -72,7 +72,7 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   The work-items layer learns scope from a resolver injected at boot. With none injected,
   every department is open.
 - [x] T024 FR-007 in the org scan: read scope from the top-level directory under `org/`, and
-  refuse an employee when that directory, its immediate directory or its `department` field
+  refuse an agent when that directory, its immediate directory or its `department` field
   disagree and any of them is a non-open department. Log why, beside the remote-target check
   at `gateway/org.ts:112`. Report sub-tasks whose own department differs from a non-open
   root's; that check lives in `department-registry.ts`, which reads the work-items registry,
@@ -117,19 +117,19 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   `department.yaml`, `scope` and the department panel. Generate the instance migration bundle
   and write Phase 1's rationale paragraph (FR-043, FR-044).
 
-## Phase 2: scoped employees (senior-developer, then senior QA; T048 and T049 go to the junior as their own Todos)
+## Phase 2: scoped agents (senior-developer, then senior QA; T048 and T049 go to the junior as their own Todos)
 
 **Shipped in PR #107.**
 
 - [x] T040 Enumerate every API route on `main` and every upgrade path, and classify each
   against plan.md's table. Write the route-enumeration test.
-- [x] T041 Inject the scope resolver at boot: an employee's department and that department's
-  effective scope. Validation: a scoped employee is claude-only (FR-026), a scoped employee
+- [x] T041 Inject the scope resolver at boot: an agent's department and that department's
+  effective scope. Validation: a scoped agent is claude-only (FR-026), a scoped agent
   with a `remoteHost` is refused with the reason until Phase 5 lifts it, and no cron job may
   target one.
-- [x] T042 Add `sessions.scope_department`, set only for scoped employees in `spawnSession` by
+- [x] T042 Add `sessions.scope_department`, set only for scoped agents in `spawnSession` by
   FR-008. Use `parent_session_id` as the FR-013 requester. Refuse connector-originated
-  sessions for scoped employees.
+  sessions for scoped agents.
 - [x] T043 Write `gateway/department-scope/{caller,rules,paths}.ts`. Add the gate line beside
   `gateway/api.ts:1181` and the scoped refusal in `gateway/upgrade-guards.ts`.
 - [x] T044 Write the scoped reads under `gateway/department-scope/`, split across `todo-reads.ts`
@@ -145,7 +145,7 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   - Check entry points: `spawnSession` with a linked Todo, Dispatcher routing, and the
     board-walk projection (which skips).
   - Refuse the stranding transitions and name the holders: a Todo's department change, a
-    department scope change, and an employee's department change. Enable non-open scope
+    department scope change, and an agent's department change. Enable non-open scope
     writes in `PATCH /api/departments/:slug`.
   - The org scan reports violations created by hand-edited YAML.
 - [x] T046 Apply FR-018 path checks, for scoped callers only, in the two MCP tools that read a
@@ -177,7 +177,7 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
 
   Capture each in light and dark.
 - [x] T050 Docs and migration: `docs/org.md`, `docs/company-doctrine.md` and the
-  `todo-handling` and `delegation` skills describe what a scoped employee can and cannot
+  `todo-handling` and `delegation` skills describe what a scoped agent can and cannot
   reach, `dedicated`, and the assignment rules. Add Phase 2's rationale paragraph (FR-043,
   FR-044).
 
@@ -217,18 +217,18 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   Do not mention `mem`, which is instance-local. Add a migration note if instance files
   change.
 
-## Phase 4: per-employee Claude profiles (senior-developer, then senior QA; T074 goes to the junior as its own Todo)
+## Phase 4: per-agent Claude profiles (senior-developer, then senior QA; T074 goes to the junior as its own Todo)
 
 **Shipped in PR #103.**
 
 - [x] T070 Confirm fact 4 on this Mac with a throwaway profile: list the Keychain service names,
   sign the throwaway profile in, list them again, and record the result in the PR. Repeat with
-  the same directory spelled with a trailing slash. Then write red tests: an employee with
-  `claudeConfigDir` spawns without `CLAUDE_CONFIG_DIR`, and a remote employee's ordinary turn
+  the same directory spelled with a trailing slash. Then write red tests: an agent with
+  `claudeConfigDir` spawns without `CLAUDE_CONFIG_DIR`, and a remote agent's ordinary turn
   drops `remoteClaudeConfigDir` (`sessions/turn/engine-run.ts:55`).
 - [x] T071 Parse and validate `claudeConfigDir` in `gateway/org.ts` beside the remote check
   (FR-050). Refuse it with `remoteHost`. Apply no scope check (FR-059): a test pins that a
-  scoped and an unscoped employee both spawn on their profile. Add every `claudeConfigDir` to
+  scoped and an unscoped agent both spawn on their profile. Add every `claudeConfigDir` to
   the file-read policy's protected Claude dirs.
 - [x] T072 Write `shared/claude-profile.ts` (plan.md, "Claude profile threading"). Thread the
   profile through `buildEngineChildEnv` and every launch path in FR-051, with a test per path
@@ -257,20 +257,20 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   outage ledger, engine health and the rate-limit memory per account,
   leaving the default profile's keys unchanged (FR-055). The limits reading and the board walk
   are Phase 6. Skip fallback and substitution for local named profiles (FR-056). Test SC-006, and that a
-  remote employee with `remoteClaudeConfigDir` still inherits the engine chain (only engines
+  remote agent with `remoteClaudeConfigDir` still inherits the engine chain (only engines
   its host can run), as on `main`.
-- [x] T077 Web: the profile badge on the org tree and a read-only profile row in the employee
+- [x] T077 Web: the profile badge on the org tree and a read-only profile row in the agent
   panel. Capture both, and the "not signed in" refusal in chat, in light and dark.
 - [x] T078 Docs and migration (FR-043, FR-044; add Phase 4's rationale paragraph, including how to opt in): how to create and sign in a profile, what goes to its account (including the
   profile's own skills, plugins and connectors). Say plainly that a profile is independent of
-  department scope, so an unscoped employee on a profile sends company context to that
+  department scope, so an unscoped agent on a profile sends company context to that
   account (FR-059).
 
-## Phase 5: scoped employees on remote hosts (senior-developer, then senior QA; starts after Phase 3 merges; T084 goes to the junior as its own Todo)
+## Phase 5: scoped agents on remote hosts (senior-developer, then senior QA; starts after Phase 3 merges; T084 goes to the junior as its own Todo)
 
 **Shipped in PR #112.**
 
-- [x] T080 Red test: on `main`, a scoped remote employee (Phase 2's refusal bypassed in the
+- [x] T080 Red test: on `main`, a scoped remote agent (Phase 2's refusal bypassed in the
   test) gets a session home linking the company home, and the company `CLAUDE.md` linked into
   its `remoteCwd`.
 - [x] T081 Write `engines/remote-department-stage.ts`: before every scoped spawn on a host,
@@ -288,16 +288,16 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   closed without facts. Add `HUNDREDFOLD_DEPARTMENT` to the environment file. Leave `FARM_SCRIPT`
   untouched (FR-061 to FR-064).
 - [x] T083 Give `employeeRemoteTarget` the scope resolver as a required argument, returning the
-  remote stage dir as `remoteCwd` for a scoped employee. Move `engine-run.ts:55` onto it and
+  remote stage dir as `remoteCwd` for a scoped agent. Move `engine-run.ts:55` onto it and
   update every caller the compiler lists. Move the rate-limit handler's inline target and
   `rate-limit-turn.ts:168`'s raw `remoteCwd` onto it by hand, since the compiler does not flag
-  them; a scoped retry with no employee record is refused. Add the grep test that fails on any
-  other read of an employee's `remoteCwd` outside `remote-target.ts` (FR-061 names every
-  caller). Put the employee's own
+  them; a scoped retry with no agent record is refused. Add the grep test that fails on any
+  other read of an agent's `remoteCwd` outside `remote-target.ts` (FR-061 names every
+  caller). Put the agent's own
   `remoteCwd` in the scoped prompt section as the work area. In `gateway/org.ts`, refuse a
-  scoped employee's `remoteCwd` that is, contains or lies inside
+  scoped agent's `remoteCwd` that is, contains or lies inside
   `<remote.root>/.hundredfold-departments` or `remote.mount`, and remove Phase 2's refusal of scoped
-  remote employees (FR-026, FR-061).
+  remote agents (FR-026, FR-061).
 - [x] T084 Tests (junior sub-Todo), as listed in plan.md Phase 5: cwd and `HUNDREDFOLD_DEPARTMENT` per
   `employeeRemoteTarget` caller, the rate-limit retry included; the scoped farm script and the sync script under `sh` against
   temporary directories (no mount link, no `CLAUDE.md`, `asset=` report present, inode
@@ -305,14 +305,14 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   file, a path that changed type, a stale incoming dir reaped); the stage-root refusal; a byte
   comparison of the unscoped scripts and argv against `main` (SC-007).
 - [x] T085 Apply the FR-018 limit in both remote tools, `publish_attachment` and
-  `uploadWorkItemAttachment`, against the employee's `remoteCwd` and the remote stage dir from
+  `uploadWorkItemAttachment`, against the agent's `remoteCwd` and the remote stage dir from
   the staged MCP config, with a test for each. Refuse the gateway's JSON `{path}` route for
   remote scoped sessions (FR-065).
 - [x] T086 Live check. This instance has no `remote` block. If the operator provides a remote
   host, run one scoped session there and record the result in the PR. Otherwise say in the PR
   that the remote path is verified by tests only. (Shipped the second way: PR #112 says the
   remote path is verified by tests only.)
-- [x] T087 Docs and migration (FR-043, FR-044; add Phase 5's rationale paragraph): scoped employees on remote hosts, and the fact that the remote shell can still
+- [x] T087 Docs and migration (FR-043, FR-044; add Phase 5's rationale paragraph): scoped agents on remote hosts, and the fact that the remote shell can still
   reach the mounted home (a guardrail, not a sandbox).
 
 ## Phase 6: limits and auto-dispatch per account (senior-developer, then senior QA; starts after Phase 4 merges; T094 goes to the junior as its own Todo)
@@ -363,7 +363,7 @@ The screenshots go on the PR, and senior QA reviews them as part of the review.
   - a scoped session accepts only account entries and keeps its stage dir;
   - a board-walk turn is never substituted;
   - an undeclared local named profile never inherits `engines.claude.fallback`, and a remote
-    employee behaves as on `main`.
+    agent behaves as on `main`.
 - [x] T094 Web (junior sub-Todo): `accounts` on `/api/engine-limits` with `engines.claude`
   unchanged, the Limits page grouped by engine, `/api/auto-dispatch/usage?account=`, and the
   usage card's switcher. Capture every FR-040 limits state (FR-045).

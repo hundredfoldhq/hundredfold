@@ -1,6 +1,4 @@
 import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
-import { checkMemberTurn } from "../sessions/held/allowance-check.js";
-import { modelOfTurn } from "../sessions/held/allowance-turn.js";
 import { clearChatStop, recordChatStop } from "../sessions/held/member-chat-stops.js";
 import { chatPersonOf } from "../sessions/held/member-chats.js";
 import { clearDelegationCompletionContract } from "../sessions/delegation-completion-contract.js";
@@ -13,7 +11,7 @@ import type { MemberChatHands } from "../accounts/member-context.js";
 import { keepWordsSoFar } from "../accounts/member-chat-live.js";
 import type { Session } from "../shared/types.js";
 import type { ApiContext } from "./api.js";
-import { orgRegistry } from "./org-registry.js";
+import { ownEmployeeRefusal } from "./member-start.js";
 import { endStopOnDeliberateSend, stopSession } from "./session-stop.js";
 import { sessionCommGuards } from "./session-comm-guards.js";
 import { spawnSession } from "./spawn-session.js";
@@ -60,10 +58,9 @@ export const memberChats = (context: ApiContext): MemberChatHands => ({
     const starter = { kind: "person", slots: [person] } as const;
     const refused = reachRefusalFor(db, employee, starter);
     if (refused) return { ok: false, status: 409, error: refused.message, code: refused.code };
-    const emp = orgRegistry(context.getConfig()).get(employee);
-    // Asked before the chat is made, so a member whose assistants are off, or at the limit, is told so and is left no chat with nothing in it.
-    const verdict = emp && checkMemberTurn(db, context.getConfig(), { person, toolset: "held-chat", engine: emp.engine, model: modelOfTurn(context.getConfig(), { engine: emp.engine, model: emp.model ?? null }, {}) });
-    if (verdict && !verdict.ok) return { ok: false, status: 409, error: verdict.message, code: verdict.reason };
+    // Asked before the chat is made, so a member whose assistants are off, or at the limit, or whose employee's engine is being checked, is told so and is left no chat with nothing in it.
+    const unable = ownEmployeeRefusal(db, context.getConfig(), person, employee);
+    if (unable) return { ok: false, status: unable.status, error: unable.body.error, ...(unable.body.code ? { code: unable.body.code } : {}) };
     const spawned = await spawnSession(context, {
       prompt, employee, starter, behind: [person], userId,
       requester: { person, source: "started", scopeBoard: null },

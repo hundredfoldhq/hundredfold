@@ -304,7 +304,7 @@ const RULES: Rule[] = [
   },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.
   { pattern: SESSIONS, verbs: ["GET"], handle: (_m, path) => json(query(path).has("tree") ? EMPTY_SESSION_TREE : []) },
-  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? (onlyTakesOff(init) ? takeOff(m[1], init) : json({ error: "Take the employee off on its own, apart from other changes" }, 400)) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },
+  { pattern: ONE, verbs: ["GET", "PATCH"], handle: (m, path, init) => (method(init) === "PATCH" && takesOffEmployee(init) ? (onlyTakesOff(init) ? takeOff(m[1], init) : json({ error: "Take the agent off on its own, apart from other changes" }, 400)) : forward(mine(m[1], method(init) === "GET" ? detailQuery(path) : ""), init)) },
 ]
 
 /** Taking the employee off, answered as an edit is (the edit lane reads a `replayed` flag the assign route has no use for). */

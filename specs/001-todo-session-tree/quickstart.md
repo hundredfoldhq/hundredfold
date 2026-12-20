@@ -59,9 +59,9 @@ With an instance running:
    *Then check the regression that motivated the feature*: the Details rail must show the
    creator as a named, clickable reference — **no `session:<uuid>` text anywhere on the page**
    (SC-002).
-3. **US2 — fan out.** From the dispatcher session, delegate to two employees (`delegate_task`,
+3. **US2 — fan out.** From the dispatcher session, delegate to two agents (`delegate_task`,
    `packages/hundredfold/src/mcp/delegation-tools.ts:95`). Return to the Todo **without reloading**:
-   both children must have appeared beneath their parent, each naming its employee, its state,
+   both children must have appeared beneath their parent, each naming its agent, its state,
    and the Todo it minted (FR-009, SC-006).
 4. **Depth.** From one child, delegate again. The grandchild appears under *its* parent, not
    flattened to the root.

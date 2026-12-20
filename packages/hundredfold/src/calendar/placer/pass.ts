@@ -445,6 +445,20 @@ function keepPreviewTime(state: State, job: Job, work: Workload): void {
   }
 }
 
+const LAPSED = "Ended without being worked"
+
+/**
+ * A placed block that ended with none of it marked done has not been worked, and its time counts for nothing (FR-031). When the
+ * pass places that work again it takes the block's place: the lapsed block goes, so one Todo does not keep a block for every time
+ * its work slid by. With no room to place the work again the block stays, as the record of where it was meant to happen.
+ */
+function releaseLapsed(state: State, job: Job): void {
+  const { now } = state.calendar
+  ownBlocks(state, job)
+    .filter((block) => block.id !== null && block.source === "placer" && !block.pinned && block.doneMin === 0 && block.end <= now)
+    .forEach((block) => drop(state, block, LAPSED))
+}
+
 function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
   if (!job.schedulable && !job.sprintWait) return
   const own = ownBlocks(state, job)
@@ -453,11 +467,13 @@ function fillJob(state: State, job: Job, work: Workload, left: Map<string, numbe
   // Told as work with no time, so its Todo can say why; nothing is placed.
   if (job.sprintWait) return void left.set(job.todo.id, need)
   const filling: Filling = { job, left: need, used: dayUse(state.calendar, own) }
-  for (const placed of fill(state.calendar, work, filling, state.options.until(job))) {
+  const added = fill(state.calendar, work, filling, state.options.until(job))
+  for (const placed of added) {
     const { start, end } = placed
     const reason = reasonFor(state, job, placed)
     state.kept.push({ start, end, reason, id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
   }
+  if (added.length > 0) releaseLapsed(state, job)
   if (filling.left > 0) left.set(job.todo.id, filling.left)
 }
 

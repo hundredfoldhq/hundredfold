@@ -50,7 +50,7 @@ function stopLine(stop: NonNullable<BoardTodo["stop"]>): string {
 function sessionsLine(sessions: BoardTodo["sessions"]): string | undefined {
   if (sessions.running === 0 && !sessions.newest) return undefined;
   const newest = sessions.newest
-    ? `; newest by ${sessions.newest.employee ?? "no employee"}, ${sessions.newest.status}, last active ${minute(sessions.newest.lastActivity)}`
+    ? `; newest by ${sessions.newest.employee ?? "no agent"}, ${sessions.newest.status}, last active ${minute(sessions.newest.lastActivity)}`
     : "";
   return `sessions: ${sessions.running} running${newest}`;
 }

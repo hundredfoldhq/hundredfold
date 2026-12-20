@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { formatMinutes, parseMinutes } from "../duration"
-import { scheduleFields } from "../fields"
+import { repeatFields, scheduleFields } from "../fields"
 
 const view = (over: Partial<TodoScheduleWire> = {}): TodoScheduleWire => ({
   todoId: "TSK-1", owner: "@operator", estimateMin: null, estimateKind: null, progressMin: 0, remainingMin: null,
@@ -66,6 +66,8 @@ describe("scheduling fields", () => {
     expect(field({ progressMin: 20 }, "progress").value).toBe("20m done")
     expect(field({ scheduleId: "work" }, "schedule").value).toBe("Work hours")
     expect(field({ scheduleId: null }, "schedule").value).toBe("Default")
+    // Not "Schedule" (the group's own name) and not a word that says the hours are for work.
+    expect(field({}, "schedule").label).toBe("Hours")
   })
 
   it("offers the deadline's kind only when there is a due date", () => {
@@ -75,8 +77,32 @@ describe("scheduling fields", () => {
 
   it("never calls a set schedule it cannot name the default, and offers no choice where none can be read", () => {
     const named = (scheduleId: string | null, readable?: []) => scheduleFields(view({ scheduleId }), readable, true).find((f) => f.key === "schedule")!
-    expect(named("s-1")).toMatchObject({ value: "Named schedule", readOnly: true })
+    expect(named("s-1")).toMatchObject({ value: "Custom", readOnly: true })
     expect(named(null)).toMatchObject({ value: "Default", readOnly: true })
-    expect(named("s-gone", [])).toMatchObject({ value: "Named schedule", readOnly: false })
+    expect(named("s-gone", [])).toMatchObject({ value: "Custom", readOnly: false })
+  })
+})
+
+describe("a repeating Todo's scheduling fields", () => {
+  const plain = { estimateMin: null, minChunkMin: null, noChunks: false, dailyCapMin: null, scheduleId: null, deadlineKind: "soft" as const }
+
+  it("are the Todo's own, in the same order, words and choices, without the progress only a Todo makes", () => {
+    const schedules = [{ id: "work", name: "Work hours" }]
+    const todo = scheduleFields(view(plain), schedules, true).filter((entry) => entry.key !== "progress")
+    const repeat = repeatFields(plain, schedules)
+    expect(repeat.map((entry) => [entry.key, entry.label])).toEqual(todo.map((entry) => [entry.key, entry.label]))
+    for (const key of ["chunk", "cap", "schedule", "deadline"]) {
+      const of = (fields: typeof repeat | typeof todo) => fields.find((entry) => entry.key === key)!
+      expect(of(repeat).value).toBe(of(todo).value)
+      expect(of(repeat).choices).toEqual(of(todo).choices)
+    }
+  })
+
+  it("has the calendar's default for an estimate, which is none of its own", () => {
+    const estimate = (estimateMin: number | null) => repeatFields({ ...plain, estimateMin }, []).find((entry) => entry.key === "estimate")!
+    expect(estimate(null).value).toBe("Default")
+    expect(estimate(null).choices[0]).toEqual({ key: "default", label: "Calendar default", checked: true, patch: { estimateMin: null } })
+    expect([estimate(45).value, estimate(45).mark]).toEqual(["45m", undefined])
+    expect(estimate(null).custom!.patch(50)).toEqual({ estimateMin: 50 })
   })
 })

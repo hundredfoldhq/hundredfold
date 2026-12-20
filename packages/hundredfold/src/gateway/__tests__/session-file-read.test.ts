@@ -93,7 +93,7 @@ describe("session file read — authority and shape", () => {
   });
 });
 
-describe("session file read — local employee", () => {
+describe("session file read — local agent", () => {
   it("previews an absolute text file on the gateway", async () => {
     const r = await call("local-1", path.join(outside, "report.md"));
     expect(r.status).toBe(200);
@@ -178,7 +178,7 @@ describe("session file read — local employee", () => {
   });
 });
 
-describe("session file read — remote employee", () => {
+describe("session file read — remote agent", () => {
   it("reads on the build host, as the session's engine, and names the host", async () => {
     remoteRead.mockImplementation(async ({ op }: { op: string }) => op === "vet"
       ? { ok: true, realPath: "/srv/work/out/log.txt", size: 6 }
@@ -204,7 +204,7 @@ describe("session file read — remote employee", () => {
     expect(r.json.error).toMatch(/build-box/);
   });
 
-  it("never reads a remote employee's path on the gateway", async () => {
+  it("never reads a remote agent's path on the gateway", async () => {
     remoteRead.mockResolvedValue({ ok: false, status: 404, error: "file not found" });
     const r = await call("remote-1", path.join(outside, "report.md"));
     expect(r.status).toBe(404);

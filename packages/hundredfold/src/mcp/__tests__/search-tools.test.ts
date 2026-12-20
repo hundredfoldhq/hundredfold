@@ -386,7 +386,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("search tools — integration against the real routes/registry", () => {
-  it("the operator headline: seed a decision in one session → find it → pull its context → find the session by employee+status", async () => {
+  it("the operator headline: seed a decision in one session → find it → pull its context → find the session by agent+status", async () => {
     const ctx = ctxFor();
     const decisionSession = seedSession({ employee: "alpha-dev", engine: "codex", title: "Pricing decision" });
     registry.insertMessage(decisionSession, "user", "what did we decide on the axolotl pricing tier?");

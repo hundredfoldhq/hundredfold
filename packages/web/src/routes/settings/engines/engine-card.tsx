@@ -91,7 +91,7 @@ export function RemoteAccountCard({ account }: { account: RemoteAccount }) {
         <span className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Claude account</span>
       </div>
       <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-        Remote account on {account.destination} · {account.configDir}. Its chain is written on each employee's fallback.
+        Remote account on {account.destination} · {account.configDir}. Its chain is written on each agent's fallback.
       </p>
     </div>
   )

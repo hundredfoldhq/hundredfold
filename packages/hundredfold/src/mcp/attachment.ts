@@ -204,13 +204,13 @@ function decideWouldAttach(opts: {
   //    (specific-over-general); the general `mcp:` field keeps its exact
   //    existing semantics when hundredfoldMcp is unset.
   if (employee?.hundredfoldMcp === false) {
-    return { attach: false, reason: `employee ${employee.name} sets hundredfoldMcp: false` };
+    return { attach: false, reason: `agent ${employee.name} sets hundredfoldMcp: false` };
   }
   if (employee?.hundredfoldMcp === true) {
-    return { attach: true, reason: `employee ${employee.name} sets hundredfoldMcp: true (force-on)` };
+    return { attach: true, reason: `agent ${employee.name} sets hundredfoldMcp: true (force-on)` };
   }
   if (employee?.mcp === false) {
-    return { attach: false, reason: `employee ${employee.name} opts out of all MCP servers (mcp: false)` };
+    return { attach: false, reason: `agent ${employee.name} opts out of all MCP servers (mcp: false)` };
   }
   const omitted = allowlistOmission(employee);
   if (omitted) return { attach: false, reason: omitted };

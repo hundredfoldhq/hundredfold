@@ -24,7 +24,7 @@ const configPath = path.join(tmpHome, "config.yaml");
 fs.mkdirSync(path.join(tmpHome, "org"), { recursive: true });
 fs.writeFileSync(
   path.join(tmpHome, "org", "qa-emp.yaml"),
-  ["name: qa-emp", "displayName: QA Employee", "department: qa", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: QA employee for route tests", ""].join("\n"),
+  ["name: qa-emp", "displayName: QA Agent", "department: qa", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: QA agent for route tests", ""].join("\n"),
 );
 
 type Api = typeof import("../api.js");
@@ -293,7 +293,7 @@ describe("/api/hooks", () => {
     expect((await call("POST", "/api/hooks/first/enabled", {})).status).toBe(400);
   });
 
-  it("is operator-only: an employee session is refused on every route", async () => {
+  it("is operator-only: an agent session is refused on every route", async () => {
     const session = reg.createSession({ engine: "codex", source: "web", sourceRef: "web:qa-emp:hooks", employee: "qa-emp" });
     const headers = asSession(session.id);
     expect((await call("GET", "/api/hooks", undefined, headers)).status).toBe(403);

@@ -85,7 +85,7 @@ describe("the agent lane moving to blocked", () => {
     expect(read.body.blockReason).toMatchObject({ text: posted.body, source: "comment", commentId: posted.id, actor: "platform-worker", at: posted.createdAt });
   });
 
-  it("counts a comment written from another session of the same employee, and the newest of several", async () => {
+  it("counts a comment written from another session of the same agent, and the newest of several", async () => {
     const item = todo();
     const earlier = session();
     const mover = session();

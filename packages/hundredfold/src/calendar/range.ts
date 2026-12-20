@@ -3,7 +3,7 @@ import { readConnection } from "./google/connections.js";
 import { armedDispatchOf } from "../work-items/dispatch-schedule.js";
 import { plannedPreviews } from "./snapshot.js";
 import { placementView, type PlacementView } from "./read.js";
-import type { CalendarRun } from "./runs/store.js";
+import { FAIL_REASON_SQL, type CalendarRun } from "./runs/store.js";
 import { periodEndDues } from "./series-due.js";
 import { previewDays, seriesPreviews, type PreviewQuery } from "./series-preview.js";
 import { seriesOfArm } from "./series-start.js";
@@ -123,7 +123,7 @@ export interface LastRun extends Pick<CalendarRun, "id" | "trigger" | "status" |
 /** The last run that had a session, without its words: the run routes give those, narrowed to the reader. */
 function lastRunOf(db: DatabaseType, owner: string): LastRun | null {
   const run = db.prepare(
-    `SELECT id, "trigger" AS "trigger", status, fail_reason AS failReason, started_at AS startedAt, ended_at AS endedAt,
+    `SELECT id, "trigger" AS "trigger", status, ${FAIL_REASON_SQL} AS failReason, started_at AS startedAt, ended_at AS endedAt,
             json_array_length(changes) AS changeCount FROM calendar_runs
       WHERE owner = ? AND status <> 'skipped' ORDER BY started_at DESC, rowid DESC LIMIT 1`,
   ).get(owner) as LastRun | undefined;

@@ -147,7 +147,7 @@ describe('Remote Claude accounts', () => {
     await renderSettings()
 
     const card = document.querySelector('[data-account-card="spare"]')!
-    expect(card.textContent).toContain("Remote account on me@build-host · /home/me/.claude-b. Its chain is written on each employee's fallback.")
+    expect(card.textContent).toContain("Remote account on me@build-host · /home/me/.claude-b. Its chain is written on each agent's fallback.")
     expect(card.querySelector('[data-chain-row]')).toBeNull()
     expect(within(card as HTMLElement).queryByRole('button')).toBeNull()
     expect(document.querySelector('[data-account-card="bare"]')!.textContent).toContain('Remote account on build-host · /home/me/.claude-c.')

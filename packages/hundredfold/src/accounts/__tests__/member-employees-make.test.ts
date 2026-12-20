@@ -90,7 +90,7 @@ describe("what the list says", () => {
 });
 
 describe("making one", () => {
-  it("makes the employee from four fields: its file, its row, and what the member sees of it", async () => {
+  it("makes the agent from four fields: its file, its row, and what the member sees of it", async () => {
     const reply = await mine(cleo, "POST", "/api/member/employees", GOOD);
     expect(reply.status, reply.text).toBe(201);
     const employee = reply.body.employee;
@@ -120,7 +120,7 @@ describe("making one", () => {
     for (const body of [[], "text", 4, null]) expect((await mine(cleo, "POST", "/api/member/employees", body)).status).toBe(400);
   });
 
-  it("makes no employee for a body that is refused", async () => {
+  it("makes no agent for a body that is refused", async () => {
     const before = rows(personOf(cleo));
     await mine(cleo, "POST", "/api/member/employees", { ...GOOD, displayName: "x\ny" });
     await mine(cleo, "POST", "/api/member/employees", { ...GOOD, engine: "codex" });
@@ -166,7 +166,7 @@ describe("making one", () => {
     await allow(cleo);
   });
 
-  it("offers the engine's own ids for what the owners ticked from the price table, each once, and every one offered makes an employee", async () => {
+  it("offers the engine's own ids for what the owners ticked from the price table, each once, and every one offered makes an agent", async () => {
     const { pricedModels } = await import("../../shared/model-pricing.js");
     const { sameModel } = await import("../../sessions/held/member-allowance.js");
     // What the owner's screen offers to tick is the price table's own ids, never the engine's short names.
@@ -485,13 +485,13 @@ describe("a row whose file can no longer be read", () => {
     expect((await mine(cleo, "GET", `/api/member/chats/${chat}`)).body.chat).toMatchObject({ employeeName: "Reads then breaks", closed: false });
     await broken(cleo, one.name);
     const unreadable = (await mine(cleo, "GET", `/api/member/chats/${chat}`)).body.chat;
-    expect(unreadable).toMatchObject({ closed: true, employeeUnreadable: true, employeeName: "An employee that can no longer be read" });
+    expect(unreadable).toMatchObject({ closed: true, employeeUnreadable: true, employeeName: "An agent that can no longer be read" });
     expect(unreadable.employeeRemoved).toBeUndefined();
     expect(JSON.stringify(unreadable)).not.toContain(one.name.replace("assistant-", "") + "x");
     expect((await mine(cleo, "POST", `/api/member/chats/${chat}/message`, { message: "hi" })).status).toBe(409);
     expect((await mine(cleo, "DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
     const removed = (await mine(cleo, "GET", `/api/member/chats/${chat}`)).body.chat;
-    expect(removed).toMatchObject({ closed: true, employeeRemoved: true, employeeName: "A removed employee" });
+    expect(removed).toMatchObject({ closed: true, employeeRemoved: true, employeeName: "A removed agent" });
     expect(removed.employeeUnreadable).toBeUndefined();
   });
 
@@ -545,7 +545,7 @@ describe("a row whose file can no longer be read", () => {
   });
 });
 
-describe("an employee that is not theirs", () => {
+describe("an agent that is not theirs", () => {
   it("is answered exactly as a made-up name is, for change and for removal, and is left as it was", async () => {
     const theirs = await made(bo, { displayName: "Bos secret helper" });
     const madeUp = "no-such-employee";
@@ -616,7 +616,7 @@ describe("who may ask", () => {
 });
 
 
-describe("the name a member's employee is filed under", () => {
+describe("the name a member's agent is filed under", () => {
   it("has none of their words in it: assistant- and a short random id, in the file, the row and every reply", async () => {
     const one = await made(cleo, { displayName: "Zorblax Wonderhelper" });
     expect(one.name).toMatch(/^assistant-[0-9a-f]{6}$/);
@@ -654,7 +654,7 @@ describe("the name a member's employee is filed under", () => {
     }
   });
 
-  it("gives one called like a company employee a reply with no sign of that employee", async () => {
+  it("gives one called like a company agent a reply with no sign of that agent", async () => {
     const fresh = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, displayName: "Zeta Unlike" });
     const like = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, displayName: "Alice" });
     const unlike = await mine(cleo, "POST", "/api/member/employees", { ...GOOD, displayName: "Bluebell Zzz" });
@@ -668,7 +668,7 @@ describe("the name a member's employee is filed under", () => {
   });
 });
 
-describe("an employee that changes while a request is on its way", () => {
+describe("an agent that changes while a request is on its way", () => {
   /** A request whose body is not finished: the route has read who it is for, and waits for the rest. */
   const slow = (m: Member, method: string, url: string, body: Record<string, unknown>) => {
     const text = JSON.stringify(body);
@@ -687,7 +687,7 @@ describe("an employee that changes while a request is on its way", () => {
   };
   const settle = (ms = 150): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-  it("judges a PATCH against the employee as it is when the write happens, not as it was when the request began", async () => {
+  it("judges a PATCH against the agent as it is when the write happens, not as it was when the request began", async () => {
     await allow(cleo, { engines: ["claude"], models: ["sonnet", "opus"] });
     const one = await made(cleo);
     const url = `/api/member/employees/${one.name}`;
@@ -705,7 +705,7 @@ describe("an employee that changes while a request is on its way", () => {
     await allow(cleo);
   });
 
-  it("answers a PATCH whose employee was removed meanwhile exactly as it answers a name nobody made", async () => {
+  it("answers a PATCH whose agent was removed meanwhile exactly as it answers a name nobody made", async () => {
     const one = await made(cleo);
     const url = `/api/member/employees/${one.name}`;
     const held = slow(cleo, "PATCH", url, { persona: "late words" });
@@ -717,7 +717,7 @@ describe("an employee that changes while a request is on its way", () => {
     expect(late.status).toBe(404);
   });
 
-  it("answers a DELETE whose employee was removed meanwhile with the same not-found, not a 500", async () => {
+  it("answers a DELETE whose agent was removed meanwhile with the same not-found, not a 500", async () => {
     const one = await made(cleo);
     const url = `/api/member/employees/${one.name}`;
     const held = slow(cleo, "DELETE", url, {});

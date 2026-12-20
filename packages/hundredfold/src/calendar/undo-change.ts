@@ -66,7 +66,7 @@ function seriesWayBack(after: CalendarChange["after"]): string {
 function refusal({ source, entity, after }: CalendarChange): CalendarError {
   const never = (why: string) => new CalendarError(409, "calendar_change_not_undoable", why);
   if (entity === "series") return never(seriesWayBack(after));
-  if (!BY_HAND.has(source)) return never("Only a person's or an employee's change is taken back on its own: undo a scheduler run whole");
+  if (!BY_HAND.has(source)) return never("Only a person's or an agent's change is taken back on its own: undo a scheduler run whole");
   if (after?.fromEvent === true) return never("Making a Todo from an event is not undone from here: unlink the event if it still has one, and close the Todo if it is not wanted");
   if (entity === "config") return never("A change to the calendar's file is not undone from here: edit the file instead");
   return new CalendarError(409, "calendar_change_superseded", "What it changed has moved on since, so there is nothing to put back");
