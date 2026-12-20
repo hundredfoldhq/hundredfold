@@ -17,7 +17,7 @@ vi.mock("@/lib/accounts-api", async (importActual) => {
 
 import MemberChatPage from "../member-chat-page"
 
-const message = (id: string, role: "user" | "assistant", content: string, queued?: true) => ({ id, role, content, timestamp: 1, ...(queued ? { queued } : {}) })
+const message = (id: string, role: "user" | "assistant", content: string, queued?: true, cutOff?: true) => ({ id, role, content, timestamp: 1, ...(queued ? { queued } : {}), ...(cutOff ? { cutOff } : {}) })
 
 function renderChat() {
   return render(
@@ -43,6 +43,14 @@ describe("one chat of a member's with their own agent", () => {
     expect(screen.getByText("Two meetings.")).toBeTruthy()
     expect(screen.getByTestId("chat-composer")).toBeTruthy()
     expect(screen.queryByTestId("chat-stopped")).toBeNull()
+  })
+
+  it("marks an answer its turn did not finish, and only that one", async () => {
+    api.openMemberChat.mockResolvedValue(opened({ closed: true, employeeRemoved: true }, [message("m1", "user", "What is on this week?"), message("m2", "assistant", "Two meet", undefined, true)]))
+    renderChat()
+    expect((await screen.findByTestId("cut-off-m2")).textContent).toBe("Cut off")
+    expect(screen.getByText("Two meet")).toBeTruthy()
+    expect(screen.queryByTestId("cut-off-m1")).toBeNull()
   })
 
   it("writes into it, and says what the gateway said when the limit is reached, as it worded it", async () => {

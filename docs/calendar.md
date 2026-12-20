@@ -710,7 +710,7 @@ Your personal board has [agents of its own](private-boards.md#a-persons-own-agen
 
 1. Open your personal board in **Todos**.
 2. Press the people icon at the top, **Agents on this board**. Under **Your agents** it lists yours, with the planner among them.
-3. **Add an agent** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay and it comes off the Todos it holds in backlog or blocked (one in review, done or cancelled keeps it as its history). One it is working on now has to stop first: while it holds a Todo that is executing, the removal is refused, names the Todo, and nothing is taken off. One whose file was changed outside the app says so, with what the file now says.
+3. **Add an agent** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay (an answer it was writing is kept as the chat's last message, marked "Cut off") and it comes off the Todos it holds in backlog or blocked (one in review, done or cancelled keeps it as its history). One it is working on now has to stop first: while it holds a Todo that is executing, the removal is refused, names the Todo, and nothing is taken off. One whose file was changed outside the app says so, with what the file now says.
 
 Where several owner accounts still share the operator, none can be made yet, and the page says so and links to [which account is the operator](#which-account-is-the-operator). A board member sees none of this.
 

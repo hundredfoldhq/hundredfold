@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { GatewayEvent } from "@hundredfold/gateway-events"
 import { chat, listOf, standingOf } from "./fixtures"
 import { forgetSocket, hear, reconnect } from "./fake-gateway"
-import { ended, NO_WORDS, shownText, superseded, withDelta } from "../member-chat-live"
+import { ended, joinRead, NO_WORDS, shownText, superseded, withDelta, withoutReadWords } from "../member-chat-live"
 
 vi.mock("@/hooks/use-gateway", () => import("./fake-gateway"))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
@@ -186,6 +186,142 @@ describe("the words of a running turn, as they are written", () => {
     await send({ event: "chat:changed", payload: { id: "c1", action: "deleted" } })
     expect((await screen.findByTestId("chat-missing")).textContent).toBe("There is no such chat.")
     expect(screen.queryByTestId("chat-title")).toBeNull()
+  })
+})
+
+describe("a chat opened while its turn runs", () => {
+  const midTurn = (liveStream: { block: number; text: string; before?: string[] }, extra: Record<string, unknown> = {}) =>
+    ({ chat: chat({ id: "c1", status: "running" }), messages: [stored("m1", "user", "What is on this week?")], hasOlder: false, liveStream, ...extra })
+  const live = () => screen.queryAllByTestId("live-words").map((one) => one.textContent)
+
+  it("shows the words so far from the read, then goes on with the frames of the same block by offset", async () => {
+    api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "Two meetings", before: ["Checking the week. "] }))
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await waitFor(() => expect(live()).toEqual(["Checking the week. ", "Two meetings"]))
+    // What the read already holds is not added again, and what follows it is.
+    await send(delta({ content: "meetings", streamBlock: 7, offset: 4 }))
+    expect(live()).toEqual(["Checking the week. ", "Two meetings"])
+    await send(delta({ content: " today", streamBlock: 7, offset: 12 }))
+    expect(live()).toEqual(["Checking the week. ", "Two meetings today"])
+    expect(api.openMemberChat).toHaveBeenCalledTimes(1)
+  })
+
+  it("supplies the head of a block whose first frames were not heard, in place of its tail marked as such", async () => {
+    let release!: (read: unknown) => void
+    api.openMemberChat.mockReset().mockResolvedValueOnce(running()).mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "ings today", streamBlock: 7, offset: 8 }))
+    expect(live()).toEqual(["… ings today"])
+    await send(changed({ action: "queued" }))
+    await waitFor(() => expect(api.openMemberChat).toHaveBeenCalledTimes(2))
+    // Frames heard while the read was on its way are in it or after it.
+    await send(delta({ content: "!", streamBlock: 7, offset: 18 }))
+    await act(async () => { release(midTurn({ block: 7, text: "Two meetings today" })) })
+    await waitFor(() => expect(live()).toEqual(["Two meetings today!"]))
+  })
+
+  it("does not put the turn's earlier blocks beside ones whose frames were heard", async () => {
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "Checking the week. ", streamBlock: 5, offset: 0 }))
+    await send(delta({ content: "Two", streamBlock: 7, offset: 0 }))
+    api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "Two meetings", before: ["Checking the week. "] }))
+    await send(changed({ action: "queued" }))
+    await waitFor(() => expect(live()).toEqual(["Checking the week. ", "Two meetings"]))
+  })
+
+  it("keeps one copy of the words when the socket comes back and a read of the same turn is made", async () => {
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "Two", streamBlock: 7, offset: 0 }))
+    api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "Two meetings" }))
+    await act(async () => { reconnect() })
+    await waitFor(() => expect(live()).toEqual(["Two meetings"]))
+    await send(delta({ content: " today", streamBlock: 7, offset: 12 }))
+    expect(live()).toEqual(["Two meetings today"])
+  })
+
+  it("lets go of the words a read put there once a read finds the turn over, which holds them stored", async () => {
+    api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "Two meetings" }))
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await waitFor(() => expect(live()).toEqual(["Two meetings"]))
+    // The frame that said the turn ended was missed: the next read says so.
+    api.openMemberChat.mockResolvedValue({ chat: chat({ id: "c1" }), messages: [stored("m1", "user", "q"), stored("m2", "assistant", "Two meetings.")], hasOlder: false })
+    await send(changed({ action: "queued" }))
+    await waitFor(() => expect(screen.queryByTestId("chat-live")).toBeNull())
+    expect(screen.getAllByText("Two meetings.")).toHaveLength(1)
+  })
+
+  it("gives each shown block its own place when the words of a block heard before a reconnect go on being written", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await send(delta({ content: "ab", streamBlock: 5, offset: 0 }))
+    api.openMemberChat.mockImplementation(() => new Promise(() => {}))
+    await act(async () => { reconnect() })
+    await send(delta({ content: "cd", streamBlock: 5, offset: 2 }))
+    expect(live()).toEqual(["ab", "… cd"])
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/)
+    errors.mockRestore()
+  })
+
+  it("does not take in the words of a read that was sent before the view was listening: one kept from an earlier visit", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const visit = () => render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/employees/c1"]}><Routes><Route path="/employees/:chatId" element={<MemberChatPage />} /></Routes></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "From the last visit" }))
+    const first = visit()
+    await waitFor(() => expect(live()).toEqual(["From the last visit"]))
+    first.unmount()
+    // The turn ended while the page was closed; the read of the new visit is slow, and the one kept from before is shown meanwhile.
+    api.openMemberChat.mockImplementation(() => new Promise(() => {}))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    visit()
+    await screen.findByTestId("chat-title")
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    expect(live()).toEqual([])
+  })
+
+  it("does not take in the words of a read of another chat", async () => {
+    api.openMemberChat.mockResolvedValue(midTurn({ block: 7, text: "Not this" }, { chat: chat({ id: "other", status: "running" }) }))
+    renderAt("/employees/c1")
+    await screen.findByTestId("chat-title")
+    await act(async () => {})
+    expect(live()).toEqual([])
+  })
+})
+
+describe("the words of a running turn, joined to a read", () => {
+  const head = { block: 7, text: "Two meetings", before: ["Early. "] }
+
+  it("adds the live block and the earlier ones once, earlier first, and never again", () => {
+    const first = joinRead(NO_WORDS, head, 100)
+    expect(first.blocks.map((one) => one.text)).toEqual(["Early. ", "Two meetings"])
+    expect(first.blocks[0]!.block).toBeGreaterThan(6)
+    expect(first.blocks[0]!.block).toBeLessThan(7)
+    expect(joinRead(first, head, 100).blocks.map((one) => one.text)).toEqual(["Early. ", "Two meetings"])
+  })
+
+  it("leaves a block of a turn that is over as it is", () => {
+    const words = ended(withDelta(NO_WORDS, { id: "c1", type: "text", content: "Two", streamBlock: 7, offset: 0 }), 50)
+    expect(joinRead(words, head, 40)).toBe(words)
+  })
+
+  it("does not join a read that stops short of the head the view is missing", () => {
+    const words = withDelta(NO_WORDS, { id: "c1", type: "text", content: "x", streamBlock: 7, offset: 30 })
+    expect(joinRead(words, head, 1).blocks.map((one) => one.text)).toEqual(["Early. ", "x"])
+  })
+
+  it("lets go only of the words a read before this one put there", () => {
+    const words = withDelta(joinRead(NO_WORDS, head, 100), { id: "c1", type: "text", content: "new", streamBlock: 9, offset: 0 })
+    expect(withoutReadWords(words, 100).blocks).toHaveLength(3)
+    expect(withoutReadWords(words, 101).blocks.map((one) => one.text)).toEqual(["new"])
   })
 })
 
