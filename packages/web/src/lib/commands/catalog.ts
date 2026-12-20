@@ -52,7 +52,7 @@ export const COMMAND_CATALOG: readonly CommandMeta[] = [
   { id: 'close-other-tabs', title: 'Close Other Tabs', category: 'Actions' },
   { id: 'prev-tab', title: 'Previous Tab', category: 'Navigation', keybindings: [one('[', 'meta', 'shift')] },
   { id: 'next-tab', title: 'Next Tab', category: 'Navigation', keybindings: [one(']', 'meta', 'shift')] },
-  { id: 'new-tab', title: 'New Chat in New Tab', category: 'Actions', keybindings: [desktopKey('t', 'meta')] },
+  { id: 'new-tab', title: 'New Chat in New Tab', category: 'Actions', keybindings: [desktopKey('n', 'meta')] },
   { id: 'reopen-tab', title: 'Reopen Closed Tab', category: 'Actions', keybindings: [desktopKey('t', 'meta', 'shift')] },
   { id: 'next-tab-ctrl', title: 'Next Tab', category: 'Navigation', palette: false, keybindings: [desktopKey('Tab', 'ctrl')] },
   { id: 'prev-tab-ctrl', title: 'Previous Tab', category: 'Navigation', palette: false, keybindings: [desktopKey('Tab', 'ctrl', 'shift')] },
