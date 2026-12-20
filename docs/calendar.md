@@ -1012,7 +1012,7 @@ that engine's default model, and no agent.
   **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
   **Allow models without a known price** in **Settings → Calendar**. The monthly limit then does nothing for such runs, and
   the daily limit still applies. Runs on `opencode` report their own cost, and local `ollama/` models are free, so neither
-  is held. With **no** limit nothing is held for want of a price, unless `allowUnpricedModels: false` says so in so many
+  is held. (A run on `opencode` that reached a model and reported tokens with no cost, on a model not known to be free, shows as cost not known.) With **no** limit nothing is held for want of a price, unless `allowUnpricedModels: false` says so in so many
   words.
 - **Upgrading.** An instance that set `monthlyUsdPerUser` keeps its limit. One that never did had a limit of $10 a month per
   person, and has none from this version on. Set one to have it back.
@@ -1040,13 +1040,21 @@ makes their own (below); this is what the owners set first, in People (`GET`, `P
 - **A chat runs on the model it names, else its own, else the engine's configured one**, and one that names none is refused, telling
   the member to pick an allowed model in the assistant's settings and the owners once why: the engine's own default was never ticked. A turn that waits for a place among the two is not run if it was stopped meanwhile, even if a message was sent straight after.
 - **Engines and models** are ticked by the owner from those that can be held and have a known price, with the Claude Code login
-  they run on.
+  they run on. The models are listed under their engine. Claude's are the ones in the gateway's price table. **opencode's are every
+  model in opencode's own list whose record states a price** (the `opencode-go` provider's and opencode zen's among them, free ones,
+  whose price is 0, as well as `ollama/*`): the price is whatever opencode says, read from the list the gateway already asks it
+  for. A model opencode lists with no price cannot be ticked, and neither can one the list does not have; if opencode's list cannot be
+  read when the owner saves, the page says so and no opencode model is accepted until it can. An opencode model is ticked and chosen by
+  its exact `provider/model` id, never by an alias. **The account is the Claude Code login only**: employees that run on opencode use
+  the gateway's usual opencode sign-in, whichever login is chosen here.
 - **The limit is asked before every turn and before every scheduler run on the member's calendar.** At the limit nothing starts,
   and the chat or the run says so with the day it starts again; the owners are told once in the month. A turn that is running
   finishes. **A member has at most two turns at once**, chats, Todo work and runs together: the next waits, is asked again
   when it gets its turn, and then runs.
 - **A turn whose cost is not known** (it reached a model and reported tokens with no cost and the model has no price, or the engine itself said it could not
-  cost it; a turn that failed before anything ran, or that the allowance refused, is not one) is not free. Nothing of the member's
+  cost it. opencode leaves a turn's cost out when it is 0, so on opencode a model whose listed price is above 0 that reports tokens and no
+  cost is one of these, and so is a turn of such a model that ended normally with an answer and reported no tokens and no cost
+  at all (a turn that was stopped, by the member, an owner or the employee's removal, that timed out, lost its stream or failed ended partway and is not judged by that: it counts what opencode recorded); a model whose listed price is 0 is not: its turns are counted as costing nothing; a turn that failed before anything ran, or that the allowance refused, is not one) is not free. Nothing of the member's
   starts until the month ends, and the owners are told once. **An owner saving the member's allowance clears it**, raising the
   limit or saving it as it is: what ran before the save counts at zero, a later unknown turn holds again, and the owners are told
   again. Nothing else clears it, and the member can't. The allowance's page says that a turn of unknown cost holds them and that
@@ -1075,8 +1083,8 @@ finishes late is found.
 
 - **How much.** About 70 short messages for each engine, each in a chat of its own, with two plain ones around them: about a hundred model turns. They run
   on a model the owners have ticked for members on that engine (the first one offered), at effort `low` where that model lists it and at the engine's
-  default effort where it does not; with no model ticked, on the engine's own default. (An opencode model can be ticked only if its price is known, which for
-  `provider/model` ids is the case for `ollama/*` alone; opencode is still checked, because a member's scheduler can run on it.)
+  default effort where it does not; with no model ticked, on the engine's own default. (An opencode model can be ticked only if its price is known: opencode's own list states it
+  for most of its models, and `ollama/*` is free. opencode is checked too, because a member's employees and scheduler can run on it.)
 - **How long.** Each message waits at most 5 minutes for its turn, and there is no limit on the check as a whole, so a slower model or machine makes it longer
   and a longer list does too: on a real model it is a matter of minutes, and on a small board longer. A check cut off by a restart of the gateway starts again.
 - **Whose account pays.** The gateway's: the login the engine is signed in with on the gateway's machine, as any chat of the gateway's. **None of it is the
