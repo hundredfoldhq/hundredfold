@@ -15,6 +15,7 @@ import { PERSONA_MAX } from "../gateway/own-employee-words.js";
 import { displayNameProblem } from "../gateway/own-employee-words.js";
 import { readAllowance } from "../sessions/held/member-allowance.js";
 import { monthFigures } from "../sessions/held/member-month.js";
+import { getHold } from "../sessions/held/held-sessions.js";
 import { getSession } from "../sessions/registry.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { memberIdentity } from "../work-items/member-identity.js";
@@ -117,7 +118,7 @@ function checkedChange(ctx: MemberRouteContext, current: Employee, body: Record<
   const problem = wordsProblem(body);
   if (problem) return problem;
   const checked = validateEmployeeUpdate(configOf(ctx), current, body);
-  if (!checked.ok || !checked.updates) return checked.error ?? "invalid employee";
+  if (!checked.ok || !checked.updates) return checked.error ?? "invalid agent";
   const updates: EmployeeUpdate = {};
   for (const key of FIELDS) if (checked.updates[key] !== undefined) (updates as Record<string, unknown>)[key] = checked.updates[key];
   return updates;
@@ -129,7 +130,7 @@ async function make(ctx: MemberRouteContext): Promise<void> {
   const body = await readFields(ctx.req, ctx.res);
   if (!body) return;
   const missing = FIELDS.filter((key) => body[key] === undefined);
-  if (missing.length > 0) return badRequest(ctx.res, `${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} required: all four of ${FIELDS.join(", ")} make an employee`);
+  if (missing.length > 0) return badRequest(ctx.res, `${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} required: all four of ${FIELDS.join(", ")} make an agent`);
   const problem = wordsProblem(body);
   if (problem) return badRequest(ctx.res, problem);
   const refusal = memberMakeRefusal(db, person);
@@ -176,6 +177,13 @@ function endChatsOf(ctx: MemberRouteContext, name: string): void {
   const db = ctx.deps.accounts.getDb();
   const ids = db.prepare("SELECT id FROM sessions WHERE employee = ?").pluck().all(name) as string[];
   for (const id of ids) {
+    // A scheduler run on the removed employee is its work as much as a chat is: it ends with it.
+    const hold = getHold(id);
+    if (hold?.toolset === "calendar-run" && hold.person === memberIdentity(ctx.principal.userId)) {
+      const run = getSession(id);
+      if (run && (run.status === "running" || run.status === "waiting")) ctx.deps.chats?.stop(run, "member", "removed");
+      continue;
+    }
     const chat = ownChatOf(db, ctx.principal.userId, id);
     if (!chat) continue;
     const live = getSession(chat.id);

@@ -68,8 +68,8 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-describe("a turn reaches the spawned claude on the employee's profile", () => {
-  it("an employee with claudeConfigDir spawns with that CLAUDE_CONFIG_DIR", async () => {
+describe("a turn reaches the spawned claude on the agent's profile", () => {
+  it("an agent with claudeConfigDir spawns with that CLAUDE_CONFIG_DIR", async () => {
     const engine = new InteractiveClaudeEngine(lifecycle, { register: () => {}, unregister: () => {} } as any);
     const profileDir = path.join(tmp, "claude-friend");
     fs.mkdirSync(profileDir);
@@ -79,7 +79,7 @@ describe("a turn reaches the spawned claude on the employee's profile", () => {
     expect(spawns[0]!.env.CLAUDE_CONFIG_DIR).toBe(profileDir);
   });
 
-  it("a session started on a declared profile spawns with that profile, over its employee's own", async () => {
+  it("a session started on a declared profile spawns with that profile, over its agent's own", async () => {
     const engine = new InteractiveClaudeEngine(lifecycle, { register: () => {}, unregister: () => {} } as any);
     const employeeDir = path.join(tmp, "claude-employee");
     const chosenDir = path.join(tmp, "claude-chosen");
@@ -91,7 +91,7 @@ describe("a turn reaches the spawned claude on the employee's profile", () => {
     expect(spawns[0]!.env.CLAUDE_CONFIG_DIR).toBe(chosenDir);
   });
 
-  it("a remote employee's ordinary turn carries remoteClaudeConfigDir", async () => {
+  it("a remote agent's ordinary turn carries remoteClaudeConfigDir", async () => {
     let seen: EngineRunOpts | undefined;
     turn({ run: async (opts) => { seen = opts; return { sessionId: "n", result: "ok" }; } },
       { name: "far", remoteHost: "build-box", remoteCwd: "/srv/w", remoteClaudeConfigDir: "/home/b/.claude-work" });

@@ -348,7 +348,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const update: HundredfoldMcpTool = {
     name: "update_work_item",
-    description: "Update Todo status. blocked: comment_work_item first. done: operator, closeTodos employee or ancestor owner.",
+    description: "Update Todo status. blocked: comment_work_item first. done: operator, closeTodos agent or ancestor owner.",
     inputSchema: {
       type: "object",
       properties: {
@@ -524,7 +524,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const comment: HundredfoldMcpTool = {
     name: "comment_work_item",
-    description: "Comment on a Todo; @employee wakes them.",
+    description: "Comment on a Todo; @agent wakes them.",
     inputSchema: {
       type: "object",
       properties: {

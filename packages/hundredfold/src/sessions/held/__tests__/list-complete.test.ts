@@ -42,7 +42,7 @@ describe("while the list of attempts is not finished", () => {
     expect(readGate("claude", "2.1.348").status).toBe("unchecked");
   });
 
-  it("is told to the rule that lets a member make an employee by one small function, which is the only way it reads it", () => {
+  it("is told to the rule that lets a member make an agent by one small function, which is the only way it reads it", () => {
     expect(attemptsComplete()).toBe(false);
     const rule = fs.readFileSync(path.join(src, "gateway/member-employees-rule.ts"), "utf-8");
     expect(rule).toMatch(/import \{ attemptsComplete \} from "..\/sessions\/held\/version-gate.js"/);
@@ -51,7 +51,7 @@ describe("while the list of attempts is not finished", () => {
     expect(read).toMatch(/export const attemptsComplete = \(\): boolean => ATTEMPTS_COMPLETE;/);
   });
 
-  it("keeps a member from making an employee: the rule says the engines are being checked, however much else is in order", async () => {
+  it("keeps a member from making an agent: the rule says the engines are being checked, however much else is in order", async () => {
     const { memberMakeRefusal } = await import("../../../gateway/member-employees-rule.js");
     const { allowMember } = await import("../member-allowance.js");
     const db = initDb();

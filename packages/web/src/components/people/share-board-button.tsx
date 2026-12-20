@@ -20,7 +20,7 @@ export type ShareBoardButtonProps = Omit<BoardShareDialogProps, "open" | "onClos
 /** The Share control for one department board: the operator renders it on the board's header, a board owner in the member shell. */
 export function ShareBoardButton({ className, ...dialog }: ShareBoardButtonProps) {
   const [open, setOpen] = useState(false)
-  const label = dialog.people === false ? "Employees on this board" : "Share board"
+  const label = dialog.people === false ? "Agents on this board" : "Share board"
   return (
     <>
       <Button

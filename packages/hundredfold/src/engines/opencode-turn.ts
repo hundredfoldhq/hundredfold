@@ -42,6 +42,8 @@ export class OpencodeTurn {
   private endedInError = false;
   /** The model said something or ran a tool: the session is alive. */
   private producedOutput = false;
+  /** The model produced something: an answer, a tool call or reasoning. Unlike `producedOutput`, reasoning counts, and nothing else reads it: it only tells a turn that reported no usage from one that never reached a model. */
+  private modelSpoke = false;
   /** Model round trips. A turn that called tools has more than one. */
   private steps = 0;
   /** Why the last finished step ended: `tool-calls` means another step was due. */
@@ -114,6 +116,7 @@ export class OpencodeTurn {
     this.resultText = text;
     this.endedInError = false;
     this.producedOutput = true;
+    this.modelSpoke = true;
     this.textSinceStepFinish = true;
     if (onStream) onStream({ type: "text", content: text });
   }
@@ -122,11 +125,13 @@ export class OpencodeTurn {
    *  changes nothing about how the turn ends. */
   private readReasoning(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     const text = typeof part.text === "string" ? part.text : "";
+    if (text.trim()) this.modelSpoke = true;
     if (text.trim() && onStream) onStream({ type: "thinking", content: text });
   }
 
   private readToolUse(part: Record<string, unknown>, onStream: ((delta: StreamDelta) => void) | null): void {
     this.producedOutput = true;
+    this.modelSpoke = true;
     if (!onStream) return;
     const identity = toolIdentity(part);
     const state = asRecord(part.state) ?? {};
@@ -241,7 +246,7 @@ export class OpencodeTurn {
     // provider refusing the next step, or a stream that went away, is the
     // turn's outcome.
     if (this.acceptsAnswer(outcome)) {
-      return { sessionId: this.sessionId, result: this.resultText, ...accounting };
+      return { sessionId: this.sessionId, result: this.resultText, ...accounting, ...this.silentAnswer() };
     }
 
     const { error, plugin } = this.failureOf(outcome);
@@ -262,6 +267,15 @@ export class OpencodeTurn {
       // session id would be wiped and the engine chain never walked.
       ...(plugin || isRateLimitMessage(error) || isBillingFailureMessage(error) ? { rateLimit: { status: "rejected" } } : {}),
     };
+  }
+
+  /**
+   * Said of a turn that ended normally, with an answer, and reported no tokens and no cost. Only such a turn: one a person or the
+   * gateway stopped, that timed out, lost its stream or failed ended partway, and opencode never finished the step that would have
+   * reported its usage, so its silence says nothing about what the backend reports.
+   */
+  private silentAnswer(): Pick<EngineResult, "producedWithoutUsage"> {
+    return this.modelSpoke && !mergeTokenUsage(this.stepUsage) && !(this.cost > 0) ? { producedWithoutUsage: true } : {};
   }
 
   /** Whether the last text is the turn's answer. Not when the transport failed or an error

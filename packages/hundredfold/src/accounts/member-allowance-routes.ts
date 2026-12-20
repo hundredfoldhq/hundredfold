@@ -51,7 +51,7 @@ function isMember(ctx: AccountRouteContext, userId: string): boolean {
 
 export async function putAllowance(ctx: AccountRouteContext, params: Record<string, string>): Promise<void> {
   const userId = params.id!;
-  if (!isMember(ctx, userId)) return json(ctx.res, { error: "Only a board member's employees have an allowance: an owner's run on the company's account as they do", code: "not_a_member" }, 409);
+  if (!isMember(ctx, userId)) return json(ctx.res, { error: "Only a board member's agents have an allowance: an owner's run on the company's account as they do", code: "not_a_member" }, 409);
   const body = await readObjectBody(ctx);
   if (!body) return;
   const input = checkedAllowance(body, configOf(ctx));
@@ -63,7 +63,7 @@ export async function putAllowance(ctx: AccountRouteContext, params: Record<stri
 export function deleteAllowance(ctx: AccountRouteContext, params: Record<string, string>): void {
   const userId = params.id!;
   const person = memberIdentity(userId);
-  if (!readAllowance(ctx.rt.getDb(), person)) return json(ctx.res, { error: "Their employees were never allowed", code: "not_allowed" }, 404);
+  if (!readAllowance(ctx.rt.getDb(), person)) return json(ctx.res, { error: "Their agents were never allowed", code: "not_allowed" }, 404);
   turnOffMember(ctx.rt.getDb(), person, whoWrites(ctx), new Date(ctx.rt.now()).toISOString());
   // Their chats and Todo work that run stop now, and none starts: the member is told it was an owner (call C97).
   ctx.deps.endMemberChats?.(person, "turned-off");

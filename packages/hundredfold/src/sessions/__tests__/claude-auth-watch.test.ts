@@ -88,7 +88,7 @@ describe("isClaudeAuthFailure / claudeAuthScope", () => {
     expect(isClaudeAuthFailure(null)).toBe(false);
   });
 
-  it("scopes a local employee to the gateway and a remote one to its host and profile", () => {
+  it("scopes a local agent to the gateway and a remote one to its host and profile", () => {
     expect(claudeAuthScope(undefined)).toBe(LOCAL_CLAUDE_AUTH_SCOPE);
     expect(claudeAuthScope({ ...remoteDev, remoteHost: undefined })).toBe(LOCAL_CLAUDE_AUTH_SCOPE);
     expect(claudeAuthScope(remoteDev)).toBe("dev@buildbox");
@@ -263,7 +263,7 @@ describe("refuseClaudeLaunch", () => {
     expect(activeClaudeAuthOutage(LOCAL_CLAUDE_AUTH_SCOPE)).toBeUndefined();
   });
 
-  it("never refuses a remote employee: its credentials are on a host this one cannot read", () => {
+  it("never refuses a remote agent: its credentials are on a host this one cannot read", () => {
     hoisted.status = { state: "missing" };
     observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, NOW);
     expect(refuseClaudeLaunch(remoteDev, at(60_000))).toBeUndefined();

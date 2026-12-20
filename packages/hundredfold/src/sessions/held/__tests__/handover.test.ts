@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awaitHandover, beginHandover, currentProcessToken, endHandover, hookIsFromCurrentProcess, toolsServed } from "../handover.js";
+import { awaitHandover, beginHandover, currentProcessToken, endHandover, hookIsFromCurrentProcess, toolsServed, HANDOVER_SETTLE_MS } from "../handover.js";
 
 describe("handing a held session's engine its tools", () => {
   it("waits until the gateway's server says it answered the engine's list of tools", async () => {
@@ -8,6 +8,17 @@ describe("handing a held session's engine its tools", () => {
     expect(toolsServed("h1")).toBe(true);
     expect(await waiting).toBe(true);
     endHandover("h1");
+  });
+
+  it("lets the message go only once the engine has had time to take the tools in", async () => {
+    beginHandover("h5");
+    const waiting = awaitHandover("h5", 5_000);
+    const served = Date.now();
+    toolsServed("h5");
+    expect(await awaitHandover("h5", 10)).toBe(false);
+    expect(await waiting).toBe(true);
+    expect(Date.now() - served).toBeGreaterThanOrEqual(HANDOVER_SETTLE_MS - 5);
+    endHandover("h5");
   });
 
   it("gives up at its own limit when they do not come", async () => {

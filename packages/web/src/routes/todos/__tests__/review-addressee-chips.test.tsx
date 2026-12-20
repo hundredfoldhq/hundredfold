@@ -35,7 +35,7 @@ function treeOf(children: WorkItemTreeNodeWire[]): WorkItemTreeWire {
 }
 
 describe("the card tree tray", () => {
-  it("chips a child in review addressed to an employee, and no other row", () => {
+  it("chips a child in review addressed to an agent, and no other row", () => {
     const tree = treeOf([
       node({ id: "TSK-2", status: "in_review", reviewAddressee: { kind: "employee", employee: "owner-dev" } }),
       node({ id: "TSK-3", status: "in_review", reviewAddressee: { kind: "operator" } }),
@@ -65,7 +65,7 @@ describe("the task page's status chip", () => {
   const renderChip = (d: WorkItemDetailWire) =>
     render(<ChipCluster detail={d} byName={byName} rowFor={() => undefined} mobile={false} />)
 
-  it("says who an employee-addressed review is for", () => {
+  it("says who an agent-addressed review is for", () => {
     renderChip(detail("in_review", { kind: "employee", employee: "owner-dev" }))
     expect(screen.getByTestId("chip-status").textContent).toContain("In review")
     expect(within(screen.getByTestId("chip-status")).getByTestId("review-for-chip").textContent).toBe("for Owner Dev")
@@ -80,7 +80,7 @@ describe("the task page's status chip", () => {
 })
 
 describe("the operator's Needs-you list", () => {
-  it("leaves out an employee-addressed review even on the manager lane, and keeps every other row", () => {
+  it("leaves out an agent-addressed review even on the manager lane, and keeps every other row", () => {
     const set = deriveNeedsYou([
       row({ id: "for-employee", attentionLane: "manager", reviewAddressee: { kind: "employee", employee: "owner-dev" } } as never),
       row({ id: "for-operator", attentionLane: "manager", reviewAddressee: { kind: "operator" } } as never),
@@ -97,7 +97,7 @@ describe("the rail's status row, where a wide page now says it", () => {
   const renderRail = (d: WorkItemDetailWire, extra: { working?: string | null; waiting?: boolean } = {}) =>
     render(<RailStatus detail={d} byName={byName} pick={undefined} {...extra} />)
 
-  it("says who an employee-addressed review is for", () => {
+  it("says who an agent-addressed review is for", () => {
     renderRail(detail("in_review", { kind: "employee", employee: "owner-dev" }))
     const chip = screen.getByTestId("review-for-chip")
     expect(chip.textContent).toBe("for Owner Dev")

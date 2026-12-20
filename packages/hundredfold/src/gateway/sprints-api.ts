@@ -92,7 +92,7 @@ async function plannerOrAnswer(res: ServerResponse, options: SprintsApiOptions):
   const caller = options.resolveCaller();
   if (!caller) return undefined;
   if (!(await mayOrganiseTags(caller, options.getConfig()))) {
-    json(res, { error: "planning sprints requires the operator or a manager (an employee with direct reports)" }, 403);
+    json(res, { error: "planning sprints requires the operator or a manager (an agent with direct reports)" }, 403);
     return undefined;
   }
   return caller;

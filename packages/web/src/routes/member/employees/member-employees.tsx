@@ -215,11 +215,11 @@ function AddEmployee({ standing, picker, changes }: { standing: MemberEmployeesW
   const close = () => { setAdding(false); setBack(true) }
   const may = standing.mayMakeEmployees === true
   return (
-    <section aria-label="Add an employee" data-testid="add-employee" className={`${CARD} flex flex-col gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-4)]`}>
-      <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Add an employee</h2>
+    <section aria-label="Add an agent" data-testid="add-employee" className={`${CARD} flex flex-col gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-4)]`}>
+      <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Add an agent</h2>
       <p data-testid="add-employee-notice" className={NOTE}>{MACHINE_NOTICE}</p>
       {!may && standing.makeRefusal && <p data-testid="add-employee-why" role="status" className={NOTE}>{standing.makeRefusal.message}</p>}
-      {may && !adding && <div><Button ref={button} variant="secondary" data-testid="add-employee-button" onClick={() => { changes.make.reset(); setAdding(true) }}><Plus size={16} aria-hidden />Add an employee</Button></div>}
+      {may && !adding && <div><Button ref={button} variant="secondary" data-testid="add-employee-button" onClick={() => { changes.make.reset(); setAdding(true) }}><Plus size={16} aria-hidden />Add an agent</Button></div>}
       {may && adding && (
         <EmployeeForm
           picker={picker}
@@ -255,8 +255,8 @@ function Loaded({ standing, allowance, pages, more, loadingMore, onMore, archive
   return (
     <>
       {allowance && <Allowance allowance={allowance} />}
-      <section aria-label="Employees" className="flex flex-col gap-[var(--space-2)]">
-        <h2 className={HEAD}>Employees</h2>
+      <section aria-label="Agents" className="flex flex-col gap-[var(--space-2)]">
+        <h2 className={HEAD}>Agents</h2>
         {standing.employees.length === 0
           ? <p data-testid="employees-none" className={`${CARD} px-[var(--space-4)] py-[var(--space-4)] ${NOTE}`}>{standing.mayMakeEmployees ? NONE_YET_MAY : NONE_YET}</p>
           : <ul className={`flex flex-col divide-y divide-[var(--separator)] overflow-hidden ${CARD}`}>{standing.employees.map((employee) => "unreadable" in employee ? <UnreadableCard key={employee.name} employee={employee} changes={changes} /> : <EmployeeCard key={employee.name} employee={employee} picker={picker} changes={changes} />)}</ul>}
@@ -286,9 +286,9 @@ export default function MemberEmployees() {
   return (
     <PageLayout>
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[720px] flex-col gap-[var(--space-6)] overflow-y-auto px-[var(--space-4)] py-[var(--space-8)] md:px-[var(--space-6)]" data-testid="member-employees">
-        <h1 className="px-[var(--space-2)] text-[length:var(--text-title1)] font-[var(--weight-semibold)] tracking-[-0.02em] text-[var(--text-primary)]">Your employees</h1>
+        <h1 className="px-[var(--space-2)] text-[length:var(--text-title1)] font-[var(--weight-semibold)] tracking-[-0.02em] text-[var(--text-primary)]">Your agents</h1>
         {(list.isPending || employees.isPending) && !failed && <RouteLoading />}
-        {failed !== null && <p role="alert" className={`px-[var(--space-2)] ${ERROR}`}>{accountsErrorText(failed, "Couldn't load your employees.")}</p>}
+        {failed !== null && <p role="alert" className={`px-[var(--space-2)] ${ERROR}`}>{accountsErrorText(failed, "Couldn't load your agents.")}</p>}
         {list.data && employees.data && (
           <Loaded
             standing={employees.data} allowance={allowance.data}

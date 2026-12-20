@@ -36,7 +36,7 @@ REST API for session management, configuration, and health checks. Also serves t
 Pushes live events (session updates, engine output, cron results) to connected clients.
 
 ### Session Manager
-Central router. Receives messages from connectors, resolves the target employee and engine, creates or reuses sessions, and delivers responses back through the originating connector.
+Central router. Receives messages from connectors, resolves the target agent and engine, creates or reuses sessions, and delivers responses back through the originating connector.
 
 ### Engine Abstraction
 Uniform adapters support the canonical engines: claude, codex, antigravity, grok, pi, hermes, opencode, musecode. Each adapter owns its engine-specific session and tool integration while the gateway keeps routing uniform.
@@ -54,12 +54,12 @@ Uses `node-cron` to run scheduled AI jobs. Watches `cron/jobs.json` for hot-relo
 Uses `chokidar` to watch parts of `~/.hundredfold/` and trigger appropriate reloads:
 - `config.yaml` changes → re-read the configuration in memory (see `self-modification.md` for what a reload does not apply)
 - `cron/jobs.json` changes → reschedule cron jobs
-- `org/` changes → rebuild employee registry
+- `org/` changes → rebuild agent registry
 - `skills/` (top level only) → a skill folder added or removed re-syncs the `.claude/skills/` and `.agents/skills/` links and notifies clients
 - `plugins/` → rescan installed plugins
 
 ### SQLite Session Registry
-Stores session metadata (id, engine, employee, connector source, timestamps) in `sessions/registry.db`.
+Stores session metadata (id, engine, agent, connector source, timestamps) in `sessions/registry.db`.
 
 ### Restart record
 A gateway restart interrupts every running session. The outgoing gateway marks each one `interrupted`, and the next boot nudges each of them to continue (up to a cap, staggered) unless `gateway.resumeInterruptedSessions: false`. Two kinds of session that were not running are nudged too, each with its own message, because the restart killed what they were waiting on:
@@ -69,7 +69,7 @@ A gateway restart interrupts every running session. The outgoing gateway marks e
 
 Both halves are written to `sessions/restart-interrupted.jsonl`, one JSON line per session per event, so the set survives the boot that consumes the marks:
 
-- `{"event":"interrupted", "cause":"shutdown"|"stale-on-boot", "resume":"restart-resume"|"restart-notice", ...}` — written by the gateway that found the session running, idle but waiting (`detail` says on what), or waiting on its own restart request, with its `bootId`, the session id, employee, engine, Todo and title. `shutdown` is the outgoing gateway recording it (it leaves a receipt in the registry's `meta` table); `stale-on-boot` is the next boot finding a row still `running` that the old gateway did not record — no receipt, i.e. the old process was killed or crashed, or (with a receipt) a conversational turn that started during the shutdown drain.
+- `{"event":"interrupted", "cause":"shutdown"|"stale-on-boot", "resume":"restart-resume"|"restart-notice", ...}` — written by the gateway that found the session running, idle but waiting (`detail` says on what), or waiting on its own restart request, with its `bootId`, the session id, agent, engine, Todo and title. `shutdown` is the outgoing gateway recording it (it leaves a receipt in the registry's `meta` table); `stale-on-boot` is the next boot finding a row still `running` that the old gateway did not record — no receipt, i.e. the old process was killed or crashed, or (with a receipt) a conversational turn that started during the shutdown drain.
 - `{"event":"resume", "outcome":"nudged"|"queue-replay"|"deferred"|"disabled"|"no-attempt-token"|"already-nudged"|"already-delivered"|"loop-guard"|"stale", ...}` — written by the new gateway for every conversational session it took over, with its own `bootId`. A `nudged` line's `detail` carries the delivery id, followed by `(requested)` or `(background)` when the session was not caught mid-turn.
 
 `grep <session id> sessions/restart-interrupted.jsonl` answers "was this session running at the restart, and what happened to it". `restart-resume` and `restart-notice` entries get a `resume` line; one with no `resume` line, or with an outcome other than `nudged` or `queue-replay`, was left for the operator. The file rotates once to `.1` at 1 MiB.
@@ -81,7 +81,7 @@ A claude session's Claude Code process can also end while the gateway keeps runn
 
 1. Connector receives an external message (e.g., Slack message)
 2. Connector normalizes the message and calls session manager
-3. Session manager resolves the target employee and engine
+3. Session manager resolves the target agent and engine
 4. Session manager creates or reuses a session for the source reference
 5. The selected engine adapter processes the message
 6. Engine streams or returns the result

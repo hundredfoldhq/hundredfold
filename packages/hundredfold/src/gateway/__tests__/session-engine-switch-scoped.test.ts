@@ -58,7 +58,7 @@ async function patch(id: string, body: unknown) {
 }
 
 describe("switching a session's engine mid-chat", () => {
-  it("refuses a scoped employee's switch to another engine and keeps the session on claude", async () => {
+  it("refuses a scoped agent's switch to another engine and keeps the session on claude", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "scoped-switch", title: "scoped", employee: "lab-dev" });
 
     const res = await patch(session.id, { engine: "codex" });
@@ -70,7 +70,7 @@ describe("switching a session's engine mid-chat", () => {
     expect(reg.getSession(session.id)?.engine).toBe("claude");
   });
 
-  it("still refuses a session bound to its department once its employee is no longer scoped", async () => {
+  it("still refuses a session bound to its department once its agent is no longer scoped", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "scoped-bound", title: "bound", employee: "lab-dev" });
     expect(session.scopeDepartment).toBe("lab");
     labScope = "open";
@@ -99,7 +99,7 @@ describe("switching a session's engine mid-chat", () => {
     expect(res.status).toBe(200);
   });
 
-  it("leaves an open employee's switch alone", async () => {
+  it("leaves an open agent's switch alone", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "open-switch", title: "open", employee: "platform-worker" });
 
     const res = await patch(session.id, { engine: "codex" });
@@ -108,7 +108,7 @@ describe("switching a session's engine mid-chat", () => {
     expect(reg.getSession(session.id)?.engine).toBe("codex");
   });
 
-  it("leaves a session with no employee alone", async () => {
+  it("leaves a session with no agent alone", async () => {
     const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "plain-switch", title: "plain" });
 
     const res = await patch(session.id, { engine: "codex" });

@@ -16,7 +16,7 @@ export type RemovedEmployee =
   | { ok: false; status: 404; gone: true };
 
 /** What an employee whose file cannot be read is called where a word names it: it has no display name any more. */
-export const UNREADABLE_EMPLOYEE = "This employee";
+export const UNREADABLE_EMPLOYEE = "This agent";
 
 /** The row of a board member's own that stands for no employee they can read, and the department its file was made in; undefined for anything else, an owner's included. */
 function unreadableRowOf(person: string, name: string): { department: string } | undefined {

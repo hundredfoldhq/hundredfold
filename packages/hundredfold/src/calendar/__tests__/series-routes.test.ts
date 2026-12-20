@@ -164,7 +164,7 @@ describe("making a series", () => {
     ["a start more than a year back", { startsOn: "2025-01-01" }, 400],
     ["an end before the start", { endsOn: "2026-12-01" }, 400],
     ["a template with no title", { template: { body: "x" } }, 400],
-    ["an assignee the owner is not (a session's, here an employee)", { template: { title: "x", scheduleId: "sch_nope" } }, 400],
+    ["an assignee the owner is not (a session's, here an agent)", { template: { title: "x", scheduleId: "sch_nope" } }, 400],
     ["a board that does not exist", { board: "nowhere" }, 404],
   ])("refuses %s", async (_, extra, status) => {
     expect((await call("POST", "/api/calendar/series", body(extra))).status).toBe(status);
@@ -319,7 +319,7 @@ describe("a fixed time of a daily series", () => {
 });
 
 describe("who a series hands its Todos to", () => {
-  it("refuses an employee nobody knows, when made and when changed", async () => {
+  it("refuses an agent nobody knows, when made and when changed", async () => {
     const template = { title: "x", assignee: "nobody-here" };
     expect((await call("POST", "/api/calendar/series", body({ template }))).status).toBe(400);
     const made = (await expectStatus(call("POST", "/api/calendar/series", body({ template: { title: "x", assignee: "route-worker" } })), 201)).series;
@@ -589,7 +589,7 @@ describe("recent changes (FR-072)", () => {
     (await expectStatus(call("GET", "/api/calendar/changes?owner=@operator", undefined, headers), 200)).changes as Array<{ todoId?: string; title?: string; undoable: boolean; after: { skipped?: string } | null }>;
   const skips = (list: Awaited<ReturnType<typeof changes>>) => list.filter((change) => change.after?.skipped !== undefined);
 
-  it("tells the owner of an employee's skip, and nobody who is off the private board it was on", async () => {
+  it("tells the owner of an agent's skip, and nobody who is off the private board it was on", async () => {
     const made = (await expectStatus(call("POST", "/api/calendar/series", secret(daily)), 201)).series;
     await expectStatus(call("POST", `/api/calendar/occurrences/${made.occurrences[0].todoId}/skip`, { owner: "@operator" }, callerOf("insider").headers), 200);
     // Named as the Todo it skipped, and by who did it in the change's actor alone, which is what a member's reply rewords.

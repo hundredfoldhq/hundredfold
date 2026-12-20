@@ -312,13 +312,13 @@ describe("the scheduler's history", () => {
   })
 
   it("says why a run failed and why one was skipped", async () => {
-    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable", summary: null }), run({ id: "c", status: "skipped", skipReason: "unpriced_model", summary: null }), run({ id: "d", status: "skipped", skipReason: "monthly_cost_cap", summary: "This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it." })] })
+    calls.listRuns.mockResolvedValue({ runs: [run({ id: "a", status: "failed", failReason: "session_error" }), run({ id: "b", status: "skipped", skipReason: "engine_unavailable", summary: null }), run({ id: "c", status: "skipped", skipReason: "unpriced_model", summary: null }), run({ id: "d", status: "skipped", skipReason: "monthly_cost_cap", summary: "This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it." })] })
     await open()
     const rows = within(await screen.findByTestId("runs-list")).getAllByRole("listitem")
     expect(rows.map((row) => row.textContent)).toEqual([
       "11:02FailedIts session failed · The hourly check", "Skipped 11:02 · Its engine could not be used", "Skipped 11:02 · The model's price is not known",
       // A run a board member's allowance stopped says its own reason, not the skip reason it is filed under.
-      "Skipped 11:02 · This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it.",
+      "Skipped 11:02 · This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it.",
     ])
   })
 })
@@ -386,7 +386,7 @@ describe("what others changed", () => {
     expect(calls.getRun).toHaveBeenCalledWith("run_7")
   })
 
-  it("says who a board member's employee was in the gateway's words, to the member and to anyone else who can read the row, and not as the generic actor", async () => {
+  it("says who a board member's agent was in the gateway's words, to the member and to anyone else who can read the row, and not as the generic actor", async () => {
     const label = "Pat (for Mia, a board member)"
     for (const principal of [{ kind: "member", user: { id: "usr_1", displayName: "Mia" }, boards: [] }, { kind: "operator" }] as const) {
       signedIn.principal = principal
@@ -404,7 +404,7 @@ describe("what others changed", () => {
     }
   })
 
-  it("wraps a long label of such an employee whole, and never cuts it", async () => {
+  it("wraps a long label of such an agent whole, and never cuts it", async () => {
     const label = `${"Pat the long-named planner ".repeat(6)}(for Mia, a board member)`
     changes = [recentChange({ actor: "agent", actorLabel: label })]
     await open(true)
@@ -492,7 +492,7 @@ describe("what others changed", () => {
     expect((await screen.findByRole("tab", { name: "Recent changes" })).getAttribute("aria-selected")).toBe("true")
   })
 
-  it("keeps an employee's change that a page of the planner's moves has pushed out", async () => {
+  it("keeps an agent's change that a page of the planner's moves has pushed out", async () => {
     changes = []
     await open()
     const move = (index: number) => recentChange({ id: `chg_p${index}`, actor: "placer", source: "placer", undoable: false })

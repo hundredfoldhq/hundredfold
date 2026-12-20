@@ -62,7 +62,7 @@ function headerText(reply: SettingsReply): string[] {
 const listText = (names: readonly string[]): string => names.join(", ") || "none";
 
 function allowedText(allowed: NonNullable<SettingsReply["allowed"]>): string {
-  return `Allowed by the operator: engines ${listText(allowed.engines)}; models ${listText(allowed.models)}; employees ${listText(allowed.employees)}.`;
+  return `Allowed by the operator: engines ${listText(allowed.engines)}; models ${listText(allowed.models)}; agents ${listText(allowed.employees)}.`;
 }
 
 /** The reply to `op: "settings"` with nothing to change. */

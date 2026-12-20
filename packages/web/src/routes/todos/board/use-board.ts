@@ -127,8 +127,8 @@ async function fetchBoardPage(
   const r = await api.listWorkItems({
     status,
     ...boardListParams(board, filters, since, until, inputs, withSubTodos),
-    // Closed columns read newest-closed first, not by manual rank.
-    order: isClosedStatus(status) ? "closed" : undefined,
+    // Closed columns read newest-closed first, not by manual rank; an open column pages pinned Todos first.
+    order: isClosedStatus(status) ? "closed" : "kept",
     offset,
     limit: BOARD_PAGE_SIZE,
   })

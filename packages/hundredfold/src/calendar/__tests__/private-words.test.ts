@@ -105,7 +105,7 @@ describe("words kept apart before no write made them", () => {
 });
 
 describe("who is shown them", () => {
-  it("is the operator, an employee on the board and the writer, and not an employee off it", async () => {
+  it("is the operator, an agent on the board and the writer, and not an agent off it", async () => {
     const { id } = await heldBusy(cast);
     for (const who of [undefined, cast.unmarked, cast.marked]) {
       expect((await readAs(who)).busy, JSON.stringify(who)).toContainEqual(expect.objectContaining({ id, title: TITLE }));

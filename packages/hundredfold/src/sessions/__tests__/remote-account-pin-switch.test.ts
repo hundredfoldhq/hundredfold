@@ -110,7 +110,7 @@ const pickOf = (session: Session) => (session.transportMeta as { accountPick?: {
 const emit = () => undefined;
 const PIN = { account: SPARE_KEY, configDir: SPARE_DIR };
 
-describe("resolveSwitchTarget for a remote employee's session", () => {
+describe("resolveSwitchTarget for a remote agent's session", () => {
   it("balances an engine-only switch onto Claude, and the pick of another account on its host is the pin", () => {
     const resolved = resolveSwitchTarget(config, codexSession("web:r1"), { engine: "claude" }, { caller: "operator" });
     expect(resolved).toMatchObject({ ok: true, target: { engine: "claude", claudeConfigDir: null, balanced: true }, accountPick: { trigger: "switch", picked: SPARE_KEY }, remoteAccountPin: PIN });
@@ -123,13 +123,13 @@ describe("resolveSwitchTarget for a remote employee's session", () => {
     expect(resolved.ok && resolved).not.toHaveProperty("remoteAccountPin");
   });
 
-  it("removes an earlier pin when the pick is the employee's own login", () => {
+  it("removes an earlier pin when the pick is the agent's own login", () => {
     writeUsage({ [OWN_KEY]: 5, [SPARE_KEY]: 95 });
     const held = codexSession("web:r3", { transportMeta: { remoteAccountPin: PIN } });
     expect(resolveSwitchTarget(config, held, { engine: "claude" }, { caller: "operator" })).toMatchObject({ ok: true, accountPick: { picked: OWN_KEY }, remoteAccountPin: null });
   });
 
-  it("removes the pin when the switch names the employee's own login, and leaves a session with none alone", () => {
+  it("removes the pin when the switch names the agent's own login, and leaves a session with none alone", () => {
     const held = codexSession("web:r4", { transportMeta: { remoteAccountPin: PIN } });
     expect(resolveSwitchTarget(config, held, { engine: "claude", profile: "" }, { caller: "operator" })).toMatchObject({ ok: true, remoteAccountPin: null });
     const none = resolveSwitchTarget(config, codexSession("web:r4b"), { engine: "claude", profile: "" }, { caller: "operator" });
@@ -171,7 +171,7 @@ describe("the operator's engine-only switch (patchSessionTarget), remote", () =>
     expect(sessionRemoteTarget(orgRegistry.orgRegistry(config).get("remote-dev"), remoteScopeFor(config.remote, row), row)).toMatchObject({ remoteClaudeConfigDir: SPARE_DIR });
   });
 
-  it("removes the pin when the next switch picks the employee's own login, and the session runs on the employee's directory again", () => {
+  it("removes the pin when the next switch picks the agent's own login, and the session runs on the agent's directory again", () => {
     const session = codexSession("web:p2");
     patch(session, { engine: "claude" });
     expect(readRemoteAccountPin(registry.getSession(session.id)!.transportMeta)).toEqual(PIN);
@@ -195,7 +195,7 @@ describe("the operator's engine-only switch (patchSessionTarget), remote", () =>
     }
   });
 
-  it("moves a pinned session's slot to its employee's when the operator names the own login", () => {
+  it("moves a pinned session's slot to its agent's when the operator names the own login", () => {
     const first = codexSession("web:p4");
     patch(first, { engine: "claude" });
     expect(patch(registry.getSession(first.id)!, { profile: "" })).toMatchObject({ kind: "switched" });
@@ -246,7 +246,7 @@ describe("a remote session's own switch (compact_session), remote", () => {
     expect(sessionRemoteTarget(orgRegistry.orgRegistry(config).get("remote-dev"), remoteScopeFor(config.remote, row), row)).toMatchObject({ remoteClaudeConfigDir: SPARE_DIR });
   });
 
-  it("still removes the pin when the switch names the employee's own login", () => {
+  it("still removes the pin when the switch names the agent's own login", () => {
     const first = codexSession("web:c4");
     patchSessionTarget({ session: first, config, emit: emit as never, body: { engine: "claude" }, busy: false });
     const session = registry.getSession(first.id)!;
@@ -265,8 +265,8 @@ describe("a remote session's own switch (compact_session), remote", () => {
   });
 });
 
-describe("a new session of a remote employee through the API's selection", () => {
-  it("is pinned, and when the pinned account is spent starts on the employee's own login with the pinned account as the one it returns to", () => {
+describe("a new session of a remote agent through the API's selection", () => {
+  it("is pinned, and when the pinned account is spent starts on the agent's own login with the pinned account as the one it returns to", () => {
     const open = validateNewSessionSelection(config, {}, { employee: "remote-dev" });
     expect(open).toMatchObject({ ok: true, engine: "claude", accountPick: { picked: SPARE_KEY }, remoteAccountPin: PIN });
     expect(open).not.toHaveProperty("claudeConfigDir");
@@ -282,7 +282,7 @@ describe("a new session of a remote employee through the API's selection", () =>
     expect(spent.reroute).toMatchObject({ from: "claude" });
   });
 
-  it("reroutes the same way when both accounts are spent and its employee's own login reopens first", () => {
+  it("reroutes the same way when both accounts are spent and its agent's own login reopens first", () => {
     recordEngineUnavailable(OWN_KEY, "usage limit", Math.floor(Date.now() / 1000) + 7200, new Date(), { host: "build-host" });
     recordEngineUnavailable(SPARE_KEY, "usage limit", Math.floor(Date.now() / 1000) + 10800, new Date(), { host: "build-host" });
     const spent = validateNewSessionSelection(config, {}, { employee: "remote-dev" });

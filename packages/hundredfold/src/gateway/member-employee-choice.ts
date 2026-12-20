@@ -47,8 +47,8 @@ export function memberChoices(config: HundredfoldConfig, allowance: MemberAllowa
 export function memberChoiceRefusal(db: DatabaseType, config: HundredfoldConfig, person: string, engine: string, model: string | undefined): string | undefined {
   const allowance = readAllowance(db, person);
   if (!personIsActiveMember(db, person)) return "this person is not an active board member";
-  if (!isHeldEngine(engine)) return `${engine} cannot be held to the gateway's own tools, so an employee cannot run on it`;
-  if (model === undefined) return "an employee needs a model: pick one of the models your owners allowed";
+  if (!isHeldEngine(engine)) return `${engine} cannot be held to the gateway's own tools, so an agent cannot run on it`;
+  if (model === undefined) return "an agent needs a model: pick one of the models your owners allowed";
   if (!mayChoose(allowance, engine, undefined)) return "that engine is not one your owners have allowed";
   if (!mayChoose(allowance, engine, model)) return "that model is not one your owners have allowed";
   const offered = memberChoices(config, allowance).engines.find((choice) => choice.engine === engine)?.models ?? [];

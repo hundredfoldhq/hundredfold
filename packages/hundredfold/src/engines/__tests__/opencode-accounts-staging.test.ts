@@ -325,7 +325,7 @@ const readerFor = (reach: string[], asked: Array<{ sessionId?: string; model?: s
   return opencodeAccountStaging(configWith(TWO), KEYS, new Set(reach));
 };
 
-describe("an employee whose chain reaches one account", () => {
+describe("an agent whose chain reaches one account", () => {
   const blocks = (config: Record<string, unknown> | null) => Object.keys((config as { provider?: Record<string, unknown> } | null)?.provider ?? {});
 
   it("stages only that account's block and key, and none when it reaches none (staging itself)", () => {

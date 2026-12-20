@@ -356,7 +356,7 @@ describe("the time a fixed-time repeat will take", () => {
   });
 });
 
-describe("a repeat that starts its employee", () => {
+describe("a repeat that starts its agent", () => {
   const starting = { assignee: "insider", autoStart: true, estimateMin: 60 };
 
   it("keeps no hour free: work that wants the whole of tomorrow is planned over the hour it starts at", async () => {

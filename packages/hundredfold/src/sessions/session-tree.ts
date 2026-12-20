@@ -4,7 +4,7 @@ import { listWorkItemEvents } from '../work-items/event-log.js';
 import { toWorkItemLinkRole } from '../work-items/link-role.js';
 import { getWorkItem, type WorkItem } from '../work-items/store.js';
 import { openTodoDetachments, type TodoDetachment } from '../work-items/todo-detachments.js';
-import { listSessions } from './registry.js';
+import { readTreeSessions, readWorkingSessions, type MayRead } from './session-tree-rows.js';
 import { isTerminalSession } from '../terminals/session.js';
 import { reportedSessionStatus } from './background-work.js';
 import { isProbingLimit } from './limit-probe.js';
@@ -19,10 +19,9 @@ import { isProbingLimit } from './limit-probe.js';
  * it from the browser is one round trip per node with no bound on depth, so the
  * join lives here and the route answers in one response.
  *
- * Nothing in this file queries. The caller hands over the sessions it has
- * already read (the route was already reading the whole table to build the
- * delegated-activity index), which is also what makes the walk testable against
- * a hand-built array instead of a database.
+ * The walk itself queries nothing: it is handed the sessions in play, which
+ * makes it testable against a hand-built array instead of a database. What to
+ * read for one Todo is session-tree-rows.ts.
  *
  * There are deliberately NO tombstone nodes in the tree. A session linked to a
  * work item cannot be hard-deleted — `deleteSession` and `deleteSessions` both
@@ -341,19 +340,18 @@ export function sessionIdFromActor(actor: string | null | undefined): string | n
 /**
  * The route-facing read: gather what the Todo names, then walk.
  *
- * The tree is built from one whole-table read of the sessions, which the
- * delegated-activity index is computed over as well. That read includes the
- * archived rows, so it grows with the archive on every `?tree=1` request; if
- * that ever shows, read only the linked ids and their descendants instead.
+ * It reads the sessions linked to the Todo, those below them and those the Todo names, and never the whole registry: this is
+ * asked each time a Todo is opened, and while it runs the gateway answers nobody (session-tree-rows.ts).
  * Archived sessions are read too: archiving only hides a chat from the lists, and
  * a Todo's link to one must still resolve (flagged `archived`), not read as `missing`.
  */
 export function readTodoSessionTree(
   todoId: string,
-  activityFor: ((sessions: readonly Session[]) => SessionTreeActivity) | undefined,
+  /** Given every session that may be working now, and how to read one it reports to. */
+  activityFor: ((sessions: readonly Session[], find: (id: string) => Session | undefined) => SessionTreeActivity) | undefined,
   dispatchFor: (item: WorkItem) => SessionTreeDispatch,
   /** Absent while every session is the reader's to see; one that is not goes, with all below it. */
-  canSee?: (session: Session) => boolean,
+  canSee: MayRead = () => true,
 ): SessionTreeResponse {
   const item = getWorkItem(todoId);
   const referenced = new Set<string>();
@@ -367,11 +365,14 @@ export function readTodoSessionTree(
     if (comment.sessionId) referenced.add(comment.sessionId);
   }
   for (const event of listWorkItemEvents(todoId)) add(event.actor);
-  const sessions = listSessions({ includeArchived: true }).filter((session) => !canSee || canSee(session));
   const detachments = openTodoDetachments(todoId);
-  for (const detachment of detachments) referenced.add(detachment.sessionId);
+  const detachedIds = detachments.map((detachment) => detachment.sessionId);
+  for (const id of detachedIds) referenced.add(id);
+  // A node at the depth bound is marked when it has something below it, so one level more than is drawn is read.
+  const sessions = readTreeSessions({ todoId, detachedIds, namedIds: [...referenced], levels: SESSION_TREE_MAX_DEPTH + 1 }, canSee);
+  const working = activityFor && readWorkingSessions(sessions, canSee);
   return buildSessionTree({
-    todoId, sessions, activity: activityFor?.(sessions), detachments, referencedSessionIds: [...referenced],
+    todoId, sessions, activity: working && activityFor(working.sessions, working.find), detachments, referencedSessionIds: [...referenced],
     ...(item ? { dispatch: dispatchFor(item) } : {}),
   });
 }

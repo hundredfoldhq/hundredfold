@@ -32,7 +32,7 @@ const OWN = (employee) => ({ ...employee, persona: `${employee.displayName} help
 const WHY = {
   none: { code: 'employees_not_allowed', message: 'Your owners have not allowed assistants for you yet. Ask one of them to turn them on.' },
   checking: { code: 'employees_being_checked', message: 'Assistants are not ready on this machine yet: the engines are still being checked. Try again later.' },
-  full: { code: 'employees_at_limit', message: 'You have 10 employees, the most you can have. Remove one to add another.' },
+  full: { code: 'employees_at_limit', message: 'You have 10 agents, the most you can have. Remove one to add another.' },
 }
 const PICK = { engines: [{ engine: 'claude', models: ['sonnet', 'opus'] }, { engine: 'opencode', models: ['gpt-5.5'] }] }
 const standing = (over = {}) => ({ employees: [OWN(PLANNER), OWN(RESEARCHER)], mayMakeEmployees: true, max: 10, choices: PICK, ...over })
@@ -104,7 +104,7 @@ const owner = (allowance, month, use) => async (page) => {
 }
 
 const openEmployees = async (page) => {
-  await page.getByRole('button', { name: 'Employees of Sam Member' }).click()
+  await page.getByRole('button', { name: 'Agents of Sam Member' }).click()
   await page.locator('[data-testid="employees-usr_sam"]').waitFor()
   await page.waitForTimeout(500)
   await page.locator('[data-testid="employees-usr_sam"]').scrollIntoViewIfNeeded()
@@ -122,7 +122,7 @@ const BLOCK_SW = { serviceWorkers: 'block' }
 
 export const MEMBER_EMPLOYEE_SCREENS = [
   {
-    name: 'member-employees-none', title: "Member, their employees before an owner has allowed any", url: () => '/employees', ready: 'An owner has to allow them first',
+    name: 'member-employees-none', title: "Member, their agents before an owner has allowed any", url: () => '/employees', ready: 'An owner has to allow them first',
     setup: async (page) => {
       await asMember(page)
       await withEmployees(standing({ employees: [], mayMakeEmployees: false, choices: { engines: [] }, makeRefusal: WHY.none }))(page)
@@ -130,9 +130,9 @@ export const MEMBER_EMPLOYEE_SCREENS = [
     },
     ...BLOCK_SW,
   },
-  { name: 'member-employees', title: 'Member, their employees, chats and Todo work', url: () => '/employees', ready: 'Plan my week', setup: member, ...BLOCK_SW },
+  { name: 'member-employees', title: 'Member, their agents, chats and Todo work', url: () => '/employees', ready: 'Plan my week', setup: member, ...BLOCK_SW },
   {
-    name: 'member-employees-allowed-none', title: 'Member, allowed and with no employee yet: the button and the notice', url: () => '/employees', ready: 'You have no employees yet. Add one below.',
+    name: 'member-employees-allowed-none', title: 'Member, allowed and with no agent yet: the button and the notice', url: () => '/employees', ready: 'You have no agents yet. Add one below.',
     setup: async (page) => {
       await asMember(page)
       await withEmployees(standing({ employees: [] }))(page)
@@ -141,7 +141,7 @@ export const MEMBER_EMPLOYEE_SCREENS = [
     ...BLOCK_SW,
   },
   {
-    name: 'member-employees-add', title: 'Member, the form to add an employee, with the machine notice', url: () => '/employees', ready: 'Plan my week', setup: member,
+    name: 'member-employees-add', title: 'Member, the form to add an agent, with the machine notice', url: () => '/employees', ready: 'Plan my week', setup: member,
     prepare: async (page) => {
       await page.getByTestId('add-employee-button').click()
       await page.getByLabel('Name').fill('Scribe')
@@ -168,7 +168,7 @@ export const MEMBER_EMPLOYEE_SCREENS = [
     ...BLOCK_SW,
   },
   {
-    name: 'member-employees-change', title: 'Member, changing an employee', url: () => '/employees', ready: 'Plan my week', setup: member,
+    name: 'member-employees-change', title: 'Member, changing an agent', url: () => '/employees', ready: 'Plan my week', setup: member,
     prepare: async (page) => { await page.getByRole('button', { name: "Change Sam's planner" }).click(); await page.getByTestId('own-employee-form').scrollIntoViewIfNeeded() },
     ...BLOCK_SW,
   },
@@ -193,7 +193,7 @@ export const MEMBER_EMPLOYEE_SCREENS = [
     ...BLOCK_SW,
   },
   {
-    name: 'member-employees-full', title: 'Member, at ten employees: why they may not add one', url: () => '/employees', ready: 'Plan my week',
+    name: 'member-employees-full', title: 'Member, at ten agents: why they may not add one', url: () => '/employees', ready: 'Plan my week',
     setup: async (page) => { await member(page); await withEmployees(standing({ mayMakeEmployees: false, makeRefusal: WHY.full }))(page) },
     prepare: async (page) => { await page.getByTestId('add-employee-why').scrollIntoViewIfNeeded() },
     ...BLOCK_SW,
@@ -242,19 +242,19 @@ export const MEMBER_EMPLOYEE_SCREENS = [
   {
     name: 'member-employees-unreadable', title: 'Member, one whose file can no longer be read: no name, and Remove', url: () => '/employees', ready: 'Plan my week',
     setup: async (page) => { await member(page); await withEmployees(standing({ employees: [OWN(PLANNER), { name: 'assistant-3f9a1c', unreadable: true }, OWN(RESEARCHER)] }))(page) },
-    prepare: async (page) => { await page.getByRole('button', { name: /^Remove An employee that can no longer be read/ }).click(); await page.getByRole('group').first().scrollIntoViewIfNeeded() },
+    prepare: async (page) => { await page.getByRole('button', { name: /^Remove An agent that can no longer be read/ }).click(); await page.getByRole('group').first().scrollIntoViewIfNeeded() },
     ...BLOCK_SW,
   },
   {
-    name: 'member-employee-chat-removed', title: 'Member, a chat with an employee they removed: kept to read, no place to write', url: () => '/employees/chat-week', ready: 'You removed this employee',
-    setup: onlyChat(opened({ status: 'interrupted', closed: true, employeeRemoved: true, employeeName: 'A removed employee', stopped: { by: 'you', reason: 'removed', at: ago(2) } }, [
+    name: 'member-employee-chat-removed', title: 'Member, a chat with an agent they removed: kept to read, no place to write', url: () => '/employees/chat-week', ready: 'You removed this agent',
+    setup: onlyChat(opened({ status: 'interrupted', closed: true, employeeRemoved: true, employeeName: 'A removed agent', stopped: { by: 'you', reason: 'removed', at: ago(2) } }, [
       message('m1', 'user', 'What is on this week?'),
       message('m2', 'assistant', 'Two meetings and the dentist on Friday.'),
     ])),
     ...BLOCK_SW,
   },
-  { name: 'people-employees-off', title: 'People, a member whose employees were never allowed', ...PEOPLE, setup: owner(null, MONTH, { ...USE, employees: [], chats: [] }), prepare: openEmployees },
-  { name: 'people-employees', title: 'People, a member whose employees are allowed and in use', ...PEOPLE, setup: owner(ALLOWED, { ...MONTH, costUsd: 27.75, chatsCostUsd: 24.2, runsCostUsd: 3.55, chats: 5, runs: 12 }, USE), prepare: openEmployees },
+  { name: 'people-employees-off', title: 'People, a member whose agents were never allowed', ...PEOPLE, setup: owner(null, MONTH, { ...USE, employees: [], chats: [] }), prepare: openEmployees },
+  { name: 'people-employees', title: 'People, a member whose agents are allowed and in use', ...PEOPLE, setup: owner(ALLOWED, { ...MONTH, costUsd: 27.75, chatsCostUsd: 24.2, runsCostUsd: 3.55, chats: 5, runs: 12 }, USE), prepare: openEmployees },
   {
     name: 'people-employees-limit', title: 'People, a member at the limit', ...PEOPLE,
     setup: owner(ALLOWED, { ...MONTH, costUsd: 40.2, chatsCostUsd: 36.1, runsCostUsd: 4.1, chats: 7, runs: 15, hold: { reason: 'limit', message: OWNER_LIMIT_WORDS(MONTH.startsAgain) } }, { ...USE, chats: USE.chats.map((one) => ({ ...one, running: false })), employees: USE.employees.map((one) => ({ ...one, running: false })) }),

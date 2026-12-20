@@ -89,11 +89,11 @@ async function tally(opts: Record<string, unknown>): Promise<Record<string, numb
 }
 
 describe("SessionManager.route — the account of a new routed session", () => {
-  it("is spread six to four over ten starts of an employee", async () => {
+  it("is spread six to four over ten starts of an agent", async () => {
     expect(await tally({ employee })).toEqual({ claude: 6, [friendKey]: 4 });
   }, 90_000);
 
-  it("is spread the same way for a session of no employee", async () => {
+  it("is spread the same way for a session of no agent", async () => {
     expect(await tally({})).toEqual({ claude: 6, [friendKey]: 4 });
   }, 90_000);
 
@@ -157,7 +157,7 @@ describe("SessionManager.route — the account of a new routed opencode session"
     return registry.getSession(id)!;
   }
 
-  it("is spread six to four over ten starts of an employee, each on the model its account serves", async () => {
+  it("is spread six to four over ten starts of an agent, each on the model its account serves", async () => {
     const counts: Record<string, number> = {};
     for (let n = 0; n < 10; n++) {
       const session = await routeOc({ employee: ocEmployee });

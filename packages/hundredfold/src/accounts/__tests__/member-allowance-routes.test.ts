@@ -38,7 +38,7 @@ const MEL = () => URL_OF(member.userId);
 const rowOf = (id: string) => h.db.prepare("SELECT * FROM member_employee_allowance WHERE person = ?").get(`user:${id}`) as Record<string, unknown> | undefined;
 const good = { limitUsd: 25, engines: ["claude"], models: ["claude-sonnet-4-5"] };
 
-describe("what an owner has allowed a member's employees", () => {
+describe("what an owner has allowed a member's agents", () => {
   it("is off until an owner allows it: no row, no limit shown, and nothing to fill in", async () => {
     const read = await op("GET", MEL());
     expect(read.status, read.text).toBe(200);
@@ -47,6 +47,10 @@ describe("what an owner has allowed a member's employees", () => {
     // The models offered are those with a known price, concrete ones and not aliases: every one of them is accepted when ticked.
     expect(read.body.choices.models).toEqual(expect.arrayContaining(["claude-sonnet-5-5", "gpt-5.5"]));
     expect(read.body.choices.models).not.toContain("sonnet");
+    // By engine too: Claude's are the table's, and opencode's come from opencode's own list, which a test gateway has none of.
+    expect(read.body.choices.modelsByEngine.claude).toEqual(expect.arrayContaining(["claude-sonnet-5-5"]));
+    expect(read.body.choices.modelsByEngine.opencode).toEqual(expect.any(Array));
+    expect(read.body.choices.opencodeCatalogue).toEqual(expect.any(Boolean));
     const { priceFor } = await import("../../shared/model-pricing.js");
     expect((read.body.choices.models as string[]).filter((model) => priceFor(model) === undefined)).toEqual([]);
     expect(rowOf(member.userId)).toBeUndefined();
@@ -94,7 +98,7 @@ describe("what an owner has allowed a member's employees", () => {
     expect(on.body.allowance).toMatchObject({ on: true, turnedOffAt: null, turnedOffBy: null });
   });
 
-  it("turns off nothing that was never allowed, for nobody who does not exist, and allows no owner's employees", async () => {
+  it("turns off nothing that was never allowed, for nobody who does not exist, and allows no owner's agents", async () => {
     const other = await h.join("allowance-nia@example.test", "viewer", "ops", "Nia");
     const never = await op("DELETE", URL_OF(other.userId));
     expect([never.status, never.body.code]).toEqual([404, "not_allowed"]);

@@ -212,8 +212,10 @@ export interface ListWorkItemsFilter {
   until?: string;
   /** `closed`: newest-closed first (the time each Todo entered its current status, `updated_at` when the
    *  log has none), ignoring manual rank. For done and cancelled lists, where a leftover rank from the
-   *  Todo's open days and a later comment must not bury recently closed work. */
-  order?: 'closed';
+   *  Todo's open days and a later comment must not bury recently closed work.
+   *  `kept`: the manual order, with the Todos the operator kept (pinned) in front of the rest, so a
+   *  board column pages pinned-first. Rank orders each of the two groups on its own. */
+  order?: 'closed' | 'kept';
   /** Cap rows in SQL (LIMIT) instead of the caller slicing after a full-table load. */
   limit?: number;
   /** Zero-based row offset, applied after the canonical ordering. */
@@ -703,7 +705,9 @@ export function queryWorkItems(filter: ListWorkItemsFilter = {}): WorkItemPage {
   // Relevance leads only when text was given; otherwise the order is byte-identical to before, and it still breaks relevance ties.
   const relevance = textIds ? '(SELECT key FROM json_each(?) WHERE value = work_items.id) ASC, ' : '';
   const orderValues = textIds ? [JSON.stringify(textIds)] : [];
-  const order = filter.order === 'closed' ? CLOSED_ORDER_SQL : '(rank IS NULL) ASC, rank ASC, updated_at DESC';
+  const order = filter.order === 'closed'
+    ? CLOSED_ORDER_SQL
+    : `${filter.order === 'kept' ? `${KEPT_EXISTS_SQL} DESC, ` : ''}(rank IS NULL) ASC, rank ASC, updated_at DESC`;
   const rows = db
     .prepare(`SELECT work_items.*, ${START_AT_COLUMN_SQL}, ${HUMAN_ASSIGNEE_COLUMN_SQL} FROM work_items ${where} ORDER BY ${relevance}${order}, created_at DESC, id ASC LIMIT ? OFFSET ?`)
     .all(...values, ...orderValues, limit, offset) as Record<string, unknown>[];

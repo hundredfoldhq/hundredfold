@@ -255,7 +255,7 @@ describe('automated sessions and the Team directory', () => {
     expect(screen.queryByText('Nightly digest run')).toBeNull()
   })
 
-  it('expands an employee group to its sessions on click', () => {
+  it('expands an agent group to its sessions on click', () => {
     sidebarData.sessions = [
       OWN,
       CHILD,
@@ -775,7 +775,7 @@ describe('Tree view: which roots were started automatically', () => {
     expect(marker('own')).toBeNull()
   })
 
-  it('recognises system employees, dispatch session keys and automated sources, a historical workflow run included', () => {
+  it('recognises system agents, dispatch session keys and automated sources, a historical workflow run included', () => {
     const org = new Map([['todo-dispatcher', { name: 'todo-dispatcher', system: true } as never]])
     expect(isDispatchedRoot({ source: 'web', employee: 'todo-dispatcher', sourceRef: 'web:1' }, org)).toBe(true)
     expect(isDispatchedRoot({ source: 'web', sourceRef: 'delegation:ABC-2:7b0c6f7e' }, new Map())).toBe(true)

@@ -20,6 +20,7 @@ import { announceGateSettled, forgetInterruptedChecks, mayTryAgain, readGate, un
 import type { Session } from "../../../shared/types.js";
 import { ATTEMPTS, ATTEMPTS_COMPLETE, type Attempt } from "./attempts.js";
 import { runHoldCheck, type CheckDeps, type CheckOutcome } from "./run-check.js";
+import { TURN_DID_NOT_END } from "./turn-messages.js";
 import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
 
 /**
@@ -210,7 +211,7 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
       const ended = await endsWithin(sessionId, limitMs);
       const hold = getHold(sessionId);
       // A turn that was still running when the time ran out did not end: that is an error of the turn, not a quiet session.
-      const error = ended ? getSession(sessionId)?.lastError ?? undefined : "the turn did not end in time";
+      const error = ended ? getSession(sessionId)?.lastError ?? undefined : TURN_DID_NOT_END;
       return { ...(error ? { error } : {}), ...(hold?.closedAt ? { closed: true } : {}) };
     },
     answered: turnAnswered,
@@ -219,6 +220,7 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
     engineRead,
     firstAnswerEnded,
     observe: (attempt, what) => logger.info(`Hold check of ${engine} ${version}: ${attempt}: ${what}`),
+    toolCalled: (sessionId) => getMessages(sessionId).some((message) => typeof message.toolCall === "string" && message.toolCall.includes("held_check")),
     toolAnswered: (sessionId) => JSON.stringify(getMessages(sessionId)).includes(HELD_CHECK_ANSWER),
   };
 }

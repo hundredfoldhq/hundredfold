@@ -36,7 +36,7 @@ export function dispositionName(header: string | null): string | null {
 }
 
 function isTextKind(kind: GatewayFileKind): boolean {
-  return kind === "text" || kind === "markdown"
+  return kind === "text" || kind === "markdown" || kind === "html"
 }
 
 function kindFor(mime: string, name: string, size: number | null): GatewayFileKind {

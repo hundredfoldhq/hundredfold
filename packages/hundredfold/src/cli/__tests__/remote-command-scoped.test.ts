@@ -44,14 +44,14 @@ beforeEach(() => {
 });
 
 describe("hundredfold remote status", () => {
-  it("shows a scoped employee's stage directory, and a line naming its department and work area", async () => {
+  it("shows a scoped agent's stage directory, and a line naming its department and work area", async () => {
     await remoteStatus("side-dev");
     expect(hoisted.targets[0]).toMatchObject({ remoteCwd: "/srv/root/.hundredfold-departments/side-project", remoteDepartment: "side-project", remoteWorkArea: "/srv/root/work" });
     expect(output()).toContain("✓ side-dev ci@build-box:/srv/root/.hundredfold-departments/side-project");
     expect(output()).toMatch(/department side-project: .*stage directory; work area \/srv\/root\/work/);
   });
 
-  it("shows an unscoped employee's own directory and no department line", async () => {
+  it("shows an unscoped agent's own directory and no department line", async () => {
     await remoteStatus("eng-dev");
     expect(output()).toContain("✓ eng-dev ci@build-box:/srv/root/eng");
     expect(output()).not.toContain("department ");

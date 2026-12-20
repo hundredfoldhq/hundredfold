@@ -87,7 +87,7 @@ describe("a repeat with no fixed time", () => {
     expect(previews.every((preview) => preview.planned === undefined)).toBe(true);
   });
 
-  it("is a line on its day, as it was, for a repeat that starts its employee and takes none of the person's time", async () => {
+  it("is a line on its day, as it was, for a repeat that starts its agent and takes none of the person's time", async () => {
     await make({ fixedTime: null }, { assignee: "insider", autoStart: true });
     const previews = await previewsOf(MONDAY, "2027-01-06");
     expect(previews.every((preview) => preview.start === null && preview.planned === undefined)).toBe(true);
@@ -239,7 +239,7 @@ describe("a repeat's preferred time and the Todos it made", () => {
     (await expectStatus(call("GET", `/api/work-items/${todoId}/schedule`), 200)) as { autoSchedule: boolean; preferredTime: string | null; preferredFlexMin: number | null };
   const patchSeries = (id: string, template: Record<string, unknown>) => expectStatus(call("PATCH", `/api/calendar/series/${id}`, { template }), 200);
 
-  it("is given to each Todo made, and follows the switch that starts its employee, which takes none of the person's time and gives it back", async () => {
+  it("is given to each Todo made, and follows the switch that starts its agent, which takes none of the person's time and gives it back", async () => {
     const made = await make({}, { preferredTime: "12:30", preferredFlexMin: 120 });
     const todo = made.occurrences[0]!.todoId;
     expect(await fieldsOf(todo)).toMatchObject({ autoSchedule: true, preferredTime: "12:30", preferredFlexMin: 120 });
@@ -258,7 +258,7 @@ describe("a repeat's preferred time and the Todos it made", () => {
     expect(await fieldsOf(todo)).toMatchObject({ autoSchedule: true, preferredTime: "15:00", preferredFlexMin: 120 });
   });
 
-  it("is given to no Todo of a repeat that starts its employee, even when its template carries one", async () => {
+  it("is given to no Todo of a repeat that starts its agent, even when its template carries one", async () => {
     const reply = await call("POST", "/api/calendar/series", {
       board: "platform", template: { title: "Triage", preferredTime: "12:30", preferredFlexMin: 60, ...starting }, rule: { freq: "daily", interval: 1 },
       kind: "must_do", startsOn: MONDAY, stackLimit: 20,

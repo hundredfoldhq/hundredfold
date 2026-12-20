@@ -86,7 +86,7 @@ function appendTopLevelRoster(lines: string[], employee: Employee | undefined, r
     }
   }
   appendRosterGroup(lines, {
-    heading: "Top-level employees",
+    heading: "Top-level agents",
     names: byStanding(topLevelRosterNames(hierarchy, employee), hierarchy),
     cap: compact ? 6 : 20,
     includeEngine: true,
