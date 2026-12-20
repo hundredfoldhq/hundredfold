@@ -127,16 +127,20 @@ const agentName = (employee: string, employees: Employee[]): string => employees
 
 const isPersonal = (board: string, boards: BoardOption[]): true | undefined => (boards.some((option) => option.value === board && option.personal) ? true : undefined)
 
-/** Whom its Todos go to. That is the operator's to say: a board member sees who it is, and may take them off. */
+/** Whom a board member may name: their own agents, on their personal board. Anywhere else a member sees who it is, and may take them off. */
+const memberChooses = (member: boolean, board: string, boards: BoardOption[]): boolean => !member || isPersonal(board, boards) === true
+
+/** Whom its Todos go to. That is the operator's to say: a board member sees who it is and may take them off, and names one of their own on their personal board. */
 function AgentRow({ form, board, boards, change, row, pick }: GroupProps) {
   const member = useMember() !== null
+  const chooses = memberChooses(member, board, boards)
   const employees = useOrg().data?.employees ?? []
   const state = row("agent")
-  if (member && !form.employee && !form.was.employee) return null
+  if (!chooses && !form.employee && !form.was.employee) return null
   const name = agentName(form.employee, employees)
   return (
     <ValueRow
-      {...state} label="Agent" name={`Agent, ${name || "No agent"}`} readOnly={member} autoFocusFirst={false}
+      {...state} label="Agent" name={`Agent, ${name || "No agent"}`} readOnly={!chooses} autoFocusFirst={false}
       picker={(
         <AssigneePickerContent
           detail={{ workItem: { assignee: form.employee || null, department: board, personalBoard: isPersonal(board, boards) } }} employees={employees} sheet={state.mobile}
@@ -192,14 +196,16 @@ export const START_HELP = "A change starts nobody at that moment. A Must-do star
 
 /**
  * Start the agent on each Todo (call C89): at its time, or as its day begins. It takes none of the person's time, so it is a line on
- * its day and not a block. Whom it starts is the operator's to say, so a board member is offered the switch only to turn it off.
+ * its day and not a block. Whom it starts is the operator's to say, so a board member is offered the switch only to turn it off, and
+ * with it on their personal board, where they name one of their own agents.
  */
-function DispatchGroup({ form, change }: GroupProps) {
+function DispatchGroup({ form, change, board, boards }: GroupProps) {
   const member = useMember() !== null
-  if (member && !form.start) return null
+  const chooses = memberChooses(member, board, boards)
+  if (!chooses && !form.start) return null
   return (
     <>
-      <RailKicker later>{member ? "Start" : "Dispatch"}</RailKicker>
+      <RailKicker later>{chooses ? "Dispatch" : "Start"}</RailKicker>
       <div className="flex min-h-[34px] items-center gap-[9px] text-[length:var(--text-subheadline)]">
         <span className="min-w-0 flex-1 font-medium text-[var(--text-primary)]">Start them on each one</span>
         <ToggleSwitch checked={form.start} onChange={(start) => change({ start })} ariaLabel="Start them on each one" />

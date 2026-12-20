@@ -419,12 +419,14 @@ repeat's set time, or as the day begins in your calendar's time zone when it has
   repeats with no set time), and in the calendar's reply a preview of one has no `start` and `end` but `startsAt`.
 - On a **personal board** the agent must be one of that board's own agents, else the repeat is refused when saved
   (`409 personal_board`). An outside agent is never started on a personal board. On the calendar of a board member a repeat
-  starts only that member's own agent. Nobody can set one up yet (a member may not name an agent on a repeat, and the operator may not
-  use a member's calendar), so a repeat there makes its Todos and starts nobody.
+  starts only that member's own agent. A member sets one up on their **own personal board** (`template.assignee` one of their own agents, and
+  `template.autoStart`); any other agent, on that board or another, stays refused (`400`, "the operator's to set"), and the operator may not use a member's
+  calendar. When it fires, the start is judged as the member's own Start is: it needs their assistants turned on, a model and an engine that can take the turn,
+  and room under their limit. If it cannot, the reason is on the Todo, once, and nothing starts.
 - If the Todo has been moved to a board its person may not write on, or given to another person's own agent, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own agent cannot make a repeat that starts it either (`409 personal_employee`).
 - It acts for nobody, as every start by a schedule does.
 
-**In the repeat's editor** the switch is **Start them on each one**, under **Dispatch**, and whom it starts is the **Agent** under **Properties** (on a personal board, only that board's own agents are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member sees the switch only to turn it off, since whom it starts is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
+**In the repeat's editor** the switch is **Start them on each one**, with the **Agent** to start beside it (on a personal board, only that board's own agents are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member is offered the switch, and their own agents, on their personal board; on any other board they see it only to turn it off, since whom it starts there is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
 
 **On the calendar** each start is a line on its day, never a block: in the week, the sidebar and a phone's day it is in the row above the hours, which is called **Starts** while everything in it is a start; in the month and the phone's list it is a line of its day. It says whom it starts and when (`starts Ada at 09:30`, or `as the day begins`) in its name, and a repeat to come, with no Todo yet, says when it will start. A repeat's day with a Todo that starts is that one line, not two.
 
@@ -1269,7 +1271,7 @@ They can do everything on this page with it, except ask a company agent in a cha
 client. Some parts also depend on their role on a board:
 
 - **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of
-  the board can change them; a viewer can only read them. The start and due dates are the operator's to set.
+  the board can change them; a viewer can only read them. The start and due dates are the operator's to set, with one exception: on their own personal board a member can **clear** a Todo's start date (the **×** on the Start date row), which a repeating Todo's next Todo was made with. Pressing **Start** on such a Todo before its day starts their employee now, as Dispatch does for the operator, and takes the schedule and the date with it.
 - **Repeating Todos** need a board where they are a collaborator or owner. Their personal board always works. One that is a sub-Todo of a Todo needs them to read that Todo and be able to add to its board, and stops if they lose either.
 - **Reopening a skipped Todo.** **Reopen** is on the page of a Todo that was skipped on their own calendar. It is not there
   once the operator has assigned the Todo to an agent, or for one that was cancelled by hand or closed with its repeating

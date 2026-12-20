@@ -514,7 +514,7 @@ describe("the series editor", () => {
     expect(calls.patchSeries.mock.calls[1]![1].template).not.toHaveProperty("assignee")
   })
 
-  it("offers a board member the switch only to turn it off, and no choice of whom", async () => {
+  it("offers a board member the switch only to turn it off, and no choice of whom, on a board that is not their personal one", async () => {
     who.member = true
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review" } })])
     expect(within(await openEditor(/Weekly review, repeating\./)).queryByRole("switch", { name: "Start them on each one" })).toBeNull()
@@ -525,6 +525,19 @@ describe("the series editor", () => {
     // Who it is, and no way to choose another.
     expect(within(dialog).getByTestId("series-agent").textContent).toContain("Ada")
     expect(within(dialog).queryByRole("button", { name: /^Agent/ })).toBeNull()
+  })
+
+  it("offers a board member the switch on their personal board, with their own agents and nobody else's", async () => {
+    who.member = true
+    show(<SidebarDay />, [seriesFixture({ board: "mine", template: { title: "Weekly review" } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
+    openRow(dialog, /^Agent/)
+    expect(within(dialog).getAllByTestId(/^assignee-option-/).map((option) => option.getAttribute("data-testid")!.replace("assignee-option-", ""))).toEqual(["mia"])
+    fireEvent.click(within(dialog).getByTestId("assignee-option-mia"))
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: "mia", autoStart: true })
   })
 
   it("stops starting anyone when the agent it starts is taken off", async () => {

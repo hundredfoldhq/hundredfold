@@ -219,6 +219,11 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const cancelScheduledDispatch = useCallback(() => {
     void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
   }, [pickers, announce])
+  // A member takes the start date off a Todo of their own personal board (a repeating Todo's next one is made with its day): the same write, and the
+  // gateway drops any arm with it. Setting a date stays the operator's.
+  const clearStartDate = useCallback(() => {
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Start date cleared") })
+  }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`), onRefused: announce })
 
@@ -268,6 +273,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       dispatchPending={dispatchTodo.isPending}
       onDispatch={caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined}
       onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
+      onClearStartDate={caps.memberMode && item?.personalBoard && item.status === "backlog" ? clearStartDate : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}
     />
