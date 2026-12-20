@@ -289,7 +289,7 @@ see the repeating Todo is told nothing of it.
 4. If it has to be at a set time, choose a **Fixed time**. If it only needs to be near one, choose a **Preferred time** and how far
    it may move (see [Give a Todo a preferred time](#give-a-todo-a-preferred-time)). Otherwise the calendar finds the time. A repeat
    has one of the two: saving one clears the other.
-5. Press **Save**.
+5. Press **Save**. It takes a time or a length you typed in a field's list and have not set there. One it cannot use stops the save, which says which it is.
 
 It is laid out as a Todo's page is, with the same properties beside it: **Priority**, **Agent**, and under **Schedule** the
 **Estimate**, **Min chunk** (or **Don't split it**), **Daily cap**, **Hours** and **Deadline type** that each Todo it makes is given

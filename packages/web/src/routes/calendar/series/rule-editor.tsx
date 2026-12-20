@@ -4,7 +4,7 @@ import type { Weekday } from "@/lib/calendar-api"
 import { TimeField } from "@/routes/todos/pickers/time-field"
 import { MonthGrid } from "@/routes/todos/pickers/month-grid"
 import { PickerNote, PickerRow } from "@/routes/todos/pickers/picker-shell"
-import { FIXED_CLEARS_PREFERRED, FixedRow, inputClass } from "@/routes/todos/task-page/schedule/editors"
+import { FIXED_CLEARS_PREFERRED, FixedRow, inputClass, timeProblem, type Typed } from "@/routes/todos/task-page/schedule/editors"
 import { useState } from "react"
 import type { RepeatFreq, SeriesForm } from "./series-form"
 import { WEEKDAYS } from "./series-text"
@@ -76,17 +76,31 @@ export function DayEditor({ value, min, today, name, none, sheet, onPick }: {
   )
 }
 
+/** A fixed time lets go of the preferred one; none leaves it. */
+const fixedAt = (fixedTime: string): Partial<SeriesForm> => (fixedTime ? { fixedTime, preferredTime: "" } : { fixedTime })
+
 /** The time of day each one is at. Its day is its own, so unlike a Todo's fixed time it is an hour alone. */
-export function FixedTimeOfDay({ form, zone, sheet, onPick }: { form: SeriesForm; zone: string; sheet: boolean; onPick: (fixedTime: string) => void }) {
+export function FixedTimeOfDay({ form, zone, sheet, onPick, onTyped }: {
+  form: SeriesForm
+  zone: string
+  sheet: boolean
+  onPick: (patch: Partial<SeriesForm>) => void
+  onTyped: (typed: Typed<Partial<SeriesForm>>) => void
+}) {
   const [time, setTime] = useState(form.fixedTime)
-  const problem = /^\d{2}:\d{2}$/.test(time) && Number(time.slice(3)) % 5 === 0 ? undefined : "Choose a time, in steps of 5 minutes."
+  const problem = timeProblem(time)
+  const type = (next: string) => {
+    setTime(next)
+    const wrong = next === "" ? undefined : timeProblem(next)
+    onTyped(wrong ? { text: next, problem: wrong } : { patch: fixedAt(next) })
+  }
   return (
     <>
-      <FixedRow label="Start"><TimeField value={time} onChange={setTime} data-testid="series-fixed-time" className={inputClass(sheet)} /></FixedRow>
+      <FixedRow label="Start"><TimeField value={time} onChange={type} data-testid="series-fixed-time" className={inputClass(sheet)} /></FixedRow>
       <PickerNote>{problem ?? `Time zone: ${zone}`}</PickerNote>
       {form.preferredTime && <PickerNote>{FIXED_CLEARS_PREFERRED}</PickerNote>}
-      <PickerRow sheet={sheet} label="Save fixed time" disabled={problem !== undefined} onSelect={() => onPick(time)} testId="series-fixed-save" />
-      {form.fixedTime && <PickerRow sheet={sheet} label="Clear fixed time" onSelect={() => onPick("")} testId="series-fixed-clear" />}
+      <PickerRow sheet={sheet} label="Save fixed time" disabled={problem !== undefined} onSelect={() => onPick(fixedAt(time))} testId="series-fixed-save" />
+      {form.fixedTime && <PickerRow sheet={sheet} label="Clear fixed time" onSelect={() => onPick(fixedAt(""))} testId="series-fixed-clear" />}
     </>
   )
 }

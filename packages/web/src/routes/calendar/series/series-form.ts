@@ -1,5 +1,6 @@
 import type { SeriesInput, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
 import { DEFAULT_FLEX } from "@/lib/preferred-time"
+import type { Typed } from "@/routes/todos/task-page/schedule/editors"
 import type { RepeatSchedule } from "@/routes/todos/task-page/schedule/fields"
 
 /* A repeating Todo as its editor holds it, and as the gateway is sent it. */
@@ -23,6 +24,8 @@ const PLAIN: TemplateFields = {
 }
 
 export interface SeriesForm extends TemplateFields {
+  /** What is typed in a row's picker and not set there, by row: Save may be pressed first, and is not to lose it. */
+  typed: Readonly<Record<string, Typed<Partial<SeriesForm>>>>
   /** The template's fields as the editor was opened with them. */
   was: TemplateFields
   title: string
@@ -81,7 +84,7 @@ const blankForm = (today: string, board: string, parentId: string): SeriesForm =
   preferredTime: "", preferredFlex: String(DEFAULT_FLEX), preferredWas: false,
   // Left out, both are the owner's configured defaults.
   estimateMin: null, startsOn: today, endsOn: "", stackLimit: "", paused: false,
-  ...PLAIN, was: PLAIN,
+  ...PLAIN, was: PLAIN, typed: {},
 })
 
 /**
@@ -89,7 +92,7 @@ const blankForm = (today: string, board: string, parentId: string): SeriesForm =
  * say, so a board member's begins with nobody.
  */
 export function asNew(form: SeriesForm, member: boolean): SeriesForm {
-  return { ...form, ...(member ? { employee: "", start: false } : {}), was: PLAIN, parentWas: false, preferredWas: false }
+  return { ...form, ...(member ? { employee: "", start: false } : {}), was: PLAIN, parentWas: false, preferredWas: false, typed: {} }
 }
 
 /** Where an existing repeat is made. One on a board its owner lost can only go to another, so none is chosen for it. */
@@ -118,8 +121,22 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     paused: series.paused,
     ...was,
     was,
+    typed: {},
   }
 }
+
+/** What is typed in a row's picker now; undefined for nothing. */
+export function typedIn(form: SeriesForm, row: string, typed?: Typed<Partial<SeriesForm>>): Pick<SeriesForm, "typed"> {
+  const { [row]: _, ...rest } = form.typed
+  return { typed: typed ? { ...rest, [row]: typed } : rest }
+}
+
+/** The form with what is typed in its pickers set in it. What cannot be used stays typed, for Save to say so. */
+export function takeTyped(form: SeriesForm): SeriesForm {
+  return Object.entries(form.typed).reduce((taken, [row, typed]) => ("patch" in typed ? { ...taken, ...typed.patch, ...typedIn(taken, row) } : taken), form)
+}
+
+const typedProblem = ({ typed }: SeriesForm): string | undefined => Object.values(typed).flatMap((one) => ("problem" in one ? [one.problem] : []))[0]
 
 const whole = (text: string): number | undefined => (/^\d+$/.test(text.trim()) ? Number(text) : undefined)
 
@@ -192,7 +209,7 @@ function placement(form: SeriesForm): Pick<SeriesInput, "board" | "parentId"> {
 
 /** The body for the gateway, or what is wrong with the form. */
 export function seriesInput(form: SeriesForm): SeriesInput | string {
-  const problem = problemWith(form)
+  const problem = problemWith(form) ?? typedProblem(form)
   if (problem) return problem
   const rule = ruleOf(form)
   if (typeof rule === "string") return rule

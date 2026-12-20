@@ -9,7 +9,7 @@ import { TaskDescription } from "@/routes/todos/task-page/task-document"
 import { repeatText } from "@/routes/todos/task-page/schedule/repeat-line"
 import { CalendarDialog, EditorError } from "../editors/calendar-dialog"
 import { useCalendarWrite } from "../use-calendar"
-import { asNew, laterTime, ruleOf, seriesForm, seriesInput, type SeriesForm } from "./series-form"
+import { asNew, laterTime, ruleOf, seriesForm, seriesInput, takeTyped, type SeriesForm } from "./series-form"
 import { SeriesFrame } from "./series-frame"
 import { SeriesRail, type Change } from "./series-rail"
 import { useSeriesBoards, type BoardOption } from "./use-series-boards"
@@ -117,8 +117,8 @@ export function SeriesEditor(props: EditorProps) {
 function useSeriesForm(series: SeriesWire | undefined, day: string, seed: SeriesForm | undefined, parent: ParentTodo | undefined) {
   const [opened] = useState(() => seed ?? seriesForm(series, day, parent?.board ?? "", parent?.id ?? ""))
   const [form, setForm] = useState(opened)
-  const change: Change = (patch) => setForm((current) => ({ ...current, ...patch }))
-  return { form, change, opened, changed: seed !== undefined || form !== opened }
+  const change: Change = (patch) => setForm((current) => ({ ...current, ...(typeof patch === "function" ? patch(current) : patch) }))
+  return { form, change, changed: seed !== undefined || form !== opened }
 }
 
 const NO_TODOS: ReadonlySet<string> = new Set()
@@ -139,7 +139,7 @@ function Name({ form, change, onEnter }: { form: SeriesForm; change: Change; onE
         placeholder="Weekly review"
         value={form.title}
         onChange={(event) => change({ title: event.target.value })}
-        className="-mx-2 w-[calc(100%+16px)] rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-0.5 text-[length:var(--text-title2)] font-bold text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-quaternary)] hover:bg-[var(--fill-quaternary)] focus:bg-[var(--fill-quaternary)]"
+        className="-mx-2 w-[calc(100%+16px)] rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-0.5 text-[length:var(--text-title2)] font-bold text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-quaternary)] hover:bg-[var(--fill-quaternary)] focus:bg-[var(--fill-quaternary)] max-[700px]:min-h-11"
       />
       {typeof rule !== "string" && <p data-testid="series-summary" className="mt-1 text-[13px] text-[var(--text-secondary)]">{repeatText({ rule, fixedTime: form.fixedTime || null, preferredTime: form.preferredTime || null, paused: form.paused })}</p>}
     </form>
@@ -164,11 +164,12 @@ function Foot({ series, saving, onClose, onSave }: { series: SeriesWire | undefi
 function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
   const boards = useSeriesBoards(owner)
   const isDark = useIsDark()
-  const { form, change, opened, changed } = useSeriesForm(series, day, seed, parent)
+  const { form, change, changed } = useSeriesForm(series, day, seed, parent)
   const saving = useSeriesSave(series, owner, onClose)
   if (saving.left > 0) return <LeftOpen left={saving.left} sheet={sheet} onClose={onClose} />
-  const placed = { ...form, board: boardOf(form, boards) }
+  const placed = { ...takeTyped(form), board: boardOf(form, boards) }
   const save = () => { if (!saving.pending) saving.save(placed) }
+  const describe = (body: string) => change({ body: body || null })
   return (
     <SeriesFrame
       title={series ? "Edit repeating Todo" : "New repeating Todo"} sheet={sheet} changed={changed} onClose={onClose}
@@ -176,12 +177,12 @@ function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }:
       rail={(
         <SeriesRail
           form={form} change={change} series={series} board={placed.board} boards={boards} owner={owner} own={ownTodos(series)} sheet={sheet}
-          parentTitle={parent?.id === opened.parentId ? parent?.title : undefined} onAnother={() => saving.save(placed, () => onAnother(placed))}
+          parentTitle={parent?.id === form.parentId ? parent?.title : undefined} onAnother={() => saving.save(placed, () => onAnother(placed))}
         />
       )}
       foot={<Foot series={series} saving={saving} onClose={onClose} onSave={save} />}
     >
-      <TaskDescription todoId="repeat" body={form.body} editable isDark={isDark} contributed={false} onCommit={(body) => change({ body: body || null })} />
+      <TaskDescription todoId="repeat" body={form.body} editable isDark={isDark} contributed={false} onCommit={describe} onDraft={describe} />
       {series && <ChangeNote lost={series.private} waiting={series.atRisk?.waiting ?? 0} />}
     </SeriesFrame>
   )

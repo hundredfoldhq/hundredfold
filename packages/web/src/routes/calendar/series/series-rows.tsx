@@ -1,10 +1,10 @@
-import { PickerPopover, PickerSheet } from "@/routes/todos/pickers/picker-shell"
+import { PickerPopover, PickerSheet, type PickerClose } from "@/routes/todos/pickers/picker-shell"
 import { RailRow } from "@/routes/todos/task-page/rail-rows"
 import { ToggleSwitch } from "@/routes/settings/shared"
 
 /* The rows of a repeating Todo's rail that the Todo rail writes out by hand: the same row, and the same shell for its picker. */
 
-export interface RowState { id: string; mobile: boolean; open: boolean; onOpenChange: (open: boolean) => void }
+export interface RowState { id: string; mobile: boolean; open: boolean; onOpenChange: (open: boolean, by?: "escape") => void }
 
 /** A row that shows its value alone, as Priority, Agent and Parent do on a Todo, with its picker over it or in a sheet. */
 export function ValueRow({ id, mobile, open, onOpenChange, label, name, quiet, readOnly, autoFocusFirst, aside, picker, children }: RowState & {
@@ -20,11 +20,13 @@ export function ValueRow({ id, mobile, open, onOpenChange, label, name, quiet, r
   picker: React.ReactNode
   children: React.ReactNode
 }) {
-  const close = () => onOpenChange(false)
+  const close: PickerClose = (by) => onOpenChange(false, by)
   const testId = `series-picker-${id}`
   return (
     <div className="relative">
-      <RailRow quiet={quiet} testId={`series-${id}`} label={name} onOpen={readOnly ? undefined : () => onOpenChange(!open)} open={open}>{children}</RailRow>
+      <RailRow quiet={quiet} testId={`series-${id}`} label={name} onOpen={readOnly ? undefined : () => onOpenChange(!open)} open={open}>
+        <span className="flex min-w-0 flex-1 items-center gap-2 max-[700px]:min-h-11">{children}</span>
+      </RailRow>
       {aside}
       {open && !readOnly && (mobile
         ? <PickerSheet title={label} onClose={close} testId={testId}>{picker}</PickerSheet>

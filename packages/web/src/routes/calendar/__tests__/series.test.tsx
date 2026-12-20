@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { isValidElement } from "react"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router-dom"
+import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-dom"
 import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockWire, CalendarWire, PreviewWire, SeriesWire, StartWire } from "@/lib/calendar-api"
@@ -53,15 +53,16 @@ const block = (patch: Partial<BlockWire>): BlockWire => ({
 
 let client: QueryClient
 
-/** `series` is what the list holds, or the error reading it fails with, or a promise that never settles for one still loading. */
-function show(view: React.ReactNode, series: SeriesWire[] | Error | Promise<never>, data: Partial<CalendarWire> = {}) {
+/** `series` is what the list holds, or the error reading it fails with, or a promise that never settles for one still loading.
+ *  `app` is the app's own kind of router, which leaving the page can be held back in. */
+function show(view: React.ReactNode, series: SeriesWire[] | Error | Promise<never>, data: Partial<CalendarWire> = {}, app = false) {
   calls.getCalendar.mockResolvedValue(calendarFixture(data))
   if (Array.isArray(series)) calls.getSeries.mockResolvedValue({ owner: "@operator", series })
   else calls.getSeries.mockImplementation(() => (series instanceof Error ? Promise.reject(series) : series))
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>{view}</MemoryRouter>
+      {app ? <RouterProvider router={createMemoryRouter([{ path: "/calendar", element: view }], { initialEntries: ["/calendar"] })} /> : <MemoryRouter>{view}</MemoryRouter>}
     </QueryClientProvider>,
   )
   if (isValidElement(view) && view.type === SidebarDay) void openLists()
@@ -586,6 +587,77 @@ describe("the series editor", () => {
     fireEvent.keyDown(typed, { key: "Enter" })
     expect(within(dialog).getByRole("button", { name: "Min chunk, 45m" })).toBeTruthy()
   })
+
+  /** A picker's field typed into, with nothing in the picker pressed. */
+  const typeIn = (dialog: HTMLElement, row: RegExp, field: string, text: string) => {
+    openRow(dialog, row)
+    fireEvent.change(within(dialog).getByTestId(field), { target: { value: text } })
+  }
+  const TYPED = [
+    { what: "a fixed time", row: /^Fixed time/, field: "series-fixed-time", text: "08:00", sent: { fixedTime: "08:00" }, wrong: "8x", problem: "Fixed time: Choose a time, in steps of 5 minutes." },
+    { what: "a preferred time", row: /^Preferred time/, field: "schedule-preferred-time", text: "08:00", sent: { template: expect.objectContaining({ preferredTime: "08:00", preferredFlexMin: 60 }) }, wrong: "noon", problem: "Preferred time: Choose a time, in steps of 5 minutes." },
+    { what: "a min chunk", row: /^Min chunk/, field: "schedule-duration", text: "45m", sent: { template: expect.objectContaining({ minChunkMin: 45, noChunks: false }) }, wrong: "9h", problem: "Min chunk: Write a length like 45m or 1h 30m, from 5m to 8h." },
+  ]
+
+  it.each(TYPED)("saves $what still being typed in its picker", async ({ row, field, text, sent }) => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", noChunks: true } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    typeIn(dialog, row, field, text)
+    expect(within(dialog).getByTestId(field)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining(sent)))
+  })
+
+  it.each(TYPED)("stops Save for $what it cannot use, says which, and takes the right one after it", async ({ row, field, text, sent, wrong, problem }) => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", noChunks: true } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    typeIn(dialog, row, field, wrong)
+    // As a press does: it closes the picker before it is Save's.
+    const save = within(dialog).getByRole("button", { name: "Save" })
+    fireEvent.pointerDown(save)
+    expect(within(dialog).queryByTestId(field)).toBeNull()
+    expect(within(dialog).getByRole("button", { name: row }).getAttribute("aria-label")).toContain(`Can't use “${wrong}”`)
+    fireEvent.click(save)
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(problem)
+    expect(calls.patchSeries).not.toHaveBeenCalled()
+    typeIn(dialog, row, field, text)
+    fireEvent.click(save)
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining(sent)))
+  })
+
+  it("takes what was typed when its picker is left for another row, and lets it go on Escape", async () => {
+    show(<SidebarDay />, [seriesFixture()])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    typeIn(dialog, /^Min chunk/, "schedule-duration", "45m")
+    openRow(dialog, /^Daily cap/)
+    expect(within(dialog).getByRole("button", { name: "Min chunk, 45m" })).toBeTruthy()
+    fireEvent.change(within(dialog).getByTestId("schedule-duration"), { target: { value: "3h" } })
+    fireEvent.keyDown(within(dialog).getByTestId("schedule-duration"), { key: "Escape" })
+    expect(within(dialog).queryByTestId("schedule-duration")).toBeNull()
+    expect(within(dialog).getByRole("button", { name: "Daily cap, No cap" })).toBeTruthy()
+  })
+
+  it("holds the description as it is typed: Save has it before it is left, and the editor counts as changed", async () => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    // A table is edited as its own markdown, in a plain field that a test can type in.
+    const table = "| a | b |\n| --- | --- |\n| 1 | 2 |"
+    setCalendarUi({ focusSeries: "ser_1" })
+    show(<DesktopCalendar withLists={false} />, [seriesFixture({ template: { title: "Weekly review", body: table } })], {}, true)
+    const dialog = await screen.findByRole("dialog", { name: "Edit repeating Todo" })
+    const closing = () => { const event = new Event("beforeunload", { cancelable: true }); act(() => { window.dispatchEvent(event) }); return event.defaultPrevented }
+    expect(closing()).toBe(false)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit description" }))
+    const field = await within(dialog).findByTestId("task-body-raw-edit", {}, { timeout: 15_000 })
+    fireEvent.change(field, { target: { value: `${table}\n\nAnd a line` } })
+    expect(closing()).toBe(true)
+    // It is still being typed in: following the form has not swapped the field out.
+    expect(within(dialog).getByTestId("task-body-raw-edit")).toBe(field)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    expect(calls.patchSeries.mock.calls[0]![1].template.body).toBe(`${table}\n\nAnd a line`)
+  }, 20_000)
 
   it("is laid out as a Todo's page is: the title and description beside a rail in the Todo rail's groups", async () => {
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", body: "What went well" } })])

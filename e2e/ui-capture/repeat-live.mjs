@@ -28,8 +28,8 @@ function check(what, got, wanted) {
 }
 
 const browser = await firefox.launch()
-async function open(viewport, theme) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: 'reduce', extraHTTPHeaders: headers })
+async function open(viewport, theme, more = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, colorScheme: theme, reducedMotion: 'reduce', extraHTTPHeaders: headers, ...more })
   await context.addInitScript((shown) => { localStorage.setItem('hundredfold-onboarded', 'true'); localStorage.setItem('hundredfold-theme', shown) }, theme)
   return context.newPage()
 }
@@ -129,6 +129,62 @@ try {
   check('Escape over an open picker', standing, { picker: 0, editor: 1 })
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
+
+  // Typed in a picker and not set there: Save has it all the same, and what it cannot use stops it.
+  const newRepeat = async (on, title) => {
+    await on.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' })
+    await on.getByRole('button', { name: 'Add to the calendar' }).click()
+    await on.getByRole('menuitem', { name: /Repeating Todo/ }).click()
+    const made = on.getByRole('dialog', { name: 'New repeating Todo' })
+    if (title) await made.getByLabel('Title').fill(title)
+    return made
+  }
+  const titled = async (title) => (await call('GET', '/api/calendar/series')).series.find((series) => series.template.title === title)
+  for (const [title, row, field, wrong, text, read] of [
+    ['Typed fixed', 'rail-schedule-fixed', 'series-fixed-time', '8x', '08:00', (series) => ({ value: series?.fixedTime })],
+    ['Typed preferred', 'rail-schedule-preferred', 'schedule-preferred-time', 'noon', '08:00', (series) => ({ value: series?.template.preferredTime })],
+    ['Typed chunk', 'rail-schedule-chunk', 'schedule-duration', '9h', '45m', (series) => ({ value: series?.template.minChunkMin })],
+  ]) {
+    const form = await newRepeat(page, title)
+    const save = form.getByRole('button', { name: 'Save', exact: true })
+    await form.getByTestId(row).click()
+    await form.getByTestId(field).fill(wrong)
+    await save.click()
+    await form.getByRole('alert').waitFor()
+    if (field === 'series-fixed-time') await shot(page, 'editor-cannot-use')
+    check(`${title}, one it cannot use`, { row: await form.getByTestId(row).getAttribute('aria-label'), saved: Boolean(await titled(title)) }, { row: `${{ fixed: 'Fixed time', preferred: 'Preferred time', chunk: 'Min chunk' }[title.slice(6)]}, Can't use “${wrong}”`, saved: false })
+    await form.getByTestId(row).click()
+    await form.getByTestId(field).fill(text)
+    await save.click()
+    await form.waitFor({ state: 'detached' })
+    check(title, read(await titled(title)), { value: text === '45m' ? 45 : text })
+  }
+
+  // The description alone is something to lose, from its first letter.
+  const describe = async (on, form, how, text) => {
+    await form.getByTestId('task-body-read')[how]()
+    await on.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'task-body-editor')
+    await on.keyboard.type(text)
+  }
+  await describe(page, await newRepeat(page), 'click', 'a')
+  await page.locator('a[href="/todos"]').first().evaluate((el) => el.click())
+  await page.getByRole('alertdialog', { name: 'Leave the calendar?' }).waitFor()
+  check('leaving with only a description typed', { path: new URL(page.url()).pathname }, { path: '/calendar' })
+  await page.getByRole('button', { name: 'Leave', exact: true }).click()
+  await page.waitForURL('**/todos')
+  // And in one opened from a Todo's page, which nothing on the calendar holds.
+  await describe(page, await openRepeat(page), 'click', 'a')
+  await page.locator('a[href="/todos"]').first().evaluate((el) => el.click())
+  await page.getByRole('alertdialog', { name: 'Leave the calendar?' }).waitFor()
+  check('and in the one opened from a Todo', { path: new URL(page.url()).pathname }, { path: '/calendar' })
+
+  // By touch in Firefox, a press on Save does not take the focus out of the description first.
+  const touch = await open({ width: 390, height: 844 }, 'light', { hasTouch: true })
+  const tapped = await openRepeat(touch)
+  await describe(touch, tapped, 'tap', ' And home.')
+  await tapped.getByRole('button', { name: 'Save', exact: true }).tap()
+  await tapped.waitFor({ state: 'detached' })
+  check('a description saved by touch', (await seriesOf(before.id)).template, { body: 'Around the park and back. And home.' })
 
   const night = await open(DESKTOP, 'dark')
   await openRepeat(night)

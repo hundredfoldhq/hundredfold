@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { CornerDownRight, UserRound } from "@/components/ui/icon"
@@ -7,6 +7,7 @@ import { useMember } from "@/hooks/use-principal"
 import type { Employee } from "@/lib/api"
 import type { SeriesWire } from "@/lib/calendar-api"
 import { DEFAULT_FLEX, preferredValue } from "@/lib/preferred-time"
+import type { SchedulePatchWire } from "@/lib/todo-schedule-api"
 import { formatTodoDate } from "@/lib/todo-dates"
 import { priorityLabel } from "@/lib/todos"
 import { ToggleSwitch } from "@/routes/settings/shared"
@@ -14,14 +15,14 @@ import { AssigneePickerContent, PriorityPickerContent } from "@/routes/todos/pic
 import { RemoveButton } from "@/routes/todos/task-page/label-chip"
 import { ParentPicker } from "@/routes/todos/task-page/parent-rail-row"
 import { RailKicker, RailPriorityBars } from "@/routes/todos/task-page/rail-rows"
-import { ChoiceEditor, PreferredTimeEditor } from "@/routes/todos/task-page/schedule/editors"
+import { ChoiceEditor, PreferredTimeEditor, type Typed } from "@/routes/todos/task-page/schedule/editors"
 import { FieldRow } from "@/routes/todos/task-page/schedule/field-row"
 import { repeatFields, type ScheduleField } from "@/routes/todos/task-page/schedule/fields"
 import { useCalendarSchedules } from "@/routes/todos/task-page/schedule/use-todo-schedule"
 import { useTodoById } from "@/routes/todos/use-todos"
 import { useToday } from "../use-calendar"
 import { DayEditor, FixedTimeOfDay, RuleEditor } from "./rule-editor"
-import { laterTime, ruleOf, type SeriesForm } from "./series-form"
+import { laterTime, ruleOf, takeTyped, typedIn, type SeriesForm } from "./series-form"
 import { NumberRow, RowNote, ToggleRow, ValueRow, type RowState } from "./series-rows"
 import { kindHint, KIND_LABEL, ruleText } from "./series-text"
 import type { BoardOption } from "./use-series-boards"
@@ -33,7 +34,7 @@ import type { BoardOption } from "./use-series-boards"
 /** Sub-Todos nest this many levels below a root, so a Todo at this depth can take none. */
 const DEPTH_CAP = 3
 
-export type Change = (patch: Partial<SeriesForm>) => void
+export type Change = (patch: Partial<SeriesForm> | ((form: SeriesForm) => Partial<SeriesForm>)) => void
 
 export interface SeriesRailProps {
   form: SeriesForm
@@ -53,21 +54,42 @@ export interface SeriesRailProps {
 }
 
 type Rows = (id: string) => RowState
-interface GroupProps extends SeriesRailProps { row: Rows; pick: Change }
+/** Told of what is typed in a row's picker, which the form holds until it is set or let go. */
+type Typing = (id: string, label: string) => (typed: Typed<Partial<SeriesForm>> | undefined) => void
+interface GroupProps extends SeriesRailProps { row: Rows; pick: (patch: Partial<SeriesForm>) => void; typing: Typing }
 
 /** One picker is open at a time. Choosing closes it and gives its row the focus back, or the dialog would give it to the title. */
-function useRows(mobile: boolean, change: Change): { rail: React.RefObject<HTMLElement | null>; row: Rows; pick: Change } {
+function useRows({ sheet: mobile, form, change }: SeriesRailProps): Pick<GroupProps, "row" | "pick" | "typing"> & { rail: React.RefObject<HTMLElement | null> } {
   const rail = useRef<HTMLElement>(null)
   const [open, setOpen] = useState<string | null>(null)
-  const close = useCallback(() => {
+  const shut = () => {
     rail.current?.querySelector<HTMLElement>('[aria-haspopup][aria-expanded="true"]')?.focus({ preventScroll: true })
     setOpen(null)
-  }, [])
+  }
+  // A form is changed only by what was typed: opening a row and closing it again is no change.
+  const settle = (how: (form: SeriesForm) => Partial<SeriesForm>) => { if (Object.keys(form.typed).length > 0) change(how) }
   return {
     rail,
-    row: (id) => ({ id, mobile, open: open === id, onOpenChange: (next) => (next ? setOpen(id) : close()) }),
-    pick: (patch) => { change(patch); close() },
+    row: (id) => ({
+      id, mobile, open: open === id,
+      onOpenChange: (next, by) => {
+        if (next) {
+          settle((held) => { const taken = takeTyped(held); return { ...taken, ...typedIn(taken, id) } })
+          return setOpen(id)
+        }
+        settle(by === "escape" ? (held) => typedIn(held, id) : takeTyped)
+        shut()
+      },
+    }),
+    pick: (patch) => { change((held) => ({ ...patch, ...(open ? typedIn(held, open) : {}) })); shut() },
+    typing: (id, label) => (typed) => change((held) => typedIn(held, id, typed && "problem" in typed ? { ...typed, problem: `${label}: ${typed.problem}` } : typed)),
   }
+}
+
+/** A row's value, or what was typed for it that cannot be used: Save says why, and the row says which. */
+function valueOr(form: SeriesForm, row: string, value: string): string {
+  const typed = form.typed[row]
+  return typed && "problem" in typed ? `Can't use “${typed.text}”` : value
 }
 
 function PriorityRow({ form, row, pick }: GroupProps) {
@@ -187,14 +209,18 @@ function DispatchGroup({ form, change }: GroupProps) {
   )
 }
 
+/** A preferred time lets go of the fixed one; none leaves it. */
+const preferredAt = ({ preferredTime, preferredFlexMin }: SchedulePatchWire): Partial<SeriesForm> =>
+  (preferredTime ? { preferredTime, preferredFlex: String(preferredFlexMin), fixedTime: "" } : { preferredTime: "" })
+
 /** Its own hour, or the one it is aimed at: choosing one lets go of the other, which the pickers say. */
-function TimeRows({ form, sheet, row, pick, onAnother }: GroupProps) {
+function TimeRows({ form, sheet, row, pick, typing, onAnother }: GroupProps) {
   const { zone } = useToday()
   const view = { preferredTime: form.preferredTime || null, preferredFlexMin: Number(form.preferredFlex) || DEFAULT_FLEX, fixedStart: form.fixedTime || null }
   return (
     <>
-      <FieldRow {...row("fixed")} label="Fixed time" value={form.fixedTime || "None"} autoFocusFirst={false}>
-        <FixedTimeOfDay form={form} zone={zone} sheet={sheet} onPick={(fixedTime) => pick(fixedTime ? { fixedTime, preferredTime: "" } : { fixedTime })} />
+      <FieldRow {...row("fixed")} label="Fixed time" value={valueOr(form, "fixed", form.fixedTime || "None")} autoFocusFirst={false}>
+        <FixedTimeOfDay form={form} zone={zone} sheet={sheet} onPick={pick} onTyped={typing("fixed", "Fixed time")} />
       </FieldRow>
       {form.fixedTime !== "" && laterTime(form.fixedTime) !== undefined && (
         <div className="pb-1">
@@ -202,10 +228,11 @@ function TimeRows({ form, sheet, row, pick, onAnother }: GroupProps) {
           <RowNote>A repeat has one time. Saves this one and starts another with the same settings, for a second time of day.</RowNote>
         </div>
       )}
-      <FieldRow {...row("preferred")} label="Preferred time" value={preferredValue(form.preferredTime, view.preferredFlexMin)} autoFocusFirst={false} wrap>
+      <FieldRow {...row("preferred")} label="Preferred time" value={valueOr(form, "preferred", preferredValue(form.preferredTime, view.preferredFlexMin))} autoFocusFirst={false} wrap>
         <PreferredTimeEditor
           view={view} zone={zone} sheet={sheet}
-          onPick={({ preferredTime, preferredFlexMin }) => pick(preferredTime ? { preferredTime, preferredFlex: String(preferredFlexMin), fixedTime: "" } : { preferredTime: "" })}
+          onPick={(patch) => pick(preferredAt(patch))}
+          onTyped={(typed) => typing("preferred", "Preferred time")(typed && "patch" in typed ? { patch: preferredAt(typed.patch) } : typed)}
         />
       </FieldRow>
     </>
@@ -214,7 +241,7 @@ function TimeRows({ form, sheet, row, pick, onAnother }: GroupProps) {
 
 /** What the scheduler works each one from, as the Todo rail's Schedule group has it. */
 function ScheduleRows(props: GroupProps) {
-  const { form, owner, sheet, row, pick } = props
+  const { form, owner, sheet, row, pick, typing } = props
   const schedules = useCalendarSchedules(owner)
   return (
     <>
@@ -222,8 +249,8 @@ function ScheduleRows(props: GroupProps) {
       <div data-testid="series-schedule">
         {form.start && <RowNote testId="series-no-time">Its agent starts on each one, so it takes no time on your calendar. Only a fixed time is used, as the time they start.</RowNote>}
         {repeatFields(form, schedules).map((field) => (
-          <FieldRow key={field.key} {...row(field.key)} label={field.label} value={field.value} readOnly={field.readOnly}>
-            <ChoiceEditor field={field} sheet={sheet} onPick={pick} />
+          <FieldRow key={field.key} {...row(field.key)} label={field.label} value={valueOr(form, field.key, field.value)} readOnly={field.readOnly}>
+            <ChoiceEditor field={field} sheet={sheet} onPick={pick} onTyped={typing(field.key, field.label)} />
           </FieldRow>
         ))}
         <TimeRows {...props} />
@@ -283,8 +310,8 @@ function DetailsGroup(props: GroupProps) {
 }
 
 export function SeriesRail(props: SeriesRailProps) {
-  const { rail, row, pick } = useRows(props.sheet, props.change)
-  const group = { ...props, row, pick }
+  const { rail, ...rows } = useRows(props)
+  const group = { ...props, ...rows }
   return (
     <aside ref={rail} data-testid="series-rail" className="relative rounded-[var(--radius-lg)] bg-surface-secondary p-4">
       <RailKicker>Properties</RailKicker>

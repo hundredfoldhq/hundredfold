@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { SeriesInput } from "@/lib/calendar-api"
-import { asNew, seriesForm, seriesInput } from "../series/series-form"
+import { asNew, seriesForm, seriesInput, takeTyped, typedIn } from "../series/series-form"
 import { ruleText, seriesDetail, seriesWarning, stackText } from "../series/series-text"
 import { occurrenceIndex } from "../use-series"
 import { seriesFixture } from "./series-fixtures"
@@ -51,6 +51,16 @@ describe("the series form", () => {
     ["a stack limit of 0", { stackLimit: "0" }, "The stack limit is from 1 to 100"],
     ["an end before the start", { endsOn: "2026-03-01" }, "It cannot end before it starts"],
   ])("refuses %s", (_, patch, message) => expect(seriesInput({ ...filled, ...patch })).toBe(message))
+
+  it("takes what is typed in a picker and not set there, and will not be saved with what it cannot use", () => {
+    const typed = { ...filled, ...typedIn(filled, "fixed", { patch: { fixedTime: "08:00", preferredTime: "" } }) }
+    expect(takeTyped(typed)).toEqual({ ...filled, fixedTime: "08:00" })
+    const wrong = takeTyped({ ...typed, ...typedIn(typed, "cap", { text: "x", problem: "Daily cap: no" }) })
+    expect(wrong).toMatchObject({ fixedTime: "08:00", typed: { cap: { text: "x" } } })
+    expect(seriesInput(wrong)).toBe("Daily cap: no")
+    expect(seriesInput({ ...wrong, ...typedIn(wrong, "cap") })).toMatchObject({ fixedTime: "08:00" })
+    expect(asNew(wrong, false).typed).toEqual({})
+  })
 
   it("names the agent when it starts one, says so when it stops, and says nothing of it otherwise", () => {
     const template = (patch: Partial<typeof filled>) => (seriesInput({ ...filled, ...patch }) as { template: object }).template

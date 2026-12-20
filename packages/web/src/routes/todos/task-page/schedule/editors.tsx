@@ -11,17 +11,34 @@ import type { ScheduleField } from "./fields"
 
 /* The contents of the Schedule group's pickers, shown in the rail's popover or the phone's sheet. */
 
+/** What is typed in a picker and not set yet: what it comes to, or what is wrong with it. */
+export type Typed<P = SchedulePatchWire> = { patch: P } | { text: string; problem: string }
+
 interface EditorProps<P = SchedulePatchWire> {
   sheet: boolean
   onPick: (patch: P) => void
+  /** Told of what is typed as it is typed (undefined for nothing), for a form with a Save of its own that may be pressed first. */
+  onTyped?: (typed: Typed<P> | undefined) => void
 }
 
 export const inputClass = (sheet: boolean) => (sheet ? "!h-11" : undefined)
 
-function DurationEntry<P>({ label, custom, sheet, onPick }: EditorProps<P> & { label: string; custom: NonNullable<ScheduleField<P>["custom"]> }) {
+type Custom<P> = NonNullable<ScheduleField<P>["custom"]>
+
+const lengthAllowed = <P,>(minutes: number | null, { min, max }: Custom<P>): minutes is number => minutes !== null && minutes >= min && minutes <= (max ?? Infinity)
+
+function typedLength<P>(text: string, custom: Custom<P>): Typed<P> | undefined {
+  if (text.trim() === "") return undefined
+  const minutes = parseMinutes(text)
+  if (lengthAllowed(minutes, custom)) return { patch: custom.patch(minutes) }
+  return { text, problem: `Write a length like 45m or 1h 30m${custom.max ? `, from ${formatMinutes(custom.min)} to ${formatMinutes(custom.max)}` : ""}.` }
+}
+
+function DurationEntry<P>({ label, custom, sheet, onPick, onTyped }: EditorProps<P> & { label: string; custom: Custom<P> }) {
   const [text, setText] = useState("")
   const minutes = parseMinutes(text)
-  const valid = minutes !== null && minutes >= custom.min && minutes <= (custom.max ?? Infinity)
+  const valid = lengthAllowed(minutes, custom)
+  const type = (next: string) => { setText(next); onTyped?.(typedLength(next, custom)) }
   const submit = () => { if (valid) onPick(custom.patch(minutes)) }
   return (
     <div className="border-t border-[var(--separator)] px-1.5 pt-2">
@@ -31,7 +48,7 @@ function DurationEntry<P>({ label, custom, sheet, onPick }: EditorProps<P> & { l
         placeholder="Another: 45m or 1h 30m"
         value={text}
         data-testid="schedule-duration"
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => type(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter") submit() }}
         className={inputClass(sheet)}
       />
@@ -40,7 +57,7 @@ function DurationEntry<P>({ label, custom, sheet, onPick }: EditorProps<P> & { l
   )
 }
 
-export function ChoiceEditor<P = SchedulePatchWire>({ field, sheet, onPick }: EditorProps<P> & { field: ScheduleField<P> }) {
+export function ChoiceEditor<P = SchedulePatchWire>({ field, sheet, onPick, onTyped }: EditorProps<P> & { field: ScheduleField<P> }) {
   return (
     <>
       {field.choices.map((choice) => (
@@ -54,7 +71,7 @@ export function ChoiceEditor<P = SchedulePatchWire>({ field, sheet, onPick }: Ed
           testId={`schedule-${field.key}-${choice.key}`}
         />
       ))}
-      {field.custom && <DurationEntry label={field.label} custom={field.custom} sheet={sheet} onPick={onPick} />}
+      {field.custom && <DurationEntry label={field.label} custom={field.custom} sheet={sheet} onPick={onPick} onTyped={onTyped} />}
     </>
   )
 }
@@ -107,14 +124,27 @@ export function FixedTimeEditor({ view, zone, sheet, onPick }: EditorProps & { v
   )
 }
 
+/** Why a time of day cannot be set yet. */
+export const timeProblem = (time: string): string | undefined =>
+  (/^\d{2}:\d{2}$/.test(time) && Number(time.slice(3)) % 5 === 0 ? undefined : "Choose a time, in steps of 5 minutes.")
+
+/** Emptied, the field is a repeat's or a Todo's with no preferred time. */
+function typedPreferred(time: string, preferredFlexMin: number): Typed {
+  if (time === "") return { patch: { preferredTime: null } }
+  const problem = timeProblem(time)
+  return problem ? { text: time, problem } : { patch: { preferredTime: time, preferredFlexMin } }
+}
+
 /** A time of day, and how far the block may start from it: the calendar aims at it and may move from it. */
-export function PreferredTimeEditor({ view, zone, sheet, onPick }: EditorProps & { view: Pick<TodoScheduleWire, "preferredTime" | "preferredFlexMin" | "fixedStart">; zone: string }) {
+export function PreferredTimeEditor({ view, zone, sheet, onPick, onTyped }: EditorProps & { view: Pick<TodoScheduleWire, "preferredTime" | "preferredFlexMin" | "fixedStart">; zone: string }) {
   const [time, setTime] = useState(view.preferredTime ?? "")
   const [flex, setFlex] = useState(view.preferredFlexMin ?? DEFAULT_FLEX)
-  const problem = /^\d{2}:\d{2}$/.test(time) && Number(time.slice(3)) % 5 === 0 ? undefined : "Choose a time, in steps of 5 minutes."
+  const problem = timeProblem(time)
+  const aim = (next: string) => { setTime(next); onTyped?.(typedPreferred(next, flex)) }
+  const spread = (next: number) => { setFlex(next); onTyped?.(typedPreferred(time, next)) }
   return (
     <>
-      <FixedRow label="Around"><TimeField value={time} onChange={setTime} data-testid="schedule-preferred-time" className={inputClass(sheet)} /></FixedRow>
+      <FixedRow label="Around"><TimeField value={time} onChange={aim} data-testid="schedule-preferred-time" className={inputClass(sheet)} /></FixedRow>
       <fieldset className="px-1.5 py-1">
         <legend className="mb-1 text-[12.5px] font-medium text-[var(--text-secondary)]">It may move by</legend>
         {FLEX_CHOICES.map((choice) => (
@@ -123,7 +153,7 @@ export function PreferredTimeEditor({ view, zone, sheet, onPick }: EditorProps &
             sheet={sheet}
             label={choice.label}
             checked={flex === choice.minutes}
-            onSelect={() => setFlex(choice.minutes)}
+            onSelect={() => spread(choice.minutes)}
             testId={`schedule-preferred-flex-${choice.minutes}`}
           />
         ))}
