@@ -185,7 +185,7 @@ export interface DayLoadWire {
 
 export type RunStatusWire = "skipped" | "refused" | "running" | "applied" | "failed" | "interrupted" | "undone"
 export type RunTriggerWire = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook"
-export type RunFailWire = "deadline" | "no_submit" | "session_error"
+export type RunFailWire = "deadline" | "no_submit" | "session_error" | "tools_missing"
 export type RunSkipWire =
   "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" | "unpriced_model"
 

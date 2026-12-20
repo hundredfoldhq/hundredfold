@@ -1,3 +1,4 @@
+import { TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
 import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import type { CronJob, EngineLimitEngineSnapshot, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
@@ -323,13 +324,15 @@ function turnRecord(turn: WalkTurnResult, tools: WalkTools): Omit<TickRecord, "a
  * Claude Code CLI, whose `tools/list` is answered once and never re-queried, so
  * a turn that starts before its MCP server is ready runs with no tools at all.
  * The model is told about the five tools in the prompt, so with none attached it
- * emits text that looks like calls. A fresh turn is a fresh engine process and
- * re-rolls the race, so the tick retries once rather than losing the hour. Only
- * this signature retries: a turn that failed with an engine error, or that
+ * emits text that looks like calls. The engine now holds the message until the
+ * tools are there and stops the turn when they do not come
+ * (`TOOLS_NOT_ATTACHED`); a fresh turn is a fresh engine process, so the tick
+ * retries once rather than losing the hour. Only these two signatures retry: a
+ * turn that failed with any other engine error, or that
  * carried out decisions before stopping, is not the tools-never-arrived case.
  */
 function toolsNeverArrived(turn: WalkTurnResult, tools: WalkTools): boolean {
-  return !turn.error && tools.carriedOut === 0 && !tools.finished;
+  return (!turn.error || turn.error.includes(TOOLS_NOT_ATTACHED)) && tools.carriedOut === 0 && !tools.finished;
 }
 
 /** One attempt at the walk's turn: a fresh session (a fresh engine process,

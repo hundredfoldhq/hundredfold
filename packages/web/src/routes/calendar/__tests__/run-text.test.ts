@@ -15,6 +15,7 @@ describe("the scheduler's line", () => {
     ["finished with changes", { changeCount: 3 }, "Up to date", "Last run 11:02 · 3 changes · next\u00a0~13:00"],
     ["finished with none", { changeCount: 0 }, "Up to date", "Last run 11:02 · No changes · next\u00a0~13:00"],
     ["failed", { status: "failed", failReason: "no_submit" }, "Failed", "Last run 11:02 · Ended without a plan · next\u00a0~13:00"],
+    ["failed without its tools", { status: "failed", failReason: "tools_missing" }, "Failed", "Last run 11:02 · Its tools did not attach · next\u00a0~13:00"],
     ["stopped at its deadline", { status: "failed", failReason: "deadline" }, "Stopped", "Last run 11:02 · Stopped at its deadline · next\u00a0~13:00"],
     ["not started", { status: "refused" }, "Not started", "Last run 11:02 · Its session could not be started · next\u00a0~13:00"],
     ["cut off by a restart", { status: "interrupted" }, "Interrupted", "Last run 11:02 · The gateway restarted during it · next\u00a0~13:00"],

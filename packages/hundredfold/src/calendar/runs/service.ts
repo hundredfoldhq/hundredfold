@@ -2,6 +2,8 @@ import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { heldRunVerdict, VERSION_UNREADABLE, type HeldRunVerdict } from "../../sessions/held/turn-gate.js";
+import { TRY_LATER } from "../../sessions/held/failure.js";
+import { TOOLS_NOT_ATTACHED } from "../../sessions/held/handover.js";
 import { onGateSettled, retryDelayMs, NOT_AVAILABLE } from "../../sessions/held/version-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
@@ -42,7 +44,7 @@ import { scheduleNewPersonalTodo } from "./new-todo.js";
 import { spawnInput, type Spawn } from "./session.js";
 import {
   enabledOwners, insertRun, lastAppliedRun, lastSettledRun, readRun, requestedOwners, runningRun, runningRuns,
-  runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type FailReason, type ProposedChange,
+  runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type StoredFailReason, type ProposedChange,
   type RunPatch, type RunTrigger, type SkipReason,
 } from "./store.js";
 import { applyRunChanges } from "./submit.js";
@@ -626,8 +628,7 @@ export class CalendarRuns {
     for (const run of runsOfSession(db, session.id)) {
       updateRun(db, run.id, { costUsd: session.totalCost });
       const atRest = session.status !== "running" && session.status !== "waiting";
-      const failReason: FailReason = session.status === "error" ? "session_error" : "no_submit";
-      if (atRest) this.close(run.id, { status: "failed", failReason });
+      if (atRest) this.close(run.id, { status: "failed", ...failureOf(session) });
       if (run.status !== "running") this.tell(run.owner);
     }
   }
@@ -726,6 +727,16 @@ export class CalendarRuns {
     this.tell(run.owner);
     return done;
   }
+}
+
+/**
+ * Why a run whose session came to rest without a submit failed. A run whose tools never came says so in its summary; a board
+ * member's is held, and its session is told only to try later, which is said for that reason alone.
+ */
+function failureOf(session: Session): { failReason: StoredFailReason; summary?: string } {
+  if (session.status !== "error") return { failReason: "no_submit" };
+  const toolsMissing = [TOOLS_NOT_ATTACHED, TRY_LATER].some((words) => session.lastError?.includes(words));
+  return { failReason: "session_error", ...(toolsMissing ? { summary: TOOLS_NOT_ATTACHED } : {}) };
 }
 
 /** The run's words for its record, with what it decided against where that was a choice (FR-057). */
