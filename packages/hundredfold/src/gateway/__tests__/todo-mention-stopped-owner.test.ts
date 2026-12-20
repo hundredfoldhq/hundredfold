@@ -13,8 +13,8 @@ let h: Awaited<ReturnType<typeof loadMentionHarness>>;
 beforeAll(async () => { h = await loadMentionHarness(); });
 beforeEach(() => { delivered.length = 0; });
 
-describe("a Todo mention for an employee whose session was stopped on purpose", () => {
-  it("starts the employee a new session instead of aiming the wake at the stopped one", async () => {
+describe("a Todo mention for an agent whose session was stopped on purpose", () => {
+  it("starts the agent a new session instead of aiming the wake at the stopped one", async () => {
     const parent = h.store.createWorkItem({ title: "parent", assignee: "alpha", status: "executing" });
     const owner = h.employeeSession("alpha");
     h.store.linkSession(parent.id, owner.id);

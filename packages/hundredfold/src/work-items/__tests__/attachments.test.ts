@@ -132,7 +132,7 @@ describe("comment attachments", () => {
     expect(byOperator.commentId).toBe(comment.id);
   });
 
-  it("pairs (author, authorKind) — an employee slug colliding with a sentinel cannot claim operator comments", () => {
+  it("pairs (author, authorKind) — an agent slug colliding with a sentinel cannot claim operator comments", () => {
     const item = store.createWorkItem({ title: "sentinel" });
     const comment = comments.addComment({ workItemId: item.id, body: "operator note", author: "operator", authorKind: "operator" });
     expect(() =>

@@ -68,10 +68,10 @@ function profileRefusal(profile: DeclaredClaudeAccount, context: RequestContext)
   const { employee } = context;
   const department = context.operatorCaller ? null : scopedDepartmentOf(employee?.name);
   if (department) {
-    return { ok: false, status: 403, error: `employee "${employee!.name}" belongs to the department-scoped "${department}"; only the operator can start it on another Claude profile` };
+    return { ok: false, status: 403, error: `agent "${employee!.name}" belongs to the department-scoped "${department}"; only the operator can start it on another Claude profile` };
   }
   if (isRemoteTarget(employee)) {
-    return { ok: false, status: 400, error: `employee "${employee.name}" runs on a remote host and uses that host's Claude login; it cannot start on the local profile "${profile.name}"` };
+    return { ok: false, status: 400, error: `agent "${employee.name}" runs on a remote host and uses that host's Claude login; it cannot start on the local profile "${profile.name}"` };
   }
   return undefined;
 }

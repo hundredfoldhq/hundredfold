@@ -57,7 +57,7 @@ const NAMERS: Record<UsageFilter, (value: string, from: Sources) => string> = {
   // The answer names a login (`accountNames`); this is what one is called before it has, or when it is gone from the answer.
   account: (value) => (value === USAGE_NONE ? ACCOUNT_NOT_RECORDED : value),
   model: (value, from) => (value === USAGE_NONE ? "Model not named" : (from.models.get(value) ?? value)),
-  employee: (value, from) => (value === USAGE_NONE ? "No employee" : from.employees.get(value) || value),
+  employee: (value, from) => (value === USAGE_NONE ? "No agent" : from.employees.get(value) || value),
   department: (value, from) => (value === USAGE_NONE ? "No department" : from.department(value)),
   source: (value) => SOURCE_NAMES[value as UsageSource] ?? value,
 }

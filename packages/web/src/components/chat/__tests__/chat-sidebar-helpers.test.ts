@@ -3,7 +3,7 @@ import { isFocusedSession } from '../chat-route-helpers'
 import { isDirectSession, isVisibleSource, pickDeleteFallbackId, pickNeighborSessionId, resolveRowIdentity, shouldFloatPinned } from '../chat-sidebar'
 
 describe('chat sidebar grouping helpers', () => {
-  it('treats only employee-less, non-cron sessions as direct', () => {
+  it('treats only agent-less, non-cron sessions as direct', () => {
     expect(isDirectSession({ source: 'web', sourceRef: 'web:1' })).toBe(true)
     expect(isDirectSession({ source: 'web', sourceRef: 'web:2', employee: 'hundredfold' })).toBe(false)
     expect(isDirectSession({ source: 'cron', sourceRef: 'cron:daily' })).toBe(false)
@@ -35,7 +35,7 @@ describe('historical Talk sessions in generic chat discovery', () => {
 })
 
 describe('historical workflow sessions in the chat sidebar', () => {
-  it('keeps workflow sessions visible under their employee group and out of direct/focused lanes', () => {
+  it('keeps workflow sessions visible under their agent group and out of direct/focused lanes', () => {
     const session = {
       source: 'workflow',
       sourceRef: 'workflow:daily-report:run-42:writer:1',
@@ -65,7 +65,7 @@ describe('plugin-spawned sessions in the chat sidebar', () => {
     expect(shouldFloatPinned(pluginSession, new Set())).toBe(false)
   })
 
-  it('gives an employee-less plugin session the portal identity', () => {
+  it('gives an agent-less plugin session the portal identity', () => {
     // Plugin spawns carry no employee, so they belong in the direct/COO lane
     // and must resolve to the portal identity rather than a phantom group.
     expect(isDirectSession(pluginSession, 'jimbo')).toBe(true)
@@ -110,12 +110,12 @@ describe('chat sidebar search row identity', () => {
   // separate cron section). isDirectSession returns false for cron sessions, so
   // the old `s.employee!` assertion fed `null` to titleCase → `null.split('-')`
   // → "Cannot read properties of null (reading 'split')". Must not throw.
-  it('does not crash on a cron session with a null employee', () => {
+  it('does not crash on a cron session with a null agent', () => {
     expect(() => resolveRowIdentity(cron, opts)).not.toThrow()
     expect(resolveRowIdentity(cron, opts)).toEqual({ avatarName: 'jimbo', displayName: 'Jimbo' })
   })
 
-  it('does not crash on a session with an undefined employee', () => {
+  it('does not crash on a session with an undefined agent', () => {
     expect(() => resolveRowIdentity({ source: 'web', sourceRef: 'web:1' }, opts)).not.toThrow()
     expect(resolveRowIdentity({ source: 'web', sourceRef: 'web:1' }, opts)).toEqual({
       avatarName: 'jimbo',
@@ -123,13 +123,13 @@ describe('chat sidebar search row identity', () => {
     })
   })
 
-  it('resolves a real employee to its org display name', () => {
+  it('resolves a real agent to its org display name', () => {
     expect(
       resolveRowIdentity({ source: 'web', sourceRef: 'web:2', employee: 'hundredfold' }, opts),
     ).toEqual({ avatarName: 'hundredfold', displayName: 'Hundredfold Dev' })
   })
 
-  it('title-cases an employee with no org profile rather than crashing', () => {
+  it('title-cases an agent with no org profile rather than crashing', () => {
     expect(
       resolveRowIdentity({ source: 'web', sourceRef: 'web:3', employee: 'magic-switch-lead' }, opts),
     ).toEqual({ avatarName: 'magic-switch-lead', displayName: 'Magic Switch Lead' })

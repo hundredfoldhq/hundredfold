@@ -94,7 +94,7 @@ export function statusSince(item: WorkItem): string {
 export function noAutoStartReason(item: WorkItem): string | undefined {
   if (privateBoardOfTodo(initDb(), item)?.personalOwner != null) return "on a personal board";
   // A person's own employee is started by that person and their other employees, never by the walk (call C83).
-  if (item.assignee && item.assignee !== OPERATOR_ASSIGNEE && employeeStanding(initDb(), item.assignee).kind !== "ordinary") return "assigned to a personal employee";
+  if (item.assignee && item.assignee !== OPERATOR_ASSIGNEE && employeeStanding(initDb(), item.assignee).kind !== "ordinary") return "assigned to a personal agent";
   if (getTodoDispatchConfig(item.id)?.autoStart === false) return "autoStart is false";
   if (item.assignee === OPERATOR_ASSIGNEE) return "assigned to the operator";
   return todoHoldRefusal(item) ?? undefined;

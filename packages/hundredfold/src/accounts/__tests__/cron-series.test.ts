@@ -73,7 +73,7 @@ afterAll(async () => { vi.useRealTimers(); await h?.close(); });
 
 beforeEach(() => { vi.setSystemTime(new Date(`${MONDAY}T08:00:00.000Z`)); });
 
-describe("the Cron list of repeating Todos that start an employee", () => {
+describe("the Cron list of repeating Todos that start an agent", () => {
   it("tells a person of their own, on every board, and of no other person's", async () => {
     const mine = await op("GET", "/api/cron/series");
     expect(mine.status, mine.text).toBe(200);

@@ -81,7 +81,7 @@ async function tally(start: (n: number) => Promise<Session>): Promise<Record<str
 const SIX_FOUR = { claude: 6, [KEY_A]: 4 };
 
 describe("ten starts at 60/40 headroom through each path", () => {
-  it("a Todo wake of an employee", async () => {
+  it("a Todo wake of an agent", async () => {
     expect(await tally(async (n) => {
       const item = workItems.createWorkItem({ title: `Todo ${n}`, source: "human" });
       const woken = wakeEmployeeOnTodo(context(), {
@@ -109,7 +109,7 @@ describe("ten starts at 60/40 headroom through each path", () => {
     })).toEqual(SIX_FOUR);
   });
 
-  it("a new chat of the instance default (no employee)", async () => {
+  it("a new chat of the instance default (no agent)", async () => {
     expect(await tally(async () => {
       const created = await spawn({});
       expect(created.status).toBe(201);
@@ -136,7 +136,7 @@ describe("ten starts at 60/40 headroom through each path", () => {
   });
 });
 
-describe("the system employees' sessions", () => {
+describe("the system agents' sessions", () => {
   it("a Todo Dispatcher session is pinned and charged like any other start", async () => {
     const counts: Record<string, number> = {};
     for (let n = 0; n < 10; n++) {
@@ -269,7 +269,7 @@ describe("a session that names the own login (claude:@own)", () => {
     expect(await firstPick()).toBe(KEY_A);
   });
 
-  it("is not balanced for the instance default (no employee) either, and a delegation names it the same way", async () => {
+  it("is not balanced for the instance default (no agent) either, and a delegation names it the same way", async () => {
     const bare = await spawn({ engine: "claude:@own" });
     expect(bare.status).toBe(201);
     const bareSession = registry.getSession(bare.body.id)!;
@@ -281,7 +281,7 @@ describe("a session that names the own login (claude:@own)", () => {
     expect([delegatedSession.engine, delegatedSession.claudeConfigDir, pickOf(delegatedSession), markerOf(delegatedSession)]).toEqual(["claude", null, undefined, true]);
   });
 
-  it("is allowed a department-scoped caller's spawn and a remote employee, where a declared profile is refused", async () => {
+  it("is allowed a department-scoped caller's spawn and a remote agent, where a declared profile is refused", async () => {
     // The scoped caller and remote refusals are in resolvePrimaryEngine's own tests; here the route accepts the sentinel and still refuses an unknown name.
     expect((await spawn({ employee: "a-worker", engine: "claude:@own" })).status).toBe(201);
     expect((await spawn({ employee: "a-worker", engine: "claude:nobody" })).status).toBe(400);

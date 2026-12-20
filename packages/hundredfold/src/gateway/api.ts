@@ -803,7 +803,7 @@ function resolveNeedsAttentionTarget(req: HttpRequest, res: ServerResponse, requ
   if (identity.kind === "session") {
     const session = getSession(identity.callerId);
     if (!session?.employee) {
-      json(res, { error: "needsAttentionFor=me requires a caller session with an employee identity" }, 403);
+      json(res, { error: "needsAttentionFor=me requires a caller session with an agent identity" }, 403);
       return undefined;
     }
     if (requested !== "me" && requested !== session.employee) {
@@ -1264,7 +1264,7 @@ function requireOperatorControlPlaneAuthority(req: HttpRequest, res: ServerRespo
     return false;
   }
   if (identity.kind === "session") {
-    json(res, { error: `${action} is operator-only control-plane authority; capability-bound employee sessions cannot mutate gateway configuration, scheduling, org, auth, or settings` }, 403);
+    json(res, { error: `${action} is operator-only control-plane authority; capability-bound agent sessions cannot mutate gateway configuration, scheduling, org, auth, or settings` }, 403);
     return false;
   }
   return true;
@@ -1289,7 +1289,7 @@ function rejectScopedIdentityGrant(req: HttpRequest, res: ServerResponse, action
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
     return true;
   }
-  json(res, { error: `${action} cannot mint broader browser/operator identity for a capability-bound employee session` }, 403);
+  json(res, { error: `${action} cannot mint broader browser/operator identity for a capability-bound agent session` }, 403);
   return true;
 }
 
@@ -1384,8 +1384,8 @@ function spawnAsPortalRefusal(caller: CallerIdentity, requested: unknown, portal
   // the message below would be untrue for it.
   const name = requested.trim().toLowerCase();
   if ([...orgRegistry().keys()].some((employee) => employee.toLowerCase() === name)) return undefined;
-  return `"${portalName.trim()}" is the operator's coordinator, not an employee, and a session cannot spawn it: its standing over Todos `
-    + "belongs to the operator's own chat, so a child under its name would have none. Spawn an employee by name, "
+  return `"${portalName.trim()}" is the operator's coordinator, not an agent, and a session cannot spawn it: its standing over Todos `
+    + "belongs to the operator's own chat, so a child under its name would have none. Spawn an agent by name, "
     + "omit employee for a plain session (which has no standing over Todos either), or comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked";
 }
 
@@ -1409,7 +1409,7 @@ function spawnAsRootRefusal(caller: CallerIdentity, employeeName: string | null 
   if (!employeeName || caller.kind !== "session") return undefined;
   const root = resolveOrgRoot();
   if (root?.kind !== "employee" || employeeName !== root.name) return undefined;
-  return `a session cannot run work as "${root.name}", the employee-hierarchy root, because that identity carries operator-delegated authority; comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked, instead of running as it`;
+  return `a session cannot run work as "${root.name}", the agent-hierarchy root, because that identity carries operator-delegated authority; comment why tagging the person it waits on (the person responsible get_work_item shows, else @operator), then move the Todo to blocked, instead of running as it`;
 }
 
 
@@ -3027,7 +3027,7 @@ export async function handleApiRequest(
           // A typed validation response never reflects an unknown value back; a
           // system employee is a roster name, so its refusal may say which one.
           if (!checked.ok) {
-            const error = roster.has(assignee) ? checked.error : "Unknown employee for Todo assignee. Check the organization directory.";
+            const error = roster.has(assignee) ? checked.error : "Unknown agent for Todo assignee. Check the organization directory.";
             return todoEditValidationError(res, error, "todo_invalid_assignee");
           }
           patch.assignee = assignee;
@@ -3263,7 +3263,7 @@ export async function handleApiRequest(
       // `@unassigned` (or an explicit null) clears the assignee; a missing or empty value is still a mistake.
       const requested = typeof body.assignee === "string" ? (body.assignee as string).trim() : "";
       const unassign = body.assignee === null || requested === UNASSIGNED_FILTER;
-      if (!unassign && !requested) return badRequest(res, "assignee is required — name an employee, @operator, or @unassigned to clear it");
+      if (!unassign && !requested) return badRequest(res, "assignee is required — name an agent, @operator, or @unassigned to clear it");
       let assignee: string | null = null;
       let employee: Employee | undefined;
       if (!unassign) {
@@ -3937,7 +3937,7 @@ export async function handleApiRequest(
       const caller = resolveWorkItemCaller(req, res, context);
       if (!caller) return;
       if (!(await mayOrganiseTags(caller, context.getConfig()))) {
-        return json(res, { error: "creating labels requires the operator or a manager (an employee with direct reports)" }, 403);
+        return json(res, { error: "creating labels requires the operator or a manager (an agent with direct reports)" }, 403);
       }
       const parsed = await readJsonBody(req, res);
       if (!parsed.ok) return;
@@ -4083,7 +4083,7 @@ export async function handleApiRequest(
       const employeeName = typeof body.employee === "string" && body.employee.trim() ? (body.employee as string).trim() : undefined;
       const engineParam = typeof body.engine === "string" && body.engine.trim() ? (body.engine as string).trim() : undefined;
       if (!employeeName && !engineParam) {
-        return badRequest(res, "employee or engine is required — delegate to a named employee (GET /api/org lists them) or to a bare engine");
+        return badRequest(res, "employee or engine is required — delegate to a named agent (GET /api/org lists them) or to a bare engine");
       }
       const delegateAsRoot = spawnAsRootRefusal(delegationCaller, employeeName);
       if (delegateAsRoot) return json(res, { error: delegateAsRoot }, 403);

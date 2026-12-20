@@ -24,7 +24,7 @@ function linked(todoId: string, employee: string) {
   return registry.getSession(session.id)!;
 }
 
-describe("the (Todo, employee) record", () => {
+describe("the (Todo, agent) record", () => {
   it("takes the row only from the holder it expects", () => {
     const item = store.createWorkItem({ title: "cas" });
     expect(records.swapEmployeeSession(item.id, "alpha", null, "s1")).toBe(true);
@@ -109,7 +109,7 @@ describe("the (Todo, employee) record", () => {
     expect(delegation.reportingParentSessionId({ ...b, parentSessionId: b.id })).toBeNull();
   });
 
-  it("prefers the employee's working session over a consultation it recorded earlier", () => {
+  it("prefers the agent's working session over a consultation it recorded earlier", () => {
     const item = store.createWorkItem({ title: "stale consult" });
     const consult = linked(item.id, "alpha");
     store.linkSession(item.id, consult.id, null, "consult");

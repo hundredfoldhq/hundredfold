@@ -194,7 +194,7 @@ describe("cron shared helpers", () => {
     expect(filterJobs(jobs, "disabled").map((j) => j.id)).toEqual(["b"])
   })
 
-  it("groups by employee, biggest first, unassigned last", () => {
+  it("groups by agent, biggest first, unassigned last", () => {
     const groups = groupJobsByEmployee(jobs)
     expect(groups.map((g) => g.employee)).toEqual(["ops", "scout", null])
     expect(groups[0].jobs.map((j) => j.id)).toEqual(["a", "b"])

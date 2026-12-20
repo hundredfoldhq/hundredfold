@@ -81,7 +81,7 @@ describe("a non-claude engine override on a scoped department's Todo", () => {
 
     expect(result.ok).toBe(false);
     const error = result.ok === false ? result.error : "";
-    expect(error).toContain(`employee "${SCOPED_MEMBER}" is confined to department "lab"`);
+    expect(error).toContain(`agent "${SCOPED_MEMBER}" is confined to department "lab"`);
     expect(dispatch.getTodoDispatchConfig(id)).toBeUndefined();
   });
 
@@ -92,9 +92,9 @@ describe("a non-claude engine override on a scoped department's Todo", () => {
   });
 });
 
-describe("an open employee holding a scoped department's Todo", () => {
+describe("an open agent holding a scoped department's Todo", () => {
   it("may have a non-claude override set and dispatched: its sessions are not claude-only", () => {
-    const id = todo("open employee in scoped dept", "lab", OPEN_MEMBER);
+    const id = todo("open agent in scoped dept", "lab", OPEN_MEMBER);
     expect(dispatch.setTodoDispatchConfig(id, { engine: "codex" }, config()).ok).toBe(true);
 
     const resolved = dispatch.resolveTodoDispatch(id, OPEN_MEMBER);
@@ -103,7 +103,7 @@ describe("an open employee holding a scoped department's Todo", () => {
     expect(dispatch.resolveTodoDispatch(id, SCOPED_MEMBER).ok).toBe(false);
   });
 
-  it("is judged by the runner named, not the department: a dispatch by an open system employee goes ahead", () => {
+  it("is judged by the runner named, not the department: a dispatch by an open system agent goes ahead", () => {
     const id = todo("open runner named", "lab");
     scope.setDepartmentScopeResolver(() => "open");
     try {
@@ -152,8 +152,8 @@ describe("an override stored before its Todo was scoped", () => {
     expect(error).toContain("run only on the claude engine");
   });
 
-  it("is surfaced for a delegation that names no employee, since the department alone refuses it", () => {
-    const id = todo("stale override, no employee", "lab");
+  it("is surfaced for a delegation that names no agent, since the department alone refuses it", () => {
+    const id = todo("stale override, no agent", "lab");
     storeBadOverride(id);
     expect(dispatch.resolveTodoDispatch(id, null).ok).toBe(false);
   });

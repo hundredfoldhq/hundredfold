@@ -70,9 +70,9 @@ A run may call `calendar_run_submit` once, from the run's own session, while the
 another session).
 Estimates set by a run are always `suggested` (FR-013).
 
-## Personal employees (proposed, calls C82 and C84)
+## Personal agents (proposed, calls C82 and C84)
 
-No tool, op or schema field is added. For a personal employee's session `owner` defaults to its person,
+No tool, op or schema field is added. For a personal agent's session `owner` defaults to its person,
 and `read` gives a Todo on another private board the person is on as busy time with its id and the words
 "private board", so that a read marks the session with nothing but the personal board. Asking for that
 Todo by its id gives it, and its board's mark.

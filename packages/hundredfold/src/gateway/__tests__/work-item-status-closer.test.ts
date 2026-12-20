@@ -56,7 +56,7 @@ const reviewTodo = (title: string, extra: Record<string, unknown> = {}) => workI
 const closeAs = async (employee: string, id: string, body: Record<string, unknown> = closeBody) =>
   as((await sessionOf(employee)).id)("POST", `/api/work-items/${id}/status`, body);
 
-describe("an employee granted closeTodos", () => {
+describe("an agent granted closeTodos", () => {
   it("closes an in_review Todo as itself: comment posted, actor and detail on the event", async () => {
     const item = reviewTodo("Ready to close");
     const session = await sessionOf("closer-dev");
@@ -196,8 +196,8 @@ describe("an employee granted closeTodos", () => {
     expect(statusOf(item.id)).toBe("in_review");
   });
 
-  it("still reads an older link event, recorded without the employee, through the session row", async () => {
-    const item = reviewTodo("Linked before the employee was stamped");
+  it("still reads an older link event, recorded without the agent, through the session row", async () => {
+    const item = reviewTodo("Linked before the agent was stamped");
     const executor = await sessionOf("closer-dev");
     workItems.appendWorkItemEvent({ workItemId: item.id, kind: "session_linked", detail: { sessionId: executor.id, role: "execute" } });
 
@@ -292,7 +292,7 @@ describe("an employee granted closeTodos", () => {
   });
 });
 
-describe("an employee without the grant", () => {
+describe("an agent without the grant", () => {
   it("is refused as today", async () => {
     const item = reviewTodo("Not theirs to close");
     const res = await closeAs("plain-dev", item.id);
@@ -301,8 +301,8 @@ describe("an employee without the grant", () => {
     expect(statusOf(item.id)).toBe("in_review");
   });
 
-  it("is refused a session with no employee at all", async () => {
-    const item = reviewTodo("Employee-less caller");
+  it("is refused a session with no agent at all", async () => {
+    const item = reviewTodo("Agent-less caller");
     const res = await as((await sessionOf(null)).id)("POST", `/api/work-items/${item.id}/status`, closeBody);
     expect(res.status).toBe(403);
     expect(statusOf(item.id)).toBe("in_review");
@@ -337,7 +337,7 @@ describe("what a closer's done leaves behind", () => {
   it("is not undone or flagged by the reconciler or the recovery sweep", async () => {
     const { reconcileActiveWorkItems } = await import("../../work-items/reconcile.js");
     const { sweepTodoRecovery } = await import("../../work-items/recovery-controller.js");
-    const item = reviewTodo("Closed by a granted employee");
+    const item = reviewTodo("Closed by a granted agent");
     const session = await sessionOf("closer-dev");
     expect((await as(session.id)("POST", `/api/work-items/${item.id}/status`, closeBody)).status).toBe(200);
     const before = workItems.getWorkItem(item.id)!;
@@ -353,7 +353,7 @@ describe("what a closer's done leaves behind", () => {
 
 });
 
-describe("asOperator while the operator is talking to a granted employee in a web chat", () => {
+describe("asOperator while the operator is talking to a granted agent in a web chat", () => {
   const onInstruction = { status: "done", asOperator: true, note: "the operator told me to close it" };
   const chatAs = async (employee: string, extra: Record<string, unknown> = {}) => {
     const { createSession } = await import("../../sessions/registry.js");
@@ -373,9 +373,9 @@ describe("asOperator while the operator is talking to a granted employee in a we
   };
   const closeIn = (session: { id: string }, id: string, body: Record<string, unknown> = onInstruction) =>
     as(session.id)("POST", `/api/work-items/${id}/status`, body);
-  const refusedAsCloser = /asOperator is for a web chat the operator opened with employee "closer-dev", on a turn the operator's own message started; without asOperator/;
+  const refusedAsCloser = /asOperator is for a web chat the operator opened with agent "closer-dev", on a turn the operator's own message started; without asOperator/;
 
-  it("closes an in_review Todo for the operator, recording the operator as the actor, the employee on the event and the reason as a comment", async () => {
+  it("closes an in_review Todo for the operator, recording the operator as the actor, the agent on the event and the reason as a comment", async () => {
     const item = reviewTodo("Operator says close it");
     const session = await operatorSays(await chatAs("closer-dev"));
 
@@ -401,8 +401,8 @@ describe("asOperator while the operator is talking to a granted employee in a we
     expect([res.status, statusOf(item.id)]).toEqual([200, "done"]);
   });
 
-  it("closes work the employee did in another session, since the operator is the one deciding", async () => {
-    const item = reviewTodo("Employee handed this in");
+  it("closes work the agent did in another session, since the operator is the one deciding", async () => {
+    const item = reviewTodo("Agent handed this in");
     transition(item.id, "executing", "operator", { manual: true, human: true });
     const mover = await chatAs("closer-dev");
     expect((await as(mover.id)("POST", `/api/work-items/${item.id}/status`, { status: "in_review", note: "ready" })).status).toBe(200);
@@ -478,11 +478,11 @@ describe("asOperator while the operator is talking to a granted employee in a we
     expect(statusOf(item.id)).toBe(status);
   });
 
-  it("refuses an employee without the grant, and writes nothing", async () => {
+  it("refuses an agent without the grant, and writes nothing", async () => {
     const item = reviewTodo("Not granted");
     const res = await closeIn(await operatorSays(await chatAs("plain-dev")), item.id);
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/closeTodos employee/);
+    expect(res.body.error).toMatch(/closeTodos agent/);
     expect(statusOf(item.id)).toBe("in_review");
   });
 
@@ -497,7 +497,7 @@ describe("asOperator while the operator is talking to a granted employee in a we
     ["a stored handoff session", { sourceRef: "talk-handoff:call-1", sessionKey: "talk-handoff:call-1" }],
     ["a cron run", { source: "cron", sourceRef: "cron:job-1:2026-01-01T00:00:00Z" }],
     ["a child session", { parentSessionId: "parent-session" }],
-  ] as const)("refuses a granted employee in %s, even on a turn stamped as the operator's", async (_label, overrides) => {
+  ] as const)("refuses a granted agent in %s, even on a turn stamped as the operator's", async (_label, overrides) => {
     const item = reviewTodo("Not the operator talking");
     const res = await closeIn(await stampOperatorTurn(await chatAs("closer-dev", overrides)), item.id);
     expect(res.status).toBe(403);
@@ -528,7 +528,7 @@ describe("asOperator while the operator is talking to a granted employee in a we
 });
 
 describe("the grant is not writable through the API", () => {
-  it("rejects a PATCH to the employee route that carries closeTodos, and writes nothing", async () => {
+  it("rejects a PATCH to the agent route that carries closeTodos, and writes nothing", async () => {
     const before = fs.readFileSync(path.join(home, "org", "engineering", "plain-dev.yaml"), "utf-8");
     for (const closeTodos of [true, false, "true"]) {
       const res = await call("PATCH", "/api/org/employees/plain-dev", { closeTodos });

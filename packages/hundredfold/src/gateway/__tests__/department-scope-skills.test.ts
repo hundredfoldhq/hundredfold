@@ -53,7 +53,7 @@ describe("dispatching a Todo's skills", () => {
     expect(prefix(unscoped.id)).toBe("Read and follow skills/dev-workflow/SKILL.md before you start.\n\n");
   });
 
-  it("reads the skills from where the employee the session is for runs, not where the Todo's holder does (a delegation)", () => {
+  it("reads the skills from where the agent the session is for runs, not where the Todo's holder does (a delegation)", () => {
     const heldByUnscoped = workItems.createWorkItem({ title: "delegated-in", department: "side-project", assignee: "eng-dev" });
     const heldByScoped = workItems.createWorkItem({ title: "delegated-out", department: "side-project", assignee: "side-dev" });
     set(heldByUnscoped.id, ["dev-workflow"]);
@@ -90,7 +90,7 @@ describe("the prompt of a scoped session", () => {
     expect(line("side-project")).toContain("Company skills available to you: dev-workflow (in `.claude/skills/`). No other company skill is offered.");
   });
 
-  it("is empty for an unscoped employee", () => {
+  it("is empty for an unscoped agent", () => {
     expect(line("engineering")).toBeUndefined();
   });
 });

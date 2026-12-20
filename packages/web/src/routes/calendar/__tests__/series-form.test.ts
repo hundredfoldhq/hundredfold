@@ -52,13 +52,13 @@ describe("the series form", () => {
     ["an end before the start", { endsOn: "2026-03-01" }, "It cannot end before it starts"],
   ])("refuses %s", (_, patch, message) => expect(seriesInput({ ...filled, ...patch })).toBe(message))
 
-  it("names the employee when it starts one, says so when it stops, and says nothing of it otherwise", () => {
+  it("names the agent when it starts one, says so when it stops, and says nothing of it otherwise", () => {
     const template = (patch: Partial<typeof filled>) => (seriesInput({ ...filled, ...patch }) as { template: object }).template
     expect(template({ start: true, employee: "ada" })).toEqual({ title: filled.title.trim(), estimateMin: null, assignee: "ada", autoStart: true })
     expect(template({ start: false, startWas: true })).toEqual({ title: filled.title.trim(), estimateMin: null, autoStart: false })
     expect(template({ start: false, startWas: true, unassign: true })).toMatchObject({ assignee: null, autoStart: false })
     expect(template({})).not.toHaveProperty("autoStart")
-    expect(seriesInput({ ...filled, start: true, employee: "" })).toBe("Choose the employee to start")
+    expect(seriesInput({ ...filled, start: true, employee: "" })).toBe("Choose the agent to start")
   })
 
   it("reads an existing series back into the form", () => {

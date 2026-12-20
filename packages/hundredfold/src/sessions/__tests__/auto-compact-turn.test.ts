@@ -132,7 +132,7 @@ describe("auto-compaction through runTurn", () => {
   // callback, another session's message. Each is a turn like any other.
   it.each([
     ["a Todo mention", "🏷️ You were tagged in this comment on Todo JIN-1, \"cold wake\" (/todos/JIN-1).\n\noperator wrote:\n@sleeper any news?"],
-    ["a child's callback", "📩 Employee \"worker\" replied in child session child-1.\n\nReply:\nshipped\n\nTo read the reply in context: read_session { sessionId: \"child-1\", last: N }"],
+    ["a child's callback", "📩 Agent \"worker\" replied in child session child-1.\n\nReply:\nshipped\n\nTo read the reply in context: read_session { sessionId: \"child-1\", last: N }"],
     ["another session's message", "📨 Message from session peer-1 (web) [hop 1/12]:\n\nare you free?\n\nTo reply: send_to_session { sessionId: \"peer-1\" }."],
   ])("compacts a long cold session first when it is woken by %s", async (_wake, prompt) => {
     const sessionId = coldSession("claude", `web:ac-wake-${prompt.length}`, 180_000, 30 * MINUTE);

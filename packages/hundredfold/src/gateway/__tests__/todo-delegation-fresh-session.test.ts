@@ -39,7 +39,7 @@ function settle(sessionId: string) {
 
 const statusOf = (todoId: string) => h.store.getWorkItem(todoId)?.status;
 
-describe("a fresh-session delegation onto a Todo the employee already has a session on", () => {
+describe("a fresh-session delegation onto a Todo the agent already has a session on", () => {
   it("ends the running session and spawns and links a new one in its place", async () => {
     const item = h.store.createWorkItem({ title: "phase two", assignee: "worker", status: "executing" });
     const old = h.executing(item.id);
@@ -71,7 +71,7 @@ describe("a fresh-session delegation onto a Todo the employee already has a sess
     expect(h.claims.getWorkItemClaim(item.id)?.sessionId).toBe(res.body.sessionId);
   });
 
-  it("is an ordinary delegation when the employee has no live session on the Todo", async () => {
+  it("is an ordinary delegation when the agent has no live session on the Todo", async () => {
     const item = h.store.createWorkItem({ title: "first phase" });
 
     const res = await delegateFresh(item.id);
@@ -226,7 +226,7 @@ describe("what a fresh-session delegation refuses, leaving the live session runn
     expect(res.body.error).toContain(bravo.id);
   });
 
-  it("leaves the session alone when another employee's running session holds the Todo", async () => {
+  it("leaves the session alone when another agent's running session holds the Todo", async () => {
     const item = h.store.createWorkItem({ title: "someone else is on it", assignee: "worker", status: "executing" });
     h.executing(item.id);
     await h.comment(item.id, "@alpha have a look");

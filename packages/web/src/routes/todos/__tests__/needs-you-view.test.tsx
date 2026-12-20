@@ -116,7 +116,7 @@ afterEach(() => {
 })
 
 describe("NeedsYouView", () => {
-  it("names a Todo's creator as the member's employee when it made it, in the gateway's words, and as the member when the member did", async () => {
+  it("names a Todo's creator as the member's agent when it made it, in the gateway's words, and as the member when the member did", async () => {
     renderView([
       item("wi_private_pat", "in_review", { title: "Made by Pat", source: "connector", sourceRef: null, createdBy: "user:mia1", createdByLabel: "Pat (for Mia Member, a board member)" }),
       item("wi_private_mia", "in_review", { title: "Made by Mia", source: "connector", sourceRef: null, createdBy: "user:mia1" }),

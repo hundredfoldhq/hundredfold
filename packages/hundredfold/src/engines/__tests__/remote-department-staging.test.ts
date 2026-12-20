@@ -97,7 +97,7 @@ function links(dir: string): string[] {
   return fs.readdirSync(dir).filter((name) => fs.lstatSync(path.join(dir, name)).isSymbolicLink());
 }
 
-describe("a department-scoped employee on a remote host", { timeout: 60_000 }, () => {
+describe("a department-scoped agent on a remote host", { timeout: 60_000 }, () => {
   it("gets a home with no link into the mounted company home, and no CLAUDE.md in its work area", async () => {
     const staging = await stage(employeeRemoteTarget(employee(), scoped()));
     expect(links(staging.sessionHome)).toEqual([]);
@@ -137,7 +137,7 @@ describe("a department-scoped employee on a remote host", { timeout: 60_000 }, (
     expect(fs.existsSync(path.join(stageDir, "stray.txt"))).toBe(false);
   });
 
-  it("leaves an unscoped remote employee's staging as it was: the farm, and the company CLAUDE.md in its cwd", async () => {
+  it("leaves an unscoped remote agent's staging as it was: the farm, and the company CLAUDE.md in its cwd", async () => {
     const staging = await stage(employeeRemoteTarget(employee({ department: "engineering" }), scoped()));
     expect(links(staging.sessionHome)).toContain("CLAUDE.md");
     expect(fs.lstatSync(path.join(tmp, "root", "work", "CLAUDE.md")).isSymbolicLink()).toBe(true);

@@ -87,10 +87,10 @@ function capField({ dailyCapMin }: TodoScheduleWire): ScheduleField {
 function namedScheduleField({ scheduleId }: TodoScheduleWire, readable: CalendarScheduleWire[] | undefined): ScheduleField {
   const schedules = readable ?? []
   // A schedule that is set but not named here is still set: calling it "Default" would be wrong.
-  const set = scheduleId === null ? "Default" : "Named schedule"
+  const set = scheduleId === null ? "Default" : "Custom"
   return {
     key: "schedule",
-    label: "Schedule",
+    label: "Hours",
     readOnly: readable === undefined,
     value: schedules.find((schedule) => schedule.id === scheduleId)?.name ?? set,
     choices: [

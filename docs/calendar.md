@@ -152,7 +152,7 @@ carried to the next sprint when one closed keeps the blocks it already has, and 
 | Progress | Time already done. Only the rest is planned |
 | Min chunk | The shortest piece the work is cut into (30 minutes by default; the last piece may be shorter). **Don't split it** keeps it in one block |
 | Daily cap | The most time it gets in one day |
-| Schedule | Which hours it may use |
+| Hours | Which hours it may use |
 | Deadline | Soft or hard; see [Deadlines](#deadlines) |
 | Fixed time | An exact date, start and length |
 | Preferred time | A time of day to aim at, and how far it may move: see [Give a Todo a preferred time](#give-a-todo-a-preferred-time) |
@@ -329,7 +329,7 @@ nothing after. The calendar therefore also shows the days to come as **previews*
 - A repeat **at a fixed time** is a dashed card at that time, and the time is **kept for it**: other work is not planned
   there, so when its Todo arrives it takes the time and nothing else moves. A pinned block, a fixed time or a meeting
   already there is never moved by a preview. On the days the clocks change it keeps its local time.
-- A repeat **with no set time** that takes time of yours (it is not one that only starts an employee) is planned a time for
+- A repeat **with no set time** that takes time of yours (it is not one that only starts an agent) is planned a time for
   each day across the planning horizon: a dashed card at the time the placer chose, with the repeat's name. A repeat with a
   **preferred time** is placed around it, by the same rules as a Todo's; any other has the first free time in its day. The time
   is **held back**, as a fixed time's is: other work is planned around it, and the Todo it becomes takes that time when it is
@@ -387,47 +387,47 @@ Select it in the **Repeating** list:
 A repeating Todo makes nothing while its board is archived, or while you may not add to that board. The list says so. Move
 it to another board to start it again. One under a Todo [stops with it](#make-each-one-a-sub-todo-of-a-todo).
 
-### Start an employee on each one
+### Start an agent on each one
 
-A repeating Todo can **start its employee** on each Todo it makes. It needs an employee to start: the one its Todos are given
+A repeating Todo can **start its agent** on each Todo it makes. It needs an agent to start: the one its Todos are given
 to. Each Todo is then armed with the same start-for-later as one you schedule by hand (**Dispatch** with a time), at the
 repeat's set time, or as the day begins in your calendar's time zone when it has none. So:
 
 - It takes none of your time. Such a Todo has **no block** and is not auto-scheduled; it is a line on its day in the
   calendar, `starts` in the calendar's reply, and no deadline.
-- It is judged again each time a start comes due, not only when you saved it. If the employee has gone, is no longer of that
+- It is judged again each time a start comes due, not only when you saved it. If the agent has gone, is no longer of that
   personal department, belongs to someone who is no longer an owner, or the Todo is no longer open or no longer one that
   start is allowed to reach, the Todo is made all the same, **nobody is started, and the Todo says why**, once.
 - It starts once. A gateway that was off at the time starts it when it comes back if the Todo is still open, and says how late.
   A clock that jumps, and the days the clocks change, start nothing twice and nothing at the wrong hour.
 - It starts nobody it has not made a Todo for: a must-do at its **Stack limit** makes no more, so it starts no more; one that
   was skipped, closed or cancelled starts nobody. A must-do that comes back after days off makes every Todo it owes, up to its stack limit, and they all start at once.
-- Changing the repeat (its time, its employee or the switch), pausing it or deleting it moves the Todos not yet started with it. A
-  Todo already started is left as it is. A start you set by hand on one Todo, one you cancelled, and a start date or employee
+- Changing the repeat (its time, its agent or the switch), pausing it or deleting it moves the Todos not yet started with it. A
+  Todo already started is left as it is. A start you set by hand on one Todo, one you cancelled, and a start date or agent
   you changed on a Todo are yours, and are not replaced. Switching the start on takes the time of the Todos already made (no fixed
   time, no block, no auto-schedule, as for those made after it), and switching it off gives it back; a block you placed or
   pinned, and a time you set by hand, stay yours.
-- **A change starts nobody at that moment.** Saving a repeat (the switch, unpausing, another time or employee) arms only a Todo whose
+- **A change starts nobody at that moment.** Saving a repeat (the switch, unpausing, another time or agent) arms only a Todo whose
   start is still to come. One whose time has gone by, or whose day has begun, stays open with no start and says so once on its
   activity; you can press Dispatch. A repeat just created starts the period under way as it is, and a gateway that was off starts
   what it missed when it comes back: neither is a change.
 - Its days to come take no hour of yours: the placer keeps none free for them (and none is planned for them, as it is for other
   repeats with no set time), and in the calendar's reply a preview of one has no `start` and `end` but `startsAt`.
-- On a **personal board** the employee must be one of that board's own employees, else the repeat is refused when saved
-  (`409 personal_board`). An outside employee is never started on a personal board. On the calendar of a board member a repeat
-  starts only that member's own employee. Nobody can set one up yet (a member may not name an employee on a repeat, and the operator may not
+- On a **personal board** the agent must be one of that board's own agents, else the repeat is refused when saved
+  (`409 personal_board`). An outside agent is never started on a personal board. On the calendar of a board member a repeat
+  starts only that member's own agent. Nobody can set one up yet (a member may not name an agent on a repeat, and the operator may not
   use a member's calendar), so a repeat there makes its Todos and starts nobody.
-- If the Todo has been moved to a board its person may not write on, or given to another person's own employee, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own employee cannot make a repeat that starts it either (`409 personal_employee`).
+- If the Todo has been moved to a board its person may not write on, or given to another person's own agent, nothing is started and the Todo says so, without naming the board. A chat that could not delegate to a person's own agent cannot make a repeat that starts it either (`409 personal_employee`).
 - It acts for nobody, as every start by a schedule does.
 
-**In the repeat's editor** the switch is **Start them on each one**, with the **Employee** to start beside it (on a personal board, only that board's own employees are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member sees the switch only to turn it off, since whom it starts is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
+**In the repeat's editor** the switch is **Start them on each one**, with the **Agent** to start beside it (on a personal board, only that board's own agents are offered). Its help says what a change does: it starts nobody at that moment, a Must-do starts every one it missed while the gateway was off, up to its stack limit, and a Skippable one only the current one. A board member sees the switch only to turn it off, since whom it starts is the operator's to say. An agent can still set it with the calendar's `repeat` tool (`template.autoStart` beside `template.assignee`).
 
 **On the calendar** each start is a line on its day, never a block: in the week, the sidebar and a phone's day it is in the row above the hours, which is called **Starts** while everything in it is a start; in the month and the phone's list it is a line of its day. It says whom it starts and when (`starts Ada at 09:30`, or `as the day begins`) in its name, and a repeat to come, with no Todo yet, says when it will start. A repeat's day with a Todo that starts is that one line, not two.
 
 The **Cron** page lists these repeating Todos beside the cron jobs, each with its next time, and opens each in its own editor. A
 person is listed their own calendar's, a private board's repeats only to that board's members, and an agent's session sees only
 those of a shared board that its requester opens. A cron job can instead be set to keep no Todo at all for its runs
-(`"todo": false`; see the cron reference), but it cannot run as a person's own employee: for that, use a repeating Todo on their
+(`"todo": false`; see the cron reference), but it cannot run as a person's own agent: for that, use a repeating Todo on their
 personal board.
 
 ### The end of its period is not a deadline
@@ -490,7 +490,7 @@ view's menu).
 ### Add a note
 
 Every kind has a **Note** field, for why the time is blocked. Clear it and save to remove it. A note belongs to the block,
-and is not the reason you give for a change, which only the record of changes keeps. Employees can write a note too, and
+and is not the reason you give for a change, which only the record of changes keeps. Agents can write a note too, and
 what an agent writes is the block's own, as written; only private words kept before that changed are held apart ([private words](#private-words)).
 
 ### Change one day
@@ -561,12 +561,12 @@ Two things plan your calendar:
 - **A scheduler run** is a short AI session. It guesses missing estimates, puts urgent work first and applies
   [your rules](#your-rules).
 
-**The planner.** Turning a calendar on makes one employee for you, the planner, in your personal department, and names it in your
-config file as the employee that runs the scheduler. You can open a chat with it and ask why a block moved: it answers from the
+**The planner.** Turning a calendar on makes one agent for you, the planner, in your personal department, and names it in your
+config file as the agent that runs the scheduler. You can open a chat with it and ask why a block moved: it answers from the
 calendar, each block's reason and what the runs recorded, and it cannot open a run's own session (which is yours alone; see
 [who can open a run](#privacy)). Through the calendar tool's `changes` it reads what changed lately and one run's record (what it
 changed and why, what it was refused, what it decided against), and where the record holds a reason it may not give, because it
-names a private board the chat is not on, it says a reason is withheld. It is made as any employee of your own is, so it is listed under your own employees and
+names a private board the chat is not on, it says a reason is withheld. It is made as any agent of your own is, so it is listed under your own agents and
 can be changed or removed there; removing it sets the file's `employee` to `null` in the same action, and the reply says so. The run
 itself stays what it was: the calendar's two tools, the shipped skill and your rules. A calendar that was on before the planner existed
 is **not** changed by an upgrade: its settings offer one, and only you ask for it (`POST /api/calendar/planner`). None is made where
@@ -574,11 +574,11 @@ several owner accounts still share the operator (say which account is the operat
 calendar on works as it did, with `employee: null`. Turning it off and on again makes no second one while the first is named in the
 file. It is made on an engine the operator allows (`calendar.runs.allowed`), the instance's default first. Its file records no model, so
 it follows the instance's default model and changing that holds no calendar; only where the operator's list of models leaves the
-default out does it record one the list names. A run is judged by the model it will really use (the employee's own, else the
+default out does it record one the list names. A run is judged by the model it will really use (the agent's own, else the
 engine's configured one), and a model that is not on a list the operator wrote holds the run, with a reason that names the model and
 where to change it; it is never swapped for another. Before its name is written to your file the file is checked as a run will check
-it: if the planner would give it a problem it did not have, the planner is taken back and you are told why, with the calendar left as it was. The employee itself needs no place in
-`calendar.runs.allowed.employees`. A file that names another person's employee, or a file in a personal department that none of
+it: if the planner would give it a problem it did not have, the planner is taken back and you are told why, with the calendar left as it was. The agent itself needs no place in
+`calendar.runs.allowed.employees`. A file that names another person's agent, or a file in a personal department that none of
 their rows backs, is refused when it is saved and when a run starts.
 
 A run cannot break the fixed rules. It only touches auto-scheduled Todos. It never moves pinned blocks, fixed times,
@@ -628,11 +628,11 @@ with its reason. **Mark reviewed** clears the list.
 ### What others changed
 
 Press the clock on the **Scheduler** line, then **Recent changes**. It lists what anyone but you changed on your calendar:
-who, when, what it was and is now, and the reason if one was given. It covers employees, other people, the planner, the
+who, when, what it was and is now, and the reason if one was given. It covers agents, other people, the planner, the
 scheduler, Google Calendar, and **The calendar** itself, which makes and skips the Todos of repeating ones. Your own
 changes are not in it.
 
-**Undo** puts back one change that an employee or another person made to a block, blocked time and its note, days off, a day's hours, a
+**Undo** puts back one change that an agent or another person made to a block, blocked time and its note, days off, a day's hours, a
 schedule, a Todo's scheduling, or whether a Google event is ignored or linked to its Todo. A deleted block goes back to
 its old time, and work that can move makes way for it. So does a block that was moved by hand: it goes back to where it
 was, and if something has taken that time since, it stays where you moved it. If it can't go back there, for example
@@ -668,8 +668,8 @@ is going, and earlier runs cannot be undone.
 
 ## Agents and your calendar
 
-While the calendar is on, employees have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
-Friday afternoon free and move what was there." A board member asks one of [their own employees](#a-board-members-own-employees), once an owner has allowed them, or reaches
+While the calendar is on, agents have a `calendar` tool. The operator can ask one in a chat, for example: "Keep
+Friday afternoon free and move what was there." A board member asks one of [their own agents](#a-board-members-own-agents), once an owner has allowed them, or reaches
 their calendar through a remote connector.
 
 **What an agent can do:** read the calendar, set a Todo's scheduling, place, move, pin and remove work blocks, add blocked
@@ -683,8 +683,8 @@ will be planned. It cannot turn one on.
 
 | Calendar | Agents that can use it |
 |---|---|
-| The operator's | Every employee, except in a scoped department |
-| A board member's | The member's own [remote connector](remote-mcp.md), and employees they [added to their personal board](#your-employees) |
+| The operator's | Every agent, except in a scoped department |
+| A board member's | The member's own [remote connector](remote-mcp.md), and agents they [added to their personal board](#your-agents) |
 
 A remote connector uses the calendar of the person it acts for. An agent the gateway started for one Todo,
 whether dispatched or handed it by a person, can also set that Todo's own scheduling, whoever's calendar it is on. It
@@ -698,24 +698,24 @@ only when you said the estimate is right. A scheduler run no longer changes it t
 
 What an agent changes is in [Recent changes](#what-others-changed) under its name, and most of it can be undone there.
 
-### Your employees
+### Your agents
 
-Your personal board has [employees of its own](private-boards.md#a-persons-own-employees), and none is lent to it any more.
+Your personal board has [agents of its own](private-boards.md#a-persons-own-agents), and none is lent to it any more.
 
 1. Open your personal board in **Todos**.
-2. Press the people icon at the top, **Employees on this board**. Under **Your employees** it lists yours, with the planner among them.
-3. **Add an employee** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay and it comes off the Todos it holds in backlog or blocked (one in review, done or cancelled keeps it as its history). One it is working on now has to stop first: while it holds a Todo that is executing, the removal is refused, names the Todo, and nothing is taken off. One whose file was changed outside the app says so, with what the file now says.
+2. Press the people icon at the top, **Agents on this board**. Under **Your agents** it lists yours, with the planner among them.
+3. **Add an agent** takes a name, what it does, and an engine and model. **Change** edits one, and **Remove** takes one away after asking once more; its chats stay and it comes off the Todos it holds in backlog or blocked (one in review, done or cancelled keeps it as its history). One it is working on now has to stop first: while it holds a Todo that is executing, the removal is refused, names the Todo, and nothing is taken off. One whose file was changed outside the app says so, with what the file now says.
 
 Where several owner accounts still share the operator, none can be made yet, and the page says so and links to [which account is the operator](#which-account-is-the-operator). A board member sees none of this.
 
-**Added before** lists the employees that were lent to the board before it had employees of its own. They keep what they could read (the titles of your Google events; a board member's calendar is opened to them as well, and the operator's is open to every employee already), are never started on a Todo from your personal board, and can be removed there.
+**Added before** lists the agents that were lent to the board before it had agents of its own. They keep what they could read (the titles of your Google events; a board member's calendar is opened to them as well, and the operator's is open to every agent already), are never started on a Todo from your personal board, and can be removed there.
 
-A Todo on your personal board is given to one of your own employees, and to nobody else: its **Agent** field and the card's **Employee** list offer them alone, and **Dispatch** starts the one it is given to (a Todo with none offers none). A board member can choose only employees that have worked on a board they are on, on boards that lend.
+A Todo on your personal board is given to one of your own agents, and to nobody else: its **Agent** field and the card's **Agent** list offer them alone, and **Dispatch** starts the one it is given to (a Todo with none offers none). A board member can choose only agents that have worked on a board they are on, on boards that lend.
 
-### Your own employees
+### Your own agents
 
-An owner account can make employees of its own, which read what you read, your calendar and its Google titles included, and
-nothing more (`/api/personal-employees`; the [screen for it](#your-employees) is on your personal board). Reading your own board does not stop one from
+An owner account can make agents of its own, which read what you read, your calendar and its Google titles included, and
+nothing more (`/api/personal-employees`; the [screen for it](#your-agents) is on your personal board). Reading your own board does not stop one from
 passing on what it read of yours, in its own words, to a colleague or on a Todo others read, and what it says marks nobody: the
 [limits above](#after-an-agent-has-read-something-private) still apply to anything it read on a private board shared with others,
 and a shared note, a skill, a label, a sprint, a connector, a hook, a cron job or a setting is never its to write.
@@ -724,8 +724,8 @@ and a shared note, a skill, a label, a sprint, a connector, a hook, a cron job o
 something you would rather keep, what it has said cannot be called back, and the colleague's chat is read by whoever reads that
 colleague's chats, every other owner included. **What another owner wrote earlier can still ask it:** a cron job's prompt, a
 hook's, the words of a Todo that the board walk or the operator starts, a shared note. Its author is not behind that session, so it
-may ask, and only the employee's instructions stop it from answering. Anybody who started, dispatched or woke a session, or wrote
-in it, is behind it, and with somebody else behind it a session reaches none of your employees and is messaged by none
+may ask, and only the agent's instructions stop it from answering. Anybody who started, dispatched or woke a session, or wrote
+in it, is behind it, and with somebody else behind it a session reaches none of your agents and is messaged by none
 ([who may reach it](private-boards.md#who-may-reach-it)).
 
 ### After an agent has read something private
@@ -769,9 +769,9 @@ Words that come over from another calendar with [Bring over](#bring-over) are ke
 
 ### Hooks
 
-A [board hook](board-hooks.md#calendar-events) can start an employee, run a command or send a message when
+A [board hook](board-hooks.md#calendar-events) can start an agent, run a command or send a message when
 the operator's calendar changes: blocked time, days off, a moved or pinned block, a Google sync, or a Todo that becomes at
-risk. Nothing a board member does sets one off. When an employee changes a member's calendar, a hook is told only
+risk. Nothing a board member does sets one off. When an agent changes a member's calendar, a hook is told only
 whose calendar it is, what kind of change it was and how many, never the times, Todos or titles.
 
 A hook does not set itself off. If the agent it started edits one of your repeating Todos, that one's Todos stop setting
@@ -788,8 +788,8 @@ and cover only their own calendar.
 | **Working time** | Your time zone, and the schedules work may use. A member's time zone is in their account menu |
 | **Planning** | Default estimate, shortest piece, buffers, breaks, how far ahead to plan, when to warn |
 | **Notifications** | [Notices](#notifications) before work starts and for the day's plan |
-| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The **planner**, your own employee that runs it, is named with a link to a chat with it; a calendar that was on before has **Add the planner**, which makes it, and each refusal is said in words (several owners still sharing the operator, a config file that has problems or would hold the runs back, no engine a run can be confined on allowed under `calendar.runs.allowed.engines`). A planner whose file names no model says it follows the default model. The operator also chooses the engine, model, effort and the employee who runs it, from the employees `calendar.runs.allowed.employees` names |
-| **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own employees (`3 runs, 2 chats, $2.40`), a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
+| **Scheduler** | Whether AI runs happen at all, and whether your calendar is in the hourly run. The **planner**, your own agent that runs it, is named with a link to a chat with it; a calendar that was on before has **Add the planner**, which makes it, and each refusal is said in words (several owners still sharing the operator, a config file that has problems or would hold the runs back, no engine a run can be confined on allowed under `calendar.runs.allowed.engines`). A planner whose file names no model says it follows the default model. The operator also chooses the engine, model, effort and the agent who runs it, from the agents `calendar.runs.allowed.employees` names |
+| **Run limits** | What you have used this month and today, and what each person has cost this month: their runs plus the chats of their own agents (`3 runs, 2 chats, $2.40`), a run counted once (the operator sees everyone's, a member their own). The operator sets the [limits](#costs-and-limits) |
 | **Config file** | The whole file, and the place for [your rules](#your-rules) |
 
 Google has its own sections on the same page; see [Google Calendar](#google-calendar).
@@ -853,7 +853,7 @@ typed would reach them). It shows first exactly what it will do, and does exactl
   the same name instead. A repeating Todo under a Todo keeps it; if the operator's calendar cannot read that Todo, the repeat
   makes none until it has another parent, or none.
 - Every title, note and reason you typed becomes a **private word** under your personal board: you read it as you typed it,
-  and everyone else, employees included, reads "Busy". The times become visible as busy time. A block you placed gets one
+  and everyone else, agents included, reads "Busy". The times become visible as busy time. A block you placed gets one
   sentence of the calendar's own, and the reason you typed for it is lost: copy it first if you want it. If you have no personal board the move is refused, and none is made.
 - What cannot be hidden is said before the button: the names of working hours, and the calendar file, which lands in
   `calendar/operator.md` when that is still as shipped (otherwise it stays, and yours is shown to copy from). Where the two
@@ -899,7 +899,7 @@ The top, between the `---` lines, holds settings. A setting you leave out keeps 
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `employee` | `null` | The employee the run works as; `null` for none |
+| `employee` | `null` | The agent the run works as; `null` for none |
 | `engine`, `model`, `effort` | `null` | What the run uses; `null` for the defaults |
 | `defaultEstimateMin` | `30` | Minutes for a Todo with no estimate |
 | `defaultMinChunkMin` | `30` | The shortest piece work is cut into |
@@ -917,7 +917,7 @@ The top, between the `---` lines, holds settings. A setting you leave out keeps 
 | `dayLoadWarnPercent` | `85` | How full a day is before it is marked |
 | `notify` | `blockStart: false`, `leadMin: 5`, `dailyPlan: false` | The [notifications](#notifications); `leadMin` is how many minutes before a block starts |
 
-Only the operator decides which engines, models and employees these files may name; see
+Only the operator decides which engines, models and agents these files may name; see
 [Costs and limits](#costs-and-limits).
 
 An engine, model or effort set on the **Calendar scheduler** cron job overrides every calendar file's.
@@ -925,15 +925,15 @@ An engine, model or effort set on the **Calendar scheduler** cron job overrides 
 ### Who can find and change these settings
 
 Everything in the table above is on **Settings → Calendar**, in your file (`calendar/operator.md` for the operator,
-`calendar/user-<id>.md` for anyone else) and, for an employee, in the `calendar` tool: `op: "settings"` reads them with what
+`calendar/user-<id>.md` for anyone else) and, for an agent, in the `calendar` tool: `op: "settings"` reads them with what
 each means, and with `args` `set` changes some; its time zone, default schedule and work-hour schedules are read the same way and changed with `args` `timeZone`, `defaultSchedule` or `schedule`. The three are one set of settings: the screen and the tool write the file
 as the form does, leaving its comments, rules and unknown lines alone, and refuse a file with a mistake. The shipped
-`calendar` skill tells employees the same.
+`calendar` skill tells agents the same.
 
 Who may do what through the tool:
 
 - Anyone who may use a calendar may **read** its settings.
-- Only a **session acting for the calendar's owner** may **change** them. An employee the owner granted, a session that
+- Only a **session acting for the calendar's owner** may **change** them. An agent the owner granted, a session that
   acts for nobody, and a scheduler run may not. 
 - The instance's [limits](#costs-and-limits) are changed only by the operator, or by a session acting for them. A call changes
   settings or limits, not both. A change that is refused says why, each problem with its line, and whether the value was at
@@ -941,7 +941,7 @@ Who may do what through the tool:
 - The time zone, the default schedule and the work-hour schedules are written under the same rule, over the routes the app uses, so a session that may use a calendar and does not act for its owner reads them and cannot change them. Each is one kind of change to a call.
 - Turning a calendar on, and choosing which account is the operator, are a person's to do in the app, never a session's.
 
-An employee also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. `args: { parentId }` makes each one a sub-Todo of that Todo (and, with no `board`, on its board); `parentId: null` takes it off; and `{ op: "repeat", args: { parentId } }` lists the ones under a Todo. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
+An agent also makes, changes, pauses and ends **repeating Todos** with `op: "repeat"`, as the editor does. `args: { parentId }` makes each one a sub-Todo of that Todo (and, with no `board`, on its board); `parentId: null` takes it off; and `{ op: "repeat", args: { parentId } }` lists the ones under a Todo. Ending one asks whether its open Todos stay open or are closed with it, as the editor does, and a repeat on a private board is refused or left out as it is in the app. A scheduler run has no `calendar` tool.
 
 ### Your rules
 
@@ -959,7 +959,7 @@ example comment.
 
 ### If the file has a mistake
 
-An unknown setting, a value out of range, or an engine, model or employee the operator has not
+An unknown setting, a value out of range, or an engine, model or agent the operator has not
 [allowed](#costs-and-limits) holds that calendar's runs until it is fixed. Placement keeps the last good value.
 
 The settings page says so and shows each mistake beside its line. The form is read-only until the file is fixed. The page
@@ -987,20 +987,20 @@ calendar:
 
 There is **no monthly limit** until the operator sets one: leave `monthlyUsdPerUser` out, or `null`, or choose **No limit**
 under **Run limits**. The other numbers shown are the defaults. Without `allowed`, a calendar file may name only the instance's default engine and
-that engine's default model, and no employee.
+that engine's default model, and no agent.
 
 - **At a limit**, runs are skipped until the next day or month in that person's time zone. The operator is told once a day.
   Placement carries on.
 - **Failed runs count** towards the daily limit. Skipped ones do not.
 - **A run's cost is added when it ends**, so the last run of the month can go a little over.
-- **A monthly limit stops runs only**, on what runs cost. The chats of a person's own employees are shown in their month's figure and never count towards the limit. The one exception is a board member, whose employees run on the company's account only once an owner allows them: see [What a board member's employees may spend](#what-a-board-members-employees-may-spend).
+- **A monthly limit stops runs only**, on what runs cost. The chats of a person's own agents are shown in their month's figure and never count towards the limit. The one exception is a board member, whose agents run on the company's account only once an owner allows them: see [What a board member's agents may spend](#what-a-board-members-agents-may-spend).
 - **Claude runs are counted at API prices**, even when you pay by subscription.
 - **A run stopped early counts** what it had spent by then, and so does one that a usage limit paused.
 - **With no monthly limit, spend is shown and not capped.** **Run limits** says what this month has cost so far, and what each
-  person has cost: their runs plus their own employees' chats (a run's own session counts once, and a chat counts what its turns
+  person has cost: their runs plus their own agents' chats (a run's own session counts once, and a chat counts what its turns
   this month cost, whenever it began; the operator sees everyone's, a member their own), with "N runs, cost not known" beside it when
   there are runs whose cost cannot be told. **The limit on runs a day (30 for each person unless the operator changes it) is
-  then the only brake** on a fault that keeps starting runs, unless the scheduler works as an employee with a budget of its
+  then the only brake** on a fault that keeps starting runs, unless the scheduler works as an agent with a budget of its
   own (below), so **Run limits** shows today's count beside the spend.
 - **With a monthly limit, a model with no known price holds the runs**, because the limit cannot be applied to it. The
   **Scheduler** line names the model, and the operator is told once a day. Choose a model with a price, or turn on
@@ -1010,7 +1010,7 @@ that engine's default model, and no employee.
   words.
 - **Upgrading.** An instance that set `monthlyUsdPerUser` keeps its limit. One that never did had a limit of $10 a month per
   person, and has none from this version on. Set one to have it back.
-- **An employee's own budget** also stops runs that work as that employee.
+- **An agent's own budget** also stops runs that work as that agent.
 
 Some spending is **not counted**, so your bill can be higher than the figure shown:
 
@@ -1021,9 +1021,9 @@ Some spending is **not counted**, so your bill can be higher than the figure sho
 Runs work on the `claude` and `opencode` engines only. If your default engine is another one, name one of these in
 `calendar.runs.allowed.engines` and in each calendar file, or every run is skipped.
 
-### What a board member's employees may spend
+### What a board member's agents may spend
 
-A board member's own employees run on the company's account, so they are **off until an owner allows them** for that member. The member then
+A board member's own agents run on the company's account, so they are **off until an owner allows them** for that member. The member then
 makes their own (below); this is what the owners set first, in People (`GET`, `PUT` and `DELETE
 /api/people/:id/employee-allowance`, owners only and never an agent's session).
 
@@ -1046,16 +1046,16 @@ makes their own (below); this is what the owners set first, in People (`GET`, `P
   again. Nothing else clears it, and the member can't. The allowance's page says that a turn of unknown cost holds them and that
   saving clears it.
 - **A scheduler run that does not start says the real reason**: "this member's limit is $0", "this member's limit of $N a month
-  has been reached", or "a turn of this member's employees has no known cost", with "their employees are not on" when they are
+  has been reached", or "a turn of this member's agents has no known cost", with "their agents are not on" when they are
   turned off. It is filed under the nearest skip reason, since the run table has no other, and never reads as the
   scheduler's own spending limit or as an unpriced model.
-- **Turning it off** keeps the limit. Their employees' chats and Todo work do not start; the scheduler goes on without an
-  employee, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
+- **Turning it off** keeps the limit. Their agents' chats and Todo work do not start; the scheduler goes on without an
+  agent, within the limit, and at `0` not at all. A member who was never allowed has the scheduler as before.
 - On a subscription the cost is an estimate, and the member's work uses the same allowance as everybody else's on that account.
 
 ### Each version of an engine is checked once
 
-Engines update themselves, so a member's employee runs only on a version of its engine that the gateway has checked, and nobody asks for the
+Engines update themselves, so a member's agent runs only on a version of its engine that the gateway has checked, and nobody asks for the
 check: the first turn of a held chat, or the first scheduler run on a member's calendar, on a version nobody has tried starts it. It is made again
 for a new version, and when a release of the gateway changes the hold or the list it checks. The gateway makes it with its own chats, which belong to
 nobody: it sends the engine the kinds of message a person might write, each as a member's words arrive (marked as plain text), and looks at what the engine
@@ -1077,7 +1077,7 @@ finishes late is found.
   member's.** The check's turns are not in the member's month or against their limit, in the figure the owners see on their page, or in a cost that holds them,
   and a check may cost more than a member's whole limit without stopping them.
 - **While it runs.** A member's chat says "This assistant is being checked and cannot answer yet. Try again in a few minutes."; a message in it gets the same
-  words, and Start on a Todo given to their employee is refused with them, so the Todo stays where it was and nothing is left running that nobody answers.
+  words, and Start on a Todo given to their agent is refused with them, so the Todo stays where it was and nothing is left running that nobody answers.
   A scheduler run on their calendar **waits**: its row says "the engine it runs on is being checked, and the run starts by itself when that is done", it stays
   owed (also across a restart of the gateway), and it starts when the check passes, asked again then whether their runs are on and what their allowance says.
   One run is owed to a calendar at a time. A run on an engine that can never hold a chat on this machine (opencode out of server mode or too old, any other
@@ -1092,53 +1092,53 @@ finishes late is found.
   failure and the check's chats and folders are taken away: the version stays unchecked, is tried again after a minute, then after two, doubling to an hour,
   and an owed run is enough to start the next try once that wait is over. The owners are told after the third time in a row. Members see "being checked" meanwhile.
 
-### A board member's own employees
+### A board member's own agents
 
-A board member makes, changes and removes their own employees under **Your employees**, through `/api/member/employees` (only the signed-in member, never a
-session, a connector or the gateway's own token). An employee is made of a name, what it does, an engine and a model, all four, and nothing else. The engine
-and the model are picked from the ones their owners ticked, and are judged again when the employee is saved. A member has at most ten. What they call an employee is only its display name: the employee itself is filed under a name made of `assistant-` and a short random id, so a name they choose cannot take over a name the company uses.
+A board member makes, changes and removes their own agents under **Your agents**, through `/api/member/employees` (only the signed-in member, never a
+session, a connector or the gateway's own token). An agent is made of a name, what it does, an engine and a model, all four, and nothing else. The engine
+and the model are picked from the ones their owners ticked, and are judged again when the agent is saved. A member has at most ten. What they call an agent is only its display name: the agent itself is filed under a name made of `assistant-` and a short random id, so a name they choose cannot take over a name the company uses.
 They may add one only while all of this holds, and when it does not the screen says which, in the gateway's words:
 
-- an owner has allowed their employees and not turned them off;
+- an owner has allowed their agents and not turned them off;
 - the operator's account is settled, where there are several owners;
 - they have fewer than ten.
 
-An employee can be added before its engine's version has passed the gateway's check. It answers once the version has passed, as above.
+An agent can be added before its engine's version has passed the gateway's check. It answers once the version has passed, as above.
 
-An employee whose file was deleted or broken by hand still counts towards the ten; it is listed as "An employee that can no longer be read", and Remove takes it, and its file, away. Once removed, an employee's name is marked and never again an ordinary employee's, whatever is later done to a file of that name.
+An agent whose file was deleted or broken by hand still counts towards the ten; it is listed as "An agent that can no longer be read", and Remove takes it, and its file, away. Once removed, an agent's name is marked and never again an ordinary agent's, whatever is later done to a file of that name.
 
-Changing and removing stay possible when their employees are off, except to an engine or a model that was not ticked. Removing one takes it off its
+Changing and removing stay possible when their agents are off, except to an engine or a model that was not ticked. Removing one takes it off its
 Todos in backlog and blocked, keeps its chats (which can still be read and take no more words), and is refused while it is working on a Todo.
 
-The display name is the member's own words and can reach other people, so it is one line of ordinary visible characters, at most 80. A member's employees
-are not in the roster, the organisation list, the search or a plugin's list that a company employee's turn or an owner's session can read (an owner in the app
-sees them in the organisation list). Where a name must show, in who wrote a comment or made a Todo, it shows as "Name (for Member, a board member)", and as "A removed employee (for Member, a board member)" once it is removed. The persona
-reaches nobody but that employee's own turn. Every event such an employee causes on a Todo (a move, giving or starting it, a delegation, an edit, a sub-Todo made under another) records its session beside the member's name, so the Todo page words it that way for everyone who can see
-it, the member included: a comment, an activity line, the creator, "last touched by" and the line that tells an owner whose employee made a Todo. Its role chip says Employee and names no session. The member's own writes carry no such words.
+The display name is the member's own words and can reach other people, so it is one line of ordinary visible characters, at most 80. A member's agents
+are not in the roster, the organisation list, the search or a plugin's list that a company agent's turn or an owner's session can read (an owner in the app
+sees them in the organisation list). Where a name must show, in who wrote a comment or made a Todo, it shows as "Name (for Member, a board member)", and as "A removed agent (for Member, a board member)" once it is removed. The persona
+reaches nobody but that agent's own turn. Every event such an agent causes on a Todo (a move, giving or starting it, a delegation, an edit, a sub-Todo made under another) records its session beside the member's name, so the Todo page words it that way for everyone who can see
+it, the member included: a comment, an activity line, the creator, "last touched by" and the line that tells an owner whose agent made a Todo. Its role chip says Agent and names no session. The member's own writes carry no such words.
 
-### A board member's chats with their employees
+### A board member's chats with their agents
 
-Once their employees are on, a board member can chat with them, and with nobody else's (`/api/member/chats`). A member lists, opens, starts, writes in, stops and archives the chats of their own
-employees that were held from the start. Any other chat, a scheduler run's included, is to them a chat that does not exist: the same answer
+Once their agents are on, a board member can chat with them, and with nobody else's (`/api/member/chats`). A member lists, opens, starts, writes in, stops and archives the chats of their own
+agents that were held from the start. Any other chat, a scheduler run's included, is to them a chat that does not exist: the same answer
 as for an id nobody made. Search, the terminal, voice, files, attachments, copy and the queue's controls are not open to a member, and the
 socket they already have is sent only the words and changes of their own chats.
 
-- A message waits behind a turn that is running and never cuts it off. If their employees are off or at the limit, they are told so and
+- A message waits behind a turn that is running and never cuts it off. If their agents are off or at the limit, they are told so and
   nothing waits. A message sent to a chat that was stopped starts it again.
-- **Start on a Todo given to one of their employees** (`POST /api/member/todos/:id/start`) is refused when the engine's version is being checked or is not
-  available, with the words a chat says and the code `engine_unavailable`, and in the same way when their employees are off, at the limit, or on a model no longer
-  ticked: the Todo stays where it was and no session is made. One of their employees that starts or delegates to another of them is answered the same.
-  Started all the same, the Todo would turn blocked a moment later with the reason only in that employee's chat.
-- **A new chat with one of their employees** (`POST /api/member/chats`, and `POST /api/sessions` from one of their employees to another) is asked the same before the
+- **Start on a Todo given to one of their agents** (`POST /api/member/todos/:id/start`) is refused when the engine's version is being checked or is not
+  available, with the words a chat says and the code `engine_unavailable`, and in the same way when their agents are off, at the limit, or on a model no longer
+  ticked: the Todo stays where it was and no session is made. One of their agents that starts or delegates to another of them is answered the same.
+  Started all the same, the Todo would turn blocked a moment later with the reason only in that agent's chat.
+- **A new chat with one of their agents** (`POST /api/member/chats`, and `POST /api/sessions` from one of their agents to another) is asked the same before the
   chat is made, and refused with the same words and code (`409`: assistants off, at the limit, a model no longer ticked, or `engine_unavailable`): no session is made, so no empty chat is left.
-- **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each employee's name, engine
+- **What the owners see**, on the member's page in People (`GET /api/people/:id/employee-chats`, owners only): each agent's name, engine
   and model, how many chats, when it was last used, whether one runs, what the month cost and how many holds failed, and for each chat its
-  last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the employee's persona or which Todo a chat is about,
+  last use, whether it runs and what it cost. Each is a chat or the work on a Todo (counted apart, and never which Todo). They never see a title, what is said, the agent's persona or which Todo a chat is about,
   in a list, a search, the cost report, a feed or a socket.
 - **An owner can stop** one chat, or every chat of the member's that runs or waits. The member is told it was an owner; a stop where nothing runs or waits records nothing.
-- **Turning their employees off, disabling the account and deleting it** each end what is running and start nothing. Turning them off keeps
-  the chats and the scheduler goes on without an employee; disabling and switching on again finds everything as it was; deleting takes the
-  employees away and leaves the chats stored, which nobody can open.
+- **Turning their agents off, disabling the account and deleting it** each end what is running and start nothing. Turning them off keeps
+  the chats and the scheduler goes on without an agent; disabling and switching on again finds everything as it was; deleting takes the
+  agents away and leaves the chats stored, which nobody can open.
 - **A member made an owner** has their held chats stopped. They read them in their own list, as any chat, and cannot write in them: a new chat
   is free. **An owner made a member** has what runs of theirs stopped, and the chats they had as an owner do not open for them.
 
@@ -1190,7 +1190,7 @@ Hundredfold syncs every 15 minutes, and when you press **Sync now**.
 **Reading.** For each of your calendars choose **Read** (events keep work out of their time), **Ignore** (shown, but
 the time stays free for work) or **Off**. From an event Hundredfold keeps its title, time, whether it is busy and
 whether you may edit it. Descriptions and guest lists are read only when an event is turned into a Todo. Only you,
-agents acting for you and employees you [added to your personal board](#your-employees) see an event's title.
+agents acting for you and agents you [added to your personal board](#your-agents) see an event's title.
 
 **Writing.** Work blocks, fixed-time Todos and deadlines go to one calendar named **Hundredfold**, which it creates.
 Every event there is private and marked as Hundredfold's. Blocks and fixed times are busy; deadlines are free.
@@ -1237,7 +1237,7 @@ Under **Events that become Todos**, choose calendars or a title match (for examp
 next 14 days become Todos with a fixed time. Nothing starts them by itself.
 
 The Todo takes the event's title, description and guest list. It goes to your personal board, which only you (and
-employees you add) can read, unless you choose another: choose one whose readers may see those. Changes
+agents you add) can read, unless you choose another: choose one whose readers may see those. Changes
 follow both ways where you may edit the event. Otherwise the Todo's time follows Google and cannot be changed in
 Hundredfold. If the event is deleted or you decline it, the Todo stays open, loses its fixed time and gets a comment.
 
@@ -1260,8 +1260,8 @@ account and your choices are kept.
 A board member has a calendar of their own: **Calendar** at the top of their app, or `/calendar` on the instance's
 address. It is theirs alone: they cannot open anyone else's, and the operator cannot open theirs.
 
-They can do everything on this page with it, except ask a company employee in a chat (they chat only with
-[employees of their own](#a-board-members-own-employees), once an owner has allowed them) and what only the operator decides: the [limits](#costs-and-limits), which models and employees runs may use, and the Google
+They can do everything on this page with it, except ask a company agent in a chat (they chat only with
+[agents of their own](#a-board-members-own-agents), once an owner has allowed them) and what only the operator decides: the [limits](#costs-and-limits), which models and agents runs may use, and the Google
 client. Some parts also depend on their role on a board:
 
 - **A Todo's scheduling.** The Todo's page has the same **Schedule** fields as the operator's. A collaborator or owner of
@@ -1298,22 +1298,22 @@ A failed sync shows on the member's own settings page. The operator's message ch
 |---|---|
 | You | Everything, except the details of a Todo on a private board you are not on: that is busy time |
 | Another person, the operator included | Nothing, apart from the schedule fields of Todos they can read |
-| An agent acting for you, or an employee you added to your personal board | Your calendar, with the titles of busy blocks and Google events. A Todo on a private board the agent is not on is busy time |
-| Any other employee | Only the operator's calendar, with the titles of its busy blocks. Google events and Todos on private boards they are not on are busy time |
-| An employee of a scoped department | Nothing |
+| An agent acting for you, or an agent you added to your personal board | Your calendar, with the titles of busy blocks and Google events. A Todo on a private board the agent is not on is busy time |
+| Any other agent | Only the operator's calendar, with the titles of its busy blocks. Google events and Todos on private boards they are not on are busy time |
+| An agent of a scoped department | Nothing |
 | Whoever runs the host | Everything, in the database |
 
 An account with the Owner role counts as the operator, so every such account sees the operator's calendar in full.
 
 **Who can open a run.** Each scheduler run is a session, and its transcript holds everything listed under "What a run is
 shown" below. A run can be read only by the person whose calendar it planned, in the app: on the operator's calendar as on a
-member's. No employee's session opens one, not even one of the person's own employees, and a connector does not either; that
+member's. No agent's session opens one, not even one of the person's own agents, and a connector does not either; that
 holds for runs made before this rule, since it is decided from the run's own record. A copy of a run is refused, a `~` tag does
-not reach it, and nobody else messages it. An owner can stop one, and sees only its employee, engine, cost and times. The run's
+not reach it, and nobody else messages it. An owner can stop one, and sees only its agent, engine, cost and times. The run's
 record (which blocks it moved, and its reasons) is read as before, by whoever may open the calendar and is on every board the
 run carried. If it read a Todo on a private board, sessions that are not on that board cannot read it.
 
-**Busy blocks on the operator's calendar.** Every employee outside a scoped department can see their titles, apart from private words an agent gave before no write made them (see [private words](#private-words)). Keep private
+**Busy blocks on the operator's calendar.** Every agent outside a scoped department can see their titles, apart from private words an agent gave before no write made them (see [private words](#private-words)). Keep private
 appointments in Google, or give the block a neutral title such as "Appointment".
 
 **Schedule fields belong to the Todo.** Anyone who can read a Todo can read its estimate, deadline type and other schedule
@@ -1326,7 +1326,7 @@ provider of the model it uses. It does not get Todo descriptions or comments. Of
 times, except that an event turned into a Todo is shown like any other Todo, with its title. It has two tools, one to
 read this and one to send its changes, and no files, shell or web.
 
-Todos on your personal board are planned on your calendar, but no employee is started on them and no
+Todos on your personal board are planned on your calendar, but no agent is started on them and no
 [board hook](board-hooks.md#private-boards) runs for them. For what a private board hides, and what it cannot, see
 [Private boards](private-boards.md). For what reaches Google, see
 [What is read and written](#what-is-read-and-written).

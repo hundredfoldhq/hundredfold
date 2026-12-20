@@ -2,7 +2,7 @@ import { nativeBridge } from '@/platform/native-bridge'
 
 /**
  * The keyboard family a shortcut is read under. The "primary" modifier (the one a
- * shortcut is written with: ⌘T, Ctrl+T) is Command on macOS and Control everywhere else.
+ * shortcut is written with: ⌘N, Ctrl+N) is Command on macOS and Control everywhere else.
  */
 export type ShortcutPlatform = 'mac' | 'windows' | 'linux' | 'other'
 

@@ -58,17 +58,17 @@ function employeeProblems(config: HundredfoldConfig, settings: RunSettings, owne
   const db = initDb();
   const ordinary = employeeStanding(db, name).kind === "ordinary";
   const own = !ordinary && isOwnEmployee(db, owner, name);
-  if (!ordinary && !own) return [`employee ${name} is not one of this calendar's person's own employees, and a calendar names no other person's`];
-  if (ordinary && !allowList(config).employees.includes(name)) return [`employee ${name} is not one the operator allows (calendar.runs.allowed.employees)`];
+  if (!ordinary && !own) return [`agent ${name} is not one of this calendar's person's own agents, and a calendar names no other person's`];
+  if (ordinary && !allowList(config).employees.includes(name)) return [`agent ${name} is not one the operator allows (calendar.runs.allowed.employees)`];
   return employeeFileProblems(config, settings, name, own);
 }
 
 /** What is wrong with an employee that may be named: it must be there, outside a scoped department, and on an engine a run can be confined on. */
 function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, name: string, own: boolean): string[] {
   const employee = orgRegistry(config).get(name);
-  if (!employee) return [`employee ${name} does not exist`];
-  if (scopedDepartmentOf(name)) return [`employee ${name} belongs to a department-scoped department, which the calendar is closed to`];
-  const confined = settings.engine === null && !isWalkEngine(employee.engine) ? [`employee ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
+  if (!employee) return [`agent ${name} does not exist`];
+  if (scopedDepartmentOf(name)) return [`agent ${name} belongs to a department-scoped department, which the calendar is closed to`];
+  const confined = settings.engine === null && !isWalkEngine(employee.engine) ? [`agent ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
   return [...(own ? ownEmployeeProblems(config, settings, employee) : []), ...confined];
 }
 
@@ -82,7 +82,7 @@ function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, 
 function ownEmployeeProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee): string[] {
   const { engine, model } = resolveRunner(config, settings);
   return [
-    ...(allowList(config).engines.includes(engine) ? [] : [`employee ${employee.name} runs on ${engine}, which the operator does not allow (calendar.runs.allowed.engines)`]),
+    ...(allowList(config).engines.includes(engine) ? [] : [`agent ${employee.name} runs on ${engine}, which the operator does not allow (calendar.runs.allowed.engines)`]),
     ...ownModelProblems(config, settings, employee, model),
   ];
 }
@@ -92,7 +92,7 @@ function ownModelProblems(config: HundredfoldConfig, settings: RunSettings, empl
   const chosen = settings.model !== null || declaredModelOf(employee.name) !== undefined;
   const judged = chosen || config.calendar?.runs?.allowed?.models !== undefined;
   if (model === undefined || !judged || allowed.includes(model)) return [];
-  return [`employee ${employee.name} runs on the model ${model}, which the operator does not allow: add it to calendar.runs.allowed.models, or give the employee another model`];
+  return [`agent ${employee.name} runs on the model ${model}, which the operator does not allow: add it to calendar.runs.allowed.models, or give the agent another model`];
 }
 
 function engineProblems(config: HundredfoldConfig, settings: RunSettings): string[] {
@@ -175,7 +175,7 @@ export function checkConfigText(config: HundredfoldConfig, text: string, owner: 
     problems: issues.map((issue) => issue.message),
     issues,
     warnings: [
-      ...(ignored === null ? [] : [`employee ${ignored} is not used: this person's employees are not turned on, so runs go without one`]),
+      ...(ignored === null ? [] : [`agent ${ignored} is not used: this person's agents are not turned on, so runs go without one`]),
       ...(missing ? [`${engine} is not installed here, so runs are skipped until it is`] : []),
     ],
     settings,

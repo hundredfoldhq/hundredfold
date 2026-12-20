@@ -88,7 +88,7 @@ describe("making one", () => {
     } finally { spy.mockRestore(); }
   });
 
-  it("does not take the name of a company employee that has never had a chat", async () => {
+  it("does not take the name of a company agent that has never had a chat", async () => {
     // Neither a file nor a session holds the name, so only the roster says it is taken: the company's employee keeps it.
     const company = path.join(process.env.HUNDREDFOLD_HOME!, "org", "ops");
     fs.mkdirSync(company, { recursive: true });
@@ -132,7 +132,7 @@ describe("making one", () => {
     expect(standing.changedOutside(h.db, (await import("../../gateway/org-registry.js")).orgRegistry(h.context.getConfig()).get("planner-two")!)).toBeUndefined();
   });
 
-  it("refuses what is not a good employee", async () => {
+  it("refuses what is not a good agent", async () => {
     for (const body of [
       {}, { displayName: "" , persona: "x" }, { displayName: "x" }, { displayName: "x", persona: "" },
       { displayName: "x".repeat(81), persona: "x" }, { displayName: "x", persona: "x".repeat(20_001) },
@@ -147,7 +147,7 @@ describe("making one", () => {
 });
 
 describe("changing and removing one", () => {
-  it("is for an employee that is theirs: another person's, a file nothing backs and an ordinary employee are not found", async () => {
+  it("is for an agent that is theirs: another person's, a file nothing backs and an ordinary agent are not found", async () => {
     for (const name of [s.sams, s.stray, "alice", "no-such-employee"]) {
       expect([name, (await op("PATCH", `${BASE}/${name}`, { persona: "taken" })).status]).toEqual([name, 404]);
       expect([name, (await op("DELETE", `${BASE}/${name}`)).status]).toEqual([name, 404]);
@@ -204,7 +204,7 @@ describe("what removing one does to the Todos it holds", () => {
   it.each([
     ["the operator's", () => ({ who: s.op, board: s.opBoard, ask: op })],
     ["another owner's", () => ({ who: s.other, board: s.otherBoard, ask: sam })],
-  ])("takes %s employee off what is in backlog or blocked, with an event for each, and leaves the rest as history", async (_label, pick) => {
+  ])("takes %s agent off what is in backlog or blocked, with an event for each, and leaves the rest as history", async (_label, pick) => {
     const { who, board, ask } = pick();
     const made = await ask("POST", BASE, { displayName: "Errand Runner", persona: "I run errands." });
     const name = made.body.name as string;
@@ -241,7 +241,7 @@ describe("what removing one does to the Todos it holds", () => {
 });
 
 describe("a removal that cannot take it off one of its Todos", () => {
-  it("changes nothing: the ones before it stay as they were and the employee stays", async () => {
+  it("changes nothing: the ones before it stay as they were and the agent stays", async () => {
     const made = await op("POST", BASE, { displayName: "Half Done", persona: "x" });
     const name = made.body.name as string;
     const ids: string[] = [];
@@ -272,7 +272,7 @@ describe("the board whose slug is personal", () => {
   const lend = (department: string, employee: string) =>
     h.db.prepare("INSERT OR IGNORE INTO board_employee_grants (department, employee, granted_by, granted_at) VALUES (?, ?, 'seed', ?)").run(department, employee, new Date().toISOString());
 
-  it("has its grants read and revoked on the board routes, which a person's own employees do not shadow", async () => {
+  it("has its grants read and revoked on the board routes, which a person's own agents do not shadow", async () => {
     expect(s.opBoard).toBe("personal");
     lend(s.opBoard, "alice");
     const listed = await op("GET", "/api/boards/personal/employees");

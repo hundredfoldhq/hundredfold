@@ -86,8 +86,8 @@ describe("an @mention of the virtual org root", () => {
     expect(rootSessions(item.id)).toHaveLength(1);
   });
 
-  it("is refused, on the thread, when an employee writes it", async () => {
-    const item = h.store.createWorkItem({ title: "employee escalates" });
+  it("is refused, on the thread, when an agent writes it", async () => {
+    const item = h.store.createWorkItem({ title: "agent escalates" });
     const author = h.employeeSession("alpha");
 
     const asked = await h.comment(item.id, "Escalating to @coo.", { as: author.id });
@@ -119,7 +119,7 @@ describe("an @mention of the virtual org root", () => {
 
     const typo = await h.comment(item.id, "@alhpa over to you", { as: anchor.id });
     expect(systemReplies(item.id, typo.id).map((c) => c.body)).toEqual([
-      '**@alhpa was not woken.** No employee or org root is named "alhpa".',
+      '**@alhpa was not woken.** No agent or org root is named "alhpa".',
     ]);
   });
 
@@ -132,7 +132,7 @@ describe("an @mention of the virtual org root", () => {
 
     expect(rootSessions(item.id)).toHaveLength(1);
     expect(systemReplies(item.id, asked.id).map((c) => c.body)).toEqual([
-      '**@coo was not woken.** No employee or org root is named "coo".',
+      '**@coo was not woken.** No agent or org root is named "coo".',
     ]);
   });
 
@@ -147,11 +147,11 @@ describe("a mention of a name that is nobody's", () => {
     const item = h.store.createWorkItem({ title: "typo" });
     const asked = await h.comment(item.id, "@alhpa can you check?");
     expect(systemReplies(item.id, asked.id).map((c) => c.body)).toEqual([
-      '**@alhpa was not woken.** No employee or org root is named "alhpa".',
+      '**@alhpa was not woken.** No agent or org root is named "alhpa".',
     ]);
   });
 
-  it("stays quiet for the operator's own tag and for an existing user's id, which are people and not employees", async () => {
+  it("stays quiet for the operator's own tag and for an existing user's id, which are people and not agents", async () => {
     const { initDb } = await import("../../shared/db.js");
     const users = await import("../../accounts/users.js");
     const member = users.createUser(initDb(), { email: "tagged@example.test", displayName: "Tagged Member", passwordHash: null, createdBy: "operator" });
@@ -184,12 +184,12 @@ describe("a mention of a name that is nobody's", () => {
     const item = h.store.createWorkItem({ title: "tags nobody" });
     const asked = await h.comment(item.id, "Over to @usr_0123456789ab and @usr_short.");
     expect(systemReplies(item.id, asked.id).map((c) => c.body)).toEqual([
-      '**@usr_0123456789ab was not woken.** No employee or org root is named "usr_0123456789ab".',
-      '**@usr_short was not woken.** No employee or org root is named "usr_short".',
+      '**@usr_0123456789ab was not woken.** No agent or org root is named "usr_0123456789ab".',
+      '**@usr_short was not woken.** No agent or org root is named "usr_short".',
     ]);
   });
 
-  it("stays quiet when an employee wrote it", async () => {
+  it("stays quiet when an agent wrote it", async () => {
     const item = h.store.createWorkItem({ title: "agent shorthand" });
     const author = h.employeeSession("alpha");
     const asked = await h.comment(item.id, "Waiting on @operator.", { as: author.id });
@@ -197,8 +197,8 @@ describe("a mention of a name that is nobody's", () => {
   });
 });
 
-describe("an employee named like the portal", () => {
-  it("keeps the mention: it wakes the employee and the root is not offered", async () => {
+describe("an agent named like the portal", () => {
+  it("keeps the mention: it wakes the agent and the root is not offered", async () => {
     fs.writeFileSync(path.join(home, "org", "coo.yaml"), [
       "name: coo", "displayName: Coo", "department: platform", "rank: employee", "reportsTo: org-root",
       "engine: codex", "model: gpt-5.5", "persona: coo for mention tests", "",
@@ -206,7 +206,7 @@ describe("an employee named like the portal", () => {
     (await import("../org-registry.js")).refreshOrg();
     try {
       expect(owner.virtualRootMention()).toBeNull();
-      const item = h.store.createWorkItem({ title: "employee coo" });
+      const item = h.store.createWorkItem({ title: "agent coo" });
       await h.comment(item.id, "@coo hello");
       expect(h.sessionsOf(item.id, "coo")).toHaveLength(1);
       expect(rootSessions(item.id)).toEqual([]);

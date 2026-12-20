@@ -272,7 +272,11 @@ describe("CliTerminal recovery protocol", () => {
     expect(host.style.height).toBe("100%");
 
     const focusRing = [...root.children].find((el) => (el as HTMLElement).style.boxShadow) as HTMLElement;
-    expect(focusRing.style.inset).toBe(`calc(${INSET} - 4px) 0 0 0`);
+    // The focus ring starts flush with the xterm container at the top, like
+    // its bottom edge, so no empty band sits above the first row. Derive the
+    // expected top from the wrapper's padding so the assertion checks the
+    // invariant, not just a particular CSS string.
+    expect(focusRing.style.inset).toBe(`${root.style.paddingTop} 0 0 0`);
     expect(screen.getByText(/Restoring terminal/i).style.top).toBe(`calc(${INSET} - 1rem)`);
     act(() => live()[0]!.open());
     act(() => live()[0]!.control({ type: "error", message: "Terminal did not resume in time.", recoverable: true }));

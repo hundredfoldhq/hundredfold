@@ -375,13 +375,13 @@ function checkTemplateAssignee(write: Write, assignee: string, board: string): v
 function checkAutoStart(write: Write, was: Series, next: Series): void {
   const { template } = next;
   if (template.autoStart !== true) return;
-  if (!template.assignee) throw invalid("template.autoStart needs template.assignee: the employee to start on each one. To hand the Todos to nobody, switch autoStart off in the same save");
+  if (!template.assignee) throw invalid("template.autoStart needs template.assignee: the agent to start on each one. To hand the Todos to nobody, switch autoStart off in the same save");
   const changed = was.template.autoStart !== true || was.template.assignee !== template.assignee || was.board !== next.board;
   if (!changed) return;
   if (isPersonalDepartment(write.db, next.board)) {
     const standing = employeeStanding(write.db, template.assignee);
     if (standing.kind !== "personal" || standing.department !== next.board) {
-      throw new CalendarError(409, PERSONAL_BOARD_CODE, `A repeating Todo on a personal board starts only an employee of that board's department, and "${template.assignee}" is not one`);
+      throw new CalendarError(409, PERSONAL_BOARD_CODE, `A repeating Todo on a personal board starts only an agent of that board's department, and "${template.assignee}" is not one`);
     }
   }
   // As delegating to it is: a person's own employee is named only by its person, and by the chats that act for them alone. At the fire

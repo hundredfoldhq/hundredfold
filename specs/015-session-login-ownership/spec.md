@@ -17,7 +17,7 @@ A session keeps the id of the engine conversation it runs (`engineSessions`, one
 engine, and per Claude account for Claude) and resumes it on the next turn. The gateway
 records **which profile** a conversation runs on, never **which login** started it. A
 profile is a directory; the login inside it can change: the operator signs it in again as
-another account, or an employee's `claudeConfigDir` is pointed at a directory signed in as
+another account, or an agent's `claudeConfigDir` is pointed at a directory signed in as
 someone else.
 
 What happens today when the login under a conversation changes:
@@ -92,7 +92,7 @@ handoff notice.
 1. **Given** a local session whose conversation's owner is A and whose profile is now
    signed in as B, **When** a message arrives, **Then** the turn starts a new conversation
    on B, never resumes A's, and posts a handoff notice naming both logins by label.
-2. **Given** the same on a remote employee, **When** a message arrives, **Then** the same
+2. **Given** the same on a remote agent, **When** a message arrives, **Then** the same
    holds, with no "belongs to another account" dialog met.
 3. **Given** a session whose conversation's owner matches the current login, **When** a
    message arrives, **Then** it resumes as today, and no notice is posted.
@@ -180,7 +180,7 @@ whose owner differs from the current login and asserts no spawn carries the old 
 ### User Story 4 - The gateway notices a login change before the next message (Priority: P2)
 
 The login watch pass already reads every profile's login. When a profile's login changes,
-or an employee's profile setting changes, the gateway marks the affected sessions and
+or an agent's profile setting changes, the gateway marks the affected sessions and
 releases their warm processes, so the next message hands over without first spawning on
 the old conversation.
 
@@ -202,7 +202,7 @@ without first spawning on the old conversation.
 1. **Given** a profile's login changes, **When** the next watch pass runs, **Then** every
    session whose current conversation's owner differs from the profile's login is marked
    `handoff owed` and its warm process is released.
-2. **Given** an employee's `claudeConfigDir` changes to a directory on another login,
+2. **Given** an agent's `claudeConfigDir` changes to a directory on another login,
    **When** the config reloads, **Then** the same.
 3. **Given** the operator runs `/auth_claude` and signs in as the same account, **Then**
    no session is compacted, marked or handed over.
@@ -349,8 +349,8 @@ next turn starts a new conversation with the pointer instead of resuming the rol
 - **FR-030**: The login watch pass MUST record each profile's login fingerprint and, on a
   change, mark every session whose current conversation's owner differs from it and
   release its warm process.
-- **FR-031**: A config reload that changes an employee's profile MUST do the same for that
-  employee's sessions.
+- **FR-031**: A config reload that changes an agent's profile MUST do the same for that
+  agent's sessions.
 - **FR-032**: A gateway-driven login (`/auth_claude`, `/auth_codex`) MUST sign in to a
   staging directory first, verify it there (`claude auth status` run against the staging
   dir, not the live profile), and compare the new identity with the profile's current one.

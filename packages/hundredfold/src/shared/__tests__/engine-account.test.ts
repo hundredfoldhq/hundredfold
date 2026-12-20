@@ -102,7 +102,7 @@ describe("SC-006: two profiles with independent limits", () => {
     expect(startsOn(local())).toBe("claude");
   });
 
-  it("a profile employee rerouted off codex lands on claude when only the default account is out", () => {
+  it("a profile agent rerouted off codex lands on claude when only the default account is out", () => {
     const chain = { engines: { default: "codex", codex: { fallback: ["claude"] }, claude: {} } } as unknown as HundredfoldConfig;
     recordEngineUnavailable("codex", "Codex usage limit", until());
     recordEngineUnavailable("claude", "Claude usage limit", until());
@@ -119,7 +119,7 @@ describe("SC-006: two profiles with independent limits", () => {
   });
 });
 
-describe("a session started for an employee by name (validateNewSessionSelection)", () => {
+describe("a session started for an agent by name (validateNewSessionSelection)", () => {
   const orgDir = path.join(HUNDREDFOLD_HOME, "org", "eng");
   afterEach(() => {
     fs.rmSync(path.join(HUNDREDFOLD_HOME, "org"), { recursive: true, force: true });
@@ -195,7 +195,7 @@ describe("the auth outage ledger is per account", () => {
     const outage = { since: "2026-10-06T00:00:00.000Z", failures: 1, skipped: 0, lastReason: "authentication_failed" } as any;
     const alert = claudeAuthFailureAlert(`local:${friend.key}`, outage, undefined, "mac");
     expect(alert).toContain(`the Claude profile ${friend.key} on the gateway host (mac)`);
-    expect(alert).toContain("CLAUDE_CONFIG_DIR=<that employee's claudeConfigDir> claude");
+    expect(alert).toContain("CLAUDE_CONFIG_DIR=<that agent's claudeConfigDir> claude");
     expect(alert).not.toContain("claude auth login");
   });
 });

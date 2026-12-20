@@ -53,20 +53,20 @@ beforeEach(() => {
 })
 
 describe("profilesForEmployee", () => {
-  it("gives a local employee only the local accounts", () => {
+  it("gives a local agent only the local accounts", () => {
     expect(profilesForEmployee(LOCAL, CHAINS).map((p) => p.name)).toEqual(["work"])
   })
 
-  it("gives a remote employee only the remote accounts on its own user@host", () => {
+  it("gives a remote agent only the remote accounts on its own user@host", () => {
     expect(profilesForEmployee(REMOTE, CHAINS).map((p) => p.name)).toEqual(["spare"])
   })
 
-  it("matches an employee with no user on the bare host, and never across users", () => {
+  it("matches an agent with no user on the bare host, and never across users", () => {
     expect(profilesForEmployee({ ...REMOTE, remoteUser: undefined }, CHAINS).map((p) => p.name)).toEqual(["bare"])
     expect(profilesForEmployee({ ...REMOTE, remoteUser: "you" }, CHAINS)).toEqual([])
   })
 
-  it("names the destination for the host, and none for a local employee", () => {
+  it("names the destination for the host, and none for a local agent", () => {
     expect(employeeDestination(REMOTE)).toBe("me@build-host")
     expect(employeeDestination(LOCAL)).toBeUndefined()
   })
@@ -79,25 +79,25 @@ describe("profilesForEmployee", () => {
 })
 
 describe("declaredAccountOf", () => {
-  it("finds a local employee's account by directory among the local accounts only", () => {
+  it("finds a local agent's account by directory among the local accounts only", () => {
     // The remote account has the same path; it is on another machine and is not this profile.
     expect(declaredAccountOf(LOCAL, CHAINS)).toBe("work")
     expect(declaredAccountOf(LOCAL, { ...CHAINS, profiles: CHAINS.profiles.slice(1) })).toBeUndefined()
   })
 
-  it("finds a remote employee's account by destination and directory", () => {
+  it("finds a remote agent's account by destination and directory", () => {
     expect(declaredAccountOf(REMOTE, CHAINS)).toBe("spare")
     expect(declaredAccountOf({ ...REMOTE, remoteClaudeConfigDir: "/home/me/.claude-b/" }, CHAINS)).toBe("spare")
   })
 
-  it("finds none for a remote employee that names no directory, or one that is not a declared account", () => {
+  it("finds none for a remote agent that names no directory, or one that is not a declared account", () => {
     expect(declaredAccountOf({ ...REMOTE, remoteClaudeConfigDir: undefined }, CHAINS)).toBeUndefined()
     expect(declaredAccountOf({ ...REMOTE, remoteClaudeConfigDir: "/home/me/.claude-z" }, CHAINS)).toBeUndefined()
     expect(declaredAccountOf({ ...REMOTE, remoteHost: "other-host" }, CHAINS)).toBeUndefined()
   })
 })
 
-describe("the chain editor for a remote employee", () => {
+describe("the chain editor for a remote agent", () => {
   it("offers the default profile and its own host's accounts, labelled with the host", () => {
     render(<EmployeeFallbackField employee={REMOTE} engine="claude" value={[{ engine: "claude" }]} onChange={() => {}} />)
 
@@ -105,7 +105,7 @@ describe("the chain editor for a remote employee", () => {
     expect(within(profile).getAllByRole("option").map((o) => o.textContent)).toEqual(["Default profile", "spare (me@build-host)"])
   })
 
-  it("offers a local employee only its local accounts", () => {
+  it("offers a local agent only its local accounts", () => {
     render(<EmployeeFallbackField employee={LOCAL} engine="claude" value={[{ engine: "claude" }]} onChange={() => {}} />)
 
     const profile = screen.getByRole("combobox", { name: "Profile of link 1 of the Writer chain" })
@@ -119,9 +119,9 @@ describe("the chain editor for a remote employee", () => {
       unmount()
       return shown
     }
-    expect(show(REMOTE, "work")).toEqual(['fallback[0]: profile "work" is a local profile; a remote employee falls back only to an account declared with remoteHost build-host'])
+    expect(show(REMOTE, "work")).toEqual(['fallback[0]: profile "work" is a local profile; a remote agent falls back only to an account declared with remoteHost build-host'])
     expect(show(REMOTE, "elsewhere")).toEqual(['fallback[0]: profile "elsewhere" is declared on me@other-host, not me@build-host'])
-    expect(show(LOCAL, "spare")).toEqual(['fallback[0]: profile "spare" is declared on me@build-host; a local employee falls back only to a local account'])
+    expect(show(LOCAL, "spare")).toEqual(['fallback[0]: profile "spare" is declared on me@build-host; a local agent falls back only to a local account'])
     expect(show(REMOTE, "ghost")).toEqual(['fallback[0]: profile "ghost" names no account under engines.claude.accounts'])
     expect(show(REMOTE, "bare")).toEqual(['fallback[0]: profile "bare" is declared on build-host, not me@build-host'])
     // Its own host's account raises nothing (this employee names no directory, so it is not its own target).
@@ -138,7 +138,7 @@ describe("the chain editor for a remote employee", () => {
     expect(chainBlocked(registryValue, own([{ engine: "claude", profile: "spare" }]), [], accounts, true)).toBe(false)
   })
 
-  it("keeps a remote employee's own declared account out of its own chain, with or without the profile", () => {
+  it("keeps a remote agent's own declared account out of its own chain, with or without the profile", () => {
     // spare is this employee's own login: a chain naming it, spelled either way, is its own target.
     const registryValue = registry.current as never
     const own = (links: { engine: string; profile?: string }[]) => ({ links, expanded: links.map(() => false), legacy: false })
@@ -147,7 +147,7 @@ describe("the chain editor for a remote employee", () => {
   })
 })
 
-describe("what a remote employee inherits", () => {
+describe("what a remote agent inherits", () => {
   it("is its engine's chain, even when its directory is a declared remote account", () => {
     const withEngineChain: FallbackChainsResponse = {
       ...CHAINS,
@@ -162,7 +162,7 @@ describe("what a remote employee inherits", () => {
     expect(state.self).toMatchObject({ engine: "claude", profile: "spare" })
   })
 
-  it("is still a local employee's account chain when it is on a declared account", () => {
+  it("is still a local agent's account chain when it is on a declared account", () => {
     const state = fallbackFieldState(LOCAL, "claude", null, CHAINS)
     expect(state.inherited).toMatchObject({ label: "Claude · work", source: "account" })
   })

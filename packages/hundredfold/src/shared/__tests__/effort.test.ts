@@ -72,10 +72,10 @@ describe("resolveEffort (registry-driven validation)", () => {
         CLAUDE,
       )).toBe("low");
     });
-    it("session beats employee", () => {
+    it("session beats agent", () => {
       expect(resolveEffort({}, { parentSessionId: "p", effortLevel: "high" }, { effortLevel: "low" }, CLAUDE)).toBe("high");
     });
-    it("employee default when no session level", () => {
+    it("agent default when no session level", () => {
       expect(resolveEffort({}, { parentSessionId: "p", effortLevel: null }, { effortLevel: "low" }, CLAUDE)).toBe("low");
     });
     it("skips an invalid override and continues down the chain", () => {
@@ -92,11 +92,11 @@ describe("resolveEffort (registry-driven validation)", () => {
     expect(resolveEffort({ effortLevel: "high" }, { parentSessionId: null, effortLevel: "low" }, { effortLevel: "low" }, CLAUDE)).toBe("low");
   });
 
-  it("non-child assigned sessions use employee default before the engine default", () => {
+  it("non-child assigned sessions use agent default before the engine default", () => {
     expect(resolveEffort({ effortLevel: "high" }, { parentSessionId: null, effortLevel: null }, { effortLevel: "low" }, CLAUDE)).toBe("low");
   });
 
-  it("non-child sessions fall back to engine default when no session or employee effort is set", () => {
+  it("non-child sessions fall back to engine default when no session or agent effort is set", () => {
     expect(resolveEffort({ effortLevel: "high" }, { parentSessionId: null, effortLevel: null }, null, CLAUDE)).toBe("high");
   });
 

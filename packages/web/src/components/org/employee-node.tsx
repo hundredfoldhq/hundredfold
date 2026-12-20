@@ -6,12 +6,13 @@ import { ClaudeProfileBadge } from "@/components/org/claude-profile"
 import { DepartmentScopeBadge } from "@/components/department-scope-badge"
 import { engineDisplayName } from "@/lib/engine-names"
 import type { DepartmentScopeWire } from "@/lib/department-api"
+import { rankLabel } from "@/lib/rank-label"
 
 type EmployeeNodeData = Employee & Record<string, unknown>
 
 function roleLabel(emp: EmployeeNodeData): string {
   if (emp.rank === "executive") return "COO"
-  return emp.rank.charAt(0).toUpperCase() + emp.rank.slice(1)
+  return rankLabel(emp.rank)
 }
 
 export function EmployeeNode({ data, selected }: NodeProps) {

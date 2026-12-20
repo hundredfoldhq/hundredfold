@@ -24,7 +24,10 @@ import {
   refreshPiModels,
   refreshOpencodeModels,
   refreshMusecodeModels,
+  getModelRegistry,
 } from "../shared/models.js";
+import { warnUnservedLinks } from "../shared/fallback-chain-served.js";
+import { orgRegistry } from "./org-registry.js";
 import { opencodeDiscoveryEnv } from "../engines/opencode-launch.js";
 
 /**
@@ -45,23 +48,36 @@ export interface BackgroundRefreshes {
   stop: () => void;
 }
 
+/** Once the models are discovered: warn about a fallback link naming a model its engine does not serve. Advisory; it never throws. */
+function warnAboutUnservedLinks(config: HundredfoldConfig): void {
+  try {
+    warnUnservedLinks(config, getModelRegistry(config), orgRegistry(config).values());
+  } catch (error) {
+    logger.warn(`Fallback chain check failed: ${String(error)}`);
+  }
+}
+
+/** Re-discover every engine's models, announce it, then warn about fallback links the new catalogs leave unserved. Never rejects. */
+async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit): Promise<void> {
+  await Promise.all([
+    refreshClaudeModels(config).then((authenticated) => { if (authenticated) observeClaudeCredentialsValid(); }),
+    refreshCodexModels(config),
+    refreshAntigravityModels(config),
+    refreshPiModels(config),
+    refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config) }),
+    refreshGrokModels(config),
+    refreshMusecodeModels(config),
+    refreshHermesModels(config),
+  ]).finally(() => {
+    emit("engines:updated", {});
+    warnAboutUnservedLinks(config);
+  });
+}
+
 export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emit: GatewayEmit): BackgroundRefreshes {
   // Fire-and-forget: the registry serves known/synthesized fallbacks until the
   // snapshots land, then the web UI invalidates its cache via engines:updated.
-  const refreshModels = (): void => {
-    const config = getConfig();
-    void Promise.all([
-      refreshClaudeModels(config).then((authenticated) => { if (authenticated) observeClaudeCredentialsValid(); }),
-      refreshCodexModels(config),
-      refreshAntigravityModels(config),
-      refreshPiModels(config),
-      refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config) }),
-      refreshGrokModels(config),
-      refreshMusecodeModels(config),
-      refreshHermesModels(config),
-    ])
-      .finally(() => emit("engines:updated", {}));
-  };
+  const refreshModels = (): void => { void discoverAllModels(getConfig(), emit); };
 
   // Reading a limit already writes a fully-spent quota window through to the
   // health store, so this needs no persistence of its own — it only makes the

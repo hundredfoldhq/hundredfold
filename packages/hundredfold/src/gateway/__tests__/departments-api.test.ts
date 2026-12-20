@@ -165,7 +165,7 @@ describe("GET /api/departments/:slug", () => {
     expect(panel.body.department.scope).toBe("scoped");
   });
 
-  it("answers for a department that exists only as an employee's department field, which the org tree groups", async () => {
+  it("answers for a department that exists only as an agent's department field, which the org tree groups", async () => {
     writeEmployeeFile("engineering", "researcher", { department: "research" });
     refreshOrg();
     const panel = await call("GET", "/api/departments/research");

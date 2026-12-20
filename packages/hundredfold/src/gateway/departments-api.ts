@@ -213,7 +213,7 @@ function scopeChangeRefusal(slug: string, scope: DepartmentScope | undefined, co
   const members = droppedByScopeChange(slug, scope, orgRegistry(context.getConfig()).values(), context.getConfig().remote);
   if (members.length > 0) {
     const named = members.map((member) => `${member.name} (${member.reason})`).join("; ");
-    return { error: `Making ${slug} ${scope} would drop employee(s) from the roster: ${named}. Change them first`, code: "department-members", members };
+    return { error: `Making ${slug} ${scope} would drop agent(s) from the roster: ${named}. Change them first`, code: "department-members", members };
   }
   const holders = strandedByScopeChange(slug, scope);
   if (holders.length === 0) return null;
