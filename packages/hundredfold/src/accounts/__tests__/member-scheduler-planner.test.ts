@@ -112,7 +112,7 @@ describe("choosing one", () => {
     expect(off).toMatchObject({ employee: pat, member: { allowance: "off", choices: [], notUsed: expect.stringMatching(/not turned on/) } });
     const config = (await mine(cleo, "GET", "/api/calendar/config")).body;
     expect(config.problems).toEqual([]);
-    expect(config.warnings).toEqual([expect.stringMatching(/not used: this person's employees are not turned on/)]);
+    expect(config.warnings).toEqual([expect.stringMatching(/not used: this person's agents are not turned on/)]);
     await allow(cleo);
     expect((await planner(cleo)).member.notUsed).toBeNull();
   });

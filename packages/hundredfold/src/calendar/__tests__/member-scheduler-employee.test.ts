@@ -149,7 +149,7 @@ describe("a member's scheduler on one of their own employees", () => {
     await nameInFile(pat);
     const verdict = await check();
     expect(verdict.problems).toEqual([]);
-    expect(verdict.warnings).toEqual([expect.stringMatching(/not used: this person's employees are not turned on/)]);
+    expect(verdict.warnings).toEqual([expect.stringMatching(/not used: this person's agents are not turned on/)]);
     await h.runs.fire(member, "manual");
     expect(h.spawned[0]!.input.employee).toBeNull();
     expect(h.spawned[0]!.input.held).toMatchObject({ toolset: "calendar-run" });
