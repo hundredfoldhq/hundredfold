@@ -868,7 +868,7 @@ function dispatchVerdictField(item: WorkItem): { dispatch?: ReturnType<typeof to
 function readSessionTreeOf(todoId: string, context: ApiContext, visibility: Visibility) {
   return readTodoSessionTree(
     todoId,
-    (all) => sessionTreeActivity(buildSessionDelegatedActivityIndex(all, context), (session) => currentRuntimeActivity(session, context)),
+    (sessions, find) => sessionTreeActivity(buildSessionDelegatedActivityIndex(sessions, context, find), (session) => currentRuntimeActivity(session, context)),
     (item) => todoDispatchVerdict(item),
     sessionReader(visibility),
   );
@@ -1422,8 +1422,9 @@ export function sessionsHoldingEngineCapacity(sessions: readonly Session[], cont
 export function buildSessionDelegatedActivityIndex(
   sessions: readonly Session[],
   context: ApiContext,
+  find?: (id: string) => Session | undefined,
 ): Map<string, DelegatedActivity> {
-  return buildDelegatedActivityIndex(sessions, new Set(sessionsHoldingEngineCapacity(sessions, context).map((session) => session.id)));
+  return buildDelegatedActivityIndex(sessions, new Set(sessionsHoldingEngineCapacity(sessions, context).map((session) => session.id)), find);
 }
 
 /** The in-flight turn's progress instant, for the UI to age itself.
