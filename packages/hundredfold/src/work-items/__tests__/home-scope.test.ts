@@ -128,7 +128,10 @@ describe("the ?order=closed query parameter", () => {
     expect(closed.ok && closed.value.filter).toMatchObject({ status: "done", order: "closed" });
     const absent = read("?status=done");
     expect(absent.ok && absent.value.filter.order).toBeUndefined();
-    expect(read("?order=random")).toEqual({ ok: false, error: "order must be closed" });
+    // `kept` is the open columns' order (pinned first), valid whatever the status.
+    const pinnedFirst = read("?status=backlog&order=kept");
+    expect(pinnedFirst.ok && pinnedFirst.value.filter).toMatchObject({ status: "backlog", order: "kept" });
+    expect(read("?order=random")).toEqual({ ok: false, error: "order must be closed or kept" });
     // Only the closed statuses have an order of their own.
     expect(read("?status=cancelled&order=closed").ok).toBe(true);
     for (const search of ["?order=closed", "?status=backlog&order=closed"]) {

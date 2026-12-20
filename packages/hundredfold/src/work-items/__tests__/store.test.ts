@@ -74,6 +74,35 @@ describe("work-item store — create / get / list", () => {
   });
 });
 
+describe("work-item store — kept order", () => {
+  it("order=kept puts kept Todos first, each group by rank, and pages in that order; the default order is unchanged", async () => {
+    const kept = await import("../kept.js");
+    const dept = "kept-order-fixture";
+    const low = store.createWorkItem({ title: "unkept, lowest rank", status: "backlog", department: dept });
+    const mid = store.createWorkItem({ title: "unkept, middle rank", status: "backlog", department: dept });
+    const pinHigh = store.createWorkItem({ title: "kept, high rank number", status: "backlog", department: dept });
+    const pinLow = store.createWorkItem({ title: "kept, low rank number", status: "backlog", department: dept });
+    store.updateWorkItem(low.id, { rank: 1 }, "operator");
+    store.updateWorkItem(mid.id, { rank: 2 }, "operator");
+    store.updateWorkItem(pinHigh.id, { rank: 9000 }, "operator");
+    store.updateWorkItem(pinLow.id, { rank: 5 }, "operator");
+    kept.setWorkItemKept(db, pinHigh.id, true);
+    kept.setWorkItemKept(db, pinLow.id, true);
+
+    const ids = (filter: Parameters<Store["queryWorkItems"]>[0]) => store.queryWorkItems(filter).workItems.map((item) => item.id);
+    expect(ids({ status: "backlog", department: dept, order: "kept" })).toEqual([pinLow.id, pinHigh.id, low.id, mid.id]);
+    // A page boundary falls inside the order, not before it.
+    expect(ids({ status: "backlog", department: dept, order: "kept", limit: 2 })).toEqual([pinLow.id, pinHigh.id]);
+    expect(ids({ status: "backlog", department: dept, order: "kept", limit: 2, offset: 2 })).toEqual([low.id, mid.id]);
+    // Without the opt-in, rank alone orders the column.
+    expect(ids({ status: "backlog", department: dept })).toEqual([low.id, mid.id, pinLow.id, pinHigh.id]);
+
+    // Unpinning returns a Todo to its rank among the unpinned.
+    kept.setWorkItemKept(db, pinLow.id, false);
+    expect(ids({ status: "backlog", department: dept, order: "kept" })).toEqual([pinHigh.id, low.id, mid.id, pinLow.id]);
+  });
+});
+
 describe("work-item store — manual rank", () => {
   it("persists rank and orders ranked rows first within a filtered group", () => {
     const first = store.createWorkItem({ title: "rank first", status: "backlog", department: "rank-fixture" });

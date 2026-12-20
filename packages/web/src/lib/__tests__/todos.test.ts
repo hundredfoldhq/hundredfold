@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { ApiError, TodoApiError, type WorkItemCompactWire, type WorkItemStatusWire } from "../api"
-import { stateKeyOf, deriveNeedsYou, provenanceSuffix, provenanceLabel, compareRank, rankBetween, dateBucketOf, groupHistory, isTodoVersionConflictError, isTodoIdempotencyConflictError, operatorSafeTodoError } from "../todos"
+import { stateKeyOf, deriveNeedsYou, provenanceSuffix, provenanceLabel, compareRank, compareBoardOrder, clampDropIndex, dropRankNeighbours, rankBetween, dateBucketOf, groupHistory, isTodoVersionConflictError, isTodoIdempotencyConflictError, operatorSafeTodoError } from "../todos"
 import { activeFilterCount, withField, withDate, dateOf, filtersToSearchParams, filtersFromSearchParams, hasFilterParams, readPersistedFilters, writePersistedFilters, BOARD_FILTERS_STORAGE_KEY, type TodoFilters } from "../todo-filters"
 
 const NOW = Date.parse("2026-07-05T12:00:00.000Z")
@@ -392,5 +392,41 @@ describe("history grouping (design-todos §3)", () => {
     expect(groups.map((g) => g.bucket)).toEqual(["today", "earlier"])
     expect(groups[0].items.map((i) => i.id)).toEqual(["t2", "t1"])
     expect(groups[0].label).toBe("Today")
+  })
+})
+
+describe("pinned-first board order", () => {
+  const c = (id: string, rank: number | null, kept = false) => compact({ id, status: "backlog", rank, kept })
+  const column = [c("P1", 50, true), c("P2", 60, true), c("A", 1), c("B", 2)]
+
+  it("sorts pinned Todos ahead of unpinned ones whatever the ranks, each group by rank", () => {
+    const sorted = [c("B", 2), c("P2", 60, true), c("A", 1), c("P1", 50, true)].sort(compareBoardOrder)
+    expect(sorted.map((i) => i.id)).toEqual(["P1", "P2", "A", "B"])
+  })
+
+  it("pinning moves a Todo into the pinned group and unpinning moves it out, by rank", () => {
+    const pinned = [c("A", 1, true), ...column.filter((i) => i.id !== "A")].sort(compareBoardOrder)
+    expect(pinned.map((i) => i.id)).toEqual(["A", "P1", "P2", "B"])
+    const unpinned = column.map((i) => (i.id === "P2" ? { ...i, kept: false } : i)).sort(compareBoardOrder)
+    expect(unpinned.map((i) => i.id)).toEqual(["P1", "A", "B", "P2"])
+  })
+
+  it("clamps an unpinned drop in front of a pinned card to the boundary, and a pinned drop below it", () => {
+    const siblings = column
+    expect(clampDropIndex(siblings, false, 0)).toBe(2)
+    expect(clampDropIndex(siblings, false, 1)).toBe(2)
+    expect(clampDropIndex(siblings, false, 3)).toBe(3)
+    expect(clampDropIndex(siblings, true, 4)).toBe(2)
+    expect(clampDropIndex(siblings, true, 1)).toBe(1)
+    expect(clampDropIndex([c("A", 1)], true, 5)).toBe(0)
+    expect(clampDropIndex([], false, 3)).toBe(0)
+  })
+
+  it("reads rank neighbours inside the dropped card's own group, never across the boundary", () => {
+    // At the boundary an unpinned card has no neighbour before it: P2's rank (60) must not enter the midpoint.
+    expect(dropRankNeighbours(column, false, 0)).toEqual({ before: null, after: 1 })
+    expect(dropRankNeighbours(column, false, 4)).toEqual({ before: 2, after: null })
+    expect(dropRankNeighbours(column, true, 9)).toEqual({ before: 60, after: null })
+    expect(dropRankNeighbours(column, true, 1)).toEqual({ before: 50, after: 60 })
   })
 })

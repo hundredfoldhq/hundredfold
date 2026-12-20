@@ -581,14 +581,14 @@ describe("the board surface", () => {
     const ids = (group: string) =>
       [...screen.getByTestId(group).querySelectorAll("[data-board-card]")].map((el) => el.getAttribute("data-testid"))
 
-    it("asks for newest-closed first on Done and Cancelled only", async () => {
+    it("asks for newest-closed first on Done and Cancelled, and pinned-first on the open columns", async () => {
       renderBoard("/todos/b/platform")
       await waitFor(() => expect(boardStatusRequestCount()).toBe(6))
       const orderOf = (status: WorkItemStatusWire) =>
         listWorkItems.mock.calls.map(([p]) => p).find((p) => p?.status === status)?.order
       expect(orderOf("done")).toBe("closed")
       expect(orderOf("cancelled")).toBe("closed")
-      for (const status of ["backlog", "executing", "in_review", "blocked"] as const) expect(orderOf(status)).toBeUndefined()
+      for (const status of ["backlog", "executing", "in_review", "blocked"] as const) expect(orderOf(status)).toBe("kept")
     })
 
     it("keeps the gateway's order in a closed column even when a card carries an old rank", async () => {

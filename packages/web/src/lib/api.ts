@@ -896,8 +896,8 @@ export const api = {
     /** Where a day begins for `start` and `due` (IANA); the browser's when a date is asked for and this is left out. */
     zone?: string
     kept?: boolean
-    /** `closed`: newest-closed first (done and cancelled lists). */
-    order?: "closed"
+    /** `closed`: newest-closed first (done and cancelled lists). `kept`: manual order with pinned Todos in front. */
+    order?: "closed" | "kept"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
