@@ -246,7 +246,7 @@ undone, spec call C17); the earlier "proposes … Accept all" wording no longer 
 | `cal-series` | The repeating-series editor in the shared dialog (rule, fixed time, must-do or skippable in one line each, stack limit, pause, end date) over the calendar, with a stacked "Weekly review ×2" and a faded skipped occurrence behind it (FR-040 to FR-048). |
 | `cal-dayoff` | The single-day override menu (Start later today, Stop early, Block 13:00–15:00, No tasks today, Reset) and the busy block editor with repeat and per-event buffers (FR-025, FR-029a). |
 | `board-private` | A private board: lock badge and "Private" in text, the personal board listed apart in the board switcher, the confirm when making a board not private (FR-073, FR-075, FR-076). |
-| `m-cal-sheet` | Phone: the block action sheet: Mark done, Mark 30m done, Move to (day and 5-minute time steps), Re-plan from now (FR-008, FR-036). |
+| `m-cal-sheet` | Phone: the block action sheet: Mark done, Mark <min chunk> done (only when the Todo sets a minimum chunk), Move to (day and 5-minute time steps), Re-plan from now (FR-008, FR-036). |
 | `m-cal-risk` | Phone: the deadline warning with its fixes, pushed from the calendar with the tab bar. |
 
 Sample data is `calendarStates` in `build/data-v4.mjs` (invented content only). The screens are

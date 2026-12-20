@@ -211,7 +211,7 @@ A block you place or move is **pinned**: nothing moves it until you choose **Unp
 Select a block for the rest:
 
 - **Why here** says why it is at that time.
-- **Mark done** counts its whole length as progress. **Mark 30m done** counts part of it.
+- **Mark done** counts its whole length as progress. When the Todo sets its own minimum chunk, **Mark <chunk> done** (for example **Mark 20m done**) counts one chunk of it; with no chunk set of its own, or a Todo kept in one block, there is no part to mark.
 - **Pin here** keeps it where it is.
 - **Open Todo** opens the Todo.
 
