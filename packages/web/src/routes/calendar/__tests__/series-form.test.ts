@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { seriesForm, seriesInput } from "../series/series-form"
+import type { SeriesInput } from "@/lib/calendar-api"
+import { asNew, seriesForm, seriesInput } from "../series/series-form"
 import { ruleText, seriesDetail, seriesWarning, stackText } from "../series/series-text"
 import { occurrenceIndex } from "../use-series"
 import { seriesFixture } from "./series-fixtures"
@@ -12,7 +13,7 @@ describe("the series form", () => {
       board: "ops", template: { title: "Weekly review", estimateMin: null }, rule: { freq: "weekly", interval: 1 }, fixedTime: null,
       kind: "must_do", startsOn: "2026-03-06", endsOn: null, paused: false,
     })
-    expect(seriesInput({ ...filled, stackLimit: "3", estimateMin: "45" })).toMatchObject({ stackLimit: 3, template: { estimateMin: 45 } })
+    expect(seriesInput({ ...filled, stackLimit: "3", estimateMin: 45 })).toMatchObject({ stackLimit: 3, template: { estimateMin: 45 } })
     const skippable = seriesInput({ ...filled, kind: "skippable", freq: "weekly", days: ["mon", "fri"], fixedTime: "07:00", stackLimit: "3" })
     expect(skippable).toEqual(expect.objectContaining({ kind: "skippable", fixedTime: "07:00", rule: { freq: "weekly", interval: 1, days: ["mon", "fri"] }, template: { title: "Weekly review", estimateMin: null } }))
     expect(skippable).not.toHaveProperty("stackLimit")
@@ -48,17 +49,62 @@ describe("the series form", () => {
     ["a rule interval of 0", { interval: "0" }, "Repeat every a number from 1 to 99"],
     ["a month day of 32", { freq: "monthly" as const, monthDay: "32" }, "The day of the month is from 1 to 31"],
     ["a stack limit of 0", { stackLimit: "0" }, "The stack limit is from 1 to 100"],
-    ["an estimate in words", { estimateMin: "an hour" }, "The estimate is minutes, from 1 to 1440"],
     ["an end before the start", { endsOn: "2026-03-01" }, "It cannot end before it starts"],
   ])("refuses %s", (_, patch, message) => expect(seriesInput({ ...filled, ...patch })).toBe(message))
 
   it("names the agent when it starts one, says so when it stops, and says nothing of it otherwise", () => {
     const template = (patch: Partial<typeof filled>) => (seriesInput({ ...filled, ...patch }) as { template: object }).template
     expect(template({ start: true, employee: "ada" })).toEqual({ title: filled.title.trim(), estimateMin: null, assignee: "ada", autoStart: true })
-    expect(template({ start: false, startWas: true })).toEqual({ title: filled.title.trim(), estimateMin: null, autoStart: false })
-    expect(template({ start: false, startWas: true, unassign: true })).toMatchObject({ assignee: null, autoStart: false })
+    const was = { ...filled.was, employee: "ada", start: true }
+    expect(template({ start: false, employee: "ada", was })).toEqual({ title: filled.title.trim(), estimateMin: null, autoStart: false })
+    expect(template({ start: false, employee: "", was })).toMatchObject({ assignee: null, autoStart: false })
+    // Left as it was, neither is said: a board member, who may set neither, can still save the rest.
+    expect(template({ start: true, employee: "ada", was })).toEqual({ title: filled.title.trim(), estimateMin: null })
     expect(template({})).not.toHaveProperty("autoStart")
     expect(seriesInput({ ...filled, start: true, employee: "" })).toBe("Choose the agent to start")
+  })
+
+  describe("the template's scheduling fields, priority and description", () => {
+    const FULL = {
+      title: "Report", body: "The **numbers**", priority: 3, estimateMin: 240, minChunkMin: 60, noChunks: false, dailyCapMin: 120, scheduleId: "sch_evenings", deadlineKind: "hard" as const,
+    }
+    const template = (form: ReturnType<typeof seriesForm>) => (seriesInput(form) as SeriesInput).template
+
+    it("reads each one the template has, and what a Todo has by itself for one it does not name", () => {
+      expect(seriesForm(seriesFixture({ template: FULL }), "2026-03-06", "")).toMatchObject({
+        body: "The **numbers**", priority: 3, estimateMin: 240, minChunkMin: 60, noChunks: false, dailyCapMin: 120, scheduleId: "sch_evenings", deadlineKind: "hard",
+      })
+      expect(seriesForm(seriesFixture(), "2026-03-06", "")).toMatchObject({
+        body: null, priority: 2, estimateMin: 60, minChunkMin: null, noChunks: false, dailyCapMin: null, scheduleId: null, deadlineKind: "soft",
+      })
+    })
+
+    it("names only what was changed, so a save wipes nothing and is not refused for hours that are gone", () => {
+      const form = seriesForm(seriesFixture({ template: FULL }), "2026-03-06", "")
+      expect(template({ ...form, title: "Monthly report" })).toEqual({ title: "Monthly report", estimateMin: 240 })
+      expect(template({ ...form, noChunks: true })).toEqual({ title: "Report", estimateMin: 240, noChunks: true })
+    })
+
+    it("says so when one is put back to the calendar's own", () => {
+      const form = seriesForm(seriesFixture({ template: FULL }), "2026-03-06", "")
+      expect(template({ ...form, body: null, priority: 2, minChunkMin: null, dailyCapMin: null, scheduleId: null, deadlineKind: "soft" })).toEqual({
+        title: "Report", estimateMin: 240, body: null, priority: 2, minChunkMin: null, dailyCapMin: null, scheduleId: null, deadlineKind: "soft",
+      })
+    })
+
+    it("comes back from the gateway as it was sent", () => {
+      const sent = template({ ...filled, body: "Notes", priority: 1, minChunkMin: 30, dailyCapMin: 60, scheduleId: "sch_1", deadlineKind: "hard" })
+      const again = seriesForm(seriesFixture({ template: sent }), "2026-03-06", "")
+      expect(again).toMatchObject({ body: "Notes", priority: 1, minChunkMin: 30, noChunks: false, dailyCapMin: 60, scheduleId: "sch_1", deadlineKind: "hard" })
+      expect(template(again)).toEqual({ title: "Weekly review", estimateMin: null })
+    })
+
+    it("says all of it again for a second repeat begun from this one, with nobody to start for a board member", () => {
+      const form = seriesForm(seriesFixture({ parentId: "TSK-5", template: { ...FULL, assignee: "ada", autoStart: true } }), "2026-03-06", "")
+      const { noChunks: _same, ...said } = FULL
+      expect(template(asNew(form, false))).toEqual({ ...said, assignee: "ada", autoStart: true })
+      expect(template(asNew(form, true))).toEqual(said)
+    })
   })
 
   it("reads an existing series back into the form", () => {

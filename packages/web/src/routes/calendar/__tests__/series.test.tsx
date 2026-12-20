@@ -26,6 +26,7 @@ vi.mock("@/lib/calendar-api", async (importOriginal) => ({ ...(await importOrigi
 vi.mock("@/lib/todo-schedule-api", () => ({
   getTodoSchedule: async () => ({ todoId: "TSK-11", estimateMin: 60, estimateKind: "confirmed", progressMin: 0, remainingMin: 60, autoSchedule: true, scheduleId: null, noChunks: false, minChunkMin: null, deadlineKind: "soft", version: 3 }),
   patchTodoSchedule: vi.fn(),
+  getCalendarSchedules: async () => [{ id: "sch_work", name: "Work hours" }, { id: "sch_evenings", name: "Evenings" }],
 }))
 vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem: { parentId: null, dueAt: null } } }) }))
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
@@ -193,6 +194,18 @@ describe("cards of a repeating Todo's occurrences", () => {
   })
 })
 
+/** Opens a row of the editor's rail. Its picker is over the row, in the dialog. */
+const openRow = (dialog: HTMLElement, name: RegExp) => fireEvent.click(within(dialog).getByRole("button", { name }))
+const fixAt = (dialog: HTMLElement, time: string) => {
+  openRow(dialog, /^Fixed time/)
+  fireEvent.change(within(dialog).getByTestId("series-fixed-time"), { target: { value: time } })
+  fireEvent.click(within(dialog).getByTestId("series-fixed-save"))
+}
+const newEditor = async () => {
+  fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
+  return screen.findByRole("dialog", { name: "New repeating Todo" })
+}
+
 describe("the series editor", () => {
   it("makes a repeating Todo from the + menu, on the board chosen", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
@@ -201,7 +214,11 @@ describe("the series editor", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /Repeating Todo/ }))
     const dialog = await screen.findByRole("dialog")
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Pay invoices" } })
+    openRow(dialog, /^Repeats, Every week/)
     fireEvent.click(within(dialog).getByRole("button", { name: "Fri" }))
+    // The row and the line under the title say it as it is chosen.
+    expect(within(dialog).getByRole("button", { name: "Repeats, Every Fri" })).toBeTruthy()
+    expect(within(dialog).getByTestId("series-summary").textContent).toBe("Repeats every Fri")
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(calls.createSeries).toHaveBeenCalledWith(undefined, expect.objectContaining({
@@ -214,22 +231,20 @@ describe("the series editor", () => {
   it("makes three times a day as three repeats: Add another time saves this one and starts the next with the same settings", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
-    let dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    let dialog = await newEditor()
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
-    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
-    fireEvent.change(within(dialog).getByLabelText("Time"), { target: { value: "08:00" } })
+    fixAt(dialog, "08:00")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ fixedTime: "08:00", template: expect.objectContaining({ title: "Stretch" }) }))
     // A new editor, with the same settings and a later time to be set.
-    await waitFor(() => expect(((screen.getByRole("dialog", { name: "New repeating Todo" })).querySelector("input[inputmode=numeric][role=combobox]") as HTMLInputElement).value).toBe("12:00"))
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "New repeating Todo" })).getByRole("button", { name: "Fixed time, 12:00" })).toBeTruthy())
     dialog = screen.getByRole("dialog", { name: "New repeating Todo" })
     expect((within(dialog).getByLabelText("Title") as HTMLInputElement).value).toBe("Stretch")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(2))
     expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ fixedTime: "12:00" }))
-    await waitFor(() => expect(((screen.getByRole("dialog")).querySelector("input[inputmode=numeric][role=combobox]") as HTMLInputElement).value).toBe("16:00"))
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "New repeating Todo" })).getByRole("button", { name: "Fixed time, 16:00" })).toBeTruthy())
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(3))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
@@ -238,16 +253,16 @@ describe("the series editor", () => {
   it("makes one around a time, which takes the place of a fixed time and says so", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
-    const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    const dialog = await newEditor()
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Walk the dog" } })
-    expect(within(dialog).getByTestId("series-one-time").textContent).toContain("not both")
-    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
-    expect(within(dialog).getByLabelText("Time")).toBeTruthy()
-    // Turning one on turns the other off.
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Around a time" }))
-    expect(within(dialog).queryByLabelText("Time")).toBeNull()
-    fireEvent.change(within(dialog).getByTestId("series-preferred-time"), { target: { value: "12:30" } })
+    fixAt(dialog, "07:00")
+    // The picker says that saving one lets go of the other, before it is saved.
+    openRow(dialog, /^Preferred time, None/)
+    expect(within(dialog).getByText("Saving a preferred time clears the fixed time.")).toBeTruthy()
+    fireEvent.change(within(dialog).getByTestId("schedule-preferred-time"), { target: { value: "12:30" } })
+    fireEvent.click(within(dialog).getByTestId("schedule-preferred-save"))
+    expect(within(dialog).getByRole("button", { name: "Fixed time, None" })).toBeTruthy()
+    expect(within(dialog).getByRole("button", { name: "Preferred time, around 12:30, give or take 1 hour" })).toBeTruthy()
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
@@ -268,14 +283,12 @@ describe("the series editor", () => {
   it("goes on from 22:00 to a later time, and has no second press at the day's last one", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
-    const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    const dialog = await newEditor()
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Wind down" } })
-    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
-    fireEvent.change(within(dialog).getByLabelText("Time"), { target: { value: "22:00" } })
+    fixAt(dialog, "22:00")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(((screen.getByRole("dialog")).querySelector("input[inputmode=numeric][role=combobox]") as HTMLInputElement).value).toBe("23:55"))
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "New repeating Todo" })).getByRole("button", { name: "Fixed time, 23:55" })).toBeTruthy())
     // From the last time of the day there is nothing later to offer, so there is no button to press.
     expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Add another time" })).toBeNull()
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }))
@@ -286,11 +299,10 @@ describe("the series editor", () => {
   it("offers no second time for a repeat with no set time, and keeps the editor open when saving fails", async () => {
     calls.createSeries.mockRejectedValue(new Error("no"))
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
-    const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    const dialog = await newEditor()
     expect(within(dialog).queryByRole("button", { name: "Add another time" })).toBeNull()
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
-    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
+    fixAt(dialog, "07:00")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
@@ -300,14 +312,12 @@ describe("the series editor", () => {
   it("holds the editor Add another time opens as changed, while Cancel still closes it without saving", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [])
-    fireEvent.click(await within(await screen.findByRole("region", { name: "Repeating" })).findByRole("button", { name: "New repeating Todo" }))
-    const dialog = await screen.findByRole("dialog", { name: "New repeating Todo" })
+    const dialog = await newEditor()
     fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
-    fireEvent.click(within(dialog).getByRole("switch", { name: "At a fixed time" }))
-    fireEvent.change(within(dialog).getByLabelText("Time"), { target: { value: "08:00" } })
+    fixAt(dialog, "08:00")
     fireEvent.click(within(dialog).getByRole("button", { name: "Add another time" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect((within(screen.getByRole("dialog", { name: "New repeating Todo" })).getByLabelText("Time") as HTMLInputElement).value).toBe("12:00"))
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "New repeating Todo" })).getByRole("button", { name: "Fixed time, 12:00" })).toBeTruthy())
     // The new editor is changed from the start: a press on the page behind leaves it open.
     fireEvent.pointerDown(screen.getByTestId("time-grid-head"), { button: 0, pointerType: "mouse" })
     await act(async () => { await Promise.resolve() })
@@ -408,13 +418,16 @@ describe("the series editor", () => {
     show(<SidebarDay />, [seriesFixture()])
     fireEvent.click(await screen.findByRole("button", { name: /Weekly review, repeating\./ }))
     const dialog = await screen.findByRole("dialog")
-    expect(within(dialog).getByText("A missed one stays open and stacks with the next")).toBeTruthy()
-    const skippable = within(dialog).getByRole("radio", { name: "Skippable", description: "A missed one is skipped when the next is due" })
-    expect(within(dialog).getAllByText("week").length).toBeGreaterThan(0)
+    openRow(dialog, /^Repeats/)
+    expect(within(dialog).getByRole("menuitem", { name: "week" })).toBeTruthy()
     fireEvent.change(within(dialog).getByLabelText("Repeat every"), { target: { value: "2" } })
-    await waitFor(() => expect(within(dialog).getAllByText("weeks").length).toBeGreaterThan(0))
-    expect(within(dialog).queryByText("week")).toBeNull()
-    fireEvent.click(skippable)
+    expect(within(dialog).getByRole("menuitem", { name: "weeks" })).toBeTruthy()
+    expect(within(dialog).queryByRole("menuitem", { name: "week" })).toBeNull()
+    openRow(dialog, /^If one is missed, Must-do/)
+    expect(within(dialog).getByText("A missed one stays open and stacks with the next")).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("menuitem", { name: /^Skippable\s*A missed one is skipped when the next is due/ }))
+    // A stack is a must-do's.
+    expect(within(dialog).queryByLabelText("Stack limit")).toBeNull()
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining({ kind: "skippable" })))
   })
@@ -453,25 +466,27 @@ describe("the series editor", () => {
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
     expect(calls.patchSeries.mock.calls[0]![1].template).not.toHaveProperty("assignee")
     const again = await openEditor(/Weekly review, repeating\./)
-    expect(within(again).getByText("Its Todos go to ops-worker")).toBeTruthy()
-    fireEvent.click(within(again).getByRole("button", { name: "Hand them to nobody" }))
+    expect(within(again).getByRole("button", { name: "Agent, ops-worker" })).toBeTruthy()
+    fireEvent.click(within(again).getByRole("button", { name: "Remove agent" }))
+    expect(within(again).getByRole("button", { name: "Agent, No agent" })).toBeTruthy()
     fireEvent.click(within(again).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(2))
     expect(calls.patchSeries.mock.calls[1]![1].template).toMatchObject({ assignee: null })
   })
 
-  it("starts an agent on each one: the switch names whom, says what a change does, and sends both", async () => {
+  it("starts an agent on each one: the switch names whom, says what a change does, and sends what was changed", async () => {
     calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada" } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
     const start = within(dialog).getByRole("switch", { name: "Start them on each one" })
     expect((start as HTMLInputElement).checked).toBe(false)
-    expect(within(dialog).getByText(/A change starts nobody at that moment\. A Must-do starts every one it missed while the gateway was off, up to its stack limit; a Skippable one starts only the current one\./)).toBeTruthy()
     fireEvent.click(start)
-    expect(within(dialog).getByRole("combobox", { name: "Agent to start" }).textContent).toContain("Ada")
+    expect(within(dialog).getByText(/A change starts nobody at that moment\. A Must-do starts every one it missed while the gateway was off, up to its stack limit; a Skippable one starts only the current one\./)).toBeTruthy()
+    expect(within(dialog).getByRole("button", { name: "Agent, Ada" })).toBeTruthy()
+    expect(within(dialog).getByTestId("series-no-time").textContent).toContain("takes no time on your calendar")
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
-    expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: "ada", autoStart: true })
+    expect(calls.patchSeries.mock.calls[0]![1].template).toEqual({ title: "Weekly review", estimateMin: null, autoStart: true })
   })
 
   it("will not start nobody, and says what to choose", async () => {
@@ -489,7 +504,7 @@ describe("the series editor", () => {
     const dialog = await openEditor(/Weekly review, repeating\./)
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
-    expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: "ada", autoStart: true })
+    expect(calls.patchSeries.mock.calls[0]![1].template).toEqual({ title: "Weekly review", estimateMin: null })
     const again = await openEditor(/Weekly review, repeating\./)
     fireEvent.click(within(again).getByRole("switch", { name: "Start them on each one" }))
     fireEvent.click(within(again).getByRole("button", { name: "Save" }))
@@ -506,33 +521,95 @@ describe("the series editor", () => {
     await refetched([seriesFixture({ template: { title: "Weekly review", assignee: "ada", autoStart: true } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
     expect((within(dialog).getByRole("switch", { name: "Start them on each one" }) as HTMLInputElement).checked).toBe(true)
-    expect(within(dialog).queryByRole("combobox", { name: "Agent to start" })).toBeNull()
+    // Who it is, and no way to choose another.
+    expect(within(dialog).getByTestId("series-agent").textContent).toContain("Ada")
+    expect(within(dialog).queryByRole("button", { name: /^Agent/ })).toBeNull()
   })
 
-  it("puts the hand-them-to-nobody row away while the repeat starts its agent, and has it back otherwise", async () => {
-    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada" } })])
+  it("stops starting anyone when the agent it starts is taken off", async () => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", assignee: "ada", autoStart: true } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
-    expect(within(dialog).getByRole("button", { name: "Hand them to nobody" })).toBeTruthy()
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
-    expect(within(dialog).queryByRole("button", { name: "Hand them to nobody" })).toBeNull()
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
-    expect(within(dialog).getByRole("button", { name: "Hand them to nobody" })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove agent" }))
+    expect((within(dialog).getByRole("switch", { name: "Start them on each one" }) as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    expect(calls.patchSeries.mock.calls[0]![1].template).toMatchObject({ assignee: null, autoStart: false })
+  })
+
+  it("sets the chunk, the cap, the hours and the rest of a Todo's scheduling, in the Todo rail's words, and reads them back", async () => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture()])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    const rows = within(within(dialog).getByTestId("series-schedule"))
+    // Once the calendar's schedules are read there are hours to choose from.
+    await rows.findByRole("button", { name: "Hours, Default" })
+    expect(rows.getAllByRole("button").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Estimate, 1h", "Min chunk, Default", "Daily cap, No cap", "Hours, Default", "Deadline type, Soft", "Fixed time, None", "Preferred time, None",
+    ])
+    const choose = (row: RegExp, choice: string) => {
+      openRow(dialog, row)
+      fireEvent.click(within(dialog).getByTestId(choice))
+      // Chosen, its picker closes and the row has the focus again.
+      expect(within(dialog).queryByTestId(choice)).toBeNull()
+      expect(document.activeElement?.getAttribute("aria-label")).toMatch(row)
+    }
+    choose(/^Min chunk/, "schedule-chunk-whole")
+    choose(/^Daily cap/, "schedule-cap-120")
+    choose(/^Hours/, "schedule-schedule-sch_evenings")
+    choose(/^Deadline type/, "schedule-deadline-hard")
+    choose(/^Priority/, "priority-option-3")
+    expect(rows.getAllByRole("button").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Estimate, 1h", "Min chunk, Don't split", "Daily cap, 2h a day", "Hours, Evenings", "Deadline type, Hard", "Fixed time, None", "Preferred time, None",
+    ])
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    const { template } = calls.patchSeries.mock.calls[0]![1]
+    expect(template).toEqual({ title: "Weekly review", estimateMin: 60, priority: 3, noChunks: true, dailyCapMin: 120, scheduleId: "sch_evenings", deadlineKind: "hard" })
+
+    await refetched([seriesFixture({ template })])
+    const again = await openEditor(/Weekly review, repeating\./)
+    for (const name of ["Priority, High", "Min chunk, Don't split", "Daily cap, 2h a day", "Hours, Evenings", "Deadline type, Hard"]) {
+      expect(await within(again).findByRole("button", { name })).toBeTruthy()
+    }
+  })
+
+  it("takes a length typed by hand, within what the gateway keeps a repeat to", async () => {
+    show(<SidebarDay />, [seriesFixture()])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    openRow(dialog, /^Min chunk/)
+    const typed = within(dialog).getByTestId("schedule-duration")
+    for (const [text, taken] of [["3m", false], ["9h", false], ["45m", true]] as const) {
+      fireEvent.change(typed, { target: { value: text } })
+      expect(within(dialog).queryByTestId("schedule-duration-set") !== null).toBe(taken)
+    }
+    fireEvent.keyDown(typed, { key: "Enter" })
+    expect(within(dialog).getByRole("button", { name: "Min chunk, 45m" })).toBeTruthy()
+  })
+
+  it("is laid out as a Todo's page is: the title and description beside a rail in the Todo rail's groups", async () => {
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", body: "What went well" } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    expect(within(dialog).getByTestId("series-grid").className).toContain("grid-cols-[minmax(0,1fr)_260px]")
+    expect(within(within(dialog).getByRole("main")).getByRole("button", { name: "Edit description" }).textContent).toContain("What went well")
+    const text = within(dialog).getByTestId("series-rail").textContent ?? ""
+    const at = ["Properties", "Repeat", "Dispatch", "Schedule", "Details"].map((group) => text.indexOf(group))
+    expect(at.every((place) => place >= 0)).toBe(true)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
   })
 
   it("offers a repeat on a personal board that board's own agents and nobody else's", async () => {
     show(<SidebarDay />, [seriesFixture({ board: "mine", template: { title: "Weekly review" } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Agent to start" }))
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Mia"])
+    openRow(dialog, /^Agent/)
+    expect(within(dialog).getAllByTestId(/^assignee-option-/).map((option) => option.getAttribute("data-testid")!.replace("assignee-option-", ""))).toEqual(["mia"])
   })
 
   it("offers a repeat on an ordinary board any agent, Bo as well as Ada", async () => {
     show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review" } })])
     const dialog = await openEditor(/Weekly review, repeating\./)
-    fireEvent.click(within(dialog).getByRole("switch", { name: "Start them on each one" }))
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Agent to start" }))
-    expect((await screen.findAllByRole("option")).map((option) => option.textContent)).toEqual(["Ada", "Bo", "Mia"])
+    openRow(dialog, /^Agent/)
+    expect(within(dialog).getAllByTestId(/^assignee-option-/).map((option) => option.getAttribute("data-testid")!.replace("assignee-option-", ""))).toEqual(["ada", "bo", "mia"])
   })
 
   it("says what a change gives up while periods are waiting, and not otherwise", async () => {

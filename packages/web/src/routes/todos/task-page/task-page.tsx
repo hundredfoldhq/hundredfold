@@ -13,7 +13,7 @@ import { useDepartments } from "@/hooks/use-departments"
 import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "@/hooks/use-todo-capabilities"
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
-import { useTheme } from "@/routes/providers"
+import { useIsDark } from "@/hooks/use-is-dark"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
@@ -88,14 +88,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // The layout follows the view's own width, so it fits a narrow pane. A phone lays out by its own
   // classes and keeps no query container above its fixed comment bar.
   const scrollClass = `${mobile ? "" : "@container "}min-h-0 flex-1 overflow-y-auto`
-  const { theme } = useTheme()
-  const isDark = useMemo(() => {
-    if (typeof document !== "undefined") {
-      const attr = document.documentElement.getAttribute("data-theme")
-      if (attr) return attr !== "light"
-    }
-    return theme !== "light"
-  }, [theme])
+  const isDark = useIsDark()
 
   // The sub-board pop-up: a query parameter at the route (`?view=board`, so it can be linked and Back closes it), state in a layout tab.
   const subBoard = useSubBoardView(embedded)

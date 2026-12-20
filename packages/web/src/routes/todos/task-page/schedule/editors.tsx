@@ -11,17 +11,17 @@ import type { ScheduleField } from "./fields"
 
 /* The contents of the Schedule group's pickers, shown in the rail's popover or the phone's sheet. */
 
-interface EditorProps {
+interface EditorProps<P = SchedulePatchWire> {
   sheet: boolean
-  onPick: (patch: SchedulePatchWire) => void
+  onPick: (patch: P) => void
 }
 
-const inputClass = (sheet: boolean) => (sheet ? "!h-11" : undefined)
+export const inputClass = (sheet: boolean) => (sheet ? "!h-11" : undefined)
 
-function DurationEntry({ label, custom, sheet, onPick }: EditorProps & { label: string; custom: NonNullable<ScheduleField["custom"]> }) {
+function DurationEntry<P>({ label, custom, sheet, onPick }: EditorProps<P> & { label: string; custom: NonNullable<ScheduleField<P>["custom"]> }) {
   const [text, setText] = useState("")
   const minutes = parseMinutes(text)
-  const valid = minutes !== null && minutes >= custom.min
+  const valid = minutes !== null && minutes >= custom.min && minutes <= (custom.max ?? Infinity)
   const submit = () => { if (valid) onPick(custom.patch(minutes)) }
   return (
     <div className="border-t border-[var(--separator)] px-1.5 pt-2">
@@ -40,7 +40,7 @@ function DurationEntry({ label, custom, sheet, onPick }: EditorProps & { label: 
   )
 }
 
-export function ChoiceEditor({ field, sheet, onPick }: EditorProps & { field: ScheduleField }) {
+export function ChoiceEditor<P = SchedulePatchWire>({ field, sheet, onPick }: EditorProps<P> & { field: ScheduleField<P> }) {
   return (
     <>
       {field.choices.map((choice) => (
@@ -66,7 +66,7 @@ function fixedProblem(day: string, time: string, minutes: number | null): string
   return minutes >= 5 && minutes % 5 === 0 ? undefined : "The length goes in steps of 5 minutes."
 }
 
-function FixedRow({ label, children }: { label: string; children: React.ReactNode }) {
+export function FixedRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex items-center gap-2 px-1.5 py-1 text-[12.5px] font-medium text-[var(--text-secondary)]">
       <span className="w-14 flex-none">{label}</span>
@@ -108,7 +108,7 @@ export function FixedTimeEditor({ view, zone, sheet, onPick }: EditorProps & { v
 }
 
 /** A time of day, and how far the block may start from it: the calendar aims at it and may move from it. */
-export function PreferredTimeEditor({ view, zone, sheet, onPick }: EditorProps & { view: TodoScheduleWire; zone: string }) {
+export function PreferredTimeEditor({ view, zone, sheet, onPick }: EditorProps & { view: Pick<TodoScheduleWire, "preferredTime" | "preferredFlexMin" | "fixedStart">; zone: string }) {
   const [time, setTime] = useState(view.preferredTime ?? "")
   const [flex, setFlex] = useState(view.preferredFlexMin ?? DEFAULT_FLEX)
   const problem = /^\d{2}:\d{2}$/.test(time) && Number(time.slice(3)) % 5 === 0 ? undefined : "Choose a time, in steps of 5 minutes."
