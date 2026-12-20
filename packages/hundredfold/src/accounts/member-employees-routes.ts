@@ -14,6 +14,7 @@ import { badRequest, json, notFound } from "../gateway/route-helpers.js";
 import { PERSONA_MAX } from "../gateway/own-employee-words.js";
 import { displayNameProblem } from "../gateway/own-employee-words.js";
 import { readAllowance } from "../sessions/held/member-allowance.js";
+import { monthFigures } from "../sessions/held/member-month.js";
 import { getHold } from "../sessions/held/held-sessions.js";
 import { getSession } from "../sessions/registry.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
@@ -70,6 +71,20 @@ function list(ctx: MemberRouteContext): void {
   // A row whose file cannot be read is listed by its id and a flag and nothing else: it has no name to show, and Remove is all it has.
   const unreadable = unreadableEmployeesOf(db, person).map((name) => ({ name, unreadable: true }));
   json(ctx.res, { employees: [...employees.map((employee) => viewOf(db, employee)), ...unreadable], ...makeStanding(db, configOf(ctx), person) });
+}
+
+/**
+ * What the member's own use stands at against their limit (call C96), for them alone: the limit, the month's figure (the one the owners see, from
+ * the same code), the day it starts again, whether their assistants are on, and what holds them for money in the refusal's own words. A member
+ * never allowed has no allowance to show: `allowed` is false and nothing else is said, as the list says nothing of one today.
+ */
+function allowance(ctx: MemberRouteContext): void {
+  const db = ctx.deps.accounts.getDb();
+  const person = memberIdentity(ctx.principal.userId);
+  const row = readAllowance(db, person);
+  if (!row) return json(ctx.res, { allowed: false });
+  const { since, startsAgain, timeZone, costUsd, hold } = monthFigures(db, configOf(ctx), person, ctx.deps.accounts.now(), "member");
+  json(ctx.res, { allowed: true, on: row.on, limitUsd: row.limitUsd, costUsd, since, startsAgain, timeZone, hold });
 }
 
 /** A JSON object with only the four fields, or undefined once the refusal is written. */
@@ -192,6 +207,7 @@ async function remove(ctx: MemberRouteContext): Promise<void> {
 
 export const MEMBER_EMPLOYEE_ROUTES: readonly MemberRoute[] = [
   { method: "GET", pattern: "/api/member/employees", run: list },
+  { method: "GET", pattern: "/api/member/employee-allowance", run: allowance },
   { method: "POST", pattern: "/api/member/employees", run: make },
   { method: "PATCH", pattern: "/api/member/employees/:name", run: change },
   { method: "DELETE", pattern: "/api/member/employees/:name", run: remove },

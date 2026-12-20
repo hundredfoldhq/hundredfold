@@ -1117,7 +1117,7 @@ finishes late is found.
 
 A board member makes, changes and removes their own agents under **Your agents**, through `/api/member/employees` (only the signed-in member, never a
 session, a connector or the gateway's own token). An agent is made of a name, what it does, an engine and a model, all four, and nothing else. The engine
-and the model are picked from the ones their owners ticked, and are judged again when the agent is saved. A member has at most ten. What they call an agent is only its display name: the agent itself is filed under a name made of `assistant-` and a short random id, so a name they choose cannot take over a name the company uses.
+and the model are picked from the ones their owners ticked, and are judged again when the agent is saved. A member has at most ten. What they call an agent is only its display name: the agent itself is filed under a name made of `assistant-` and a short random id, so a name they choose cannot take over a name the company uses. Their **Your agents** page also shows, in one line, what they have used this month against the limit their owners gave them, when it starts again, and whether they are held (at the limit, or on a turn whose cost is not known) or turned off, from `GET /api/member/employee-allowance`. It is the owners' own figure, and nothing of anyone else's; a member never allowed sees no line.
 They may add one only while all of this holds, and when it does not the screen says which, in the gateway's words:
 
 - an owner has allowed their agents and not turned them off;
