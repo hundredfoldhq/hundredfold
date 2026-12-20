@@ -355,6 +355,7 @@ Two things about that table are easy to get wrong and are worth stating plainly:
 
 - **A turn is several steps.** One `step_finish` arrives per model round trip, and its `tokens` and `cost` are for that step alone. Cost is summed across the turn; the context reading is the last step's `input + cache.read + cache.write`, because that is how full the window is now.
 - **Failures arrive on stdout as JSON**, not on stderr, and the process exits 1. An engine that reads only the exit code and stderr reports a turn that produced nothing, with no reason attached.
+- **`run` prints a text part once, when it is complete**, so a `run` turn's answer shows in one step at the end; there is nothing earlier to show. Server mode streams the words as they are written (see *Words as they are written* below).
 
 #### Cost of a turn on OpenCode 2 (`run` mode)
 
@@ -508,6 +509,19 @@ engines:
 **Switching back** to `mode: run` stops every warm server before the next turn runs as a plain `opencode run`, so two processes never write one session.
 
 ---
+
+## Words as they are written
+
+In server mode the chat shows a turn's text and reasoning while the model writes them, through the same stream deltas a Claude chat uses, so the
+operator's live chat and a member's `chat:delta` both follow along. The server sends each part's words in pieces: 1.x as `message.part.delta`
+(for the part named by its first `message.part.updated`), 2.x as `session.text.delta` and `session.reasoning.delta`. The turn reads each piece as an
+internal `text_chunk` or `reasoning_chunk` line, keyed by the id the part's complete line will carry, and emits it at once: a text chunk as a `text`
+delta, a reasoning chunk as `thinking`, never as answer text (a member's socket is sent text and errors only).
+
+The complete part still decides the turn. Its text is the answer, the last text part wins, and chunks change nothing about the turn's end or its accounting. When a part
+that was streamed completes, its text goes out as a `text_snapshot`, which replaces what the chat built from the chunks, so the stored message is the same one a
+turn without streaming stores; a streamed reasoning part adds nothing when it completes. A turn cut off mid-part keeps only the words shown so far in the
+chat, as on Claude.
 
 ## Server mode on OpenCode 2
 
