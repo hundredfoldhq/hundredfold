@@ -114,7 +114,8 @@ lives outside it entirely.
 *Plugins now exist, but this ladder has no rung for them.* An enabled directory under
 `~/.hundredfold/plugins/` adds dashboard pages, sidebar rows and status chips, and may mount gateway
 routes and a supervised background task (`packages/hundredfold/src/plugins/`,
-[`docs/plugins.md`](docs/plugins.md)); the design is `.plans/plugins.md`. Skills are still
+[`docs/plugins.md`](docs/plugins.md)); the design is `.plans/plugins.md`. Apps replace them
+([`docs/apps.md`](docs/apps.md)). Skills are still
 Markdown with no plugin API. Whether a plugin belongs on this ladder is rubric policy, not
 something to decide in a change: until it is written here, `mcp.custom` is the extension point
 the ladder names.
