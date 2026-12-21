@@ -7,7 +7,7 @@ import type {
   EngineModelsConfig,
 } from "./types.js";
 import { logger } from "./logger.js";
-import { keepClaudeCatalogAfter, logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
+import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
 import { discoverPiModels } from "./pi-models.js";
 import { withConfiguredOverrides } from "./opencode-models.js";
@@ -252,8 +252,9 @@ let discoveredGrokModels: GrokModelDiscovery | null = null;
 let discoveredHermesModels: HermesModelDiscovery | null = null;
 
 /**
- * Discover Claude's catalog through Claude Code OAuth. This is best-effort and
- * read-only; it never validates a model by starting a Claude turn.
+ * Discover Claude's catalog by asking the Claude Code CLI. This is best-effort
+ * and read-only: the CLI answers from its own login, the gateway never reads or
+ * sends that token, and no Claude turn is started.
  */
 export async function refreshClaudeModels(config: HundredfoldConfig): Promise<boolean> {
   if (!engineAvailable(config, "claude")) {
@@ -266,20 +267,25 @@ export async function refreshClaudeModels(config: HundredfoldConfig): Promise<bo
     const bin = resolveBin("claude", engineBinOverride(config, "claude"));
     discoveredClaudeEffortLevels = await discoverClaudeEffortLevels(bin);
     const discovered = await discoverClaudeModels({
+      bin,
       effortLevels: discoveredClaudeEffortLevels.length > 0 ? discoveredClaudeEffortLevels : undefined,
     });
-    // `true` = the catalog GET authenticated with the token on disk; the caller
-    // tells the auth watch, which this module must not import. On zero models
-    // the last good catalog is kept — the models did not stop existing because
-    // the token lapsed — and the credential reader says whether a login is the fix.
+    // `true` = the CLI reported a signed-in account; the caller tells the auth
+    // watch, which this module must not import. On zero models the last good
+    // catalog is kept: the models did not stop existing because the CLI could
+    // not list them this time, and the credential reader says whether a login
+    // is the fix.
     if (discovered.models.length > 0) {
       discoveredClaudeModels = discovered;
       logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
-      return true;
+      if (discovered.authenticated !== true) logger.info("Claude model discovery: the CLI reported no signed-in account");
+      return discovered.authenticated === true;
     }
     logClaudeCatalogShortfall(readClaudeCredentialStatus(), discoveredClaudeModels !== null);
   } catch (err) {
-    discoveredClaudeModels = keepClaudeCatalogAfter(err, discoveredClaudeModels, readClaudeCredentialStatus());
+    // A CLI that cannot list its models says nothing about the models; the offline aliases serve until the next read.
+    logger.warn(`Claude model discovery failed: ${err instanceof Error ? err.message : err}`);
+    discoveredClaudeModels = null;
   } finally {
     invalidateModelRegistry();
   }

@@ -1,6 +1,6 @@
 /**
  * The Claude limits collector. Two sources disagree about the same account:
- * the OAuth usage API (every bucket, including per-model ones) and the CLI's
+ * the CLI's usage reading (every bucket, including per-model ones) and its
  * own statusline snapshot (the rate-limit headers of real requests). This
  * module owns both readers and the tie-break between them.
  */
@@ -19,7 +19,7 @@ import { clearContradictedHealth } from "./engine-health-clear.js";
 import { claudeAccountKey, isAccountSession } from "./engine-account.js";
 import { claudeProfileDirExists, type ClaudeProfile } from "./claude-profile.js";
 import { buildEngineChildEnv } from "./child-env.js";
-import { readClaudeOAuthToken } from "./claude-models.js";
+import { readClaudeCliUsage } from "./claude-cli-usage.js";
 import { resolveBin } from "./resolve-bin.js";
 import { statuslineShowsNoFiveHour, windowsFromClaudeUsage } from "./engine-limits-claude-usage.js";
 export { windowsFromClaudeUsage } from "./engine-limits-claude-usage.js";
@@ -29,7 +29,6 @@ import {
   isRecord,
   num,
   str,
-  type JsonRecord,
 } from "./engine-limits-util.js";
 
 export function windowFromClaude(name: string, value: unknown, durationMins: number): EngineLimitWindow | undefined {
@@ -69,55 +68,22 @@ export function claudeSnapshotFile(dir: string, account = "claude"): string | nu
 
 /**
  * The Claude statusline payload only ever carries the `five_hour` and
- * `seven_day` buckets — the CLI filters everything else out before invoking
- * the statusline command. Per-model buckets (e.g. the Fable weekly bucket) are
- * only available from the OAuth usage API that powers the CLI's `/usage`
- * screen. This block reads the CLI's own OAuth token locally (macOS Keychain,
- * falling back to ~/.claude/.credentials.json) and queries that API. The token
- * is never logged or included in any response.
+ * `seven_day` buckets: the CLI filters everything else out before invoking the
+ * statusline command. Per-model buckets (e.g. the Fable weekly bucket) come from
+ * the same account reading the CLI's `/usage` screen is drawn from, which the
+ * gateway asks the CLI for (`readClaudeCliUsage`). The gateway never reads the
+ * login's token and never sends it to Anthropic.
  */
-const CLAUDE_OAUTH_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
-const CLAUDE_OAUTH_TIMEOUT_MS = 3500;
 
-// The token reader lives in claude-models.ts and is shared. This file used to
-// keep a private copy; the two drifted (only this one learned to read the macOS
-// Keychain), which broke Claude model discovery. One reader, no drift.
-
-export async function fetchClaudeOAuthUsage(env: NodeJS.ProcessEnv = process.env, profile: ClaudeProfile = null): Promise<JsonRecord | undefined> {
-  if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
-  const token = await readClaudeOAuthToken(profile ? { profile } : {});
-  return token ? fetchClaudeOAuthUsageWithToken(token) : undefined;
-}
-
-/** The usage call itself, with a token the caller read and holds in memory
- *  for this call only. Never refreshed, logged or stored (FR-071, FR-072). */
-export async function fetchClaudeOAuthUsageWithToken(token: string): Promise<JsonRecord | undefined> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), CLAUDE_OAUTH_TIMEOUT_MS);
-  try {
-    const res = await fetch(CLAUDE_OAUTH_USAGE_URL, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "anthropic-beta": "oauth-2025-04-20",
-        "Content-Type": "application/json",
-      },
-      signal: controller.signal,
-    });
-    if (!res.ok) return undefined;
-    const body = (await res.json()) as unknown;
-    return isRecord(body) ? body : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
+function claudeBinOf(config: HundredfoldConfig): string {
+  return resolveBin("claude", config.engines.claude?.bin);
 }
 
 async function claudeAuthPlan(config: HundredfoldConfig, profile: ClaudeProfile): Promise<string | undefined> {
   // `claude auth status` creates its config dir when it is missing, and the gateway never
   // creates a named profile's directory: a missing one has no plan to read (FR-054).
   if (profile && !claudeProfileDirExists(profile)) return undefined;
-  const bin = resolveBin("claude", config.engines.claude?.bin);
+  const bin = claudeBinOf(config);
   return new Promise((resolve) => {
     // An npm-installed CLI on Windows is a .cmd shim, which Node refuses to
     // spawn without a shell; without this the call fails against a working
@@ -151,7 +117,7 @@ interface ClaudeStatuslineSnapshot {
 /**
  * Read one CLI-written statusline snapshot. This is the CLI's own view of the
  * rate-limit headers it received on real requests, so it is the authoritative
- * reading whenever it disagrees with the usage API. Returns `null` when the
+ * reading whenever it disagrees with the usage reading. Returns `null` when the
  * file cannot be parsed; callers degrade without leaking the parse error.
  */
 function readClaudeStatusline(file: string): ClaudeStatuslineSnapshot | null {
@@ -188,7 +154,7 @@ function readClaudeStatusline(file: string): ClaudeStatuslineSnapshot | null {
 
 /**
  * True when a set of windows carries no usage signal at all — every bucket
- * reads 0 (or has no percentage). The usage API can answer 200 with a
+ * reads 0 (or has no percentage). The usage reading can come back with a
  * well-formed but entirely zeroed payload for an account it has no reading
  * for, which is indistinguishable from "you have used nothing" unless another
  * source says otherwise.
@@ -198,7 +164,7 @@ export function windowsAreAllZero(windows: EngineLimitWindow[]): boolean {
 }
 
 /**
- * True when the usage API's zeros are contradicted by the CLI's own reading.
+ * True when the usage reading's zeros are contradicted by the CLI's own reading.
  * The CLI takes its percentages off the rate-limit headers of real requests,
  * so a disagreeing zero means the API holds no reading for this account, not
  * that the account is idle. With no snapshot to contradict it a zeroed payload
@@ -270,22 +236,22 @@ export async function collectClaudeLimits(config: HundredfoldConfig, profile: Cl
   // A reading is as old as the moment it was asked for: a limit recorded while the
   // request was out is newer than what came back, and the reading must not clear it.
   const readStartedMs = Date.now();
-  const [accountPlan, oauthUsage] = await Promise.all([
+  const [accountPlan, cliUsage] = await Promise.all([
     claudeAuthPlan(config, profile),
-    fetchClaudeOAuthUsage(process.env, profile),
+    readClaudeCliUsage({ bin: claudeBinOf(config), profile }),
   ]);
   const statusline = latest ? readClaudeStatusline(latest) : null;
-  const liveWindows = oauthUsage
-    ? windowsFromClaudeUsage(oauthUsage, { planHasNoFiveHour: statusline?.noFiveHour === true })
+  const liveWindows = cliUsage
+    ? windowsFromClaudeUsage(cliUsage, { planHasNoFiveHour: statusline?.noFiveHour === true })
     : [];
 
-  // Live path: the OAuth usage API carries every bucket (including per-model
+  // Live path: the CLI's usage reading carries every bucket (including per-model
   // ones like the Fable weekly bucket) that the statusline payload never sees.
   if (liveWindows.length > 0 && !usageApiIsBlind(liveWindows, statusline)) {
     const live: EngineLimitEngineSnapshot = {
       ...snap,
       status: "live",
-      source: "claude oauth usage api",
+      source: "claude cli usage",
       refreshedAt: new Date(readStartedMs).toISOString(),
       accountPlan,
       windows: liveWindows,

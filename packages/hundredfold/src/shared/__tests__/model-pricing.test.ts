@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CLAUDE_ALIAS_IDS, parseAnthropicModels } from "../claude-models.js";
+import { CLAUDE_ALIAS_IDS, parseClaudeCliModels } from "../claude-models.js";
+import { CLI_INITIALIZE_MODELS } from "./helpers/claude-cli-fixtures.js";
 import { costOfUsage, priceFor } from "../model-pricing.js";
 import { synthesizeFromEngineConfig } from "../models.js";
 import type { HundredfoldConfig } from "../types.js";
@@ -23,16 +24,7 @@ describe("model pricing", () => {
   });
 
   it("prices an alias as the model the catalogue resolves it to", () => {
-    const catalogue = parseAnthropicModels({
-      data: [
-        { id: "claude-fable-5-2", display_name: "Claude Fable 5.2", created_at: "2026-10-20T00:00:00Z" },
-        { id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5", created_at: "2026-09-20T00:00:00Z" },
-        { id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-09-10T00:00:00Z" },
-        { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5", created_at: "2026-09-05T00:00:00Z" },
-        { id: "claude-opus-5", display_name: "Claude Opus 5", created_at: "2026-07-20T00:00:00Z" },
-        { id: "claude-sonnet-5", display_name: "Claude Sonnet 5", created_at: "2026-06-20T00:00:00Z" },
-      ],
-    });
+    const catalogue = parseClaudeCliModels({ models: CLI_INITIALIZE_MODELS });
     for (const alias of CLAUDE_ALIAS_IDS) {
       const label = catalogue.models.find((model) => model.id === alias)?.label;
       const concrete = catalogue.models.find((model) => model.id !== alias && model.label === label)?.id;

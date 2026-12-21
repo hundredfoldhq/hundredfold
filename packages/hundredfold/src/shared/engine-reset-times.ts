@@ -16,10 +16,12 @@ import { windowFromCodexRollout } from "./engine-limits.js";
 import { claudeAccountKey } from "./engine-account.js";
 import type { ClaudeProfile } from "./claude-profile.js";
 import { lastAccountReading } from "./account-readings.js";
+import { readClaudeCliUsage } from "./claude-cli-usage.js";
+import { resolveBin } from "./resolve-bin.js";
+import { loadConfig } from "./config.js";
 import {
   claudePlanHasNoFiveHour,
   claudeSnapshotFile,
-  fetchClaudeOAuthUsage,
   windowFromClaude,
   windowsFromClaudeUsage,
 } from "./engine-limits-claude.js";
@@ -57,7 +59,7 @@ export type ClaudeResetSource = { profile: ClaudeProfile } | { remoteAccount: st
 /**
  * When Claude's session window reopens, in Unix seconds — the number the
  * rate-limit backoff wants and that the stop-failure hook never carries. Two
- * sources, the live usage API first and the on-disk statusline snapshot behind
+ * sources, the CLI's live usage reading first and the on-disk statusline snapshot behind
  * it, both read for the account that hit the limit (FR-071). A remote account
  * has neither on this host, so its last reading over SSH answers (FR-072). A
  * reset already in the past is no answer either, so it is discarded.
@@ -77,16 +79,27 @@ export async function claudeResetsAtSeconds(nowMs: number = Date.now(), source: 
   }
 }
 
-/** The live usage API's five-hour reset for the profile's account, if it answers.
+/** The Claude binary the gateway is configured with, or the one on the PATH when the config cannot be read. */
+function claudeBin(): string {
+  let configured: string | undefined;
+  try {
+    configured = loadConfig().engines.claude?.bin;
+  } catch {
+    configured = undefined;
+  }
+  return resolveBin("claude", configured);
+}
+
+/** The CLI's five-hour reset for the profile's account, if it answers.
  *  A five-hour bucket the account does not have is no reset: the Engines page
  *  leaves it out, and so does the backoff. */
 async function liveSessionResetsAt(profile: ClaudeProfile): Promise<number | undefined> {
   try {
-    const usage = await fetchClaudeOAuthUsage(process.env, profile);
+    const usage = await readClaudeCliUsage({ bin: claudeBin(), profile });
     const planHasNoFiveHour = claudePlanHasNoFiveHour(claudeAccountKey(profile));
     return (usage ? windowsFromClaudeUsage(usage, { planHasNoFiveHour }) : []).find((window) => window.name === "5h")?.resetsAt;
   } catch {
-    // The usage API is one of two sources; the on-disk snapshot is the other.
+    // The CLI's reading is one of two sources; the on-disk snapshot is the other.
     return undefined;
   }
 }

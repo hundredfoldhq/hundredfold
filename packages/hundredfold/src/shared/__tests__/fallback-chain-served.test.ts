@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { parseAnthropicModels } from "../claude-models.js";
+import { parseClaudeCliModels } from "../claude-models.js";
 import { sessionFallbackChain } from "../fallback-chain.js";
 import { employeeSubject, engineSubject } from "../fallback-chain-subjects.js";
 import { employeeUnservedProblems, unservedLinkProblems, warnUnservedLinks } from "../fallback-chain-served.js";
@@ -10,10 +10,10 @@ import { makeSession } from "../../sessions/__tests__/helpers/session-fixture.js
 
 /** A fallback link naming a Claude family alias is served wherever the family is, and one naming a model its engine does not serve is reported. */
 
-const CATALOGUE = parseAnthropicModels({
-  data: [
-    { id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-09-10T00:00:00Z" },
-    { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5", created_at: "2026-09-05T00:00:00Z" },
+const CATALOGUE = parseClaudeCliModels({
+  models: [
+    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", supportsEffort: true },
+    { value: "haiku", resolvedModel: "claude-haiku-5-5", displayName: "Haiku 5.5", supportsEffort: true },
   ],
 });
 
