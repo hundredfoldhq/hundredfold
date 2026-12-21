@@ -623,6 +623,8 @@ boost ends.
   engine that carries `cliFlags`, which are written for its own engine; and any session while the boosted account is at
   its limit (the boost stays on its clock and applies again if the account reopens before it ends). Those start as
   they always did, and the normal fallback applies to a boosted session that later hits a limit.
+  An agent confined to a department is boosted like any other, so a boost on a declared account also moves its agent
+  off the department's own profile while the boost is on (an unconfined agent with its own profile behaves the same).
 - **Ends** at `endsAt`, by default the account's reset. A boost never writes `config.yaml` or an agent's file: it is a
   file under the instance's `state/` directory, so it survives a restart. Only declared accounts on this machine can
   be boosted; opencode accounts and accounts on another host cannot.
