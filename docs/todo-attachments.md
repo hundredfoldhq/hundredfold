@@ -28,6 +28,10 @@ until the last row is gone.
   or one that has already been replaced, is refused. Remove and re-attach a
   comment file instead.
 
+A rename rewrites the filename on the earlier rows of the chain; their original
+`attachment_added` audit events keep the old name, and only the new event
+records `renamedFrom`.
+
 A replace is checked in full before any byte is stored, and it never deletes
 anything, so a refused replace leaves the attachment exactly as it was.
 
@@ -66,6 +70,7 @@ combined with `commentId`. Replace refusals:
 
 | Status | `code` | When |
 |---|---|---|
+| 400 | | `replaces` is not an attachment id (`wia_…`), or is combined with `commentId` |
 | 403 | | not the uploader or operator |
 | 404 | | `replaces` is not an attachment on this Todo |
 | 409 | `attachment_unchanged` | same name and identical bytes |
