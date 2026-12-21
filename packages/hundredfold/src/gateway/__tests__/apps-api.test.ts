@@ -237,6 +237,20 @@ describe("settings", () => {
   });
 });
 
+/** The headers of a session bound to a scoped department. */
+async function scopedSession(): Promise<Record<string, string>> {
+  const fixtures = await import("./department-fixtures.js");
+  fixtures.writeDepartmentFile("side-project", "name: side-project\nscope: scoped\n");
+  fixtures.writeEmployeeFile("side-project", "side-dev");
+  const { refreshOrg } = await import("../org-registry.js");
+  const { loadConfig } = await import("../../shared/config.js");
+  refreshOrg(loadConfig());
+  const { createSession } = await import("../../sessions/registry.js");
+  const { ensureSessionCapability } = await import("../../mcp/identity.js");
+  const { id } = createSession({ engine: "codex", source: "web", sourceRef: "apps-api-scoped", employee: "side-dev" });
+  return { ...session, "x-hundredfold-caller-session": id, "x-hundredfold-session-capability": ensureSessionCapability(id)! };
+}
+
 describe("who may use a route", () => {
   const reads = ["/api/apps", "/api/apps/pantry", "/api/apps/pantry/settings", "/api/apps/pantry/client.js", "/api/apps/pantry/icon.svg", "/api/apps/pantry/assets/label.png"];
 
@@ -262,6 +276,25 @@ describe("who may use a route", () => {
     for (const headers of [session, unidentified, anonymous]) expect((await run(headers)).status).toBe(403);
     expect(spawned).not.toHaveBeenCalled();
     expect((await run()).status).not.toBe(403);
+  });
+
+  it("refuses a department-scoped session every route, and not an unscoped one", async () => {
+    const scoped = await scopedSession();
+    const routes: Array<[string, Promise<Reply>]> = [
+      ...reads.map((url): [string, Promise<Reply>] => [url, get(url, scoped)]),
+      ["call", post("/api/apps/pantry/call/echo", { title: "rice" }, scoped)],
+      ["enable or disable", post("/api/apps/pantry/enabled", { enabled: false }, scoped)],
+      ...operatorOnly.map(([name, run]): [string, Promise<Reply>] => [name, run(scoped)]),
+    ];
+    for (const [name, pending] of routes) {
+      const reply = await pending;
+      expect([name, reply.status, reply.body?.error]).toEqual([name, 403, expect.stringContaining('apps is outside department "side-project"')]);
+    }
+    expect(savedConfig().apps.enabled).toEqual(["pantry"]);
+    expect(spawned).not.toHaveBeenCalled();
+
+    expect((await get("/api/apps", session)).status).toBe(200);
+    expect((await post("/api/apps/pantry/call/echo", { title: "rice" }, session)).status).toBe(200);
   });
 
   it("refuses an unidentified tool every route", async () => {

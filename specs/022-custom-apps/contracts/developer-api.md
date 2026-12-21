@@ -556,7 +556,8 @@ Built-in items are named by a stable id (`chat`, `todos`, `calendar`, ...); apps
 What the app's page, Settings › Apps and the `hundredfold app` command call, and what any other client may call. All under
 `/api/apps/`, behind the gateway's existing auth, except `/hooks/` (section 7b). **Authority** (research R10): *any* =
 the operator or any capability-bound session; *operator* = refused to capability-bound sessions with 403. Unknown and
-disabled apps answer 404 alike wherever the app's code would run (call, shared, `client.js`, hooks).
+disabled apps answer 404 alike wherever the app's code would run (call, shared, `client.js`, hooks). On top of the table,
+department-scoped sessions are refused all app routes, because `ctx.host` is unscoped.
 
 | Method and path | Who | Body | Response |
 | --- | --- | --- | --- |

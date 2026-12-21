@@ -234,7 +234,8 @@ route, using the gateway's existing caller identity (`resolveScopedWriteCallerId
 
 The operator-only ones go in `OPERATOR_ONLY_ROUTES` (`G/gateway/control-plane-routes.ts`) through one `appAdminAction`
 function, as plugins do (`plugins-admin-api.ts:38`). The `hundredfold app` CLI sends the gateway token, so from a shell it
-is the operator, as every `hundredfold` command is today. Every new route literal gets a rule in
+is the operator, as every `hundredfold` command is today. Department-scoped sessions are refused all app routes, as
+they are plugin routes, because `ctx.host` is unscoped. Every new route literal gets a rule in
 `G/gateway/private-read-rules.ts`: the reads are `not-enforced` (app data cannot be sorted by board, like plugin data),
 the writes `write-only`. `/hooks/*` is outside `/api/` and answered before the login gate (R8).
 
