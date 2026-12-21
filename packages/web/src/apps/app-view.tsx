@@ -36,6 +36,7 @@ function Notice({ title, children, tone = 'neutral', testId }: { title: string; 
 }
 
 interface Loaded {
+  appId: string
   build: string | undefined
   module?: AppModule
   error?: string
@@ -48,14 +49,15 @@ function useAppModule(appId: string, build: string | undefined, runnable: boolea
     if (!runnable) return
     let current = true
     loadAppModule(appId, build).then(
-      (module) => current && setLoaded({ build, module }),
-      (error: unknown) => current && setLoaded({ build, error: error instanceof Error ? error.message : String(error) }),
+      (module) => current && setLoaded({ appId, build, module }),
+      (error: unknown) => current && setLoaded({ appId, build, error: error instanceof Error ? error.message : String(error) }),
     )
     return () => {
       current = false
     }
   }, [appId, build, runnable])
-  return loaded
+  // A view that moved to another app must not draw the last one's module under it while its own is fetched.
+  return loaded?.appId === appId ? loaded : null
 }
 
 /** A function or class, or what `memo`, `forwardRef` and `lazy` return: an object React knows by its `$$typeof`. */

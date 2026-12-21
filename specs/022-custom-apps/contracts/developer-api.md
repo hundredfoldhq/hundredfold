@@ -321,6 +321,8 @@ function useShared<T>(handle: SharedMap<T>): Record<string, T>
 - The same handle works in the page and the server. Reads are synchronous everywhere (the page holds a live copy). Writes are
   promises: in the page they are sent as ops to `POST /api/apps/<id>/shared/<key>` and come back over the socket to every
   tab, including the writer's; the promise settles when the gateway has applied the op.
+  A read straight after an awaited write returns the new value, in the page as in the server: the page settles the promise
+  once its live copy has the change (after 5 seconds without it, anyway, since the write has been applied).
 - Writes are applied in arrival order; `update` patches only the fields given, so two people changing different fields of one
   item both win, and the same field goes to the later write.
 - A cap per app on stored size (5 MB, and 256 KB for one `shared.value`) makes an oversize write reject with the cap in the

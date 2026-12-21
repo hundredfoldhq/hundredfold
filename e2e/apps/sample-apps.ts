@@ -14,6 +14,7 @@ export const meta = { name: 'Kitchen timer', version: '0.1.0', icon: 'clock' }
 export const settings = {
   minutes: { type: 'number', label: 'Default minutes', default: 10, min: 1, max: 120 },
   apiKey: { type: 'secret', label: 'API key' },
+  notify: { type: 'url', label: 'Notify address' },
 }
 
 export const server = {

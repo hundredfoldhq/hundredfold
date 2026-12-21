@@ -7,7 +7,7 @@ import { gatewayTransport, type GatewaySocketConnection } from '@/lib/gateway-tr
  * The gateway holds the data. The page opens `GET /api/apps/<id>/shared` as a socket, receives a snapshot and then one
  * change per write, in order, each carrying the app-wide `version`. A change that skips a version means one was missed,
  * so the socket is reopened for a fresh snapshot. Writes are `POST` operations and never touch the copy: they come back
- * over the socket to every tab, the writer's included. A store belongs to the app, not to a build, so a view that is
+ * over the socket to every tab, the writer's included, and a write settles once this copy has it. A store belongs to the app, not to a build, so a view that is
  * reloaded after an edit finds its data where it was.
  */
 export type SharedKind = 'value' | 'list' | 'map'
@@ -48,6 +48,9 @@ export interface SharedStoreDeps {
 }
 
 const RECONNECT_MS = [500, 1_000, 2_000, 5_000, 10_000]
+
+/** How long a write the gateway has applied waits for this copy to have it. */
+const WRITE_SYNC_MS = 5_000
 
 export const SHARED_KEY = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -249,16 +252,44 @@ export class SharedStore {
     this.emit()
   }
 
-  /** Sends one operation. Settles when the gateway has applied it; the change itself arrives over the socket. */
+  /** Sends one operation. Settles once this copy has it, so a read straight after gives the new value. */
   async write(key: string, op: SharedOp): Promise<{ item?: SharedItem }> {
-    const response = await this.deps.post(`/api/apps/${encodeURIComponent(this.appId)}/shared/${encodeURIComponent(key)}`, op)
-    const body = (await response.json().catch(() => null)) as { item?: SharedItem; error?: unknown } | null
-    if (!response.ok) {
-      const error = body?.error
-      const message = typeof error === 'string' ? error : (error as { message?: unknown } | undefined)?.message
-      throw new Error(typeof message === 'string' && message ? message : `the gateway answered ${response.status}`)
+    // Held open over the write, so the change has somewhere to arrive when no view is open.
+    const release = this.acquire()
+    try {
+      const { version, item } = await this.send(key, op)
+      if (typeof version === 'number') await this.reached(version)
+      return { item }
+    } finally {
+      release()
     }
-    return { item: body?.item }
+  }
+
+  private async send(key: string, op: SharedOp): Promise<{ version?: number; item?: SharedItem }> {
+    const response = await this.deps.post(`/api/apps/${encodeURIComponent(this.appId)}/shared/${encodeURIComponent(key)}`, op)
+    const body = (await response.json().catch(() => null)) as { version?: number; item?: SharedItem; error?: unknown } | null
+    if (response.ok) return { version: body?.version, item: body?.item }
+    const error = body?.error
+    const message = typeof error === 'string' ? error : (error as { message?: unknown } | undefined)?.message
+    throw new Error(typeof message === 'string' && message ? message : `the gateway answered ${response.status}`)
+  }
+
+  /** Settles when the copy is at `version`. The gateway has applied the write whatever happens here, so a socket that
+   *  does not deliver in time leaves it settled, not failed. */
+  private reached(version: number): Promise<void> {
+    if (this.version >= version) return Promise.resolve()
+    return new Promise((resolve) => {
+      let cancel: () => void = () => undefined
+      const done = () => {
+        cancel()
+        unsubscribe()
+        resolve()
+      }
+      const unsubscribe = this.subscribe(() => {
+        if (this.version >= version) done()
+      })
+      cancel = this.deps.schedule(done, WRITE_SYNC_MS)
+    })
   }
 }
 

@@ -142,11 +142,52 @@ describe('SharedStore', () => {
   })
 
   it('posts one operation to the key\'s address and settles with the item the gateway made', async () => {
-    const { store, posts, replyWith } = setup()
+    const { store, sockets, posts, snapshot, replyWith } = setup()
+    store.acquire()
+    snapshot(sockets[0]!, 2, {})
     replyWith(() => ({ ok: true, status: 200, body: { version: 2, item: item('xyz12345') } }))
     const result = await store.write('steps', { op: 'push', item: { title: 'x' } })
     expect(posts).toEqual([{ path: '/api/apps/meal-prep/shared/steps', body: { op: 'push', item: { title: 'x' } } }])
     expect(result.item?.id).toBe('xyz12345')
+  })
+
+  /** Starts a write the gateway answers with `version`, and says whether it has settled. */
+  async function writing(ctx: ReturnType<typeof setup>, version: number) {
+    ctx.replyWith(() => ({ ok: true, status: 200, body: { version } }))
+    const state = { settled: false, done: Promise.resolve() as Promise<unknown> }
+    state.done = ctx.store.write('oven', { op: 'set', value: true }).then(() => (state.settled = true))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    return state
+  }
+
+  it('settles a write once the copy has it, so a read straight after is the new value', async () => {
+    const ctx = setup()
+    ctx.store.acquire()
+    ctx.snapshot(ctx.sockets[0]!, 1, { oven: { kind: 'value', value: false } })
+    const write = await writing(ctx, 2)
+    expect(write.settled).toBe(false)
+    ctx.sockets[0]!.send({ key: 'oven', op: 'set', value: true, version: 2 })
+    await write.done
+    expect(ctx.store.snapshot().oven!.value).toBe(true)
+  })
+
+  it('opens the socket for a write made with no view open, and lets it go after', async () => {
+    const ctx = setup()
+    const write = await writing(ctx, 5)
+    expect(ctx.sockets).toHaveLength(1)
+    ctx.snapshot(ctx.sockets[0]!, 5, { oven: { kind: 'value', value: true } })
+    await write.done
+    expect(ctx.store.snapshot().oven!.value).toBe(true)
+    expect(ctx.sockets[0]!.closed).toBe(true)
+  })
+
+  it('does not hold a write the gateway applied when the socket never delivers it', async () => {
+    const ctx = setup()
+    const write = await writing(ctx, 1)
+    expect(write.settled).toBe(false)
+    ctx.timers.shift()!()
+    await write.done
+    expect(write.settled).toBe(true)
   })
 
   it('rejects a write the gateway refused, with its words', async () => {
@@ -205,7 +246,9 @@ describe('shared handles and useShared', () => {
   })
 
   it('sends writes as operations and settles with their result', async () => {
-    const { shared, posts, replyWith } = bound()
+    const { shared, store, sockets, posts, snapshot, replyWith } = bound()
+    store.acquire()
+    snapshot(sockets[0]!, 1, {})
     replyWith((body) => ({ ok: true, status: 200, body: { version: 1, item: (body as { op: string }).op === 'push' ? item('new00001') : undefined } }))
     const steps = shared.list<{ title: string }>('steps')
     expect((await steps.push({ title: 'x' })).id).toBe('new00001')

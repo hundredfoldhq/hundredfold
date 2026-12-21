@@ -38,22 +38,23 @@ export function draftOf(settings: AppSettings): Draft {
   return Object.fromEntries(Object.entries(settings.schema).map(([key, spec]) => [key, draftValue(spec, settings.values[key])]))
 }
 
-/** The body of the PUT: every field but a secret left empty, which the gateway keeps. A blank number is left out. */
+/** What one field sends, or `undefined` to leave it out: an empty secret is kept, an empty number or URL cleared. */
+function sentValue(spec: SettingSpec, entry: string | boolean | undefined): unknown {
+  if (spec.type === 'boolean') return entry === true
+  const text = typeof entry === 'string' ? entry : ''
+  if (spec.type === 'text') return text
+  if (text.trim() === '') return undefined
+  return spec.type === 'number' ? Number(text) : text
+}
+
+/** The body of the PUT. */
 export function valuesOf(schema: Record<string, SettingSpec>, draft: Draft): Record<string, unknown> {
-  const values: Record<string, unknown> = {}
-  for (const [key, spec] of Object.entries(schema)) {
-    const entry = draft[key]
-    if (spec.type === 'secret') {
-      if (typeof entry === 'string' && entry !== '') values[key] = entry
-    } else if (spec.type === 'number') {
-      if (typeof entry === 'string' && entry.trim() !== '') values[key] = Number(entry)
-    } else if (spec.type === 'boolean') {
-      values[key] = entry === true
-    } else {
-      values[key] = typeof entry === 'string' ? entry : ''
-    }
-  }
-  return values
+  return Object.fromEntries(
+    Object.entries(schema).flatMap(([key, spec]) => {
+      const value = sentValue(spec, draft[key])
+      return value === undefined ? [] : [[key, value]]
+    }),
+  )
 }
 
 function secretHint(spec: SettingSpec, state: unknown): string {

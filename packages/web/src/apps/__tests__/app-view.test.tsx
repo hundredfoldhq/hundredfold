@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { forwardRef, lazy, memo } from 'react'
+import { forwardRef, lazy, memo, useEffect } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppView } from '../app-view'
@@ -66,14 +66,15 @@ beforeEach(() => {
   clearAppDirectory()
   clearSharedStores()
   socket = new FakeSocket()
-  store = new SharedStore('meal-prep', {
+  const deps = {
     openSocket: () => socket,
     post: async () => ({ ok: true, status: 200, json: async () => ({}) }),
     schedule: () => () => undefined,
-  })
+  }
+  store = new SharedStore('meal-prep', deps)
   // The one store the app's handles and its view both reach, with a socket the test drives.
   vi.restoreAllMocks()
-  vi.spyOn(sharedStoreModule, 'sharedStoreFor').mockImplementation((id) => (id === 'meal-prep' ? store : new SharedStore(id)))
+  vi.spyOn(sharedStoreModule, 'sharedStoreFor').mockImplementation((id) => (id === 'meal-prep' ? store : new SharedStore(id, deps)))
   rows = [appRow('meal-prep', { name: 'Meal prep', hasPanel: true, build: 'b1' })]
   vi.mocked(appsApi.list).mockImplementation(async () => rows)
 })
@@ -102,6 +103,22 @@ describe('AppView', () => {
     view.unmount()
     await mountAndRead(<AppView appId="meal-prep" part="page" />)
     expect(await screen.findByText('panel')).toBeTruthy()
+  })
+
+  it('never mounts one app\'s view under another\'s id', async () => {
+    let mounts = 0
+    const Meal = () => {
+      useEffect(() => void (mounts += 1), [])
+      return <p>meal view</p>
+    }
+    loads.modules.set('meal-prep@b1', { default: Meal })
+    loads.modules.set('pantry@p1', { default: () => <p>pantry view</p> })
+    rows = [...rows, appRow('pantry', { build: 'p1' })]
+    const view = await mountAndRead(<AppView appId="meal-prep" part="page" />)
+    await screen.findByText('meal view')
+    view.rerender(<Shell><AppView appId="pantry" part="page" /></Shell>)
+    expect(await screen.findByText('pantry view')).toBeTruthy()
+    expect(mounts).toBe(1)
   })
 
   it.each([

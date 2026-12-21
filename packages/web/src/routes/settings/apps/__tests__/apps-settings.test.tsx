@@ -193,5 +193,7 @@ describe('the form\'s draft and its body', () => {
     const draft = { ...draftOf(SETTINGS), batch: '' }
     expect(valuesOf(SETTINGS.schema, draft)).not.toHaveProperty('batch')
     expect(valuesOf(SETTINGS.schema, { ...draft, batch: '12' })).toMatchObject({ batch: 12 })
+    // The gateway refuses "" as a URL, and with it the whole save; left out, the setting is cleared.
+    expect(valuesOf(SETTINGS.schema, { ...draft, printerUrl: '  ' })).not.toHaveProperty('printerUrl')
   })
 })
