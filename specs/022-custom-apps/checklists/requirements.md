@@ -31,8 +31,8 @@
 
 ## Notes
 
-- Three questions are open for the gate (Q1 enable policy, Q2 naming and folder, Q3 how server functions are written). They
-  are in "Questions for the gate" rather than inline markers.
+- Gate questions Q1 to Q4 are answered by the operator (2026-12-21) and folded into the spec; Q5 (which plugin extension
+  points apps keep) is open.
 - The spec names existing code in "What exists today" because constitution Principle VII applies to a spec that makes claims
   about the tree. The proposed developer API is deliberately kept out of spec.md, in `contracts/developer-api.md`, because
   the operator asked for it with the proposal; `/speckit-plan` owns it after the gate.

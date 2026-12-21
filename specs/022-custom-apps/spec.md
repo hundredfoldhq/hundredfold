@@ -44,7 +44,7 @@ carry over into apps, and the rest is removed with it. The last column says whic
 | `packages/hundredfold/src/plugins/storage.ts:19` | `pluginStorage`, a per-plugin key/value store in the company database | Carried over as the app's key/value store; shared data persists beside it |
 | `packages/hundredfold/src/plugins/event-log.ts:14` | A per-plugin event stream, 200 events kept in memory, replay by cursor | Removed: shared data replaces it (this stream is lost on restart and holds no state); see FR-012 |
 | `packages/hundredfold/src/plugins/watcher-supervisor.ts:26` | Supervised background task per plugin, capped at 5 restarts | Removed unless gate question 5 keeps background tasks |
-| `packages/hundredfold/src/plugins/enablement.ts:18` | `isPluginEnabled`: only `config.yaml` turns a plugin on; absence is off | Carried over as the apps enable policy (gate question 1) |
+| `packages/hundredfold/src/plugins/enablement.ts:18` | `isPluginEnabled`: only `config.yaml` turns a plugin on; absence is off | Carried over, changed: an agent may enable an app itself (Q1 answer, FR-004) |
 | `packages/hundredfold/src/plugins/host/permissions.ts:14` | `PLUGIN_HOST_VERBS`, the typed host verbs (Todos, sessions, notes, connectors, cron, knowledge, notify) | Carried over as the app's host verbs; this feature adds verbs |
 | `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | Page, sidebar entry and home widget carry over; the rest per gate question 5 |
 | `packages/web/src/lib/commands/registry.ts:62` | `useRegisterCommands`, the command palette's registry | Apps' commands join it |
@@ -106,7 +106,7 @@ These are the hard calls, made here so the plan does not reopen them. Each can b
 ### User Story 1 - An agent writes one file and it becomes an app (Priority: P1)
 
 The operator asks an agent for a meal prep app. The agent writes one file into a new app folder. The app appears in Settings,
-the operator turns it on, and it shows in the sidebar. Its page lists prep steps; tapping "Start" on a step calls a server
+the agent turns it on to test it, and it shows in the sidebar. Its page lists prep steps; tapping "Start" on a step calls a server
 function, which records the start in the gateway, and the page shows it.
 
 **Why this priority**: this is the core promise. Without it nothing else has a place to live.
@@ -281,7 +281,9 @@ failure.
   author.
 - **FR-003**: What an app provides MUST follow from its named exports: page, server functions, shared data, sidebar entry,
   home widget, search, commands, skill. An app that does not export one simply does not have it.
-- **FR-004**: Apps MUST be off until enabled (gate question 1), MUST each have a row in Settings › Apps whether enabled,
+- **FR-004**: A new app MUST start off, so a copied folder never runs by itself, and MUST be enabled or disabled by the
+  operator in Settings or by any agent with `hundredfold app enable|disable <id>`, with no approval step. Apps MUST each
+  have a row in Settings › Apps whether enabled,
   disabled or broken (with the load error), and MUST hot reload on save, as plugins do today.
 - **FR-005**: An app's page MUST be reachable at an address under the app's id that cannot collide with the dashboard's own
   pages or another app's.
@@ -351,7 +353,8 @@ failure.
   specifier the page loader allows. New primitives are added only when the example app needs one.
 - **FR-026**: Once apps ship, the plugin host MUST be removed (Decision 1). An instance that still has plugin folders or a
   `plugins:` section MUST be told once, in the startup log and in Settings, that plugins are no longer loaded and where the
-  apps docs are. What happens to the old folders and their stored data is gate question 4.
+  apps docs are. Their stored data is deleted and the `plugins:` section dropped from `config.yaml` (Q4 answer); the folders on disk
+  are left alone, since Hundredfold does not delete files it did not write.
 
 ### Out of scope
 
@@ -405,33 +408,16 @@ failure.
 
 ## Questions for the gate
 
-**Q1. Does an app an agent writes need the operator to turn it on?** Today a plugin runs only once `config.yaml` names it;
-an agent cannot switch one on.
+Answered by the operator on 2026-12-21:
 
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | Yes, the operator turns it on once; edits after that reload with no further approval. A notice says a new app is waiting. | Keeps the existing fail-closed rule; one tap per new app. |
-| B | Apps an agent creates turn themselves on. | Zero friction; any session can run code in the gateway by writing a file (it already can by other means on a one-user box). |
-| C | A setting decides, default A. | Both, at the cost of one more setting. |
+- **Q1. Who turns an app on?** Any agent, or the operator, with no approval: an agent that writes an app enables it to test
+  it (FR-004). A new folder still starts off.
+- **Q2. Naming and place.** Apps, replacing plugins entirely, in `<instance home>/apps/<id>/` (Decision 1).
+- **Q3. How server functions are written.** One exported object, `export const server = { ... }`.
+- **Q4. Existing plugins and their data.** Not used; delete their stored data and config section, stop loading them
+  (FR-026).
 
-**Q2. What are they called, and where do they live?** Answered 2026-12-21: apps, replacing plugins entirely (Decision 1).
-They live in `<instance home>/apps/<id>/`.
-
-**Q3. How are server functions written?**
-
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | One exported object: `export const server = { addStep(input, ctx) {...} }`. | Plain JavaScript; the split is a simple, checkable rule; the command line lists functions from one place. Slightly less like Next.js. |
-| B | Next.js style: any exported function whose body starts with `"use server"`. | What models already write; the compiler has to find and lift each one, and a mistake leaks server code into the page more easily. |
-| C | Both. | Two ways to do one thing, and both must be documented and tested. |
-
-**Q4. What happens to an instance's existing plugins and their data when plugins are removed?**
-
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | Stop loading them and say so once (FR-026). Leave their folders and stored data where they are; nothing is deleted. | Nothing irreversible; an owner can rewrite a plugin as an app by hand from its files. The old data sits unused. |
-| B | As A, and a later release deletes the old plugin data table. | Tidy; deleting data cannot be undone. |
-| C | Keep loading old plugins for one release with a warning, then remove. | Gentler for anyone outside this instance who wrote plugins; keeps two systems alive for a release. |
+Still open:
 
 **Q5. Which plugin extension points do apps keep, beyond page, sidebar, home widget, search and commands?** The example app
 uses none of them, and the constitution's Principle V says not to keep an extension point with no consumer.

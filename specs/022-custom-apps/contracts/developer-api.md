@@ -2,7 +2,7 @@
 
 **Status**: proposal. This is the surface an app author, human or agent, writes against. Names and shapes are for review at
 the gate; `/speckit-plan` settles them and records what changed. Where it assumes an open gate answer, it uses the
-recommended option (Q3 A: one `server` object; Q5 A: no other extension points).
+recommended option (Q5 A: no other extension points). Q1 to Q4 are answered (spec, Questions for the gate).
 
 Apps replace plugins (spec Decision 1). `@hundredfold/app` is the only SDK; `@hundredfold/plugin-sdk`, `AREAS` and
 `register(ctx)` are removed with the plugin host.
@@ -320,6 +320,7 @@ hundredfold app <id> <fn> --json '{"id":"a1b2"}'   the same, with the input give
 hundredfold app <id> state [key]                   print shared data, all keys or one
 hundredfold app <id> timers                        list armed timers
 hundredfold app check <path-or-id>                 compile the file and list exports, without enabling it
+hundredfold app enable <id> | disable <id>         turn an app on or off; any agent may, no approval
 ```
 
 - Exit code 0 with the result on stdout; non-zero with one line on stderr naming the app, the function and the reason.
@@ -331,7 +332,7 @@ hundredfold app check <path-or-id>                 compile the file and list exp
 
 The one shared skill shipped with Hundredfold, `hundredfold-apps`, says: apps live in `<instance home>/apps/`, each is one file in
 the shape of section 1; run `hundredfold app list` to see them and `hundredfold app <id> help` before using one; use
-`hundredfold app check` after writing one; ask the operator to turn on a new app.
+`hundredfold app check` after writing one; then `hundredfold app enable <id>` and try it.
 
 ---
 
