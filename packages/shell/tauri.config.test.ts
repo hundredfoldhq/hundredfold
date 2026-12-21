@@ -61,6 +61,15 @@ describe("bundled Tauri shell", () => {
     expect(tauriConfig.app.security.csp).not.toMatch(/https?:\/\/(?!ipc\.localhost)/)
   })
 
+  it("leaves drag and drop over the main window to the page", () => {
+    // Tauri's native drag and drop handler claims every drag over the web view on macOS (and Windows) to report
+    // file paths, so WebKit never fires dragover or drop and the page's tab drag, split drops and file drops all fail.
+    const library = readFileSync(resolve(here, "src-tauri/src/lib.rs"), "utf8")
+    const start = library.indexOf("WebviewWindowBuilder::new(app, MAIN_WINDOW")
+    const mainWindow = library.slice(start, library.indexOf(".build()?;", start))
+    expect(mainWindow).toContain(".disable_drag_drop_handler()")
+  })
+
   it("lets the page use the microphone on each desktop OS", () => {
     // macOS stops an app that asks for the microphone without saying why, and denies it for good; the text
     // is what the system prompt shows. Tauri merges this file into the bundle's Info.plist.

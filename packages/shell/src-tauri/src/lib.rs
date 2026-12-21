@@ -281,7 +281,12 @@ pub fn run() {
             let popup_handle = app.handle().clone();
             let builder =
                 WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-                    .title("Hundredfold");
+                    .title("Hundredfold")
+                    // The page does its own drag and drop (tabs, splits, rail items, files) with the HTML
+                    // drag events. Tauri's native handler would answer every drag over the web view itself
+                    // to report dropped file paths, which nothing here listens for: on macOS that means
+                    // WebKit never sees a drag go over or drop, so no tab could be moved or dropped.
+                    .disable_drag_drop_handler();
             // Fixed sizes are desktop-only: on iOS the window frame is taken from them, so a
             // 1280x860 request lays the page out far wider than the phone screen.
             #[cfg(desktop)]
