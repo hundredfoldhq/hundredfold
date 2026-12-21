@@ -8,6 +8,9 @@ import { isDepartmentScopedEmployee, scopedEngineRefusal, scopedSwitchRefusal } 
 import { engineAllowedAsSubstitute } from "../substitute-filters.js";
 import { SCOPED_ENGINES, scopedEngineAllowed } from "../../shared/scoped-engines.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 /** FR-026 for new sessions, switches and substitutes: one allowed set, claude and opencode. */
 
 beforeEach(() => vi.clearAllMocks());

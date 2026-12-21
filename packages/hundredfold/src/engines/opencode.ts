@@ -21,6 +21,7 @@ import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { remoteSpecFields, ScopedServerRefusal, type OpencodeServer, type OpencodeServerPool, type OpencodeServerSpec } from "./opencode-server.js";
 import { confinedScopedMcp, scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
 import { SCOPED_OPENCODE_MODE_PROBLEM, scopedOpencodeVersionProblem } from "./opencode-scoped.js";
+import { scopedOpencodePlatformProblem } from "../shared/scoped-engines.js";
 import path from "node:path";
 import type { OpencodeAccountsReader } from "./opencode-accounts.js";
 import { OpencodeServerTurn } from "./opencode-server-turn.js";
@@ -290,7 +291,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
 
   /**
    * Why a department-scoped session's turn may not run here at all, or undefined. Its server is read back before it is used,
-   * so it needs server mode (a plain `run` cannot be read back), a binary at or past the version its confinement was verified
+   * so it needs a gateway that is not Windows (unless it runs on a remote host), server mode (a plain `run` cannot be read back), a binary at or past the version its confinement was verified
    * on, and the department's stage directory as its working directory. On a remote host the binary's version comes from the
    * host's facts, which the staging reads (engines/opencode-server.ts, before anything is written), the working directory is the
    * host's copy of the stage directory, which the staging checks (`scopedRemoteDepartment`), and the target must name the department.
@@ -298,6 +299,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   private async scopedTurnRefusal(opts: EngineRunOpts): Promise<string | undefined> {
     const scoped = scopedOpencodeSpecFor(opts.sessionId);
     if (!scoped) return undefined;
+    const platform = scopedOpencodePlatformProblem({ remote: isRemoteTarget(opts) });
+    if (platform) return platform;
     if (!this.servers || this.readMode() !== "server") return SCOPED_OPENCODE_MODE_PROBLEM;
     if (isRemoteTarget(opts)) {
       return opts.remoteDepartment === scoped.department ? undefined : "its remote target does not name the session's department, so the host's copy of the department's stage directory cannot be used";

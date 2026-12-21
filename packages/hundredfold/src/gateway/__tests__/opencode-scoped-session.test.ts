@@ -30,7 +30,7 @@ beforeAll(async () => {
   open = await sessionOf("eng-dev");
 });
 
-describe("scopedOpencodeSpecFor", () => {
+describe.skipIf(process.platform === "win32")("scopedOpencodeSpecFor", () => {
   it("is the session's department, its stage directory as the engine sees it and the skills its definition lists", () => {
     const spec = scopedOpencodeSpecFor(scoped.id)!;
     expect(spec.department).toBe("side-project");
@@ -53,7 +53,7 @@ describe("scopedOpencodeSpecFor", () => {
   });
 });
 
-describe("a scoped opencode process's environment", () => {
+describe.skipIf(process.platform === "win32")("a scoped opencode process's environment", () => {
   const dirs = { configHome: "/run/scoped/config", home: "/run/scoped/home" };
 
   it("keeps only the scoped allow-list of the gateway's, drops its configuration inputs, and carries the session's markers", () => {
@@ -93,7 +93,7 @@ describe("a scoped opencode process's environment", () => {
   });
 });
 
-describe("the Claude-only gates on a scoped session", () => {
+describe.skipIf(process.platform === "win32")("the Claude-only gates on a scoped session", () => {
   it("asks nothing of Claude Code for a turn on opencode, and still prepares the stage directory for it", () => {
     expect(refuseScopedTurn(scoped, "claude")).toMatch(/cannot start a turn: this Claude Code cannot skip/);
     expect(refuseScopedTurn(scoped, "opencode")).toBeUndefined();

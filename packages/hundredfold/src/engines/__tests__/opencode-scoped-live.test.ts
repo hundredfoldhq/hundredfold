@@ -66,7 +66,7 @@ function skill(dir: string, name: string): void {
   write(path.join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: marker skill ${name}\n---\nbody ${name}\n`);
 }
 
-describe.skipIf(!RUN)("a department-scoped opencode server, live", () => {
+describe.skipIf(!RUN || process.platform === "win32")("a department-scoped opencode server, live", () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "scoped-opencode-live-")));
   const home = path.join(root, "home");
   const config = path.join(root, "config");

@@ -27,6 +27,9 @@ import { claudeProfileFromDir } from "../../shared/claude-profile.js";
 import { makeSession } from "./helpers/session-fixture.js";
 import type { Employee, HundredfoldConfig, ModelRegistry } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 const FRIEND = path.join(os.tmpdir(), "claude-scoped-chain-friend");
 const friend = claudeProfileFromDir(FRIEND);
 const engines = new Set(["claude", "codex", "pi", "opencode"]);

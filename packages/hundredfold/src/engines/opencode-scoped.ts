@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { NAMES } from "../shared/codename.js";
 import { compareVersions, opencodeMajor } from "./opencode-version.js";
+import { scopedOpencodePlatformProblem } from "../shared/scoped-engines.js";
 
 /**
  * What a department-scoped opencode session is confined with. Pure pieces and a small directory builder,
@@ -36,7 +37,11 @@ export function scopedOpencodeVersionProblem(version: string | undefined): strin
   if (!version) return `the opencode binary did not report its version, and ${need}`;
   const major = opencodeMajor(version);
   if (major === undefined || major < 2) return `opencode ${version} is a 1.x release, and ${need}`;
-  if (compareVersions(version, SCOPED_OPENCODE_MIN_VERSION) < 0) return `opencode ${version} is older than ${SCOPED_OPENCODE_MIN_VERSION}, and ${need}`;
+  const order = compareVersions(version, SCOPED_OPENCODE_MIN_VERSION);
+  // `compareVersions` drops a suffix; a pre-release of the floor itself comes before the release that was verified.
+  // Build metadata (`+…`) is not a pre-release.
+  const preRelease = version.split("+")[0]!.includes("-");
+  if (order < 0 || (order === 0 && preRelease)) return `opencode ${version} is older than ${SCOPED_OPENCODE_MIN_VERSION}, and ${need}`;
   return undefined;
 }
 
@@ -170,6 +175,9 @@ export function scopedOpencodeDirsPath(sessionId: string): string {
  * reads as its own configuration. It must be a real folder, ours, and closed to everyone else.
  */
 function ensureScopedRoot(): void {
+  // The mode check below is POSIX's; on Windows say why this cannot run rather than fail it.
+  const platform = scopedOpencodePlatformProblem();
+  if (platform) throw new Error(platform);
   const dir = root();
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   try {

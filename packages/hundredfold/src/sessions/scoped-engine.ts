@@ -1,4 +1,6 @@
-import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed, scopedEngineUnusableReason, type ScopedEngineConfig } from "../shared/scoped-engines.js";
+import { orgRegistry } from "../gateway/org-registry.js";
+import { isRemoteTarget } from "../shared/remote-target.js";
+import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed, scopedEngineUnusableReason, scopedOpencodePlatformProblem, scopedUnusableWhile, type ScopedEngineConfig } from "../shared/scoped-engines.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { sessionScopeDepartment, type SessionView } from "./session-scope.js";
 
@@ -11,20 +13,35 @@ import { sessionScopeDepartment, type SessionView } from "./session-scope.js";
  */
 
 /**
- * Whether `employee` is confined to a department. Its sessions start on the engine it prefers whatever the engine
- * health says: an allowance reroute at creation never moves it, so it cannot land on an engine a scoped session
- * may not use. A rate limit then walks its chain on the allowed engines only (`engineAllowedAsSubstitute`).
+ * Whether `employee` is confined to a department. An allowance reroute at creation never moves its session off the
+ * engine it prefers, so it cannot land on an engine a scoped session may not use. An account boost does move it, to
+ * Claude, which a scoped session may use. A rate limit then walks its chain on the allowed engines only
+ * (`engineAllowedAsSubstitute`).
  */
 export function isDepartmentScopedEmployee(employee: string | null | undefined): boolean {
   return scopedDepartmentOf(employee) !== null;
+}
+
+/**
+ * Whether the gateway's platform is beside the point for `employee` because their sessions run on a remote host. The roster is
+ * read only where the platform would otherwise refuse, so it is not consulted on a gateway whose platform allows opencode.
+ */
+function runsRemotely(employee: string | null | undefined): boolean {
+  return Boolean(employee) && scopedOpencodePlatformProblem() !== undefined && isRemoteTarget(orgRegistry().get(employee!));
+}
+
+/** Whether work in `department` nobody is named for yet may be run on a remote host, asked the same way as {@link runsRemotely}. */
+export function departmentHasRemoteAgent(department: string): boolean {
+  return scopedOpencodePlatformProblem() !== undefined
+    && [...orgRegistry().values()].some((agent) => isRemoteTarget(agent) && scopedDepartmentOf(agent.name) === department);
 }
 
 /** Why a new session of `employee` cannot start on `engine`, or null when it can. */
 export function scopedEngineRefusal(employee: string | null | undefined, engine: string, config: ScopedEngineConfig): string | null {
   const department = scopedDepartmentOf(employee);
   if (!department) return null;
-  const mode = scopedEngineUnusableReason(engine, config);
-  if (mode) return `agent "${employee}" is confined to department "${department}", and ${mode}, so it cannot start on "${engine}" while \`engines.opencode.mode\` is not \`server\`.`;
+  const reason = scopedEngineUnusableReason(engine, config, { remote: runsRemotely(employee) });
+  if (reason) return `agent "${employee}" is confined to department "${department}", and ${reason}, so it cannot start on "${engine}"${scopedUnusableWhile(reason)}.`;
   if (scopedEngineAllowed(engine)) return null;
   return `agent "${employee}" is confined to department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
     + `so it cannot start on "${engine}". Name "claude", "opencode" or no engine (a Todo's own engine override counts as naming one).`;
@@ -39,8 +56,8 @@ export function scopedEngineRefusal(employee: string | null | undefined, engine:
 export function scopedSwitchRefusal(session: SessionView, engine: string, config: ScopedEngineConfig): string | null {
   const department = sessionScopeDepartment(session);
   if (!department) return null;
-  const mode = scopedEngineUnusableReason(engine, config);
-  if (mode) return `this session is confined to department "${department}", and ${mode}, so it cannot switch to "${engine}" while \`engines.opencode.mode\` is not \`server\`.`;
+  const reason = scopedEngineUnusableReason(engine, config, { remote: runsRemotely(session.employee) });
+  if (reason) return `this session is confined to department "${department}", and ${reason}, so it cannot switch to "${engine}"${scopedUnusableWhile(reason)}.`;
   if (scopedEngineAllowed(engine)) return null;
   return `this session is confined to department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
     + `so it cannot switch to "${engine}".`;

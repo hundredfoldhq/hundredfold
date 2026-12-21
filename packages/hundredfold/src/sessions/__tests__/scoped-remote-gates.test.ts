@@ -1,10 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RemoteExecutionConfig } from "../../shared/config-types.js";
 import type { SessionRemoteTarget } from "../../shared/types.js";
 import { makeSession } from "./helpers/session-fixture.js";
+
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
 
 /**
  * Every gate that decides where a department-scoped session on a remote host may run asks the same question, and
