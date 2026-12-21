@@ -9,7 +9,9 @@ import { initDb } from "../shared/db.js";
 import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
 import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
-import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
+import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation, type AccountPin } from "../sessions/account-pin.js";
+import { boostRouteAtCreation, type BoostRoute } from "../sessions/account-boost.js";
+import { getModelRegistry } from "../shared/models.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
@@ -101,6 +103,8 @@ interface DispatcherPlan {
   model: string | undefined;
   engine: Engine;
   prompt: string;
+  /** The operator's temporary boost, when it put this Dispatcher on its account: the session is pinned there instead of by the chains. */
+  boost?: BoostRoute;
 }
 
 type PlanResult = { ok: true; plan: DispatcherPlan } | { ok: false; result: StartTodoDispatcherResult };
@@ -201,8 +205,18 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   }
   // The Todo's override beats the Dispatcher employee's own engine/model:
   // it exists to move a stuck Todo onto another engine, so it has to win.
-  const engineName = dispatchPrefs.preamble.engine ?? dispatcher.engine;
-  const model = dispatchPrefs.preamble.engine ? dispatchPrefs.preamble.model ?? undefined : dispatcher.model;
+  const asked = {
+    engineName: dispatchPrefs.preamble.engine ?? dispatcher.engine,
+    model: dispatchPrefs.preamble.engine ? dispatchPrefs.preamble.model ?? undefined : dispatcher.model,
+  };
+  const registry = getModelRegistry(config);
+  // The Todo's own engine override is a named engine: the boost leaves it where it is.
+  const boost = boostRouteAtCreation({
+    config, employee: dispatcher, engine: asked.engineName, model: asked.model, named: Boolean(dispatchPrefs.preamble.engine),
+    claudeAvailable: context.sessionManager.getEngine("claude") !== undefined && registry.claude?.available === true, registry,
+  });
+  const engineName = boost?.engine ?? asked.engineName;
+  const model = boost?.moved ? boost.model : asked.model;
   const preflight = preflightSystemEmployee({
     employee: dispatcher, label: "Todo Dispatcher", settingLabel: "Dispatcher",
     engineName, globalMcp: config.mcp,
@@ -214,14 +228,14 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   }
   return {
     ok: true,
-    plan: { claim, dispatcher, engineName, model, engine: preflight.engine, prompt: dispatcherPrompt(item, dispatchPrefs.preamble.prefix, suffix) },
+    plan: { claim, dispatcher, engineName, model, engine: preflight.engine, prompt: dispatcherPrompt(item, dispatchPrefs.preamble.prefix, suffix), ...(boost ? { boost } : {}) },
   };
 }
 
 function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind">): Session {
   const { transportMeta, userId, behind } = opts;
   const sessionKey = todoDispatcherSessionKey(item.id);
-  const pin = pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
+  const pin: AccountPin = plan.boost ?? pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
     // The assignee as pressed binds the Dispatcher, whatever happens to the Todo while it routes.
     transportMeta: metaWithAccountPick({ ...transportMeta, ...dispatchAssigneeMeta(item) }, pin),
@@ -236,7 +250,7 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     employee: plan.dispatcher.name,
     ...(behind ? { people: behind } : {}),
     model: pin.model ?? plan.model,
-    effortLevel: plan.dispatcher.effortLevel,
+    effortLevel: plan.boost?.moved ? undefined : plan.dispatcher.effortLevel,
     prompt: plan.prompt,
     title: `Dispatch ${item.id}`,
     portalName: context.getConfig().portal?.portalName,

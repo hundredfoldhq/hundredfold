@@ -20,6 +20,8 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["POST", "/api/engines/held-check/retry", "retry of a failed hold check"],
   ["POST", "/api/engine-limits/refresh", "engine limits refresh"],
   ["POST", "/api/engine-limits/logins/retry", "retry after signing in"],
+  ["PUT", "/api/engine-limits/boost", "account boost"],
+  ["DELETE", "/api/engine-limits/boost", "account boost"],
   ["POST", "/api/board-walk/tick", "board walk manual tick"],
   ["GET", "/api/hooks", "board hooks list"],
   ["GET", "/api/hooks/runs", "board hook run log"],

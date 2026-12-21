@@ -10,6 +10,7 @@ import { loginRetries, type LoginRef, type LoginRetry } from "./login-retry.js";
 import { stoppedSessionsByLogin, type StoppedSession } from "./login-retry-sessions.js";
 import { orgRegistry } from "./org-registry.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
+import { handleAccountBoostApi } from "./account-boost-api.js";
 
 /**
  * The Engines page (docs/engine-logins.md).
@@ -20,6 +21,7 @@ import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
  *                                         what is held (operator only)
  *   POST /api/engine-limits/logins/retry  `{ key }`: read that login again and restart the sessions its sign-out
  *                                         stopped (operator only). Answers at once; the GET carries the run as it goes.
+ *   GET|PUT|DELETE /api/engine-limits/boost  the temporary account boost (account-boost-api.ts)
  *
  * A session the reader may not open (a private board's) is never named in any of the three. The retry restarts it with the
  * rest, which tells them nothing of it, and the row says only that there are some.
@@ -140,6 +142,7 @@ export async function handleEngineLimitsApi(
   req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext, reads: () => ReadsSession,
 ): Promise<boolean> {
   const { method, pathname, url } = route;
+  if (await handleAccountBoostApi(req, res, route, context)) return true;
   if (method === "POST" && pathname === "/api/engine-limits/logins/retry") return (await handleRetry(req, res, context, reads), true);
   const read = method === "GET" && pathname === "/api/engine-limits";
   if (!read && !(method === "POST" && pathname === "/api/engine-limits/refresh")) return false;

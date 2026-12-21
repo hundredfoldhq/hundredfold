@@ -75,9 +75,12 @@ export interface AccountPick {
   groupIndex: number;
   /** The account key the session was pinned to. */
   picked: string;
-  reason: "weighted" | "only-candidate" | "no-readings" | "all-exhausted";
+  /** `boost`: the operator's temporary boost chose the account (`boostEndsAt` is when it ends), not a group. */
+  reason: "weighted" | "only-candidate" | "no-readings" | "all-exhausted" | "boost";
   /** With the weights at the time, by headroom, highest first. */
   candidates: AccountHeadroom[];
+  /** ISO. When the boost that chose the account was due to end; only on a `boost` pick. */
+  boostEndsAt?: string;
 }
 
 /** Why a link was left without trying it, or why the walk moved past it. */

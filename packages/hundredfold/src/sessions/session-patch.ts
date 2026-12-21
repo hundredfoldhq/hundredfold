@@ -15,6 +15,7 @@ import type { SessionFallbackMode } from "../shared/session-fallback-config.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { pinAccountAtCreation, type AccountPin } from "./account-pin.js";
 import type { RemoteAccountPin } from "./remote-account-pin.js";
+import { boostRouteAtCreation } from "./account-boost.js";
 
 /**
  * Validate a mid-chat model/effort change for an existing session.
@@ -67,6 +68,30 @@ function rerouteScope(employee: Employee | undefined, pin: AccountPin): { scoped
   return (pin.remoteAccountPin || pin.accountPick) && isRemoteTarget(employee) ? { scoped: false, remote: true, host: sshDestination(employee) } : { scoped: false, remote: false };
 }
 
+/**
+ * The operator's temporary boost, for a session nothing named an engine, a model or a profile for: it starts on the boosted
+ * account, and an agent that left its own engine for Claude leaves its model and effort level behind (the same rule a creation
+ * reroute follows). Undefined when no boost applies; the selection then routes as it always did.
+ */
+function boostedStart(
+  config: HundredfoldConfig,
+  body: { engine?: unknown; model?: unknown },
+  defaults: { employee?: string; namedProfile?: boolean; validateOnly?: boolean },
+  start: { engine: string; model?: string },
+): { engine: "claude"; model?: string; moved: boolean; pin: AccountPin } | undefined {
+  if (defaults.validateOnly || body.engine !== undefined || body.model !== undefined) return undefined;
+  const registry = getModelRegistry(config);
+  const route = boostRouteAtCreation({
+    config, employee: defaults.employee ? orgRegistry().get(defaults.employee) : undefined, engine: start.engine, model: start.model,
+    named: defaults.namedProfile === true, claudeAvailable: registry.claude?.available === true, registry,
+  });
+  if (!route) return undefined;
+  return {
+    engine: route.engine, moved: route.moved, ...(route.moved ? { model: route.model } : { model: start.model }),
+    pin: { accountPick: route.accountPick, ...(route.claudeConfigDir ? { claudeConfigDir: route.claudeConfigDir } : {}) },
+  };
+}
+
 export function validateNewSessionSelection(
   config: HundredfoldConfig,
   body: { engine?: unknown; model?: unknown; effortLevel?: unknown },
@@ -100,6 +125,11 @@ export function validateNewSessionSelection(
   let defaultModel = defaults.model;
   let defaultEffortLevel = defaults.effortLevel;
   let reroute: SessionReroute | undefined;
+  const boost = boostedStart(config, body, defaults, { engine, model: defaultModel });
+  if (boost) {
+    engine = boost.engine;
+    if (boost.moved) [defaultModel, defaultEffortLevel] = [boost.model, undefined];
+  }
   // A local named Claude profile is its own account (FR-056): never reordered off the default account's health.
   // Nor is a department-scoped employee, which runs only on claude.
   const ownAccount = engine === "claude" && Boolean(defaults.employee)
@@ -107,13 +137,13 @@ export function validateNewSessionSelection(
   // A Claude session whose chain opens with a group holding its own login runs on the account the balancer picks, which
   // is then its own account: a named profile is no reason to leave it where it is, and its health is the pinned account's.
   const pinModel = typeof body.model === "string" && body.model.trim() ? body.model.trim() : defaultModel;
-  const pin: AccountPin = defaults.validateOnly ? {} : pinAccountAtCreation({
+  const pin: AccountPin = boost?.pin ?? (defaults.validateOnly ? {} : pinAccountAtCreation({
     config, employee: defaults.employee ? orgRegistry().get(defaults.employee) : undefined,
     engine, model: pinModel, namedProfile: defaults.namedProfile,
-  });
+  }));
   // Nor is a session whose fallback mode is `auto-resume` (`defaults.fallbackMode`, else the config's):
   // it starts where it prefers and waits out a spent allowance.
-  if (body.engine === undefined && body.model === undefined && isKnownEngine(engine) && (!ownAccount || pin.accountPick !== undefined)
+  if (!boost && body.engine === undefined && body.model === undefined && isKnownEngine(engine) && (!ownAccount || pin.accountPick !== undefined)
     && !runsOnlyOnClaude(defaults.employee) && !startsOnPreferredEngine(config, defaults.fallbackMode)) {
     // NOT scoped by host, unlike the other two engine-choosing paths: `defaults`
     // carries the employee's NAME, not its record, so this cannot tell whether

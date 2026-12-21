@@ -26,8 +26,10 @@ function servedKeyOf(meta: Record<string, unknown>): string | null {
 }
 
 /** The recorded pick, only while the chain follows it: not once its chain is gone or lost its group, or the session is off Claude. */
-function followedPick(meta: Session["transportMeta"], source: FallbackChainSource, links: readonly ResolvedFallbackLink[]): AccountPick | undefined {
+function followedPick(meta: Session["transportMeta"], source: FallbackChainSource, links: readonly ResolvedFallbackLink[], engine: string): AccountPick | undefined {
   const recorded = readAccountPick(meta);
+  // A boost chose the account whatever chain the session follows; the record stands while the session is still on Claude.
+  if (recorded?.reason === "boost") return engine === "claude" ? recorded : undefined;
   return recorded?.source === source && links.some((link) => link.group) ? recorded : undefined;
 }
 
@@ -39,7 +41,7 @@ export function sessionFallbackChainView(options: SessionFallbackChainOptions): 
   const position = effectivePosition(links, run);
   const tried = [...(run?.tried ?? []), links[0]!.key, links[position]!.key];
   const hops = readFallbackHops(meta);
-  const pick = followedPick(options.session.transportMeta, source, links);
+  const pick = followedPick(options.session.transportMeta, source, links, options.session.engine);
   // A session waiting on its own target after the chain ran out has nothing next: the wait is what comes before any new run.
   const ranOut = hops[0]?.to === null && options.session.status === "waiting";
   return {
