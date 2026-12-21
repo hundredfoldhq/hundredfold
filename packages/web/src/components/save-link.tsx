@@ -72,7 +72,7 @@ export function SaveLink({ href, file, label, downloadName, className, style, te
         data-testid={testId}
         disabled={saving}
         aria-busy={saving || undefined}
-        onClick={() => { start(); void saveGatewayFileReport(file).then(report) }}
+        onClick={() => { start(); void saveGatewayFileReport(file).then(report, () => report({ outcome: "failed" })) }}
         className={className}
         style={style}
       >

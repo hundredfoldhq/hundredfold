@@ -89,6 +89,16 @@ describe("SaveLink", () => {
       expect((button as HTMLButtonElement).disabled).toBe(false)
     })
 
+    it("never stays busy if the save itself rejects", async () => {
+      desktop("macos")
+      save.mockRejectedValue(new Error("boom"))
+      render(<SaveLink href="/x" file={file} label="Download spec.pdf">x</SaveLink>)
+      const button = screen.getByRole("button", { name: "Save spec.pdf to Downloads" })
+      fireEvent.click(button)
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Couldn't save this file"))
+      expect((button as HTMLButtonElement).disabled).toBe(false)
+    })
+
     it("says why a save failed", async () => {
       desktop("macos")
       save.mockResolvedValue({ outcome: "failed", message: "Couldn't find your Downloads folder" })

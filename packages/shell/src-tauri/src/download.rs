@@ -234,15 +234,17 @@ where
 {
     let claimed = claim_name(dir, &sanitize_file_name(name)).map_err(|_| NativeError::download_failed())?;
     let part = part_path(&claimed);
-    // Takes both files away again unless the save completes: on an error, and also when the save is dropped
-    // part-way (the app is closing, the page went away).
-    let mut cleanup = Cleanup { paths: [claimed.clone(), part.clone()], armed: true };
+    // Takes the files away again unless the save completes: on an error, and also when the save is dropped
+    // part-way (the app is closing, the page went away). The `.part` joins once this save has created it, so a
+    // stale one left by a killed process is never removed here.
+    let mut cleanup = Cleanup { paths: vec![claimed.clone()], armed: true };
     // `create_new`: a link planted at this name is never followed.
     let file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&part)
         .map_err(|_| NativeError::download_failed())?;
+    cleanup.paths.push(part.clone());
     let written = write_stream(stream, file, stall).await?;
     if expected.is_some_and(|length| length != written) {
         return Err(NativeError::transport());
@@ -256,7 +258,7 @@ where
 /// Removes a save's two files when it ends without completing (see `save_stream`). A process killed outright cannot
 /// run it, and leaves an empty claimed name and its `.part` behind.
 struct Cleanup {
-    paths: [PathBuf; 2],
+    paths: Vec<PathBuf>,
     armed: bool,
 }
 
@@ -663,6 +665,17 @@ mod tests {
             assert_eq!(error.code, "download-failed");
             assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stale_part_file_is_left_alone_and_only_the_claim_is_removed() {
+        let dir = scratch("stale");
+        fs::write(dir.join(".a.bin.part"), "left by a killed save").unwrap();
+        let error = tauri::async_runtime::block_on(save_stream(&dir, "a.bin", None, pieces(&[b"x"]), STALL)).unwrap_err();
+        assert_eq!(error.code, "download-failed");
+        assert_eq!(listing(&dir), vec![".a.bin.part"]);
+        assert_eq!(fs::read_to_string(dir.join(".a.bin.part")).unwrap(), "left by a killed save");
         let _ = fs::remove_dir_all(&dir);
     }
 
