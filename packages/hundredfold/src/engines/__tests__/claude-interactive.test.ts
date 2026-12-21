@@ -7,7 +7,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 // focused and CI-portable.
 vi.mock("node-pty", () => ({ spawn: vi.fn() }));
 
-import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeHookToDeltas, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks } from "../claude-interactive.js";
+import { SUBMIT_ACK_HOOKS, InteractiveClaudeEngine, TurnResolver, buildAttachmentSuffix, buildInteractiveArgs, claudeDisallowedTools, claudeHookToDeltas, neutralizeImagePathsForPaste, pasteAndSubmit, sanitizeAssistantText, shouldSettleStalledTurn, stripSuggestionBlocks } from "../claude-interactive.js";
 import { turnSpend } from "../claude-turn-cost.js";
 import { costOfUsage } from "../../shared/model-pricing.js";
 import { MAIN_AGENT_SENTINEL } from "../sse-pty-proxy.js";
@@ -326,6 +326,27 @@ describe("sanitizeAssistantText", () => {
   it("strips reasoning and suggestion blocks together", () => {
     expect(sanitizeAssistantText("<thinking>private</thinking><suggestion>keep going</suggestion>Visible answer."))
       .toBe("Visible answer.");
+  });
+});
+
+describe("buildInteractiveArgs — the quick preset", () => {
+  const base = { prompt: "q", settingsPath: "/tmp/s.json", model: "haiku", effortLevel: "low" };
+
+  it("runs with no tools of any kind, a replaced system prompt and no project instructions", () => {
+    const args = buildInteractiveArgs({ ...base, quick: true, appendSystemPrompt: "Answer only." });
+    expect(args).toEqual([
+      "--no-chrome", "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "user",
+      "--effort", "low", "--model", "haiku", "--dangerously-skip-permissions", "--disallowedTools", ...claudeDisallowedTools(true),
+      "--settings", "/tmp/s.json", "--system-prompt", "Answer only.", "--", "q",
+    ]);
+  });
+
+  it("leaves every other session's arguments as they were", () => {
+    const args = buildInteractiveArgs({ ...base, appendSystemPrompt: "You are the COO." });
+    expect(args).toEqual([
+      "--chrome", "--effort", "low", "--model", "haiku", "--dangerously-skip-permissions", "--disallowedTools", ...claudeDisallowedTools(true),
+      "--settings", "/tmp/s.json", "--append-system-prompt", "You are the COO.", "--", "q",
+    ]);
   });
 });
 

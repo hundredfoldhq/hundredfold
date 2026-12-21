@@ -12,6 +12,7 @@ import {
   listPendingSessionDeliveries,
   markDelegationCompletionSurfaced,
 } from "./registry.js";
+import { appSessionSettled } from "../apps/side-session-hook.js";
 import { logger } from "../shared/logger.js";
 import type { Session } from "../shared/types.js";
 import { fullMessageDigest, fullMessageMeta } from "../shared/full-message.js";
@@ -126,6 +127,7 @@ export async function notifyParentSessionAndWait(
     afterLimit?: boolean;
   },
 ): Promise<void> {
+  appSessionSettled(childSession, result);
   childSession = withNoticeTarget(childSession);
   if (!childSession.parentSessionId) return;
 
@@ -177,6 +179,8 @@ export async function notifyParentOfExternalTurn(
   turnKey: string,
   options?: { alwaysNotify?: boolean },
 ): Promise<void> {
+  // A background sub-agent's end wakes a session outside any turn, and that reply may be a side session's result.
+  appSessionSettled(childSession, { result: text });
   childSession = withNoticeTarget(childSession);
   if (!childSession.parentSessionId) return;
   const relayed = consumeExplicitRelay(childSession);

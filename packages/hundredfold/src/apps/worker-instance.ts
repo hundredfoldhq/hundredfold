@@ -12,6 +12,8 @@ export interface CallRequest {
   input: unknown;
   caller: Caller;
   settings: Record<string, unknown>;
+  /** Called once the call is posted to the loaded app: from here its function may have run. */
+  onSent?: () => void;
 }
 
 /** A call that was running on a worker when it was ended for another call's sake, or crashed. */
@@ -81,12 +83,15 @@ export class WorkerInstance {
   call(request: CallRequest): Promise<string> {
     if (this.dead) return Promise.reject(stopped("it was ending"));
     const callId = this.nextCall++;
+    const { onSent, ...message } = request;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.expire(callId), this.options.callTimeoutMs);
       this.calls.set(callId, { fn: request.fn, caller: request.caller, resolve, reject, timer });
       // Sent once the app has loaded; the deadline counts the load too, so a module that never finishes is ended.
       void this.ready.then(() => {
-        if (this.calls.has(callId)) this.post({ type: "call", callId, ...request });
+        if (!this.calls.has(callId)) return;
+        this.post({ type: "call", callId, ...message });
+        onSent?.();
       });
     });
   }

@@ -1,4 +1,5 @@
 import type { AppDetail, AppRow } from "../apps/rows.js";
+import type { TimerInfo } from "../apps/timer-store.js";
 import { runAppCheck } from "../apps/check.js";
 import { RESERVED_FUNCTION_NAMES } from "../apps/reserved.js";
 import { gatewayBaseUrl } from "../gateway/gateway-info.js";
@@ -27,6 +28,7 @@ const USAGE = `Usage:
   hundredfold app enable <id> | disable <id>
   hundredfold app <id> help
   hundredfold app <id> <function> [--name value ...] | --json '<input>'
+  hundredfold app <id> timers [--json]
   hundredfold app <id> purge --yes`;
 
 /** A failure the command ends on, as its one line. */
@@ -125,6 +127,20 @@ async function help(io: AppCliIo, id: string): Promise<void> {
   io.out(helpText(app));
 }
 
+function timerLine(timer: TimerInfo): string {
+  const payload = timer.payload === undefined ? "" : JSON.stringify(timer.payload);
+  return [new Date(timer.dueAt).toISOString(), timer.key, timer.fn, payload].filter(Boolean).join("  ");
+}
+
+async function timers(io: AppCliIo, id: string, args: string[]): Promise<void> {
+  const reply = await request(io, "GET", route(id, "/timers"));
+  if (reply.status === 404) throw new CliError(`${id} timers: no app "${id}" is installed`);
+  if (reply.status !== 200) throw new CliError(`${id} timers: ${reasonOf(reply)}`);
+  const armed = reply.body as TimerInfo[];
+  if (args.includes("--json")) return io.out(JSON.stringify(armed, null, 2));
+  io.out(armed.length > 0 ? armed.map(timerLine).join("\n") : "no armed timers");
+}
+
 async function purge(io: AppCliIo, id: string, args: string[]): Promise<void> {
   if (args.length !== 1 || args[0] !== "--yes") throw new CliError(`${id} purge: this deletes the app's stored data; run it again with --yes`);
   const reply = await request(io, "DELETE", route(id, "/data"));
@@ -145,7 +161,8 @@ async function appCommand(io: AppCliIo, id: string, rest: string[]): Promise<voi
   const [word, ...args] = rest;
   if (word === undefined || word === "help") return help(io, id);
   if (word === "purge") return purge(io, id, args);
-  // `state`, `timers` and `webhooks` belong to parts of apps this version does not run.
+  if (word === "timers") return timers(io, id, args);
+  // `state` and `webhooks` belong to parts of apps this version does not run.
   if (RESERVED_FUNCTION_NAMES.has(word)) throw new CliError(`${id} ${word}: not available in this version`);
   return call(io, id, word, args);
 }

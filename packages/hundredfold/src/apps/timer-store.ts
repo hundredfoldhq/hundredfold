@@ -1,0 +1,107 @@
+import { randomUUID } from "node:crypto";
+import { initDb } from "../shared/db.js";
+import type { Origin } from "./protocol.js";
+
+/** The `app_timers` rows. `fired_at` is when a row finished: fired, or cancelled. */
+
+export const MAX_ARMED_TIMERS = 100;
+const KEPT_FOR_MS = 7 * 24 * 60 * 60_000;
+
+/** A timer as the app sees it (contract §5). */
+export interface TimerInfo {
+  key: string;
+  fn: string;
+  dueAt: number;
+  payload: unknown;
+  origin?: Origin;
+}
+
+export interface TimerRow {
+  id: string;
+  appId: string;
+  key: string;
+  fn: string;
+  /** JSON, or null when the timer was set with no payload. */
+  payload: string | null;
+  dueAt: number;
+  origin: string | null;
+  status: "armed" | "firing";
+}
+
+export interface NewTimer {
+  key?: string;
+  fn: string;
+  payload?: unknown;
+  dueAt: number;
+  origin?: Origin;
+}
+
+const COLUMNS = "id, app_id AS appId, key, fn, payload, due_at AS dueAt, origin, status";
+
+export function infoOf(row: Pick<TimerRow, "key" | "fn" | "dueAt" | "payload" | "origin">): TimerInfo {
+  return {
+    key: row.key,
+    fn: row.fn,
+    dueAt: row.dueAt,
+    payload: row.payload === null ? undefined : JSON.parse(row.payload),
+    ...(row.origin === null ? {} : { origin: JSON.parse(row.origin) as Origin }),
+  };
+}
+
+/** Arm a timer, replacing the armed one of the same key. */
+export function insertTimer(appId: string, timer: NewTimer, now: number): TimerInfo {
+  const db = initDb();
+  const row = {
+    key: timer.key ?? randomUUID().replace(/-/g, "").slice(0, 12),
+    fn: timer.fn,
+    payload: timer.payload === undefined ? null : JSON.stringify(timer.payload),
+    dueAt: Math.round(timer.dueAt),
+    origin: timer.origin ? JSON.stringify(timer.origin) : null,
+  };
+  db.transaction(() => {
+    cancelTimer(appId, row.key, now);
+    const armed = db.prepare("SELECT COUNT(*) FROM app_timers WHERE app_id = ? AND status = 'armed'").pluck().get(appId) as number;
+    if (armed >= MAX_ARMED_TIMERS) throw new Error(`an app may have at most ${MAX_ARMED_TIMERS} armed timers`);
+    db.prepare("INSERT INTO app_timers (id, app_id, key, fn, payload, due_at, origin, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'armed')")
+      .run(randomUUID(), appId, row.key, row.fn, row.payload, row.dueAt, row.origin);
+  })();
+  return infoOf(row);
+}
+
+export function cancelTimer(appId: string, key: string, now: number): boolean {
+  return initDb().prepare("UPDATE app_timers SET status = 'cancelled', fired_at = ? WHERE app_id = ? AND key = ? AND status = 'armed'").run(now, appId, key).changes > 0;
+}
+
+export function armedTimers(appId: string): TimerInfo[] {
+  const rows = initDb().prepare(`SELECT ${COLUMNS} FROM app_timers WHERE app_id = ? AND status = 'armed' ORDER BY due_at, key`).all(appId) as TimerRow[];
+  return rows.map(infoOf);
+}
+
+/** Every app's timers still to be delivered, soonest first. */
+export function pendingTimers(): TimerRow[] {
+  return initDb().prepare(`SELECT ${COLUMNS} FROM app_timers WHERE status IN ('armed', 'firing') ORDER BY due_at`).all() as TimerRow[];
+}
+
+/** Mark a due timer `firing` and give the firing its id, which it keeps however often it is run. Null when the row is no
+ *  longer there to fire. */
+export function claimFiring(id: string): string | null {
+  const db = initDb();
+  db.prepare("UPDATE app_timers SET status = 'firing', fire_id = COALESCE(fire_id, ?) WHERE id = ? AND status IN ('armed', 'firing')").run(randomUUID(), id);
+  return (db.prepare("SELECT fire_id FROM app_timers WHERE id = ? AND status = 'firing'").pluck().get(id) as string | undefined) ?? null;
+}
+
+export function finishFiring(id: string, fireId: string, error: string | null, now: number): void {
+  initDb().prepare("UPDATE app_timers SET status = 'fired', error = ?, fired_at = ? WHERE id = ? AND fire_id = ? AND status = 'firing'").run(error, now, id, fireId);
+}
+
+export function pruneTimers(now: number): void {
+  initDb().prepare("DELETE FROM app_timers WHERE status IN ('fired', 'cancelled') AND fired_at < ?").run(now - KEPT_FOR_MS);
+}
+
+/** What the app's row says of its timers: each function whose last firing failed. */
+export function timerWarnings(appId: string): string[] {
+  const rows = initDb()
+    .prepare("SELECT fn, error, MAX(fired_at) FROM app_timers WHERE app_id = ? AND status = 'fired' GROUP BY fn ORDER BY fn")
+    .all(appId) as Array<{ fn: string; error: string | null }>;
+  return rows.filter((row) => row.error !== null).map((row) => `timer "${row.fn}" failed: ${row.error}`);
+}

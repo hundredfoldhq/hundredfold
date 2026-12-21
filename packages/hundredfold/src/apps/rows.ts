@@ -41,6 +41,8 @@ export interface AppState {
   /** `icon.svg` as found: none, one that is served, or one past the cap. */
   icon: "none" | "ok" | "oversize";
   unstable: boolean;
+  /** Warnings from running it: a timer that failed, a preset its engine cannot do. */
+  notes: string[];
 }
 
 export function builtOf(state: AppState): BuiltApp | null {
@@ -63,7 +65,8 @@ export function settingsSchema(state: AppState): SettingsSchema | null {
 }
 
 function warningsOf(state: AppState): string[] {
-  return state.icon === "oversize" ? [`icon.svg is larger than ${MAX_ICON_BYTES / 1024} KB and is not shown`] : [];
+  const icon = state.icon === "oversize" ? [`icon.svg is larger than ${MAX_ICON_BYTES / 1024} KB and is not shown`] : [];
+  return [...icon, ...state.notes];
 }
 
 const optional = <K extends string>(key: K, value: string | undefined) => (value ? ({ [key]: value } as Record<K, string>) : {});
