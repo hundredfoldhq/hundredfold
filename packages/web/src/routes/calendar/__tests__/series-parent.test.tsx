@@ -113,6 +113,8 @@ describe("the editor's Sub-Todo of field", () => {
     fireEvent.change(dialog.getByLabelText("Title"), { target: { value: "Weekly report" } })
     fireEvent.click(dialog.getByRole("button", { name: /^Repeats/ }))
     fireEvent.click(dialog.getByRole("button", { name: "Fri" }))
+    // The editor's Save waits for the open picker to be closed.
+    fireEvent.pointerDown(document.body)
     fireEvent.click(dialog.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     const sent = calls.createSeries.mock.calls[0]![1]

@@ -141,13 +141,13 @@ function Name({ form, change, onEnter }: { form: SeriesForm; change: Change; onE
         onChange={(event) => change({ title: event.target.value })}
         className="-mx-2 w-[calc(100%+16px)] rounded-[var(--radius-sm)] border-0 bg-transparent px-2 py-0.5 text-[length:var(--text-title2)] font-bold text-[var(--text-primary)] outline-none transition-colors placeholder:text-[var(--text-quaternary)] hover:bg-[var(--fill-quaternary)] focus:bg-[var(--fill-quaternary)] max-[700px]:min-h-11"
       />
-      {typeof rule !== "string" && <p data-testid="series-summary" className="mt-1 text-[13px] text-[var(--text-secondary)]">{repeatText({ rule, fixedTime: form.fixedTime || null, preferredTime: form.preferredTime || null, paused: form.paused })}</p>}
+      {typeof rule !== "string" && <p data-testid="series-summary" className="mt-1 text-[13px] text-[var(--text-secondary)]">{repeatText({ rule, fixedTime: form.fixedTime || null, preferredTime: form.preferredTime || null, preferredFlexMin: Number(form.preferredFlex) || null, paused: form.paused })}</p>}
     </form>
   )
 }
 
 /** What went wrong, then Delete and the two ways out. */
-function Foot({ series, saving, onClose, onSave }: { series: SeriesWire | undefined; saving: ReturnType<typeof useSeriesSave>; onClose: () => void; onSave: () => void }) {
+function Foot({ series, saving, pickerOpen, onClose, onSave }: { series: SeriesWire | undefined; saving: ReturnType<typeof useSeriesSave>; pickerOpen: boolean; onClose: () => void; onSave: () => void }) {
   const { error, pending, remove } = saving
   return (
     <>
@@ -155,7 +155,9 @@ function Foot({ series, saving, onClose, onSave }: { series: SeriesWire | undefi
       {series && <DeleteSeries series={series} pending={pending} remove={remove} />}
       <div className="ml-auto flex gap-2">
         <Button type="button" variant="secondary" className="max-[700px]:!h-11" onClick={onClose}>Cancel</Button>
-        <Button type="button" className="max-[700px]:!h-11" disabled={pending} onClick={onSave}>Save</Button>
+        {/* While a rail picker is open its own action is the one to press: this Save is out of reach, not only disabled, so a press on
+            it that closes the picker is not also a press of Save (the picker closes on the press, before the click). */}
+        <Button type="button" className={pickerOpen ? "invisible max-[700px]:!h-11" : "max-[700px]:!h-11"} disabled={pending || pickerOpen} onClick={onSave}>Save</Button>
       </div>
     </>
   )
@@ -166,9 +168,10 @@ function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }:
   const isDark = useIsDark()
   const { form, change, changed } = useSeriesForm(series, day, seed, parent)
   const saving = useSeriesSave(series, owner, onClose)
+  const [pickerOpen, setPickerOpen] = useState(false)
   if (saving.left > 0) return <LeftOpen left={saving.left} sheet={sheet} onClose={onClose} />
   const placed = { ...takeTyped(form), board: boardOf(form, boards) }
-  const save = () => { if (!saving.pending) saving.save(placed) }
+  const save = () => { if (!saving.pending && !pickerOpen) saving.save(placed) }
   const describe = (body: string) => change({ body: body || null })
   return (
     <SeriesFrame
@@ -178,9 +181,10 @@ function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }:
         <SeriesRail
           form={form} change={change} series={series} board={placed.board} boards={boards} owner={owner} own={ownTodos(series)} sheet={sheet}
           parentTitle={parent?.id === form.parentId ? parent?.title : undefined} onAnother={() => saving.save(placed, () => onAnother(placed))}
+          onPickerOpen={setPickerOpen}
         />
       )}
-      foot={<Foot series={series} saving={saving} onClose={onClose} onSave={save} />}
+      foot={<Foot series={series} saving={saving} pickerOpen={pickerOpen} onClose={onClose} onSave={save} />}
     >
       <TaskDescription todoId="repeat" body={form.body} editable isDark={isDark} contributed={false} onCommit={describe} onDraft={describe} />
       {series && <ChangeNote lost={series.private} waiting={series.atRisk?.waiting ?? 0} />}

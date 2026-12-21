@@ -7,6 +7,8 @@ mod credentials;
 mod deep_link;
 #[cfg(desktop)]
 mod display;
+#[cfg(desktop)]
+mod download;
 mod external_link;
 #[cfg(target_os = "ios")]
 mod ios;
@@ -89,6 +91,7 @@ const BRIDGE_SCRIPT: &str = r#"
       credentialStoreStatus: () => internals.invoke('credential_store_status', {}),
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
+      /*download*/
       /*voice*/
       /*notices*/
       /*window*/
@@ -96,6 +99,15 @@ const BRIDGE_SCRIPT: &str = r#"
   });
 })();
 "#;
+
+/// Saving a gateway file to the person's Downloads folder (download.rs). Desktop only: the phone shells have no
+/// folder of their own to save into and use the share sheet, so the page reads this method's absence as "share".
+/// The shell fetches the file itself with the pairing's credential, so the page sends an address and a name and
+/// no bytes. Resolves to `{ fileName, directory }`, the name it was saved under (a taken name gets ` (1)`).
+#[cfg(desktop)]
+const DOWNLOAD_METHODS: &str = "saveToDownloads: (input) => invoke('save_to_downloads', input),";
+#[cfg(not(desktop))]
+const DOWNLOAD_METHODS: &str = "";
 
 /// The native voice entries. Mobile only: the web client picks the native voice session
 /// whenever `voiceStart` exists, and the desktop shell has no native audio, so it must
@@ -193,6 +205,7 @@ fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
 fn bridge_script(page_rounds_corners: bool) -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
+        .replace("/*download*/", DOWNLOAD_METHODS)
         .replace("/*voice*/", VOICE_METHODS)
         .replace("/*notices*/", NOTICE_METHODS)
         .replace("/*window*/", WINDOW_METHODS)
@@ -229,6 +242,7 @@ pub fn run() {
         commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
+        download::save_to_downloads,
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
@@ -362,6 +376,14 @@ mod tests {
         assert_eq!(script.contains("voiceResume"), cfg!(mobile));
         assert_eq!(script.contains("phoneNotices"), cfg!(mobile));
         assert!(!script.contains("/*voice*/"));
+    }
+
+    #[test]
+    fn the_bridge_saves_to_downloads_on_desktop_only() {
+        let script = bridge_script(false);
+        assert_eq!(script.contains("saveToDownloads"), cfg!(desktop));
+        assert_eq!(script.contains("invoke('save_to_downloads', input)"), cfg!(desktop));
+        assert!(!script.contains("/*download*/"));
     }
 
     #[test]

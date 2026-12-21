@@ -89,14 +89,34 @@ Who a comment wakes:
 
 One agent has one session per Todo. A delegation or dispatch to an agent who already has a session on the Todo lands in that session, which takes the Todo's claim and reports to whoever delegated it. To run the next phase of a long Todo with a clean context, delegate it with `freshSession: true`: that session is ended and a new one is started and linked in its place, so the Todo keeps a live run behind it. Never stop the session and `spawn_session` a replacement: an unlinked session does not count as the Todo's run, and the Todo is blocked.
 
-There is no separate approval step. When work needs a person's decision, comment what is needed and the options, then stop it in blocked; when it is finished, hand it to the operator in in_review.
+There is no separate approval step. When the operator must choose between options, ask with `ask_decision` (next section); when work is blocked on anything else, comment what is needed, then stop it in blocked; when it is finished, hand it to the operator in in_review.
+
+## Ask the operator to choose: `ask_decision`
+
+When the next step depends on a choice only the operator can make, and you can name 2 to 4 options, call `ask_decision` instead of writing a prose comment and moving the Todo to `blocked`:
+
+```json
+{
+  "question": "Which storage should the cache use?",
+  "options": [{ "label": "SQLite", "detail": "no new dependency" }, { "label": "Redis", "detail": "shared across hosts" }],
+  "recommended": 1,
+  "todo": "ACM-42"
+}
+```
+
+- Always give `recommended` (the option number, counting from 1) and a one-line `detail` per option; `context` carries what the operator needs to decide. Other (free text) is on by default; pass `other: false` to offer only the listed options.
+- With `todo`, the gateway posts the decision on the Todo as a comment, moves the Todo to `blocked` (waiting on the operator) and shows the operator a card. Do not comment or call `update_work_item` yourself. When the operator answers, the Todo returns to `executing` and the answer wakes your session. End your turn right after the call.
+- Only the session executing the Todo can ask on it, and a Todo holds one open decision at a time: withdraw yours (`ask_decision { withdraw: "<decision id>" }`) before asking another. Without `todo` the decision goes to your own chat; use that when you hold no Todo.
+- Keep comment + `blocked` for a blocker that is not a choice between options: missing access, an external event, a dependency on another Todo, or an open question with no options to offer.
+- Routing does not change: an ordinary question, or a decision a manager can make, still goes to the manager or coordinator first. `ask_decision` is for what only the operator decides.
 
 ## Keep status honest
 
 - Worker finished and ready for review: `update_work_item` to in_review with a note naming artifacts, checks, and remaining risks. The note is required: it is the review handoff, and the gateway posts it on the Todo as a comment.
 - Cannot proceed without an external change: comment the concrete blocker, what would unblock it and from whom (and your recommendation), tagging the person it waits on, then move to `blocked` with `update_work_item`, keeping the assignee. Comment first, status second: the gateway refuses a note on a move to `blocked`, and refuses an agent's move to `blocked` when it has posted no comment in the last 15 minutes since the Todo's last status change, or when that comment does not tag the person the Todo waits on (the person responsible when a board member is set and still has access, else `@operator`; a tag inside a code span does not count, and a `dependency` block needs none); that comment is what the card and the operator see as the reason. `blockKind`, `unblockHint` and `parkedUntil` stay valid on the move.
 - Waiting on other Todos: when the work cannot start or finish until another Todo is done, link it first (the other Todo `blocks` this one), then move this one to `blocked` with `blockKind: "dependency"`. It stays in `blocked` (it does not go back to `backlog`) and waits on work, not on a person, so it stays out of the operator's Needs-you list and the card names the Todos it waits on. When it has Todos that block it, every one of them is `done` and none of its sub-tasks is open, the gateway releases it to `backlog` by itself once no session is still working it (a cancelled blocker does not release it; `autoStart: false` keeps it unstarted). `parkedUntil` may be set with it. A block with no blocking Todo (a parent waiting on its own sub-tasks) is not released by the gateway: it ends when the sub-tasks finish and you move it on.
-- A manager/operator decision is required: the same, with the options in the comment and the required tag (the person responsible, else `@operator`); add the manager's `@name` as well when they decide.
+- The operator must choose between options: `ask_decision` with `todo` (see "Ask the operator to choose"), not a comment and a status move.
+- A manager decision, or a decision with no options to offer, is required: the same as a blocker, with the options in the comment and the required tag (the person responsible, else `@operator`); add the manager's `@name` as well when they decide.
 - Finished work waits in in_review for its reviewer: the operator, who closes it, or for a sub-Todo the owner of a Todo above it, who closes it with `done` and a note. A root Todo always waits for the operator. No one else marks a Todo `done`.
 
 Example:
