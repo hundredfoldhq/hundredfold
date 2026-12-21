@@ -200,7 +200,8 @@ const asset: Handler = async (request) => {
   const file = state.enabled ? await assetFile(state.app.dir, encoded) : null;
   const type = file ? ASSET_TYPES[path.extname(file).toLowerCase()] : undefined;
   if (!file || !type || !(await fs.stat(file)).isFile()) return notFound(request.res);
-  request.res.writeHead(200, { "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache", ...(type === "image/svg+xml" ? INERT_SVG : {}) });
+  // An asset needs no identity, so this is what keeps another website from embedding or running it.
+  request.res.writeHead(200, { "Content-Type": type, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache", "Cross-Origin-Resource-Policy": "same-origin", ...(type === "image/svg+xml" ? INERT_SVG : {}) });
   createReadStream(file).on("error", () => request.res.destroy()).pipe(request.res);
 };
 

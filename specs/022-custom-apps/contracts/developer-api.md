@@ -566,7 +566,7 @@ department-scoped sessions are refused all app routes, because `ctx.host` is uns
 | `POST /api/apps/<id>/call/<fn>` | any | the function's input as JSON | `200 { result }`; `4xx/5xx { error: { app, fn, code, message } }`; internal and unknown functions 404 alike |
 | `POST /api/apps/<id>/enabled` | any | `{ enabled: boolean }` | `200 AppRow` |
 | `GET /api/apps/<id>/client.js?build=<hash>` | any | | the browser half, `text/javascript`, cacheable by `build` |
-| `GET /api/apps/<id>/assets/<path>` | any, and a caller with no identity (the login gate still applies) | | a file under the app's `assets/`, of an allowed type and never a dotfile; not private |
+| `GET /api/apps/<id>/assets/<path>` | any, and a caller with no identity (the login gate still applies) | | a file under the app's `assets/`, of an allowed type and never a dotfile, with `Cross-Origin-Resource-Policy: same-origin`; not private |
 | `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard cleans it before drawing it; 404 when absent or oversize |
 | `GET /api/apps/<id>/shared` (WebSocket) | any | | `{ type: 'snapshot', version, data: { [key]: { kind, value } } }`, then one `SharedChange` per change |
 | `GET /api/apps/<id>/shared/<key>` | any | | `{ key, kind, value, version }` |

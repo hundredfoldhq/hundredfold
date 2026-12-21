@@ -234,7 +234,8 @@ route, using the gateway's existing caller identity (`resolveScopedWriteCallerId
 | settings save, webhook rotate, delete data, reveal folder | yes | **no** (403, as `control-plane-routes.ts:77`) | no |
 
 `assets/` needs no identity because a page shows its files with `<img>` and the like, which cannot pass the operator
-check on a gateway with no sign-in; where sign-in is on, the login gate still applies. So those files are not private.
+check on a gateway with no sign-in; where sign-in is on, the login gate still applies. So those files are not private. Every asset response carries
+`Cross-Origin-Resource-Policy: same-origin`, so another website cannot embed or run them.
 
 The operator-only ones go in `OPERATOR_ONLY_ROUTES` (`G/gateway/control-plane-routes.ts`) through one `appAdminAction`
 function, as plugins do (`plugins-admin-api.ts:38`). The `hundredfold app` CLI sends the gateway token, so from a shell it

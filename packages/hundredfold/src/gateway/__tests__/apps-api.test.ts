@@ -310,7 +310,8 @@ describe("who may use a route", () => {
   });
 
   it("serves an asset to a caller with no identity, and no other read", async () => {
-    expect((await get("/api/apps/pantry/assets/label.png", anonymous)).status).toBe(200);
+    const asset = await get("/api/apps/pantry/assets/label.png", anonymous);
+    expect([asset.status, asset.headers.get("cross-origin-resource-policy")]).toEqual([200, "same-origin"]);
     for (const url of reads.filter((read) => !read.includes("/assets/"))) expect([url, (await get(url, anonymous)).status]).toEqual([url, 403]);
   });
 
