@@ -1405,7 +1405,7 @@ h1, h2, h3, h4, h5, h6 {
    token), so the HeroUI classes are left out. So is a menu's list: a click puts
    focus on the list itself, where a ring would go round the whole menu and be
    cut off by its surface; the item an arrow key moves to draws the ring. */
-:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu) {
+:where(a, summary, button, [tabindex], [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible:not(.button, .tabs__tab, .menu, [data-focus-quiet]) {
   outline: 2px solid var(--focus);
 }
 /* The offset is layered for the same reason as .focus-outline's: utilities

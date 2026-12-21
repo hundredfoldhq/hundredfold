@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type Keyboard
 import { useScrollEdgeFade } from '@/hooks/use-scroll-edge-fade'
 import { handKeyboardOn } from '@/components/chat/strip-keyboard-focus'
 import { activeChatSessionDrag, hasChatSessionDrag, readChatSessionDrop } from '../chat-session-dnd'
-import { useInlineRename } from './tab-rename'
+import { focusAfterKeyboardEdit, useInlineRename } from './tab-rename'
 import { PaneTabFace } from './pane-tab-face'
 import { PaneTabMenu, TAB_FACE_CLASS, TabControls, endsPinnedRun, menuActions, sidewaysWheel, tabClassName, tabTooltip } from './pane-tab-controls'
 import type { PaneTabKind } from './tab-kind'
@@ -399,7 +399,7 @@ function PaneTab({ tab, groupId, active, focused, tabStop, dropEdge, dividerAfte
   const tabRef = useRef<HTMLDivElement>(null)
   const actions = menuActions(tab, { onPin, onUnpin, onClose, onRename })
   // Ending an edit hands focus back to the tab, whose arrows and menu key the keyboard goes on with.
-  const edit = useInlineRename(actions?.rename, () => tabRef.current?.focus())
+  const edit = useInlineRename(actions?.rename, () => focusAfterKeyboardEdit(tabRef.current))
   const onTabKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'F2' && edit.start && event.target === event.currentTarget) { event.preventDefault(); edit.start() }
     else onKeyDown(event)
