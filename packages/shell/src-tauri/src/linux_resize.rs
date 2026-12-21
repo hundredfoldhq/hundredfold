@@ -8,6 +8,12 @@
 //! So the web view's events are read here first. The GTK `event` signal runs before the specific ones (motion, press)
 //! that the toolkit and WebKit listen on: in the band the cursor becomes the edge's own and a press starts the resize
 //! and goes no further. Everywhere else the event passes on untouched.
+//!
+//! The same handler also closes a press the page was never told the end of. A window the page moves (any
+//! `data-tauri-drag-region`) is handed to the compositor on the press, and the compositor keeps the button's release
+//! for itself, so WebKit is left believing the primary button is still down and takes the next press for a pointer
+//! that never lifted: no `pointerdown` fires for it. Before a press that follows one with no release between, WebKit
+//! is sent the release it missed.
 
 use std::{
     cell::{Cell, RefCell},
@@ -78,6 +84,48 @@ pub fn cursor_name(edge: WindowEdge) -> &'static str {
     }
 }
 
+/// Whether the page has been given a press of the primary button that nothing has ended yet.
+#[derive(Default)]
+pub struct PrimaryButton {
+    down: Cell<bool>,
+    /// While the release made up for the page is being delivered. It passes back through the same handler.
+    closing: Cell<bool>,
+}
+
+impl PrimaryButton {
+    /// A press the page is about to get. If the one before it was never ended, `close` runs first to give the page its
+    /// release.
+    pub fn press(&self, close: impl FnOnce()) {
+        if self.down.replace(true) {
+            self.closing.set(true);
+            close();
+            self.closing.set(false);
+        }
+    }
+
+    /// A release the page is about to get. The one made up for it is not counted: the press it makes room for follows.
+    pub fn release(&self) {
+        if !self.closing.get() {
+            self.down.set(false);
+        }
+    }
+
+    /// Whether the event at hand is the made-up release passing back through the handler.
+    pub fn is_closing(&self) -> bool {
+        self.closing.get()
+    }
+}
+
+/// The release of the press `event` is, for the page: the same event, now a release with its button counted as down.
+fn release_for(press: &gdk::Event) -> Option<gdk::Event> {
+    let mut release = press.clone();
+    let button = release.downcast_mut::<gdk::EventButton>()?;
+    let raw = button.as_mut();
+    raw.type_ = gdk::ffi::GDK_BUTTON_RELEASE;
+    raw.state |= gdk::ModifierType::BUTTON1_MASK.bits();
+    Some(release)
+}
+
 /// The cursor the page had when the pointer entered the band, put back when it leaves.
 struct PageCursor(Option<gdk::Cursor>);
 
@@ -116,7 +164,44 @@ fn restore_page_cursor(webview: &webkit2gtk::WebView, held: &RefCell<Option<Page
     }
 }
 
-fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Option<PageCursor>>) -> glib::Propagation {
+fn on_event(
+    webview: &webkit2gtk::WebView,
+    event: &gdk::Event,
+    held: &RefCell<Option<PageCursor>>,
+    primary: &PrimaryButton,
+) -> glib::Propagation {
+    if primary.is_closing() {
+        return glib::Propagation::Proceed;
+    }
+    if event.button() != Some(gdk::BUTTON_PRIMARY) {
+        return route(webview, event, held, &mut || {});
+    }
+    match event.event_type() {
+        gdk::EventType::ButtonRelease => {
+            primary.release();
+            route(webview, event, held, &mut || {})
+        }
+        // The second and third press of a multiple click come after a release of their own, and again as the plain
+        // press that is counted here. A press the window's edge takes is never given to the page, so it counts for nothing.
+        gdk::EventType::ButtonPress => route(webview, event, held, &mut || {
+            primary.press(|| match release_for(event) {
+                Some(release) => {
+                    webview.event(&release);
+                }
+                None => eprintln!("The page could not be given the release it missed"),
+            });
+        }),
+        _ => route(webview, event, held, &mut || {}),
+    }
+}
+
+/// `before_page` runs just before a plain press goes on to the page.
+fn route(
+    webview: &webkit2gtk::WebView,
+    event: &gdk::Event,
+    held: &RefCell<Option<PageCursor>>,
+    before_page: &mut dyn FnMut(),
+) -> glib::Propagation {
     use gdk::EventType::{ButtonPress, DoubleButtonPress, EnterNotify, LeaveNotify, MotionNotify, TripleButtonPress};
     let kind = event.event_type();
     if kind == LeaveNotify {
@@ -143,6 +228,9 @@ fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Op
     });
     let Some((window, (edge, root_x, root_y))) = under else {
         restore_page_cursor(webview, held);
+        if kind == ButtonPress {
+            before_page();
+        }
         return glib::Propagation::Proceed;
     };
     if kind == MotionNotify {
@@ -163,7 +251,8 @@ fn on_event(webview: &webkit2gtk::WebView, event: &gdk::Event, held: &RefCell<Op
 pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
     let installed = window.with_webview(|platform| {
         let held = RefCell::new(None);
-        platform.inner().connect_event(move |webview, event| on_event(webview, event, &held));
+        let primary = PrimaryButton::default();
+        platform.inner().connect_event(move |webview, event| on_event(webview, event, &held, &primary));
     });
     if let Err(error) = installed {
         eprintln!("The window's resize edges could not be set up: {error}");
@@ -213,6 +302,47 @@ mod tests {
         assert_eq!(edge_at(500.0, EDGE, W, H), None);
         assert_eq!(edge_at(500.0, H - EDGE - 1.0, W, H), None);
         assert_eq!(edge_at(EDGE, EDGE, W, H), None, "inside a corner is not its edge");
+    }
+
+    /// The press the page gets, as the handler gives it: with the release of the one before first, if that was not ended.
+    fn press(primary: &PrimaryButton) -> bool {
+        let mut closed = false;
+        primary.press(|| {
+            closed = true;
+            // The made-up release comes back through the handler on its way to the page.
+            assert!(primary.is_closing());
+            primary.release();
+        });
+        closed
+    }
+
+    #[test]
+    fn a_press_after_an_unended_press_gets_the_release_first_every_time() {
+        let primary = PrimaryButton::default();
+        assert!(!press(&primary), "the first press has nothing before it");
+        assert!(press(&primary), "the compositor kept the release of the first");
+        assert!(press(&primary), "and of the second: the made-up release must not read as the page's own");
+        assert!(press(&primary));
+        assert!(!primary.is_closing());
+    }
+
+    #[test]
+    fn a_release_of_the_pages_own_leaves_nothing_to_close() {
+        let primary = PrimaryButton::default();
+        press(&primary);
+        primary.release();
+        assert!(!press(&primary));
+        primary.release();
+        primary.release();
+        assert!(!press(&primary), "a release with no press is no harm");
+    }
+
+    #[test]
+    fn a_press_the_edge_took_is_never_counted() {
+        let primary = PrimaryButton::default();
+        // The edge's press never reaches `press`: the page's view of the button is as it was.
+        primary.release();
+        assert!(!press(&primary));
     }
 
     #[test]
