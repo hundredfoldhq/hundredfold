@@ -30,6 +30,7 @@ export const SkillDetailPage = lazyRoute(() => import('@/routes/skills/detail'),
 export const FilePage = lazyRoute(() => import('@/routes/file/page'), 'file')
 export const ViewPage = lazyRoute(() => import('@/routes/view/page'), 'view')
 export const MorePage = lazyRoute(() => import('@/routes/more/page'), 'more')
+export const AppRoutePage = lazyRoute(() => import('@/apps/app-route-page'), 'apps')
 
 function NotesFeatureRoute() {
   const { data: features, isPending } = useFeatures()
@@ -69,6 +70,8 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   file: <FilePage />,
   view: <ViewPage />,
   more: <MorePage />,
+  // A custom app's full view at its own address, where the workspace does not draw it as a tab.
+  apps: <AppRoutePage />,
 }
 
 /** Addresses the app keeps for itself, outside APP_ROUTES: a person arriving on one has no session, so they are

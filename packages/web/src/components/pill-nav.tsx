@@ -16,7 +16,8 @@ import { commandKeyLabel } from "@/lib/commands"
 import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
 import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
-import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM } from "@/lib/nav"
+import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, type NavItem } from "@/lib/nav"
+import { customAppTabId } from "@/apps/app-tabs"
 import { AREAS } from "@/contrib/types"
 import { useContributions } from "@/contrib/use-contributions"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
@@ -238,6 +239,17 @@ function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
   return <RibbonRow warm={() => { prefetchRoute("/"); warmCalendar() }} Icon={Calendar} label="Calendar" href="/" state={{ section: CALENDAR_SECTION }} />
 }
 
+/** An app with a panel: a section as Calendar is. In the workspace pressing it opens the app's panel in the sidebar, or
+ *  folds it when it is showing; dragging it into the tab area opens the app's full view. Outside the workspace it goes
+ *  there and asks for its section. */
+function AppRailRow({ item, shell, chatsOpen, onToggle }: { item: NavItem; shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
+  const appId = item.app!.id
+  if (shell) {
+    return <RibbonRow Icon={item.icon} label={item.label} isActive={shell.section === item.id} onClick={() => activateRailSection(shell, item.id, chatsOpen, onToggle)} dragTab={customAppTabId(appId)} />
+  }
+  return <RibbonRow Icon={item.icon} label={item.label} href="/" state={{ section: item.id }} />
+}
+
 /** The palette's visible opener, at the head of the rail and on every route that has one. It only asks the shell
  *  to open the palette: nothing of the palette loads with the rail. While the chat list is showing (the Chats
  *  section, unfolded) it asks for the palette narrowed to chats (its `scope`, shown as a pill the operator can
@@ -386,6 +398,7 @@ export function NavRibbon({
             {navItems.map((item) => {
               if (item.id === CONSOLES_NAV_ITEM.id) return <ConsolesRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
               if (item.id === CALENDAR_NAV_ITEM.id) return <CalendarRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
+              if (item.app?.hasPanel) return <AppRailRow key={item.id} item={item} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
               // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
               // item stay as they are.
               return shell ? (

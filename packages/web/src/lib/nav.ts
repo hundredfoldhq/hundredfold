@@ -35,6 +35,8 @@ export interface NavItem {
   to?: string
   /** History state the link carries: what tells Consoles from Chat at the same address. */
   state?: unknown
+  /** Set on an app's item (id `app:<id>`): the rail makes it a section when it has a panel, else a page's link. */
+  app?: { id: string; hasPanel: boolean; hasPage: boolean }
 }
 
 /**
@@ -141,16 +143,16 @@ function defaultMore(items: NavItem[]): NavItem[] {
   return [CONSOLES_NAV_ITEM, ...items.filter((item) => !settings.includes(item)), ...settings]
 }
 
-export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}): Navigation {
+export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}, apps: readonly NavItem[] = []): Navigation {
   const optional = [
     ...(calendarEnabled ? [CALENDAR_NAV_ITEM] : []),
     ...(notesEnabled ? [NOTES_NAV_ITEM] : []),
   ]
   const base = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
-  // Contributed rows go last, after the app's own destinations. The rail's order
-  // is the operator's mental model of their company, and a plugin does not get
-  // to insert itself into the middle of it.
-  const items = [...base, ...contributedNavItems()]
+  // Apps follow the built-in destinations in their default order (the operator's lists place them, never the app);
+  // contributed rows go last. The rail's order is the operator's mental model of their company, and a plugin does not
+  // get to insert itself into the middle of it.
+  const items = [...base, ...apps, ...contributedNavItems()]
   const pinnedItems = listedItems([...items, CONSOLES_NAV_ITEM], order.bottomBar ?? defaultBottomBar(notesEnabled, calendarEnabled))
   const onBar = pinnedItems.slice(0, BOTTOM_BAR_PLACES)
   const moreItems = mergeOrder(defaultMore(items).filter((item) => !onBar.includes(item)), order.more)
