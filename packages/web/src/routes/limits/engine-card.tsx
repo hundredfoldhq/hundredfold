@@ -220,10 +220,11 @@ export interface EngineCardProps {
   title?: string
 }
 
-/** The account key a boost names for this card: its account's, or the default login's for a Claude card that reports no accounts. */
+/** The account key a boost names for this card: a Claude card's account, or the default login's when it reports no accounts.
+ *  Only Claude's: another engine's account key is a name of its own choosing, which may spell `claude`. */
 function boostKeyOf(engine: EngineLimitEngineSnapshot, account?: EngineLimitAccountSnapshot): string | undefined {
-  if (engine.pending) return undefined
-  return account?.account ?? (engine.name === "claude" ? "claude" : undefined)
+  if (engine.pending || engine.name !== "claude") return undefined
+  return account?.account ?? "claude"
 }
 
 export function EngineCard({ engine, now, account, title }: EngineCardProps) {

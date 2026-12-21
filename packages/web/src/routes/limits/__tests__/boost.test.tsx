@@ -52,12 +52,12 @@ const boosted = (over: Partial<ActiveBoost> = {}): ActiveBoost => ({
   account: SPARE, label: "spare", startedAt: new Date().toISOString(), endsAt: new Date(Date.now() + 5 * HOUR).toISOString(), endsAtSource: "reset", window: "7d", status: "on", ...over,
 })
 
-function show(accountsByEngine: EngineLimitsResponse["accounts"], boost: AccountBoostResponse | null) {
+function show(accountsByEngine: EngineLimitsResponse["accounts"], boost: AccountBoostResponse | null, engines: EngineLimitsResponse["engines"] = { claude: engine("claude"), codex: engine("codex") }) {
   if (boost) api.fetchAccountBoost.mockResolvedValue(boost)
   else api.fetchAccountBoost.mockRejectedValue(new Error("not found"))
   state = {
     phase: "ready", refreshing: false, error: null, now, refresh: () => {},
-    data: { generatedAt: iso(0), default: "claude", engines: { claude: engine("claude"), codex: engine("codex") }, accounts: accountsByEngine },
+    data: { generatedAt: iso(0), default: "claude", engines, accounts: accountsByEngine },
   }
   return render(<QueryClientProvider client={queryClient}><LimitsPage /></QueryClientProvider>)
 }
@@ -106,6 +106,14 @@ describe("LimitsPage — account boost", () => {
     await waitFor(() => expect(api.stopAccountBoost).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
     expect(within(card("spare")).getByRole("button", { name: "Boost spare" })).toBeTruthy()
+  })
+
+  it("gives an opencode account no control, even when it is named like the default login", async () => {
+    const opencodeAccount = account("claude", "oc-claude", { name: "opencode", provider: "openrouter" })
+    show({ claude: [account("claude", "claude")], opencode: [opencodeAccount] }, { boost: null, accounts }, { claude: engine("claude"), opencode: engine("opencode") })
+    expect(await within(card("Claude")).findByRole("button", { name: "Boost claude" })).toBeTruthy()
+    expect(within(card("oc-claude")).queryByRole("button")).toBeNull()
+    expect(document.querySelectorAll("[data-account-boost]")).toHaveLength(1)
   })
 
   it("leaves the cards as they were when the gateway has no boost route", async () => {
