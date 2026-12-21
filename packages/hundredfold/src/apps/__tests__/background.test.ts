@@ -89,6 +89,31 @@ describe("the background task", () => {
     await until(() => starts("bg-off") === 2);
   });
 
+  it("has its shared data again when the app is turned off and on", async () => {
+    const h = harness();
+    h.put("bg-shared", {
+      "app.ts": `
+import { shared } from "@hundredfold/app"
+export const printer = shared.value("printer", { online: false })
+export const background = {
+  async start(ctx) {
+    await printer.set({ online: !printer.get().online })
+    await ctx.storage.set("starts", ((await ctx.storage.get("starts")) ?? 0) + 1)
+    while (!ctx.signal.aborted) await ctx.sleep(10_000)
+  },
+}
+`,
+    });
+    await h.runtime.start();
+    await until(() => starts("bg-shared") === 1);
+    for (const enabled of [false, true]) {
+      h.config.apps = decidedAppLists(h.config.apps, "bg-shared", enabled);
+      await h.runtime.decided("bg-shared", enabled);
+    }
+    await until(() => starts("bg-shared") === 2);
+    expect(await status(h, "bg-shared")).toEqual({ state: "running", restarts: 0 });
+  });
+
   it("is started again on new code after an edit", async () => {
     const h = harness();
     h.put("bg-edit", { "app.ts": TICKING });

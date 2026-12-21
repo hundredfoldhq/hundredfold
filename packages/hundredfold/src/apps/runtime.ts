@@ -199,8 +199,9 @@ export class AppRuntime {
     }
     const state = this.states.get(id);
     if (state) this.states.set(id, { ...state, enabled, unstable: false });
-    this.syncBackground(id);
     this.options.emit("apps:changed", { id });
+    // Read afresh, which declares its shared data again, before its background task is started on it.
+    if (enabled) await this.state(id);
   }
 
   async deleteData(id: string): Promise<void> {
