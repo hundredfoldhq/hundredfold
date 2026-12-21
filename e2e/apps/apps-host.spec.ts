@@ -188,12 +188,9 @@ test('Settings › Navigation: pin an app to the phone bar, a fifth goes to More
     const bar = phone.getByRole('navigation', { name: 'Primary' })
     const rows = phone.getByRole('list', { name: 'bottom bar', exact: true }).getByRole('listitem')
     const add = phone.getByRole('combobox', { name: 'Add to the bottom bar' })
-    const kitchen = rows.filter({ hasText: 'Kitchen timer' })
-    // Four are on the bar already, so the app is the fifth until it is moved up.
+    // Three are on the bar by default, so the first app joins them and the second is the fifth.
     await add.selectOption({ label: 'Kitchen timer' })
-    await expect(kitchen).toContainText('on More')
-    await phone.getByRole('button', { name: 'Move Kitchen timer up in the bottom bar' }).click()
-    await expect(kitchen).not.toContainText('on More')
+    await expect(rows.filter({ hasText: 'Kitchen timer' })).not.toContainText('on More')
     await expect(bar.locator('[data-app-icon="kitchen-timer"]')).toBeVisible()
     await add.selectOption({ label: 'Unit converter' })
     await expect(rows.filter({ hasText: 'Unit converter' })).toContainText('on More')

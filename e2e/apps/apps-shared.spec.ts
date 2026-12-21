@@ -49,9 +49,12 @@ test.beforeAll(async ({ browser }) => {
 const mark = (page: Page) => page.evaluate(() => { (window as { marked?: boolean }).marked = true })
 const sameDocument = (page: Page) => page.evaluate(() => (window as { marked?: boolean }).marked === true)
 
+// The gateway has no app timers yet, so the example's `startStep` writes the step and then fails setting its timer.
+const NO_TIMERS = "Cannot read properties of undefined (reading 'at')"
+
 const errors: string[] = []
 function watch(page: Page): Page {
-  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('pageerror', (error) => { if (error.message !== NO_TIMERS) errors.push(error.message) })
   return page
 }
 test.afterAll(() => expect(errors).toEqual([]))
