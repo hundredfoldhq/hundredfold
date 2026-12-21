@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { CREDENTIAL_HEADERS } from "../shared/credential-headers.js";
 import { initDb } from "../shared/db.js";
 import { hideSecretValue, scrubSecretValues } from "../shared/secret-values.js";
 
@@ -10,9 +11,6 @@ import { hideSecretValue, scrubSecretValues } from "../shared/secret-values.js";
 export const HISTORY_CALLS = 100;
 export const HISTORY_MS = 14 * 24 * 60 * 60_000;
 export const HISTORY_BODY_BYTES = 64 * 1024;
-
-/** The Cloudflare Access ones are credentials too: `/mcp` accepts its assertion, and any session may read history. */
-const MASKED_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "cf-access-jwt-assertion", "cf-access-client-secret"]);
 
 export interface WebhookSecret {
   secret: string;
@@ -74,7 +72,7 @@ export interface NewCall {
 }
 
 function maskedHeaders(headers: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, MASKED_HEADERS.has(name.toLowerCase()) ? "[masked]" : value]));
+  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, CREDENTIAL_HEADERS.has(name.toLowerCase()) ? "[masked]" : value]));
 }
 
 /** The first 64 KB of the body as text, secrets taken out of the whole of it first so no part of one is left at the cut. */

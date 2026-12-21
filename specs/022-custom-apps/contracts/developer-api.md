@@ -487,7 +487,7 @@ the headers left out, not their values, are logged.
 
 | Status | When |
 | --- | --- |
-| 404 | a wrong secret, an unknown or disabled app, an unknown webhook, an app that does not load or is unstable: all the same answer, and none starts a worker. A wrong or unknown address builds nothing either; the right address of an app that does not load may build it again, as any request for that app does |
+| 404 | a wrong secret, an unknown or disabled app, an unknown webhook, an app that does not load or is unstable: all the same answer. A wrong or unknown address starts no worker and no build, and none of these starts a worker |
 | 413 | a body over 1 MB, counted as it arrives |
 | 429 | past 60 calls a minute for the app, with `Retry-After: 60`; a wrong secret does not count |
 | 500 | the handler threw; the detail goes to the log |
@@ -495,10 +495,19 @@ the headers left out, not their values, are logged.
 | 504 | the handler passed the 30 second call cap |
 
 **History** (spec FR-039): Settings › Apps › the app › Webhooks, or
-`hundredfold app <id> webhooks --history <name> [--json]`. A call with a right secret that reaches the app is kept,
-`Authorization`, `Proxy-Authorization`, `Cookie`, `Cf-Access-Jwt-Assertion` and `Cf-Access-Client-Secret` masked, the body
-cut at 64 KB. Of the calls refused by the rate cap,
-one a minute for each webhook is kept, without its body, so a flood cannot push out the real calls.
+`hundredfold app <id> webhooks --history <name> [--json]`. A call with a right secret that reaches the app is kept, its
+credential headers masked and its body cut at 64 KB. Of the calls refused by the rate cap, one a minute for each webhook
+is kept, without its body, so a flood cannot push out the real calls.
+
+**Credential headers.** Every header the gateway itself accepts as a credential or as proof of who is asking is masked,
+and `Proxy-Authorization` with them: any session may read a history. They are:
+
+- `Authorization`, `Proxy-Authorization`, `Cookie`
+- `Cf-Access-Jwt-Assertion`, `Cf-Access-Client-Id`, `Cf-Access-Client-Secret`
+- `X-Hundredfold-Session-Capability`, `X-Hundredfold-Caller-Session`, `X-Hundredfold-Bootstrap-Grant`,
+  `X-Hundredfold-Hook-Secret`, `X-Hundredfold-Act-As`, `X-Hundredfold-Delivery`, in every spelling the gateway accepts
+
+A header the gateway starts to accept joins the list.
 
 **The secret** is written to no log, notice or history row: where a caller sends it back, it is stored and shown as
 `***`. This applies only to what is kept or shown, never to what the handler gets.

@@ -319,6 +319,30 @@ describe("the history", () => {
   });
 });
 
+describe("credential headers", () => {
+  it("are all masked in the history, under every spelling the gateway accepts, and all reach the handler", async () => {
+    const id = await app();
+    const hook = await address(id, "echo");
+    const { wireHeaderAliases } = await import("../../shared/wire-names.js");
+    const { CALLER_SESSION_HEADER, CALLER_SESSION_CAPABILITY_HEADER } = await import("../../mcp/identity.js");
+    const { ACT_AS_HEADER, LOCAL_BOOTSTRAP_GRANT_HEADER } = await import("../auth.js");
+    const { DELIVERY_ID_HEADER } = await import("../own-delivery.js");
+    const names = [
+      "authorization", "proxy-authorization", "cookie", "cf-access-jwt-assertion", "cf-access-client-id", "cf-access-client-secret",
+      // What the readers of credentials read: each must be on the one list.
+      CALLER_SESSION_HEADER, CALLER_SESSION_CAPABILITY_HEADER, ACT_AS_HEADER, LOCAL_BOOTSTRAP_GRANT_HEADER, DELIVERY_ID_HEADER,
+      ...["session-capability", "caller-session", "bootstrap-grant", "hook-secret", "act-as", "delivery"].flatMap((suffix) => wireHeaderAliases(suffix)),
+    ];
+    const headers = Object.fromEntries(names.map((name) => [name, "hunter2"]));
+    const got = JSON.parse((await send(hook, { headers })).body.toString()) as { headers: Record<string, string> };
+    expect(got.headers).toMatchObject(headers);
+    const [summary] = await history(id, "echo");
+    const kept = await wholeCall(id, "echo", summary!.id);
+    expect(kept.headers).toMatchObject(Object.fromEntries(names.map((name) => [name, "[masked]"])));
+    expect(JSON.stringify(kept)).not.toContain("hunter2");
+  });
+});
+
 describe("the secret", () => {
   it("is in no log line, notice or history row, even when the caller sends it back", async () => {
     const id = await app();

@@ -132,8 +132,9 @@ export default defineConfig(() => {
             // route resolves to the same index, and a per-URL cache would make
             // /todos offline depend on having visited /todos while online.
             {
+              // Nor a webhook's address: its reply is whatever an app wrote, and would be kept as the dashboard.
               urlPattern: ({ request, url }: { request: Request; url: URL }) =>
-                request.mode === 'navigate' && !url.pathname.startsWith('/api/'),
+                request.mode === 'navigate' && !url.pathname.startsWith('/api/') && !url.pathname.startsWith('/hooks/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: `${CODENAME}-app-shell`,
