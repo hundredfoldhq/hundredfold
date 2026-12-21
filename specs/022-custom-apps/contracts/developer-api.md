@@ -343,7 +343,7 @@ the gateway's existing auth.
 
 | Method and path | Body | Response |
 | --- | --- | --- |
-| `GET /api/apps` | | `[{ id, name, version, enabled, status, error?, functions: [{ name, help }] }]` |
+| `GET /api/apps` | | `[{ id, name, version, enabled, status, error?, functions: [{ name, help, input }] }]` (`input` is the printed input shape, section 3; internal functions are not listed) |
 | `GET /api/apps/<id>` | | the row above plus `skill`, `shared: [{ key, kind }]`, `exports: [...]` |
 | `POST /api/apps/<id>/call/<fn>` | the function's input as JSON | `200 { result }`; `4xx/5xx { error: { app, fn, code, message } }` |
 | `GET /api/apps/<id>/shared/<key>` | | `{ key, kind, value, version }` |
@@ -360,8 +360,8 @@ type SharedChange =
   | { key: string; op: 'remove'; id: string; version: number }
   | { key: string; op: 'move'; id: string; toIndex: number; version: number }
   | { key: string; op: 'clear'; version: number }
-  | { key: string; op: 'set'; mapKey: string; value: unknown; version: number }          // map
-  | { key: string; op: 'delete'; mapKey: string; version: number }
+  | { key: string; op: 'mapSet'; mapKey: string; value: unknown; version: number }       // map
+  | { key: string; op: 'mapDelete'; mapKey: string; version: number }
 ```
 
 Who is calling travels in headers, never in the body, which is only the function's input. `X-Hundredfold-Caller-Kind` is
