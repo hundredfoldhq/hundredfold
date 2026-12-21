@@ -109,7 +109,8 @@ async function checkTab() {
   const panel = await screen.findByTestId("task-attachments")
   // The badge counts current files, and the panel lists exactly those: three chips or tiles, the older version apart.
   const group = within(panel).getByTestId("attachment-comment-files")
-  expect(within(group).getByTestId("attachment-tile-wia_000000000003")).toBeTruthy()
+  expect(within(group).getByTestId("attachment-chip-wia_000000000003")).toBeTruthy()
+  expect(within(panel).getByTestId("attachment-tile-wia_000000000003")).toBeTruthy()
   expect(within(group).getByTestId("attachment-chip-wia_000000000002")).toBeTruthy()
   expect(within(group).getByTestId("attachment-chip-wia_000000000004")).toBeTruthy()
   expect(within(group).queryByTestId("attachment-chip-wia_000000000001")).toBeNull()

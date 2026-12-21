@@ -90,6 +90,7 @@ export function AttachmentTile({
   meta,
   action,
   dense,
+  landscape,
   testId,
 }: {
   attachment: WorkItemAttachmentWire
@@ -101,6 +102,8 @@ export function AttachmentTile({
   action?: ReactNode
   /** Feed chips are fixed-width and caption-light; item tiles fill their cell. */
   dense?: boolean
+  /** The Files tab's preview: a fixed-width box at the golden ratio that never shrinks, so a row of them scrolls instead of squeezing. */
+  landscape?: boolean
   testId?: string
 }) {
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
@@ -114,7 +117,7 @@ export function AttachmentTile({
     if (thumb.failed) failThumb.current()
   }, [thumb.failed])
   return (
-    <div className={`group/tile relative ${dense ? "w-[118px]" : ""}`}>
+    <div className={`group/tile relative ${landscape ? "w-[min(208px,72vw)] flex-none snap-start" : dense ? "w-[118px]" : ""}`}>
       <button
         type="button"
         data-testid={testId ?? `attachment-tile-${attachment.id}`}
@@ -128,7 +131,7 @@ export function AttachmentTile({
           <span
             role="img"
             aria-label={`${attachment.filename} preview unavailable`}
-            className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${dense ? "h-[70px]" : "aspect-[3/2]"}`}
+            className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${landscape ? "aspect-[1.618/1]" : dense ? "h-[70px]" : "aspect-[3/2]"}`}
           >
             <Play size={dense ? 20 : 26} filled aria-hidden className="ml-0.5" />
           </span>
@@ -139,7 +142,7 @@ export function AttachmentTile({
             loading="lazy"
             decoding="async"
             onError={() => video ? setPosterFailed(true) : preview.fail(attachment)}
-            className={`block w-full object-cover ${dense ? "h-[70px]" : "aspect-[3/2]"}`}
+            className={`block w-full object-cover ${landscape ? "aspect-[1.618/1]" : dense ? "h-[70px]" : "aspect-[3/2]"}`}
           />
         )}
         {video && !posterFailed && (

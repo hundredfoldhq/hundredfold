@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire } from "@/lib/api"
+import { preloadDialogPopup } from "@/components/ui/dialog"
 import { AttachmentsSection, currentFileCount } from "../task-page/attachments"
 
 /* The Files tab lists every file of the Todo: those on the Todo itself and those its comments carry. A comment file
@@ -46,12 +47,13 @@ afterEach(() => {
 })
 
 describe("the Files tab with comment files", () => {
-  it("lists files that are all on comments: images as tiles, the rest as openable chips", () => {
+  it("lists files that are all on comments: each on its own row, the image also previewed in the strip", () => {
     show([shot, notes])
     expect(screen.queryByTestId("attachment-strip")).toBeNull()
     const group = screen.getByTestId("attachment-comment-files")
-    expect(within(group).getByTestId("attachment-tile-wia_000000000001")).toBeTruthy()
+    expect(within(group).getByTestId("attachment-chip-wia_000000000001")).toBeTruthy()
     expect(within(group).getByTestId("attachment-chip-wia_000000000002").getAttribute("href")).toBe("/api/work-items/TSK-1/attachments/wia_000000000002")
+    expect(within(screen.getByTestId("attachment-previews")).getByTestId("attachment-tile-wia_000000000001")).toBeTruthy()
   })
 
   it("tells the Todo's own files from comment files, and each comment file leads to its comment", () => {
@@ -67,7 +69,7 @@ describe("the Files tab with comment files", () => {
 
   it("names a comment file as such even where the page offers no way to reach the comment", () => {
     show([notes])
-    expect(within(screen.getByTestId("attachment-comment-file-wia_000000000002")).getByText("From a comment")).toBeTruthy()
+    expect(within(screen.getByTestId("attachment-row-wia_000000000002")).getByText("From a comment")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /Go to the comment/ })).toBeNull()
   })
 
@@ -84,9 +86,11 @@ describe("the Files tab with comment files", () => {
     expect(onOpenComment).toHaveBeenCalledWith(COMMENT)
   })
 
-  it("removes a comment file as it removes a Todo's own file", () => {
+  it("removes a comment file as it removes a Todo's own file", async () => {
+    await preloadDialogPopup()
     const onRemove = show([own, notes])
     fireEvent.click(screen.getByTestId("attachment-remove-wia_000000000002"))
+    fireEvent.click(await screen.findByTestId("attachment-remove-confirm"))
     expect(onRemove).toHaveBeenCalledWith(notes)
   })
 

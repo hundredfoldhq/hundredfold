@@ -293,6 +293,28 @@ async function seedAttachments(baseUrl, token, todoId) {
   }
 }
 
+// A Todo with enough files to show the Files tab's rows and previews: several pictures (the strip scrolls),
+// three documents whose long names differ only at the end, and one file with an earlier version.
+async function seedFilesTab(baseUrl, token, todoId) {
+  const post = async (name, type, content) => {
+    const form = new FormData()
+    form.append('file', new File([content], name, { type }))
+    const res = await fetch(`${baseUrl}/api/work-items/${todoId}/attachments`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+    })
+    if (!res.ok) console.warn(`attachment ${name} skipped: ${res.status}`)
+  }
+  for (const [index, name] of ['home-screen.png', 'settings-page.png', 'checkout-step-one.png', 'checkout-step-two.png', 'order-summary.png', 'confirmation.png'].entries()) {
+    await post(name, 'image/png', gradientPng(960, 600, index))
+  }
+  const stem = 'Quarterly-planning-proposal-final-v3-with-review-comments'
+  for (const suffix of ['', '-second-pass', '-signed-copy']) await post(`${stem}${suffix}.pdf`, 'application/pdf', `%PDF-1.4 neutral fixture ${suffix}`)
+  await post('release-notes.md', 'text/markdown', '# Release notes\n\nFirst draft.\n')
+  await post('release-notes.md', 'text/markdown', '# Release notes\n\nSecond draft, with the changelog added.\n')
+}
+
 // Two sprints, one running with a Todo in it, so the planner has a list to show.
 async function seedSprints(call, todoIds) {
   const active = await call('POST', '/api/sprints', { name: 'Sprint 1', goal: 'Ship the release candidate' })
@@ -374,6 +396,7 @@ async function seedApi(baseUrl, repo) {
     await call('POST', '/api/work-items', { title, priority: 2, parentId: created[0], body: 'Neutral fixture used for interface captures.' })
   }
   await seedAttachments(baseUrl, token, created[0])
+  await seedFilesTab(baseUrl, token, created[1])
   await seedSprints(call, created).catch((err) => console.warn(`sprints skipped: ${err.message}`))
   const sessions = await call('GET', '/api/sessions')
   const list = Array.isArray(sessions) ? sessions : sessions.sessions ?? []
