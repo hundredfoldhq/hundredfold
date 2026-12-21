@@ -232,6 +232,17 @@ export const port = process.env.APP_PORT
     expect(result.exitCode).toBe(0);
   });
 
+  it("names a syntax error in a file the build never reaches, and sorts such problems without throwing", async () => {
+    const dir = folder({ "app.ts": `export const server = { async a() { return 1 } }\n`, "orphan.ts": `export const x = (\n` });
+    const result = await runAppCheck(dir, { json: true });
+    const errors = (JSON.parse(result.output) as { errors: Array<{ file: string; rule: string }> }).errors;
+    expect(result.exitCode).toBe(1);
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every((error) => error.file === "orphan.ts" && typeof error.rule === "string" && error.rule.length > 0)).toBe(true);
+    expect(errors.some((error) => error.rule === "hundredfold-app/parse")).toBe(true);
+    expect(result.output).not.toContain("undefined");
+  });
+
   it("reports a page that reaches a gateway-only file as an error with the chain, and --json parses", async () => {
     const dir = folder({
       "app.tsx": `import { print } from "./printer.server"\nexport default function Page() { return <div>{print()}</div> }`,

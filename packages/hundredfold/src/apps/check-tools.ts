@@ -32,6 +32,7 @@ export type PartResult = { problems: Problem[]; /** A part that ran with less th
 export const TYPE_CHECK = "type-check";
 export const LINT = "lint";
 const TOOL_RULE = "hundredfold-app/tool";
+const PARSE_RULE = "hundredfold-app/parse";
 const SERVER_FILE = /\.server\.[cm]?[jt]sx?$/;
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const COPIED_FILE = /\.(?:[cm]?[jt]sx?|json)$/;
@@ -326,7 +327,8 @@ function lintProblem(diagnostic: OxlintDiagnostic): Problem {
     file: diagnostic.filename.replaceAll("\\", "/"),
     line: span?.line ?? 1,
     column: span?.column ?? 1,
-    rule: code ? `${code[1]}/${code[2]}` : diagnostic.code,
+    // A syntax error has no rule code; it is the parser's, and gets one name so that every problem line has a rule.
+    rule: code ? `${code[1]}/${code[2]}` : diagnostic.code || PARSE_RULE,
     message: diagnostic.message,
   };
 }
