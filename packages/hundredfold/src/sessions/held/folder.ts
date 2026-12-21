@@ -52,11 +52,15 @@ function ensureRoot(): string {
 
 /** Whether the root is there and ours, without making it. */
 function rootUsable(): boolean {
+  const dir = root();
+  let problem: string | undefined;
   try {
-    return rootProblem(root()) === undefined;
+    problem = rootProblem(dir);
   } catch {
     return false;
   }
+  if (problem) logger.warn(`Held sessions' folder ${dir} refused, so nothing under it is removed: ${problem}`);
+  return problem === undefined;
 }
 
 /** Where a held session's folder is, whether or not it has been made. */
