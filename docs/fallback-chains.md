@@ -619,8 +619,7 @@ boost ends.
   while a boost is on, its new sessions start on the boosted account instead. A session pinned to the account records `transportMeta.accountPick` with
   `reason: "boost"`, which the chat's fallback chip shows as "Chosen by the account boost".
 - **Which not.** Sessions that exist (they never move); a session whose engine, model or profile the caller named
-  (including `claude:<name>`, `claude:@own` and a Todo's engine override); an agent on another host; an agent confined
-  to a department; an agent whose own login is a named profile when the boost is the default login; an agent on another
+  (including `claude:<name>`, `claude:@own` and a Todo's engine override); an agent on another host; an agent whose own login is a named profile when the boost is the default login; an agent on another
   engine that carries `cliFlags`, which are written for its own engine; and any session while the boosted account is at
   its limit (the boost stays on its clock and applies again if the account reopens before it ends). Those start as
   they always did, and the normal fallback applies to a boosted session that later hits a limit.

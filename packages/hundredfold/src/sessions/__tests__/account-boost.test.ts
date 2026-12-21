@@ -117,8 +117,8 @@ describe("boostRouteAtCreation: where it must not", () => {
     expect(route({ employee: agent({ remoteHost: "build.example", remoteUser: "ops" } as Partial<Employee>) })).toBeUndefined();
   });
 
-  it("leaves an agent confined to a department alone: its allowance is its own", () => {
-    expect(route({ employee: agent({ name: "lab-dev", department: "lab" }) })).toBeUndefined();
+  it("boosts an agent confined to a department like any other: it runs on Claude only", () => {
+    expect(route({ employee: agent({ name: "lab-dev", department: "lab" }) })).toMatchObject({ engine: "claude", moved: false, claudeConfigDir: DIR_SPARE });
   });
 
   it("cannot put an agent whose own login is a named profile on the default login", () => {
