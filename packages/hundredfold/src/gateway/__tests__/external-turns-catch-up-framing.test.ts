@@ -249,6 +249,27 @@ describe("a transcript user entry framed by the gateway's catch-up", () => {
       expect(rows(session.id)).toEqual([["user", "fix the parser"], ["assistant", "Done."], ["user", "carry on"], ["assistant", "All good now."]]);
     });
 
+    it("is not stored twice when a later message was stored before the sync", () => {
+      const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:later-message", prompt: "test" });
+      reg.insertMessage(session.id, "user", "fix the parser");
+      reg.insertMessage(session.id, "user", "carry on");
+      const framedAt = reg.getMessages(session.id).at(-1)!.timestamp + 1_000;
+      reg.insertMessageAfter(session.id, "assistant", "All set, tests pass.", framedAt + 1_500);
+      reg.insertMessageAfter(session.id, "user", "next", framedAt + 3_000);
+      const file = path.join(tmp, "transcript-later-message.jsonl");
+      fs.writeFileSync(file, [
+        { type: "user", text: hopPrompt(session.id), ts: new Date(framedAt).toISOString() },
+        { type: "assistant", text: "All set, tests pass.", ts: new Date(framedAt + 1_000).toISOString() },
+      ].map((entry) => JSON.stringify({
+        type: entry.type, timestamp: entry.ts, isSidechain: false, message: { role: entry.type, content: [{ type: "text", text: entry.text }] },
+      })).join("\n") + "\n");
+      reg.updateSession(session.id, { transportMeta: { transcriptSyncedThrough: new Date(framedAt - 500).toISOString() } as never });
+
+      expect(ext.syncExternalTurn(session.id, () => {}, { hook_event_name: "Stop", transcript_path: file, last_assistant_message: "All set, tests pass." })).toBe(0);
+
+      expect(rows(session.id)).toEqual([["user", "fix the parser"], ["user", "carry on"], ["assistant", "All set, tests pass."], ["user", "next"]]);
+    });
+
     it("answers a message from another session as the message it answers", () => {
       const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:relay", prompt: "test" });
       reg.insertMessage(session.id, "user", "review round three");

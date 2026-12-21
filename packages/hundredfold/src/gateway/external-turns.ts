@@ -65,10 +65,11 @@ export interface TranscriptTailEntry {
   /** Same timestamp, original ISO form (becomes the new anchor). */
   timestampIso: string;
   /**
-   * The newest user entry before this one is a prompt the gateway framed for the engine (a hop, an engine switch):
-   * it is not read as a message, but this entry answers the message that framing carried, which is stored already.
+   * The newest user entry before this one is a prompt the gateway framed for the engine (a hop, an engine switch),
+   * written at this time (epoch ms): it is not read as a message, but this entry answers the message that framing
+   * carried, which was stored before the framing was written.
    */
-  answersFramedPrompt?: boolean;
+  answersFramedPromptAtMs?: number;
 }
 
 function isControlText(content: string): boolean {
@@ -171,8 +172,8 @@ export function readTranscriptTail(transcriptPath: string, sinceMs: number): Tra
     return null;
   }
   const entries: TranscriptTailEntry[] = [];
-  // Whether the newest user entry so far, read from before the anchor too, is a framed prompt.
-  let framed = false;
+  // When the newest user entry so far, read from before the anchor too, is a framed prompt: its timestamp.
+  let framedAtMs: number | undefined;
   for (const line of raw.split("\n")) {
     const t = line.trim();
     if (!t) continue;
@@ -184,9 +185,9 @@ export function readTranscriptTail(transcriptPath: string, sinceMs: number): Tra
     if (!Number.isFinite(ms)) continue;
     if (ms <= sinceMs && obj.type !== "user") continue;
     const read = readTranscriptEntry(obj);
-    if (read && obj.type === "user") framed = read === "framed";
+    if (read && obj.type === "user") framedAtMs = read === "framed" ? ms : undefined;
     if (ms <= sinceMs || !read || read === "framed") continue;
-    entries.push({ ...read, timestampMs: ms, timestampIso: iso, ...(framed && read.role === "assistant" ? { answersFramedPrompt: true } : {}) });
+    entries.push({ ...read, timestampMs: ms, timestampIso: iso, ...(framedAtMs !== undefined && read.role === "assistant" ? { answersFramedPromptAtMs: framedAtMs } : {}) });
   }
   return entries;
 }
@@ -288,10 +289,15 @@ function rolesCompatible(message: SessionMessage, entry: TranscriptTailEntry): b
   return message.role === "notification" && entry.role === "user" && isInternalNotificationPrompt(entry.content);
 }
 
-/** The rows after the newest message a turn answers: a user message, or one from another session. */
-function rowsSinceAnsweredMessage(rows: SessionMessage[]): SessionMessage[] {
+/**
+ * The rows after the message a framed prompt answered: the newest message a turn answers (a user message, or one from
+ * another session) stored no later than the framing was written. A message stored since then came after the framing,
+ * so it cannot be the one it carried.
+ */
+function rowsSinceAnsweredMessage(rows: SessionMessage[], framedAtMs: number): SessionMessage[] {
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]!;
+    if (row.timestamp > framedAtMs) continue;
     const kind = row.meta?.["kind"];
     if (row.role === "user" || (row.role === "notification" && typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind))) return rows.slice(i + 1);
   }
@@ -494,7 +500,8 @@ export function syncExternalTurn(
   const stored = getMessages(sessionId);
   // A reply to a framed prompt has no user entry of its own to anchor it among the stored rows, so a short or repeated
   // reply ("Done.") would match an older one and be lost, or overwrite it. Only the rows since the message it answers count.
-  const existing = tail[0]?.answersFramedPrompt ? rowsSinceAnsweredMessage(stored) : stored;
+  const framedAtMs = tail[0]?.answersFramedPromptAtMs;
+  const existing = framedAtMs !== undefined ? rowsSinceAnsweredMessage(stored, framedAtMs) : stored;
   const matchedPersistedTurn = findPersistedSequence(existing, tail);
   if (matchedPersistedTurn) {
     // run() already stored this turn — overwrite any truncated row with the
