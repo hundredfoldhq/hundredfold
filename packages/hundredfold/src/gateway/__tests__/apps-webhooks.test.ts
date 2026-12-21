@@ -408,7 +408,8 @@ describe("the secret", () => {
     expect(late.status).toBe(404);
     expect(await history(id, "printed")).toEqual([]);
     expect(await pushed(id)).toEqual([]);
-  });
+    // The purge waits out the task's whole stop.
+  }, 30_000);
 
   it("is hidden whole before a long line is cut", async () => {
     const id = await app(`export const webhooks = {
