@@ -150,8 +150,8 @@ export function PreferredTimeEditor({ view, zone, sheet, onPick, onTyped }: Edit
   const any = isAnyTime(flex)
   const problem = any ? undefined : timeProblem(time)
   const aim = (next: string) => { setTime(next); onTyped?.(typedPreferred(next, flex)) }
-  // Moving off any time with no time of day yet is not a time to clear: nothing is typed until one is.
-  const spread = (next: number) => { setFlex(next); onTyped?.(time === "" && !isAnyTime(next) ? undefined : typedPreferred(time, next)) }
+  // Moving off any time with no time of day yet is not a time to clear: nothing is typed until one is. A field emptied by hand is.
+  const spread = (next: number) => { setFlex(next); onTyped?.(isAnyTime(flex) && time === "" && !isAnyTime(next) ? undefined : typedPreferred(time, next)) }
   return (
     <>
       {!any && <FixedRow label="Around"><TimeField value={time} onChange={aim} data-testid="schedule-preferred-time" className={inputClass(sheet)} /></FixedRow>}

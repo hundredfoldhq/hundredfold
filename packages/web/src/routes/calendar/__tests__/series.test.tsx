@@ -291,6 +291,20 @@ describe("the series editor", () => {
     }))
   })
 
+  it("keeps a time emptied by hand as a clear when another flex is chosen, and closes the picker on it", async () => {
+    calls.patchSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [seriesFixture({ template: { title: "Weekly review", preferredTime: "12:30", preferredFlexMin: 60 } })])
+    const dialog = await openEditor(/Weekly review, repeating\./)
+    openRow(dialog, /^Preferred time/)
+    fireEvent.change(within(dialog).getByTestId("schedule-preferred-time"), { target: { value: "" } })
+    fireEvent.click(within(dialog).getByTestId("schedule-preferred-flex-120"))
+    fireEvent.pointerDown(document.body)
+    expect(within(dialog).getByRole("button", { name: "Preferred time, None" })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledTimes(1))
+    expect(calls.patchSeries.mock.calls[0]![1].template.preferredTime).toBeNull()
+  })
+
   it("takes what was chosen as any time that day when its picker is left, with no time typed", async () => {
     calls.createSeries.mockResolvedValue({ series: seriesFixture() })
     show(<SidebarDay />, [])

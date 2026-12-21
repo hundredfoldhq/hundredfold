@@ -231,7 +231,10 @@ const preferredRule: Rule = ({ patch, current, next }) => {
 };
 
 /** How far a preferred time may move is said of a Todo that has one, and is not cleared alone. */
-const preferredFlexRule: Rule = ({ patch, next }) => {
+const preferredFlexRule: Rule = ({ patch, current, next }) => {
+  // Any time that day holds a clock that is not a time of day: narrowing it alone would make it one.
+  if (typeof patch.preferredFlexMin === "number" && patch.preferredFlexMin !== ANY_TIME_FLEX && patch.preferredTime === undefined
+    && current.preferredTime === ANY_TIME_CLOCK && current.preferredFlexMin === ANY_TIME_FLEX) return invalid("preferredFlexMin needs a preferredTime: any time that day has none");
   if (typeof patch.preferredFlexMin === "number" && next.preferredTime === null) return invalid("preferredFlexMin needs a preferredTime");
   return patch.preferredFlexMin === null && patch.preferredTime === undefined ? invalid("preferredFlexMin is cleared with preferredTime") : undefined;
 };

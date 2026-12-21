@@ -1,4 +1,5 @@
 import { whyText } from "../calendar/not-scheduled.js";
+import { ANY_TIME_FLEX } from "../calendar/preferred-time.js";
 
 /** A calendar as an agent reads it: one line per item, in the calendar's own time zone (contracts/mcp-calendar.md). */
 
@@ -219,7 +220,7 @@ export function flexText(flexMin: unknown): string {
 
 /** A Todo's preferred time as one part of its line; false for a Todo with none. */
 const preferredPart = (view: Row): string | false =>
-  !!view.preferredTime && (view.preferredFlexMin === 1440 ? "preferred time any time that day" : `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`);
+  !!view.preferredTime && (view.preferredFlexMin === ANY_TIME_FLEX ? "preferred time any time that day" : `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`);
 
 /** A Todo's scheduling fields in one line. */
 export function scheduleText(view: Row): string {

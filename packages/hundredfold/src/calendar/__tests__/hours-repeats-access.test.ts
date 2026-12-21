@@ -243,6 +243,16 @@ describe("the calendar tool, repeating Todos", () => {
     const id = idOf(made);
     expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredTime: null } } })).not.toContain("any time that day");
     expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 30 } } })).toMatch(/needs a template.preferredTime/);
+    // Cleared, it takes any time that day again with none sent.
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("any time that day");
+    // A fixed time is let go of, as for a Todo.
+    expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00" } })).toMatch(/every day at 10:00/);
+    const again = await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } });
+    expect(again).toContain("any time that day");
+    expect(again).not.toContain("at 10:00");
+    // Held with the neutral clock, narrowing alone would make it a time of day: that is refused, and a time named with it is not.
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 60 } } })).toMatch(/any time that day has none/);
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredTime: "12:30", preferredFlexMin: 60 } } })).toContain("around 12:30, give or take 1 hour");
   });
 
   it("makes, lists, changes and clears a repeat under a Todo, which it names and which gives it its board", async () => {
