@@ -15,6 +15,7 @@ import { logger } from "../shared/logger.js";
 import { wireHeader } from "../shared/wire-names.js";
 import { readAppsConfig, writeAppEnabled, writeAppSettings } from "./apps-config.js";
 import { sendSharedKey, writeSharedKey } from "./apps-shared-api.js";
+import { sendCall, sendCalls, sendRotated, sendWebhooks } from "./apps-webhooks-api.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, serverError, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -42,7 +43,10 @@ const SETTINGS_ROUTE = "/api/apps/:id/settings";
 const SHARED_ROUTE = "/api/apps/:id/shared/:key";
 const DATA_ROUTE = "/api/apps/:id/data";
 const REVEAL_ROUTE = "/api/apps/:id/reveal";
+const WEBHOOKS_ROUTE = "/api/apps/:id/webhooks";
 const ROTATE_ROUTE = "/api/apps/:id/webhooks/:name/rotate";
+const CALLS_ROUTE = "/api/apps/:id/webhooks/:name/calls";
+const ONE_CALL_ROUTE = "/api/apps/:id/webhooks/:name/calls/:callId";
 
 const OPERATOR_ROUTES: ReadonlyArray<readonly [method: string, route: string, action: string]> = [
   ["PUT", SETTINGS_ROUTE, "app settings save"],
@@ -271,6 +275,29 @@ const reveal: Handler = async (request) => {
   request.res.end();
 };
 
+const listWebhooks: Handler = async (request) => {
+  if (!identified(request)) return;
+  const state = await installed(request);
+  if (state) sendWebhooks(request.req, request.res, state);
+};
+
+const rotateWebhook: Handler = async (request) => {
+  const state = await installed(request);
+  if (state) sendRotated(request.req, request.res, state, request.params.name!);
+};
+
+const listWebhookCalls: Handler = async (request) => {
+  if (!identified(request)) return;
+  const state = await installed(request);
+  if (state) sendCalls(request.res, state, request.params.name!, request.url.searchParams);
+};
+
+const readWebhookCall: Handler = async (request) => {
+  if (!identified(request)) return;
+  const state = await installed(request);
+  if (state) sendCall(request.res, state, request.params.name!, request.params.callId!);
+};
+
 const ROUTES: ReadonlyArray<readonly [method: string, route: string, handler: Handler]> = [
   ["GET", LIST_ROUTE, list],
   ["GET", APP_ROUTE, describe],
@@ -285,6 +312,10 @@ const ROUTES: ReadonlyArray<readonly [method: string, route: string, handler: Ha
   ["PUT", SETTINGS_ROUTE, writeSettings],
   ["DELETE", DATA_ROUTE, deleteData],
   ["POST", REVEAL_ROUTE, reveal],
+  ["GET", WEBHOOKS_ROUTE, listWebhooks],
+  ["POST", ROTATE_ROUTE, rotateWebhook],
+  ["GET", CALLS_ROUTE, listWebhookCalls],
+  ["GET", ONE_CALL_ROUTE, readWebhookCall],
 ];
 
 /** `matchRoute`, plus the one route whose tail is a path. */

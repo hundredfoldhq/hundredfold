@@ -9,7 +9,10 @@ import type { SharedChange, SharedSnapshot } from "./shared-types.js";
 export type Caller =
   | { kind: "page" }
   | { kind: "cli"; sessionId?: string }
-  | { kind: "http"; sessionId?: string };
+  | { kind: "http"; sessionId?: string }
+  /** Set by the gateway alone. */
+  | { kind: "webhook"; name: string }
+  | { kind: "background" };
 
 export type CallErrorCode = "not-found" | "failed" | "timeout" | "worker-stopped" | "backpressure" | "unstable" | "load-error";
 
@@ -34,6 +37,8 @@ export type ToWorker =
   | { type: "reply"; reqId: number; ok: true; value: unknown }
   | { type: "reply"; reqId: number; ok: false; error: { name: string; message: string; code?: string } }
   | { type: "shared"; change: SharedChange }
+  /** The app's settings as they are now, for a background task already running. */
+  | { type: "settings"; settings: Record<string, unknown> }
   /** Finish what is running, then say `drained`. */
   | { type: "drain" };
 

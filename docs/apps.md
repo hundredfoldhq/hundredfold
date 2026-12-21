@@ -372,8 +372,9 @@ Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, t
 
 - The request has `method`, `headers`, `query`, the raw `body` (1 MB at most) and, for a JSON body, `json`. The handler's `ctx` has everything a server function has; `ctx.caller` is `{ kind: 'webhook', name }`.
 - Return `{ status?, headers?, body? }`: an object body is sent as JSON, a string or bytes as given. Returning nothing answers 204. A thrown error answers 500 with no detail; the detail goes to the log.
-- An app takes 60 calls a minute (429 past it), and each has the 30 second limit.
-- The last 100 calls of each webhook are kept for 14 days, bodies cut at 64 KB, `Authorization` and `Cookie` masked: in Settings, or `hundredfold app <id> webhooks --history <name>`.
+- The address is on the gateway's own origin, so a reply cannot set a cookie or run as a page there. Every reply is sent with `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Of the headers you return, `Content-Type`, `Content-Disposition`, `Content-Language`, `Cache-Control` (`no-store` if you return none), `Expires`, `ETag`, `Last-Modified`, `Location`, `Retry-After`, `Allow` and `X-` headers a proxy does not act on are passed; any other is left out and named in the log.
+- An app takes 60 calls a minute (429 past it, one of which per minute is kept in the history), and each has the 30 second limit.
+- The last 100 calls of each webhook are kept for 14 days, bodies cut at 64 KB, `Authorization` and `Cookie` masked: in Settings, or `hundredfold app <id> webhooks --history <name>` (`--json` adds headers, query and body). A webhook's secret is written to no log, notice or history, where it shows as `***` even if a caller sends it back. A reverse proxy in front of the gateway keeps its own access log, which you have to configure yourself.
 
 ---
 
@@ -474,4 +475,4 @@ An internal or unknown function answers 404, as does a disabled app. Other route
 
 ## Data
 
-An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them.
+An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them, so its webhooks get new addresses.

@@ -1,0 +1,219 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { decidedAppLists } from "../config.js";
+import { appStorage } from "../storage.js";
+import { runtimeHarness, until } from "./runtime-harness.js";
+
+/** The background task (contract §7c, research R3), in real workers. */
+
+type Harness = ReturnType<typeof runtimeHarness>;
+const made: Harness[] = [];
+
+function harness(options?: Parameters<typeof runtimeHarness>[0]): Harness {
+  const one = runtimeHarness({ backgroundRestartBaseMs: 2, ...options });
+  made.push(one);
+  return one;
+}
+
+afterEach(async () => {
+  for (const one of made.splice(0)) await one.close();
+});
+
+/** Storage is the gateway's, so it outlives each worker: what a test reads a task by. Each test has its own app id. */
+const read = <T>(id: string, key: string) => appStorage(id).get(key) as T | undefined;
+const starts = (id: string) => read<number>(id, "starts") ?? 0;
+
+async function status(h: Harness, id: string) {
+  return (await h.runtime.describe(id))!.background!;
+}
+
+const counted = (body: string) => `
+export const settings = { name: { type: "text", label: "Name", default: "pot" } }
+export const server = {
+  async hang() { await new Promise(() => {}) },
+}
+export const background = {
+  async start(ctx) {
+    await ctx.storage.set("starts", ((await ctx.storage.get("starts")) ?? 0) + 1)
+    ${body}
+  },
+}
+`;
+
+/** Ticks until stopped, then says so. */
+const TICKING = counted(`
+    await ctx.storage.set("caller", ctx.caller)
+    while (!ctx.signal.aborted) {
+      await ctx.storage.set("seen", ctx.settings.name)
+      await ctx.sleep(10)
+    }
+    await ctx.storage.set("aborted", true)`);
+
+/** Ticks whatever it is told. */
+const DEAF = counted(`
+    for (;;) {
+      await ctx.storage.set("ticks", ((await ctx.storage.get("ticks")) ?? 0) + 1)
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }`);
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Whether nothing is ticking any more: a tick already on its way may still land just after the stop. */
+async function stoppedTicking(id: string): Promise<boolean> {
+  await wait(50);
+  const before = read<number>(id, "ticks");
+  await wait(100);
+  return read<number>(id, "ticks") === before;
+}
+
+describe("the background task", () => {
+  it("starts when the gateway does, as the background caller, and shows as running", async () => {
+    const h = harness();
+    h.put("bg-boot", { "app.ts": TICKING });
+    await h.runtime.start();
+    await until(() => read("bg-boot", "seen") === "pot");
+    expect(read("bg-boot", "caller")).toEqual({ kind: "background" });
+    expect(await status(h, "bg-boot")).toEqual({ state: "running", restarts: 0 });
+  });
+
+  it("is stopped through ctx.signal when the app is turned off, and starts again when it is turned on", async () => {
+    const h = harness();
+    h.put("bg-off", { "app.ts": TICKING });
+    await h.runtime.start();
+    await until(() => starts("bg-off") === 1);
+    h.config.apps = decidedAppLists(h.config.apps, "bg-off", false);
+    await h.runtime.decided("bg-off", false);
+    expect(read("bg-off", "aborted")).toBe(true);
+    expect(await status(h, "bg-off")).toEqual({ state: "stopped", restarts: 0 });
+    h.config.apps = decidedAppLists(h.config.apps, "bg-off", true);
+    await h.runtime.decided("bg-off", true);
+    await until(() => starts("bg-off") === 2);
+  });
+
+  it("is started again on new code after an edit", async () => {
+    const h = harness();
+    h.put("bg-edit", { "app.ts": TICKING });
+    await h.runtime.start();
+    await until(() => starts("bg-edit") === 1);
+    h.put("bg-edit", { "app.ts": TICKING.replace('"seen", ctx.settings.name', '"seen", "edited"') });
+    await h.runtime.refresh(["bg-edit"]);
+    await until(() => read("bg-edit", "seen") === "edited" && read("bg-edit", "aborted") === true);
+    expect(starts("bg-edit")).toBe(2);
+  });
+
+  it("reads settings saved while it runs, without a restart", async () => {
+    const h = harness();
+    h.put("bg-settings", { "app.ts": TICKING });
+    await h.runtime.start();
+    await until(() => read("bg-settings", "seen") === "pot");
+    h.config.apps = { ...h.config.apps, settings: { "bg-settings": { name: "pan" } } };
+    await h.runtime.reconcile();
+    await until(() => read("bg-settings", "seen") === "pan");
+    expect(starts("bg-settings")).toBe(1);
+  });
+
+  it("is left down after five restarts when it keeps crashing, and the row says why", async () => {
+    const h = harness();
+    h.put("bg-crash", { "app.ts": counted(`throw new Error("no printer")`) });
+    await h.runtime.start();
+    await until(() => starts("bg-crash") === 6);
+    await until(() => h.events.length > 0);
+    await wait(150);
+    expect(starts("bg-crash")).toBe(6);
+    expect(await status(h, "bg-crash")).toEqual({ state: "given-up", restarts: 5, error: "stayed down after 5 restarts: no printer" });
+  });
+
+  it("counts a start that returns while the app is on as a crash, and enabling again starts afresh", async () => {
+    const h = harness();
+    h.put("bg-returns", { "app.ts": counted("") });
+    await h.runtime.start();
+    await until(() => starts("bg-returns") === 6);
+    await wait(100);
+    expect((await status(h, "bg-returns")).error).toContain("returned while the app is still on");
+    await h.runtime.decided("bg-returns", true);
+    await until(() => starts("bg-returns") === 12);
+  });
+
+  it("waits out a task that ignores a stop for so long and no longer", async () => {
+    const h = harness({ stopTimeoutMs: 200 });
+    h.put("bg-deaf", { "app.ts": DEAF });
+    await h.runtime.start();
+    await until(() => (read<number>("bg-deaf", "ticks") ?? 0) > 2);
+    const before = Date.now();
+    h.config.apps = decidedAppLists(h.config.apps, "bg-deaf", false);
+    await h.runtime.decided("bg-deaf", false);
+    expect(Date.now() - before).toBeLessThan(2_000);
+    expect(await stoppedTicking("bg-deaf")).toBe(true);
+  });
+
+  it("gives a deaf task no longer than a stop when an edit replaces it", async () => {
+    const h = harness({ stopTimeoutMs: 200 });
+    h.put("bg-replace", { "app.ts": DEAF });
+    await h.runtime.start();
+    await until(() => (read<number>("bg-replace", "ticks") ?? 0) > 2);
+    h.put("bg-replace", { "app.ts": TICKING });
+    await h.runtime.refresh(["bg-replace"]);
+    await until(() => read("bg-replace", "seen") === "pot");
+    await wait(300);
+    expect(await stoppedTicking("bg-replace")).toBe(true);
+  });
+
+  it("is started again, and not counted, when another call ends its worker", async () => {
+    const h = harness({ callTimeoutMs: 300 });
+    h.put("bg-collateral", { "app.ts": TICKING });
+    await h.runtime.start();
+    await until(() => starts("bg-collateral") === 1);
+    await expect(h.call("bg-collateral", "hang")).rejects.toMatchObject({ code: "timeout" });
+    await until(() => starts("bg-collateral") === 2);
+    expect(await status(h, "bg-collateral")).toEqual({ state: "running", restarts: 0 });
+  });
+
+  it("stops with the app when its workers keep crashing under it", async () => {
+    const h = harness();
+    h.put("bg-unstable", { "app.ts": counted(`setTimeout(() => { throw new Error("loose end") }, 5); await ctx.sleep(10_000)`) });
+    await h.runtime.start();
+    await until(() => starts("bg-unstable") === 5);
+    await wait(200);
+    expect(starts("bg-unstable")).toBe(5);
+    expect((await h.runtime.describe("bg-unstable"))!.error).toBe("unstable");
+    expect(await status(h, "bg-unstable")).toEqual({ state: "stopped", restarts: 0 });
+  });
+
+  it("is given a stop, and its stop(), when the gateway stops", async () => {
+    const h = harness();
+    h.put("bg-shutdown", { "app.ts": `
+export const background = {
+  async start(ctx) {
+    globalThis.ctx = ctx
+    await ctx.storage.set("starts", 1)
+    while (!ctx.signal.aborted) await ctx.sleep(60_000)
+  },
+  async stop() { await globalThis.ctx.storage.set("released", true) },
+}
+` });
+    await h.runtime.start();
+    await until(() => starts("bg-shutdown") === 1);
+    const before = Date.now();
+    await h.runtime.stop();
+    expect(Date.now() - before).toBeLessThan(1_500);
+    expect(read("bg-shutdown", "released")).toBe(true);
+  });
+
+  it("starts again on the emptied data after its data is deleted", async () => {
+    const h = harness();
+    h.put("bg-purge", { "app.ts": TICKING });
+    await h.runtime.start();
+    await until(() => starts("bg-purge") === 1);
+    await h.runtime.deleteData("bg-purge");
+    await until(() => starts("bg-purge") === 1 && read("bg-purge", "seen") === "pot");
+    expect((await status(h, "bg-purge")).state).toBe("running");
+  });
+
+  it("does not start for an app that is off", async () => {
+    const h = harness();
+    h.put("bg-disabled", { "app.ts": TICKING });
+    h.config.apps = decidedAppLists(h.config.apps, "bg-disabled", false);
+    await h.runtime.start();
+    await wait(200);
+    expect(starts("bg-disabled")).toBe(0);
+  });
+});

@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import { logger } from "../shared/logger.js";
+import { BackgroundTasks, type WantedTask } from "./background.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { dropBuild, getBuild } from "./build.js";
 import { AppCallFailure } from "./call-failure.js";
@@ -19,6 +20,8 @@ import { handleRequest } from "./services.js";
 import { resolveSettings } from "./settings.js";
 import { SharedStore } from "./shared-store.js";
 import type { SharedFeed } from "./worker-instance.js";
+import { AppWebhooks } from "./webhooks.js";
+import type { WebhookInput } from "./webhook-wire.js";
 import { WorkerHost, type WorkerApp, type WorkerFailure } from "./worker-host.js";
 
 /**
@@ -38,6 +41,8 @@ export interface AppRuntimeOptions {
   moduleDir?: string;
   callTimeoutMs?: number;
   stopTimeoutMs?: number;
+  /** The first delay before a crashed background task is started again. */
+  backgroundRestartBaseMs?: number;
   /** Off for a caller that drives rescans itself. */
   watch?: boolean;
 }
@@ -56,6 +61,8 @@ export class AppRuntime {
   readonly appsDir: string;
   /** Every app's shared data. Routes and sockets reach it through `sharedFor`. */
   readonly shared = new SharedStore();
+  readonly webhooks = new AppWebhooks();
+  private readonly background: BackgroundTasks;
   private readonly dataDir: string;
   private readonly moduleDir: string;
   private readonly host: WorkerHost;
@@ -72,6 +79,7 @@ export class AppRuntime {
     this.appsDir = options.appsDir ?? APPS_DIR;
     this.dataDir = options.dataDir ?? APP_DATA_DIR;
     this.moduleDir = options.moduleDir ?? APP_MODULES_DIR;
+    this.background = new BackgroundTasks({ onChange: (id) => this.backgroundChanged(id), restartBaseMs: options.backgroundRestartBaseMs });
     this.host = new WorkerHost({
       entry: options.workerEntry ?? new URL("./worker/entry.js", import.meta.url),
       handle: (appId, op, args) => (op === "shared.write" ? this.shared.apply(appId, String(args[0]), args[1]) : handleRequest(appId, op, args)),
@@ -86,6 +94,7 @@ export class AppRuntime {
     if (this.options.hostGateway) setHostGateway("app", this.options.hostGateway);
     // Before anything is awaited: a call arriving while the gateway starts writes its worker's modules here.
     rmSync(this.moduleDir, { recursive: true, force: true });
+    this.webhooks.start();
     if (this.options.watch !== false) {
       const watcher = await watchApps((ids) => void this.refresh(ids).catch((err) => logger.error(`Apps rescan failed: ${err instanceof Error ? err.message : err}`)), { root: this.appsDir });
       if (this.stopped) return watcher.close();
@@ -100,6 +109,8 @@ export class AppRuntime {
     this.stopped = true;
     await this.watcher?.close();
     this.watcher = null;
+    this.webhooks.stop();
+    this.background.stopAll();
     await this.host.stopAll();
     if (this.options.hostGateway) setHostGateway("app", null);
   }
@@ -130,13 +141,30 @@ export class AppRuntime {
     const { state, built } = await this.running(id);
     // Only what the description lists: a member added to `server` by other code is not callable.
     if (!built.description.functions.some((entry) => entry.name === fn && !entry.internal)) throw new AppCallFailure("not-found", `"${id}" has no function "${fn}"`);
-    const settings = resolveSettings(settingsSchema(state), appSettings(id, this.options.getConfig()));
+    const settings = this.settingsOf(state);
     try {
       return await this.host.call(this.workerApp(state), { fn, input, caller, settings });
     } catch (err) {
       if (err instanceof AppCallFailure) logger.warn(`App "${id}" function "${fn}" failed (${err.code}): ${err.message}${err.trace ? `\n${err.trace}` : ""}`);
       throw err;
     }
+  }
+
+  /** Whether a webhook can be reached: its app is on and loads, and declares it. Starts no worker. */
+  async hasWebhook(id: string, name: string): Promise<boolean> {
+    const state = await this.state(id);
+    if (!state?.enabled || errorOf(state) !== null) return false;
+    return builtOf(state)?.description.webhooks.some((hook) => hook.name === name) ?? false;
+  }
+
+  /** Run a webhook's handler; its reply as JSON text. */
+  async webhook(id: string, name: string, input: WebhookInput): Promise<string> {
+    const { state } = await this.running(id);
+    return this.host.call(this.workerApp(state), { fn: name, input, caller: { kind: "webhook", name }, settings: this.settingsOf(state) });
+  }
+
+  isOn(id: string): boolean {
+    return isAppEnabled(id, this.options.getConfig());
   }
 
   /** The store, for a route or socket of an app that is on and loads: its keys are declared by the time this returns. */
@@ -152,18 +180,26 @@ export class AppRuntime {
       const enabled = isAppEnabled(state.app.id, config);
       if (enabled !== state.enabled) await this.decided(state.app.id, enabled);
     }
+    for (const id of this.background.ids()) {
+      const state = this.states.get(id);
+      if (state) this.host.update(id, this.settingsOf(state));
+    }
   }
 
   /** The operator or an agent turned an app on or off. */
   async decided(id: string, enabled: boolean): Promise<void> {
-    if (enabled) this.host.reset(id);
-    else {
+    if (enabled) {
+      this.host.reset(id);
+      this.background.reset(id);
+    } else {
+      this.background.drop(id);
       await this.host.stop(id, "disable");
       // Unless it was turned on again while its calls finished.
       if (!isAppEnabled(id, this.options.getConfig())) this.shared.drop(id);
     }
     const state = this.states.get(id);
     if (state) this.states.set(id, { ...state, enabled, unstable: false });
+    this.syncBackground(id);
     this.options.emit("apps:changed", { id });
   }
 
@@ -171,6 +207,7 @@ export class AppRuntime {
     const before = this.holds.get(id);
     const deletion = (async () => {
       await before;
+      this.background.drop(id);
       await this.host.stop(id, "data-delete");
       // Dropped even if the folder cannot be removed: the rows are gone, and sockets reopen on what is there now.
       await deleteAppData(id, this.dataDir).finally(() => this.shared.drop(id));
@@ -182,6 +219,9 @@ export class AppRuntime {
       });
     this.holds.set(id, hold);
     await deletion;
+    // A background task starts again on the emptied data.
+    await hold;
+    if (!this.stopped && this.states.get(id)?.background) await this.state(id);
   }
 
   private async running(id: string) {
@@ -216,6 +256,7 @@ export class AppRuntime {
   }
 
   private async forget(id: string): Promise<void> {
+    this.background.drop(id);
     this.states.delete(id);
     dropBuild(id);
     await this.host.stop(id, "disable");
@@ -241,8 +282,34 @@ export class AppRuntime {
     state.unstable = this.host.isUnstable(id);
     this.recorded.set(id, ticket);
     this.states.set(id, state);
+    this.webhooks.declare(id, builtOf(state)?.description.webhooks.map((hook) => hook.name) ?? []);
+    this.syncBackground(id);
     if (previous && JSON.stringify(rowOf(previous)) !== JSON.stringify(rowOf(state))) this.options.emit("apps:changed", { id });
     return state;
+  }
+
+  private settingsOf(state: AppState): Record<string, unknown> {
+    return resolveSettings(settingsSchema(state), appSettings(state.app.id, this.options.getConfig()));
+  }
+
+  /** The app's background task as it should be now: running for an app that is on, loads and has one. */
+  private syncBackground(id: string): void {
+    const state = this.states.get(id);
+    const wanted = state && !this.stopped && !this.holds.has(id) ? this.taskOf(state) : null;
+    this.background.sync(id, wanted);
+    if (state && wanted) state.background = this.background.status(id);
+  }
+
+  private taskOf(state: AppState): WantedTask | null {
+    if (!state.enabled || errorOf(state) !== null || !builtOf(state)?.description.has.background) return null;
+    const run = async () => this.host.call(this.workerApp(state), { fn: "start", input: null, caller: { kind: "background" }, settings: this.settingsOf(state) });
+    return { build: this.keyOf(state), run };
+  }
+
+  private backgroundChanged(id: string): void {
+    const state = this.states.get(id);
+    if (state) state.background = this.background.status(id);
+    this.options.emit("apps:changed", { id });
   }
 
   private keyOf(state: AppState): string {
@@ -267,6 +334,7 @@ export class AppRuntime {
   private markUnstable(id: string): void {
     const state = this.states.get(id);
     if (state) this.states.set(id, { ...state, unstable: true });
+    this.background.drop(id);
     logger.warn(`App "${id}" is unstable and will not be started until it is edited or enabled again`);
     this.options.emit("apps:changed", { id });
   }

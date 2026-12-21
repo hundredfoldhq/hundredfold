@@ -6,6 +6,7 @@ import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
 import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http.js";
+import { handleHook, HOOKS_PREFIX } from "./hooks-api.js";
 import { adoptLegacyHeaders, wireHeaderDisplayAliases } from "../shared/wire-names.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { handleMemberRequest, isApiTarget } from "../accounts/member-router.js";
@@ -123,7 +124,7 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 
 /**
  * The gateway's HTTP request handler: the remote MCP connector paths (their own
- * auth), then CORS, then the `OPTIONS` short-circuit, then the member branch,
+ * auth), then apps' webhooks (their secret address), then CORS, then the `OPTIONS` short-circuit, then the member branch,
  * then the auth gate, then the connector status read, then the `/api/` dispatch,
  * then static files.
  *
@@ -146,6 +147,8 @@ export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependenc
     // browser may reach it (FR-007) and its credential is the Access assertion, never the token.
     const remote = remoteMcp.handle(req, res);
     if (remote !== false) return remote;
+    // Webhooks likewise: no login and no CORS, the secret in the address is the credential.
+    if (url.startsWith(HOOKS_PREFIX)) return handleHook(req, res);
     const corsAllowed = setCorsHeaders(req, res);
 
     if (url.startsWith("/api/") && !corsAllowed) {

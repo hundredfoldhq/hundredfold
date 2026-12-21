@@ -8,6 +8,7 @@ import { readEnv } from "../shared/codename-env.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { wireHeader } from "../shared/wire-names.js";
 import { parseInput } from "./app-input.js";
+import { webhooks } from "./app-webhooks.js";
 import { readSnapshot } from "./app-state.js";
 
 /**
@@ -29,6 +30,7 @@ const USAGE = `Usage:
   hundredfold app <id> help
   hundredfold app <id> <function> [--name value ...] | --json '<input>'
   hundredfold app <id> state [key]
+  hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]
   hundredfold app <id> purge --yes`;
 
 /** A failure the command ends on, as its one line. */
@@ -161,11 +163,11 @@ async function state(io: AppCliIo, id: string, args: string[]): Promise<void> {
 }
 
 async function purge(io: AppCliIo, id: string, args: string[]): Promise<void> {
-  if (args.length !== 1 || args[0] !== "--yes") throw new CliError(`${id} purge: this deletes the app's stored data; run it again with --yes`);
+  if (args.length !== 1 || args[0] !== "--yes") throw new CliError(`${id} purge: this deletes the app's stored data and webhook history, and changes its webhook addresses; run it again with --yes`);
   const reply = await request(io, "DELETE", route(id, "/data"));
   if (reply.status === 404) throw new CliError(`${id} purge: no app "${id}" is installed`);
   if (reply.status !== 204) throw new CliError(`${id} purge: ${reasonOf(reply)}`);
-  io.out(`${id}: stored data deleted`);
+  io.out(`${id}: stored data deleted; any webhook addresses it had have changed`);
 }
 
 async function call(io: AppCliIo, id: string, fn: string, args: string[]): Promise<void> {
@@ -181,7 +183,8 @@ async function appCommand(io: AppCliIo, id: string, rest: string[]): Promise<voi
   if (word === undefined || word === "help") return help(io, id);
   if (word === "purge") return purge(io, id, args);
   if (word === "state") return state(io, id, args);
-  // `timers` and `webhooks` belong to parts of apps this version does not run.
+  if (word === "webhooks") return webhooks({ id, args, out: io.out, request: (method, tail) => request(io, method, route(id, tail)) });
+  // `timers` belongs to a part of apps this version does not run.
   if (RESERVED_FUNCTION_NAMES.has(word)) throw new CliError(`${id} ${word}: not available in this version`);
   return call(io, id, word, args);
 }

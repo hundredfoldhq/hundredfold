@@ -36,12 +36,15 @@ export interface InstanceOptions {
   init: Omit<WorkerInit, "shared">;
   feed: SharedFeed;
   callTimeoutMs: number;
+  /** How long a background task asked to stop may hold up the worker's end. */
+  stopTimeoutMs: number;
 }
 
 interface PendingCall extends InterruptedCall {
   resolve: (json: string) => void;
   reject: (failure: AppCallFailure) => void;
-  timer: ReturnType<typeof setTimeout>;
+  /** None for the background task, which runs for as long as the app is on. */
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 export class WorkerInstance {
@@ -56,6 +59,8 @@ export class WorkerInstance {
   private markDrained: () => void = () => {};
   private crash = "it exited";
   private exited: Promise<unknown> | null = null;
+  /** A background task that has had its time to stop: the drain no longer waits for it. */
+  private abandoned = false;
   private readonly stopFeed: () => void;
 
   constructor(
@@ -92,7 +97,7 @@ export class WorkerInstance {
     if (this.dead) return Promise.reject(stopped("it was ending"));
     const callId = this.nextCall++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.expire(callId), this.options.callTimeoutMs);
+      const timer = request.caller.kind === "background" ? undefined : setTimeout(() => this.expire(callId), this.options.callTimeoutMs);
       this.calls.set(callId, { fn: request.fn, caller: request.caller, resolve, reject, timer });
       // Sent once the app has loaded; the deadline counts the load too, so a module that never finishes is ended.
       void this.ready.then(() => {
@@ -105,7 +110,12 @@ export class WorkerInstance {
     if (!this.dead) this.post(message);
   }
 
-  /** Let what is running finish, for at most `withinMs`, then end the worker. Safe to ask again, with another limit. */
+  update(settings: Record<string, unknown>): void {
+    if (!this.dead) this.post({ type: "settings", settings });
+  }
+
+  /** Let what is running finish, for at most `withinMs`, then end the worker. A background task is asked to stop and
+   *  given less. Safe to ask again, with another limit. */
   async drain(withinMs: number): Promise<void> {
     if (this.dead) return void (await this.exited);
     // After the calls already waiting for the load, which were queued on `ready` first.
@@ -113,8 +123,10 @@ export class WorkerInstance {
       if (!this.dead) this.post({ type: "drain" });
     });
     let deadline: ReturnType<typeof setTimeout> | undefined;
+    const abandon = setTimeout(() => this.abandonBackground(), Math.min(withinMs, this.options.stopTimeoutMs));
     await Promise.race([this.drained, new Promise<void>((resolve) => (deadline = setTimeout(resolve, withinMs)))]);
     clearTimeout(deadline);
+    clearTimeout(abandon);
     await this.kill("it was stopped");
   }
 
@@ -122,6 +134,15 @@ export class WorkerInstance {
   async kill(why: string): Promise<void> {
     if (!this.dead) this.end(stopped(why));
     await this.exited;
+  }
+
+  private abandonBackground(): void {
+    this.abandoned = true;
+    this.releaseIfOnlyBackground();
+  }
+
+  private releaseIfOnlyBackground(): void {
+    if (this.abandoned && [...this.calls.values()].every((call) => call.caller.kind === "background")) this.markDrained();
   }
 
   private post(message: ToWorker): void {
@@ -148,6 +169,7 @@ export class WorkerInstance {
     if (!call) return;
     if (message.ok) call.resolve(message.json);
     else call.reject(new AppCallFailure(message.code, message.message, message.stack));
+    this.releaseIfOnlyBackground();
   }
 
   private take(callId: number): PendingCall | undefined {

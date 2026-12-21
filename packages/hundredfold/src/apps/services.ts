@@ -1,4 +1,5 @@
 import { logger } from "../shared/logger.js";
+import { scrubSecretValues } from "../shared/secret-values.js";
 import { createHost, type Host } from "./host/index.js";
 import { appStorage } from "./storage.js";
 
@@ -43,7 +44,7 @@ const OPERATIONS: Record<string, Operation> = {
   "host.cron.runs": (_id, host, args) => host.cron.runs(arg(args), arg(args, 1)),
   "host.knowledge.search": (_id, host, args) => host.knowledge.search(arg(args)),
   // A level the dashboard does not know would have its frame dropped, so it is shown as information.
-  "host.notify": (_id, host, args) => host.notify(String(args[0]), NOTICE_LEVELS.find((level) => level === args[1]) ?? "info"),
+  "host.notify": (_id, host, args) => host.notify(scrubSecretValues(String(args[0])), NOTICE_LEVELS.find((level) => level === args[1]) ?? "info"),
 };
 
 export function handleRequest(appId: string, op: string, args: unknown[]): unknown {

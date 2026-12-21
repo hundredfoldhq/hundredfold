@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
-import type { FromWorker, ToWorker, WorkerInit } from "../protocol.js";
+import type { Caller, FromWorker, ToWorker, WorkerInit } from "../protocol.js";
 import type { SharedReply } from "../shared-types.js";
 import { describeThrown } from "../thrown.js";
+import { BackgroundRuns } from "./background.js";
 import { RequestChannel } from "./channel.js";
 import { createContext, runFunction, type ServerObject } from "./context.js";
 import { writeAppModules } from "./modules.js";
@@ -11,6 +12,7 @@ import { codeOf } from "./own-error.js";
 import { encodeResult } from "./result.js";
 import { readSdk, SDK_SYMBOL } from "./sdk.js";
 import { applyShared, startShared } from "./shared.js";
+import { runWebhook } from "./webhook.js";
 
 /**
  * One app's gateway-side code, in a thread of its own (research R3). Calls run concurrently; the gateway keeps their
@@ -22,6 +24,8 @@ const port = parentPort!;
 const post = (message: FromWorker) => port.postMessage(message);
 
 let server: ServerObject = {};
+let exported: { server?: ServerObject; webhooks?: unknown; background?: unknown } = {};
+const background = new BackgroundRuns();
 let running = 0;
 let draining = false;
 
@@ -48,12 +52,19 @@ function failure(callId: number, error: unknown): FromWorker {
   return { type: "result", callId, ok: false, code: codeOf(error), message: describeThrown(error), ...stackOf(error) };
 }
 
+/** A webhook and the background task run a member of their own export; every other caller runs a server function. */
+function invoke(fn: string, input: unknown, caller: Caller, ctx: Record<string, unknown>): unknown {
+  if (caller.kind === "webhook") return runWebhook(exported.webhooks, fn, input, ctx);
+  if (caller.kind === "background") return background.run(exported.background, ctx);
+  return runFunction(server, fn, input, ctx);
+}
+
 async function runCall(message: Extract<ToWorker, { type: "call" }>): Promise<void> {
   const { callId, fn, input, caller, settings } = message;
   running++;
   try {
     const ctx = createContext({ channel, server, app: { id: init.appId, dataDir: init.dataDir }, caller, settings });
-    post({ type: "result", callId, ok: true, json: encodeResult(await runFunction(server, fn, input, ctx)) });
+    post({ type: "result", callId, ok: true, json: encodeResult(await invoke(fn, input, caller, ctx)) });
   } catch (error) {
     post(failure(callId, error));
   } finally {
@@ -72,16 +83,18 @@ process.on("unhandledRejection", (reason) => {
 async function load(): Promise<void> {
   (globalThis as Record<symbol, unknown>)[Symbol.for(SDK_SYMBOL)] = { read: readSdk };
   fs.mkdirSync(init.dataDir, { recursive: true });
-  const module = (await import(pathToFileURL(writeAppModules(init.code, init.moduleDir, init.moduleName)).href)) as { server?: ServerObject };
-  server = module.server ?? {};
+  exported = (await import(pathToFileURL(writeAppModules(init.code, init.moduleDir, init.moduleName)).href)) as typeof exported;
+  server = exported.server ?? {};
 }
 
 port.on("message", (message: ToWorker) => {
   if (message.type === "call") void runCall(message);
   else if (message.type === "reply") channel.settle(message);
   else if (message.type === "shared") applyShared(message.change);
+  else if (message.type === "settings") background.update(message.settings);
   else {
     draining = true;
+    background.stop();
     reportDrained();
   }
 });
