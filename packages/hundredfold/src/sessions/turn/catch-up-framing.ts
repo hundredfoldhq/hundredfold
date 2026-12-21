@@ -31,17 +31,16 @@ const INTROS = [
 ];
 
 /**
- * `text` without the framing around it, which is all of it: the empty string
- * for a text one of the gateway's own intros opens, any other text as it is
- * (including one that merely quotes an intro further in).
+ * Whether `text` is a prompt framed by the gateway: one of the gateway's own
+ * intros opens it. A text that merely quotes an intro further in is not.
  *
- * The message the framing carries is not recovered. A framed prompt answers a
- * message the gateway already stored, so the reader has nothing to add, and
- * finding the message inside is unsafe: the transcript ahead of it quotes what
- * was said and may itself contain the "CURRENT MESSAGE:" label, and a framing
- * with no current message (the one the transcript already held) has no label of
- * its own to find.
+ * All of a framed prompt is the gateway's, and the message it answers is already
+ * stored, so a reader of the engine's transcript shows none of it. The message
+ * is deliberately not recovered from inside: the transcript ahead of it quotes
+ * what was said and may itself contain the "CURRENT MESSAGE:" label, and a
+ * framing with no current message (the one the transcript already held) has no
+ * label of its own to find.
  */
-export function withoutCatchUpFraming(text: string): string {
-  return INTROS.some((intro) => text.startsWith(intro)) ? "" : text;
+export function isCatchUpFraming(text: string): boolean {
+  return INTROS.some((intro) => text.startsWith(intro));
 }

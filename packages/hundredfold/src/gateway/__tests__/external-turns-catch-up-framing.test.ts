@@ -191,6 +191,76 @@ describe("a transcript user entry framed by the gateway's catch-up", () => {
     expect(ext.transcriptEntryText(userEntry(prompt))).toBeNull();
   });
 
+  describe("the reply to a framed prompt", () => {
+    /** Stored: a request, an earlier reply, then the message this turn answers; the turn's prompt is framed, as a hop's is. */
+    const earlierReply = (ref: string, earlier: string) => {
+      const session = reg.createSession({ engine: "claude", source: "web", sourceRef: `web:${ref}`, prompt: "test" });
+      reg.insertMessage(session.id, "user", "fix the parser");
+      reg.insertMessage(session.id, "assistant", earlier);
+      reg.insertMessage(session.id, "user", "carry on");
+      return session;
+    };
+    const rows = (sessionId: string) => reg.getMessages(sessionId).map((m) => [m.role, m.content]);
+    const hopPrompt = (sessionId: string) => hop.handoffPrompt(sessionId, "carry on");
+    const syncPrompt = (sessionId: string) => pre.resolveSyncPrompt(
+      { ...reg.getSession(sessionId)!, transportMeta: { engineSyncSince: "2020-01-01T00:00:00.000Z", engineSyncTarget: "claude" } }, "claude", "carry on",
+    ).promptToRun;
+
+    it.each([["a hop handoff", hopPrompt], ["a sync prompt", syncPrompt]])("is stored when it equals an earlier reply, after %s", (_name, framedPrompt) => {
+      const session = earlierReply(`equal-${_name}`, "Done.");
+
+      expect(syncTurn(session.id, framedPrompt(session.id), "Done.")).toBe(1);
+
+      expect(rows(session.id)).toEqual([["user", "fix the parser"], ["assistant", "Done."], ["user", "carry on"], ["assistant", "Done."]]);
+    });
+
+    it.each([["a hop handoff", hopPrompt], ["a sync prompt", syncPrompt]])("is appended, not written over an earlier reply it starts with, after %s", (_name, framedPrompt) => {
+      const session = earlierReply(`prefix-${_name}`, "Done.");
+      const reply = "Done. All 40 tests pass and the linter is clean.";
+
+      expect(syncTurn(session.id, framedPrompt(session.id), reply)).toBe(1);
+
+      expect(rows(session.id)).toEqual([["user", "fix the parser"], ["assistant", "Done."], ["user", "carry on"], ["assistant", reply]]);
+    });
+
+    it("is stored when the framed prompt is older than the sync anchor and only the reply is read", () => {
+      const session = earlierReply("anchored", "Done.");
+      const file = path.join(tmp, "transcript-anchored.jsonl");
+      const framedAt = future(1_000);
+      fs.writeFileSync(file, [
+        { type: "user", text: hopPrompt(session.id), ts: framedAt },
+        { type: "assistant", text: "Done.", ts: future(3_000) },
+      ].map((entry) => JSON.stringify({
+        type: entry.type, timestamp: entry.ts, isSidechain: false, message: { role: entry.type, content: [{ type: "text", text: entry.text }] },
+      })).join("\n") + "\n");
+      reg.updateSession(session.id, { transportMeta: { transcriptSyncedThrough: future(2_000) } as never });
+
+      expect(ext.syncExternalTurn(session.id, () => {}, { hook_event_name: "Stop", transcript_path: file, last_assistant_message: "Done." })).toBe(1);
+
+      expect(rows(session.id).slice(-2)).toEqual([["user", "carry on"], ["assistant", "Done."]]);
+    });
+
+    it("is not stored twice when the turn already stored it", () => {
+      const session = earlierReply("stored", "Done.");
+      reg.insertMessage(session.id, "assistant", "All good now.");
+
+      expect(syncTurn(session.id, hopPrompt(session.id), "All good now.")).toBe(0);
+
+      expect(rows(session.id)).toEqual([["user", "fix the parser"], ["assistant", "Done."], ["user", "carry on"], ["assistant", "All good now."]]);
+    });
+
+    it("answers a message from another session as the message it answers", () => {
+      const session = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:relay", prompt: "test" });
+      reg.insertMessage(session.id, "user", "review round three");
+      reg.insertMessage(session.id, "assistant", "Done.");
+      reg.insertMessage(session.id, "notification", "From requester: hold", undefined, undefined, undefined, { kind: "agent-relay", fromSessionId: "11111111-aaaa", fullMessage: "hold" });
+
+      expect(syncTurn(session.id, hop.handoffPrompt(session.id, "From requester: hold"), "Done.")).toBe(1);
+
+      expect(reg.getMessages(session.id).map((m) => m.role)).toEqual(["user", "assistant", "notification", "assistant"]);
+    });
+  });
+
   it("leaves a message typed in the terminal alone, including one that merely quotes an intro", () => {
     expect(ext.transcriptEntryText(userEntry("run the tests"))).toEqual({ role: "user", content: "run the tests" });
     const quoted = "Why did it say: Continue this conversation and respond to the current message.\n\nCURRENT MESSAGE:\nhi";
