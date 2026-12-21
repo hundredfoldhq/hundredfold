@@ -391,6 +391,7 @@ type SideSessionResult<P = unknown> = { sessionId: string; ok: boolean; answer?:
   restart or a worker stop interrupted is called again with the same `sessionId`. A function that throws is not retried,
   and the error goes to the log and the app's row. A disabled app gets none, then or later.
 - A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed: `ok: false`.
+- Deleting the app's data (`purge`) also drops the callbacks of side sessions still running for it.
 
 `host.sessions.spawn` (existing verb) keeps working; `start` is the same with a preset and a callback.
 

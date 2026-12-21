@@ -305,7 +305,7 @@ A side session's `prompt` and `payload` are each capped at 256 KB, and `start` r
 
 A message is never taken for the operator's own words: the agent and the chat are told which app sent it.
 
-**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later. A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed, and the callback gets `ok: false`.
+**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later. A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed, and the callback gets `ok: false`. Deleting the app's data with `purge` also drops the callbacks of side sessions still running for it.
 
 ---
 
@@ -428,7 +428,7 @@ hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]
 hundredfold app <id> purge --yes                   delete the app's data, not its files or settings
 ```
 
-With `--flag value`, numbers and booleans are parsed. A failed command exits non-zero with one line naming the app, the function and the reason. Run inside a session, a call carries that session's id as `ctx.caller.sessionId`.
+With `--flag value`, the value is a number, a boolean or text: a list or object needs `--json`, so `--ingredients '["rice"]'` arrives as a string. A failed command exits non-zero with one line naming the app, the function and the reason. Run inside a session, a call carries that session's id as `ctx.caller.sessionId`.
 
 ### `check`
 
@@ -485,4 +485,4 @@ An internal or unknown function answers 404, as does a disabled app. Other route
 
 ## Data
 
-An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them.
+An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them, and drops the callbacks of side sessions still running for the app.
