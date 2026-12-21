@@ -65,14 +65,19 @@ function instantInZone(wanted: ZonedFields, timeZone: string): number | undefine
   }
 }
 
+/** 1 to 12 for a month written in full or abbreviated, else 0. */
+function monthNumber(word: string): number {
+  const name = word.toLowerCase();
+  return MONTH_NAME.test(name) ? MONTHS.indexOf(name.slice(0, 3)) + 1 : 0;
+}
+
 interface ResetFields { month: number; day: number; hour: number; minute: number; zone: string }
 
 /** `Dec 28, 6am (Europe/London)` as its parts, or undefined for any other layout or an impossible time. */
 function resetFields(raw: string): ResetFields | undefined {
   const match = /^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s+\(((?:[A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+)|UTC)\)$/i.exec(raw.trim());
   if (!match) return undefined;
-  const monthName = match[1].toLowerCase();
-  const month = MONTH_NAME.test(monthName) ? MONTHS.indexOf(monthName.slice(0, 3)) + 1 : 0;
+  const month = monthNumber(match[1]);
   const day = Number(match[2]);
   const hour12 = Number(match[3]);
   const minute = match[4] === undefined ? 0 : Number(match[4]);
