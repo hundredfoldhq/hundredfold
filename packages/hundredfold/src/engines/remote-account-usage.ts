@@ -83,8 +83,8 @@ function remoteCliCommand(facts: RemoteFacts, configDir: string | undefined, arg
 }
 
 /** The account's `rate_limits` from the host's CLI, or undefined: the CLI is missing, not signed in, or answers with something unrecognised. */
-async function remoteUsage(deps: RemoteAccountUsageDeps, destination: string, facts: RemoteFacts, configDir: string | undefined, nowMs: number): Promise<Record<string, unknown> | undefined> {
-  if (process.env.HUNDREDFOLD_CLAUDE_USAGE_API === "off" || !facts.claudeBin) return undefined;
+async function remoteUsage(deps: RemoteAccountUsageDeps, destination: string, facts: RemoteFacts, configDir: string | undefined, nowMs: number, env: NodeJS.ProcessEnv = process.env): Promise<Record<string, unknown> | undefined> {
+  if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off" || !facts.claudeBin) return undefined;
   const control = await deps.run(destination, [remoteCliCommand(facts, configDir, CLAUDE_CONTROL_ARGS)], {
     stdin: claudeControlRequestLine(USAGE_REQUEST_ID, "get_usage"),
     timeoutMs: 30_000,

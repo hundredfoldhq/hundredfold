@@ -212,15 +212,15 @@ export function clearClaudeCliUsageCache(): void {
  * unrecognised. One CLI start per account per minute however often it is asked;
  * `HUNDREDFOLD_CLAUDE_USAGE_API=off` reads nothing at all.
  */
-export async function readClaudeCliUsage(options: ClaudeUsageReadOptions): Promise<JsonRecord | undefined> {
-  if ((options.env ?? process.env).HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
+export async function readClaudeCliUsage(options: ClaudeUsageReadOptions, env: NodeJS.ProcessEnv = process.env): Promise<JsonRecord | undefined> {
+  if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
   const key = `${options.bin}\n${options.profile?.key ?? ""}`;
   const now = options.nowMs ?? Date.now();
   const cached = readings.get(key);
   if (cached && now - cached.at < (cached.value ? CLAUDE_USAGE_TTL_MS : CLAUDE_USAGE_FAILURE_TTL_MS)) return cached.value;
   const running = inFlight.get(key);
   if (running) return running;
-  const next = readUsage(options)
+  const next = readUsage({ ...options, env: options.env ?? env })
     .catch(() => undefined)
     .then((value) => {
       readings.set(key, { at: now, value });
