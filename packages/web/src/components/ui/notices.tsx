@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { registerNoticeSink, type NoticeLevel } from '@/lib/notices'
+import { registerNoticeSink, type AppNotice, type NoticeLevel } from '@/lib/notices'
 import { cn } from '@/lib/utils'
 import { registerHostNotificationSink } from '@/plugins/sdk/host-bridge'
 
@@ -42,6 +42,7 @@ interface Notice {
   description?: string
   level: NoticeLevel
   source: Source
+  action?: AppNotice['action']
 }
 
 /** The oldest of a source falls off once it has more than its share on screen. */
@@ -143,6 +144,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
           </p>
         )}
       </div>
+      {notice.action && <NoticeAction action={notice.action} onDone={onDismiss} />}
       <button
         type="button"
         aria-label="Dismiss"
@@ -157,5 +159,22 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
         ✕
       </button>
     </div>
+  )
+}
+
+function NoticeAction({ action, onDone }: { action: NonNullable<Notice['action']>; onDone: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => { action.run(); onDone() }}
+      className={cn(
+        'h-[34px] shrink-0 max-md:h-11 cursor-pointer rounded-full bg-[var(--fill-tertiary)] px-[var(--space-3)]',
+        'text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent)]',
+        'transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] active:scale-[0.97]',
+        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
+      )}
+    >
+      {action.label}
+    </button>
   )
 }

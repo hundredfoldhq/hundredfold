@@ -39,6 +39,17 @@ describe('Notices', () => {
     expect(screen.queryByText('Today')).toBeNull()
   })
 
+  it('offers its one action, which runs and takes the notice away', async () => {
+    const run = vi.fn()
+    render(<Notices />)
+    act(() => raiseNotice({ title: 'Marked done', action: { label: 'Undo', run } }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Marked done')).toBeNull()
+  })
+
   it('shows app and plugin notices in the one stack', () => {
     render(<Notices />)
 
