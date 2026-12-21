@@ -10,7 +10,7 @@ import {
   type AppServerContext, type Item, type SideSessionResult, type WebhookReply, type WebhookRequest,
 } from '@hundredfold/app'
 
-export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'utensils' }
+export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'clock' }
 
 /** Drawn as a form in Settings › Apps; read as ctx.settings.printerUrl. */
 export const settings = {

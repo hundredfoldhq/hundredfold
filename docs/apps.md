@@ -121,7 +121,7 @@ A new app starts off, so a folder you copied in never runs by itself. Turn it on
   node_modules/         optional: packages the gateway half imports; not watched
 ```
 
-The folder name is the app's id: 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. The entry may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative. Avoid the ids `list`, `check`, `enable`, `disable` and `help`: they read as `hundredfold app` subcommands.
+The folder name is the app's id: 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. The entry may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative. The ids `list`, `check`, `enable`, `disable` and `help` are reserved for the command line: an app with one fails to load.
 
 `check` is strict in every kind of file. In TypeScript, annotate `ctx` as `AppServerContext`; in `.js` and `.jsx`, say the same in JSDoc: `/** @param {import('@hundredfold/app').AppServerContext} ctx */`.
 
@@ -182,7 +182,7 @@ export const server = {
 ```
 
 - The first line of the doc comment is the function's command-line help. The input type you wrote is printed as its input shape.
-- Avoid naming a function `help`, `state`, `timers`, `webhooks` or `purge`: they read as subcommands of `hundredfold app <id>`.
+- The names `help`, `state`, `timers`, `webhooks` and `purge` are reserved for the command line: a function with one fails to load the app.
 - The page calls `server.freeze({ meal, portions })` and gets a promise, whether or not the function is `async`. A thrown error rejects with an `AppCallError` carrying `app`, `fn` and `message`; the stack stays in the gateway log.
 - A call times out after 30 seconds (`code: 'timeout'`). Put long work in a timer or a side session.
 - `internal(fn)` marks a function that only timers, callbacks and other server functions can call. The page gets no stub for it, and the call route refuses it.

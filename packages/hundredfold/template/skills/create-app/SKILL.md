@@ -11,7 +11,7 @@ This skill activates when someone asks {{portalName}} to build, change or fix an
 
 ## Where apps live
 
-One folder per app: `$HUNDREDFOLD_HOME/apps/<id>/`; `$HUNDREDFOLD_HOME` defaults to `~/.hundredfold`. The id is 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. Avoid `list`, `check`, `enable`, `disable` and `help`: they read as `hundredfold app` subcommands.
+One folder per app: `$HUNDREDFOLD_HOME/apps/<id>/`; `$HUNDREDFOLD_HOME` defaults to `~/.hundredfold`. The id is 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. `list`, `check`, `enable`, `disable` and `help` are reserved: the app fails to load.
 
 | File | What it is |
 |---|---|
@@ -119,7 +119,7 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 
 ## Signatures
 
-- Server function: `(input, ctx)`, one JSON value in and one out, sync or async. The page calls `server.name(input)` and gets a promise. `internal(...)` keeps it from the page and the CLI. Avoid naming one `help`, `state`, `timers`, `webhooks` or `purge`: they read as subcommands of `hundredfold app <id>`.
+- Server function: `(input, ctx)`, one JSON value in and one out, sync or async. The page calls `server.name(input)` and gets a promise. `internal(...)` keeps it from the page and the CLI. `help`, `state`, `timers`, `webhooks` and `purge` are reserved names: the app fails to load.
 - `ctx`: `app.id`, `app.dataDir`, `caller`, `settings`, `log`, `storage.get/set/delete(key)`, `server` (the other functions, input only), `host`, `timers`, `sessions`.
 - Shared value: `get()`, `set(value)`. List: `all()`, `get(id)`, `push(item)`, `update(id, patch)`, `remove(id)`, `move(id, index)`, `clear()`. Map: `get(key)`, `set(key, value)`, `delete(key)`, `entries()`. Writes are promises. A component reads any of them with `useShared(handle)`.
 - Timers: `ctx.timers.at(time, fn, payload, { key })`, `after(ms, fn, payload, { key })`, `cancel(key)`, `list()`. `fn` is a server function's name.
