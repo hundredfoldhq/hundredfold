@@ -322,6 +322,103 @@ describe("a quote that closes an outer string after a value", () => {
   });
 });
 
+describe("whatever stands between `=` and a secret without a space", () => {
+  // Everything up to the first space after `=` is the value, but for quotes and punctuation that trail it.
+  const before = ["", "(", ";", "\\", 'e "', "it's ", 'echo "x"', 'bash -c "', "sh -c '", '5" x; ', '{"cmd":"'];
+  const starts = ['"', "'", '\\"', "\\'", '""', 'a"', "a')", ...["", ")", ",", ";", "]", "}", "|", "&", "<", ">", ".", ":"].flatMap((c) => [c, `"${c}`, `'${c}`, `\\"${c}`, `a"${c}`])];
+
+  it("never shows the secret, as written or JSON-encoded once or twice", () => {
+    const inputs = before.flatMap((prefix) => starts.flatMap((start) => {
+      const plain = `${prefix}PASSWORD=${start}fixture-leak`;
+      const once = JSON.stringify({ cmd: plain });
+      return [plain, once, JSON.stringify({ data: once })];
+    }));
+    expect(inputs.filter((input) => redactText(input).includes("fixture-leak") || redactLargeText(input).includes("fixture-leak"))).toEqual([]);
+  });
+
+  it("hides a password that starts with punctuation between escaped quotes", () => {
+    for (const first of [")", ",", ";", "]", "}", "|", "&", "<", ">"]) {
+      for (const input of [
+        JSON.stringify({ cmd: `export PASSWORD="${first}fixture-leak" && ./run`, id: 1 }),
+        `bash -c "PASSWORD=\\"${first}fixture-leak\\" ./run"`,
+      ]) {
+        expect(redactText(input), input).not.toContain("fixture-leak");
+      }
+    }
+  });
+});
+
+describe("an assignment and a JSON pair on one line", () => {
+  // Each rule reads the text as it was: neither may remove what the other goes by.
+  const lines = [
+    'TOKEN=" "password": "fixture-leak"',
+    "PASSWORD=' '\"token\": \"fixture-leak\"",
+    'TOKEN="token":"" "password":"fixture-leak"',
+    '"token":"TOKEN="fixture-leak',
+    '"_token":"PASSWORD="fixture-leak',
+  ];
+
+  for (const line of lines) {
+    it(`hides both values of ${JSON.stringify(line)}`, () => {
+      expect(redactText(line)).not.toContain("fixture-leak");
+      expect(redactLargeText(line)).not.toContain("fixture-leak");
+    });
+  }
+});
+
+describe("the text after a quoted assignment", () => {
+  const item = { id: 3, cmd: 'export API_TOKEN="abc" && ls', note: "plain text" };
+  const cases: Array<[string, string]> = [
+    ['{"a":"API_TOKEN=\\"abc\\" node x","build":"tsc"}', '{"a":"API_TOKEN=\\"[REDACTED]\\" node x","build":"tsc"}'],
+    [JSON.stringify([item, item]), JSON.stringify([item, item]).replaceAll("abc", "[REDACTED]")],
+    ['bash -c "run -e \'API_TOKEN=abc\' img && ls" && make test', 'bash -c "run -e \'API_TOKEN=[REDACTED]\' img && ls" && make test'],
+    ['bash -c "run -e API_TOKEN=\'abc def\' img" && make test', 'bash -c "run -e API_TOKEN=\'[REDACTED]\' img" && make test'],
+    ["bash -c 'grep \"API_TOKEN=\" f && echo \"x\"' && make", "bash -c 'grep \"API_TOKEN=\" f && echo \"x\"' && make"],
+    ['grep "^API_TOKEN=" settings.txt && echo "done"', 'grep "^API_TOKEN=" settings.txt && echo "done"'],
+    ['echo "export API_TOKEN=" >> f && echo "done"', 'echo "export API_TOKEN=" >> f && echo "done"'],
+    ['don\'t grep "TOKEN=" .env | grep "x"', 'don\'t grep "TOKEN=" .env | grep "x"'],
+    ['Set "TOKEN=abc". Then restart', 'Set "TOKEN=[REDACTED]". Then restart'],
+    ['TOKEN="abc def"; echo "done"', 'TOKEN="[REDACTED]"; echo "done"'],
+    ["PASSWORD=it's here, isn't it", "PASSWORD=[REDACTED] here, isn't it"],
+    ['API_TOKEN="never closed and more', "API_TOKEN=[REDACTED] closed and more"],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`is kept for ${JSON.stringify(input)}`, () => {
+      expect(redactText(input)).toBe(expected);
+      expect(redactLargeText(input)).toBe(expected);
+    });
+  }
+
+  it("still hides a value after a quote that closes an earlier string", () => {
+    expect(redactText('echo "x"PASSWORD=";fixture-leak"')).toBe('echo "x"PASSWORD="[REDACTED]"');
+  });
+});
+
+describe("a long line with no cut point outside its quotes", () => {
+  const token = `ghp_${"Q7".repeat(18)}`;
+  const words = "word ".repeat(60_000);
+  const lines: Array<[string, (at: number) => string]> = [
+    ["a JSON string", (at) => `{"log":"${words.slice(0, at - 9)} ${token} ${words}"}`],
+    ["text after an apostrophe", (at) => `don't ${words.slice(0, at - 7)} ${token} ${words}`],
+  ];
+
+  for (const [name, line] of lines) {
+    it(`does not cut through a token in ${name}`, () => {
+      for (let at = 32_768 - token.length; at <= 32_768; at += 5) {
+        expect(redactLargeText(line(at)), `offset ${at}`).not.toMatch(/Q7Q7|7Q7Q/);
+      }
+    });
+  }
+
+  it("takes linear time on escaped JSON", () => {
+    const unit = '{\\"id\\":\\"abc\\",\\"n\\":1},';
+    const started = Date.now();
+    redactLargeText(unit.repeat(Math.ceil(8_000_000 / unit.length)));
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
 describe("a long JSON string value", () => {
   it("is redacted without overflowing the regex stack, and a plain one is left alone", () => {
     const long = "a".repeat(16_000_000);
