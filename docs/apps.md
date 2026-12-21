@@ -408,6 +408,8 @@ exports: default, Panel, server(6), search, commands(1), webhooks(1), background
 
 A compile failure stops an app loading. A type or lint error does not, but shows on its row in **Settings › Apps**. Get `check` clean.
 
+`check` is the source of truth for types. An editor running plain TypeScript on the file may flag page calls to `server.*` as missing an argument: it sees your `(input, ctx)` functions, not the one-argument stubs the page gets. If a function uses the value it gets back from `ctx.server`, give that function a return type, or TypeScript cannot infer it (TS7023).
+
 ---
 
 ## The HTTP API

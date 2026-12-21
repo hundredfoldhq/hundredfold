@@ -27,9 +27,26 @@ export declare function internal<I, O>(
   fn: (input: I, ctx: AppServerContext) => O,
 ): (input: I, ctx: AppServerContext) => O
 
-/** `ctx.server`: this app's own functions, called with the same caller. Inputs and results are not typed here. */
-// eslint-disable-next-line typescript/no-explicit-any
-export type AppServerCalls = Record<string, (input?: any) => Promise<any>>
+/**
+ * @internal Not part of the SDK. `hundredfold app check` fills this in with the type of the app it is checking.
+ */
+export interface __AppServer {}
+
+/**
+ * @internal Not part of the SDK. `export const server` as its callers see it: each function also takes its input alone,
+ * the way the page's stubs and `ctx.server` call it. `hundredfold app check` applies it to a copy of the entry file.
+ */
+export type __BrowserCalls<T> = T & {
+  [K in keyof T]: T[K] extends (input: infer I, ...rest: never[]) => infer O ? (input: I) => Promise<Awaited<O>> : never
+}
+
+/**
+ * `ctx.server`: this app's own functions, called with the input alone and the same caller. `hundredfold app check` types
+ * it from the app's `server`; a plain editor does not.
+ */
+export type AppServerCalls = __AppServer extends { server: infer S }
+  ? __BrowserCalls<S>
+  : Record<string, (input?: any) => Promise<any>>
 
 export interface AppServerContext {
   /** `dataDir` is outside the watched app folder: write files there. */

@@ -232,7 +232,7 @@ calls the app's callback.
 
 ## Phase 8: Check, skill, docs, example (stream C; FR-015, 024, 041, 042; SC-001, SC-007)
 
-- [ ] T047 [C] `packages/hundredfold/app-sdk/index.d.ts`: the published types of `@hundredfold/app`, from
+- [x] T047 [C] `packages/hundredfold/app-sdk/index.d.ts`: the published types of `@hundredfold/app`, from
       contracts/developer-api.md (including `AppStorage`, `AppHost` and the record types it names), first in stream C.
       A type-level test compiles the example of contracts/example-meal-prep.md against it.
 - [ ] T048 [C] `check` type-checks (temporary tsconfig outside the app, research R4) and lints with
@@ -240,11 +240,11 @@ calls the app's callback.
       R1), extending `runAppCheck` (T007); output per contracts §8; a missing optional tool reported as skipped.
 - [ ] T049 [P] [C] Tests: each lint rule fires on a bad fixture and not on a good one (fixtures of its own, not the
       example); a type error is reported with file and line.
-- [ ] T050 [C] `T/skills/create-app/SKILL.md` (FR-015), saying where gateway-only setup goes and that described exports
+- [x] T050 [C] `T/skills/create-app/SKILL.md` (FR-015), saying where gateway-only setup goes and that described exports
       are literals; `T/CLAUDE.md`: one line and one owner-table row (FR-042, `:35`, `:47`).
 - [ ] T051 [C] `examples/apps/meal-prep/` from contracts/example-meal-prep.md, split into `app.tsx`, `steps.ts`,
       `printer.server.ts`, `ui/StepRow.tsx`, `icon.svg`; passes `check` with types and lint.
-- [ ] T052 [C] `docs/apps.md` from contracts/developer-api.md.
+- [x] T052 [C] `docs/apps.md` from contracts/developer-api.md.
 - [ ] T053 [C] Run [quickstart.md](quickstart.md) end to end on a sandbox once phases 1–7 have merged; screenshots on the
       integration PR. SC-001: a fresh agent session given only the skill and one paragraph builds a working app that
       passes `check`.
