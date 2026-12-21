@@ -62,7 +62,7 @@ export interface SubstituteDecision {
  *   its employee's `fallback`, its account's, or its engine's. The first link after where its run
  *   stands that has not been tried, may be used here and is not at its limit; when none is, the
  *   first that may be used. A remote session's link is an engine that can also run on its host,
- *   a department-scoped session's a Claude account, and an undeclared named profile has no chain
+ *   a department-scoped session's a Claude account or an opencode link, and an undeclared named profile has no chain
  *   unless its employee writes one (FR-056).
  */
 export function chooseSubstitute(input: ChooseSubstituteInput): SubstituteChoice | undefined {

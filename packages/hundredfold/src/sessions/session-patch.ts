@@ -131,7 +131,7 @@ export function validateNewSessionSelection(
     if (boost.moved) [defaultModel, defaultEffortLevel] = [boost.model, undefined];
   }
   // A local named Claude profile is its own account (FR-056): never reordered off the default account's health.
-  // Nor is a department-scoped employee, which runs only on claude.
+  // Nor is a department-scoped employee, which runs only on claude or opencode.
   const ownAccount = engine === "claude" && Boolean(defaults.employee)
     && resolveEmployeeClaudeProfile(orgRegistry().get(defaults.employee!)) !== null;
   // A Claude session whose chain opens with a group holding its own login runs on the account the balancer picks, which
