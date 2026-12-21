@@ -273,6 +273,13 @@ pub fn run() {
                 .min_inner_size(390.0, 480.0);
             #[cfg(desktop)]
             let builder = window_chrome::apply(builder);
+            // Linux: the window-state plugin restores the saved size while the window is built, and a size
+            // set on a window that is already on screen comes out 52px short each way under Wayland (GTK
+            // takes the 26px frame of tao's header bar off it), so each reopening shrank the window. Built
+            // hidden, the size lands as it does for the first one; the plugin shows the window once it has
+            // restored it, and the `show` below is for a saved state that says it was hidden.
+            #[cfg(target_os = "linux")]
+            let builder = builder.visible(false);
             let window = builder
                 .initialization_script(bridge_script())
                 .on_navigation(move |url| match navigation::decide(url) {
@@ -290,6 +297,8 @@ pub fn run() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            #[cfg(target_os = "linux")]
+            window.show()?;
             #[cfg(desktop)]
             {
                 menu::install(app.handle(), &window)?;
