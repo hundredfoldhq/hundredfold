@@ -40,6 +40,8 @@ describe("the series form", () => {
   it("says a repeat's preferred time under its title", () => {
     expect(seriesDetail(seriesFixture({ template: { title: "Walk", estimateMin: 60, preferredTime: "12:30", preferredFlexMin: 60 } }))).toBe("Every Fri · around 12:30 · 1h")
     expect(seriesDetail(seriesFixture({ fixedTime: "07:00", template: { title: "Walk", estimateMin: 60 } }))).toBe("Every Fri · at 07:00 · 1h")
+    // Any time that day names no clock, whatever it is held with.
+    expect(seriesDetail(seriesFixture({ template: { title: "Walk", estimateMin: 60, preferredTime: "00:00", preferredFlexMin: 1440 } }))).toBe("Every Fri · any time that day · 1h")
   })
 
   it.each([

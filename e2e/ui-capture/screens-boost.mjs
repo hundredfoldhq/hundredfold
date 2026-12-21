@@ -1,4 +1,4 @@
-// Settings > Engines with the temporary account boost: the control on each Claude account, its end-time form, and the banner of a
+// Settings > Engines, and the Engines page, with the temporary account boost: the control on each Claude account, its end-time form, and the banner of a
 // boost that is on. The gateway's answers are written into the page on their way to it (the boost and the accounts' headroom, and a
 // declared `spare` account in the config), so the screens do not depend on which logins the capturing host has.
 const HOUR = 3_600_000
@@ -87,6 +87,78 @@ export const BOOST_SCREENS = [
     serviceWorkers: 'block',
     prepare: async (/** @type {any} */ page) => {
       await page.locator('[data-account-boost-banner]').scrollIntoViewIfNeeded()
+      await page.waitForTimeout(400)
+    },
+  },
+]
+
+/** The Engines page's own feed: the default login and a declared `spare` account, each with a 7-day window. */
+function limitsFeed() {
+  const window = (/** @type {number} */ used, /** @type {number} */ hours) => ({
+    name: '7d', usedPercent: used, windowDurationMins: 10080, resetsAtIso: new Date(Date.now() + hours * HOUR).toISOString(),
+  })
+  const engine = (/** @type {string} */ name, /** @type {any} */ extra = {}) => ({
+    name, available: true, status: 'live', source: 'fixture', refreshedAt: new Date().toISOString(), models: [], ...extra,
+  })
+  const account = (/** @type {string} */ key, /** @type {string} */ label, /** @type {any} */ windows) =>
+    ({ ...engine('claude', { windows: [windows], accountPlan: 'Max' }), account: key, label, location: { kind: 'local' }, employees: [] })
+  return {
+    generatedAt: new Date().toISOString(),
+    default: 'claude',
+    engines: { claude: engine('claude', { windows: [window(78, 52)] }), codex: engine('codex', { windows: [window(12, 100)] }) },
+    accounts: { claude: [account('claude', 'claude', window(78, 52)), account('claude:5a1b9c2d', 'spare', window(36, 5))] },
+  }
+}
+
+/** @param {{ boost?: Record<string, any> | null }} state */
+function serveLimits(state = {}) {
+  const boostSetup = serve(state)
+  /** @param {any} page */
+  return async (page) => {
+    await boostSetup(page)
+    await page.route('**/api/engine-limits', (/** @type {any} */ route) =>
+      route.request().method() === 'GET' ? route.fulfill({ json: limitsFeed() }) : route.continue())
+  }
+}
+
+const READY_LIMITS = 'Engine usage windows and quotas'
+const sparesCard = (/** @type {any} */ page) => page.getByRole('heading', { level: 2, name: 'spare' }).locator('xpath=ancestor::article')
+
+export const BOOST_LIMITS_SCREENS = [
+  {
+    name: 'engines-page-boost',
+    title: 'Engines page: the Boost button on each Claude card',
+    url: () => '/limits',
+    ready: READY_LIMITS,
+    readyLocator: (/** @type {any} */ page) => page.locator('[data-account-boost="claude:5a1b9c2d"]'),
+    setup: serveLimits(),
+    serviceWorkers: 'block',
+    prepare: (/** @type {any} */ page) => page.waitForTimeout(600),
+  },
+  {
+    name: 'engines-page-boost-form',
+    title: 'Engines page: choosing when a boost ends',
+    url: () => '/limits',
+    ready: READY_LIMITS,
+    readyLocator: (/** @type {any} */ page) => page.locator('[data-account-boost="claude:5a1b9c2d"]'),
+    setup: serveLimits(),
+    serviceWorkers: 'block',
+    prepare: async (/** @type {any} */ page) => {
+      await page.getByRole('button', { name: 'Boost spare' }).click()
+      await page.locator('[data-account-boost-form]').waitFor()
+      await page.waitForTimeout(400)
+    },
+  },
+  {
+    name: 'engines-page-boost-on',
+    title: 'Engines page: a boost that is on, its banner and its card',
+    url: () => '/limits',
+    ready: READY_LIMITS,
+    readyLocator: (/** @type {any} */ page) => page.locator('[data-account-boost-banner]'),
+    setup: serveLimits({ boost: { account: 'claude:5a1b9c2d', label: 'spare' } }),
+    serviceWorkers: 'block',
+    prepare: async (/** @type {any} */ page) => {
+      await sparesCard(page).waitFor()
       await page.waitForTimeout(400)
     },
   },

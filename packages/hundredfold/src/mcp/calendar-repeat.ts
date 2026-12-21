@@ -1,4 +1,5 @@
 import { HundredfoldMcpToolError } from "./toolkit.js";
+import { ANY_TIME_FLEX } from "../calendar/preferred-time.js";
 import { send, segment, without, query, type Call } from "./calendar-tools.js";
 import { flexText } from "./calendar-text.js";
 
@@ -45,7 +46,8 @@ function templateText(template: Row): string {
 /** When a repeat's Todos are made, after its rule: at a fixed time, or around a preferred one, or neither, and where its end is. */
 function whenText(series: Row, template: Row): string {
   if (series.fixedTime) return ` at ${String(series.fixedTime)}`;
-  return template.preferredTime ? ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}` : "";
+  if (!template.preferredTime) return "";
+  return template.preferredFlexMin === ANY_TIME_FLEX ? ` ${flexText(ANY_TIME_FLEX)}` : ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}`;
 }
 
 /** One repeat as an agent reads it: its id first, then what it makes and when, then what is wrong with it. */

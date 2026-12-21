@@ -6,9 +6,9 @@ import type { ActiveBoost, BoostAccount } from "@/lib/api-account-boost"
 import { expiryLabel } from "@/routes/limits/format"
 
 /**
- * The temporary account boost on Settings > Engines: while it is on, every new session starts on the boosted account, and the
- * configured chains and agents stay as they are. The banner says what is on and stops it; each Claude account's card has the
- * control that starts it, with the account's headroom and the reset its default end follows.
+ * The temporary account boost, on Settings > Engines and on the Engines page: while it is on, every new session starts on the
+ * boosted account, and the configured chains and agents stay as they are. The banner says what is on and stops it; each Claude
+ * account's card has the control that starts it, with the account's headroom and the reset its default end follows.
  */
 
 const WINDOW_NOTE = "Running sessions and sessions that name their own engine, model or profile do not move."
@@ -63,28 +63,45 @@ function bannerPaused(boost: ActiveBoost): string {
 /** The default login's key; a declared account is `claude:<profile key>`, so its key never equals this. */
 const DEFAULT_LOGIN = "claude"
 
+/** Whether an account is the one a card names: by key when it has one, else by label and by being the default login or not. */
+function namesAccount(entry: BoostAccount, card: { label?: string; accountKey?: string; defaultLogin: boolean }): boolean {
+  if (card.accountKey !== undefined) return entry.account === card.accountKey
+  return entry.label === card.label && (entry.account === DEFAULT_LOGIN) === card.defaultLogin
+}
+
 /**
  * An account card's boost: its headroom and reset, and the button that boosts it (or, when it is boosted, stops it).
- * Cards are matched on the account key, not the label: a declared account may be named `claude` too.
+ * A card is named by `accountKey` (`claude`, or `claude:<8hex>`) when it knows it, else matched on the account key of the
+ * entry its label and `defaultLogin` pick out: a declared account may be named `claude` too, so a label alone is not enough.
+ * `compact`: for a card that already draws the account's usage windows, so the headroom line is left out.
  */
-export function AccountBoostControl({ label, defaultLogin = false }: { label: string; defaultLogin?: boolean }) {
+export function AccountBoostControl({ label, accountKey, defaultLogin = false, compact = false }: {
+  label?: string
+  accountKey?: string
+  defaultLogin?: boolean
+  compact?: boolean
+}) {
   const { data } = useAccountBoost()
-  const account = data?.accounts.find((entry) => entry.label === label && (entry.account === DEFAULT_LOGIN) === defaultLogin)
+  const account = data?.accounts.find((entry) => namesAccount(entry, { label, accountKey, defaultLogin }))
   if (!data || !account) return null
-  const boosted = data.boost?.account === account.account
+  return <BoostBody account={account} active={data.boost} compact={compact} />
+}
+
+function BoostBody({ account, active, compact }: { account: BoostAccount; active: ActiveBoost | null; compact: boolean }) {
+  const boosted = active?.account === account.account
   return (
     <div data-account-boost={account.account} className="mt-[var(--space-1)] flex flex-col gap-[var(--space-2)]">
-      <BoostSummary account={account} boosted={boosted} />
-      {boosted ? <StopButton label={label} /> : <StartForm key={data.boost?.account ?? "off"} account={account} replaces={data.boost?.label} />}
+      {compact && !boosted ? null : <BoostSummary account={account} boosted={boosted} compact={compact} />}
+      {boosted ? <StopButton label={account.label} /> : <StartForm key={active?.account ?? "off"} account={account} replaces={active?.label} />}
     </div>
   )
 }
 
-function BoostSummary({ account, boosted }: { account: BoostAccount; boosted: boolean }) {
+function BoostSummary({ account, boosted, compact }: { account: BoostAccount; boosted: boolean; compact: boolean }) {
   return (
     <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-      {boosted ? <span className="font-[var(--weight-medium)] text-[var(--text-primary)]">Boosted · </span> : null}
-      {headroomLine(account, Date.now())}
+      {boosted ? <span className="font-[var(--weight-medium)] text-[var(--text-primary)]">Boosted{compact ? "" : " · "}</span> : null}
+      {compact ? null : headroomLine(account, Date.now())}
     </p>
   )
 }
