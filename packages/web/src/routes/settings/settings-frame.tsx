@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 /** What each section is called in the list (data-model "Settings sections"). */
 export const SETTINGS_SECTION_TITLES: Record<SettingsSectionId, string> = {
   appearance: "Appearance",
+  navigation: "Navigation",
   branding: "Branding",
   pairing: "Pairing",
   people: "People",

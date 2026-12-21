@@ -1,8 +1,8 @@
 import { pageTransitions } from "@/lib/page-transitions"
 import { Link, useLocation } from "react-router-dom"
-import { isNavItemActive, isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
+import { isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
-import { CALENDAR_NAV_ITEM, MORE_NAV_ITEM } from "@/lib/nav"
+import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, MORE_NAV_ITEM, type Navigation, type NavItem } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
@@ -10,7 +10,7 @@ import { useCalendarWarmAfterLoad } from "@/hooks/use-calendar-warm"
 
 // ---------------------------------------------------------------------------
 // MobileTabBar — GRS-022. The SOLE mobile nav: an icon-only bottom tab bar
-// carrying the primary destinations (Chat · Todos · Calendar or Notes · More). Mobile only
+// carrying what the operator pinned (by default Chat · Todos · Calendar or Notes) and then More. Mobile only
 // (lg:hidden); the parent decides when to mount it. A solid panel bar (the
 // surface) with a separator along its top edge.
 //
@@ -21,27 +21,31 @@ import { useCalendarWarmAfterLoad } from "@/hooks/use-calendar-warm"
 // (no visible text ≠ no accessible name) and a ≥49px tap target so a label-free
 // bar stays fully accessible and thumb-friendly.
 //
-// The More tab stays lit while the operator is on any of its overflow children
-// (Org/Cron/Skills/Activity/Engines/Statistics/Settings), and while the chat route shows a
-// More destination of its own (the consoles list), so the bar always shows
-// where you are.
+// The More tab stays lit while the operator is on any page that is not on the
+// bar, and while the chat route shows a More destination of its own (the
+// consoles list), so the bar always shows where you are.
 // ---------------------------------------------------------------------------
 
-/** What the chat route shows at "/" that belongs to another tab: the consoles list is a More destination. */
+/** What the chat route shows at "/" that is not the chat list: the consoles list. */
 export type MobileTabBarShowing = "consoles"
 
-function isTabActive(href: string, pathname: string, overflowHrefs: string[], surface: NavSurface | null, showing: MobileTabBarShowing | undefined): boolean {
-  if (showing === "consoles") return href === MORE_NAV_ITEM.href
-  if (href === MORE_NAV_ITEM.href) {
+function isTabActive(item: NavItem, pathname: string, navigation: Navigation, surface: NavSurface | null, showing: MobileTabBarShowing | undefined): boolean {
+  // The consoles list is its own tab when the operator pinned it, and a More destination otherwise.
+  if (showing === "consoles") {
+    const pinned = navigation.mobileItems.some((tab) => tab.id === CONSOLES_NAV_ITEM.id)
+    return item.id === (pinned ? CONSOLES_NAV_ITEM.id : MORE_NAV_ITEM.id)
+  }
+  if (item.id === CONSOLES_NAV_ITEM.id) return false
+  if (item.id === MORE_NAV_ITEM.id) {
     return (
       pathname === MORE_NAV_ITEM.href ||
-      overflowHrefs.some((h) => isNavItemActive(h, pathname))
+      navigation.overflowHrefs.some((h) => isNavLinkActive(h, pathname, surface))
     )
   }
-  return isNavLinkActive(href, pathname, surface)
+  return isNavLinkActive(item.href, pathname, surface)
 }
 
-/** `showing` names a More destination the chat route draws at its own address (the consoles list), which the path
+/** `showing` names a destination the chat route draws at its own address (the consoles list), which the path
  *  cannot tell apart from the chat list. */
 export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}) {
   const pathname = useLocation().pathname
@@ -67,22 +71,23 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
       )}
     >
       {navigation.mobileItems.map((item) => {
-        const isActive = isTabActive(item.href, pathname, navigation.overflowHrefs, surface, showing)
+        const isActive = isTabActive(item, pathname, navigation, surface, showing)
         const Icon = item.icon
         return (
           <Link
-            key={item.href}
+            key={item.id}
             to={item.to ?? item.href}
+            state={item.state}
             viewTransition={pageTransitions()}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
             onClick={(event) => {
-              if (item.href === "/todos") openTabFromLink(event, openTodosTab)
-              if (item.href === "/") showChatFromLink(event)
+              if (item.id === "todos") openTabFromLink(event, openTodosTab)
+              if (item.id === "chat") showChatFromLink(event)
               // HIG tab re-tap: tapping the already-active Chat tab scrolls the
               // chat list back to the top (the route is unchanged, so the Link is
               // otherwise a no-op). GRS-023.
-              if (isActive && item.href === "/") {
+              if (isActive && item.id === "chat") {
                 document
                   .querySelector<HTMLElement>("[data-chat-list-scroll]")
                   ?.scrollTo({ top: 0, behavior: "smooth" })
