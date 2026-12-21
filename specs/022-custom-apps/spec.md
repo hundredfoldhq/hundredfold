@@ -20,7 +20,8 @@ the gate, not a plan: `/speckit-plan` settles it.
 
 - **App**: a folder in the instance's apps directory holding one app file and, optionally, a skill file and assets. Its id is
   the folder name.
-- **App file**: the single source file of an app. Its named exports say what the app provides (a page, a panel, server functions,
+- **App file**: the entry file of an app, `app.tsx` (or `.ts`, `.jsx`, `.js`). It may import other files in the app's
+  folder; files named `*.server.ts` or `*.server.tsx` run only in the gateway. The entry file's named exports say what the app provides (a page, a panel, server functions,
   shared data, webhooks, a background task, search, commands, a skill).
 - **Server function**: a function defined in the app file that runs in the gateway. The app's page, the command line, timers
   and other server functions all call the same definition.
@@ -95,7 +96,8 @@ These are the hard calls, made here so the plan does not reopen them. Each can b
 6. **Timers belong to the app, live in the gateway, and survive restarts.** They call a server function when due, with no
    agent involved. They are separate from session heartbeats (see the table).
 7. **No new build tool, one new parser.** No Vite, no Next.js, no per-app React: every app shares the dashboard's one copy,
-   and the gateway keeps compiling on demand with the esbuild it already has. Splitting one file into a page half and a
+   and the gateway keeps compiling on demand with the esbuild it already has, bundling the entry file with the app's other
+   files. Splitting the entry file into a page half and a
    gateway half cannot be done with esbuild alone (it has no hook to rewrite code), so the gateway gains one small JavaScript
    parser as a runtime dependency (the plan names it; `acorn`, run on esbuild's plain JavaScript output, is the leading
    candidate). The gateway half is compiled for the gateway as the page half is for the browser, and the gateway resolves
@@ -121,9 +123,10 @@ These are the hard calls, made here so the plan does not reopen them. Each can b
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - An agent writes one file and it becomes an app (Priority: P1)
+### User Story 1 - An agent writes an app and it appears (Priority: P1)
 
-The operator asks an agent for a meal prep app. The agent writes one file into a new app folder. The app appears in Settings,
+The operator asks an agent for a meal prep app. The agent follows the `create-app` skill: it writes `app.tsx` and a
+`steps.server.ts` beside it into a new app folder, runs `hundredfold app check` until it is clean, and enables the app. The app appears in Settings,
 the agent turns it on to test it, and it shows in the sidebar. Its page lists prep steps; tapping "Start" on a step calls a server
 function, which records the start in the gateway, and the page shows it.
 
@@ -299,6 +302,8 @@ give an app an SVG with a script in it and see the script removed.
 
 - **Old plugins after the upgrade.** An instance that still has plugin folders or a `plugins:` config section is told
   once that plugins are no longer loaded (FR-026); nothing in them runs.
+- **A gateway-only file reached from the page.** Load error naming the import chain (FR-040).
+- **Type and lint errors.** Shown, not blocking; only a compile failure stops an app (FR-041).
 - **Server code in the page.** The page as served must never contain a server function's body, its imports, or anything only
   the server uses. A file where the split cannot be made safely is a load error, not a leak.
 - **Input and output must be JSON.** A server function returning something that is not JSON (a function, a cycle) fails at
@@ -368,10 +373,30 @@ give an app an SVG with a script in it and see the script removed.
 **Agents**
 
 - **FR-014**: The `hundredfold` command line MUST list apps, show an app's help (its skill and functions with their inputs),
-  call a server function with arguments and print the result as JSON, read shared data, and check an app file for errors
-  without enabling it.
-- **FR-015**: Hundredfold MUST ship one skill explaining how to write and use apps, and MUST NOT add any tool to agents for
-  apps.
+  call a server function with arguments and print the result as JSON, read shared data, and check an app for errors
+  without enabling it (FR-041).
+- **FR-015**: Hundredfold MUST ship a `create-app` skill, the guide an agent follows to build an app: the folder and file
+  layout, the exports, server functions, shared data, timers, webhooks, the panel and full view, settings, the icon, and
+  the loop of writing, checking (`hundredfold app check`), enabling and trying it. Using an existing app needs no skill:
+  `hundredfold app <id> help` prints that app's own. Hundredfold MUST NOT add any tool to agents for apps.
+- **FR-040**: An app MAY span several files in its folder: the entry file imports others by relative path (`.ts`, `.tsx`,
+  `.js`, `.jsx`, `.json`). A file named `*.server.ts` or `*.server.tsx` is gateway-only: if anything the browser loads
+  imports it, directly or through other files, the app fails to load, naming the chain of imports. Code the browser loads
+  may import only `@hundredfold/app`, `react` and `react/jsx-runtime` besides the app's own files; gateway code may also
+  import `node:` modules and packages from the app folder's own `node_modules`, if its author installed any. An edit to
+  any file of the app reloads it.
+- **FR-041**: `hundredfold app check <id or path>` MUST, without enabling the app: compile both halves; type-check every
+  file of the app in strict TypeScript against the shipped types of `@hundredfold/app`; and lint it with Hundredfold's own
+  app rules, as custom rules on oxlint. It reports each problem with its file, line and rule, prints the app's exports, and
+  exits non-zero on any error. A compile failure stops an app loading; type and lint errors do not, but show on its row in
+  Settings › Apps, and the `create-app` skill tells agents to get `check` clean. The first rules: shared data keys are
+  string literals and unique in the app; `server` is an object of functions taking one input; a timer or callback names a
+  function that exists; browser code imports no gateway-only file; app code does not fetch the gateway's API directly
+  (server functions and the host verbs are the way); internal functions are not called from browser code.
+- **FR-042**: The instructions every agent session gets (the instance's root instructions, shipped as the template
+  `CLAUDE.md`) MUST say in one line that apps exist, that `hundredfold app list` shows them and `hundredfold app <id> help`
+  explains one, and name the `create-app` skill in its table of skills. Nothing more goes there (constitution Principle IV:
+  every line there is paid by every session).
 - **FR-016**: Calls from a session's command line MUST carry that session's id to the server function, without the agent
   passing it, using the header sessions already send. The id is a hint for routing replies, not proof (Decision 9).
 
@@ -498,7 +523,7 @@ give an app an SVG with a script in it and see the script removed.
 ### Measurable Outcomes
 
 - **SC-001**: An agent given only the shipped apps skill and a one-paragraph request produces a working app with a page, a
-  server function, a shared list and a command it can run, as one file, in one session, with no help from the operator beyond
+  server function, a shared list and a command it can run, that passes `hundredfold app check`, in one session, with no help from the operator beyond
   turning it on.
 - **SC-002**: An edit to an app file shows on an open page within 2 seconds, with shared data and running timers intact.
 - **SC-003**: A change to shared data shows on every other open page within 1 second.

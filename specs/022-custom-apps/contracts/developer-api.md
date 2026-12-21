@@ -9,7 +9,7 @@ Apps replace plugins (spec Decision 1). `@hundredfold/app` is the only SDK; `@hu
 
 ---
 
-## 1. A whole app, in one file
+## 1. A whole app
 
 `~/.hundredfold/apps/meal-prep/app.tsx`, cut down. The full example, with its data contract written out (every shared
 key's shape, every function's input and output, and what the host derives: the describe response, CLI output and live
@@ -127,6 +127,24 @@ functions can call: the browser gets no stub for it, and the call route refuses 
 `Icon`, `host`) plus the app helpers in this document. It is the one import specifier added to the page loader.
 
 A longer skill can live in `SKILL.md` beside the file instead of the `skill` export; having both is a load error.
+
+---
+
+## 1a. Files
+
+```
+<instance home>/apps/meal-prep/
+  app.tsx               entry: its named exports are the app (section 2)
+  steps.ts              shared by both halves: types, pure helpers
+  printer.server.ts     gateway-only: may import node: modules; the browser build refuses to include it
+  ui/StepRow.tsx        browser components, imported by app.tsx
+  icon.svg              optional icon (section 8a)
+  SKILL.md              optional: the app's skill, instead of the skill export
+  node_modules/         optional: packages the gateway half imports; never watched
+```
+
+The entry file may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative. Browser
+code may import only `@hundredfold/app`, `react`, `react/jsx-runtime` and the app's own non-`.server` files.
 
 ---
 
@@ -433,7 +451,9 @@ hundredfold app <id> <fn> [--flag value ...]       call a function; prints its r
 hundredfold app <id> <fn> --json '{"id":"a1b2"}'   the same, with the input given whole
 hundredfold app <id> state [key]                   print shared data, all keys or one
 hundredfold app <id> timers                        list armed timers
-hundredfold app check <path-or-id>                 compile the file and list exports, without enabling it
+hundredfold app check <path-or-id> [--json]       compile both halves, type-check (strict, against @hundredfold/app's
+                                                   types) and lint (Hundredfold's app rules on oxlint); list exports;
+                                                   exit non-zero on any error. Does not enable the app.
 hundredfold app enable <id> | disable <id>         turn an app on or off; any agent may, no approval
 hundredfold app <id> webhooks [--rotate <name>]    list webhook addresses; rotate one's secret
 ```
@@ -445,9 +465,21 @@ hundredfold app <id> webhooks [--rotate <name>]    list webhook addresses; rotat
   (`packages/hundredfold/src/sessions/context.ts:929`). `ctx.caller.sessionId` is then set without the agent passing
   anything. It is a hint, not proof: shells do not hold the session capability (spec Decision 9).
 
-The one shared skill shipped with Hundredfold, `hundredfold-apps`, says: apps live in `<instance home>/apps/`, each is one file in
-the shape of section 1; run `hundredfold app list` to see them and `hundredfold app <id> help` before using one; use
-`hundredfold app check` after writing one; then `hundredfold app enable <id>` and try it; draw a small `icon.svg` (24x24 view box, `currentColor`) for it.
+Hundredfold ships a `create-app` skill (spec FR-015): apps live in `<instance home>/apps/<id>/`, in the shape of sections 1
+and 1a; write them, run `hundredfold app check` until it is clean, `hundredfold app enable <id>`, then try every export
+(open it, call its functions, fire its webhooks); draw a small `icon.svg` (24x24 view box, `currentColor`). The
+instance's root instructions carry one line pointing at `hundredfold app list`, `hundredfold app <id> help` and the skill
+(spec FR-042).
+
+Check output, one problem per line, then the exports:
+
+```
+app.tsx:42:7  error  hundredfold-app/timer-function-exists  timer names "stepDon", which is not a server function
+ui/StepRow.tsx:3:1  error  hundredfold-app/no-server-import  imports ../printer.server.ts into browser code
+app.tsx:88:12  error  TS2345  Argument of type 'string' is not assignable to parameter of type 'number'.
+exports: default, Panel, server(6), search, commands(1), webhooks(1), background, settings(1), skill, meta
+3 errors
+```
 
 ---
 
