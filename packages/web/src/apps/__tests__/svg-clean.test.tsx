@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { cleanSvgIcon, ICON_MAX_BYTES, iconMarkup, onlyLocalUrls, renderIcon } from '../svg-clean'
+import { allowedValue, cleanSvgIcon, ICON_MAX_BYTES, iconMarkup, renderIcon } from '../svg-clean'
 
 const NS = 'xmlns="http://www.w3.org/2000/svg"'
 const svg = (inner: string, attrs = '') => `<svg ${NS} viewBox="0 0 24 24" ${attrs}>${inner}</svg>`
@@ -132,26 +132,61 @@ describe('cleanSvgIcon', () => {
   })
 })
 
-describe('url(...) in attribute values', () => {
+describe('attribute values', () => {
   it.each([
-    ['url(#a)', true],
-    ['url( #a )', true],
-    ["url('#a')", true],
-    ['url("#a")', true],
-    ['url(#a) url(#b)', true],
-    ['none', true],
-    ['#ffffff', true],
-    ['url(https://evil.example/a.svg#a)', false],
-    ['url(//evil.example/a.svg)', false],
-    ['url(a.svg#a)', false],
-    ['url(data:image/svg+xml;base64,AAAA)', false],
-    ['url(javascript:alert(1))', false],
-    ['url(#a) url(https://evil.example/x)', false],
-    ['URL(https://evil.example/x)', false],
-    ['url(#)', false],
-    ['url(', false],
-  ])('%s: only a bare reference to an id is allowed', (value, allowed) => {
-    expect(onlyLocalUrls(value)).toBe(allowed)
+    ['fill', 'url(#a)', true],
+    ['fill', 'url( #a )', true],
+    ['fill', "url('#a')", true],
+    ['fill', 'url("#a")', true],
+    ['mask', 'url(#a)', true],
+    ['fill', 'none', true],
+    ['fill', 'currentColor', true],
+    ['fill', '#ffffff', true],
+    ['stroke', 'rgb(1, 2, 3)', true],
+    ['stroke', 'hsl(10 20% 30% / 0.5)', true],
+    ['transform', 'translate(1 2) rotate(45,12,12)', true],
+    ['stroke-width', '1.5', true],
+    ['gradientTransform', 'translate(1,2)rotate(3)', true],
+    ['d', 'M3 3h18v18H3z a1.5e-2 1 0 0 1 2 2', true],
+    ['fill', 'url(https://evil.example/a.svg#a)', false],
+    ['fill', 'url(//evil.example/a.svg)', false],
+    ['fill', 'url(a.svg#a)', false],
+    ['fill', 'url(data:image/svg+xml;base64,AAAA)', false],
+    ['fill', 'url(javascript:alert(1))', false],
+    ['fill', 'url(#a) url(https://evil.example/x)', false],
+    ['fill', 'URL(https://evil.example/x)', false],
+    ['fill', 'url(#)', false],
+    ['fill', 'url(', false],
+    ['fill', String.raw`u\72l(http://other.example/x)`, false],
+    ['stroke', String.raw`u\rl(http://other.example/x)`, false],
+    ['clip-path', String.raw`u\72l(http://other.example/x)`, false],
+    ['mask', String.raw`u\72l(http://other.example/x)`, false],
+    ['mask', "image-set('http://other.example/x.png' 1x)", false],
+    ['mask', "-webkit-image-set('http://other.example/x.png' 1x)", false],
+    ['mask', "-webkit-cross-fade(url(#a), 'http://other.example/x.png', 50%)", false],
+    ['fill', 'image-set("x.png" 1x)', false],
+    ['fill', 'var(--x)', false],
+    ['fill', 'red/**/', false],
+    ['mask', 'circle(50%)', false],
+    ['transform', 'translate(1) url(#a)', false],
+    ['stroke-width', 'calc(1px)', false],
+  ])('%s="%s" is allowed: %s', (name, value, allowed) => {
+    expect(allowedValue(name, value)).toBe(allowed)
+  })
+
+  it.each([
+    ['fill', String.raw`u\72l(http://other.example/x)`],
+    ['stroke', String.raw`u\72l(http://other.example/x)`],
+    ['clip-path', String.raw`u\72l(http://other.example/x)`],
+    ['mask', String.raw`u\rl(http://other.example/x)`],
+    ['mask', "image-set('http://other.example/x.png' 1x)"],
+    ['mask', "-webkit-image-set('http://other.example/x.png' 1x)"],
+    ['mask', "-webkit-cross-fade(none, 'http://other.example/x.png', 50%)"],
+  ])('refuses the whole icon for %s="%s", on a shape, a group or the root', (name, value) => {
+    const escaped = value.replace(/"/g, '&quot;')
+    expect(cleanSvgIcon(svg(`<rect width="2" height="2" ${name}="${escaped}"/>`))).toBeNull()
+    expect(cleanSvgIcon(svg(`<g ${name}="${escaped}"><rect width="2" height="2"/></g>`))).toBeNull()
+    expect(cleanSvgIcon(svg('<rect width="2" height="2"/>', `${name}="${escaped}"`))).toBeNull()
   })
 
   it.each(['fill', 'stroke', 'clip-path', 'mask', 'transform', 'stop-color'])('refuses the whole icon for an external url() in %s', (name) => {
@@ -176,6 +211,45 @@ describe('url(...) in attribute values', () => {
   })
 })
 
+describe('what would draw outside the box or without end', () => {
+  it('drops a transform on the root and keeps one on a shape', () => {
+    const out = markup(svg('<path d="M0 0h1" transform="scale(2)"/>', 'transform="scale(200)"'))!
+    expect(out.slice(0, out.indexOf('<path'))).not.toContain('transform')
+    expect(out).toContain('transform="scale(2)"')
+  })
+
+  it('clips the drawing to its box', () => {
+    const html = renderToStaticMarkup(renderIcon(cleanSvgIcon(svg('<path d="M0 0h1"/>'))!, 20, 'x-'))
+    expect(html).toContain('overflow="hidden"')
+    expect(html).toContain('style="overflow:hidden"')
+  })
+
+  it('takes no mask, clip or use from inside a mask or a clip path, so references cannot chain', () => {
+    const chain = Array.from({ length: 7 }, (_, level) =>
+      `<mask id="m${level}">${`<rect width="2" height="2" mask="url(#m${level + 1})" clip-path="url(#c)"/>`.repeat(8)}<g mask="url(#m${level + 1})"><use href="#g"/></g></mask>`).join('')
+    const out = markup(svg(`<defs>${chain}<clipPath id="c" clip-path="url(#c)"><rect width="1" height="1" mask="url(#m0)"/><use href="#g"/></clipPath></defs><rect width="2" height="2" mask="url(#m0)" clip-path="url(#c)"/>`))!
+    const defs = out.slice(out.indexOf('<defs>'), out.indexOf('</defs>'))
+    expect(defs).not.toMatch(/mask="|clip-path="|<use/)
+    // The reference from outside stays.
+    expect(out.slice(out.indexOf('</defs>'))).toContain('mask="url(#m0)"')
+  })
+})
+
+describe('a long value that does not match', () => {
+  it.each(['transform', 'points', 'd', 'fill', 'viewBox'])('is judged quickly for %s', (name) => {
+    const started = performance.now()
+    for (const unit of ['1 ', '1,', '1.', 'e1', ' ', 'translate(1)', 'a ']) allowedValue(name, `${unit.repeat(4000 / unit.length)}!`)
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+})
+
+describe('colour', () => {
+  it('fills with currentColor when the file sets no fill on its root', () => {
+    expect(markup(svg('<path d="M0 0h1"/>'))).toMatch(/^<svg [^>]*fill="currentColor"/)
+    expect(markup(svg('<path d="M0 0h1"/>', 'fill="none"'))).toMatch(/^<svg [^>]*fill="none"/)
+  })
+})
+
 describe('renderIcon', () => {
   const icon = cleanSvgIcon(svg('<defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/></linearGradient></defs><rect width="2" height="2" fill="url(#g)" stroke="#000" stroke-width="2"/><use href="#g"/>'))!
 
@@ -196,9 +270,10 @@ describe('renderIcon', () => {
     expect(b).not.toContain('a-g')
   })
 
-  it('leaves a colour that starts with # alone', () => {
-    const html = renderToStaticMarkup(renderIcon(icon, 20, 'a-'))
-    expect(html).toContain('stroke="#000"')
-    expect(html).toContain('stop-color="#fff"')
+  it('leaves a colour that starts with # alone, whether or not it could be read as an id', () => {
+    const colours = cleanSvgIcon(svg('<rect width="2" height="2" fill="#fff" stroke="#e11d48"/><circle r="1" fill="#000"/><stop stop-color="#abc"/>'))!
+    const html = renderToStaticMarkup(renderIcon(colours, 20, 'a-'))
+    for (const colour of ['fill="#fff"', 'stroke="#e11d48"', 'fill="#000"', 'stop-color="#abc"']) expect(html).toContain(colour)
+    expect(html).not.toContain('#a-')
   })
 })
