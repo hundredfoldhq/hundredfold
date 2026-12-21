@@ -323,6 +323,7 @@ Every enabled app with a full view or a panel gets a sidebar item on the desktop
 
 - Pressing the sidebar item opens the panel, or folds it if it is open. Without a `Panel`, it opens the full view as a tab. Dragging the item into the tab area opens the full view.
 - On the phone there is no sidebar: the entry opens the full view, or the panel full screen when there is no full view.
+- The panel and the full view are drawn inside padding, so an app needs none of its own at the edge.
 - `<AppLink to="/">` is a link to the full view; a path below it works too. `openTab(path?)` does the same from code, and `useAppPath()` gives the full view the path below `/apps/<id>`.
 
 ### Search and commands

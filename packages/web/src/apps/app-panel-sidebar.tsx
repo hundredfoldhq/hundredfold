@@ -6,7 +6,7 @@ import { AppView } from './app-view'
  */
 export function AppPanelSidebar({ appId }: { appId: string }) {
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto" data-testid="app-panel" data-app-panel={appId} data-scrollable>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto p-3" data-testid="app-panel" data-app-panel={appId} data-scrollable>
       <AppView appId={appId} part="panel" />
     </div>
   )

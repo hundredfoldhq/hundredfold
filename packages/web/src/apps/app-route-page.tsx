@@ -9,7 +9,7 @@ export default function AppRoutePage() {
   if (!match) return null
   return (
     <PageLayout>
-      <div className="flex h-full min-h-0 flex-col overflow-y-auto" data-scrollable data-app-view={match.ref.appId}>
+      <div className="flex h-full min-h-0 flex-col overflow-y-auto p-4" data-scrollable data-app-view={match.ref.appId}>
         <AppView appId={match.ref.appId} part="page" path={match.state?.path ?? '/'} />
       </div>
     </PageLayout>

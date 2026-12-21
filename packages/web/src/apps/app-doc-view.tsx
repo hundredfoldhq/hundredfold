@@ -11,7 +11,7 @@ export default function AppDocView({ tabId }: { tabId: string }) {
   const path = typeof state?.path === 'string' && state.path.startsWith('/') ? state.path : '/'
   return (
     <InTab>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-scrollable data-app-view={ref.appId}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4" data-scrollable data-app-view={ref.appId}>
         <AppView appId={ref.appId} part="page" path={path} />
       </div>
     </InTab>
