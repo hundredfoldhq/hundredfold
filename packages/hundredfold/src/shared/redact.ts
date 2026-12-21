@@ -114,7 +114,7 @@ function escapeLevel(backslashes: number): number {
   return level;
 }
 
-/** Reads the backslashes and quote at `i`. Every reader of quotes goes through this, so they agree. */
+/** Reads the backslashes and quote at `i`. The open-string and value readers both go through this, so they agree. */
 function readQuote(text: string, i: number): Quote {
   let at = i;
   while (text[at] === "\\") at += 1;
