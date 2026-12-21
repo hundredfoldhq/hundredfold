@@ -205,7 +205,8 @@ interface AppServerContext {
   server: AppServerCalls                    // this app's other functions as stubs: input only, Promise<Awaited<O>>; same caller
 }
 
-interface AppStorage {                       // per-app key/value store over app_kv; values are JSON
+interface AppStorage {                       // per-app key/value store over app_kv; values are JSON, each at most 256 KB:
+                                             // set() rejects a larger one before it leaves the worker
   get(key: string): Promise<unknown>         // undefined when absent
   set(key: string, value: unknown): Promise<void>
   delete(key: string): Promise<void>
@@ -325,8 +326,8 @@ function useShared<T>(handle: SharedMap<T>): Record<string, T>
   once its live copy has the change (after 5 seconds without it, anyway, since the write has been applied).
 - Writes are applied in arrival order; `update` patches only the fields given, so two people changing different fields of one
   item both win, and the same field goes to the later write.
-- A cap per app on stored size (5 MB, and 256 KB for one `shared.value`) makes an oversize write reject with the cap in the
-  message.
+- A cap per app on stored size (5 MB, and 256 KB for one `shared.value`, list item or map entry) makes an oversize write
+  reject with the cap in the message.
 
 ---
 

@@ -206,7 +206,7 @@ The host fills the second argument; a caller never sends it.
 | `caller` | Who is calling |
 | `settings` | The app's settings, read live |
 | `log(...)` | A line in the gateway log |
-| `storage` | A private key/value store: `get`, `set`, `delete`; values are JSON |
+| `storage` | A private key/value store: `get`, `set`, `delete`; values are JSON, each at most 256 KB |
 | `host` | [The gateway's verbs](#the-gateways-verbs) |
 | `timers` | [Timers](#timers) |
 | `sessions` | [Sessions](#sessions) |
@@ -254,12 +254,15 @@ export const cookSession = shared.value<CookSession>('session', { startedAt: nul
 In a component, `useShared(handle)` reads it and re-renders on every change: a value gives the value, a list gives its items, a map gives an object.
 
 - A key is 1 to 64 of `a-z A-Z 0-9 _ -`, written as a literal, and belongs to this app.
+- Declare every handle in the entry file as `export const name = shared...`. A handle that is not exported, or is made in another file, fails the load, and so do two handles with one key.
+- A key keeps its first kind. Declaring it as another one fails the load until you use another key or purge the app's data.
 - A list item gets an 8-character `id` and an `updatedAt` time when pushed.
 - Reads are synchronous. Writes are promises that settle when the gateway has applied them.
+- In gateway code what a read returns is frozen, so assigning to it throws. Change data through the handle.
 - Writes apply in the order they arrive. `update` changes only the fields you give, so two people changing different fields of one item both win; the same field goes to the later write.
-- An app may store 5 MB, and one `value` at most 256 KB. A write past the cap rejects with the cap in the message.
+- An app may store 5 MB. One `value`, list item or map entry is at most 256 KB. A write past a cap rejects with the cap in the message.
 
-Shared data survives restarts and edits.
+Shared data survives restarts and edits. `hundredfold app <id> state` prints it all, `state <key>` one key; a key you renamed or removed keeps its data and is still listed.
 
 ---
 
@@ -440,7 +443,7 @@ The lint rules, all under `hundredfold-app/`:
 | Rule | Flags |
 | --- | --- |
 | `shared-key-literal` | a key of `shared.list`, `shared.map` or `shared.value` that is not a string literal |
-| `shared-key-unique` | a shared data key used twice in the app, in one file or in two (the later file is reported) |
+| `shared-key-unique` | a shared data key used twice in one file |
 | `server-shape` | a `server` that is not an object of functions, or a member taking more than an input and `ctx` |
 | `timer-function-exists` | `ctx.timers.at`, `ctx.timers.after` or a side session's `callback` naming a function `server` does not have |
 | `no-server-import` | browser code importing a `.server` file |
@@ -449,7 +452,7 @@ The lint rules, all under `hundredfold-app/`:
 | `server-call-needs-ctx` | gateway code calling `server.fn(input)` without `ctx` |
 | `no-top-level-effects` | a call at the top level of the entry or any file the page can load, other than `shared.*(...)`, `internal(...)` and React's `createContext`, `memo`, `forwardRef` and `lazy` (imported from `react`, or as `React.memo` and so on); a call nested in their arguments is judged on its own |
 
-Reserved app ids and function names are refused when the app loads, so `check` reports them as a load error.
+Reserved app ids and function names, a shared handle the entry does not export and two handles with one key are refused when the app loads, so `check` reports them as a load error.
 
 A compile failure stops an app loading. A type or lint error does not, but shows on its row in **Settings › Apps**. Get `check` clean.
 
@@ -466,7 +469,7 @@ POST /api/apps/<id>/call/<fn>      200 { "result": ... }
                                    4xx/5xx { "error": { "app", "fn", "code", "message" } }
 ```
 
-An internal or unknown function answers 404, as does a disabled app. Other routes read and change shared data (`/api/apps/<id>/shared/<key>`), list apps (`/api/apps`) and timers (`/api/apps/<id>/timers`). Send `X-Hundredfold-Session-Id` to set `ctx.caller.sessionId`; it is a hint, not proof.
+An internal or unknown function answers 404, as does a disabled app. Other routes read and change shared data (`GET` and `POST /api/apps/<id>/shared/<key>`, and a WebSocket at `/api/apps/<id>/shared` that sends a snapshot and then every change), list apps (`/api/apps`) and timers (`/api/apps/<id>/timers`). Send `X-Hundredfold-Session-Id` to set `ctx.caller.sessionId`; it is a hint, not proof.
 
 ---
 

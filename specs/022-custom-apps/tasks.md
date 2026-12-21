@@ -105,19 +105,19 @@ call work; `client.js` contains no server function body; a `while(true)` functio
 
 **Independent test**: two socket clients and a worker see an op within 1 s; restart keeps the data; a gap reloads.
 
-- [ ] T014 [A] `app_shared`, `app_shared_items` and `app_shared_version` in `G/apps/migrate.ts` (data-model).
-- [ ] T015 [A] `G/apps/shared-store.ts` (research R5): declare (kind fixed per key, load error on conflict), ops in one
+- [x] T014 [A] `app_shared`, `app_shared_items` and `app_shared_version` in `G/apps/migrate.ts` (data-model).
+- [x] T015 [A] `G/apps/shared-store.ts` (research R5): declare (kind fixed per key, load error on conflict), ops in one
       transaction on the affected row with the version bump and `bytes` delta, one row per list item or map entry, sparse
       `pos` with midpoint moves, 8-character item ids, 5 MB per-app and 256 KB per-value caps, parsed data kept in memory
       for snapshots, change listeners.
-- [ ] T016 [P] [A] Tests for T015: every op, patch-only `update`, two writers to different fields of one item both win, cap
+- [x] T016 [P] [A] Tests for T015: every op, patch-only `update`, two writers to different fields of one item both win, cap
       refusal names the cap, kind conflict, key isolation between apps.
-- [ ] T017 [A] `G/gateway/apps-shared-ws.ts`: `/api/apps/<id>/shared` socket at the upgrade switch
+- [x] T017 [A] `G/gateway/apps-shared-ws.ts`: `/api/apps/<id>/shared` socket at the upgrade switch
       (`G/gateway/server.ts:1211`), same gate and origin check as the plugin events socket; snapshot then `SharedChange`
       messages; `GET` and `POST /api/apps/<id>/shared/<key>` (the page's write path, contracts §9).
-- [ ] T018 [A] Worker side: a live copy of the app's shared data, synchronous reads, writes as `ctx` requests (T008).
-- [ ] T019 [A] CLI `hundredfold app <id> state [key]`.
-- [ ] T020 [P] [A] Tests for T017–T019: a socket client that misses a version reloads the snapshot; the worker's copy sees
+- [x] T018 [A] Worker side: a live copy of the app's shared data, synchronous reads, writes as `ctx` requests (T008).
+- [x] T019 [A] CLI `hundredfold app <id> state [key]`.
+- [x] T020 [P] [A] Tests for T017–T019: a socket client that misses a version reloads the snapshot; the worker's copy sees
       a page write before its next call returns; a write through the POST route reaches a second socket client; 409 and
       413 from the route; 100,000 un-awaited `update`s from a worker on a 30,000-item list while a second app's call
       completes and the event-loop delay stays under 50 ms at p99; a `move` into a full gap renumbers and keeps order.

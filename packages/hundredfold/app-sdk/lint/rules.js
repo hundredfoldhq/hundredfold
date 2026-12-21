@@ -5,7 +5,6 @@
  * What a single file cannot know (the names of the app's server functions, which are internal, where the entry file is)
  * arrives as the rule's options from `hundredfold app check`; without them a rule judges what the file itself says.
  */
-import { sharedKeysOfOtherFiles } from "./app-files.js";
 import {
   OPTIONS_SCHEMA, isEntry, isServerFile, isLocallyBound, isSdkMember, keyName, optionsOf, regionFinder, sdkNames, sdkNamespaces, serverDeclarator, serverFunctions, stringValue, unwrap,
 } from "./helpers.js";
@@ -43,29 +42,17 @@ const sharedKeyLiteral = rule((context) =>
   }),
 );
 
+/** Within one file. A key used in two files is a load error: handles are only declared in the entry. */
 const sharedKeyUnique = rule((context) => {
   const seen = new Map();
-  /** Keys that files of the app coming before this one already use (the entry first, then the rest by path). */
-  let earlier = new Map();
-  const handlers = onSharedCall(context, (node) => {
+  return onSharedCall(context, (node) => {
     const key = stringValue(node.arguments[0]);
     if (key === null) return;
     const first = seen.get(key);
-    if (first) {
-      const line = context.sourceCode.getLocFromIndex(first.range[0]).line;
-      return context.report({ node: node.arguments[0], message: `shared data key "${key}" is already used on line ${line}` });
-    }
-    seen.set(key, node);
-    const file = earlier.get(key);
-    if (file) context.report({ node: node.arguments[0], message: `shared data key "${key}" is already used in ${file}` });
+    if (!first) return void seen.set(key, node);
+    const line = context.sourceCode.getLocFromIndex(first.range[0]).line;
+    context.report({ node: node.arguments[0], message: `shared data key "${key}" is already used on line ${line}` });
   });
-  return {
-    ...handlers,
-    Program(program) {
-      earlier = sharedKeysOfOtherFiles(context);
-      handlers.Program(program);
-    },
-  };
 });
 
 // --- Server functions ------------------------------------------------------------------------------------------------

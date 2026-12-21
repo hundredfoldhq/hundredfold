@@ -121,6 +121,7 @@ import { setDictationConfig } from "../voice/dictation.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { gatewayWatchCallbacks } from "./watch-callbacks.js";
 import { createPluginEventsChannel, matchPluginEventsPath } from "./plugin-events-ws.js";
+import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
@@ -1167,6 +1168,9 @@ export async function startGateway(
   // the broadcast client set.
   const ptyWss = new WebSocketServer({ noServer: true });
   const pluginEvents = createPluginEventsChannel(() => currentConfig);
+  // An operator's upgrade as `readerOfUpgrade` trusts it: past the auth gate, with the token, or from our own page.
+  const appShared = createAppSharedChannel((req) =>
+    authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
   // Board members' sockets: tied to their sessions, outside the general broadcast.
   const memberWss = new WebSocketServer({ noServer: true });
   const stopMemberSocketSweep = startMemberSocketSweep(accounts);
@@ -1174,7 +1178,7 @@ export async function startGateway(
   // Protocol-level ping/pong sweep across both WS servers. Terminates half-open
   // (dead but readyState===OPEN) sockets; terminating a PTY socket fires its
   // close handler -> onDisconnect -> viewerCount decrement, fixing the leak.
-  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, pluginEvents.wss, memberWss, ...(voice ? [voice.wss] : [])], {
+  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, pluginEvents.wss, appShared.wss, memberWss, ...(voice ? [voice.wss] : [])], {
     onSweep: (r) => { if (r.terminated > 0) logger.info(`WS heartbeat reaped ${r.terminated} dead socket(s)`); },
   });
 
@@ -1239,6 +1243,13 @@ export async function startGateway(
     if (pluginEventsId) {
       if (rejectCrossOriginUpgrade(req, socket)) return;
       pluginEvents.handleUpgrade(req, socket, head, pluginEventsId);
+      return;
+    }
+    // An app's shared data, live; same gate and origin check again.
+    const appSharedId = matchAppSharedPath(pathname);
+    if (appSharedId) {
+      if (rejectCrossOriginUpgrade(req, socket)) return;
+      appShared.handleUpgrade(req, socket, head, appSharedId);
       return;
     }
     // FR-078: neither socket below streams a session to someone who may not read it.
@@ -1564,6 +1575,7 @@ export async function startGateway(
     await new Promise<void>((resolve) => ptyWss.close(() => resolve()));
     await new Promise<void>((resolve) => memberWss.close(() => resolve()));
     await new Promise<void>((resolve) => pluginEvents.wss.close(() => resolve()));
+    await appShared.close();
 
     // Close HTTP server
     await new Promise<void>((resolve, reject) => {
