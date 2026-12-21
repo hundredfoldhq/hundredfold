@@ -142,7 +142,7 @@ describe("a transcript user entry framed by the gateway's catch-up", () => {
     expect(ext.transcriptEntryText(userEntry(prompt))).toEqual({ role: "user", content: "carry on" });
   });
 
-  it("strips the board reminder and the left-behind note around a framed message too", async () => {
+  it("strips the board reminder around a framed message too", async () => {
     const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
     const session = conversation("reminder");
     const prompt = hop.handoffPrompt(session.id, withBoardReminder("carry on", DEFAULT_BOARD_REMINDER));
