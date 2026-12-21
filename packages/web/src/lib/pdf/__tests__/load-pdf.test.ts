@@ -8,13 +8,22 @@ const lib = vi.hoisted(() => {
     requestDataRange() {}
     abort() {}
   }
-  const workers: { port: unknown; destroyed: boolean; destroy: () => void }[] = []
+  const workers: PDFWorker[] = []
+  const nextWorkerStart: { failure: Error | null } = { failure: null }
   class PDFWorker {
     destroyed = false
-    constructor(readonly options: { port: unknown }) { workers.push({ port: options.port, destroyed: false, destroy: () => this.destroy() }) }
+    promise: Promise<void>
+    constructor(readonly options: { port: unknown }) {
+      const failure = nextWorkerStart.failure
+      nextWorkerStart.failure = null
+      this.promise = failure ? Promise.reject(failure) : Promise.resolve()
+      this.promise.catch(() => {})
+      workers.push(this)
+    }
+    get port() { return this.options.port }
     destroy() { this.destroyed = true }
   }
-  return { getDocument, destroyTask, PDFDataRangeTransport, PDFWorker, workers, version: '9.9.9' }
+  return { getDocument, destroyTask, PDFDataRangeTransport, PDFWorker, workers, nextWorkerStart, version: '9.9.9' }
 })
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => lib)
 
@@ -109,14 +118,36 @@ describe('opening a document with pdf.js', () => {
     expect(lib.workers.length).toBe(kept)
   })
 
-  it('keeps the worker when the file is the failure, and starts a new one when it is not', async () => {
+  it('keeps the worker, and every document open on it, when a document fails', async () => {
     const failure = (name: string) => Object.assign(new Error(name), { name })
-    lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.reject(failure('PasswordException')), destroy: lib.destroyTask }))
-    await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toMatchObject({ name: 'PasswordException' })
-    const kept = lib.workers.length
-    lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.reject(failure('UnexpectedResponseException')), destroy: lib.destroyTask }))
-    await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toBeTruthy()
+    const openTask = vi.fn(async () => {})
+    lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.resolve({ numPages: 3 }), destroy: openTask }))
+    const open = await loadPdf(source, new AbortController().signal, () => {})
+    const shared = lib.workers.at(-1)!
+    const started = lib.workers.length
+    for (const name of ['PasswordException', 'InvalidPDFException', 'UnexpectedResponseException', 'MissingPDFException', 'Error']) {
+      lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.reject(failure(name)), destroy: lib.destroyTask }))
+      await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toMatchObject({ name })
+    }
+    expect(shared.destroyed).toBe(false)
+    expect(openTask).not.toHaveBeenCalled()
+    expect(open.doc.numPages).toBe(3)
     await loadPdf(source, new AbortController().signal, () => {})
-    expect(lib.workers.length).toBe(kept + 1)
+    expect(lib.workers).toHaveLength(started)
+  })
+
+  it('drops the worker, and says it is the network, only when the worker itself failed to start', async () => {
+    await loadPdf(source, new AbortController().signal, () => {})
+    lib.workers.at(-1)!.destroy()
+    const before = lib.workers.length
+    lib.nextWorkerStart.failure = new Error('The worker could not start')
+    lib.getDocument.mockClear()
+    await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toMatchObject({ name: 'PdfSourceError', kind: 'network' })
+    expect(lib.workers).toHaveLength(before + 1)
+    expect(lib.workers.at(-1)!.destroyed).toBe(true)
+    expect(lib.getDocument).not.toHaveBeenCalled()
+    await loadPdf(source, new AbortController().signal, () => {})
+    expect(lib.workers).toHaveLength(before + 2)
+    expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
   })
 })

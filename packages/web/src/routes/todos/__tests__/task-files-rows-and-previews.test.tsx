@@ -76,21 +76,25 @@ describe("the Files tab rows", () => {
 })
 
 describe("the preview strip", () => {
-  it("previews each image once, in a scrollable region whose tiles do not shrink; non-images get no tile", () => {
-    show([...shots, longFiles[0]])
+  it("previews each image once, in a scrollable region whose tiles do not shrink; a PDF is a tile, other files get none", () => {
+    show([...shots, longFiles[0], row("wia_000000000030", { filename: "data.csv", mime: "text/csv" })])
     const strip = screen.getByTestId("attachment-previews")
     expect(strip.getAttribute("role")).toBe("region")
     expect(strip.className).toContain("overflow-x-auto")
-    expect(within(strip).getAllByRole("button", { name: /^Preview / })).toHaveLength(shots.length)
-    expect(within(strip).queryByTestId("attachment-tile-wia_000000000001")).toBeNull()
+    expect(within(strip).getAllByRole("button", { name: /^Preview / })).toHaveLength(shots.length + 1)
+    expect(within(strip).queryByTestId("attachment-tile-wia_000000000030")).toBeNull()
     for (const tile of within(strip).getAllByTestId(/^attachment-tile-/)) {
       expect(tile.parentElement!.className).toContain("flex-none")
-      expect(tile.querySelector("img")!.className).toContain("aspect-[1.618/1]")
     }
+    for (const image of shots) {
+      expect(within(strip).getByTestId(`attachment-tile-${image.id}`).querySelector("img")!.className).toContain("aspect-[1.618/1]")
+    }
+    // The PDF's tile holds the same box with the file-type icon in it until its first page is drawn.
+    expect(within(strip).getByTestId("attachment-tile-wia_000000000001").firstElementChild!.className).toContain("aspect-[1.618/1]")
   })
 
   it("draws no strip when there is nothing to preview", () => {
-    show(longFiles)
+    show([row("wia_000000000030", { filename: "data.csv", mime: "text/csv" }), row("wia_000000000031", { filename: "notes.md", mime: "text/markdown" })])
     expect(screen.queryByTestId("attachment-previews")).toBeNull()
   })
 })

@@ -1,0 +1,133 @@
+import { loadPdf } from "@/lib/pdf/load-pdf"
+import { MAX_DEVICE_PIXEL_RATIO, MAX_CANVAS_PIXELS } from "@/lib/pdf/page-geometry"
+import type { PdfSource } from "@/lib/pdf/range-transport"
+
+/**
+ * The first page of a PDF as a picture, for the Files tab's preview tile. It opens the file with `loadPdf` (the same
+ * ranged transport as the viewer: a large PDF is never read whole), draws page 1, keeps the picture as an object URL and
+ * ends the document at once, so a strip of tiles holds pictures and not open documents. One PDF is open at a time across
+ * the app: the worker and the gateway have better things to do than parse a dozen files at once on a phone.
+ */
+
+const abortError = (): DOMException => new DOMException("The thumbnail was cancelled", "AbortError")
+
+/** A thumbnail is the top of the page and no more than this many times as tall as it is wide: a tile shows a landscape box's worth of it. */
+const MAX_HEIGHT_OVER_WIDTH = 1
+
+interface Job {
+  run: () => Promise<string>
+  resolve: (url: string) => void
+  reject: (error: unknown) => void
+  /** Stops listening for the abort that would take the job off the queue. */
+  leave: () => void
+}
+
+const waiting: Job[] = []
+let running = false
+
+function pump(): void {
+  if (running) return
+  const job = waiting.shift()
+  if (!job) return
+  job.leave()
+  running = true
+  job.run().then(job.resolve, job.reject).finally(() => {
+    running = false
+    pump()
+  })
+}
+
+function enqueue(signal: AbortSignal, run: () => Promise<string>): Promise<string> {
+  if (signal.aborted) return Promise.reject(abortError())
+  return new Promise<string>((resolve, reject) => {
+    const job: Job = {
+      run,
+      resolve,
+      reject,
+      leave: () => signal.removeEventListener("abort", onAbort),
+    }
+    // Aborted while it waits: it leaves the queue without ever opening a file.
+    function onAbort(): void {
+      const at = waiting.indexOf(job)
+      if (at >= 0) waiting.splice(at, 1)
+      reject(abortError())
+    }
+    signal.addEventListener("abort", onAbort, { once: true })
+    waiting.push(job)
+    pump()
+  })
+}
+
+/** What the queue holds, and whether a PDF is open now: for tests. */
+export function thumbnailQueueState(): { waiting: number; running: boolean } {
+  return { waiting: waiting.length, running }
+}
+
+type Drawn = OffscreenCanvas | HTMLCanvasElement
+
+function makeCanvas(width: number, height: number): Drawn {
+  if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height)
+  const canvas = document.createElement("canvas")
+  canvas.width = width
+  canvas.height = height
+  return canvas
+}
+
+function toBlob(canvas: Drawn): Promise<Blob> {
+  if ("convertToBlob" in canvas) return canvas.convertToBlob({ type: "image/png" })
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("The canvas gave no picture")), "image/png"))
+}
+
+function release(canvas: Drawn): void {
+  // Zero size is what frees the pixels; dropping the reference alone leaves it to the collector.
+  canvas.width = 0
+  canvas.height = 0
+}
+
+async function draw(source: PdfSource, cssWidth: number, signal: AbortSignal): Promise<string> {
+  let transportFailed: (error: unknown) => void = () => {}
+  const transport = new Promise<never>((_, reject) => { transportFailed = reject })
+  // Heard only if a range read fails while the page is drawing; otherwise it is never settled.
+  transport.catch(() => {})
+  const loaded = await loadPdf(source, signal, transportFailed)
+  try {
+    const page = await loaded.doc.getPage(1)
+    if (signal.aborted) throw abortError()
+    const natural = page.getViewport({ scale: 1 })
+    const wanted = Math.max(1, Math.min(window.devicePixelRatio || 1, MAX_DEVICE_PIXEL_RATIO))
+    const fullHeight = (cssWidth * natural.height) / natural.width
+    const kept = Math.min(fullHeight, cssWidth * MAX_HEIGHT_OVER_WIDTH)
+    const ratio = Math.min(wanted, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, cssWidth * kept)))
+    const viewport = page.getViewport({ scale: (cssWidth / natural.width) * ratio })
+    const canvas = makeCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(kept * ratio)))
+    try {
+      const task = page.render({ canvas: canvas as HTMLCanvasElement, viewport })
+      const stop = () => task.cancel()
+      signal.addEventListener("abort", stop, { once: true })
+      try {
+        await Promise.race([task.promise, transport])
+      } finally {
+        signal.removeEventListener("abort", stop)
+      }
+      if (signal.aborted) throw abortError()
+      const blob = await toBlob(canvas)
+      // Aborted while the picture was being made: no URL is made, so none is left to revoke.
+      if (signal.aborted) throw abortError()
+      return URL.createObjectURL(blob)
+    } finally {
+      release(canvas)
+    }
+  } finally {
+    loaded.destroy()
+  }
+}
+
+/**
+ * Page 1 of `source` drawn `cssWidth` CSS pixels wide (at the device's pixel ratio, at most 2), as an object URL the
+ * caller owns and must revoke (the cache does). Waits its turn behind other thumbnails; an abort while it waits
+ * removes it without opening anything. Rejects with a `PdfSourceError` or a pdf.js exception `pdfFailureOf` names, or an
+ * `AbortError`.
+ */
+export function pdfThumbnail(source: PdfSource, cssWidth: number, signal: AbortSignal): Promise<string> {
+  return enqueue(signal, () => draw(source, cssWidth, signal))
+}

@@ -35,10 +35,14 @@ function workerOf(lib: PdfJs): PDFWorker {
   return sharedWorker
 }
 
-/** Forgets the shared worker, so the next document starts a new one: for a worker that failed to start. */
-function dropWorker(): void {
-  sharedWorker?.destroy()
-  sharedWorker = null
+/**
+ * Forgets `worker`, so the next document starts a new one: for a worker that failed to start. A document that fails
+ * does not come here: the worker is shared by every open document (the viewer, and any thumbnails drawing beside
+ * it), and destroying it would end them all.
+ */
+function dropWorker(worker: PDFWorker): void {
+  worker.destroy()
+  if (sharedWorker === worker) sharedWorker = null
 }
 
 /**
@@ -70,13 +74,21 @@ export async function loadPdf(source: PdfSource, signal: AbortSignal, onTranspor
   const [lib, bytes] = await Promise.all([loadLibrary(), openPdfBytes(source, signal)])
   // Aborted while the library was still loading: no listener added now would ever fire, so nothing is opened.
   if (signal.aborted) throw new DOMException("The PDF was closed before it opened", "AbortError")
+  const worker = workerOf(lib)
+  try {
+    await worker.promise
+  } catch (error) {
+    dropWorker(worker)
+    throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)
+  }
+  if (signal.aborted) throw new DOMException("The PDF was closed before it opened", "AbortError")
   const base = dataBase(lib.version)
   const input = bytes.whole
     ? { data: bytes.initial }
     : { range: createRangeTransport(lib.PDFDataRangeTransport as unknown as RangeTransportClass, bytes, signal, onTransportError) as InstanceType<typeof lib.PDFDataRangeTransport>, length: bytes.length }
   const task = lib.getDocument({
     ...input,
-    worker: workerOf(lib),
+    worker,
     enableXfa: false,
     disableAutoFetch: true,
     disableStream: true,
@@ -100,8 +112,7 @@ export async function loadPdf(source: PdfSource, signal: AbortSignal, onTranspor
   } catch (error) {
     signal.removeEventListener("abort", destroy)
     destroy()
-    // A failure of the file leaves the worker as it was; one that is not the file's (the worker did not start) does not.
-    if (!signal.aborted && !(error instanceof PdfSourceError) && !(error instanceof Error && ["PasswordException", "InvalidPDFException"].includes(error.name))) dropWorker()
+    // Whatever the failure, the worker stays: it is only dropped, above, when it is the worker that failed.
     throw error
   }
 }
