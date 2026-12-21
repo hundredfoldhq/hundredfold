@@ -157,6 +157,19 @@ The terminal tab keeps its own Ctrl keys for every shortcut a browser could alre
 on Windows and Linux the menu takes Ctrl+W, Ctrl+N, Ctrl+1-9 before the terminal sees them, so a
 shell's delete-word is Alt+Backspace or Ctrl+Backspace there.
 
+The window has no OS frame on Windows and Linux, so what a frame would do is split between the OS, the shell and the page:
+
+- **Resizing.** On Linux the outer 6px of the window resize it, 18px along each edge from a corner for the corner's own
+  two-way resize (`src/linux_resize.rs`). The shell reads the press before the web view does, shows the edge's cursor and
+  keeps the press from the page, whose top row would otherwise move the window. Windows keeps its own sizing border.
+- **Corners.** Rounded while the window is not maximised, full screen or snapped to a part of the screen. macOS and
+  Windows 11 do it themselves. On Linux the window is transparent and the page clips itself (`window-chrome.css`); the
+  shell tells it when the window manager snaps the window (`src/linux_snap.rs`; KDE does not report a snap to its custom
+  grid, so there it is read from the window's sizes). On an X11 session with no compositor, where a transparent corner
+  would be black, the corners stay square.
+- **Layout.** The panes and their dividers stay down to a 701px window, and the phone layout is for narrower ones (the
+  smallest window is 390px), drawn as one card on the window's canvas. A browser switches at 1024px (`packages/web/src/lib/tab-layout-width.ts`).
+
 Differences from macOS to know about:
 
 - Credentials live in memory off Apple platforms (see the voice section below), so on Windows

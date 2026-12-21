@@ -1,3 +1,4 @@
+import { tabLayoutMinWidth } from "@/lib/tab-layout-width"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { FileText } from "@/components/ui/icon"
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom"
@@ -22,13 +23,15 @@ import type { NoteDocument, NoteSummary } from "./types"
 /** The narrowest box the three columns fit in: folders (212px), list (320px) and an editor of at least 368px. */
 const NOTES_COLUMNS_MIN_WIDTH = 900
 
+const narrowWindowQuery = () => `(max-width: ${tabLayoutMinWidth() - 1}px)`
+
 function useNarrowWindow(): boolean {
   const [narrow, setNarrow] = useState(() => (
-    typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches
+    typeof window !== "undefined" && window.matchMedia(narrowWindowQuery()).matches
   ))
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 1023px)")
+    const media = window.matchMedia(narrowWindowQuery())
     const update = () => setNarrow(media.matches)
     update()
     media.addEventListener("change", update)

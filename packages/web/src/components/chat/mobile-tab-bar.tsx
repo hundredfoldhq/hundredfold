@@ -1,3 +1,4 @@
+import { pageTransitions } from "@/lib/page-transitions"
 import { Link, useLocation } from "react-router-dom"
 import { isNavItemActive, isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
@@ -55,7 +56,8 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
     <nav
       aria-label="Primary"
       className={cn(
-        "fixed inset-x-0 bottom-0 z-40 lg:hidden",
+        // To the card's edges in the desktop app's narrow window, to the screen's everywhere else (window-chrome.css).
+        "fixed inset-x-[var(--window-card-inset)] bottom-[var(--window-card-inset)] z-40 rounded-b-[var(--window-card-radius)] lg:hidden",
         "flex items-stretch",
         // Named so a route change snapshots the bar on its own rather than
         // cross-fading the one surface that is on both sides of every tap.
@@ -71,7 +73,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
           <Link
             key={item.href}
             to={item.to ?? item.href}
-            viewTransition
+            viewTransition={pageTransitions()}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
             onClick={(event) => {

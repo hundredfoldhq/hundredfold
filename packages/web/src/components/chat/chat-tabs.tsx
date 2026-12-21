@@ -8,6 +8,8 @@ import { useTitleArrival } from './title-arrival'
 import { useEndTabSwitchWhile } from './tab-switch-mark'
 import { SessionTodoLinks } from '@/components/chat/inspector/session-todo-links'
 import { SessionsButton } from '@/components/chat/inspector/sessions-button'
+import { currentWindowChromeKind, dragRegionProps } from '@/components/shell/window-chrome/window-chrome'
+import { cn } from '@/lib/utils'
 
 export interface ChatHeaderPillsProps {
   /** Conversation title — slim inline title on desktop, centered on the mobile
@@ -110,6 +112,12 @@ function DesktopThreadChrome({ title, chatId, backTo, onNew, moreMenu }: Pick<Ch
 type MobileNavBarProps = Pick<ChatHeaderPillsProps, 'subtitle' | 'chatId' | 'backTo' | 'onBack' | 'onNew' | 'moreMenu'> & { navTitle: string; titleEntering: boolean }
 
 // The phone's nav row: back · centred title · compose · more.
+/** The nav bar runs up beside the window controls, and moves the window as a title bar does, on Windows and Linux
+ *  only: macOS keeps a row of its own for its buttons above the card (window-chrome.css). */
+function besideWindowControls(): boolean {
+  return currentWindowChromeKind() === 'custom-controls'
+}
+
 function MobileNavBar({ navTitle, titleEntering, subtitle, chatId, backTo, onBack, onNew, moreMenu }: MobileNavBarProps) {
   // Mobile nav bar: both side tracks are locked to the wider cluster, which is
   // what puts the middle track on the header's centre line. Callback refs keep
@@ -133,11 +141,14 @@ function MobileNavBar({ navTitle, titleEntering, subtitle, chatId, backTo, onBac
 
   // Both side tracks lock to the WIDER cluster, so the title sits on the header's centre line instead of centred between
   // two asymmetric controls. A labelled back control mirrors its width onto the right, and the title truncates into what
-  // is left rather than overlap.
+  // is left rather than overlap. A narrow desktop window whose window controls take the bar's right end (window-chrome.css)
+  // sizes each track to its own cluster instead (--nav-side-track), as the centre line is gone there and the title needs
+  // the room.
   return (
     <div
-      className="relative grid h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-1.5"
-      style={{ gridTemplateColumns: `${sideTrack}px minmax(0,1fr) ${sideTrack}px` }}
+      {...dragRegionProps(undefined, besideWindowControls())}
+      className="relative grid h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 pl-1.5 pr-[calc(0.375rem+var(--window-cutout-clear,0px))]"
+      style={{ gridTemplateColumns: `var(--nav-side-track, ${sideTrack}px) minmax(0,1fr) var(--nav-side-track, ${sideTrack}px)` }}
     >
       {/* Back control. A drill-in reads `‹ Parent` and returns to the
           parent thread (iOS previous-screen-title idiom); otherwise the
@@ -195,6 +206,15 @@ function MobileNavBar({ navTitle, titleEntering, subtitle, chatId, backTo, onBac
   )
 }
 
+/** The session tabs' row under the nav bar, or the header's only row (`top`), which keeps clear of a window's controls. */
+function MobileSessionTabsRow({ top, children }: { top: boolean; children: ReactNode }) {
+  return (
+    <div data-mobile-session-tabs-row className={cn('flex h-[var(--mobile-session-tabs-height)] items-stretch', top && 'pr-[var(--window-cutout-clear,0px)]')}>
+      {children}
+    </div>
+  )
+}
+
 // The chat thread chrome. The old left toggle pill is gone — the sidebar toggle
 // now lives at the top of the nav ribbon, and the conversation title relocates to
 // a slim inline title (desktop) / a centered nav-bar title (mobile thread). The
@@ -235,11 +255,7 @@ export function ChatHeaderPills({
           style={{ paddingTop: 'max(var(--safe-top), 0px)' }}
         >
           {!stripOnly && <MobileNavBar {...{ navTitle, titleEntering, subtitle, chatId, backTo, onBack, onNew, moreMenu }} />}
-          {mobileWorkingSet ? (
-            <div data-mobile-session-tabs-row className="flex h-[var(--mobile-session-tabs-height)] items-stretch">
-              {mobileWorkingSet}
-            </div>
-          ) : null}
+          {mobileWorkingSet ? <MobileSessionTabsRow top={stripOnly}>{mobileWorkingSet}</MobileSessionTabsRow> : null}
         </div>
       )}
     </>
