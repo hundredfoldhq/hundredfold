@@ -59,7 +59,7 @@ describe('the control on an account card', () => {
   it('starts a boost until the time the operator picks', async () => {
     serve({ boost: null, accounts })
     api.startAccountBoost.mockResolvedValue({ boost: boosted({ endsAtSource: 'custom' }), accounts })
-    renderBoost(<AccountBoostControl label="claude" />)
+    renderBoost(<AccountBoostControl label="claude" defaultLogin />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Boost claude' }))
     const at = new Date(Date.now() + 2 * HOUR)
@@ -73,7 +73,7 @@ describe('the control on an account card', () => {
 
   it('will not start a boost that ends in the past', async () => {
     serve({ boost: null, accounts })
-    renderBoost(<AccountBoostControl label="claude" />)
+    renderBoost(<AccountBoostControl label="claude" defaultLogin />)
     fireEvent.click(await screen.findByRole('button', { name: 'Boost claude' }))
     fireEvent.change(screen.getByLabelText('Boost ends at'), { target: { value: '2020-01-01T10:00' } })
     expect(screen.getByRole('button', { name: 'Start boost' })).toHaveProperty('disabled', true)
@@ -108,6 +108,20 @@ describe('the control on an account card', () => {
     renderBoost(<AccountBoostControl label="spare" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Stop boosting spare' }))
     await waitFor(() => expect(api.stopAccountBoost).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps the default login and a declared account that is also named claude apart', async () => {
+    const namedClaude = 'claude:cccccccc'
+    const both = [...accounts, account({ account: namedClaude, label: 'claude', headroomPercent: 20 })]
+    serve({ boost: null, accounts: both })
+    api.startAccountBoost.mockResolvedValue({ boost: boosted({ account: namedClaude, label: 'claude' }), accounts: both })
+    renderBoost(<div data-testid="declared"><AccountBoostControl label="claude" /></div>)
+
+    const card = within(await screen.findByTestId('declared'))
+    expect(await card.findByText(/20% headroom/)).toBeTruthy()
+    fireEvent.click(card.getByRole('button', { name: 'Boost claude' }))
+    fireEvent.click(card.getByRole('button', { name: 'Start boost' }))
+    await waitFor(() => expect(api.startAccountBoost).toHaveBeenCalledWith(namedClaude, undefined))
   })
 
   it.each([['an account it does not list', 'remote-box'], ['a gateway without the route', null]])('draws nothing for %s', async (_what, label) => {

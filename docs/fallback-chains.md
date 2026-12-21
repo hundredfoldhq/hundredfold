@@ -615,7 +615,8 @@ boost ends.
 - **Which sessions.** Every new session: chats, spawns, delegations, a Todo's Dispatcher, agents woken on a Todo,
   cron jobs and connector conversations. An agent whose engine is not Claude moves to Claude, the way a spent
   allowance moves one at creation: its model goes through `fallbackModelMap`, else Claude's own default runs, and it
-  leaves its effort level behind. A session pinned to the account records `transportMeta.accountPick` with
+  leaves its effort level behind. That includes an agent whose fallback mode is auto-resume (start where it prefers and wait out a spent allowance):
+  while a boost is on, its new sessions start on the boosted account instead. A session pinned to the account records `transportMeta.accountPick` with
   `reason: "boost"`, which the chat's fallback chip shows as "Chosen by the account boost".
 - **Which not.** Sessions that exist (they never move); a session whose engine, model or profile the caller named
   (including `claude:<name>`, `claude:@own` and a Todo's engine override); an agent on another host; an agent confined

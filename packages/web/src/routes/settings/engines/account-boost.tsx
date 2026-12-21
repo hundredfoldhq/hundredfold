@@ -60,10 +60,16 @@ function bannerPaused(boost: ActiveBoost): string {
     : `${boost.label} is at its limit, so new sessions route as normal until it reopens`
 }
 
-/** An account card's boost: its headroom and reset, and the button that boosts it (or, when it is boosted, stops it). */
-export function AccountBoostControl({ label }: { label: string }) {
+/** The default login's key; a declared account is `claude:<profile key>`, so its key never equals this. */
+const DEFAULT_LOGIN = "claude"
+
+/**
+ * An account card's boost: its headroom and reset, and the button that boosts it (or, when it is boosted, stops it).
+ * Cards are matched on the account key, not the label: a declared account may be named `claude` too.
+ */
+export function AccountBoostControl({ label, defaultLogin = false }: { label: string; defaultLogin?: boolean }) {
   const { data } = useAccountBoost()
-  const account = data?.accounts.find((entry) => entry.label === label)
+  const account = data?.accounts.find((entry) => entry.label === label && (entry.account === DEFAULT_LOGIN) === defaultLogin)
   if (!data || !account) return null
   const boosted = data.boost?.account === account.account
   return (

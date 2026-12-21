@@ -65,7 +65,7 @@ export function EngineCard({ entry, body, map }: {
         {entry.available ? "Installed" : "Not installed"} · {entry.defaultModel}
       </div>
       <OpencodeFallbackNotice entry={entry} />
-      {entry.name === "claude" && <AccountBoostControl label="claude" />}
+      {entry.name === "claude" && <AccountBoostControl label="claude" defaultLogin />}
       <ChainBody {...body} />
       {showsModelMap(map) && (
         <ModelMapEditor
