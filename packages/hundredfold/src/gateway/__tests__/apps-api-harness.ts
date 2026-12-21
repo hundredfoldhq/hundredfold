@@ -90,7 +90,9 @@ export async function startGateway() {
     webDir: path.join(home, "web"),
   });
   const { startAppRuntime, stopAppRuntime } = await import("../../apps/runtime.js");
-  const { runtime, started } = startAppRuntime({ getConfig: () => config, emit: apiContext.emit, workerEntry, watch: false });
+  const { hostGatewayFor } = await import("../../apps/host/context-gateway.js");
+  const hostGateway = hostGatewayFor(apiContext, (appId, message, level) => apiContext.emit("app:notice", { appId, message, level }));
+  const { runtime, started } = startAppRuntime({ getConfig: () => config, emit: apiContext.emit, hostGateway, workerEntry, watch: false });
   await started;
 
   const server = http.createServer((req, res) => void handler(req, res));

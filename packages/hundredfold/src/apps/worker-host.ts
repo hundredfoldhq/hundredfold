@@ -71,6 +71,11 @@ export class WorkerHost {
     return slot.current.call(request);
   }
 
+  /** Tell the app's running worker its settings. */
+  update(id: string, settings: Record<string, unknown>): void {
+    this.slots.get(id)?.current?.update(settings);
+  }
+
   isUnstable(id: string): boolean {
     return this.slots.get(id)?.unstable ?? false;
   }
@@ -121,7 +126,7 @@ export class WorkerHost {
   private start(app: WorkerApp): WorkerInstance {
     const init = { appId: app.id, dataDir: app.dataDir, code: app.code, moduleDir: app.moduleDir, moduleName: app.moduleName };
     return new WorkerInstance(
-      { entry: this.options.entry, init, feed: app.feed, callTimeoutMs: this.options.callTimeoutMs ?? CALL_TIMEOUT_MS },
+      { entry: this.options.entry, init, feed: app.feed, callTimeoutMs: this.options.callTimeoutMs ?? CALL_TIMEOUT_MS, stopTimeoutMs: this.options.stopTimeoutMs ?? STOP_TIMEOUT_MS },
       {
         onRequest: (instance, reqId, op, args) => this.pump.push(app.id, () => this.serve(instance, reqId, op, args)),
         onFailure: (instance, reason, detail, interrupted) => this.failed(instance, { appId: app.id, reason, detail, interrupted }),

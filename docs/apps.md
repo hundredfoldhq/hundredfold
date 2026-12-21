@@ -281,7 +281,7 @@ The function named is called with the payload and `ctx.caller.kind === 'timer'`.
 - A timer overdue at start, or when the app is turned back on, fires with `ctx.caller.lateMs` set.
 - A key replaces any armed timer with the same key. Without one, the gateway makes one up and returns it.
 - `list()` gives the timers still to fire. One that was interrupted and waits to fire again is marked `interrupted: true`, and can share its key with an armed one: one `cancel(key)` removes both, and `at` or `after` with that key replaces both. A call that is running is not listed, and finishes whatever you cancel.
-- `ctx.caller.origin` is whoever's call set the timer, so the function can message the session that asked.
+- `ctx.caller.origin` is whoever's call set the timer, so the function can message the session that asked. A webhook and the background task have nobody to answer, so what they set has no `origin`.
 - A function that throws is not retried: the firing is done, and the error goes to the log and the app's row in Settings.
 - An app may have 100 armed timers.
 
@@ -376,10 +376,13 @@ export const webhooks = {
 
 Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, that needs no login. `hundredfold app <id> webhooks` and **Settings › Apps** show it and rotate it; rotating stops the old address at once. A wrong secret, an unknown app and a disabled one all answer 404.
 
+- A webhook's name is 1 to 64 letters, digits, `_` or `-`.
 - The request has `method`, `headers`, `query`, the raw `body` (1 MB at most) and, for a JSON body, `json`. The handler's `ctx` has everything a server function has; `ctx.caller` is `{ kind: 'webhook', name }`.
 - Return `{ status?, headers?, body? }`: an object body is sent as JSON, a string or bytes as given. Returning nothing answers 204. A thrown error answers 500 with no detail; the detail goes to the log.
-- An app takes 60 calls a minute (429 past it), and each has the 30 second limit.
-- The last 100 calls of each webhook are kept for 14 days, bodies cut at 64 KB, `Authorization` and `Cookie` masked: in Settings, or `hundredfold app <id> webhooks --history <name>`.
+- The handler gets the body and headers as they were sent, so it can check a signature; masking applies only to what is logged, kept or shown.
+- The address is on the gateway's own origin, so a reply cannot set a cookie or run as a page there. Every reply is sent with `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Of the headers you return, `Content-Type`, `Content-Disposition`, `Content-Language`, `Cache-Control` (`no-store` if you return none), `Expires`, `ETag`, `Last-Modified`, `Location`, `Retry-After`, `Allow` and `X-` headers a proxy does not act on are passed; any other is left out and named in the log.
+- An app takes 60 calls a minute (429 past it, one of which per minute is kept in the history), and each has the 30 second limit.
+- The last 100 calls of each webhook are kept for 14 days, bodies cut at 64 KB, headers that carry a credential (`Authorization`, `Cookie` and the like) masked: in Settings, or `hundredfold app <id> webhooks --history <name>` (`--json` adds headers, query and body). A webhook's secret is written to no log, notice or history, where it shows as `***` even if a caller sends it back. A reverse proxy in front of the gateway keeps its own access log, which you have to configure yourself.
 
 ---
 
@@ -480,4 +483,4 @@ An internal or unknown function answers 404, as does a disabled app. Other route
 
 ## Data
 
-An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them.
+An app's shared data, storage, timers, webhook secrets and history, and its data folder, stay when you disable or edit it. `hundredfold app <id> purge --yes` deletes them, so its webhooks get new addresses.

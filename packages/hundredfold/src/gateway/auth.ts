@@ -235,6 +235,7 @@ export function hasGatewayBearerAuth(
   return scheme?.toLowerCase() === "bearer" && safeEqual(rest.join(" "), expectedToken);
 }
 
+// A header read here as a credential belongs in shared/credential-headers.ts, so that it is never written down.
 export function authenticateGatewayRequest(
   req: Pick<IncomingMessage, "headers" | "socket">,
   expectedToken: string | undefined,

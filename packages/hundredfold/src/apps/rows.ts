@@ -1,3 +1,4 @@
+import type { BackgroundStatus } from "./background.js";
 import type { BuildOutcome, BuiltApp } from "./build.js";
 import type { AppDescription } from "./describe.js";
 import type { AppStatus, DiscoveredApp } from "./discovery.js";
@@ -20,7 +21,7 @@ export interface AppRow {
   commands: Array<{ id: string; title: string; keywords?: string[] }>;
   functions: Array<{ name: string; help?: string; input?: string }>;
   webhooks: Array<{ name: string; help?: string }>;
-  background: null | { state: "running" | "stopped" | "crashed" | "given-up"; restarts: number; error?: string };
+  background: null | BackgroundStatus;
   hasSettings: boolean;
 }
 
@@ -43,6 +44,8 @@ export interface AppState {
   /** `icon.svg` as found: none, one that is served, one past the size cap, or one that could be slow to draw. */
   icon: "none" | "ok" | "oversize" | "too-complex";
   unstable: boolean;
+  /** How its background task is doing; absent, it is stopped. */
+  background?: BackgroundStatus;
   /** Warnings from running it: a timer that failed, a preset its engine cannot do. */
   notes: string[];
   /** A shared key stored as one kind and declared as another: the app does not load until that is settled. */
@@ -81,15 +84,14 @@ function warningsOf(state: AppState): string[] {
 
 const optional = <K extends string>(key: K, value: string | undefined) => (value ? ({ [key]: value } as Record<K, string>) : {});
 
-function described(description: AppDescription) {
+function described(description: AppDescription, background: BackgroundStatus = { state: "stopped", restarts: 0 }) {
   return {
     commands: description.commands.map(({ id, title, keywords }) => ({ id, title, ...(keywords.length > 0 ? { keywords } : {}) })),
     functions: description.functions.filter((fn) => !fn.internal).map((fn) => ({ name: fn.name, ...optional("help", fn.help), ...optional("input", fn.input) })),
     webhooks: description.webhooks.map((hook) => ({ name: hook.name, ...optional("help", hook.help) })),
     hasPage: description.has.page,
     hasPanel: description.has.panel,
-    // Background tasks are not started by this version.
-    background: description.has.background ? { state: "stopped" as const, restarts: 0 } : null,
+    background: description.has.background ? background : null,
     hasSettings: Object.keys(description.settings ?? {}).length > 0,
   };
 }
@@ -110,7 +112,7 @@ export function rowOf(state: AppState): AppRow {
     warnings: warningsOf(state),
     ...optional("build", built?.build),
     icon: { svg: state.icon === "ok", ...optional("name", meta.icon) },
-    ...(built ? described(built.description) : UNDESCRIBED),
+    ...(built ? described(built.description, state.background) : UNDESCRIBED),
   };
 }
 

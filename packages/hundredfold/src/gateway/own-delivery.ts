@@ -7,7 +7,8 @@ import { initDb } from "../shared/db.js";
 import type { Session, SessionDelivery } from "../shared/types.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 
-/** The header a send of the gateway's own carries: the id of the delivery it is making. */
+/** The header a send of the gateway's own carries: the id of the delivery it is making.
+ *  Listed, with every header of its kind, in shared/credential-headers.ts. */
 export const DELIVERY_ID_HEADER = "x-hundredfold-delivery";
 
 /**
