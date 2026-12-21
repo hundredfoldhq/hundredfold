@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appsDir, install, startGateway, TOKEN, writeConfig } from "../../gateway/__tests__/apps-api-harness.js";
 
 /** `hundredfold app ...` against a running gateway (contract §8). */
@@ -28,7 +28,7 @@ async function run(args: string[], env: Record<string, string> = {}) {
 }
 
 beforeAll(async () => {
-  gateway = await startGateway(inject("appWorkerEntry"));
+  gateway = await startGateway();
   ({ runApp } = await import("../app.js"));
   writeConfig();
   install("shelf", { "app.ts": APP });

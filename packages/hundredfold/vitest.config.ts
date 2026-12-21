@@ -42,8 +42,7 @@ export default defineConfig({
     environment: 'node',
     // `app-sdk/` sits beside `src/` because it is published as it is.
     include: ['src/**/*.test.ts', 'app-sdk/**/*.test.ts'],
-    // The second builds the app worker entry, which a worker thread needs as JavaScript.
-    globalSetup: ['./vitest.global-setup.ts', './src/apps/__tests__/worker-global-setup.ts'],
+    globalSetup: './vitest.global-setup.ts',
     setupFiles: ['./vitest.setup.ts'],
     // Forks (the vitest v4 default) give each test file a clean process, which
     // matters for the gateway/PTY tests that mutate process-global state.

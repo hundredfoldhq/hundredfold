@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
+import { buildWorkerEntry } from "../../apps/__tests__/worker-entry.js";
 
 /**
  * A gateway with the apps runtime, over a private instance home, behind a real HTTP server: requests pass the gateway's
@@ -56,7 +57,8 @@ export interface Reply {
   body: any;
 }
 
-export async function startGateway(workerEntry: string) {
+export async function startGateway() {
+  const workerEntry = await buildWorkerEntry();
   writeConfig();
   const { loadConfig } = await import("../../shared/config.js");
   let config = loadConfig();

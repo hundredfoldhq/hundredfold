@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { appsDir, events, home, install, savedConfig, startGateway, TOKEN, writeConfig, type Reply } from "./apps-api-harness.js";
@@ -55,7 +55,7 @@ const remove = (url: string, headers?: Record<string, string>) => gateway.reques
 const enable = (id: string, enabled = true) => post(`/api/apps/${id}/enabled`, { enabled });
 
 beforeAll(async () => {
-  gateway = await startGateway(inject("appWorkerEntry"));
+  gateway = await startGateway();
   const registry = await import("../../sessions/registry.js");
   const { ensureSessionCapability } = await import("../../mcp/identity.js");
   const id = registry.createSession({ engine: "codex", source: "web", sourceRef: "apps-api" }).id;

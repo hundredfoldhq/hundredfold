@@ -1,12 +1,14 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inject } from "vitest";
 import type { HundredfoldConfig } from "../../shared/types.js";
 import type { HostGateway } from "../host/gateway-link.js";
 import { decidedAppLists } from "../config.js";
 import type { Caller } from "../protocol.js";
 import { AppRuntime, type AppRuntimeOptions } from "../runtime.js";
+import { buildWorkerEntry } from "./worker-entry.js";
+
+const workerEntry = await buildWorkerEntry();
 
 /** An apps runtime over a temporary folder, with real workers. */
 export function runtimeHarness(options: Partial<AppRuntimeOptions> = {}) {
@@ -25,7 +27,7 @@ export function runtimeHarness(options: Partial<AppRuntimeOptions> = {}) {
     getConfig: () => config,
     emit: (event, payload) => void events.push({ event, payload }),
     hostGateway,
-    workerEntry: inject("appWorkerEntry"),
+    workerEntry,
     appsDir,
     dataDir: path.join(root, "data"),
     moduleDir: path.join(root, "modules"),
