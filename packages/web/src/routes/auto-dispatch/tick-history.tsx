@@ -57,7 +57,7 @@ function Counts({ counts }: { counts: GroupCounts }) {
 
 function DecisionRow({ decision }: { decision: Decision }) {
   return (
-    <li className="grid grid-cols-[auto_1fr] gap-x-3 border-t border-[var(--separator)] py-2 first:border-t-0" data-testid="decision-row">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 border-t border-[var(--separator)] py-2 first:border-t-0" data-testid="decision-row">
       <span className="flex items-start sm:min-w-[96px]">
         <TodoLink id={decision.workItemId} />
       </span>
@@ -158,7 +158,7 @@ function TickRow({ tick, now }: { tick: TickRecord; now: number }) {
         aria-expanded={open}
         aria-controls={open ? detailId : undefined}
         onClick={() => setOpen((was) => !was)}
-        className="focus-outline grid min-h-[52px] w-full grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-2 text-left outline-none transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-surface-tertiary focus-visible:bg-surface-tertiary focus-visible:outline-offset-[-2px]! sm:grid-cols-[auto_minmax(9rem,auto)_1fr_auto_auto]"
+        className="focus-outline grid min-h-[52px] w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2 text-left outline-none transition-colors duration-150 ease-[var(--ease-smooth)] hover:bg-surface-tertiary focus-visible:bg-surface-tertiary focus-visible:outline-offset-[-2px]! sm:grid-cols-[auto_minmax(9rem,auto)_minmax(0,1fr)_auto_auto]"
       >
         <RunGlyph outcome={tickGlyph(tick.outcome)} size={24} label={OUTCOME_LABEL[tick.outcome]} />
         <span className="flex min-w-0 flex-col">
