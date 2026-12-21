@@ -87,10 +87,12 @@ export async function runAppCheck(pathOrId: string, options: CheckOptions = {}):
   const entryName = ENTRY_FILES.find((name) => fs.existsSync(path.join(dir, name)));
   if (!entryName) return { exitCode: 2, output: `${pathOrId}: no entry file (${ENTRY_FILES.join(", ")})` };
 
-  // The folder name is the id once installed, so a name the id rules refuse is a load error here as it is there.
-  const idProblem = validateAppId(path.basename(dir));
-  if (idProblem) return failure({ file: path.basename(dir), reason: idProblem }, json);
+  // The folder's name is the id once installed, so a name the id rules refuse is a load error here as it is there. A
+  // linked folder goes by the link's name, as in discovery, not by the name of the folder it points at.
+  const id = path.basename(folder);
+  const idProblem = validateAppId(id);
+  if (idProblem) return failure({ file: id, reason: idProblem }, json);
 
-  const outcome = await buildApp({ id: path.basename(dir), dir, entry: path.join(dir, entryName) });
+  const outcome = await buildApp({ id, dir, entry: path.join(dir, entryName) });
   return outcome.ok ? success(outcome.app, json) : failure(outcome.problem, json);
 }

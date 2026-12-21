@@ -548,7 +548,192 @@ describe("exports a name cannot be cut from", () => {
     expect(error).toContain("`server`");
   });
 
-  it("refuses export * from a file it cannot find", async () => {
-    expect(await builtError({ "app.tsx": `export * from "./missing"\n${PAGE}` })).toContain("cannot find");
+  it("refuses export * from a file that is not there", async () => {
+    expect(await builtError({ "app.tsx": `export * from "./missing"\n${PAGE}` })).toContain("./missing");
+  });
+});
+
+describe("`server` sharing a declaration with a name that is cut", () => {
+  it("replaces it when the two texts are the same length, where a mixed-up edit would still parse", async () => {
+    const names = Array.from({ length: 13 }, (_, i) => `f${i}`);
+    const app = await builtOk({
+      "app.tsx": `import { ${names.join(", ")} } from "./h.server"\nexport const settings = { a: { type: "string" } }, server = { ${names.join(", ")}, async s() { return "${SECRET}" } }\n${PAGE}`,
+      "h.server.ts": names.map((name) => `export async function ${name}() { return "${SECRET}" }`).join("\n"),
+    });
+    expect(app.browser).not.toContain(SECRET);
+    expect(app.browser).toContain(`serverStubs([${[...names, "s"].map((name) => `"${name}"`).join(", ")}])`);
+    expect(app.gateway).toContain(SECRET);
+  });
+
+  it.each([
+    ["first", `server = SERVER, settings = SETTINGS, kept = KEPT`],
+    ["in the middle", `settings = SETTINGS, server = SERVER, search = SEARCH, kept = KEPT`],
+    ["last", `kept = KEPT, settings = SETTINGS, search = SEARCH, server = SERVER`],
+    ["before a run that goes", `kept = KEPT, server = SERVER, settings = SETTINGS, search = SEARCH`],
+  ])("replaces it when it is written %s, and keeps the neighbour", async (_name, declarators) => {
+    const code = declarators
+      .replace("SERVER", `{ async a() { return "${SECRET}" } }`)
+      .replace("SETTINGS", `{ a: { type: "text", label: "${SECRET}" } }`)
+      .replace("SEARCH", `async () => "${SECRET}"`)
+      .replace("KEPT", `"kept-marker"`);
+    const app = await builtOk({ "app.tsx": `export const ${code}\nexport default function Page() { return <button onClick={() => server.a()}>{kept}</button> }` });
+    expect(app.browser).not.toContain(SECRET);
+    expect(app.browser).toContain('serverStubs(["a"])');
+    expect(app.browser).toContain("kept-marker");
+    expect(app.gateway).toContain(SECRET);
+  });
+});
+
+describe("the body behind internal(name)", () => {
+  it.each([
+    ["an inline mark", `server = { x: internal(impl) }`],
+    ["a marked declaration", `server = { x: done }`],
+    ["a second name", `server = { x: again }`],
+  ])("is cut for %s: a page that calls it fails the load", async (_name, server) => {
+    const source = (page: string) => `
+      import { internal } from "@hundredfold/app"
+      const impl = async () => "${SECRET}"
+      const done = internal(impl)
+      const again = done
+      export const ${server}
+      ${page}
+    `;
+    const error = await builtError({ "app.tsx": source(`export default function Page() { impl(); return <div /> }`) });
+    expect(error).toContain("`impl`");
+    expect(error).toContain("gateway");
+    const app = await builtOk({ "app.tsx": source(PAGE) });
+    expect(app.browser).not.toContain(SECRET);
+    expect(app.browser).toContain("serverStubs([])");
+    expect(app.gateway).toContain(SECRET);
+    expect(app.description.functions).toEqual([expect.objectContaining({ name: "x", internal: true })]);
+  });
+
+  it("is refused when internal() is not given a function or the name of one, since its body could be anywhere", async () => {
+    const error = await builtError({ "app.tsx": `import { internal } from "@hundredfold/app"\nconst impl = async () => "${SECRET}"\nexport const server = { x: internal(true ? impl : impl) }\n${PAGE}` });
+    expect(error).toContain("server.x");
+  });
+
+  it("does not follow a name round in a circle", async () => {
+    expect(await builtError({ "app.tsx": `const a = b, b = a\nexport const server = { a }\n${PAGE}` })).toContain("server.a");
+  });
+});
+
+describe("a specifier that several files could answer", () => {
+  const MARKED = `import { internal } from "@hundredfold/app"\nexport const sweep = internal(async () => "${SECRET}")`;
+
+  it("reads a member from the file esbuild bundles, so an internal function gets no public stub", async () => {
+    const app = await builtOk({
+      "app.tsx": `import { sweep } from "./h.server"\nexport const server = { sweep }\n${PAGE}`,
+      "h.server.ts": `export const sweep = async () => 1`,
+      "h.server.tsx": MARKED,
+    });
+    expect(app.gateway).toContain(SECRET);
+    expect(app.description.functions).toEqual([expect.objectContaining({ name: "sweep", internal: true })]);
+    expect(app.browser).toContain("serverStubs([])");
+    expect(app.browser).not.toContain(SECRET);
+  });
+
+  it("judges export * by the file esbuild bundles", async () => {
+    const error = await builtError({ "app.tsx": `export * from "./lib"\n${PAGE}`, "lib.ts": `export const fine = 1`, "lib.tsx": `export const server = { async a() { return "${SECRET}" } }` });
+    expect(error).toContain("`server` arrives through `export * from \"./lib\"`");
+  });
+
+  it("follows export * through a second file, and through an absolute path", async () => {
+    const lib = `export const server = { async a() { return "${SECRET}" } }`;
+    expect(await builtError({ "app.tsx": `export * from "./one"\n${PAGE}`, "one.ts": `export * from "./two"`, "two.ts": lib })).toContain("`server` arrives");
+    const app = writeApp("probe", { "app.tsx": "", "lib.ts": lib });
+    made.push(app);
+    fs.writeFileSync(app.entry, `export * from ${JSON.stringify(path.join(app.dir, "lib"))}\n${PAGE}`);
+    const outcome = await buildApp(app);
+    expect(outcome.ok ? "loaded" : outcome.error).toContain("`server` arrives");
+  });
+
+  it("refuses a removed export whose place another file's would take once the entry's own is cut", async () => {
+    const error = await builtError({ "app.tsx": `export const settings = { a: { type: "text", label: "A" } }\nexport * from "./lib"\n${PAGE}`, "lib.ts": `export const settings = "${SECRET}"` });
+    expect(error).toContain("`settings` arrives");
+  });
+});
+
+describe("a server function from another file", () => {
+  it("is refused from a file the page may import, public or internal", async () => {
+    const error = await builtError({
+      "app.tsx": `import { sweep } from "./h"\nexport const server = { sweep }\nexport default function Page() { sweep(); return <div /> }`,
+      "h.ts": `export async function sweep() { return "${SECRET}" }`,
+    });
+    expect(error).toContain("server.sweep");
+    expect(error).toContain(".server file");
+  });
+
+  it("is refused inside internal() too", async () => {
+    const error = await builtError({
+      "app.tsx": `import { internal } from "@hundredfold/app"\nimport { impl } from "./h"\nexport const server = { x: internal(impl) }\n${PAGE}`,
+      "h.ts": `export const impl = async () => "${SECRET}"`,
+    });
+    expect(error).toContain("server.x");
+    expect(error).toContain(".server file");
+  });
+});
+
+describe("a file that imports the entry back", () => {
+  it.each(["../app", "../app.tsx", "../app?again"])("gets the stubs through %s, not the entry as written on disk", async (specifier) => {
+    const app = await builtOk({
+      "app.tsx": `import { Row } from "./ui/Row"\nexport const server = { async a() { return "${SECRET}" } }\nexport default function Page() { return <Row /> }`,
+      "ui/Row.tsx": `import { server } from "${specifier}"\nexport function Row() { return <button onClick={() => server.a()}>row-marker</button> }`,
+    });
+    expect(app.browser).toContain("row-marker");
+    expect(app.browser).toContain('serverStubs(["a"])');
+    expect(app.browser).not.toContain(SECRET);
+  });
+
+  it("holds when package.json maps the entry to another file for browsers", async () => {
+    const app = await builtOk({
+      "app.tsx": `export const server = { async a() { return 1 } }\n${PAGE}`,
+      "other.tsx": `export const server = { async a() { return "${SECRET}" } }\n${PAGE}`,
+      "package.json": `{"browser":{"./app.tsx":"./other.tsx"}}`,
+    });
+    expect(app.browser).not.toContain(SECRET);
+  });
+});
+
+describe("an app under a folder named .server", () => {
+  it("still loads its own files, and still refuses its .server ones", async () => {
+    const app = writeApp("probe", {});
+    made.push(app);
+    const dir = path.join(app.root, "box.server", "probe");
+    const entry = path.join(dir, "app.tsx");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "row.tsx"), `export const Row = () => <div>row-marker</div>`);
+    fs.writeFileSync(path.join(dir, "db.server.ts"), `export const db = "${SECRET}"`);
+    fs.writeFileSync(entry, `import { Row } from "./row"\nexport default function Page() { return <Row /> }`);
+    const good = await buildApp({ id: "probe", dir, entry });
+    expect(good.ok ? good.app.browser : good.error).toContain("row-marker");
+    fs.writeFileSync(entry, `import { db } from "./db.server"\nexport default function Page() { return <div>{db}</div> }`);
+    const bad = await buildApp({ id: "probe", dir, entry });
+    expect(bad.ok ? "loaded" : bad.error).toContain("gateway-only");
+  });
+});
+
+describe("the functions the other gateway exports name", () => {
+  const cases: Array<[string, string]> = [
+    ["webhooks", `export const webhooks = { impl }`],
+    ["background", `export const background = { start: impl, stop() {} }`],
+    ["a background declared under another name", `const task = { start: impl, stop() {} }\nexport const background = task`],
+    ["search", `export const search = impl`],
+  ];
+
+  it.each(cases)("are cut for %s, exported or not", async (_name, code) => {
+    const app = await builtOk({ "app.tsx": `export async function impl() { return "${SECRET}" }\n${code}\n${PAGE}` });
+    expect(app.browser).not.toContain(SECRET);
+    expect(app.gateway).toContain(SECRET);
+  });
+
+  it.each(cases)("fail the load when the page calls one of %s", async (_name, code) => {
+    const error = await builtError({ "app.tsx": `async function impl() { return "${SECRET}" }\n${code}\nexport default function Page() { impl(); return <div /> }` });
+    expect(error).toContain("`impl`");
+  });
+
+  it("leaves a plain value they share with the page alone", async () => {
+    const app = await builtOk({ "app.tsx": `const every = "shared-marker"\nexport const background = { every, async start() {} }\nexport default function Page() { return <div>{every}</div> }` });
+    expect(app.browser).toContain("shared-marker");
   });
 });

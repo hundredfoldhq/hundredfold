@@ -42,8 +42,8 @@ export interface ModuleTable {
   stars: string[];
   bindings: Map<string, Binding>;
   sdk: SdkNames;
-  /** For `server` members bound to an import: whether the function is marked internal where it is declared. Filled by the
-   *  build, which can read the other file; a member bound to an import that is not listed is refused. */
+  /** For `server` members that come from a `.server` file, by local name: whether the function is marked internal where it
+   *  is declared. Filled by the build, which can read the other file; a member from an import not listed is refused. */
   importedMembers: Map<string, { internal: boolean }>;
 }
 

@@ -2,7 +2,7 @@ import { wireHeader } from "../shared/wire-names.js";
 import { walk } from "./ast.js";
 import { applyEdits, cutDeclarations, cutExportStatements, unexportDeclarations, type Edit } from "./cut.js";
 import type { ModuleTable } from "./module-table.js";
-import { isMarkerCall, readServer, refuse, requireDeclaredHere } from "./server-members.js";
+import { functionsNamedBy, isMarkerCall, readServer, refuse, requireDeclaredHere } from "./server-members.js";
 import type { Stripped } from "./strip.js";
 
 /**
@@ -28,16 +28,18 @@ function stubObject(names: string[]): string {
   return `__hundredfoldServerStubs(${JSON.stringify(names)})`;
 }
 
-/** The names whose declarations the browser half loses, in the order the page would meet them: the removed exports, then
- *  every binding a `server` member names. A page that reads one fails the load, as it does for a removed export. */
+/** The names whose declarations the browser half loses, in the order the page would meet them: the removed exports, with
+ *  the functions they name, then every declaration a `server` member goes through. A page that reads one fails the load,
+ *  as it does for a removed export. */
 function namesToCut(stripped: Stripped, table: ModuleTable): string[] {
   const names = new Set<string>();
   for (const name of REMOVED_FROM_BROWSER) {
     if (!table.exports.some((entry) => entry.name === name)) continue;
     requireDeclaredHere(stripped, table, name);
     names.add(name);
+    for (const binding of functionsNamedBy(table, name)) names.add(binding);
   }
-  for (const member of readServer(stripped, table) ?? []) if (member.binding) names.add(member.binding);
+  for (const member of readServer(stripped, table) ?? []) for (const binding of member.bindings) names.add(binding);
   return [...names];
 }
 
@@ -51,7 +53,7 @@ export function spliceBrowser(stripped: Stripped, table: ModuleTable): string {
   const edits = [...cuts, ...pureMarkerEdits(stripped, table, cuts)];
   refuseReexportedPage(stripped, table);
   const imports = names.map((name) => `import { ${name} } from ${JSON.stringify(REMOVED_PREFIX + name)};\n`);
-  return browserRuntimeImport() + imports.join("") + applyEdits(stripped.code, edits);
+  return browserRuntimeImport() + imports.join("") + applyEdits(stripped, edits);
 }
 
 /** esbuild keeps an unreferenced `const done = internal(async ...)` with its body, because a call may have effects and
@@ -87,7 +89,7 @@ function serverStubEdits(stripped: Stripped, table: ModuleTable): Edit[] {
 export function spliceGateway(stripped: Stripped, table: ModuleTable): string {
   readServer(stripped, table);
   const page = table.exports.filter((entry) => REMOVED_FROM_GATEWAY.includes(entry.name) && !entry.from);
-  return applyEdits(stripped.code, [...cutExportStatements(stripped.code, page), ...unexportDeclarations(table, page)]);
+  return applyEdits(stripped, [...cutExportStatements(stripped.code, page), ...unexportDeclarations(table, page)]);
 }
 
 /** The header the page's stubs send, so a call says it came from the page. */

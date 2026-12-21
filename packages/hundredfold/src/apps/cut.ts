@@ -1,7 +1,8 @@
 import { asNode, type Node } from "./ast.js";
+import { AppLoadError } from "./load-error.js";
 import type { ExportEntry, ModuleTable } from "./module-table.js";
 import { refuse } from "./server-members.js";
-import type { Stripped } from "./strip.js";
+import { locate, type Stripped } from "./strip.js";
 
 /** One replacement of `[start, end)` of the stripped source. The splice builds every cut as an edit and applies them once,
  *  so two cuts cannot read each other's shifted offsets. */
@@ -11,10 +12,18 @@ export interface Edit {
   text: string;
 }
 
-export function applyEdits(code: string, edits: Edit[]): string {
-  let out = code;
-  for (const edit of [...edits].sort((a, b) => b.start - a.start)) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
-  return out;
+/** Refuses edits that overlap. Applying both would write one over text the other had already moved, and what survives
+ *  then is luck: the app must not load on it. */
+export function applyEdits(stripped: Stripped, edits: Edit[]): string {
+  const ordered = [...edits].sort((a, b) => a.start - b.start || a.end - b.end);
+  let out = "";
+  let at = 0;
+  for (const edit of ordered) {
+    if (edit.start < at) throw new AppLoadError("cannot be split into a page and a gateway half: two exports to cut share the same text. Declare each in its own statement.", locate(stripped, edit.start));
+    out += stripped.code.slice(at, edit.start) + edit.text;
+    at = edit.end;
+  }
+  return out + stripped.code.slice(at);
 }
 
 /** `export const a = 1` and `export function f() {}`: the declaration is part of the export statement. */
@@ -65,12 +74,19 @@ function refusePattern(stripped: Stripped, declarator: Node, name: string): neve
   return refuse(stripped, declarator, `\`${name}\` is declared inside a destructuring pattern. Declare it on its own, \`const ${name} = ...\`, so the browser build can cut it without its neighbours.`);
 }
 
-/** A declaration with some of its declarators removed: one edit over the whole run, so removals cannot overlap. */
-function declarationEdit(code: string, group: Group): Edit {
+/** Remove some declarators of a declaration. A kept one is left where it stands, not written again: `server` may be among
+ *  them, and has an edit of its own inside. */
+function declarationEdits(group: Group): Edit[] {
   const all = group.declaration.declarations as Node[];
-  const kept = all.filter((declarator) => !group.gone.has(declarator));
-  if (kept.length === 0) return { start: group.statement.start, end: group.statement.end, text: "" };
-  return { start: all[0]!.start, end: all[all.length - 1]!.end, text: kept.map((declarator) => code.slice(declarator.start, declarator.end)).join(", ") };
+  const lastKept = all.reduce((last, declarator, index) => (group.gone.has(declarator) ? last : index), -1);
+  if (lastKept === -1) return [{ start: group.statement.start, end: group.statement.end, text: "" }];
+  const edits: Edit[] = [];
+  all.forEach((declarator, index) => {
+    // Up to the next declarator, which takes the comma along.
+    if (index < lastKept && group.gone.has(declarator)) edits.push({ start: declarator.start, end: all[index + 1]!.start, text: "" });
+  });
+  if (lastKept < all.length - 1) edits.push({ start: all[lastKept]!.end, end: all[all.length - 1]!.end, text: "" });
+  return edits;
 }
 
 /** Cut the declaration of each name from the code, wherever it is written: `export const a`, `const a; export { a }`,
@@ -88,6 +104,6 @@ export function cutDeclarations(stripped: Stripped, table: ModuleTable, names: I
     group.gone.add(binding.declarator);
     groups.set(binding.declaration, group);
   }
-  for (const group of groups.values()) edits.push(declarationEdit(stripped.code, group));
+  for (const group of groups.values()) edits.push(...declarationEdits(group));
   return edits;
 }

@@ -138,4 +138,17 @@ describe("runAppCheck", () => {
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.output).errors[0].message).toContain("literal");
   });
+
+  it("names a linked folder by the link, as discovery does, not by the folder it points at", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-apps-check-link-"));
+    roots.push(root);
+    const real = path.join(root, "Notes_App");
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, "app.ts"), `export const server = { async a() { return 1 } }`);
+    const link = path.join(root, "notes");
+    fs.symlinkSync(real, link);
+    const result = await runAppCheck(link);
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("app: notes");
+  });
 });

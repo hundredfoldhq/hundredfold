@@ -1,17 +1,20 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
-import { builtinModules } from "node:module";
 import path from "node:path";
 import * as acorn from "acorn";
-import { build as esbuild, type Metafile, type Plugin } from "esbuild";
+import type { Metafile } from "esbuild";
 import { asNode, nameOf, walk, type Node } from "./ast.js";
-import { isContainedIn } from "./contain.js";
+import { BROWSER_IMPORTS, BUILTINS, bundleBrowser, bundleGateway, isBare, isServerFile, resolveAsBundled, SERVER_FILE, type BuildTarget } from "./bundle.js";
+import { isContainedIn, resolveContainedPath } from "./contain.js";
 import { describeApp, type AppDescription } from "./describe.js";
 import { AppLoadError } from "./load-error.js";
 import { readModule, type ModuleTable } from "./module-table.js";
-import { localFunctionKind, refuse, serverProperties } from "./server-members.js";
-import { BROWSER_RUNTIME, browserRuntimeSource, REMOVED_FROM_BROWSER, REMOVED_PREFIX, spliceBrowser, spliceGateway } from "./splice.js";
+import { followFunction, followLocal, refuse, serverProperties } from "./server-members.js";
+import { REMOVED_FROM_BROWSER, REMOVED_PREFIX, spliceBrowser, spliceGateway } from "./splice.js";
+import { folderStamp, pathsStamp } from "./stamp.js";
 import { strip, type Stripped } from "./strip.js";
+
+export type { BuildTarget };
 
 /**
  * An app is bundled twice from one entry file (research R1): a browser half with the server code cut out and a gateway
@@ -19,23 +22,7 @@ import { strip, type Stripped } from "./strip.js";
  * build is judged by what it produced, not by what the cut intended.
  */
 
-/** The only imports a browser half may keep: the page loader supplies these. */
-const BROWSER_IMPORTS = new Set(["@hundredfold/app", "react", "react/jsx-runtime"]);
-/** `*.server.*` whatever the extension, and a folder called `*.server`. */
-const SERVER_FILE = /\.server(\.|[\\/]|$)/;
-const RUNTIME_NAMESPACE = "hundredfold-runtime";
-const SKIP_CHECK = { skipImportCheck: true };
 const GATEWAY_ONLY: string[] = [...REMOVED_FROM_BROWSER, "server"];
-
-const BUILTINS = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)]);
-
-export interface BuildTarget {
-  id: string;
-  /** Absolute app folder. */
-  dir: string;
-  /** Absolute entry file. */
-  entry: string;
-}
 
 export interface BuiltApp {
   id: string;
@@ -49,8 +36,8 @@ export interface BuiltApp {
   description: AppDescription;
   /** Every exported name of the entry, `default` included. */
   exports: string[];
-  /** Files the build read that the folder stamp does not cover (the app's own `node_modules`, and files outside the
-   *  folder the gateway half imports), whose stamps join the cache key. */
+  /** Paths the build read or looked in that the folder stamp does not cover (the app's own `node_modules`, and files
+   *  outside the folder the gateway half imports), whose stamps join the cache key. */
   outsideInputs: string[];
 }
 
@@ -62,57 +49,7 @@ export interface BuildProblem {
   reason: string;
 }
 
-export type BuildOutcome = { ok: true; app: BuiltApp } | { ok: false; error: string; problem: BuildProblem };
-
-// --- Resolve rules -------------------------------------------------------------------------------------------------
-
-/** External and free of side effects, so an import only removed code used drops out and nothing is refused at resolve
- *  time. What is left is judged on the output. */
-function external(importPath: string) {
-  return { path: importPath, external: true, sideEffects: false };
-}
-
-function isBare(specifier: string): boolean {
-  return !specifier.startsWith(".") && !path.isAbsolute(specifier);
-}
-
-/** What the browser build does with a specifier that needs no file lookup, or null when it has to be resolved. */
-function resolveBySpecifier(specifier: string) {
-  if (specifier === BROWSER_RUNTIME) return { path: specifier, namespace: RUNTIME_NAMESPACE };
-  if (specifier.startsWith(REMOVED_PREFIX)) return external(specifier);
-  if (BROWSER_IMPORTS.has(specifier)) return { path: specifier, external: true };
-  if (BUILTINS.has(specifier) || isBare(specifier)) return external(specifier);
-  return null;
-}
-
-function browserPlugin(dir: string, appId: string): Plugin {
-  return {
-    name: "hundredfold-app-browser",
-    setup(build) {
-      build.onResolve({ filter: /.*/ }, async (args) => {
-        if (args.kind === "entry-point" || args.pluginData?.skipImportCheck) return null;
-        const decided = resolveBySpecifier(args.path);
-        if (decided) return decided;
-        const resolved = await build.resolve(args.path, { importer: args.importer, resolveDir: args.resolveDir, kind: args.kind, pluginData: SKIP_CHECK });
-        if (resolved.errors.length > 0) return { errors: resolved.errors };
-        // A relative path may still leave the app folder.
-        if (SERVER_FILE.test(resolved.path) || !isContainedIn(dir, resolved.path)) return external(path.relative(dir, resolved.path) || resolved.path);
-        return resolved;
-      });
-      build.onLoad({ filter: /.*/, namespace: RUNTIME_NAMESPACE }, () => ({ contents: browserRuntimeSource(appId), loader: "js" }));
-    },
-  };
-}
-
-/** The gateway half keeps the SDK and React as imports: the page's side is dropped, and the worker supplies the SDK. */
-function gatewayPlugin(): Plugin {
-  return {
-    name: "hundredfold-app-gateway",
-    setup(build) {
-      build.onResolve({ filter: /^(@hundredfold\/app|react|react\/jsx-runtime)$/ }, (args) => external(args.path));
-    },
-  };
-}
+export type BuildOutcome = { ok: true; app: BuiltApp } | { ok: false; error: string; problem: BuildProblem; /** As on a built app: what to watch for the fix. */ outsideInputs: string[] };
 
 // --- The output check ----------------------------------------------------------------------------------------------
 
@@ -163,7 +100,7 @@ function inputProblem(dir: string, input: string): string | null {
   const absolute = path.resolve(dir, input);
   if (!isContainedIn(dir, absolute)) return "is outside the app folder";
   const relative = path.relative(dir, absolute);
-  if (SERVER_FILE.test(relative)) return "is a gateway-only file";
+  if (isServerFile(dir, absolute)) return "is a gateway-only file";
   if (relative.split(path.sep).includes("node_modules")) return "is in node_modules, which the page may not bundle";
   return null;
 }
@@ -208,113 +145,54 @@ function checkBrowserOutput(browser: { code: string; metafile: Metafile }, dir: 
   checkComputedLoads(browser.code, entryName);
 }
 
-// --- The two bundles -----------------------------------------------------------------------------------------------
-
-const COMMON = {
-  bundle: true,
-  write: false,
-  metafile: true,
-  format: "esm",
-  logLevel: "silent",
-  jsx: "automatic",
-  jsxDev: false,
-  loader: { ".js": "jsx", ".mjs": "jsx" },
-} as const;
-
-async function bundleBrowser(target: BuildTarget, contents: string): Promise<{ code: string; metafile: Metafile }> {
-  const result = await esbuild({
-    ...COMMON,
-    stdin: { contents, resolveDir: target.dir, sourcefile: target.entry, loader: "js" },
-    absWorkingDir: target.dir,
-    platform: "browser",
-    target: "es2022",
-    outfile: path.join(target.dir, "__browser.js"),
-    plugins: [browserPlugin(target.dir, target.id)],
-  });
-  return { code: result.outputFiles[0]!.text, metafile: result.metafile };
-}
-
-async function bundleGateway(target: BuildTarget, contents: string): Promise<{ code: string; metafile: Metafile }> {
-  const result = await esbuild({
-    ...COMMON,
-    stdin: { contents, resolveDir: target.dir, sourcefile: target.entry, loader: "js" },
-    absWorkingDir: target.dir,
-    platform: "node",
-    target: "node22",
-    outfile: path.join(target.dir, "__gateway.js"),
-    plugins: [gatewayPlugin()],
-  });
-  return { code: result.outputFiles[0]!.text, metafile: result.metafile };
-}
-
 // --- Whole-app rules -----------------------------------------------------------------------------------------------
 
-/** JavaScript extensions esbuild will also look for under a TypeScript name: `./lib.js` is `lib.ts` in a TypeScript app. */
-const JS_TO_TS: Record<string, string[]> = { ".js": [".ts", ".tsx"], ".jsx": [".tsx"], ".mjs": [".mts"], ".cjs": [".cts"] };
-
-/** The file a relative specifier names, found the way esbuild finds it: as written, then with a TypeScript extension in
- *  place of the JavaScript one, then with an extension added, then as a folder's index. */
-async function resolveSourceFile(base: string): Promise<string | null> {
-  const ext = path.extname(base);
-  const swapped = (JS_TO_TS[ext] ?? []).map((next) => base.slice(0, -ext.length) + next);
-  const added = [".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs", ".json"].map((next) => base + next);
-  const index = ["index.ts", "index.tsx", "index.js", "index.jsx"].map((name) => path.join(base, name));
-  for (const candidate of [base, ...swapped, ...added, ...index]) {
-    if (await fs.stat(candidate).then((stat) => stat.isFile(), () => false)) return candidate;
-  }
-  return null;
+/** An `export *` can bring a gateway-only name in from another file, where the cut cannot reach it. Read from what esbuild
+ *  says the bundle exports, so there is no second opinion here about which file a specifier names. A name the cut removed
+ *  from this half counts as well: with the entry's own export gone, the other file's shows through. */
+function checkStarExports(entry: Stripped, table: ModuleTable, metafile: Metafile, removed: readonly string[]): void {
+  const exported = new Set(Object.values(metafile.outputs).flatMap((output) => output.exports));
+  const own = new Set(table.exports.map((candidate) => candidate.name));
+  const arrived = GATEWAY_ONLY.find((name) => exported.has(name) && (removed.includes(name) || !own.has(name)));
+  if (!arrived) return;
+  const sources = table.stars.map((source) => `\`export * from "${source}"\``).join(" or ");
+  refuse(entry, null, `\`${arrived}\` arrives through ${sources}. Declare it in the entry file, so the browser build can cut it.`);
 }
 
-async function readSource(target: BuildTarget, file: string): Promise<{ stripped: Stripped; table: ModuleTable }> {
+/** The import behind a `server` member, for a member that comes from another file of the app. */
+function importBehind(table: ModuleTable, property: Node): { local: string; source: string; name: string } | null {
+  const local = followFunction(table, asNode(property.value))?.imported ?? null;
+  const binding = local === null ? undefined : table.bindings.get(local);
+  if (local === null || binding?.kind !== "import" || binding.imported === null || isBare(binding.source)) return null;
+  return { local, source: binding.source, name: binding.imported };
+}
+
+/** Whether the function a `.server` file exports as `name` is internal, or null when that cannot be told: a value that is
+ *  not a function, a re-export. */
+async function exportedFunction(target: BuildTarget, file: string, name: string): Promise<{ internal: boolean } | null> {
   const stripped = await strip(await fs.readFile(file, "utf-8"), path.relative(target.dir, file));
-  return { stripped, table: readModule(stripped.program) };
-}
-
-/** An `export *` can bring a gateway-only name into the entry from another file, where the cut cannot reach it. A relative
- *  source that cannot be found is refused: skipping it would let a file the build cannot read export `server` unchecked. */
-async function checkStarSources(target: BuildTarget, entry: Stripped, from: string, table: ModuleTable, seen = new Set<string>()): Promise<void> {
-  for (const source of table.stars) {
-    if (!source.startsWith(".")) continue;
-    const file = await resolveSourceFile(path.resolve(path.dirname(from), source));
-    if (!file) refuse(entry, null, `\`export * from "${source}"\` names a file the build cannot find`);
-    if (seen.has(file)) continue;
-    seen.add(file);
-    const inner = await readSource(target, file);
-    const clash = inner.table.exports.find((candidate) => GATEWAY_ONLY.includes(candidate.name));
-    if (clash) refuse(entry, null, `\`${clash.name}\` arrives through \`export * from "${source}"\`. Declare it in the entry file, so the browser build can cut it.`);
-    await checkStarSources(target, entry, file, inner.table, seen);
-  }
-}
-
-/** What an imported function is, read where it is declared. Null when it cannot be told: a declaration the build cannot
- *  read, a re-export, a package. */
-function exportedFunction(source: { stripped: Stripped; table: ModuleTable }, name: string): { internal: boolean } | null {
-  const entry = source.table.exports.find((candidate) => candidate.name === name);
-  const internal = entry?.local ? localFunctionKind(source.table, entry.local) : null;
-  return internal === null ? null : { internal };
-}
-
-/** The local name a `server` member takes from a relative import, with the import it comes from, or null for any other member. */
-function importedMemberOf(table: ModuleTable, property: Node): { local: string; source: string; imported: string } | null {
-  const value = asNode(property.value);
-  const binding = value?.type === "Identifier" ? table.bindings.get(value.name as string) : undefined;
-  if (binding?.kind !== "import" || binding.imported === null || !binding.source.startsWith(".")) return null;
-  return { local: value!.name as string, source: binding.source, imported: binding.imported };
+  const table = readModule(stripped.program);
+  const local = table.exports.find((candidate) => candidate.name === name)?.local;
+  const found = local ? followLocal(table, local) : null;
+  if (!found || (found.imported !== null && !found.internal)) return null;
+  return { internal: found.internal };
 }
 
 /** `import { sweep } from "./jobs.server"; server = { sweep }`: whether `sweep` is internal is a fact of the other file.
- *  An internal function must be declared in a `.server` file or the entry: in any other file the page would bundle the
- *  call with its body. */
-async function readImportedMembers(target: BuildTarget, entry: Stripped, table: ModuleTable): Promise<void> {
-  for (const property of serverProperties(entry, table) ?? []) {
-    const imported = importedMemberOf(table, property);
-    if (!imported) continue;
-    const label = `\`server.${nameOf(property.key) ?? "?"}\` is imported from "${imported.source}"`;
-    const file = await resolveSourceFile(path.resolve(path.dirname(target.entry), imported.source));
-    const found = file ? exportedFunction(await readSource(target, file), imported.imported) : null;
-    if (!file || !found) refuse(entry, property, `${label}, where the build cannot read it as a function or internal(function)`);
-    if (found.internal && !SERVER_FILE.test(path.relative(target.dir, file))) refuse(entry, property, `${label} and internal. Declare internal functions in the entry or in a .server file, so the page never carries them.`);
-    table.importedMembers.set(imported.local, found);
+ *  That file must be a `.server` one. The page may import any other, and would then carry the body of a function its own
+ *  `server` object only has a stub for. */
+async function readImportedMembers(target: BuildTarget, entry: Stripped, table: ModuleTable, reads: Set<string>): Promise<void> {
+  const members = (serverProperties(entry, table) ?? []).map((property) => ({ property, from: importBehind(table, property) }));
+  const files = await resolveAsBundled(target, members.flatMap(({ from }) => (from ? [from.source] : [])), reads);
+  for (const { property, from } of members) {
+    if (!from) continue;
+    const label = `\`server.${nameOf(property.key) ?? "?"}\` is imported from "${from.source}"`;
+    const file = files.get(from.source);
+    if (!file) refuse(entry, property, `${label}, which the build cannot find`);
+    if (!isServerFile(target.dir, file)) refuse(entry, property, `${label}, a file the page may import. Declare server functions in the entry or in a .server file, so the page never carries them.`);
+    const found = await exportedFunction(target, file, from.name);
+    if (!found) refuse(entry, property, `${label}, where the build cannot read it as a function or internal(function)`);
+    table.importedMembers.set(from.local, found);
   }
 }
 
@@ -322,20 +200,6 @@ async function skillFile(dir: string, table: ModuleTable, stripped: Stripped): P
   const text = await fs.readFile(path.join(dir, "SKILL.md"), "utf-8").catch(() => null);
   if (text !== null && table.exports.some((entry) => entry.name === "skill")) refuse(stripped, null, "has both a `skill` export and a SKILL.md; keep one");
   return text;
-}
-
-/** Files the folder stamp does not cover: `node_modules` and `.git` are not walked, and a relative import may leave the folder. */
-function outsideInputsOf(dir: string, ...metafiles: Metafile[]): string[] {
-  const outside = new Set<string>();
-  for (const metafile of metafiles) {
-    for (const input of Object.keys(metafile.inputs)) {
-      if (NAMESPACED_INPUT.test(input)) continue;
-      const absolute = path.resolve(dir, input);
-      const parts = path.relative(dir, absolute).split(path.sep);
-      if (!isContainedIn(dir, absolute) || parts.some((part) => SKIPPED_DIRS.has(part))) outside.add(absolute);
-    }
-  }
-  return [...outside].sort();
 }
 
 function problemOfLoadError(err: AppLoadError, entryName: string): BuildProblem {
@@ -360,76 +224,61 @@ function messageOf(err: unknown, problem: BuildProblem): string {
   return `${at}: ${problem.reason}`;
 }
 
+/** The folder and entry with links resolved, which is how esbuild names every file it reads. */
+async function realTarget(target: BuildTarget): Promise<BuildTarget> {
+  const dir = await fs.realpath(target.dir);
+  const entry = await resolveContainedPath(dir, target.entry);
+  if (!entry) throw new AppLoadError("is missing or resolves outside the app folder", { file: path.basename(target.entry) });
+  return { id: target.id, dir, entry };
+}
+
+async function compile(given: BuildTarget, reads: Set<string>): Promise<Omit<BuiltApp, "outsideInputs">> {
+  const target = await realTarget(given);
+  const entryName = path.relative(target.dir, target.entry);
+  const stamp = await folderStamp(target.dir);
+  const stripped = await strip(await fs.readFile(target.entry, "utf-8"), entryName);
+  const table = readModule(stripped.program);
+  await readImportedMembers(target, stripped, table, reads);
+  const skill = await skillFile(target.dir, table, stripped);
+  const description = describeApp(stripped, table, skill);
+
+  const browser = await bundleBrowser(target, spliceBrowser(stripped, table), reads);
+  checkStarExports(stripped, table, browser.metafile, REMOVED_FROM_BROWSER);
+  checkBrowserOutput(browser, target.dir, entryName);
+  const gateway = await bundleGateway(target, spliceGateway(stripped, table), reads);
+  checkStarExports(stripped, table, gateway.metafile, []);
+  const build = createHash("sha256").update(browser.code).digest("hex").slice(0, 12);
+  return { id: target.id, stamp, build, browser: browser.code, gateway: gateway.code, description, exports: table.exports.map((entry) => entry.name) };
+}
+
 /** Compile one app, uncached. Never throws: a broken app is an outcome the inventory shows. */
 export async function buildApp(target: BuildTarget): Promise<BuildOutcome> {
-  const entryName = path.relative(target.dir, target.entry);
+  const reads = new Set<string>();
   try {
-    const stamp = await folderStamp(target.dir);
-    const stripped = await strip(await fs.readFile(target.entry, "utf-8"), entryName);
-    const table = readModule(stripped.program);
-    await checkStarSources(target, stripped, target.entry, table);
-    await readImportedMembers(target, stripped, table);
-    const skill = await skillFile(target.dir, table, stripped);
-    const description = describeApp(stripped, table, skill);
-
-    const browser = await bundleBrowser(target, spliceBrowser(stripped, table));
-    checkBrowserOutput(browser, target.dir, entryName);
-    const gateway = await bundleGateway(target, spliceGateway(stripped, table));
-    const build = createHash("sha256").update(browser.code).digest("hex").slice(0, 12);
-    return {
-      ok: true,
-      app: { id: target.id, stamp, build, browser: browser.code, gateway: gateway.code, description, exports: table.exports.map((entry) => entry.name), outsideInputs: outsideInputsOf(target.dir, gateway.metafile, browser.metafile) },
-    };
+    const app = await compile(target, reads);
+    return { ok: true, app: { ...app, outsideInputs: [...reads].sort() } };
   } catch (err) {
-    const problem = problemOf(err, entryName);
-    return { ok: false, error: messageOf(err, problem), problem };
+    const problem = problemOf(err, path.basename(target.entry));
+    return { ok: false, error: messageOf(err, problem), problem, outsideInputs: [...reads].sort() };
   }
 }
 
-// --- Stamps and the cache ------------------------------------------------------------------------------------------
+// --- The cache ----------------------------------------------------------------------------------------------------------
 
-const SKIPPED_DIRS = new Set(["node_modules", ".git"]);
-const MAX_STAMPED_FILES = 20_000;
+const cache = new Map<string, { stamp: string; outside: string; outcome: BuildOutcome }>();
 
-async function stampEntries(dir: string, current: string, out: string[]): Promise<void> {
-  const entries = await fs.readdir(current, { withFileTypes: true }).catch(() => []);
-  entries.sort((a, b) => a.name.localeCompare(b.name));
-  for (const entry of entries) {
-    if (out.length > MAX_STAMPED_FILES) return;
-    const full = path.join(current, entry.name);
-    const stat = await fs.stat(full).catch(() => null);
-    if (!stat) continue;
-    out.push(`${path.relative(dir, full)}:${stat.mtimeMs}:${stat.size}`);
-    if (stat.isDirectory() && !SKIPPED_DIRS.has(entry.name)) await stampEntries(dir, full, out);
-  }
+function outsideInputsOf(outcome: BuildOutcome): string[] {
+  return outcome.ok ? outcome.app.outsideInputs : outcome.outsideInputs;
 }
-
-/**
- * A stamp over every file of the app. Coarser than the files a build read, on purpose: a file added later can change
- * what an import resolves to, and no list of the files the last build touched would notice it.
- */
-export async function folderStamp(dir: string): Promise<string> {
-  const lines: string[] = [];
-  await stampEntries(dir, dir, lines);
-  return createHash("sha1").update(lines.join("\n")).digest("hex");
-}
-
-async function packageStamp(files: string[]): Promise<string> {
-  const stats = await Promise.all(files.map((file) => fs.stat(file).then((stat) => `${file}:${stat.mtimeMs}:${stat.size}`, () => `${file}:gone`)));
-  return stats.join("\n");
-}
-
-const cache = new Map<string, { stamp: string; packages: string; files: string[]; outcome: BuildOutcome }>();
 
 /** The build for an app, recompiled only when a file of it changed since the last answer. Errors are cached too: an app
  *  that will not compile must not be rebuilt on every request until its author fixes it. */
 export async function getBuild(target: BuildTarget): Promise<BuildOutcome> {
   const stamp = await folderStamp(target.dir);
   const cached = cache.get(target.id);
-  if (cached && cached.stamp === stamp && cached.packages === (await packageStamp(cached.files))) return cached.outcome;
+  if (cached && cached.stamp === stamp && cached.outside === (await pathsStamp(outsideInputsOf(cached.outcome)))) return cached.outcome;
   const outcome = await buildApp(target);
-  const files = outcome.ok ? outcome.app.outsideInputs : [];
-  cache.set(target.id, { stamp, packages: await packageStamp(files), files, outcome });
+  cache.set(target.id, { stamp, outside: await pathsStamp(outsideInputsOf(outcome)), outcome });
   return outcome;
 }
 

@@ -71,4 +71,29 @@ describe("getBuild", () => {
     fs.writeFileSync(target.entry, `export const server = { async a() { return 1 } }\n${PAGE}`);
     expect((await getBuild(target)).ok).toBe(true);
   });
+
+  it("tries a failed build again once a broken file outside the folder is fixed", async () => {
+    const target = app({ "app.tsx": `import { out } from "../lib/out"\nexport const server = { async a() { return out } }\n${PAGE}` });
+    const out = writeBeside(target, "lib/out.ts", `export const out = (`);
+    const failed = await getBuild(target);
+    expect(failed.ok).toBe(false);
+    expect(await getBuild(target)).toBe(failed);
+    fs.writeFileSync(out, `export const out = "fixed-now"`);
+    expect(gatewayOf(await getBuild(target))).toContain("fixed-now");
+  });
+
+  it("tries a failed build again once a missing file outside the folder appears", async () => {
+    const target = app({ "app.tsx": `import { out } from "../lib/out"\nexport const server = { async a() { return out } }\n${PAGE}` });
+    expect((await getBuild(target)).ok).toBe(false);
+    writeBeside(target, "lib/out.ts", `export const out = "here-now"`);
+    expect(gatewayOf(await getBuild(target))).toContain("here-now");
+  });
+
+  it("tries a failed build again once a broken server function outside the folder is fixed", async () => {
+    const target = app({ "app.tsx": `import { out } from "../lib/out.server"\nexport const server = { out }\n${PAGE}` });
+    const out = writeBeside(target, "lib/out.server.ts", `export const out = 1`);
+    expect((await getBuild(target)).ok).toBe(false);
+    fs.writeFileSync(out, `export const out = async () => "fixed-now"`);
+    expect(gatewayOf(await getBuild(target))).toContain("fixed-now");
+  });
 });

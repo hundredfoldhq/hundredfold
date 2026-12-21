@@ -12,10 +12,10 @@ export interface ServerMember {
   /** Declared with `internal(...)`: timers, callbacks and other server functions may call it, no request may. */
   internal: boolean;
   property: Node;
-  /** The top-level declaration the member names (`server = { done }`), which the browser half must cut as well: a
-   *  declaration the entry exports, or the page reads, would carry its body into the page. Null for an inline function
-   *  and for an import. */
-  binding: string | null;
+  /** The top-level declarations between the member and its body (`server = { done }`, `{ done: internal(impl) }`), which
+   *  the browser half must cut as well: one the entry exports, or the page reads, would carry the body into the page.
+   *  Empty for an inline function and for an import. */
+  bindings: string[];
 }
 
 /** The gateway-only names an entry file must declare itself, so the browser build can cut them by offset. */
@@ -37,30 +37,57 @@ export function isMarkerCall(table: ModuleTable, node: Node | null): boolean {
   return object !== null && table.sdk.namespaces.has(object) && nameOf(callee.property) === "internal";
 }
 
-/** Whether a top-level binding is an internal function (true), a public one (false), or not a function we can read (null). */
-export function localFunctionKind(table: ModuleTable, local: string): boolean | null {
+/** Where a value that should be a function leads, through `internal(...)` and the names it goes by. */
+export interface FollowedFunction {
+  internal: boolean;
+  /** The local declarations passed on the way, the one with the body included. */
+  bindings: string[];
+  /** The local name of the import it ends in, or null when the body is in this file. */
+  imported: string | null;
+  /** Whether it ends in a function. False for `internal(...)` of anything else, whose body could be anywhere. */
+  readable: boolean;
+}
+
+/** Follow a top-level name to the function it is. Null when it is not one, or is assigned by a pattern. */
+export function followLocal(table: ModuleTable, local: string, seen: ReadonlySet<string> = new Set()): FollowedFunction | null {
   const binding = table.bindings.get(local);
-  if (binding?.kind === "function") return false;
-  if (binding?.kind !== "var") return null;
-  if (isFunction(binding.init)) return false;
-  return isMarkerCall(table, binding.init) ? true : null;
+  if (!binding || seen.has(local)) return null;
+  if (binding.kind === "import") return { internal: false, bindings: [], imported: local, readable: true };
+  if (binding.kind === "function") return { internal: false, bindings: [local], imported: null, readable: true };
+  if (binding.kind !== "var" || asNode(binding.declarator.id)?.type !== "Identifier") return null;
+  const inner = followFunction(table, binding.init, new Set([...seen, local]));
+  return inner && { ...inner, bindings: [local, ...inner.bindings] };
 }
 
-/** Whether a member that names a binding is marked internal, or null when the binding is not a function we can read. */
-function internalByBinding(table: ModuleTable, local: string): boolean | null {
-  if (table.bindings.get(local)?.kind === "import") return table.importedMembers.get(local)?.internal ?? null;
-  return localFunctionKind(table, local);
+export function followFunction(table: ModuleTable, value: Node | null, seen: ReadonlySet<string> = new Set()): FollowedFunction | null {
+  if (isFunction(value)) return { internal: false, bindings: [], imported: null, readable: true };
+  if (value?.type === "Identifier") return followLocal(table, value.name as string, seen);
+  if (!value || !isMarkerCall(table, value)) return null;
+  const inner = followFunction(table, asNode((value.arguments as unknown[])[0]), seen);
+  return inner ? { ...inner, internal: true } : { internal: true, bindings: [], imported: null, readable: false };
 }
 
-/** Whether a member's value is a function, and whether it is marked internal. Refuses what it cannot tell. */
-function classify(stripped: Stripped, table: ModuleTable, property: Node, name: string): { internal: boolean; binding: string | null } {
-  const value = asNode(property.value);
-  if (isFunction(value)) return { internal: false, binding: null };
-  if (isMarkerCall(table, value)) return { internal: true, binding: null };
-  const local = value?.type === "Identifier" ? (value.name as string) : null;
-  const internal = local === null ? null : internalByBinding(table, local);
-  if (local === null || internal === null) return refuse(stripped, property, `\`server.${name}\` must be a function or internal(function), written as a literal, or the name of one declared in the entry file or a function imported from a relative file`);
-  return { internal, binding: table.bindings.get(local)?.kind === "import" ? null : local };
+/** The declarations of the functions another gateway export names (`webhooks = { hit }`, `search = find`), which the page
+ *  must lose with it. Only functions: a plain value may be shared with the page. */
+export function functionsNamedBy(table: ModuleTable, exportName: string): string[] {
+  const initOf = (local: string) => {
+    const binding = table.bindings.get(local);
+    return binding?.kind === "var" && asNode(binding.declarator.id)?.type === "Identifier" ? binding.init : null;
+  };
+  const init = initOf(exportName);
+  const alias = init?.type === "Identifier" ? (init.name as string) : null;
+  const value = alias === null ? init : initOf(alias);
+  if (value?.type !== "ObjectExpression") return followFunction(table, init)?.bindings ?? [];
+  const named = (value.properties as Node[]).flatMap((property) => followFunction(table, asNode(property.value))?.bindings ?? []);
+  return alias === null ? named : [alias, ...named];
+}
+
+/** Whether a member is marked internal, and the declarations it goes through. Refuses what it cannot tell. */
+function classify(stripped: Stripped, table: ModuleTable, property: Node, name: string): { internal: boolean; bindings: string[] } {
+  const found = followFunction(table, asNode(property.value));
+  const origin = found?.imported ? table.importedMembers.get(found.imported) : { internal: false };
+  if (!found?.readable || !origin) return refuse(stripped, property, `\`server.${name}\` must be a function or internal(function), written as a literal, or the name of one declared in the entry file or exported by a .server file`);
+  return { internal: found.internal || origin.internal, bindings: found.bindings };
 }
 
 function readMember(stripped: Stripped, table: ModuleTable, property: Node): ServerMember {
