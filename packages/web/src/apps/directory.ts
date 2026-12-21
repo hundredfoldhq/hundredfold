@@ -32,6 +32,13 @@ export function subscribeAppDirectory(listener: () => void): () => void {
   return () => void listeners.delete(listener)
 }
 
+/** Every row, re-read whenever the list changes: for a surface that draws names the registry computes outside a render. */
+export function useAppDirectory(): readonly AppRow[] {
+  return useSyncExternalStore(subscribeAppDirectory, appDirectory, () => NO_ROWS)
+}
+
+const NO_ROWS: readonly AppRow[] = []
+
 /** The row for `id`, re-read whenever the list changes. */
 export function useAppRow(id: string): AppRow | undefined {
   return useSyncExternalStore(subscribeAppDirectory, () => appRow(id), () => undefined)

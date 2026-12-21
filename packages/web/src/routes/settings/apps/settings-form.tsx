@@ -109,6 +109,9 @@ export function AppSettingsForm({ appId, settings, onSaved }: { appId: string; s
 
   return (
     <form
+      // The gateway checks every value by its declared type and names the key it refuses; the browser's own check would
+      // answer first and in other words, and leave that refusal unseen.
+      noValidate
       data-testid={`app-settings-${appId}`}
       onSubmit={(event) => {
         event.preventDefault()
