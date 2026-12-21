@@ -8,6 +8,12 @@ vi.mock("../web-session-dispatch.js", () => ({
   resolveAttachmentPaths: () => [],
 }));
 
+const standing = vi.hoisted(() => ({ kind: "ordinary" as "ordinary" | "personal" }));
+vi.mock("../../calendar/privacy/personal-employees.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../calendar/privacy/personal-employees.js")>()),
+  employeeStanding: () => ({ kind: standing.kind, department: "private-dept", person: "person-1" }),
+}));
+
 const { spawnSession } = await import("../spawn-session.js");
 type Context = import("../api.js").ApiContext;
 
@@ -27,7 +33,7 @@ const context = {
 } as unknown as Context;
 
 const made: string[] = [];
-afterEach(() => { for (const id of made.splice(0)) deleteSession(id); startTitleGeneration.mockClear(); });
+afterEach(() => { for (const id of made.splice(0)) deleteSession(id); startTitleGeneration.mockClear(); standing.kind = "ordinary"; });
 
 async function spawn(extra: Record<string, unknown>) {
   const outcome = await spawnSession(context, { prompt: "a long rambling first message", engine: "claude", ...extra } as never);
@@ -51,5 +57,17 @@ describe("naming a chat from its first message", () => {
     await spawn({ operatorCaller: true, title: "Chosen" });
     await spawn({ operatorCaller: true, provenance: { source: "plugin", sourceRef: "plugin:x" } });
     expect(startTitleGeneration).not.toHaveBeenCalled();
+  });
+
+  it("never starts for a chat whose words stay private: a held chat, or a person's own employee", async () => {
+    const held = await spawn({ operatorCaller: true, held: { person: "member-1", toolset: "calendar-run", tools: [] } });
+    expect(held.ok).toBe(true);
+    expect(startTitleGeneration).not.toHaveBeenCalled();
+    standing.kind = "personal";
+    await spawn({ operatorCaller: true });
+    expect(startTitleGeneration).not.toHaveBeenCalled();
+    standing.kind = "ordinary";
+    await spawn({ operatorCaller: true });
+    expect(startTitleGeneration).toHaveBeenCalledTimes(1);
   });
 });

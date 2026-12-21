@@ -185,6 +185,14 @@ describe("a name somebody chose always wins", () => {
     expect(reg.getSession(session.id)!.title).toBe(TITLE);
   });
 
+  it("a chat renamed to exactly the title it was created with stays manual and is not overwritten", () => {
+    const session = chat();
+    reg.updateSession(session.id, { title: session.title! });
+    expect(reg.getSession(session.id)!.titleSource).toBe("manual");
+    expect(reg.applyGeneratedTitle(session.id, session.title!, "Generated")).toBeUndefined();
+    expect(reg.getSession(session.id)!.title).toBe(session.title);
+  });
+
   it("applyGeneratedTitle writes nothing once the title has moved", () => {
     const session = chat();
     reg.updateSession(session.id, { title: "Chosen" });

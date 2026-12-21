@@ -59,7 +59,7 @@ export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
  */
 export interface SessionTitlesConfig {
   provider?: "claude" | "openrouter" | "off";
-  /** The provider's model id. Default: `claude-haiku-5-5` for `claude`, `anthropic/claude-haiku-5-5` for `openrouter`. */
+  /** The provider's model id. Default: `claude-haiku-5-5` for `claude`, `anthropic/claude-3.5-haiku` for `openrouter`. */
   model?: string;
   /** Give up after this many milliseconds. Default 8000, clamped to 1000..30000. */
   timeoutMs?: number;
