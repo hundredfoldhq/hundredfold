@@ -91,6 +91,13 @@ function remoteAccountDir(choice: SubstituteChoice): { remoteClaudeConfigDir?: s
     : {};
 }
 
+/** What the link's engine is given to work with: a quick session stays without tools on an engine that can run so, and
+ *  is a plain one on any other. */
+function toolsOn(opts: WalkInput["opts"], engine: Engine, name: EngineName) {
+  if (opts.quick && engine.supportsQuick) return { quick: true };
+  return resolveEngineRunMcp({ config: opts.config, employee: opts.employee, engine: name, sessionId: opts.session.id });
+}
+
 /**
  * Run the turn on the link, turning a thrown spawn into the error result every
  * other engine failure already is.
@@ -129,7 +136,7 @@ export async function runLink(args: RunLinkArgs): Promise<LinkResult> {
       // gateway — the failure Branch A used to be skipped entirely to avoid.
       ...remoteTarget,
       ...remoteAccountDir(choice),
-      ...resolveEngineRunMcp({ config: opts.config, employee: opts.employee, engine: name, sessionId: opts.session.id }),
+      ...toolsOn(opts, engine, name),
       claudeProfile: choice.claudeProfile,
       attachments: opts.attachments?.length ? opts.attachments : undefined,
       sessionId: opts.session.id,

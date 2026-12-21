@@ -127,6 +127,20 @@ describe("a quick side session", () => {
     await h.runtime.decided("pot", true);
   });
 
+  it("has no tools on the retry after a usage limit either", async () => {
+    let limited = false;
+    answer = async () => {
+      if (limited) return { result: "after the limit" };
+      limited = true;
+      return { error: "usage limit reached", rateLimit: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) } };
+    };
+    const { sessionId } = await ask({ preset: "quick", prompt: "q" });
+    await until(() => resultFor(sessionId) !== undefined, 25_000);
+    expect(runs).toHaveLength(2);
+    expect(runs[1]).toMatchObject({ quick: true, systemPrompt: QUICK_SYSTEM_PROMPT });
+    expect(resultFor(sessionId)!.result).toMatchObject({ ok: true, answer: "after the limit" });
+  }, 40_000);
+
   it("that somebody stops has failed", async () => {
     answer = () => new Promise(() => {});
     const { sessionId } = await ask({ preset: "quick", prompt: "q" });
