@@ -119,7 +119,10 @@ A new app starts off, so a folder you copied in never runs by itself. Turn it on
   icon.svg              optional icon
   SKILL.md              optional: the app's skill, instead of the skill export
   node_modules/         optional: packages the gateway half imports; not watched
+  assets/               optional: images, fonts and media for the page
 ```
+
+Files in `assets/` are not private, so never put secrets or personal data there.
 
 The folder name is the app's id: 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. The entry may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative. The ids `list`, `check`, `enable`, `disable` and `help` are reserved for the command line: an app with one fails to load.
 

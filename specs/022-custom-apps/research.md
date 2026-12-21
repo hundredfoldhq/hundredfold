@@ -227,10 +227,14 @@ route, using the gateway's existing caller identity (`resolveScopedWriteCallerId
 
 | Route | Operator | Capability-bound session | Unidentified tool / unauthenticated |
 |---|---|---|---|
-| reads: list, describe, `client.js`, assets, icon, shared read, timers, webhook list and history | yes | yes | no |
+| reads: list, describe, `client.js`, icon, shared read, timers, webhook list and history | yes | yes | no |
+| files under `assets/` | yes | yes | unauthenticated: **yes**; an unidentified tool: no |
 | call a function, shared write (page) | yes | yes | no |
 | enable / disable | yes | yes (FR-004) | no |
 | settings save, webhook rotate, delete data, reveal folder | yes | **no** (403, as `control-plane-routes.ts:77`) | no |
+
+`assets/` needs no identity because a page shows its files with `<img>` and the like, which cannot pass the operator
+check on a gateway with no sign-in; where sign-in is on, the login gate still applies. So those files are not private.
 
 The operator-only ones go in `OPERATOR_ONLY_ROUTES` (`G/gateway/control-plane-routes.ts`) through one `appAdminAction`
 function, as plugins do (`plugins-admin-api.ts:38`). The `hundredfold app` CLI sends the gateway token, so from a shell it
