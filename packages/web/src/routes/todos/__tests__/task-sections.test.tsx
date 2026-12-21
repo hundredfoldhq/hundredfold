@@ -374,12 +374,15 @@ describe("attachments + activity", () => {
     expect(screen.getByTestId("attachment-chip-wia_3").textContent).toBe("release-notes.pdf")
     // The comment-level attachment is listed too, apart from the item row, and says where it came from.
     expect(within(screen.getByTestId("attachment-strip")).queryByTestId("attachment-tile-wia_2")).toBeNull()
-    expect(within(screen.getByTestId("attachment-comment-files")).getByTestId("attachment-tile-wia_2")).toBeTruthy()
+    expect(within(screen.getByTestId("attachment-comment-files")).getByTestId("attachment-chip-wia_2")).toBeTruthy()
+    expect(within(screen.getByTestId("attachment-previews")).getByTestId("attachment-tile-wia_2")).toBeTruthy()
     expect(screen.getByTestId("attachment-comment-link-wia_2").textContent).toBe("From a comment")
     const file = new File(["bytes"], "spec.md", { type: "text/markdown" })
     fireEvent.change(screen.getByTestId("attachment-file-input"), { target: { files: [file] } })
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledWith("TSK-12", file))
     fireEvent.click(screen.getByTestId("attachment-remove-wia_3"))
+    expect(deleteWorkItemAttachment).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("attachment-remove-confirm"))
     await waitFor(() => expect(deleteWorkItemAttachment).toHaveBeenCalledWith("TSK-12", "wia_3"))
   })
 
