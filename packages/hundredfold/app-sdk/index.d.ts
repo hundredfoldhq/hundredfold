@@ -23,9 +23,7 @@ export declare const host: PageHost
 export type ServerFn<I = unknown, O = unknown> = (input: I, ctx: AppServerContext) => Promise<O> | O
 
 /** Marks a server function that only timers, callbacks and other server functions can call. */
-export declare function internal<I, O>(
-  fn: (input: I, ctx: AppServerContext) => O,
-): (input: I, ctx: AppServerContext) => O
+export declare function internal<F extends (input: any, ctx: AppServerContext) => unknown>(fn: F): F
 
 /**
  * @internal Not part of the SDK. `hundredfold app check` fills this in with the type of the app it is checking.

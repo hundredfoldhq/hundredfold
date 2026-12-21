@@ -127,6 +127,13 @@ export const server = {
 export const commands = [{ id: 'go', title: 'Go', run: () => server.double({ n: 1 }).then((n) => n.toFixed()) }]
 `;
 
+const ZERO_ARG_INTERNAL = `import { internal, type AppServerContext } from '@hundredfold/app'
+export const server = {
+  tick: internal(async () => 1),
+  async run(_input: null, ctx: AppServerContext): Promise<number> { return ctx.server.tick() },
+}
+`;
+
 const MARKUP = "export default function Page() { return <div>hello</div> }\n";
 
 describe("@hundredfold/app types", { timeout: 60_000 }, () => {
@@ -150,6 +157,10 @@ describe("@hundredfold/app types", { timeout: 60_000 }, () => {
     expect(checkEntry(SYNC_APP)).toEqual([]);
     const misused = SYNC_APP.replace("export const pong: Promise<string>", "export const pong: string");
     expect(checkEntry(misused)).toEqual([expect.objectContaining({ line: lineOf(misused, "const pong") })]);
+  });
+
+  it("call an internal function that takes no input from ctx.server", () => {
+    expect(checkEntry(ZERO_ARG_INTERNAL)).toEqual([]);
   });
 
   it("type ctx.server from the app's own server", () => {

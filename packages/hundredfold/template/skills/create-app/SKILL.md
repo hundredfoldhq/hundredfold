@@ -11,7 +11,7 @@ This skill activates when someone asks {{portalName}} to build, change or fix an
 
 ## Where apps live
 
-One folder per app: `$HUNDREDFOLD_HOME/apps/<id>/`; `$HUNDREDFOLD_HOME` defaults to `~/.hundredfold`. The id is 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit, and not `list`, `check`, `enable`, `disable` or `help`.
+One folder per app: `$HUNDREDFOLD_HOME/apps/<id>/`; `$HUNDREDFOLD_HOME` defaults to `~/.hundredfold`. The id is 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. Avoid `list`, `check`, `enable`, `disable` and `help`: they read as `hundredfold app` subcommands.
 
 | File | What it is |
 |---|---|
@@ -71,7 +71,7 @@ export const webhooks = {
   /** Add the note another service posts. */
   async incoming(req: WebhookRequest, ctx: AppServerContext) {
     const { text } = req.json as { text: string }
-    await server.add({ text }, ctx)
+    await ctx.server.add({ text })
     return { status: 204 }
   },
 }
@@ -101,7 +101,7 @@ export default function Page() {
   return (
     <div>
       {path === '/new' && <Input value={text} onChange={e => setText(e.target.value)} />}
-      <Button onClick={() => server.add({ text, minutes: 10 }).then(() => setText(''))}>Add</Button>
+      <Button disabled={!text} onClick={() => server.add({ text, minutes: 10 }).then(() => setText(''))}>Add</Button>
       {list.map(n => <Button key={n.id} variant="ghost" onClick={() => server.hint({ id: n.id })}>{n.text} {n.hint}</Button>)}
     </div>
   )
@@ -119,7 +119,7 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 
 ## Signatures
 
-- Server function: `(input, ctx)`, one JSON value in and one out, sync or async. The page calls `server.name(input)` and gets a promise. `internal(...)` keeps it from the page and the CLI. Don't name one `help`, `state`, `timers`, `webhooks` or `purge`.
+- Server function: `(input, ctx)`, one JSON value in and one out, sync or async. The page calls `server.name(input)` and gets a promise. `internal(...)` keeps it from the page and the CLI. Avoid naming one `help`, `state`, `timers`, `webhooks` or `purge`: they read as subcommands of `hundredfold app <id>`.
 - `ctx`: `app.id`, `app.dataDir`, `caller`, `settings`, `log`, `storage.get/set/delete(key)`, `server` (the other functions, input only), `host`, `timers`, `sessions`.
 - Shared value: `get()`, `set(value)`. List: `all()`, `get(id)`, `push(item)`, `update(id, patch)`, `remove(id)`, `move(id, index)`, `clear()`. Map: `get(key)`, `set(key, value)`, `delete(key)`, `entries()`. Writes are promises. A component reads any of them with `useShared(handle)`.
 - Timers: `ctx.timers.at(time, fn, payload, { key })`, `after(ms, fn, payload, { key })`, `cancel(key)`, `list()`. `fn` is a server function's name.
@@ -139,6 +139,7 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 - A timer can fire twice after a crash, with the same `fireId`: make its effects safe to repeat.
 - `ctx.caller` is a hint for routing replies, not proof of who is calling.
 - A function that uses the value it gets from `ctx.server` needs a return type.
+- From gateway code (webhooks, timers, background, other functions), call another function as `ctx.server.name(input)`, never `server.name(input)`: the direct call gets no `ctx`.
 
 ## Steps
 

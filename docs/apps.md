@@ -18,6 +18,7 @@ A Hundredfold app is a folder you drop into your instance home: a small program 
 - [Background task](#background-task)
 - [The command line](#the-command-line)
 - [The HTTP API](#the-http-api)
+- [Data](#data)
 
 ---
 
@@ -28,7 +29,7 @@ Save this as `~/.hundredfold/apps/meal-prep/app.tsx`:
 ```tsx
 import { AppLink, Button, Card, CardContent, CardHeader, CardTitle, internal, shared, useShared, type AppServerContext } from '@hundredfold/app'
 
-export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'utensils' }
+export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'clock' }
 
 type Step = { title: string; minutes: number; status: 'waiting' | 'running' | 'done'; labelled: boolean }
 
@@ -120,7 +121,7 @@ A new app starts off, so a folder you copied in never runs by itself. Turn it on
   node_modules/         optional: packages the gateway half imports; not watched
 ```
 
-The folder name is the app's id: 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. The entry may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative. The ids `list`, `check`, `enable`, `disable` and `help` are taken by the command line.
+The folder name is the app's id: 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. The entry may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative. Avoid the ids `list`, `check`, `enable`, `disable` and `help`: they read as `hundredfold app` subcommands.
 
 `check` is strict in every kind of file. In TypeScript, annotate `ctx` as `AppServerContext`; in `.js` and `.jsx`, say the same in JSDoc: `/** @param {import('@hundredfold/app').AppServerContext} ctx */`.
 
@@ -181,7 +182,7 @@ export const server = {
 ```
 
 - The first line of the doc comment is the function's command-line help. The input type you wrote is printed as its input shape.
-- Don't name a function `help`, `state`, `timers`, `webhooks` or `purge`: the command line uses those words.
+- Avoid naming a function `help`, `state`, `timers`, `webhooks` or `purge`: they read as subcommands of `hundredfold app <id>`.
 - The page calls `server.freeze({ meal, portions })` and gets a promise, whether or not the function is `async`. A thrown error rejects with an `AppCallError` carrying `app`, `fn` and `message`; the stack stays in the gateway log.
 - A call times out after 30 seconds (`code: 'timeout'`). Put long work in a timer or a side session.
 - `internal(fn)` marks a function that only timers, callbacks and other server functions can call. The page gets no stub for it, and the call route refuses it.
@@ -201,6 +202,8 @@ The host fills the second argument; a caller never sends it.
 | `timers` | [Timers](#timers) |
 | `sessions` | [Sessions](#sessions) |
 | `server` | This app's other functions, called with the same caller |
+
+From gateway code (a webhook, timer, background task or another function), call another function as `ctx.server.name(input)`. Calling `server.name(input)` directly type-checks but passes no `ctx`, so the function fails as soon as it touches one.
 
 `ctx.caller.kind` is `page`, `cli`, `http`, `timer`, `session-callback`, `webhook` or `background`. A `cli` or `http` caller may carry the `sessionId` it ran in; `timer` and `session-callback` carry the `origin` that set them up. `page`, `cli` and `http` are declared by the caller and not proven: use them to route a reply, never to decide what a caller may do.
 
