@@ -51,7 +51,8 @@ stalling the gateway.
       `GET /api/apps/<id>/client.js`, files under `assets/` and `icon.svg`; dispatched beside `G/gateway/api.ts:5217`.
       Start the runtime beside `G/gateway/server.ts:1306`.
 - [ ] T008 `G/cli/app.ts` and the `app` group in `packages/hundredfold/bin/hundredfold.ts` (research R9): `list`, `<id> help`,
-      `<id> <fn>` with flags and `--json`, `enable`, `disable`, `check` (compile only in this phase). Exit codes and
+      `<id> <fn>` with flags and `--json`, `enable`, `disable`, `check` (compile only in this phase, through `runAppCheck`
+      in `G/apps/check.ts`, which stream C extends). Exit codes and
       messages per contracts §8.
 - [ ] T009 [P] Tests for T007–T008: unknown and disabled apps answer alike; flags parse to numbers and booleans; the caller
       reaches `ctx.caller` with kind `cli` and the session id.
@@ -86,8 +87,7 @@ Settings › Apps.
 
 - [ ] T016 `W/apps/sdk/`: the `@hundredfold/app` module: re-export the plugin SDK's React, UI primitives and icons
       (`W/plugins/sdk/sdk-ui.d.ts:33`), plus `shared` handles (browser side, over the T013 socket), `useShared`, `internal`
-      (a marker), `AppLink`, `openTab`, `useAppPath`; and `packages/hundredfold/app-sdk/index.d.ts`, the published types
-      (used by `check` in phase 8).
+      (a marker), `AppLink`, `openTab`, `useAppPath`, conforming to the published types of T048.
 - [ ] T017 `W/apps/loader.ts`: fetch `client.js` on first open only (FR-037), reuse the import rewrite of
       `W/plugins/runtime-loader.ts:52` with the new specifier set, error boundary per app view.
 - [ ] T018 `W/apps/nav-items.ts`: app items from `GET /api/apps` (name, icon, has panel, has full view) without loading
@@ -189,11 +189,38 @@ after a crash mid-call, never while the app is disabled; a side session's comple
 
 ## Dependencies
 
-1 → 2 → (4, 5); 1 → 3 → (6, and the app part of 7); 7's built-in part can start after 1; 8 needs 1–7; 9 needs 8.
+1 → 2 → (4, 5); 1 → 3 → (6, and the app part of 7); 7's built-in part needs nothing; 8's T044 needs 1–7; 9 needs 8.
+Phase numbers name capabilities; the streams below decide who builds what and when.
 
-## Parallel work
+## Streams (at most three at once)
 
-After phase 1: phases 2, 3 and 7 (built-in part) at once. After 2 and 3: phases 4, 5 and 6 at once.
+Three streams run from the start, one producer each, each on its own branch line into `feat/custom-apps`. A stream
+merges its phases into the integration branch one pull request at a time and takes the others' merged work by
+rebasing on `origin/feat/custom-apps`, never `main`. Seams between streams are the contracts, which are fixed; a stream
+that needs another's code before it lands builds against the contract (fixtures of contracts §9 responses, the
+published types of T048) and runs its live test once the other side has merged.
+
+| Stream | Owns | Order | Waits on |
+|---|---|---|---|
+| **A, gateway** | `G/apps/` (except `check.ts`), `G/gateway/apps-*`, `G/gateway/hooks-api.ts`, `G/cli/app.ts` | T001–T009 (phase 1) → T010–T015 (2) → T023–T027 (4) → T028, T030, T031 and the CLI half of T029 (5) → T032 (6, gateway) | nothing |
+| **B, web** | `packages/web/src/` | T035–T038 (7, built-in items first) → T016–T022 (3) → T033–T034 (6, web), the Settings half of T029 (5), app items in 7 | T048 for SDK types; A's T007 merged before 3's live test; A's T013 merged before `useShared` is live-tested |
+| **C, tooling and docs** | `packages/hundredfold/app-sdk/`, `G/apps/check.ts`, `T/`, `examples/apps/`, `docs/apps.md` | T048 → T039–T040 (8, check) → T041 → T042 → T043 → T044 (all merged) → T045–T047 (9) | A's T003 merged before `check` wires the compile step; everything before T044 and phase 9 |
+
+- [ ] T048 [C] `packages/hundredfold/app-sdk/index.d.ts`: the published types of `@hundredfold/app`, written from
+      contracts/developer-api.md before anything else in stream C, so stream B's SDK (T016) and the example (T042) are
+      written against the same types. A type-level test compiles the example from contracts/example-meal-prep.md.
+
+Shared files and who edits them, to keep the streams' pull requests from colliding:
+
+- `G/shared/config-types.ts` and the hot-reload list in `G/shared/config.ts`: A adds `apps?` (T001), B adds
+  `navigation?` (T035). Each adds only its own key.
+- `bin/hundredfold.ts`: A adds the `app` group once (T008); `check` dispatches to `runAppCheck` in `G/apps/check.ts`,
+  which A creates as compile-only and C extends with types and lint (T039).
+- Settings › Apps (`W/routes/settings/apps/`): B only. Webhook routes and history are A's; their sub-screen is B's.
+- `tasks.md`: each stream ticks only its own tasks.
+
+Review: phase 1 and phase 9 go to the principal reviewer (isolation boundary; deletion), the rest to the senior reviewer
+unless they touch auth or the webhook gate (T028), which also go to the principal reviewer.
 
 ## Implementation strategy
 

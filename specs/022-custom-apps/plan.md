@@ -198,7 +198,10 @@ its own; phases 1 and 9 are reviewed at the highest tier (new architecture; dele
 | 8 | **Check, skill, docs, example**: type-check and lint in `check` (app oxlint rules), `create-app` skill, root instructions line, `docs/apps.md`, `examples/apps/meal-prep`, the quickstart run end to end | 1–7 | FR-015, 024, 041, 042; SC-001, SC-007 |
 | 9 | **Remove plugins**: code, SDK, routes, Settings › Plugins, config section, `plugin_kv` (migration), docs, example; one-time notice | 8 | FR-023, 026 |
 
-Phases 2, 3 and 7 (built-in part) can run in parallel after phase 1; 4, 5 and 6 after 2 and 3.
+The work runs in at most three parallel streams from the start: **A, gateway** (phases 1, 2, 4, the gateway halves of
+5 and 6), **B, web** (7, 3, the web halves of 5 and 6) and **C, tooling and docs** (the published SDK types, `check`,
+skill, example, docs, the quickstart run, then 9). Streams meet at the contracts, which are fixed; [tasks.md](tasks.md)
+has the stream table, file ownership and the points where one stream waits on another.
 
 ## Risks
 
