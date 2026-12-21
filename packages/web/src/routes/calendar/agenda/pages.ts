@@ -32,6 +32,13 @@ export function pageCount(today: string): number {
 /** The last day the pages read, and so the last the list may show. */
 export const lastDayOf = (today: string): string => addDays(today, AGENDA_DAYS)
 
+/** Where Next and Previous go from the day at the top of the list: seven days on, or back as far as today. Next says what it goes on from (`after`):
+ *  days with nothing on them share a line, which may hold the day seven on as well, and Next has to leave it. */
+export function agendaStep(top: string, by: 1 | -1, today: string): { anchor: string; after?: string } {
+  const anchor = addDays(top, 7 * by)
+  return by === 1 ? { anchor, after: top } : { anchor: anchor < today ? today : anchor }
+}
+
 /** How many pages hold `day`, so the list can be taken to it. */
 export function pagesFor(today: string, day: string): number {
   const total = pageCount(today)

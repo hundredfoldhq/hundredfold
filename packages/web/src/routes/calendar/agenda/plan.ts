@@ -280,8 +280,16 @@ export function agendaPlan(input: AgendaInput): AgendaPlan {
 export const spanOf = (entry: AgendaEntry, today: string): { first: string; last: string } =>
   (entry.kind === "day" ? { first: entry.day, last: entry.day } : entry.kind === "quiet" ? { first: entry.first, last: entry.last } : { first: today, last: today })
 
+const holdsDays = (entry: AgendaEntry): boolean => entry.kind === "day" || entry.kind === "quiet"
+
+/** The first line from `index` on whose days all come after `after`, or undefined when what has been read ends first. */
+export function indexAfter(entries: readonly AgendaEntry[], index: number, after: string, today: string): number | undefined {
+  const found = entries.findIndex((entry, at) => at >= index && holdsDays(entry) && spanOf(entry, today).first > after)
+  return found === -1 ? undefined : found
+}
+
 /** Where a day is in the list: the first entry that reaches it, or the last entry before it when nothing lies on it. */
 export function indexOfDay(entries: readonly AgendaEntry[], day: string, today: string): number {
-  const found = entries.findIndex((entry) => entry.kind !== "overdue" && entry.kind !== "plan-end" && spanOf(entry, today).last >= day)
+  const found = entries.findIndex((entry) => holdsDays(entry) && spanOf(entry, today).last >= day)
   return found === -1 ? Math.max(0, entries.length - 1) : found
 }

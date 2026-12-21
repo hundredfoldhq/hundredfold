@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { CalendarWire } from "@/lib/calendar-api"
 import { MonthGrid } from "../todos/pickers/month-grid"
 import { AgendaView } from "./agenda/agenda-view"
+import { agendaStep } from "./agenda/pages"
 import { DayStrip } from "./day-strip"
 import { AddMenu } from "./editors/add-menu"
 import { EditorHost } from "./editors/editor-host"
@@ -70,10 +71,10 @@ function Scheduler({ data, owner, day }: { data: CalendarWire; owner: string | u
 
 /** Where the sidebar is looking, which is its own and not the tab's: the day stepped to, and the day at the top of its Agenda. */
 function useSidePlace(today: string) {
-  const [asked, setAsked] = useState<{ day?: string; moved: number }>({ moved: 0 })
+  const [asked, setAsked] = useState<{ day?: string; after?: string; moved: number }>({ moved: 0 })
   const [top, setTop] = useState<string>()
-  const select = (next: string) => setAsked(({ moved }) => ({ day: next === today ? undefined : next, moved: moved + 1 }))
-  return { day: asked.day ?? today, place: { anchor: asked.day, moved: asked.moved }, top: top ?? today, setTop, select }
+  const select = (next: string, after?: string) => setAsked(({ moved }) => ({ day: next === today ? undefined : next, after, moved: moved + 1 }))
+  return { day: asked.day ?? today, place: { anchor: asked.day, after: asked.after, moved: asked.moved }, top: top ?? today, setTop, select }
 }
 
 /** The week `day` is in, as read. */
@@ -107,10 +108,9 @@ function Hours({ owner, week }: { owner: string | undefined; week: SideWeek }) {
 }
 
 /** A step from `day`: a day, seven days of the Agenda, which begins today, or a month. */
-function stepFrom(view: NarrowView, day: string, by: 1 | -1, today: string): string {
-  if (view === "month") return addMonths(day, by)
-  const next = addDays(day, view === "day" ? by : 7 * by)
-  return view === "agenda" && next < today ? today : next
+function stepFrom(view: NarrowView, day: string, by: 1 | -1, today: string): { anchor: string; after?: string } {
+  if (view === "agenda") return agendaStep(day, by, today)
+  return { anchor: view === "month" ? addMonths(day, by) : addDays(day, by) }
 }
 
 interface ViewProps { owner: string | undefined; week: SideWeek; at: ReturnType<typeof useSidePlace>; view: NarrowView; onView: (view: NarrowView) => void }
@@ -131,8 +131,8 @@ function Row({ owner, week, at, view, onView }: ViewProps) {
   const day = agenda ? at.top : at.day
   return (
     <SideDay
-      view={view} day={day} first={agenda && day <= today} onStep={(by) => at.select(stepFrom(view, day, by, today))}
-      pick={<PickDay view={view} day={day} today={today} onSelect={at.select} />}
+      view={view} day={day} first={agenda && day <= today} onStep={(by) => { const to = stepFrom(view, day, by, today); at.select(to.anchor, to.after) }}
+      pick={<PickDay view={view} day={day} today={today} onSelect={(next) => at.select(next)} />}
       off={view === "day" && isDayOff(shown) && <DayOff timeOff={shown.timeOff} calendarZone={data.timeZone} owner={owner} sheet={false} />}
       views={<Views view={view} onView={onView} />}
     />

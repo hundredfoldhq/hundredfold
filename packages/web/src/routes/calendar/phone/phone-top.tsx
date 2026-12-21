@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Moon, Search, SquarePen } from "@/components/ui/icon"
 import { runCommand, useAvailableCommands } from "@/lib/commands"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
+import { agendaStep } from "../agenda/pages"
 import { PhoneAdd } from "../editors/add-menu"
 import { BusyEditor } from "../editors/busy-editor"
 import { useDayChanges } from "../editors/day-menu"
@@ -61,10 +62,7 @@ const MINE = "default"
 function Steps({ view, day, today }: { view: NarrowView; day: string; today: string }) {
   const month = view === "month"
   const agenda = view === "agenda"
-  const step = (by: 1 | -1) => {
-    const next = month ? addMonths(day, by) : addDays(day, 7 * by)
-    setCalendarUi({ anchor: agenda && next < today ? today : next })
-  }
+  const step = (by: 1 | -1) => setCalendarUi(agenda ? agendaStep(day, by, today) : { anchor: month ? addMonths(day, by) : addDays(day, 7 * by) })
   const what = month ? "month" : "week"
   return (
     <>

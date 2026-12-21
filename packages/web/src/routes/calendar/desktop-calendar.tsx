@@ -12,6 +12,7 @@ import { byTodo } from "./lists/at-risk-list"
 import { ListPanel } from "./lists/lists"
 import { FocusedSeries } from "./lists/repeating-list"
 import { TabAgenda } from "./agenda/agenda-view"
+import { agendaStep } from "./agenda/pages"
 import { dayModel, monthBounds, monthGrid, readBounds, unreadCalendar, viewDays, weekDayCount, type DayModel, type MonthGrid, type ViewMode } from "./model"
 import { MonthView } from "./month/month-view"
 import { monthCells } from "./month/month-model"
@@ -30,10 +31,9 @@ const PX_PER_HOUR = 56
 const STEP_NAME: Record<ViewMode, string> = { day: "day", week: "week", month: "month", agenda: "week" }
 
 /** Previous and Next step a day, seven days or a month, whatever the view shows. The Agenda's start from the day at the top of it, and never go before today. */
-function stepped(anchor: string, mode: ViewMode, direction: 1 | -1, today: string): string {
-  if (mode === "month") return addMonths(anchor, direction)
-  const next = addDays(anchor, (mode === "day" ? 1 : 7) * direction)
-  return mode === "agenda" && next < today ? today : next
+function stepped(anchor: string, mode: ViewMode, direction: 1 | -1, today: string): { anchor: string; after?: string } {
+  if (mode === "agenda") return agendaStep(anchor, direction, today)
+  return { anchor: mode === "month" ? addMonths(anchor, direction) : addDays(anchor, (mode === "day" ? 1 : 7) * direction) }
 }
 
 /** The days a view is named by: the month, or the first and last day shown. */
@@ -41,7 +41,7 @@ const titleOf = (mode: ViewMode, dates: string[], grid: MonthGrid) => (mode === 
 
 function Steps({ anchor, mode }: { anchor: string; mode: ViewMode }) {
   const { today } = useToday()
-  const step = (direction: 1 | -1) => setCalendarUi({ anchor: stepped(anchor, mode, direction, today) })
+  const step = (direction: 1 | -1) => setCalendarUi(stepped(anchor, mode, direction, today))
   return (
     <div className="cal-bar__nav">
       <button type="button" className="cal-bt cal-bt--quiet cal-bt--icon" aria-label={`Previous ${STEP_NAME[mode]}`} disabled={mode === "agenda" && anchor <= today} onClick={() => step(-1)}><ChevronLeft size={16} aria-hidden /></button>

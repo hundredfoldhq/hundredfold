@@ -10,6 +10,7 @@ import { installVirtualLayout, type VirtualLayout } from "@/test/virtual-layout"
 import { calendarUiNow, resetCalendarUi, setCalendarUi, useCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
+import SidebarDay from "../sidebar-day"
 import { calendarFixture, SETTINGS } from "./fixtures"
 import { seriesFixture } from "./series-fixtures"
 
@@ -377,6 +378,45 @@ describe("moving around", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Previous week" }).hasAttribute("disabled")).toBe(false))
     fireEvent.click(screen.getByRole("button", { name: "Previous week" }))
     await waitFor(() => expect(calendarUiNow().anchor).toBe(TODAY))
+  })
+
+  describe("over ten weeks with nothing on them, more than two pages long", () => {
+    // Work to 10 March, and then from 25 May: the first page ends on 7 April and the second on 17 May.
+    const gap = (from: string, to: string) => ({ blocks: busyDays(from, to).blocks!.filter(({ start }) => start < "2026-03-11" || start >= "2026-05-25") })
+    const press = {
+      tab: (name: string) => fireEvent.click(screen.getByRole("button", { name: `${name} week` })),
+      sidebar: (name: string) => fireEvent.click(screen.getByRole("button", { name: `${name} week` })),
+      phone: async (name: string) => {
+        const user = userEvent.setup()
+        await user.click(screen.getByRole("button", { name: "View: Agenda" }))
+        await user.click(await screen.findByRole("menuitem", { name: `${name} week` }))
+      },
+    }
+    const shown = { tab: <DesktopCalendar withLists={false} />, sidebar: <SidebarDay />, phone: <PhoneCalendar /> }
+    it.each(["tab", "sidebar", "phone"] as const)("Next leaves the line of empty days it is on, and Previous comes back, in the %s", async (where) => {
+      localStorage.setItem("hundredfold-calendar-sidebar-view", "agenda")
+      showAgenda(gap, shown[where])
+      if (where === "phone") {
+        await userEvent.setup().click(await screen.findByRole("button", { name: "View: Day" }))
+        await userEvent.setup().click(await screen.findByRole("menuitemradio", { name: "Agenda" }))
+      }
+      await screen.findByTestId(`agenda-day-${TODAY}`)
+      // Five days of work at 150px each, the line of the gap, and 25 May after it. The next page is read by itself as the end comes near.
+      await waitFor(() => expect(reads().length).toBeGreaterThan(2))
+      for (const [name, top] of [["Next", 750], ["Next", 900], ["Previous", 750], ["Previous", 0]] as const) {
+        await press[where](name)
+        await waitFor(() => expect(layout.scrollTop()).toBe(top))
+        if (top === 900) expect(screen.getByTestId("agenda-day-2026-05-25")).toBeTruthy()
+      }
+      localStorage.clear()
+    })
+  })
+
+  it("stays in a line of empty days when a day in it was asked for", async () => {
+    showAgenda(() => ({ blocks: [work("a", TODAY, "10:00", "11:00"), work("z", "2026-04-02", "10:00", "11:00")] }))
+    await screen.findByTestId(`agenda-day-${TODAY}`)
+    act(() => setCalendarUi({ anchor: "2026-03-20" }))
+    await waitFor(() => expect(calendarUiNow().listTop).toBe("2026-03-07"))
   })
 
   it("returns to the top with Today", async () => {

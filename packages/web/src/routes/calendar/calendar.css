@@ -477,8 +477,17 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-side .cal-pm__d .cal-dot { width: 5px; height: 5px; }
 .cal-side .cal-pl { margin-top: 4px; padding: 8px 16px; }
 .cal-side .cal-pl h2 { margin-bottom: 2px; font-size: 14px; }
-.cal-side .cal-pl .cal-pl__r { min-height: 34px; font-size: 13px; line-height: 18px; }
-.cal-side .cal-pl .cal-due { min-height: 32px; font-size: 13px; }
+.cal-side .cal-pl .cal-due { flex: none; align-items: flex-start; min-height: 32px; padding: 6px; font-size: 13px; line-height: 18px; text-align: start; }
+.cal-side .cal-pl .cal-due > span { flex: 1; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+.cal-side .cal-pl .cal-due svg { margin-top: 2px; }
+@container cal-side (max-width: 219px) {
+  /* Beside a date it would be on the next one: here it is over its own. */
+  .cal-side .cal-pm__g .cal-mark { top: -6px; left: calc(50% - 3px); width: 6px; height: 6px; margin: 0; }
+  .cal-side .cal-pm__d { gap: 1px; }
+  .cal-side .cal-pm__d .cal-dot { width: 4px; height: 4px; }
+  .cal-side .cal-pl .cal-due { flex-wrap: wrap; }
+  .cal-side .cal-pl .cal-due > span { flex: 1 1 calc(100% - 24px); }
+}
 
 /* A list of things to choose: the menus, and the sheets that stand in for them on a phone. */
 .cal-mi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 7px 10px; border-radius: 10px; }

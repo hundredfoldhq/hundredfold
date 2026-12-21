@@ -66,7 +66,7 @@ interface Props {
   focusable?: boolean
 }
 
-/** A small month, and the picked day's list under it, as a phone and the sidebar have it. A swipe across it steps a month. */
+/** A small month, and the picked day's list under it (in the sidebar with the Agenda's rows, which wrap a title before it is cut), as a phone and the sidebar have it. A swipe across it steps a month. */
 export function SmallMonth({ owner, selected, onSelect, sheet, focusable }: Props) {
   const { zone, now, today } = useToday()
   const grid = monthGrid(selected)
@@ -82,7 +82,7 @@ export function SmallMonth({ owner, selected, onSelect, sheet, focusable }: Prop
     <>
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
       <div {...swipe}><Days cells={cells} selected={selected} bare={!read.data} onSelect={onSelect} /></div>
-      <div className="cal-pl" tabIndex={0} role="region" aria-label={dayFull(selected)}>
+      <div className={sheet ? "cal-pl" : "cal-pl cal-ag"} tabIndex={0} role="region" aria-label={dayFull(selected)}>
         <h2>{dayFull(selected)}{isDayOff(day) && <DayOff timeOff={day.timeOff} calendarZone={data.timeZone} owner={owner} sheet={sheet} />}</h2>
         {read.data && <AgendaList day={day} zone={zone} now={now} data={data} owner={owner} sheet={sheet} focusable={focusable} />}
       </div>

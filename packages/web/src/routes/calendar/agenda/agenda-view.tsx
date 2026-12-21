@@ -4,12 +4,12 @@ import type { CalendarWire } from "@/lib/calendar-api"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
 import { useDrop } from "../grid/use-drop"
 import { ReadFailed } from "../read-state"
-import { dayFull, dayLong } from "../time"
+import { addDays, dayFull, dayLong } from "../time"
 import { useToday } from "../use-calendar"
 import { useEmployeeNamer } from "../use-employee-namer"
 import { useSeries } from "../use-series"
 import { lastDayOf } from "./pages"
-import { agendaPlan, dayModels, indexOfDay, spanOf, type AgendaEntry, type AgendaPlan } from "./plan"
+import { agendaPlan, dayModels, indexAfter, indexOfDay, spanOf, type AgendaEntry, type AgendaPlan } from "./plan"
 import { DaySection, OverdueSection, QuietLine, type AgendaContext } from "./rows"
 import { useAgendaPages } from "./use-agenda-pages"
 
@@ -41,6 +41,8 @@ const NEAR_END = 4
 export interface AgendaPlace {
   /** The day to go to; undefined is today. */
   anchor?: string
+  /** The day Next went on from: the line that holds it is not far enough. */
+  after?: string
   /** How many times it has been asked: the same day again is asked again. */
   moved: number
   /** A block to bring into view and open, once. */
@@ -60,10 +62,10 @@ interface Props {
   onOpenDay: (day: string) => void
 }
 
-/** The day at the top of the list, which its title and Next and Previous go by. */
+/** The day at the top of the list, which its title and Next and Previous go by. A line that holds no day goes by the day before it. */
 function topDayOf(lines: readonly Line[], index: number, today: string): string {
-  const line = lines[Math.max(0, Math.min(index, lines.length - 1))]
-  return line === undefined || line.kind === "tail" ? today : spanOf(line, today).first
+  const line = lines.slice(0, index + 1).findLast((one) => one.kind === "day" || one.kind === "quiet")
+  return line === undefined ? today : spanOf(line, today).first
 }
 
 function useListTop(lines: readonly Line[], today: string, onTop: Props["onTop"]) {
@@ -123,6 +125,16 @@ function whereTo(anchor: string | undefined, today: string, end: string, focusin
   return { day: focusing && anchor !== undefined ? anchor : anchor !== undefined && anchor > end ? end : today, inList }
 }
 
+/** The line to go to for `day`, or the day to read as far as before that is known. */
+function lineFor(entries: readonly AgendaEntry[], day: string, { after, today, last, end }: { after: string | undefined; today: string; last: string; end: string }): { index: number; read?: string } {
+  if (day > last) return { index: 0, read: day }
+  const holding = indexOfDay(entries, day, today)
+  const index = after === undefined ? holding : indexAfter(entries, holding, after, today)
+  if (index !== undefined) return { index }
+  // Nothing read begins after `after`: read on, and at the end of it all go to the end of the list, which is the line after the last entry.
+  return last < end ? { index: 0, read: addDays(last, 1) } : { index: entries.length }
+}
+
 /**
  * Goes where it was asked to go, once for each ask (Today, Next and Previous, Show in calendar, a day another view was left on).
  * The list is always from today on, and a day before today has no place in it:
@@ -130,13 +142,15 @@ function whereTo(anchor: string | undefined, today: string, end: string, focusin
  * - today or a later day: the list scrolls to it, reading as far as it first;
  * - a block to show (Show in calendar) on a day before today or past the end of the list: Day opens on that day and shows it;
  * - a block to show on a day in the list: the list reads as far as the day, scrolls to it, and `focusBlock` is spent by the card once it is there;
- * - a day alone past the end: the end of the list.
+ * - a day alone past the end: the end of the list;
+ * - Next (`after`): the line that holds the day, or the one after it when that line began no later than where Next was pressed. A line of empty
+ *   days grows as more is read, so this is decided once the days after it are there.
  */
 function useGoTo(
   { place, plan, virtualizer, pages, onOpenDay }: { place: AgendaPlace; plan: AgendaPlan | undefined; virtualizer: Virtualizer<HTMLDivElement, Element>; pages: ReturnType<typeof useAgendaPages>; onOpenDay: (day: string) => void },
 ) {
   const { today } = useToday()
-  const { anchor, moved, focusBlock } = place
+  const { anchor, after, moved, focusBlock } = place
   const went = useRef(-1)
   const { last, reach } = pages
   const end = lastDayOf(today)
@@ -150,16 +164,15 @@ function useGoTo(
       return
     }
     if (!plan) return
-    const day = to.day
-    // A day beyond what has been read: read as far as it, and go once it is there.
-    if (last !== undefined && day > last) {
-      reach(day)
+    const { index, read } = lineFor(plan.entries, to.day, { after, today, last: last ?? end, end })
+    if (read !== undefined) {
+      reach(read)
       return
     }
     went.current = moved
-    if (day === today) virtualizer.scrollToOffset(0)
-    else virtualizer.scrollToIndex(indexOfDay(plan.entries, day, today), { align: "start" })
-  }, [plan, anchor, moved, today, end, last, reach, focusBlock, virtualizer, onOpenDay])
+    if (to.day === today) virtualizer.scrollToOffset(0)
+    else virtualizer.scrollToIndex(index, { align: "start" })
+  }, [plan, anchor, after, moved, today, end, last, reach, focusBlock, virtualizer, onOpenDay])
 }
 
 const publishTop = (listTop: string | undefined) => setCalendarUi({ listTop })
@@ -186,6 +199,8 @@ export function AgendaView({ owner, place, onTop, focusable, sheet, onOpenDay }:
     overscan: OVERSCAN,
     onChange: onScrolled,
   })
+  // What is at the top changes with the lines too, and not only as they are scrolled: at midnight the first of them goes.
+  useEffect(() => onScrolled(virtualizer), [lines, onScrolled, virtualizer])
   useNextPage(pages, plan !== undefined, virtualizer.range?.endIndex ?? 0, lines.length)
   useGoTo({ place, plan, virtualizer, pages, onOpenDay })
   const { data } = pages
