@@ -182,6 +182,15 @@ Differences from macOS to know about:
   `src-tauri/Info.plist`) and Windows asks through WebView2; on Linux WebKitGTK refuses unless the shell answers, so
   `src-tauri/src/linux_media.rs` turns media capture on and allows a microphone-only request from the window (a camera
   or screen request stays refused). A refusal from the system reaches the person as a message naming the OS setting.
+- Download/Save on the desktop writes the file to the person's Downloads folder; it never raises the OS share sheet
+  (which a macOS web view offers, and which the phone shells keep using). The page calls `saveToDownloads`
+  (`src-tauri/src/download.rs`) with a gateway path and a name; the shell fetches the file itself with the pairing's
+  credential (never in a URL) and streams it to disk, so no file size is refused (the 32 MB response limit of
+  `request` does not apply) and nothing passes through the page. The folder is the OS's own Downloads folder, or
+  `~/Downloads` for a Linux account with no user-dirs setting. A name already taken is kept and the new file becomes
+  `name (1).ext`; the name is cleaned (one path segment, no reserved characters or device names) and the bytes land
+  under a `.part` name (hidden on macOS and Linux by its leading dot), so a failed or cancelled save leaves nothing behind; only a process killed outright can leave an empty claimed name and its `.part`. A shell that predates the command keeps the share sheet (the page checks for it). Why not a save dialog: it needs a window-modal
+  OS prompt per file, which a Save on a chat card should not interrupt with, and Downloads is where a browser puts it.
 
 ## Android system bars
 
