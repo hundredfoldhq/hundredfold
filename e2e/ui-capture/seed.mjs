@@ -293,7 +293,7 @@ async function seedAttachments(baseUrl, token, todoId) {
   }
 }
 
-// A Todo with enough files to show the Files tab's rows and previews: several pictures (the strip scrolls),
+// A Todo with enough files to show the Files tab's cards: several pictures,
 // three documents whose long names differ only at the end, and one file with an earlier version.
 async function seedFilesTab(baseUrl, token, todoId) {
   const post = async (name, type, content) => {

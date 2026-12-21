@@ -85,7 +85,12 @@ const pageOf = (item: WorkItemAttachmentWire) => screen.queryByTestId(`attachmen
 describe("a PDF's card", () => {
   it("shows the file-type face and draws nothing until the card is near the screen", () => {
     showFiles([doc, shot])
-    expect(within(card(doc)).getByTestId(`attachment-chip-${doc.id}`).querySelector("svg")).toBeTruthy()
+    // The type icon is the card's middle element, and the link over the face is empty (so it is not drawn twice).
+    const link = within(card(doc)).getByTestId(`attachment-chip-${doc.id}`)
+    expect(link.querySelector("svg")).toBeNull()
+    expect(link.hasAttribute("data-file-card-open")).toBe(true)
+    expect(card(doc).querySelectorAll("svg:not(button svg):not(a svg)").length).toBeGreaterThan(0)
+    expect(screen.queryByTestId(`attachment-window-${doc.id}`)).toBeNull()
     expect(pageOf(doc)).toBeNull()
     expect(screen.queryByTestId(`attachment-tile-${doc.id}`)).toBeNull()
     expect(renderer.pdfThumbnail).not.toHaveBeenCalled()
@@ -111,6 +116,13 @@ describe("a PDF's card", () => {
     expect(image.className).toContain("object-top")
     expect(image.className).toContain("h-full")
     expect(image.getAttribute("alt")).toBe("")
+    // A drawn page is a picture like any other: white title on the band, the window between the bands, no type icon,
+    // picture-style buttons, and the page link takes the card's focus ring.
+    expect(screen.getByTestId(`attachment-title-${doc.id}`).className).toContain("text-white")
+    expect(screen.getByTestId(`attachment-window-${doc.id}`)).toBeTruthy()
+    expect(card(doc).querySelectorAll("svg:not(button svg):not(a svg)").length).toBe(0)
+    expect(screen.getByTestId(`attachment-chip-${doc.id}`).hasAttribute("data-file-card-open")).toBe(true)
+    expect(within(card(doc)).getByRole("button", { name: `Remove ${doc.filename}` }).className).toContain("bg-black/60")
   })
 
   it("draws at the card's measured width", async () => {
@@ -142,9 +154,11 @@ describe("a PDF's card", () => {
     await flush()
     expect(pageOf(doc)).toBeNull()
     const face = within(card(doc)).getByTestId(`attachment-chip-${doc.id}`)
-    expect(face.querySelector("svg")).toBeTruthy()
+    expect(face.querySelector("svg")).toBeNull()
+    expect(card(doc).querySelectorAll("svg:not(button svg):not(a svg)").length).toBeGreaterThan(0)
+    expect(screen.queryByTestId(`attachment-window-${doc.id}`)).toBeNull()
     expect(within(card(doc)).getByTestId(`attachment-title-${doc.id}`).textContent).toBe("plan.pdf")
-    expect(within(card(doc)).getByRole("button", { name: "Download plan.pdf" })).toBeTruthy()
+    expect(within(card(doc)).getByRole("link", { name: "Download plan.pdf" })).toBeTruthy()
     // The other PDF is unaffected.
     sight(card(other), true)
     await flush()

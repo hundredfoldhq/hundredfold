@@ -121,6 +121,7 @@ export function AttachmentTile({
       <button
         type="button"
         data-testid={testId ?? `attachment-tile-${attachment.id}`}
+        data-file-card-open={fill || undefined}
         aria-label={`${video ? "Play" : "Preview"} ${attachment.filename}`}
         onClick={(event) => preview.open(attachment, gallery, event.currentTarget)}
         className={`focus-outline block w-full overflow-hidden bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
@@ -131,7 +132,7 @@ export function AttachmentTile({
           <span
             role="img"
             aria-label={`${attachment.filename} preview unavailable`}
-            className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${fill ? "h-full" : dense ? "h-[70px]" : "aspect-[3/2]"}`}
+            className={`grid w-full place-items-center ${fill ? "h-full bg-neutral-800 text-white/80" : `bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${dense ? "h-[70px]" : "aspect-[3/2]"}`}`}
           >
             <Play size={dense ? 20 : 26} filled aria-hidden className="ml-0.5" />
           </span>
