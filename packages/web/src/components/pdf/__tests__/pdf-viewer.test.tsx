@@ -108,6 +108,24 @@ describe('a long PDF keeps a bounded number of live canvases', () => {
   })
 })
 
+describe('the keyboard', () => {
+  it('goes to the view once the first page has drawn, so the page keys work with no click first', async () => {
+    const { onFirstDrawn } = open(3)
+    await waitFor(() => expect(onFirstDrawn).toHaveBeenCalled())
+    expect(document.activeElement).toBe(scroller())
+  })
+
+  it('stays with whatever else has focus, such as a composer beside a tab', async () => {
+    const composer = document.createElement('textarea')
+    document.body.append(composer)
+    composer.focus()
+    const { onFirstDrawn } = open(3)
+    await waitFor(() => expect(onFirstDrawn).toHaveBeenCalled())
+    expect(document.activeElement).toBe(composer)
+    composer.remove()
+  })
+})
+
 describe('moving between pages', () => {
   it('shows the current page of the total, and follows the scroll', async () => {
     open(12)

@@ -55,6 +55,15 @@ export function pdfKeyAction(key: string, current: number, last: number): PdfKey
 
 type Handlers = Pick<PdfPageProps, "onAspect" | "onDrawn" | "onError">
 
+/**
+ * A PDF that has just opened takes the keyboard (PageUp and PageDown are then heard without a click first), unless the
+ * reader is already somewhere: a composer beside a tab that is typing must not lose its caret to a document.
+ */
+function focusIfIdle(scroller: HTMLElement | null): void {
+  const active = document.activeElement
+  if (!active || active === document.body || scroller?.closest("[data-testid=gateway-file-view]")?.contains(active)) scroller?.focus({ preventScroll: true })
+}
+
 /** The pages that hold a canvas, each at its place in a column as tall as the whole document. */
 function PdfColumn({ doc, layout, reach, width, renderWidth, viewWidth, handlers }: { doc: PDFDocumentProxy; layout: PdfLayout; reach: readonly [number, number]; width: number; renderWidth: number; viewWidth: number; handlers: Handlers }) {
   const column = Math.max(viewWidth, width + 2 * PAGE_GUTTER)
@@ -97,6 +106,7 @@ export function PdfViewer({ doc, name, onFirstDrawn, onPageError }: PdfViewerPro
   const onDrawn = useStableCallback((index: number) => {
     if (index !== 0 || drawnFirst.current) return
     drawnFirst.current = true
+    focusIfIdle(scroller.current)
     onFirstDrawn()
   })
   const onError = useStableCallback(onPageError)

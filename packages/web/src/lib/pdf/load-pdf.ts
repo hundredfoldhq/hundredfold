@@ -1,18 +1,20 @@
 import type { PDFDocumentProxy, PDFWorker } from "pdfjs-dist"
 import { createRangeTransport, openPdfBytes, RANGE_CHUNK_BYTES, type PdfSource, type RangeTransportClass } from "@/lib/pdf/range-transport"
 import { PdfSourceError } from "@/lib/pdf/pdf-failure"
+import { installPdfPolyfills } from "@/lib/pdf/polyfills"
 
 /**
  * Opens a PDF with pdf.js, which is a chunk of its own: nothing here is imported until a PDF is shown, and it is in
  * neither a `vendor-*` chunk nor the service worker's precache. The legacy build is the one used: it carries the
- * polyfills the modern one leaves out (`Promise.withResolvers` and the like), which the iOS 15 web view the native
- * shell targets does not have, and its worker is the one file loaded the first time.
+ * polyfills the modern one leaves out for most newer builtins (the iOS 15 web view the native shell targets has few
+ * of them), and `polyfills.ts` adds the two it still lacks, in the page and in the worker.
  */
 type PdfJs = typeof import("pdfjs-dist")
 
 let library: Promise<PdfJs> | null = null
 
 function loadLibrary(): Promise<PdfJs> {
+  installPdfPolyfills()
   library ??= import("pdfjs-dist/legacy/build/pdf.mjs").catch((error: unknown) => {
     // A chunk that failed to load (offline, a deploy replaced it) is tried again on the next open, not remembered.
     library = null
@@ -26,7 +28,7 @@ let sharedWorker: PDFWorker | null = null
 /** The one worker every document shares: a module worker of the app's own origin, so the shell's CSP (`worker-src 'self'`) allows it. */
 function workerOf(lib: PdfJs): PDFWorker {
   if (!sharedWorker || sharedWorker.destroyed) {
-    const port = new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url), { type: "module" })
+    const port = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" })
     // The typings declare `port` as null; the library takes the Worker.
     sharedWorker = new lib.PDFWorker({ port: port as unknown as null })
   }
