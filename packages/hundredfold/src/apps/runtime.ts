@@ -1,0 +1,244 @@
+import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { GatewayEmit } from "../shared/gateway-events.js";
+import { logger } from "../shared/logger.js";
+import type { HundredfoldConfig } from "../shared/types.js";
+import { dropBuild, getBuild } from "./build.js";
+import { AppCallFailure } from "./call-failure.js";
+import { appSettings, isAppEnabled } from "./config.js";
+import { resolveContainedPath } from "./contain.js";
+import { deleteAppData } from "./data.js";
+import { APP_ID_PATTERN, loadApp, rescanApps, scanApps, watchApps, type AppsWatcher, type DiscoveredApp } from "./discovery.js";
+import { setHostGateway, type HostGateway } from "./host/gateway-link.js";
+import { APP_DATA_DIR, APP_MODULES_DIR, APPS_DIR } from "./paths.js";
+import type { Caller } from "./protocol.js";
+import { builtOf, detailOf, errorOf, MAX_ICON_BYTES, rowOf, settingsSchema, type AppDetail, type AppRow, type AppState } from "./rows.js";
+import { handleRequest } from "./services.js";
+import { resolveSettings } from "./settings.js";
+import { WorkerHost, type WorkerApp, type WorkerFailure } from "./worker-host.js";
+
+/**
+ * Every app, as one thing the gateway starts and stops: what is installed and what it is (without running it), which are
+ * on, and the calls into their workers.
+ */
+
+export interface AppRuntimeOptions {
+  getConfig: () => Pick<HundredfoldConfig, "apps">;
+  emit: GatewayEmit;
+  /** The verbs' gateway, for `ctx.host`; absent, the verbs that need one refuse. */
+  hostGateway?: HostGateway;
+  /** The built worker entry; the package build's by default. */
+  workerEntry?: string | URL;
+  appsDir?: string;
+  dataDir?: string;
+  moduleDir?: string;
+  callTimeoutMs?: number;
+  stopTimeoutMs?: number;
+  /** Off for a caller that drives rescans itself. */
+  watch?: boolean;
+}
+
+const sha = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+async function iconOf(dir: string): Promise<AppState["icon"]> {
+  const file = await resolveContainedPath(dir, path.join(dir, "icon.svg"));
+  if (!file) return "none";
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat?.isFile()) return "none";
+  return stat.size <= MAX_ICON_BYTES ? "ok" : "oversize";
+}
+
+export class AppRuntime {
+  readonly appsDir: string;
+  private readonly dataDir: string;
+  private readonly moduleDir: string;
+  private readonly host: WorkerHost;
+  private readonly states = new Map<string, AppState>();
+  /** Reads of one app are numbered, so a slow older one cannot record over a newer one. */
+  private reads = 0;
+  private readonly recorded = new Map<string, number>();
+  private watcher: AppsWatcher | null = null;
+  private stopped = false;
+
+  constructor(private readonly options: AppRuntimeOptions) {
+    this.appsDir = options.appsDir ?? APPS_DIR;
+    this.dataDir = options.dataDir ?? APP_DATA_DIR;
+    this.moduleDir = options.moduleDir ?? APP_MODULES_DIR;
+    this.host = new WorkerHost({
+      entry: options.workerEntry ?? new URL("./worker/entry.js", import.meta.url),
+      handle: handleRequest,
+      onUnstable: (id) => this.markUnstable(id),
+      onFailure: (failure) => this.logFailure(failure),
+      callTimeoutMs: options.callTimeoutMs,
+      stopTimeoutMs: options.stopTimeoutMs,
+    });
+  }
+
+  async start(): Promise<void> {
+    if (this.options.hostGateway) setHostGateway("app", this.options.hostGateway);
+    // Before anything is awaited: a call arriving while the gateway starts writes its worker's modules here.
+    rmSync(this.moduleDir, { recursive: true, force: true });
+    if (this.options.watch !== false) {
+      const watcher = await watchApps((ids) => void this.refresh(ids).catch((err) => logger.error(`Apps rescan failed: ${err instanceof Error ? err.message : err}`)), { root: this.appsDir });
+      if (this.stopped) return watcher.close();
+      this.watcher = watcher;
+    }
+    const rows = await this.list();
+    logger.info(`Apps scanned (${rows.length} installed)`);
+    this.options.emit("apps:changed", {});
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    await this.watcher?.close();
+    this.watcher = null;
+    await this.host.stopAll();
+    if (this.options.hostGateway) setHostGateway("app", null);
+  }
+
+  async list(): Promise<AppRow[]> {
+    const apps = await scanApps(this.appsDir);
+    const states = await Promise.all(apps.map((app) => this.read(app)));
+    const installed = new Set(apps.map((app) => app.id));
+    for (const id of [...this.states.keys()]) if (!installed.has(id)) await this.forget(id);
+    return states.map(rowOf);
+  }
+
+  /** One app, read now; null when nothing is installed under the id. */
+  async state(id: string): Promise<AppState | null> {
+    const app = await loadApp(id, this.appsDir);
+    if (app) return this.read(app);
+    if (this.states.has(id)) await this.forget(id);
+    return null;
+  }
+
+  async describe(id: string): Promise<AppDetail | null> {
+    const state = await this.state(id);
+    return state && detailOf(state);
+  }
+
+  /** Call a described, non-internal function; its result as JSON text. */
+  async call(id: string, fn: string, input: unknown, caller: Caller): Promise<string> {
+    const state = await this.state(id);
+    // Unknown and disabled answer alike.
+    if (!state?.enabled) throw new AppCallFailure("not-found", `no app "${id}" is enabled`);
+    const built = builtOf(state);
+    if (!built) throw new AppCallFailure("load-error", errorOf(state) ?? "does not load");
+    // Only what the description lists: a member added to `server` by other code is not callable.
+    if (!built.description.functions.some((entry) => entry.name === fn && !entry.internal)) throw new AppCallFailure("not-found", `"${id}" has no function "${fn}"`);
+    const settings = resolveSettings(settingsSchema(state), appSettings(id, this.options.getConfig()));
+    try {
+      return await this.host.call(this.workerApp(state), { fn, input, caller, settings });
+    } catch (err) {
+      if (err instanceof AppCallFailure) logger.warn(`App "${id}" function "${fn}" failed (${err.code}): ${err.message}${err.trace ? `\n${err.trace}` : ""}`);
+      throw err;
+    }
+  }
+
+  /** The config changed: stop what was turned off, start afresh what was turned on. */
+  async reconcile(): Promise<void> {
+    const config = this.options.getConfig();
+    for (const state of [...this.states.values()]) {
+      const enabled = isAppEnabled(state.app.id, config);
+      if (enabled !== state.enabled) await this.decided(state.app.id, enabled);
+    }
+  }
+
+  /** The operator or an agent turned an app on or off. */
+  async decided(id: string, enabled: boolean): Promise<void> {
+    if (enabled) this.host.reset(id);
+    else await this.host.stop(id, "disable");
+    const state = this.states.get(id);
+    if (state) this.states.set(id, { ...state, enabled, unstable: false });
+    this.options.emit("apps:changed", { id });
+  }
+
+  async deleteData(id: string): Promise<void> {
+    await this.host.stop(id, "data-delete");
+    await deleteAppData(id, this.dataDir);
+  }
+
+  /** Files of these apps changed on disk. */
+  async refresh(ids: string[]): Promise<void> {
+    const apps = new Map((await rescanApps(this.appsDir)).map((app) => [app.id, app]));
+    for (const id of ids) {
+      if (!APP_ID_PATTERN.test(id) && !apps.has(id)) continue;
+      const app = apps.get(id);
+      if (app) await this.read(app);
+      else await this.forget(id);
+      // Always said: a changed asset or icon leaves the row as it was.
+      this.options.emit("apps:changed", { id });
+    }
+  }
+
+  private async forget(id: string): Promise<void> {
+    this.states.delete(id);
+    dropBuild(id);
+    await this.host.stop(id, "disable");
+    this.options.emit("apps:changed", { id });
+  }
+
+  /** Build and describe an app, and say so when its row is not what it was. */
+  private async read(app: DiscoveredApp): Promise<AppState> {
+    const ticket = ++this.reads;
+    const outcome = app.entry ? await getBuild({ id: app.id, dir: app.dir, entry: app.entry }) : null;
+    const icon = await iconOf(app.dir);
+    const newer = (this.recorded.get(app.id) ?? 0) > ticket ? this.states.get(app.id) : undefined;
+    return newer ?? this.record(ticket, { app, outcome, icon, enabled: isAppEnabled(app.id, this.options.getConfig()), unstable: false });
+  }
+
+  private record(ticket: number, state: AppState): AppState {
+    const { id } = state.app;
+    const previous = this.states.get(id);
+    // A rebuild retires the old worker now, and clears the record of the old code's failures.
+    if (previous) this.host.adopt(id, this.keyOf(state));
+    state.unstable = this.host.isUnstable(id);
+    this.recorded.set(id, ticket);
+    this.states.set(id, state);
+    if (previous && JSON.stringify(rowOf(previous)) !== JSON.stringify(rowOf(state))) this.options.emit("apps:changed", { id });
+    return state;
+  }
+
+  private keyOf(state: AppState): string {
+    const built = builtOf(state);
+    return built ? `${built.stamp}:${sha(built.gateway)}` : "";
+  }
+
+  private workerApp(state: AppState): WorkerApp {
+    const built = builtOf(state)!;
+    const id = state.app.id;
+    return { id, key: this.keyOf(state), code: built.gateway, dataDir: path.join(this.dataDir, id), moduleDir: path.join(this.moduleDir, id), moduleName: sha(built.gateway) };
+  }
+
+  private markUnstable(id: string): void {
+    const state = this.states.get(id);
+    if (state) this.states.set(id, { ...state, unstable: true });
+    logger.warn(`App "${id}" is unstable and will not be started until it is edited or enabled again`);
+    this.options.emit("apps:changed", { id });
+  }
+
+  private logFailure({ appId, detail, reason, interrupted }: WorkerFailure): void {
+    const others = interrupted.length > 0 ? `; also stopped: ${interrupted.map((call) => call.fn).join(", ")}` : "";
+    logger.warn(`App "${appId}" worker ended (${reason}): ${detail}${others}`);
+  }
+}
+
+let current: AppRuntime | null = null;
+
+/** The running gateway's apps, or null where there is no gateway. */
+export function appRuntime(): AppRuntime | null {
+  return current;
+}
+
+export function startAppRuntime(options: AppRuntimeOptions): { runtime: AppRuntime; started: Promise<void> } {
+  current = new AppRuntime(options);
+  return { runtime: current, started: current.start() };
+}
+
+export async function stopAppRuntime(): Promise<void> {
+  const runtime = current;
+  current = null;
+  await runtime?.stop();
+}

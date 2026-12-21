@@ -125,6 +125,8 @@ import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
 import { startPluginRuntime, stopPluginRuntime } from "../plugins/runtime.js";
+import { stopAppRuntime } from "../apps/runtime.js";
+import { startApps } from "./apps-boot.js";
 import { SlackConnector } from "../connectors/slack/index.js";
 import { DiscordConnector, type DiscordConnectorConfig } from "../connectors/discord/index.js";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -1304,6 +1306,7 @@ export async function startGateway(
   // Start every enabled plugin: the typed host verbs get their gateway, then the
   // watchers start. Not awaited — boot does not wait on third-party code.
   void startPluginRuntime(apiContext, () => currentConfig);
+  startApps(apiContext, () => currentConfig);
 
   // Start listening (port/host resolved earlier at boot). During `hundredfold restart`
   // the replacement daemon can race the old process' graceful shutdown; retry
@@ -1533,6 +1536,7 @@ export async function startGateway(
     // Plugin watchers each carry their own stop deadline, so one that refuses to
     // stop is abandoned rather than holding shutdown open.
     await stopPluginRuntime();
+    await stopAppRuntime();
 
     // Stop the WS heartbeat sweep before tearing down the WS servers.
     stopWsHeartbeat();

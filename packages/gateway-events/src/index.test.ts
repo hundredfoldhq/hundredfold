@@ -11,6 +11,15 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "voice:install", payload: { state: "ready" } })).toBeNull()
   })
 
+  it("accepts the two app frames and rejects ones that name no app or level", () => {
+    for (const payload of [{}, { id: "meal-prep" }]) expect(decodeGatewayEvent({ event: "apps:changed", payload })).toEqual({ event: "apps:changed", payload })
+    expect(decodeGatewayEvent({ event: "apps:changed", payload: { id: 3 } })).toBeNull()
+    const notice = { appId: "meal-prep", message: "done", level: "warning" }
+    expect(decodeGatewayEvent({ event: "app:notice", payload: notice })).toEqual({ event: "app:notice", payload: notice })
+    expect(decodeGatewayEvent({ event: "app:notice", payload: { ...notice, level: "loud" } })).toBeNull()
+    expect(decodeGatewayEvent({ event: "app:notice", payload: { message: "done", level: "info" } })).toBeNull()
+  })
+
   it("accepts a board hook run frame and rejects one with a missing field", () => {
     const payload = { id: "bhr_1", hook: "review-merge", status: "running" }
     expect(decodeGatewayEvent({ event: "hooks:run", payload })).toEqual({ event: "hooks:run", payload })

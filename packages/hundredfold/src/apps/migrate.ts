@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS app_kv (
 );
 `;
 
+/** Every table that holds an app's data, each keyed by `app_id`: deleting an app's data empties them all. */
+export const APP_TABLES = ["app_kv"] as const;
+
 export function migrateAppsSchema(db: Database.Database): void {
   db.exec(APP_KV_DDL);
 }

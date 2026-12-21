@@ -41,6 +41,8 @@ export const CORS_ALLOWED_REQUEST_HEADERS = [
   "Authorization",
   ...wireHeaderDisplayAliases("bootstrap-grant"),
   ...wireHeaderDisplayAliases("config-revision"),
+  // What an app's page sends with a call.
+  ...wireHeaderDisplayAliases("caller-kind"),
 ].join(", ");
 export const CORS_EXPOSED_RESPONSE_HEADERS = wireHeaderDisplayAliases("config-revision").join(", ");
 

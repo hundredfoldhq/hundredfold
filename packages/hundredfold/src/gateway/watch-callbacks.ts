@@ -1,4 +1,5 @@
 import type { GatewayEmit } from "@hundredfold/gateway-events";
+import { appRuntime } from "../apps/runtime.js";
 import { loadJobs } from "../cron/jobs.js";
 import { reloadScheduler } from "../cron/scheduler.js";
 import { disposeUnservableBackends } from "../plugins/backend.js";
@@ -21,6 +22,11 @@ export interface WatchDependencies {
   emit: GatewayEmit;
 }
 
+/** As for plugins: an app turned off in config.yaml loses its worker now. */
+function reconcileApps(): void {
+  void appRuntime()?.reconcile().catch((err) => logger.error(`Apps reconcile failed: ${err instanceof Error ? err.message : err}`));
+}
+
 /** What the gateway does when a watched path changes. Each callback re-reads the
  *  thing that changed and tells connected clients, so an edit on disk takes effect
  *  without a restart. */
@@ -40,10 +46,10 @@ export function gatewayWatchCallbacks({ reloadConfig, getConfig, reloadOrg, emit
       // plugin has to lose its loaded backend on. Waiting for a request instead
       // means a disable and a re-enable with nothing in between never drops it.
       disposeUnservableBackends((id) => isPluginEnabled(id, getConfig()));
-      // And the same edge a disabled plugin's watcher has to stop on. Not
-      // awaited: reconciling imports plugin modules, and a config reload does
-      // not wait on third-party code.
+      // And the same edge a disabled plugin's watcher has to stop on. Not awaited:
+      // reconciling imports plugin modules, and a reload does not wait on them.
       void reconcilePluginWatchers(getConfig);
+      reconcileApps();
     },
     onCronReload: () => {
       const updatedJobs = loadJobs();
