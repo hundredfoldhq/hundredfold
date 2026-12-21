@@ -8,7 +8,7 @@
  *
  * The framing is for the engine. A reader of the engine's own transcript (the
  * external-turn sync, the transcript backfill) finds it in the user entry and
- * must keep only what the sender wrote, as it does for the board reminder.
+ * must not show it as something the sender wrote.
  * This module holds what opens the framing, so the writers and that reader
  * share one list, and has no imports so any reader can use it.
  */
@@ -30,20 +30,18 @@ const INTROS = [
   POINTER_RETURN_INTRO, POINTER_NEW_INTRO,
 ];
 
-const CURRENT_MESSAGE = /\r?\n\r?\nCURRENT MESSAGE:\r?\n/g;
-
 /**
- * `text` without the framing around it: the message after the last "CURRENT
- * MESSAGE:" of a text the gateway's own intro opens, the empty string when the
- * framing carries no message (a blank prompt, or one the transcript already
- * held). The last marker, because the transcript ahead of it quotes what was
- * said and may itself contain the label; the message that follows is the part
- * the sender wrote. Any other text, including one that merely quotes an intro
- * further in, is returned as it is.
+ * `text` without the framing around it, which is all of it: the empty string
+ * for a text one of the gateway's own intros opens, any other text as it is
+ * (including one that merely quotes an intro further in).
+ *
+ * The message the framing carries is not recovered. A framed prompt answers a
+ * message the gateway already stored, so the reader has nothing to add, and
+ * finding the message inside is unsafe: the transcript ahead of it quotes what
+ * was said and may itself contain the "CURRENT MESSAGE:" label, and a framing
+ * with no current message (the one the transcript already held) has no label of
+ * its own to find.
  */
 export function withoutCatchUpFraming(text: string): string {
-  if (!INTROS.some((intro) => text.startsWith(intro))) return text;
-  let end = -1;
-  for (const match of text.matchAll(CURRENT_MESSAGE)) end = match.index + match[0].length;
-  return end === -1 ? "" : text.slice(end);
+  return INTROS.some((intro) => text.startsWith(intro)) ? "" : text;
 }

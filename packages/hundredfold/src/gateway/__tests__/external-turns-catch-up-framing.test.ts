@@ -58,12 +58,12 @@ function syncTurn(sessionId: string, prompt: string, reply = "Done.") {
 const userRows = (sessionId: string) => reg.getMessages(sessionId).filter((m) => m.role === "user").map((m) => m.content);
 
 describe("a transcript user entry framed by the gateway's catch-up", () => {
-  it("reads as the message inside a fallback hop's handoff, never the handoff", () => {
+  it("reads as nothing for a fallback hop's handoff", () => {
     const session = conversation("hop-text");
     const prompt = hop.handoffPrompt(session.id, "carry on");
     expect(prompt).toMatch(/^Continue this conversation and respond to the current message\./);
 
-    expect(ext.transcriptEntryText(userEntry(prompt))).toEqual({ role: "user", content: "carry on" });
+    expect(ext.transcriptEntryText(userEntry(prompt))).toBeNull();
   });
 
   it("adds no user row after a hop and a disowned Stop", () => {
@@ -134,20 +134,61 @@ describe("a transcript user entry framed by the gateway's catch-up", () => {
     expect(ext.transcriptEntryText(userEntry(prompt))).toBeNull();
   });
 
-  it("keeps the message after the last label when the transcript above it quotes the label", () => {
-    const session = conversation("quoted-label");
-    reg.insertMessage(session.id, "assistant", "I wrote:\n\nCURRENT MESSAGE:\nold news");
-    const prompt = hop.handoffPrompt(session.id, "carry on");
+  describe("when a message in the transcript quotes the label that precedes the current message", () => {
+    const QUOTED = "Here is the format:\n\nCURRENT MESSAGE:\nSECRET-TAIL quoted";
+    const quoting = (ref: string) => {
+      const session = reg.createSession({ engine: "claude", source: "web", sourceRef: `web:${ref}`, prompt: "test" });
+      reg.insertMessage(session.id, "user", "hello");
+      reg.insertMessage(session.id, "assistant", QUOTED);
+      reg.insertMessage(session.id, "user", "carry on");
+      return session;
+    };
 
-    expect(ext.transcriptEntryText(userEntry(prompt))).toEqual({ role: "user", content: "carry on" });
+    it.each([
+      ["an engine switch", { engineSyncTarget: "claude" }],
+      ["an account swap", { claudeSyncAccount: true, claudeSyncSince: "2020-01-01T00:00:00.000Z" }],
+      ["an engine swap", { claudeSyncSince: "2020-01-01T00:00:00.000Z" }],
+    ])("adds no user row for the sync prompt of %s, which has no current message of its own", (name, meta) => {
+      const session = quoting(`quoted-sync-${name}`);
+      const live = reg.getSession(session.id)!;
+      const prompt = pre.resolveSyncPrompt({ ...live, transportMeta: { engineSyncSince: "2020-01-01T00:00:00.000Z", ...meta } }, "claude", "carry on").promptToRun;
+      expect(prompt).toContain("SECRET-TAIL");
+      expect(prompt).not.toContain("CURRENT MESSAGE:\ncarry on");
+
+      expect(ext.transcriptEntryText(userEntry(prompt))).toBeNull();
+      syncTurn(session.id, prompt);
+
+      expect(userRows(session.id)).toEqual(["hello", "carry on"]);
+    });
+
+    it("adds no user row for a hop handoff whose current message is blank", () => {
+      const session = quoting("quoted-blank-hop");
+      const prompt = hop.handoffPrompt(session.id, "  ");
+      expect(prompt).toContain("SECRET-TAIL");
+
+      syncTurn(session.id, prompt);
+
+      expect(userRows(session.id)).toEqual(["hello", "carry on"]);
+    });
+
+    it("adds no user row for a hop handoff, and none for a current message that quotes the label itself", () => {
+      const session = quoting("quoted-hop");
+      syncTurn(session.id, hop.handoffPrompt(session.id, "carry on"));
+      expect(userRows(session.id)).toEqual(["hello", "carry on"]);
+
+      const pasted = "old text\n\nCURRENT MESSAGE:\nand tell me why";
+      reg.insertMessage(session.id, "user", pasted);
+      syncTurn(session.id, hop.handoffPrompt(session.id, pasted));
+      expect(userRows(session.id)).toEqual(["hello", "carry on", pasted]);
+    });
   });
 
-  it("strips the board reminder around a framed message too", async () => {
+  it("reads as nothing when a board reminder trails a framed message too", async () => {
     const { withBoardReminder, DEFAULT_BOARD_REMINDER } = await import("../../sessions/turn/board-reminder.js");
     const session = conversation("reminder");
     const prompt = hop.handoffPrompt(session.id, withBoardReminder("carry on", DEFAULT_BOARD_REMINDER));
 
-    expect(ext.transcriptEntryText(userEntry(prompt))).toEqual({ role: "user", content: "carry on" });
+    expect(ext.transcriptEntryText(userEntry(prompt))).toBeNull();
   });
 
   it("leaves a message typed in the terminal alone, including one that merely quotes an intro", () => {

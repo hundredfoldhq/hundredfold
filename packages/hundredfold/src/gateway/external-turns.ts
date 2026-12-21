@@ -131,7 +131,7 @@ export function transcriptEntryText(obj: any): { role: "user" | "assistant"; con
   // The voice envelope sits behind the left-background note, so it comes off second.
   // On a resumed session the platform context refresh stands in front of all of it (spawnPrompt), so it comes off first.
   // The messages an interrupt kept from the engine wrap the prompt inside the left-background note, around the voice envelope.
-  // A fallback hop, engine switch or lost conversation frames the whole prompt in a catch-up (catch-up-framing.ts), behind the left-background note and around the rest.
+  // A fallback hop, engine switch or lost conversation frames the prompt in a catch-up for the engine (catch-up-framing.ts): all of it is the gateway's, so the entry reads as nothing.
   if (obj.type === "user") content = withoutVoiceEnvelope(withoutInterruptedPrompts(withoutCatchUpFraming(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content))))))));
   if (!content.trim()) return null;
   return { role: obj.type, content: content.trim() };
