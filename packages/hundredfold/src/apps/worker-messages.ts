@@ -17,7 +17,7 @@ type Fields = Partial<Record<"type" | "callId" | "searchId" | "ok" | "json" | "c
 export function readMessage(message: unknown): FromWorker | null {
   if (typeof message !== "object" || message === null) return null;
   const fields = message as Fields;
-  if (fields.type === "ready" || fields.type === "drained") return { type: fields.type };
+  if (fields.type === "ready" || fields.type === "drained" || fields.type === "abandoned") return { type: fields.type };
   if (fields.type === "request") return readRequest(fields);
   if (fields.type === "result") return readResult(fields);
   if (fields.type === "search-result") return readSearch(fields);

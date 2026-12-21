@@ -124,6 +124,30 @@ describe("searching apps", () => {
   });
 });
 
+describe("a search still running", () => {
+  /** Never settles, and ignores its signal. Its background task stops when asked. */
+  const DEAF = `
+export const meta = { name: "Deaf" }
+export const server = { async ping() { return "pong" } }
+export async function search() { return new Promise(() => {}) }
+export const background = { async start(ctx) { await ctx.sleep(Infinity) } }
+`;
+
+  it("does not hold up turning its app off, and settles when the worker ends", async () => {
+    const h = harness({ stopTimeoutMs: 30_000 });
+    h.put("deaf", { "app.ts": DEAF });
+    await h.runtime.start();
+    await h.call("deaf", "ping");
+    const searching = searchApps(h.runtime, "anything", 60_000);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const before = Date.now();
+    h.config.apps = decidedAppLists(h.config.apps, "deaf", false);
+    await h.runtime.reconcile();
+    await expect(searching).resolves.toEqual([]);
+    expect(Date.now() - before).toBeLessThan(5_000);
+  });
+});
+
 describe("what an app's search returns", () => {
   it("keeps ten well-formed results and cuts their text", () => {
     const rows = [

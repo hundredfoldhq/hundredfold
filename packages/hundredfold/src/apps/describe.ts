@@ -43,6 +43,8 @@ export interface AppDescription {
 }
 
 const SHARED_KEY = /^[A-Za-z0-9_-]{1,64}$/;
+/** A webhook's name is a segment of its address and of the routes that manage it. */
+const WEBHOOK_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 // --- Literals ------------------------------------------------------------------------------------------------------
 
@@ -164,6 +166,7 @@ function readWebhooks(stripped: Stripped, table: ModuleTable): AppDescription["w
   return (init.properties as Node[]).map((property) => {
     const key = property.type === "Property" && !property.computed ? nameOf(property.key) : null;
     if (key === null) return notLiteral(stripped, property, "`webhooks` names");
+    if (!WEBHOOK_NAME.test(key)) return refuse(stripped, property, `the webhook name "${key}" must be 1 to 64 of A-Z a-z 0-9 _ -`);
     return { name: key, help: helpFor(stripped, property) };
   });
 }

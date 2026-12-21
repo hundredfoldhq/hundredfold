@@ -3,8 +3,8 @@ import type { Connector, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 
 /** Sources whose turns have no originating chat channel to relay back into. `talk` is for stored
- *  rows: sessions the retired voice assistant opened keep that source. */
-const NON_CONNECTOR_SOURCES = new Set(["web", "talk", "cron"]);
+ *  rows: sessions the retired voice assistant opened keep that source. `app` is a custom app's side session. */
+const NON_CONNECTOR_SOURCES = new Set(["web", "talk", "cron", "app"]);
 
 /**
  * Relay a completed turn's assistant text back to the connector channel that

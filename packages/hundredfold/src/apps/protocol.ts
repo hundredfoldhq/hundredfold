@@ -10,11 +10,13 @@ import type { SharedChange, SharedSnapshot } from "./shared-types.js";
 export type Origin = { kind: "page" | "cli" | "http"; sessionId?: string };
 
 /** Who is calling. `page`, `cli` and `http` are declared by the caller and not proven (spec Decision 9); the gateway
- *  sets `timer` and `session-callback` itself. */
+ *  sets `webhook`, `background`, `timer` and `session-callback` itself. */
 export type Caller =
   | { kind: "page" }
   | { kind: "cli"; sessionId?: string }
   | { kind: "http"; sessionId?: string }
+  | { kind: "webhook"; name: string }
+  | { kind: "background" }
   | { kind: "timer"; timerKey: string; fireId: string; dueAt: number; lateMs: number; origin?: Origin }
   | { kind: "session-callback"; sessionId: string; origin?: Origin };
 
@@ -41,8 +43,12 @@ export type ToWorker =
   | { type: "reply"; reqId: number; ok: true; value: unknown }
   | { type: "reply"; reqId: number; ok: false; error: { name: string; message: string; code?: string } }
   | { type: "shared"; change: SharedChange }
+  /** The app's settings as they are now, for a background task already running. */
+  | { type: "settings"; settings: Record<string, unknown> }
   /** Finish what is running, then say `drained`. */
   | { type: "drain" }
+  /** The background task has had its time to stop: do not wait for it. Answered with `abandoned`. */
+  | { type: "abandon" }
   | SearchToWorker;
 
 export type FromWorker =
@@ -52,4 +58,5 @@ export type FromWorker =
   | { type: "result"; callId: number; ok: false; code: CallErrorCode; message: string; stack?: string }
   | { type: "request"; reqId: number; op: string; args: unknown[] }
   | { type: "drained" }
+  | { type: "abandoned" }
   | SearchFromWorker;

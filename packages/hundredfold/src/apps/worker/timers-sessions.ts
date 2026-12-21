@@ -7,6 +7,8 @@ import type { RequestChannel } from "./channel.js";
 /** Who to answer later: the caller itself, or the one a timer or callback was set by. */
 export function originOf(caller: Caller): Origin | undefined {
   if (caller.kind === "timer" || caller.kind === "session-callback") return caller.origin;
+  // Nobody to answer: whoever rang a webhook has its reply already, and a background task has no caller.
+  if (caller.kind === "webhook" || caller.kind === "background") return undefined;
   return caller.kind === "page" ? { kind: "page" } : { ...caller };
 }
 

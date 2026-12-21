@@ -189,16 +189,16 @@ calls the app's callback.
 
 **Independent test**: quickstart steps 12–13.
 
-- [ ] T034 [A] `app_webhook_secrets`, `app_webhook_calls`; `G/gateway/hooks-api.ts`: `/hooks/<app>/<name>/<secret>`
+- [x] T034 [A] `app_webhook_secrets`, `app_webhook_calls`; `G/gateway/hooks-api.ts`: `/hooks/<app>/<name>/<secret>`
       answered before the login gate (research R8), constant-time compare, 404 for any miss, body cap on bytes received
       (not Content-Length), 60 a minute per app (429), the handler in the worker with the 30 s limit, reply mapping
       (contracts §7b), history row per call with masking and pruning; the webhook routes of contracts §9 (list, rotate,
       calls, call). Principal review.
-- [ ] T035 [A] CLI `hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]`.
-- [ ] T036 [A] `G/apps/background.ts`: supervisor carried over from `G/plugins/watcher-supervisor.ts` (backoff from 1 s, cap
+- [x] T035 [A] CLI `hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]`.
+- [x] T036 [A] `G/apps/background.ts`: supervisor carried over from `G/plugins/watcher-supervisor.ts` (backoff from 1 s, cap
       5, 5 s stop, 2 s at gateway shutdown), `ctx.signal`, `ctx.sleep`; start on enable and boot, restart on rebuild, collateral restart from T008's
       hook without counting; state on the inventory row.
-- [ ] T037 [P] [A] Tests: wrong secret, rotation, chunked body over the cap, rate cap, history masking and pruning, a
+- [x] T037 [P] [A] Tests: wrong secret, rotation, chunked body over the cap, rate cap, history masking and pruning, a
       background task that crashes six times, one that ignores stop, a collateral restart that does not count.
 - [x] T038 [B] Settings › Apps webhooks sub-screen: addresses (copy, rotate) and the history list with a detail view, on
       the T034 routes.

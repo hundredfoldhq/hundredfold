@@ -6,6 +6,7 @@ import { calendarRunsOf, turnCalendarJobOn } from "./calendar-runs.js";
 import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
 import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http.js";
+import { handleHook, HOOKS_PREFIX } from "./hooks-api.js";
 import { adoptLegacyHeaders, wireHeaderDisplayAliases } from "../shared/wire-names.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { handleMemberRequest, isApiTarget } from "../accounts/member-router.js";
@@ -122,8 +123,8 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 }
 
 /**
- * The gateway's HTTP request handler: the remote MCP connector paths (their own
- * auth), then CORS, then the `OPTIONS` short-circuit, then the member branch,
+ * The gateway's HTTP request handler: apps' webhooks (their secret address),
+ * then the remote MCP connector paths (their own auth), then CORS, then the `OPTIONS` short-circuit, then the member branch,
  * then the auth gate, then the connector status read, then the `/api/` dispatch,
  * then static files.
  *
@@ -139,6 +140,9 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependencies) {
   const remoteMcp = deps.remoteMcp ?? createRemoteMcpHandler({ getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken });
   return (req: http.IncomingMessage, res: http.ServerResponse): void | Promise<void> => {
+    // Webhooks answer before anything reads or rewrites the request: a handler checks signatures over what its caller
+    // sent. No login and no CORS; the secret in the address is the credential.
+    if (req.url?.startsWith(HOOKS_PREFIX)) return handleHook(req, res);
     // A peer from before a codename change names its headers the old way; every reader below reads the current name.
     adoptLegacyHeaders(req.headers);
     const url = req.url || "/";

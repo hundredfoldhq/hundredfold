@@ -66,6 +66,41 @@ describe("through a real worker", () => {
   });
 });
 
+describe("from a webhook or the background task", () => {
+  const ARM = `ctx.timers.after(1000, "tick", "x".repeat(${MAX_VALUE_BYTES}))`;
+  const START = `ctx.sessions.start({ prompt: "x".repeat(${MAX_VALUE_BYTES}) })`;
+  const APP = `
+import { shared } from "@hundredfold/app"
+export const seen = shared.map("seen")
+const refusals = async (ctx) => {
+  const out = []
+  try { await ${ARM} } catch (error) { out.push(error.message) }
+  try { await ${START} } catch (error) { out.push(error.message) }
+  return out
+}
+export const server = { async tick() {}, async seen() { return seen.get("background") ?? null } }
+export const webhooks = { async big(_request, ctx) { return { body: await refusals(ctx) } } }
+export const background = { async start(ctx) { await seen.set("background", await refusals(ctx)); await ctx.sleep(Infinity) } }
+`;
+  const BOTH = [expect.stringContaining("timers.after: the payload is capped at 256 KB"), expect.stringContaining("sessions.start: the prompt is capped at 256 KB")];
+
+  it("holds the same caps", async () => {
+    const h = runtimeHarness();
+    made.push(h);
+    h.put("hooked", { "app.ts": APP });
+    await h.runtime.start();
+    let fromTask: unknown = null;
+    for (let i = 0; i < 500 && fromTask === null; i++) {
+      fromTask = await h.call("hooked", "seen");
+      if (fromTask === null) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(fromTask).toEqual(BOTH);
+    const reply = JSON.parse(await h.runtime.webhook("hooked", "big", { method: "POST", headers: {}, query: {}, body: "" }, () => true));
+    expect(JSON.parse(reply.body)).toEqual(BOTH);
+    expect(h.runtime.listTimers("hooked")).toEqual([]);
+  });
+});
+
 describe("the cap itself", () => {
   it("lets a value up to the cap through, as JSON would carry it", () => {
     const most = "x".repeat(MAX_VALUE_BYTES - 2);
