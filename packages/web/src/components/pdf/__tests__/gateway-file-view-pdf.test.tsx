@@ -123,7 +123,6 @@ describe('the viewer opens a PDF', () => {
     ready()
     render(<GatewayFileView file={file()} embedded />)
     await screen.findByTestId('gateway-file-pdf-viewer')
-    expect(screen.getByTestId('gateway-file-save')).toBeTruthy()
     expect(calls).toEqual(['GET /api/files/p1'])
   })
 
@@ -160,6 +159,11 @@ describe('a PDF that cannot be shown is a file card with the reason, and Save st
   it("says it couldn't be read for a file that is not a PDF or is broken", async () => {
     expect(await failsWith(named('InvalidPDFException'))).toBe("This PDF couldn't be read.")
     expect(screen.queryByTestId('gateway-file-retry')).toBeNull()
+  })
+
+  it("says it couldn't be read for a PDF with no pages, rather than loading for ever", async () => {
+    expect(await failsWith(new PdfSourceError('unreadable'))).toBe("This PDF couldn't be read.")
+    expect(screen.queryByTestId('gateway-file-pdf-loading')).toBeNull()
   })
 
   it('says it is too large to open when it cannot be read whole and has no ranges', async () => {

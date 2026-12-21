@@ -93,6 +93,22 @@ describe('opening a document with pdf.js', () => {
     expect(lib.destroyTask).toHaveBeenCalledTimes(1)
   })
 
+  it('opens nothing, and holds nothing, when the signal aborted while the library was loading', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(loadPdf(source, controller.signal, () => {})).rejects.toMatchObject({ name: 'AbortError' })
+    expect(lib.getDocument).not.toHaveBeenCalled()
+  })
+
+  it('refuses a document with no pages as unreadable, ends it, and keeps the worker', async () => {
+    lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.resolve({ numPages: 0 }), destroy: lib.destroyTask }))
+    await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toMatchObject({ kind: 'unreadable' })
+    expect(lib.destroyTask).toHaveBeenCalledTimes(1)
+    const kept = lib.workers.length
+    await loadPdf(source, new AbortController().signal, () => {})
+    expect(lib.workers.length).toBe(kept)
+  })
+
   it('keeps the worker when the file is the failure, and starts a new one when it is not', async () => {
     const failure = (name: string) => Object.assign(new Error(name), { name })
     lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.reject(failure('PasswordException')), destroy: lib.destroyTask }))

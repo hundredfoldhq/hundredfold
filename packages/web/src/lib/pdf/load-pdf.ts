@@ -68,6 +68,8 @@ export interface PdfLoad {
  */
 export async function loadPdf(source: PdfSource, signal: AbortSignal, onTransportError: (error: unknown) => void): Promise<PdfLoad> {
   const [lib, bytes] = await Promise.all([loadLibrary(), openPdfBytes(source, signal)])
+  // Aborted while the library was still loading: no listener added now would ever fire, so nothing is opened.
+  if (signal.aborted) throw new DOMException("The PDF was closed before it opened", "AbortError")
   const base = dataBase(lib.version)
   const input = bytes.whole
     ? { data: bytes.initial }
@@ -91,12 +93,15 @@ export async function loadPdf(source: PdfSource, signal: AbortSignal, onTranspor
   const destroy = () => { void task.destroy().catch(() => {}) }
   signal.addEventListener("abort", destroy, { once: true })
   try {
-    return { doc: await task.promise, destroy }
+    const doc = await task.promise
+    // A file with no pages has nothing to show: the viewer would wait for a first page that never comes.
+    if (doc.numPages < 1) throw new PdfSourceError("unreadable", "The PDF has no pages")
+    return { doc, destroy }
   } catch (error) {
     signal.removeEventListener("abort", destroy)
     destroy()
     // A failure of the file leaves the worker as it was; one that is not the file's (the worker did not start) does not.
-    if (!signal.aborted && !(error instanceof Error && ["PasswordException", "InvalidPDFException"].includes(error.name))) dropWorker()
+    if (!signal.aborted && !(error instanceof PdfSourceError) && !(error instanceof Error && ["PasswordException", "InvalidPDFException"].includes(error.name))) dropWorker()
     throw error
   }
 }

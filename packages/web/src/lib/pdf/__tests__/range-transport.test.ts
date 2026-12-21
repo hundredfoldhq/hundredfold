@@ -167,6 +167,17 @@ describe('when a read goes wrong', () => {
     server(file, { ignoreRanges: true })
     expect(await opened.read(RANGE_CHUNK_BYTES, RANGE_CHUNK_BYTES + 100, live())).toEqual(file.subarray(RANGE_CHUNK_BYTES, RANGE_CHUNK_BYTES + 100))
   })
+
+  it('refuses a later range answered with a whole 200 that is over the hold limit, and stops reading it', async () => {
+    native()
+    const file = bytesOf(RANGE_CHUNK_BYTES * 3)
+    server(file)
+    const opened = await openPdfBytes(source(file.length), live())
+    let cancelled = false
+    fetched.answer = () => new Response(new ReadableStream({ cancel: () => { cancelled = true } }), { status: 200, headers: { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES + 5) } })
+    await expect(opened.read(RANGE_CHUNK_BYTES, RANGE_CHUNK_BYTES + 100, live())).rejects.toMatchObject({ kind: 'too-large' })
+    expect(cancelled).toBe(true)
+  })
 })
 
 describe('the transport handed to pdf.js', () => {
