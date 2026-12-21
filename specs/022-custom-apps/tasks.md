@@ -20,15 +20,15 @@ Format: `[ID] [P?] [Stream] [Story] Description`. `[P]` = can run in parallel wi
 **Independent test**: the adversarial apps of T004 build or fail as stated; `runAppCheck` on the example prints its
 exports and the literal description.
 
-- [ ] T001 [A] Dependencies, once for the whole feature: `acorn` in `packages/hundredfold` dependencies, `typescript` and
+- [x] T001 [A] Dependencies, once for the whole feature: `acorn` in `packages/hundredfold` dependencies, `typescript` and
       `oxlint` as optional dependencies (research R4), `app-sdk/` added to the package's `files`; one lockfile change.
       Create `G/apps/` with `paths.ts` (`<home>/apps`, per-app data dir outside it) and `config.ts`
       (`apps.enabled/disabled/settings/sessions`, `isAppEnabled`, fail-closed like `G/plugins/enablement.ts:18`); add
       `apps?` to `G/shared/config-types.ts` and the hot-reload list in `G/shared/config.ts:277`.
-- [ ] T002 [A] `G/apps/discovery.ts`: scan `<home>/apps/*/`, entry `app.{tsx,ts,jsx,js}`, one in-flight scan, an inventory
+- [x] T002 [A] `G/apps/discovery.ts`: scan `<home>/apps/*/`, entry `app.{tsx,ts,jsx,js}`, one in-flight scan, an inventory
       row per folder (`ok | error | disabled`), id rules as plugins (`/^[a-z0-9][a-z0-9-]{1,38}$/`); watcher with
       debounce, ignoring `node_modules`, `.git`; any file change in a folder rebuilds that app only.
-- [ ] T003 [A] `G/apps/build.ts` (research R1): strip, acorn parse, splice the browser and gateway entries by node offsets,
+- [x] T003 [A] `G/apps/build.ts` (research R1): strip, acorn parse, splice the browser and gateway entries by node offsets,
       bundle each with esbuild from contents with the real `resolveDir`; in the browser build `node:*` and `*.server.*`
       external and side-effect free; then the metafile check of the browser output: every import left in
       `outputs[*].imports` (static or dynamic) other than `@hundredfold/app`, `react`, `react/jsx-runtime` fails the load,
@@ -36,21 +36,21 @@ exports and the literal description.
       name is a load error. Load errors for a non-literal or
       re-exported `server` and a re-exported default. Cache by the stamps of every input file; `build` hash per browser
       half.
-- [ ] T004 [P] [A] Tests for T003, asserting on bundle contents and error chains, not formatting: a server body referenced
+- [x] T004 [P] [A] Tests for T003, asserting on bundle contents and error chains, not formatting: a server body referenced
       from the page; a `.server` file reached directly, through two hops and by dynamic
       `import()` (each refused, with its chain); server code importing `node:fs` and a `.server`
       file (loads, neither in the browser output); a top-level helper only the server uses (dropped); a server-only
       top-level call (kept in both halves, documented); `export { x as default }`; a re-exported `server` (load error);
       an internal function referenced from the page (no stub); a page reading `settings` (load
       error); TypeScript-only syntax.
-- [ ] T005 [A] `G/apps/describe.ts` (research R1a): read `meta`, `settings`, `skill`/`SKILL.md` (both is an error), shared
+- [x] T005 [A] `G/apps/describe.ts` (research R1a): read `meta`, `settings`, `skill`/`SKILL.md` (both is an error), shared
       handles, `commands`, `webhooks` and `server` members as literals, else a load error naming the export; help from
       leading doc comments; `input` sliced from the original source through the transform's source map, same-file type
       aliases and interfaces expanded, failure prints none. Tests: each literal rule, each refusal, alias expansion, an
       imported type printed by name.
-- [ ] T006 [A] `G/apps/migrate.ts` with `app_kv` (data-model), called from `G/shared/db.ts` beside `:279`;
+- [x] T006 [A] `G/apps/migrate.ts` with `app_kv` (data-model), called from `G/shared/db.ts` beside `:279`;
       `G/apps/storage.ts` after `G/plugins/storage.ts:19`. Later phases add their tables to this file.
-- [ ] T007 [A] `G/apps/check.ts`: `runAppCheck(pathOrId, opts)`, compile-only (both halves through T003, the description
+- [x] T007 [A] `G/apps/check.ts`: `runAppCheck(pathOrId, opts)`, compile-only (both halves through T003, the description
       through T005, exports listed in the contracts §8 format). Stream C extends it (T039).
 
 ## Phase 1b: Run (stream A; US1, US2; FR-004–007, 009, 014, 016, 035, 036)

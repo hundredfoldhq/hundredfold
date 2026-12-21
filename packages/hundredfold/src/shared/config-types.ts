@@ -260,6 +260,15 @@ export interface HundredfoldConfig {
    *  enabled and `disabled` wins over `enabled` (src/plugins/enablement.ts);
    *  `settings[<id>]` reaches that plugin as `ctx.settings` (plugins/backend.ts). */
   plugins?: { enabled?: string[]; disabled?: string[]; settings?: Record<string, Record<string, unknown>> };
+  /** Custom apps the operator has decided on, with the same fail-closed reading as `plugins`
+   *  (src/apps/config.ts). `settings[<id>]` reaches that app as `ctx.settings`; `sessions.quickModel` is the model of
+   *  the quick side-session preset. */
+  apps?: {
+    enabled?: string[];
+    disabled?: string[];
+    settings?: Record<string, Record<string, unknown>>;
+    sessions?: { quickModel?: string };
+  };
   /** Spend caps keyed by employee name: a USD cap on that employee's total spend across the
    *  current calendar month — NOT a per-session cap. At or above it, their turns are blocked. */
   budgets?: { employees?: Record<string, number> };

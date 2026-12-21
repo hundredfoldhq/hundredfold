@@ -68,6 +68,10 @@ export const CRON_RUNS = path.join(HUNDREDFOLD_HOME, "cron", "runs");
 export const ORG_DIR = path.join(HUNDREDFOLD_HOME, "org");
 export const SKILLS_DIR = path.join(HUNDREDFOLD_HOME, "skills");
 export const PLUGINS_DIR = path.join(HUNDREDFOLD_HOME, "plugins");
+/** One folder per custom app. The gateway watches it, so nothing an app writes at run time belongs here. */
+export const APPS_DIR = path.join(HUNDREDFOLD_HOME, "apps");
+/** Where an app writes files (`ctx.app.dataDir`): outside APPS_DIR, so a write never triggers a rebuild. */
+export const APP_DATA_DIR = path.join(HUNDREDFOLD_HOME, "app-data");
 export const DOCS_DIR = path.join(HUNDREDFOLD_HOME, "docs");
 export const LOGS_DIR = path.join(HUNDREDFOLD_HOME, "logs");
 export const TMP_DIR = path.join(HUNDREDFOLD_HOME, "tmp");
