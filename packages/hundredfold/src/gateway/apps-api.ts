@@ -196,7 +196,7 @@ async function assetFile(dir: string, encoded: string): Promise<string | null> {
 const asset: Handler = async (request) => {
   const state = await installed(request);
   if (!state) return;
-  // Past `/api/apps/<id>/assets/`, by position: an app may itself be called `assets`.
+  // By position, not by searching for the word: an app may itself be called `assets`.
   const encoded = request.url.pathname.split("/").slice(ASSETS_ROUTE.split("/").length - 1).join("/");
   const file = state.enabled ? await assetFile(state.app.dir, encoded) : null;
   const type = file ? ASSET_TYPES[path.extname(file).toLowerCase()] : undefined;

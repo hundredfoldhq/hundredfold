@@ -4,10 +4,11 @@ import { appsDir, install, startGateway, TOKEN, writeConfig } from "../../gatewa
 /** `hundredfold app ...` against a running gateway (contract §8). */
 
 const APP = `
+import type { AppServerContext } from "@hundredfold/app"
 export const skill = "Count shelves.\\nAsk which one."
 export const server = {
   /** Add a step. */
-  async addStep(input: { title: string; minutes: number; oven?: boolean }, ctx) { return { input, caller: ctx.caller } },
+  async addStep(input: { title: string; minutes: number; oven?: boolean }, ctx: AppServerContext) { return { input, caller: ctx.caller } },
   async boom() { throw new Error("shelf\\nis empty") },
 }
 `;
