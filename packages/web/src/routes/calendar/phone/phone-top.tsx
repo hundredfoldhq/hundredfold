@@ -14,7 +14,7 @@ import { isDayOff, type DayModel } from "../model"
 import { StatusButton } from "../runs/status-button"
 import { addDays, addMonths, dayFull, dayMonth, monthLong, weekdayLong, weekdayShort } from "../time"
 import { useCalendarOwner, useToday } from "../use-calendar"
-import { PHONE_VIEWS, type PhoneView } from "../view-switch"
+import { NARROW_VIEWS, type NarrowView } from "../view-switch"
 
 interface Heading {
   title: string
@@ -37,7 +37,7 @@ function dayUnder(day: DayModel): Pick<Heading, "under" | "faces"> {
 }
 
 /** What the view is of, in the largest type on the screen, and the rest of its date under it. The Agenda is of the month of the day at the top of it. */
-function headingOf(view: PhoneView, day: DayModel, top: string): Heading {
+function headingOf(view: NarrowView, day: DayModel, top: string): Heading {
   const of = (title: string, under: string): Heading => ({ title, under, faces: [under] })
   if (view === "month") return of(monthLong(day.day), day.day.slice(0, 4))
   if (view === "agenda") return of(monthLong(top), top.slice(0, 4))
@@ -58,7 +58,7 @@ const MINE = "default"
 
 /** What a swipe does, for whoever does not swipe: a month at a time in Month, and a week in the others. The Agenda's go from the day at the top of
  *  it, and Previous stops at today, where the list begins. */
-function Steps({ view, day, today }: { view: PhoneView; day: string; today: string }) {
+function Steps({ view, day, today }: { view: NarrowView; day: string; today: string }) {
   const month = view === "month"
   const agenda = view === "agenda"
   const step = (by: 1 | -1) => {
@@ -90,14 +90,14 @@ function BarItems() {
 }
 
 /** The view, the day's own hours, whose calendar it is, and the way back to today: what the phone has no row for. */
-function ViewMenu({ view, onView, day, top, owner }: { view: PhoneView; onView: (view: PhoneView) => void; day: DayModel; top: string; owner: string | undefined }) {
+function ViewMenu({ view, onView, day, top, owner }: { view: NarrowView; onView: (view: NarrowView) => void; day: DayModel; top: string; owner: string | undefined }) {
   const button = useRef<HTMLButtonElement>(null)
   const editor = useEditor(button)
   const off = day.timeOff[0]
   const { options } = useCalendarOwner()
   const { items, after } = useDayChanges(day, owner, true, button)
   const { today } = useToday()
-  const current = PHONE_VIEWS.find((one) => one.id === view)!.label
+  const current = NARROW_VIEWS.find((one) => one.id === view)!.label
   return (
     <>
       <DropdownMenu>
@@ -105,8 +105,8 @@ function ViewMenu({ view, onView, day, top, owner }: { view: PhoneView; onView: 
           <button ref={button} type="button" aria-label={`View: ${current}`} className="cal-bt cal-bt--soft cal-bt--44">{current}<ChevronDown size={12} aria-hidden /></button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuRadioGroup value={view} onValueChange={(next) => onView(next as PhoneView)}>
-            {PHONE_VIEWS.map((one) => <DropdownMenuRadioItem key={one.id} value={one.id} className="min-h-11">{one.label}</DropdownMenuRadioItem>)}
+          <DropdownMenuRadioGroup value={view} onValueChange={(next) => onView(next as NarrowView)}>
+            {NARROW_VIEWS.map((one) => <DropdownMenuRadioItem key={one.id} value={one.id} className="min-h-11">{one.label}</DropdownMenuRadioItem>)}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
           <DropdownMenuItem className="min-h-11" disabled={view !== "agenda" && day.isToday} onClick={() => setCalendarUi({ anchor: undefined })}><CalendarDays aria-hidden />Go to today</DropdownMenuItem>
@@ -128,8 +128,8 @@ function ViewMenu({ view, onView, day, top, owner }: { view: PhoneView; onView: 
 }
 
 interface TopProps {
-  view: PhoneView
-  onView: (view: PhoneView) => void
+  view: NarrowView
+  onView: (view: NarrowView) => void
   day: DayModel
   /** Undefined until the calendar has been read. */
   data: CalendarWire | undefined

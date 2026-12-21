@@ -11,7 +11,7 @@ import { TimeGrid } from "./grid/time-grid"
 import { byTodo } from "./lists/at-risk-list"
 import { ListPanel } from "./lists/lists"
 import { FocusedSeries } from "./lists/repeating-list"
-import { AgendaView } from "./agenda/agenda-view"
+import { TabAgenda } from "./agenda/agenda-view"
 import { dayModel, monthBounds, monthGrid, readBounds, unreadCalendar, viewDays, weekDayCount, type DayModel, type MonthGrid, type ViewMode } from "./model"
 import { MonthView } from "./month/month-view"
 import { monthCells } from "./month/month-model"
@@ -150,7 +150,7 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
       <div ref={main} className="cal-main">
         <Bar data={read.data} days={days} mode={mode} anchor={anchor} title={title} lists={lists} onLists={() => setLists(!lists)} alone={withLists} />
         {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
-        {mode === "agenda" && <AgendaView owner={owner} sheet={false} onOpenDay={openDay} />}
+        {mode === "agenda" && <TabAgenda owner={owner} sheet={false} onOpenDay={openDay} />}
         {mode === "month" && <Month data={data} owner={owner} grid={grid} bare={!read.data} />}
         {(mode === "day" || mode === "week") && <Hours data={data} days={days} owner={owner} bare={!read.data} />}
       </div>

@@ -79,7 +79,8 @@ The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
 | `cal-block` | Blocked time selected, with its note, Delete, and the time list |
 | `cal-status` | What the scheduler did, Undo, Re-plan from now, and Google's state, behind one quiet button |
 | `cal-lists` | At risk, Unscheduled and Repeating opened from the tab, with nothing repeating yet. In Boards, the key to the colours |
-| `cal-side` | The sidebar. View all is at the top, in the style of the other sidebars' buttons. What is due that day, and what can happen at any time, is above its hours. The three lists are quiet rows at the foot. The day's name opens the app's date picker |
+| `cal-side` | The sidebar. View all is at the top, in the style of the other sidebars' buttons. What is due that day, and what can happen at any time, is above its hours. The three lists are quiet rows at the foot. The day's name opens the app's date picker, and beside it is the view: Day, Agenda or Month |
+| `side-agenda`, `side-month` | The sidebar's Agenda and Month (`look-side-agenda`, `look-side-month`; shipped, not mocked up). Agenda is the tab's list at the sidebar's sizes: under 340px how long a thing takes goes under its time, and under 220px its time goes over its title. Month is the phone's small month and the picked day's list |
 | `cal-side-late`, `cal-side-none` | The same on a day with a deadline that will be missed, and on a day with nothing due |
 | `cal-load` | The sidebar the moment it opens |
 | `cal-drag` | View all dragged to a place in the tabs |

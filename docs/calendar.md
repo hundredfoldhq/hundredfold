@@ -84,8 +84,11 @@ flag says something is due then and a red triangle that it will be missed.
 is the line under the day's name. In the sidebar it is a row at the foot, there only when something moved or it needs you.
 
 **The sidebar** has **View all** at the top, which opens the calendar's tab. Drag it to put the tab where you want it, among the
-tabs or beside a pane. Under it are the day's name, which opens a month to choose another, a week to step through, the day, and
-the lists: **At risk**, **Unscheduled** and **Repeating**. In the tab the same lists open beside the grid, from the button next to the
+tabs or beside a pane. Under it are the day's name, which opens a month to choose another, the view, a week to step through, the day, and
+the lists: **At risk**, **Unscheduled** and **Repeating**. The view is a menu: **Day**, **Agenda** or **Month**. Agenda is the list
+the tab has, from today on, and Month is a small month with the list of the day you pick. The sidebar opens in the view you picked last,
+in that browser. Its view and its day are its own: changing them does not move the tab, and the tab does not move them. There is no
+Week, since seven columns do not fit; the row of days in Day is the week. In the tab the same lists open beside the grid, from the button next to the
 scheduler's.
 
 ### The views

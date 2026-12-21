@@ -37,8 +37,23 @@ const OVERSCAN = 3
 /** Lines from the end at which the next page is asked for. */
 const NEAR_END = 4
 
+/** Where the list was asked to go. The tab's is the calendar's own (`calendar-store.ts`), and the sidebar keeps one to itself. */
+export interface AgendaPlace {
+  /** The day to go to; undefined is today. */
+  anchor?: string
+  /** How many times it has been asked: the same day again is asked again. */
+  moved: number
+  /** A block to bring into view and open, once. */
+  focusBlock?: string
+}
+
 interface Props {
   owner: string | undefined
+  place: AgendaPlace
+  /** Told the day at the top of the list as it changes, and undefined once the list has gone. It must not change between renders. */
+  onTop: (day: string | undefined) => void
+  /** Whether a block the tab was asked to show is this list's to bring into view. */
+  focusable?: boolean
   /** A phone opens sheets, and has no pointer to drag with. */
   sheet: boolean
   /** The day's name opens that day in Day. */
@@ -51,7 +66,7 @@ function topDayOf(lines: readonly Line[], index: number, today: string): string 
   return line === undefined || line.kind === "tail" ? today : spanOf(line, today).first
 }
 
-function useListTop(lines: readonly Line[], today: string) {
+function useListTop(lines: readonly Line[], today: string, onTop: Props["onTop"]) {
   const top = useRef<string | undefined>(undefined)
   const linesRef = useRef(lines)
   linesRef.current = lines
@@ -59,10 +74,10 @@ function useListTop(lines: readonly Line[], today: string) {
     const day = topDayOf(linesRef.current, virtualizer.range?.startIndex ?? 0, today)
     if (top.current === day) return
     top.current = day
-    setCalendarUi({ listTop: day })
-  }, [today])
+    onTop(day)
+  }, [today, onTop])
   // The day at the top is nobody's once the list has gone.
-  useEffect(() => () => setCalendarUi({ listTop: undefined }), [])
+  useEffect(() => () => onTop(undefined), [onTop])
   return publish
 }
 
@@ -100,7 +115,7 @@ function useNextPage(pages: ReturnType<typeof useAgendaPages>, ready: boolean, e
   }, [ready, pages, end, count])
 }
 
-/** Where the tab was asked to go: Day opens on a day (what the list has no place for), or the list goes to a day in it. */
+/** Where the list was asked to go: Day opens on a day (what the list has no place for), or the list goes to a day in it. */
 function whereTo(anchor: string | undefined, today: string, end: string, focusing: boolean): { day: string; inList: boolean } {
   const inList = anchor !== undefined && anchor >= today && anchor <= end
   if (inList) return { day: anchor, inList }
@@ -109,7 +124,7 @@ function whereTo(anchor: string | undefined, today: string, end: string, focusin
 }
 
 /**
- * Goes where the tab was asked to go, once for each ask (Today, Next and Previous, Show in calendar, a day another view was left on).
+ * Goes where it was asked to go, once for each ask (Today, Next and Previous, Show in calendar, a day another view was left on).
  * The list is always from today on, and a day before today has no place in it:
  * - no day, or a day before today, with no block to show: the list stays at today, and the stored day is left as it is;
  * - today or a later day: the list scrolls to it, reading as far as it first;
@@ -118,12 +133,12 @@ function whereTo(anchor: string | undefined, today: string, end: string, focusin
  * - a day alone past the end: the end of the list.
  */
 function useGoTo(
-  { plan, virtualizer, pages, onOpenDay }: { plan: AgendaPlan | undefined; virtualizer: Virtualizer<HTMLDivElement, Element>; pages: ReturnType<typeof useAgendaPages>; onOpenDay: (day: string) => void },
+  { place, plan, virtualizer, pages, onOpenDay }: { place: AgendaPlace; plan: AgendaPlan | undefined; virtualizer: Virtualizer<HTMLDivElement, Element>; pages: ReturnType<typeof useAgendaPages>; onOpenDay: (day: string) => void },
 ) {
   const { today } = useToday()
-  const { anchor, moved, focusBlock } = useCalendarUi()
+  const { anchor, moved, focusBlock } = place
   const went = useRef(-1)
-  const { last } = pages
+  const { last, reach } = pages
   const end = lastDayOf(today)
   useEffect(() => {
     if (went.current === moved) return
@@ -138,38 +153,44 @@ function useGoTo(
     const day = to.day
     // A day beyond what has been read: read as far as it, and go once it is there.
     if (last !== undefined && day > last) {
-      pages.reach(day)
+      reach(day)
       return
     }
     went.current = moved
     if (day === today) virtualizer.scrollToOffset(0)
     else virtualizer.scrollToIndex(indexOfDay(plan.entries, day, today), { align: "start" })
-  }, [plan, anchor, moved, today, last, focusBlock]) // oxlint-disable-line react-hooks/exhaustive-deps
+  }, [plan, anchor, moved, today, end, last, reach, focusBlock, virtualizer, onOpenDay])
 }
 
-export function AgendaView({ owner, sheet, onOpenDay }: Props) {
+const publishTop = (listTop: string | undefined) => setCalendarUi({ listTop })
+
+/** The tab's Agenda, on a desktop and a phone: it goes where the calendar was asked to go, and the bar over it goes by the day at its top. */
+export function TabAgenda(props: Pick<Props, "owner" | "sheet" | "onOpenDay">) {
+  return <AgendaView {...props} place={useCalendarUi()} onTop={publishTop} focusable />
+}
+
+export function AgendaView({ owner, place, onTop, focusable, sheet, onOpenDay }: Props) {
   const { zone, now, today } = useToday()
-  const { focusBlock } = useCalendarUi()
   const pages = useAgendaPages(owner, today)
   const nameOf = useEmployeeNamer()
   const { drop, error } = useDrop(owner, zone)
   const { plan, lines } = useLines(owner, pages, nameOf)
-  const { open, toggle } = useOpen(plan, focusBlock)
+  const { open, toggle } = useOpen(plan, place.focusBlock)
   const scroller = useRef<HTMLDivElement>(null)
-  const publishTop = useListTop(lines, today)
+  const onScrolled = useListTop(lines, today, onTop)
   const virtualizer = useVirtualizer({
     count: lines.length,
     getScrollElement: () => scroller.current,
     estimateSize: (index) => estimate(lines[index]!),
     getItemKey: (index) => lines[index]?.key ?? index,
     overscan: OVERSCAN,
-    onChange: publishTop,
+    onChange: onScrolled,
   })
   useNextPage(pages, plan !== undefined, virtualizer.range?.endIndex ?? 0, lines.length)
-  useGoTo({ plan, virtualizer, pages, onOpenDay })
+  useGoTo({ place, plan, virtualizer, pages, onOpenDay })
   const { data } = pages
   const context: AgendaContext | undefined = data && {
-    data: data as CalendarWire, owner, sheet, focusable: true, zone, now, today, nameOf, drop, onOpenDay, open, toggle,
+    data: data as CalendarWire, owner, sheet, focusable, zone, now, today, nameOf, drop, onOpenDay, open, toggle,
   }
   return (
     <>

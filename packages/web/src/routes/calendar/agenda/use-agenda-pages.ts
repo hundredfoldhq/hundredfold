@@ -5,6 +5,16 @@ import { calendarRead, ON_SCREEN } from "../use-calendar"
 import { joinPages } from "./join-pages"
 import { pageBounds, pageCount, pagesFor } from "./pages"
 
+const same = (was: readonly CalendarWire[], now: readonly CalendarWire[]) => was.length === now.length && was.every((page, index) => page === now[index])
+
+/** The pages read, joined; joined again only when one of them came back different. */
+function useJoined(loaded: CalendarWire[]) {
+  const [pages, setPages] = useState(loaded)
+  // Set while drawing, so that what is drawn is never a page behind.
+  if (!same(pages, loaded)) setPages(loaded)
+  return useMemo(() => (pages.length > 0 ? joinPages(pages) : undefined), [pages])
+}
+
 /**
  * The calendar from today onwards, a page at a time. The first page is Day's and Week's read, and the only one read again
  * on the five-minute timer; the others are read again when the calendar changes, as every read is (`refreshCalendar`), and only
@@ -24,9 +34,7 @@ export function useAgendaPages(owner: string | undefined, today: string) {
     if (!read.data) break
     loaded.push(read.data)
   }
-  // The pages read, joined; rebuilt only when one of them came back different.
-  const stamp = reads.map((read) => read.dataUpdatedAt).join(",")
-  const data = useMemo(() => (loaded.length > 0 ? joinPages(loaded) : undefined), [stamp, loaded.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  const data = useJoined(loaded)
   // The first page that has not come, which is the one the list is waiting for.
   const next = reads[loaded.length]
   return {

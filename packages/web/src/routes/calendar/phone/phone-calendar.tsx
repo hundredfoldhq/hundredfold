@@ -9,14 +9,14 @@ import { TimeGrid } from "../grid/time-grid"
 import { useDrop } from "../grid/use-drop"
 import { ListBar } from "../lists/lists"
 import { FocusedSeries } from "../lists/repeating-list"
+import { SmallMonth } from "../month/small-month"
 import { dayModel, stripDay, unreadCalendar, weekOf, type DayModel } from "../model"
 import { ReadFailed } from "../read-state"
 import { addDays } from "../time"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "../use-calendar"
-import type { PhoneView } from "../view-switch"
-import { AgendaView } from "../agenda/agenda-view"
+import type { NarrowView } from "../view-switch"
+import { TabAgenda } from "../agenda/agenda-view"
 import { DueSheet } from "./due-sheet"
-import { PhoneMonth } from "./phone-month"
 import { PhoneTop } from "./phone-top"
 import { useSlideSwipe } from "./use-slide-swipe"
 import { useSwipe } from "./use-swipe"
@@ -71,7 +71,7 @@ export function PhoneCalendar() {
   const { owner } = useCalendarOwner()
   const { read, data, week, selected, day, zone } = usePhoneWeek(owner)
   const { drop, error } = useDrop(owner, zone)
-  const [view, setView] = useState<PhoneView>("day")
+  const [view, setView] = useState<NarrowView>("day")
   const home = { data, owner, week, day, bare: !read.data, onDrop: drop }
   // A day's name in the list opens that day.
   const openDay = (next: string) => { setCalendarUi({ anchor: next }); setView("day") }
@@ -81,8 +81,8 @@ export function PhoneCalendar() {
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
       {error && <p role="alert" className="cal-said">{error}</p>}
       {view === "day" && <DayHome {...home} />}
-      {view === "agenda" && <AgendaView owner={owner} sheet onOpenDay={openDay} />}
-      {view === "month" && <PhoneMonth owner={owner} selected={selected} />}
+      {view === "agenda" && <TabAgenda owner={owner} sheet onOpenDay={openDay} />}
+      {view === "month" && <SmallMonth owner={owner} selected={selected} onSelect={select} sheet focusable />}
       {read.data && view !== "month" && <ListBar data={read.data} owner={owner} sheet />}
       <FocusedSeries owner={owner} sheet />
     </div></EditorHost>

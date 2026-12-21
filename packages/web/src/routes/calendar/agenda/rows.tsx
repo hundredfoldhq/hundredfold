@@ -157,7 +157,7 @@ export function OverdueSection({ rows, context }: { rows: readonly OverdueRow[];
   // A date with a year is wider than one without ("30 Sept 2025" is about 86px at 13px): the time column is wider for every row of the section, so its titles still line up.
   const yeared = rows.some((row) => dayDue(row, context.zone).slice(0, 4) !== context.today.slice(0, 4))
   return (
-    <section aria-label="Overdue" className="cal-ag__day cal-ag__over" data-late="" data-testid="agenda-overdue" style={yeared ? ({ "--ag-time": "92px" } as React.CSSProperties) : undefined}>
+    <section aria-label="Overdue" className="cal-ag__day cal-ag__over" data-late="" data-testid="agenda-overdue" data-year={yeared ? "" : undefined}>
       <h2 className="cal-ag__h">
         <span className="cal-ag__ov"><TriangleAlert size={16} aria-hidden /><span>Overdue<small>{rows.length} {rows.length === 1 ? "Todo" : "Todos"}</small></span></span>
       </h2>

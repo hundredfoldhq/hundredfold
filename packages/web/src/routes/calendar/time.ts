@@ -128,6 +128,8 @@ export function spanParts(first: string, last?: string): { days: string; year: s
 export const dayFull = (day: string): string => `${format(day, { weekday: "long" })} ${format(day, { day: "numeric", month: "long" })}`
 export const weekdayLong = (day: string): string => format(day, { weekday: "long" })
 export const monthLong = month
+/** `Dec` */
+export const monthShort = (day: string): string => format(day, { month: "short" })
 
 /** `Tue 17`, or `Tue 17, 16:00` for a deadline with a time. */
 export function dueLabel(dueAt: string, dateOnly: boolean, zone: string): string {

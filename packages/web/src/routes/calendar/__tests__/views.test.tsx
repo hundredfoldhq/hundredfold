@@ -523,7 +523,7 @@ describe("a day off with a name", () => {
     show(<PhoneCalendar />, { busy: [daysOff("Half-term")] })
     await screen.findByTestId("hours-scroll")
     await choose("Month")
-    expect(within(await screen.findByTestId("phone-month")).getByRole("button", { name: /^Friday 6 Mar, today, day off: Half-term/ })).toBeTruthy()
+    expect(within(await screen.findByTestId("small-month")).getByRole("button", { name: /^Friday 6 Mar, today, day off: Half-term/ })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Off: Half-term" })).toBeTruthy()
     cleanup()
     setCalendarUi({ mode: "month" })
