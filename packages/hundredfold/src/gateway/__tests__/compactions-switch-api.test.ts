@@ -347,12 +347,12 @@ describe("target refusals take no claim and change nothing", () => {
     expect(Object.keys(claude).sort()).toEqual(["defaultModel", "health", "models", "name", "profiles"]);
   });
 
-  it("the list for a remote agent's session omits Claude's profiles; for a scoped session it names claude only", async () => {
+  it("the list for a remote agent's session omits Claude's profiles; for a scoped session it names claude and opencode only", async () => {
     const remote = await post(newSession({ employee: "far-dev" }), { engine: "?" });
     const remoteClaude = (remote.body.targets as { engines: Array<{ name: string; profiles?: unknown }> }).engines.find((e) => e.name === "claude")!;
     expect(remoteClaude.profiles).toBeUndefined();
     const scoped = await post(newSession({ employee: "lab-dev" }), { engine: "?" });
-    expect((scoped.body.targets as { engines: Array<{ name: string }> }).engines.map((e) => e.name)).toEqual(["claude"]);
+    expect((scoped.body.targets as { engines: Array<{ name: string }> }).engines.map((e) => e.name)).toEqual(["claude", "opencode"]);
   });
 });
 

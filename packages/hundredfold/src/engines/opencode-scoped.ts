@@ -43,6 +43,17 @@ export function scopedOpencodeVersionProblem(version: string | undefined): strin
 /** The mode a department-scoped opencode session needs, named as the refusal says it. */
 export const SCOPED_OPENCODE_MODE_PROBLEM = "a department-scoped opencode session needs `engines.opencode.mode: server`, whose server can be read back before it is used; `run` mode cannot be";
 
+/**
+ * What a local opencode server needs to know to serve a department-scoped session: the department, its stage directory as
+ * the engine sees it (the realpath), and the skills its definition lists. The department is the session's own derivation
+ * (its binding, else its employee's department), the same one its cwd and turn gate use (opencode-scoped-session.ts).
+ */
+export interface OpencodeScopedSpec {
+  department: string;
+  stageDir: string;
+  skills: string[];
+}
+
 /** What the staged server config adds for a scoped session: the stage directory's own files, by absolute path. */
 export interface ScopedOpencodeConfig {
   instructions: string[];

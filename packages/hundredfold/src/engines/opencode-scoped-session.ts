@@ -4,17 +4,9 @@ import { resolvedStageDir } from "../gateway/department-stage/stage.js";
 import { getSession } from "../sessions/registry.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
 import type { ResolvedMcpConfig } from "../shared/types.js";
+import type { OpencodeScopedSpec } from "./opencode-scoped.js";
 
-/**
- * What a local opencode server needs to know to serve a department-scoped session: the department, its stage directory as
- * the engine sees it (the realpath), and the skills its definition lists. The department is the session's own derivation
- * (its binding, else its employee's department), the same one its cwd and turn gate use.
- */
-export interface OpencodeScopedSpec {
-  department: string;
-  stageDir: string;
-  skills: string[];
-}
+export type { OpencodeScopedSpec };
 
 /** The session's scope for an opencode server, or undefined for a session that is not department-scoped. */
 export function scopedOpencodeSpecFor(sessionId: string | undefined): OpencodeScopedSpec | undefined {

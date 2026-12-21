@@ -15,7 +15,7 @@ import type { OpencodeServer, OpencodeServerPool, OpencodeServerSpec } from "./o
 import { buildOpencodeViewArgs } from "./opencode-protocol.js";
 import type { OpencodeProcessOptions } from "./opencode-launch.js";
 import { cleanEnv, opencodeProcessEnv, REMOTE_ENV_DENY } from "./opencode-launch.js";
-import { scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
+import { confinedScopedMcp, scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
 import { buildSshSpawnArgs, remoteNodeDir, remoteSessionBinDir } from "./remote-stage.js";
 
 /** Why the view refuses in `run` mode. The dashboard hides the toggle then
@@ -434,9 +434,9 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   private specFor(sessionId: string, opts: PtyIdleSpawnOpts): OpencodeServerSpec {
-    const resolvedMcp = this.deps.resolveMcp?.(sessionId);
-    const bin = opts.bin || this.deps.bin?.();
     const scoped = scopedOpencodeSpecFor(sessionId);
+    const resolvedMcp = confinedScopedMcp(this.deps.resolveMcp?.(sessionId), scoped);
+    const bin = opts.bin || this.deps.bin?.();
     return {
       cwd: opts.cwd || HUNDREDFOLD_HOME,
       ...(bin ? { bin } : {}),

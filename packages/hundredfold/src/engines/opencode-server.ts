@@ -59,10 +59,10 @@ import {
   removeScopedOpencodeDirs,
   scopedOpencodeConfig,
   scopedOpencodeVersionProblem,
+  type OpencodeScopedSpec,
   type ScopedOpencodeDirs,
 } from "./opencode-scoped.js";
 import { readBackScopedOpencode, type ScopedReadbackExpectation } from "./opencode-scoped-readback.js";
-import { confinedScopedMcp, type OpencodeScopedSpec } from "./opencode-scoped-session.js";
 
 /**
  * opencode server mode: one `opencode serve` per Hundredfold session.
@@ -350,12 +350,10 @@ async function localServerApi(bin: string, spec: OpencodeServerSpec, knownApi: O
   return opencodeApiOf(version);
 }
 
-/** A scoped spec held to its department's MCP set once more, and to the machine it can be confined on; any other spec as it is. */
+/** A scoped spec held to the machine it can be confined on (its MCP set was held to the department's when the spec was built, opencode-scoped-session.ts); any other spec as it is. */
 function scopedSpecConfined(spec: OpencodeServerSpec): OpencodeServerSpec {
-  if (!spec.scoped) return spec;
-  if (isRemoteTarget(spec)) throw new ScopedServerRefusal("a department-scoped opencode session cannot run on a remote host yet");
-  const resolvedMcp = confinedScopedMcp(spec.resolvedMcp, spec.scoped);
-  return resolvedMcp ? { ...spec, resolvedMcp } : spec;
+  if (spec.scoped && isRemoteTarget(spec)) throw new ScopedServerRefusal("a department-scoped opencode session cannot run on a remote host yet");
+  return spec;
 }
 
 /**

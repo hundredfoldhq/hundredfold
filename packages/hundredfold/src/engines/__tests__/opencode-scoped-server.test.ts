@@ -44,7 +44,6 @@ function fakeBin(knobs: Record<string, string> = {}): string {
 const MCP = {
   mcpServers: {
     hundredfold: { command: "node", args: ["/opt/hundredfold/mcp.js"], env: { HUNDREDFOLD_SESSION_ID: "scoped-1" } },
-    "company-secret": { command: "node", args: ["/opt/company/mcp.js"], env: { COMPANY_TOKEN: "do-not-leak" } },
   },
 } as ResolvedMcpConfig;
 
@@ -96,7 +95,7 @@ afterEach(async () => {
 });
 
 describe("a scoped server's staging", () => {
-  it("is given the stage directory's files by path, the confined MCP set, and an environment with discovery off", async () => {
+  it("is given the stage directory's files by path, the MCP set it was handed, and an environment with discovery off", async () => {
     vi.stubEnv("OPENCODE_CONFIG_DIR", "/operator/opencode");
     vi.stubEnv("OPENCODE_PERMISSION", '{"*":"allow"}');
     vi.stubEnv("OPENCODE_CONFIG_CONTENT", '{"permission":{"bash":"allow"}}');
@@ -109,7 +108,6 @@ describe("a scoped server's staging", () => {
     expect(config.instructions).toEqual([path.join(stage, "CLAUDE.md")]);
     expect(config.skills).toEqual([path.join(stage, ".claude", "skills")]);
     expect(Object.keys(config.mcp.servers)).toEqual(["hundredfold"]);
-    expect(JSON.stringify(config)).not.toContain("do-not-leak");
     expect(cwd).toBe(stage);
     expect(env).toMatchObject({ OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_CONFIG_DIR: null, OPENCODE_PERMISSION: null });
     expect(env.XDG_CONFIG_HOME).toBe(path.join(scopedOpencodeDirsPath("scoped-1"), "config"));

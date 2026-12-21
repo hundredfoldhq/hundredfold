@@ -19,7 +19,7 @@ vi.mock("../opencode-scoped-session.js", async (importOriginal) => ({
 }));
 
 import { OpencodeEngine } from "../opencode.js";
-import { OpencodeServerPool } from "../opencode-server.js";
+import { OpencodeServerPool, basicAuthHeader } from "../opencode-server.js";
 import { OpencodeInteractiveEngine } from "../opencode-interactive.js";
 import { scopedOpencodeDirsPath } from "../opencode-scoped.js";
 import { clearOpencodeVersionCache } from "../../shared/opencode-bin-version.js";
@@ -80,6 +80,18 @@ describe("a department-scoped opencode turn", () => {
     expect(result.error).toBeUndefined();
     expect(result.result).toContain("build it");
     expect(pool.get("scoped-1")?.scoped).toBeDefined();
+  });
+
+  it("holds its server's MCP set to the department's: the company's other servers never reach the staged config", async () => {
+    const { bin } = fakeBin();
+    const { engine, pool } = engineOn();
+    const company = { command: "node", args: ["/opt/company/mcp.js"], env: { COMPANY_TOKEN: "do-not-leak" } };
+    const mcp = { mcpServers: { ...MCP.mcpServers, "company-crm": company } } as unknown as ResolvedMcpConfig;
+    expect((await engine.run(turn(bin, { resolvedMcp: mcp }))).error).toBeUndefined();
+    const server = pool.get("scoped-1")!;
+    const staged = await (await fetch(`${server.apiUrl}/test/info`, { headers: { authorization: basicAuthHeader(server.password) } })).json() as { config: { mcp: { servers: Record<string, unknown> } } };
+    expect(Object.keys(staged.config.mcp.servers)).toEqual(["hundredfold"]);
+    expect(JSON.stringify(staged.config)).not.toContain("do-not-leak");
   });
 
   it("is refused in run mode, with the reason, and nothing is started", async () => {

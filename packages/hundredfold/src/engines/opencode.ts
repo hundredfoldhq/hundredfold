@@ -19,7 +19,7 @@ import {
 import type { OpencodeMode } from "../shared/config-types.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { ScopedServerRefusal, type OpencodeServer, type OpencodeServerPool, type OpencodeServerSpec } from "./opencode-server.js";
-import { scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
+import { confinedScopedMcp, scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
 import { SCOPED_OPENCODE_MODE_PROBLEM, scopedOpencodeVersionProblem } from "./opencode-scoped.js";
 import path from "node:path";
 import type { OpencodeAccountsReader } from "./opencode-accounts.js";
@@ -796,13 +796,16 @@ function scopedSpecPart(sessionId: string | undefined): { scoped?: OpencodeServe
 
 /** What a turn needs its server started with. */
 function serverSpecFor(opts: EngineRunOpts): OpencodeServerSpec {
+  const scoped = scopedSpecPart(opts.sessionId);
+  // A scoped session's MCP set is held to its department's here once more, so the server's staged config and its read-back derive from one confined list.
+  const resolvedMcp = confinedScopedMcp(opts.resolvedMcp, scoped.scoped);
   return {
     cwd: opts.cwd || HUNDREDFOLD_HOME,
     ...(opts.bin ? { bin: opts.bin } : {}),
     ...(opts.model ? { model: opts.model } : {}),
-    ...(opts.resolvedMcp ? { resolvedMcp: opts.resolvedMcp } : {}),
+    ...(resolvedMcp ? { resolvedMcp } : {}),
     ...(opts.held ? { held: opts.held } : {}),
-    ...scopedSpecPart(opts.sessionId),
+    ...scoped,
     ...(opts.remoteHost ? { remoteHost: opts.remoteHost } : {}),
     ...(opts.remoteUser ? { remoteUser: opts.remoteUser } : {}),
     ...(opts.remoteCwd ? { remoteCwd: opts.remoteCwd } : {}),

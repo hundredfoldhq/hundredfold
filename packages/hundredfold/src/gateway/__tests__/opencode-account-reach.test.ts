@@ -98,9 +98,10 @@ describe("reachableOpencodeProviders", () => {
     expect([...await reach(configWith(), { session, employee: employee([link("go-a/alpha")]) })]).toEqual(["go-a"]);
   });
 
-  it("leaves out links a department-scoped session can never walk", async () => {
-    const found = await reach(configWith(), { session: {}, employee: employee([link("go-a/alpha")]), scope: { scoped: true, remote: false } });
-    expect([...found]).toEqual([]);
+  it("keeps the opencode links a department-scoped session walks, and leaves out ones it can never walk (a scoped session on a remote host)", async () => {
+    const chain = employee([link("go-a/alpha")]);
+    expect([...await reach(configWith(), { session: {}, employee: chain, scope: { scoped: true, remote: false } })]).toEqual(["go-a"]);
+    expect([...await reach(configWith(), { session: {}, employee: chain, scope: { scoped: true, remote: true } })]).toEqual([]);
   });
 });
 
