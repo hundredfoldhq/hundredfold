@@ -724,10 +724,13 @@ scoped agent; D is that session's binding)
     server password and an account's key stay in the 0600 files the command sources), and the config
     farm and empty opencode home are built on the host in the session's home by a POSIX `sh` script
     that refuses a base folder that is a link, is not the user's, or is open to others (mode 0700).
-    The remote user's login environment is cut to the scoped allow-list before anything is sourced
-    (`scopedLoginEnv`), the list a local scoped session's environment is cut by, so a provider key or
-    a configuration variable in the host's profile reaches nothing; the keys files then add back the
-    reach-allowed accounts' keys, and `HOME` and `XDG_DATA_HOME` stay the remote user's. The binary's
+    The serve starts from an empty environment (`env -i`) holding only those variables of the remote
+    user's login environment that the scoped allow-list names (the list a local scoped session's
+    environment is cut by, matched case-insensitively, plain shell names only, nothing unset, so a
+    readonly, dotted or function-valued entry cannot leak or stop it; the gateway's own instance,
+    address and token names are left out, since on a host they are the host's), then sources the 0600
+    files, so a provider key or a configuration variable in the host's profile reaches nothing and the
+    keys files add back the reach-allowed accounts' keys, and `HOME` and `XDG_DATA_HOME` stay the remote user's. The binary's
     version is read from the host's facts before anything is written there, the Claude-only steps
     (the folder-trust seed, `claudeMdExcludes`) are not taken, the read-back runs through the `-L`
     forward before the first prompt, and the terminal view's `opencode attach` gets the same

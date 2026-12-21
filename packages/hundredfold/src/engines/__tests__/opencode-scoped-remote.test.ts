@@ -57,6 +57,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
 });
 
 const { OpencodeServerPool, ScopedServerRefusal, basicAuthHeader, remoteServeSshArgs } = await import("../opencode-server.js");
+const { buildSshSpawnArgs, forgetRemoteFacts } = await import("../remote-stage.js");
 const { PtyLifecycleManager } = await import("../pty-lifecycle.js");
 const { clearRemoteStagingCache, prepareRemoteSession } = await import("../remote-stage.js");
 const { employeeRemoteTarget } = await import("../../shared/remote-target.js");
@@ -177,7 +178,8 @@ const accounts = (env: Record<string, string> = { OPENAI_API_KEY: KEY_SENTINEL }
   providers: () => ({}), unservedModel: () => undefined, unstaged: () => undefined, env, fingerprint: "fp", scrub: Object.keys(env),
 });
 
-describe("staging a scoped opencode session on a host", { timeout: 60_000 }, () => {
+// The remote commands run in a local POSIX shell here, which a Windows runner does not have.
+describe.skipIf(process.platform === "win32")("staging a scoped opencode session on a host", { timeout: 60_000 }, () => {
   async function stage(over: { resolvedMcp?: ResolvedMcpConfig; opencodeAccounts?: never } = {}): Promise<Staging> {
     return await prepareRemoteSession({
       target: target(), remote, facts: facts.current!, engine: "opencode", hundredfoldSessionId: SESSION, gatewayPort: 40123,
@@ -271,7 +273,7 @@ describe("staging a scoped opencode session on a host", { timeout: 60_000 }, () 
   });
 });
 
-describe("the remote serve command of a scoped session", { timeout: 60_000 }, () => {
+describe.skipIf(process.platform === "win32")("the remote serve command of a scoped session", { timeout: 60_000 }, () => {
   /** Run the real serve command under the poisoned login environment, with a binary that records the environment it was given. */
   async function runServe(scopedSession: boolean): Promise<{ env: Record<string, string>; argv: string[]; ssh: string[] }> {
     const dump = path.join(tmp, "env.dump");
@@ -288,7 +290,7 @@ describe("the remote serve command of a scoped session", { timeout: 60_000 }, ()
       gatewayPort: 40123, serverPort: 47001, localPort: 47002, pidFile: path.join(staging.sessionHome, "tmp", "opencode-server.pid"), processOptions: options,
     });
     const command = ssh.at(-1)!;
-    const res = spawnSync("sh", ["-c", command], { encoding: "utf8", env: hoisted.login, cwd: tmp });
+    const res = spawnSync("sh", ["-c", command], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: hoisted.login, cwd: tmp });
     expect(res.status, res.stderr).toBe(0);
     const env = Object.fromEntries(fs.readFileSync(dump, "utf8").split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
     return { env, argv: fs.readFileSync(`${dump}.argv`, "utf8").split("\n").filter(Boolean), ssh };
@@ -356,11 +358,63 @@ describe("the remote serve command of a scoped session", { timeout: 60_000 }, ()
 
   it("starts the server in the department's stage directory on the host", async () => {
     const { ssh } = await runServe(true);
-    expect(ssh.at(-1)).toMatch(new RegExp(`^cd '${path.join(tmp, "root", ".hundredfold-departments", "lab").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' && for v in `));
+    expect(ssh.at(-1)).toMatch(new RegExp(`^cd '${path.join(tmp, "root", ".hundredfold-departments", "lab").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' && set -- && for v in .* exec env -i "\\$@" sh -c `));
   });
 });
 
-describe("a scoped server on a host, through the pool", { timeout: 60_000 }, () => {
+const HAS_BASH = spawnSync("bash", ["-c", "exit 0"], { stdio: "ignore" }).status === 0;
+
+describe.skipIf(process.platform === "win32")("the login environment cut, under the shells a host may log in with", { timeout: 30_000 }, () => {
+  /**
+   * The real command, run as the host's login shell would run it: the shell's profile is `readonly RO_SECRET=…; export RO_SECRET`,
+   * and the login environment carries a dotted name and an exported shell function besides the keys and the allowed names.
+   */
+  function dumpUnder(shell: "sh" | "bash"): { env: Record<string, string>; hasFunction: boolean } {
+    const dump = path.join(tmp, `env-${shell}.dump`);
+    const bin = path.join(tmp, `dump-${shell}`);
+    fs.writeFileSync(bin, `#!/bin/sh\nenv > '${dump}'\nif type evil >/dev/null 2>&1; then echo has-evil > '${dump}.fn'; fi\n`, { mode: 0o755 });
+    const files = path.join(tmp, `files-${shell}.sh`);
+    fs.writeFileSync(files, "export FROM_FILE='file-value'\nexport OPENAI_API_KEY='account-key-from-file'\n");
+    const args = buildSshSpawnArgs({
+      destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: tmp, remoteEnv: { MARK: "set-inline" }, envFile: files, bin, args: ["serve"],
+      allocateTty: false, unsetRemoteEnv: ["CLAUDECODE"], scopedLoginEnv: true,
+    });
+    const command = args.at(-1)!;
+    const profile = "readonly RO_SECRET=ro-secret; export RO_SECRET; ";
+    const login = ["A.B=dotted-secret", "BASH_FUNC_evil%%=() { echo pwned; }", "OPENAI_API_KEY=login-key", "GH_TOKEN=login-token", "http_proxy=http://proxy.example.test:3128", "Lc_Time=C", "lang=C", "HUNDREDFOLD_GATEWAY_TOKEN=host-gateway-token", `PATH=${process.env.PATH ?? ""}`, `HOME=${tmp}`];
+    const res = spawnSync("env", ["-i", ...login, shell, "-c", `${profile}${command}`], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], cwd: tmp });
+    expect(res.status, `${shell}: ${res.stderr}`).toBe(0);
+    const env = Object.fromEntries(fs.readFileSync(dump, "utf8").split("\n").filter((line) => line.includes("=")).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+    return { env, hasFunction: fs.existsSync(`${dump}.fn`) };
+  }
+
+  const shells = (["sh", "bash"] as const).filter((shell) => shell !== "bash" || HAS_BASH);
+
+  it.each(shells)("under %s: carries the allowed names only, however they are spelled, and never an odd name, a function or a readonly export", (shell) => {
+    const { env, hasFunction } = dumpUnder(shell);
+    expect(env["A.B"]).toBeUndefined();
+    expect(Object.keys(env).filter((name) => name.startsWith("BASH_FUNC"))).toEqual([]);
+    expect(hasFunction).toBe(false);
+    expect(env.RO_SECRET).toBeUndefined();
+    expect(env.GH_TOKEN).toBeUndefined();
+    // The login's key is gone; the one in the environment is the staged file's.
+    expect(env.OPENAI_API_KEY).toBe("account-key-from-file");
+    expect(env.FROM_FILE).toBe("file-value");
+    expect(env.MARK).toBe("set-inline");
+    // Allowed names are matched whatever their case, as the local list is.
+    expect(env.http_proxy).toBe("http://proxy.example.test:3128");
+    expect(env.Lc_Time).toBe("C");
+    expect(env.lang).toBe("C");
+    // The gateway's own token name is the host's, never this gateway's: it is not carried.
+    expect(env.HUNDREDFOLD_GATEWAY_TOKEN).toBeUndefined();
+  });
+
+  it("does not stop on a readonly export: nothing is unset", () => {
+    for (const shell of shells) expect(() => dumpUnder(shell), shell).not.toThrow();
+  });
+});
+
+describe.skipIf(process.platform === "win32")("a scoped server on a host, through the pool", { timeout: 60_000 }, () => {
   it("is started in the stage directory, read back through the forward, and serves with the confined environment", async () => {
     const pool = newPool(() => accounts());
     const server = await pool.acquire(SESSION, spec());
@@ -410,6 +464,24 @@ describe("a scoped server on a host, through the pool", { timeout: 60_000 }, () 
     expect(refusal).toBeInstanceOf(ScopedServerRefusal);
     expect((refusal as Error).message).toMatch(/opencode 2\.0\.31 is older than 2\.0\.32/);
     expect(hoisted.commands).toEqual([]);
+    // The host's facts are cached for the gateway's life: the refusal drops them, so an upgraded opencode is seen at the next turn.
+    expect(forgetRemoteFacts).toHaveBeenCalledWith("box");
+  });
+
+  it("is refused before anything is staged when its target names a department but the session is not scoped to one", async () => {
+    const pool = newPool();
+    const { scoped: _scoped, ...unscoped } = spec();
+    const refusal = await pool.acquire(SESSION, unscoped as Spec).catch((err: unknown) => err);
+    expect(refusal).toBeInstanceOf(ScopedServerRefusal);
+    expect((refusal as Error).message).toMatch(/names a department but the session is not scoped/);
+    expect(hoisted.commands).toEqual([]);
+  });
+
+  it("is never run as a plain remote run: a launch for a target that names a department is refused", async () => {
+    const { remoteOpencodeLaunch } = await import("../opencode-launch.js");
+    await expect(remoteOpencodeLaunch({ prompt: "x", cwd: tmp, sessionId: SESSION, ...target() }, "t1", { remote, gatewayPort: 40123, disableFff: true }))
+      .rejects.toThrow(/never run as a plain remote run/);
+    expect(hoisted.commands).toEqual([]);
   });
 
   it("is refused, and stopped, when the running server reports a version below the verified one whatever the host's facts said", async () => {
@@ -437,7 +509,7 @@ describe("a scoped server on a host, through the pool", { timeout: 60_000 }, () 
   });
 });
 
-describe("a scoped remote turn and its terminal view", { timeout: 90_000 }, () => {
+describe.skipIf(process.platform === "win32")("a scoped remote turn and its terminal view", { timeout: 90_000 }, () => {
   it("runs the turn on the read-back remote server, never as a plain remote run", async () => {
     const pool = newPool();
     const engine = new OpencodeEngine({ mode: () => "server", servers: pool, remote: () => remote });

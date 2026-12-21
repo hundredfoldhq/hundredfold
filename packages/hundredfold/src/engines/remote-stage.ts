@@ -1408,7 +1408,11 @@ async function assertRemoteScopedEngineReady(destination: string, facts: RemoteF
     return;
   }
   const problem = scopedOpencodeVersionProblem(facts.opencodeVersion);
-  if (problem) throw new Error(`Refusing to stage a department-scoped opencode session on ${destination}: ${problem}`);
+  if (problem) {
+    // The facts are cached for the gateway's life; an upgrade of the host's opencode must be seen at the next spawn, not at a restart.
+    forgetRemoteFacts(destination);
+    throw new Error(`Refusing to stage a department-scoped opencode session on ${destination}: ${problem}`);
+  }
 }
 
 /** What a batch engine (pi, opencode, Muse Code) stages beyond the common base; undefined for Claude. */
@@ -1847,45 +1851,33 @@ export interface SshSpawnOpts {
    */
   localForwards?: Array<{ localPort: number; remotePort: number }>;
   /**
-   * A department-scoped session: cut the remote login environment down to the scoped allow-list
-   * ({@link scopedSessionEnvShellNames}, the list a scoped session's local environment is cut by) before anything
-   * is sourced, so the provider keys, tokens and configuration variables in the remote user's profile reach nothing
-   * the session runs. The 0600 files are sourced after it and add back the session's own values, an account's key
-   * among them; `unsetRemoteEnv` cannot do this, since it runs after the files and would remove the keys with them.
+   * A department-scoped session: the process starts from an empty environment holding only the remote login's variables the
+   * scoped allow-list names ({@link scopedLoginEnvCapture}; the list a scoped session's local environment is cut by), then
+   * sources the 0600 files, which add back the session's own values, an account's key among them. Built allow-list first, so
+   * a provider key, token or configuration variable in the remote user's profile reaches nothing, whatever its name or
+   * attributes (a readonly export, an odd name, an exported shell function); `unsetRemoteEnv` cannot do this, since it runs
+   * after the files and would remove the keys with them.
    */
   scopedLoginEnv?: boolean;
 }
 
 /**
- * A POSIX shell fragment, ending in `&&`, that unsets every exported variable the scoped allow-list does not name. Names
- * are compared in upper case, as `isScopedSessionEnvName` does. The shell's own bookkeeping (`PWD`, `OLDPWD`, `SHLVL`, `_`)
- * is kept: it holds no secret and the shell resets it. An exported function (`BASH_FUNC_x%%`) is no variable and stays.
+ * A POSIX shell fragment, ending in `&&`, that leaves the positional parameters holding `NAME=value` for every exported
+ * variable of the login environment that the scoped allow-list names, and nothing else; the command then runs under
+ * `env -i "$@"`. Names are compared case-insensitively, as `isScopedSessionEnvName` does (by pattern, with no process
+ * started per variable). Only names that are plain shell names are read at all, so a variable the shell cannot hold (a dotted
+ * name, an exported function) is never carried; nothing is unset, so a readonly variable cannot stop it. The shell's own
+ * bookkeeping (`PWD`, `OLDPWD`) is carried too: it holds no secret and the shell resets it.
  */
-export function scopedLoginEnvScrub(): string {
+export function scopedLoginEnvCapture(): string {
   const { exact, prefixes } = scopedSessionEnvShellNames();
-  const keep = [...exact, "PWD", "OLDPWD", "SHLVL", "_", ...prefixes.map((prefix) => `${prefix}*`)].join("|");
-  return `for v in $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do case "$(printf %s "$v" | tr a-z A-Z)" in ${keep}) ;; *) unset "$v" 2>/dev/null || : ;; esac; done && `;
+  const insensitive = (text: string): string => [...text].map((char) => (/[A-Za-z]/.test(char) ? `[${char.toUpperCase()}${char.toLowerCase()}]` : char)).join("");
+  const keep = [...exact, "PWD", "OLDPWD"].map(insensitive).concat(prefixes.map((prefix) => `${insensitive(prefix)}*`)).join("|");
+  return String.raw`set -- && for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do case "$v" in ${keep}) eval "if [ -n \"\${$v+x}\" ]; then set -- \"\$@\" \"$v=\${$v}\"; fi" ;; esac; done && `;
 }
 
-/**
- * Build the argv for the interactive `ssh` that carries the session.
- *
- * The flags are all load-bearing:
- *  - `-tt` forces remote PTY allocation. Passing an explicit remote command
- *    makes ssh default to NO pty, which breaks the TUI outright and with it the
- *    viewport parser that answers Claude Code's safety prompts. A batch engine
- *    passes `allocateTty: false` and gets `-T` instead — see that field.
- *  - `BatchMode=yes` keeps this key-only; there is nobody at the keyboard.
- *  - `EscapeChar=none` disables ssh's own `~`-prefixed escapes, which are
- *    otherwise live on the local PTY and could fire on transcript or paste
- *    content. Costs nothing — this is not an interactive human session.
- *  - `ExitOnForwardFailure=yes` is the important one: if the probed port was
- *    taken between probe and spawn, ssh exits immediately instead of running a
- *    session whose hooks and MCP calls can never reach the gateway. That turns
- *    a silent permanent hang — the worst failure for an unattended turn — into
- *    a fast exit the PTY watchdog already knows how to settle.
- */
-export function buildSshSpawnArgs(opts: SshSpawnOpts): string[] {
+/** The command the remote shell runs: into the working directory, the session files sourced, the agent exec'd with its environment. */
+function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const unset = (opts.unsetRemoteEnv ?? []).flatMap((key) => ["-u", key]).map(shq).join(" ");
   // The one env entry that is NOT fully quoted: `"$PATH"` has to be expanded by
   // the remote shell so the prepended directories are added to whatever that
@@ -1910,8 +1902,34 @@ export function buildSshSpawnArgs(opts: SshSpawnOpts): string[] {
     : "";
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
-  const scrub = opts.scopedLoginEnv ? scopedLoginEnvScrub() : "";
-  const remoteCommand = `cd ${shq(opts.remoteCwd)} && ${scrub}${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  const launch = `${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
+  const remoteCommand = opts.scopedLoginEnv
+    ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
+    : `cd ${shq(opts.remoteCwd)} && ${launch}`;
+  return remoteCommand;
+}
+
+/**
+ * Build the argv for the interactive `ssh` that carries the session.
+ *
+ * The flags are all load-bearing:
+ *  - `-tt` forces remote PTY allocation. Passing an explicit remote command
+ *    makes ssh default to NO pty, which breaks the TUI outright and with it the
+ *    viewport parser that answers Claude Code's safety prompts. A batch engine
+ *    passes `allocateTty: false` and gets `-T` instead — see that field.
+ *  - `BatchMode=yes` keeps this key-only; there is nobody at the keyboard.
+ *  - `EscapeChar=none` disables ssh's own `~`-prefixed escapes, which are
+ *    otherwise live on the local PTY and could fire on transcript or paste
+ *    content. Costs nothing — this is not an interactive human session.
+ *  - `ExitOnForwardFailure=yes` is the important one: if the probed port was
+ *    taken between probe and spawn, ssh exits immediately instead of running a
+ *    session whose hooks and MCP calls can never reach the gateway. That turns
+ *    a silent permanent hang — the worst failure for an unattended turn — into
+ *    a fast exit the PTY watchdog already knows how to settle.
+ */
+export function buildSshSpawnArgs(opts: SshSpawnOpts): string[] {
+  const remoteCommand = remoteLaunchCommand(opts);
   return [
     opts.allocateTty === false ? "-T" : "-tt",
     "-o", "BatchMode=yes",

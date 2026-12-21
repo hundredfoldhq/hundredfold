@@ -9,7 +9,7 @@ import path from "node:path";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { resolveBin } from "../shared/resolve-bin.js";
-import { assertRemoteTarget, isRemoteTarget } from "../shared/remote-target.js";
+import { assertRemoteTarget, isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { RemoteTarget, ResolvedMcpConfig, SessionRemoteTarget } from "../shared/types.js";
 import type { OpencodeMode, OpencodeServerConfig, RemoteExecutionConfig } from "../shared/config-types.js";
 import { LOCAL_HOST_KEY, type PtyHandle, type PtyLifecycleManager } from "./pty-lifecycle.js";
@@ -375,7 +375,12 @@ async function localServerApi(bin: string, spec: OpencodeServerSpec, knownApi: O
  * keyed on it, and a target that lost it would be staged as an unscoped remote session, with the company's files linked in.
  */
 function scopedSpecConfined(spec: OpencodeServerSpec): OpencodeServerSpec {
-  if (spec.scoped && isRemoteTarget(spec) && spec.remoteDepartment !== spec.scoped.department) {
+  if (!isRemoteTarget(spec)) return spec;
+  // Staging follows the target's department, the read-back and the version check follow the session's scope: the two must name the same one.
+  if (spec.remoteDepartment && !spec.scoped) {
+    throw new ScopedServerRefusal("its remote target names a department but the session is not scoped to one, so the server would be staged confined and never read back");
+  }
+  if (spec.scoped && spec.remoteDepartment !== spec.scoped.department) {
     throw new ScopedServerRefusal("its remote target does not name the session's department, so the host's copy of the department's stage directory cannot be used");
   }
   return spec;
@@ -1064,7 +1069,11 @@ export class OpencodeServerPool {
     if (!readiness.ready) throw new Error(`remote host not ready: ${readiness.reason}`);
     // A scoped server's binary is held to the version its confinement was verified on, from the host's facts, before anything is written there.
     const tooOld = spec.scoped ? scopedOpencodeVersionProblem(readiness.facts.opencodeVersion) : undefined;
-    if (tooOld) throw new ScopedServerRefusal(tooOld);
+    if (tooOld) {
+      // The host's facts are cached for the gateway's life: an upgrade of its opencode must be seen at the next turn, not at a restart.
+      forgetRemoteFacts(sshDestination(spec));
+      throw new ScopedServerRefusal(tooOld);
+    }
     const staging = await prepareRemoteSession({
       target: spec,
       remote: remote!,

@@ -37,13 +37,14 @@ afterEach(() => {
 });
 
 function run(args: string[], env: Record<string, string> = {}): { code: number | null; stdout: string; stderr: string } {
-  const res = spawnSync("sh", ["-c", SCOPED_OPENCODE_DIRS_SCRIPT, "sh", ...args], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: tmp, ...env } });
+  const res = spawnSync("sh", ["-c", SCOPED_OPENCODE_DIRS_SCRIPT, "sh", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH ?? "", HOME: tmp, ...env } });
   return { code: res.status, stdout: res.stdout, stderr: res.stderr };
 }
 
 const mode = (file: string): number => fs.lstatSync(file).mode & 0o777;
 
-describe("the scoped opencode folders on a host", () => {
+// The script is POSIX `sh`, run for real: there is no such shell on a Windows runner.
+describe.skipIf(process.platform === "win32")("the scoped opencode folders on a host", () => {
   it("makes its base 0700 when absent, links every entry of the real config home but `opencode`, and leaves `opencode` an empty folder", () => {
     const res = run([base, config]);
     expect(res.stderr).toBe("");

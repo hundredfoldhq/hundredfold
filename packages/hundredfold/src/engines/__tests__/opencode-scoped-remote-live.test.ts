@@ -96,7 +96,7 @@ function skill(dir: string, name: string): void {
   write(path.join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: marker skill ${name}\n---\nbody ${name}\n`);
 }
 
-describe.skipIf(!RUN)("a department-scoped opencode server on a remote host, live", () => {
+describe.skipIf(!RUN || process.platform === "win32")("a department-scoped opencode server on a remote host, live", () => {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "scoped-remote-live-")));
   const hostHome = path.join(base, "host");
   const config = path.join(hostHome, ".config");
@@ -177,7 +177,7 @@ describe.skipIf(!RUN)("a department-scoped opencode server on a remote host, liv
     skill(path.join(home, "skills"), SKILLS.allowed);
     fs.writeFileSync(mockLog, "");
     mock = spawn(process.execPath, [MOCK], { env: { ...process.env, MOCK_PORT: String(port), MOCK_LOG: mockLog }, stdio: "ignore" });
-    const version = parseOpencodeVersion(execFileSync(BIN, ["--version"], { encoding: "utf8" }));
+    const version = parseOpencodeVersion(execFileSync(BIN, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
     registry.facts = {
       home: hostHome, stageDir: path.join(hostHome, ".hundredfold-remote-stage"), nodeBin: process.execPath, opencodeBin: BIN,
       ...(version ? { opencodeVersion: version } : {}), hundredfoldVersion: "0.0.0", entryDir: path.join(hostHome, "entry"),

@@ -354,6 +354,9 @@ export async function remoteOpencodeLaunch(
   trackingId: string,
   ctx: OpencodeProcessOptions & { remote: RemoteExecutionConfig | undefined; gatewayPort: number; accounts?: OpencodeAccountStaging },
 ): Promise<OpencodeLaunchPlan> {
+  // A plain `run` cannot be read back, and this launch builds the unscoped environment: a target naming a department never gets here
+  // (the engine refuses a scoped turn before it), and if one does it stops rather than run unconfined.
+  if (opts.remoteDepartment) throw new Error("a department-scoped opencode session is never run as a plain remote run: only a server is read back before it is used");
   assertRemoteTarget(opts, ctx.remote);
   // Without a real gateway port the reverse forward would be built as
   // `-R <n>:127.0.0.1:0`, and the hundredfold toolset would answer every call into
