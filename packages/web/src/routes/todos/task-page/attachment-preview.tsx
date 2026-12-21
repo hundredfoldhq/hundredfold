@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { FileTypeIcon } from "@/lib/file-type-icon"
-import { gatewayFileKind } from "@/lib/gateway-file-kind"
-import { usePdfThumbnail } from "@/lib/pdf/use-pdf-thumbnail"
 import { Play, X } from "@/components/ui/icon"
 import { ImageLightbox, type ImageLightboxItem } from "@/components/ui/image-lightbox"
 import { VideoPlayer } from "@/components/ui/video-player"
@@ -31,13 +28,8 @@ export function isVideoMime(mime: string): boolean {
   return mime.startsWith("video/")
 }
 
-/** A PDF is previewed by its first page, drawn here (see `lib/pdf/pdf-thumbnail.ts`); it opens in the PDF viewer, on its own. */
-export function isPdfAttachment(attachment: WorkItemAttachmentWire): boolean {
-  return gatewayFileKind(attachment.mime, attachment.filename) === "pdf"
-}
-
 export interface AttachmentPreview {
-  /** Bytes we still believe in — false once the browser failed an image's URL, or the first page of a PDF could not be drawn. */
+  /** Image bytes we still believe in — false once the browser failed the URL. */
   canPreview: (attachment: WorkItemAttachmentWire) => boolean
   open: (attachment: WorkItemAttachmentWire, gallery: WorkItemAttachmentWire[], opener: HTMLElement) => void
   fail: (attachment: WorkItemAttachmentWire) => void
@@ -67,7 +59,7 @@ export function useAttachmentPreview(): AttachmentPreview {
   }
 
   return {
-    canPreview: (attachment) => isVideoMime(attachment.mime) || ((isImageMime(attachment.mime) || isPdfAttachment(attachment)) && !broken.has(attachment.id)),
+    canPreview: (attachment) => isVideoMime(attachment.mime) || (isImageMime(attachment.mime) && !broken.has(attachment.id)),
     open: (attachment, gallery, target) => {
       const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename, attachment.mime)
       if (file && isImageMime(attachment.mime)) {
@@ -75,8 +67,6 @@ export function useAttachmentPreview(): AttachmentPreview {
         rememberGallery(gallery.filter((member) => isImageMime(member.mime)).flatMap((member) => gatewayFileRef(api.workItemAttachmentUrl(member.workItemId, member.id), member.filename, member.mime) ?? []))
       }
       if (file && openFile(file)) return
-      // A PDF has no lightbox: where there is no viewer to open it in, the row beneath is the way to it.
-      if (isPdfAttachment(attachment)) return
       opener.current = target
       setActive({ attachment, gallery })
     },
@@ -100,7 +90,7 @@ export function AttachmentTile({
   meta,
   action,
   dense,
-  landscape,
+  fill,
   testId,
 }: {
   attachment: WorkItemAttachmentWire
@@ -112,60 +102,47 @@ export function AttachmentTile({
   action?: ReactNode
   /** Feed chips are fixed-width and caption-light; item tiles fill their cell. */
   dense?: boolean
-  /** The Files tab's preview: a fixed-width box at the golden ratio that never shrinks, so a row of them scrolls instead of squeezing. */
-  landscape?: boolean
+  /** The Files tab's card: the picture fills whatever box the card gives it, and the card draws the title and controls over it, so the tile adds no caption. */
+  fill?: boolean
   testId?: string
 }) {
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
   const video = isVideoMime(attachment.mime)
-  const pdf = isPdfAttachment(attachment)
   const [posterFailed, setPosterFailed] = useState(false)
   // The thumbnail through the transport: in the native shell a bare <img src> asks the bundle's own origin for it.
-  // A PDF has none from the gateway: its first page is drawn here, so it asks for nothing.
-  const thumb = useGatewayMediaSrc(pdf ? undefined : video ? `${url}?poster=1` : `${url}?thumb=1`)
-  const button = useRef<HTMLButtonElement>(null)
-  const page = usePdfThumbnail({ enabled: pdf, url, size: attachment.bytes, target: button, fallbackWidth: dense ? 118 : 208 })
+  const thumb = useGatewayMediaSrc(video ? `${url}?poster=1` : `${url}?thumb=1`)
   const failThumb = useRef<() => void>(() => {})
   failThumb.current = () => video ? setPosterFailed(true) : preview.fail(attachment)
   useEffect(() => {
-    if (thumb.failed || page.status === "failed") failThumb.current()
-  }, [thumb.failed, page.status])
-  // The tile's box, whatever it holds: the loading icon and the picture are the same size, so nothing moves when the page arrives.
-  const box = landscape ? "aspect-[1.618/1]" : dense ? "h-[70px]" : "aspect-[3/2]"
+    if (thumb.failed) failThumb.current()
+  }, [thumb.failed])
   return (
-    <div className={`group/tile relative ${landscape ? "w-[min(208px,72vw)] flex-none snap-start" : dense ? "w-[118px]" : ""}`}>
+    <div className={`group/tile relative ${fill ? "h-full w-full" : dense ? "w-[118px]" : ""}`}>
       <button
-        ref={button}
         type="button"
         data-testid={testId ?? `attachment-tile-${attachment.id}`}
         aria-label={`${video ? "Play" : "Preview"} ${attachment.filename}`}
-        data-pdf-thumbnail={pdf ? page.status : undefined}
         onClick={(event) => preview.open(attachment, gallery, event.currentTarget)}
-        className={`focus-outline block w-full overflow-hidden rounded-[14px] bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
-          dense ? "shadow-[var(--shadow-ambient)]" : ""
+        className={`focus-outline block w-full overflow-hidden bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
+          fill ? "h-full rounded-none" : `rounded-[14px] ${dense ? "shadow-[var(--shadow-ambient)]" : ""}`
         }`}
       >
-        {pdf && page.status !== "ready" ? (
-          <span aria-hidden className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${box}`}>
-            <FileTypeIcon mime={attachment.mime} name={attachment.filename} size={dense ? 20 : 28} aria-hidden />
-          </span>
-        ) : video && posterFailed ? (
+        {video && posterFailed ? (
           <span
             role="img"
             aria-label={`${attachment.filename} preview unavailable`}
-            className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${box}`}
+            className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${fill ? "h-full" : dense ? "h-[70px]" : "aspect-[3/2]"}`}
           >
             <Play size={dense ? 20 : 26} filled aria-hidden className="ml-0.5" />
           </span>
         ) : (
           <img
-            src={pdf ? (page.status === "ready" ? page.src : undefined) : thumb.src}
+            src={thumb.src}
             alt={video ? `${attachment.filename} preview` : attachment.filename}
             loading="lazy"
             decoding="async"
             onError={() => video ? setPosterFailed(true) : preview.fail(attachment)}
-            // A document's thumbnail is its top: the part of page 1 a reader knows it by.
-            className={`block w-full object-cover ${pdf ? "object-top bg-[var(--bg-tertiary)] " : ""}${box}`}
+            className={`block w-full object-cover ${fill ? "h-full" : dense ? "h-[70px]" : "aspect-[3/2]"}`}
           />
         )}
         {video && !posterFailed && (
@@ -173,7 +150,7 @@ export function AttachmentTile({
             <Play size={16} filled aria-hidden className="ml-0.5" />
           </span>
         )}
-        <span
+        {!fill && <span
           data-testid={`attachment-caption-${attachment.id}`}
           aria-hidden
           className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-col bg-gradient-to-t from-[var(--overlay)] to-transparent opacity-0 transition-opacity duration-150 group-focus-within/tile:opacity-100 [@media(hover:hover)]:group-hover/tile:opacity-100 ${
@@ -188,7 +165,7 @@ export function AttachmentTile({
               {meta}
             </span>
           )}
-        </span>
+        </span>}
       </button>
       {action}
     </div>

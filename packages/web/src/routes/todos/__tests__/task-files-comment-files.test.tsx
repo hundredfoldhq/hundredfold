@@ -47,13 +47,12 @@ afterEach(() => {
 })
 
 describe("the Files tab with comment files", () => {
-  it("lists files that are all on comments: each on its own row, the image also previewed in the strip", () => {
+  it("lists files that are all on comments: each on its own card, a picture as its preview and any other file as an openable link", () => {
     show([shot, notes])
     expect(screen.queryByTestId("attachment-strip")).toBeNull()
     const group = screen.getByTestId("attachment-comment-files")
-    expect(within(group).getByTestId("attachment-chip-wia_000000000001")).toBeTruthy()
+    expect(within(group).getByTestId("attachment-tile-wia_000000000001")).toBeTruthy()
     expect(within(group).getByTestId("attachment-chip-wia_000000000002").getAttribute("href")).toBe("/api/work-items/TSK-1/attachments/wia_000000000002")
-    expect(within(screen.getByTestId("attachment-previews")).getByTestId("attachment-tile-wia_000000000001")).toBeTruthy()
   })
 
   it("tells the Todo's own files from comment files, and each comment file leads to its comment", () => {

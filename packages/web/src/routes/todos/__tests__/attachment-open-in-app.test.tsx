@@ -137,19 +137,11 @@ describe("a Todo's attachments", () => {
   })
 
   it("open a comment's file in the viewer too", () => {
-    const notes = attachment("wia_00000000000e", { filename: "notes.md", mime: "text/markdown" })
-    setup(<AttachmentChips attachments={[notes]} workItemId="TSK-1" />)
-    const chip = screen.getByTestId("comment-attachment-wia_00000000000e")
+    setup(<AttachmentChips attachments={[pdf]} workItemId="TSK-1" />)
+    const chip = screen.getByTestId("comment-attachment-wia_000000000001")
     expect(chip.getAttribute("download")).toBeNull()
     expect(fireEvent.click(chip)).toBe(false)
     expect(screen.getByTestId("where").textContent).toContain("/view?src=")
-  })
-
-  it("open a comment's PDF, shown as a tile, in the viewer on its own", () => {
-    setup(<AttachmentChips attachments={[pdf, shot]} workItemId="TSK-1" />)
-    fireEvent.click(screen.getByTestId("comment-attachment-wia_000000000001"))
-    expect(screen.getByTestId("where").textContent).toBe("/view?src=%2Fapi%2Fwork-items%2FTSK-1%2Fattachments%2Fwia_000000000001&name=spec.pdf")
-    expect(galleryOf({ url: urlOf("wia_000000000001"), name: "spec.pdf" })).toHaveLength(1)
   })
 
   it("show their thumbnails through the native transport, where the page cannot reach the gateway origin itself", async () => {

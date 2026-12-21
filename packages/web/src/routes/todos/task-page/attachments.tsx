@@ -2,22 +2,18 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useOpenGatewayFile } from "@/components/chat/file-open-context"
 import { gatewayFileRef } from "@/lib/gateway-file"
 import { Paperclip, Trash2 } from "@/components/ui/icon"
-import { FileTypeIcon } from "@/lib/file-type-icon"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { useFileDrop } from "@/hooks/use-file-drop"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle, preloadDialogPopup } from "@/components/ui/dialog"
 import { FileDropOverlay } from "@/components/ui/file-drop-overlay"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
-import { AttachmentTile, useAttachmentPreview } from "./attachment-preview"
+import { useAttachmentPreview } from "./attachment-preview"
+import { AttachmentCard, formatBytes } from "./attachment-card"
 
-/* The Files tab: a paperclip that opens the picker, a strip of previews, and
- * one full-width row per file with its whole name. The strip holds the images
- * and videos at the golden ratio and scrolls sideways when there are many, so a
- * preview is never squeezed to fit; the rows below are the list, and the way to
- * name, open and remove a file. Every file of the Todo is listed: those attached
- * to it directly, then those its comments carry, each of which says so and leads
- * back to its comment. */
+/* The Files tab: a paperclip that opens the picker, then one full-width card per file (attachment-card.tsx), the
+ * file's own preview with its title, Save and Remove laid over it. Every file of the Todo is listed: those
+ * attached to it directly, then those its comments carry, each of which says so and leads back to its comment. */
 
 /* The other way in: the whole detail surface takes a file drag, so a drop on
  * any tab or on the props rail attaches exactly as the paperclip does. Drags that carry no files — a sub-task
@@ -49,11 +45,7 @@ export function AttachmentDropSurface({
 /** The confirmation is a lazy popup: fetch it as the pointer, focus or a touch reaches the control, so it is there by the press. */
 const warmConfirm = () => void preloadDialogPopup().catch(() => {})
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
+export { formatBytes }
 
 /** The files the tab lists as current — item and comment level alike, superseded versions left out. The tab badge shows this number. */
 export function currentFileCount(attachments: WorkItemAttachmentWire[]): number {
@@ -97,7 +89,8 @@ export function AttachmentsSection({
 
   // A member can add to a Todo they can comment on, but the gateway has no member route that removes a file.
   // Always visible: a control that appears on hover does not exist on a phone. It asks before it removes.
-  const removeButton = (attachment: WorkItemAttachmentWire) => !operatorControls ? null : (
+  // On a card it is a round button over the preview; in the earlier-versions list it is a plain icon.
+  const removeButton = (attachment: WorkItemAttachmentWire, tone: "picture" | "surface" | "plain" = "plain") => !operatorControls ? null : (
     <button
       type="button"
       aria-label={`Remove ${attachment.filename}`}
@@ -106,61 +99,54 @@ export function AttachmentsSection({
       onPointerEnter={warmConfirm}
       onFocus={warmConfirm}
       onTouchStart={warmConfirm}
-      className="focus-outline grid size-11 flex-none place-items-center rounded-md text-[var(--text-quaternary)] outline-none hover:text-[var(--text-secondary)] min-[701px]:size-9"
+      className={`focus-outline pointer-events-auto grid size-11 flex-none place-items-center outline-none transition-colors min-[701px]:size-9 ${
+        tone === "picture"
+          ? "rounded-full bg-[var(--scrim)] text-white hover:bg-[var(--scrim)]/80"
+          : tone === "surface"
+            ? "rounded-full bg-[var(--fill-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            : "rounded-md text-[var(--text-quaternary)] hover:text-[var(--text-secondary)]"
+      }`}
     >
       <Trash2 size={14} aria-hidden />
     </button>
   )
 
-  const commentLink = (attachment: WorkItemAttachmentWire) => {
+  const commentLink = (attachment: WorkItemAttachmentWire, onPicture = false) => {
     const commentId = attachment.commentId
     if (commentId === null) return null
     const label = "From a comment"
+    const ink = onPicture ? "text-white" : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
     return onOpenComment ? (
       <button
         type="button"
         data-testid={`attachment-comment-link-${attachment.id}`}
         aria-label={`Go to the comment that carries ${attachment.filename}`}
         onClick={() => onOpenComment(commentId)}
-        className="focus-outline rounded text-[11.5px] font-medium text-[var(--text-tertiary)] underline-offset-2 outline-none hover:text-[var(--text-primary)] hover:underline max-[700px]:min-h-[34px]"
+        className={`focus-outline rounded text-[11.5px] font-medium underline underline-offset-2 outline-none max-[700px]:min-h-[34px] ${ink}`}
       >
         {label}
       </button>
     ) : (
-      <span className="text-[11.5px] text-[var(--text-quaternary)]">{label}</span>
+      <span className="text-[11.5px]">{label}</span>
     )
   }
 
-  // One file, one full-width row: its type, its whole name (long names wrap, never clip), its size, and where it came from.
-  const renderRow = (attachment: WorkItemAttachmentWire) => (
-    <li
-      key={attachment.id}
-      data-testid={`attachment-row-${attachment.id}`}
-      className="flex w-full min-w-0 items-center gap-3 rounded-[10px] bg-[var(--fill-tertiary)] py-1.5 pl-3 pr-1 shadow-[var(--shadow-ambient)]"
-    >
-      <span className="grid size-7 flex-none place-items-center rounded-[8px] bg-[var(--fill-secondary)] text-[var(--text-tertiary)]">
-        <FileTypeIcon mime={attachment.mime} name={attachment.filename} size={14} aria-hidden />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col py-0.5">
-        <a
-          href={api.workItemAttachmentUrl(attachment.workItemId, attachment.id)}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(event) => openAttachment(attachment, event)}
-          data-testid={`attachment-chip-${attachment.id}`}
-          aria-label={`Open ${attachment.filename}`}
-          className="focus-outline min-w-0 rounded-md text-[13px] font-medium text-[var(--text-primary)] outline-none [overflow-wrap:anywhere]"
-        >
-          {attachment.filename}
-        </a>
-        <span className="flex flex-wrap items-center gap-x-2 text-[11.5px] text-[var(--text-quaternary)]">
-          <span data-testid={`attachment-size-${attachment.id}`}>{formatBytes(attachment.bytes)}</span>
-          {commentLink(attachment)}
-        </span>
-      </div>
-      {removeButton(attachment)}
-    </li>
-  )
+  // One file, one full-width card: the file's own preview with its whole name, size and source over it.
+  const renderCard = (attachment: WorkItemAttachmentWire) => {
+    const hasPicture = preview.canPreview(attachment)
+    return (
+      <AttachmentCard
+        key={attachment.id}
+        attachment={attachment}
+        preview={preview}
+        gallery={previewable}
+        previewable={hasPicture}
+        open={(event) => openAttachment(attachment, event)}
+        remove={removeButton(attachment, hasPicture ? "picture" : "surface")}
+        source={commentLink(attachment, hasPicture)}
+      />
+    )
+  }
 
   return (
     <section data-testid="task-attachments" className="mt-2 flex flex-col gap-3">
@@ -178,29 +164,16 @@ export function AttachmentsSection({
           </Button>
         </div>
       )}
-      {previewable.length > 0 && (
-        <div
-          role="region"
-          aria-label="Previews"
-          tabIndex={0}
-          data-testid="attachment-previews"
-          className="focus-outline -mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 outline-none"
-        >
-          {previewable.map((attachment) => (
-            <AttachmentTile key={attachment.id} attachment={attachment} preview={preview} gallery={previewable} landscape />
-          ))}
-        </div>
-      )}
       {itemLevel.length > 0 && (
-        <ul data-testid="attachment-strip" className="flex w-full min-w-0 flex-col gap-2">
-          {itemLevel.map((attachment) => renderRow(attachment))}
+        <ul data-testid="attachment-strip" className="flex w-full min-w-0 flex-col gap-3">
+          {itemLevel.map((attachment) => renderCard(attachment))}
         </ul>
       )}
       {commentLevel.length > 0 && (
         <div data-testid="attachment-comment-files" className="flex w-full min-w-0 flex-col gap-2">
           <h3 className="text-[11.5px] font-semibold uppercase tracking-wide text-[var(--text-quaternary)]">From comments</h3>
-          <ul className="flex w-full min-w-0 flex-col gap-2">
-            {commentLevel.map((attachment) => renderRow(attachment))}
+          <ul className="flex w-full min-w-0 flex-col gap-3">
+            {commentLevel.map((attachment) => renderCard(attachment))}
           </ul>
         </div>
       )}
