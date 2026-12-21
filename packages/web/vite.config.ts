@@ -153,7 +153,10 @@ export default defineConfig(() => {
         // The plugin SDK is a specifier, not a package: a real package would
         // need its own build and its own React peer, and the singleton the SDK
         // exists to guarantee is exactly what a second React copy would break.
-        '@hundredfold/plugin-sdk': path.resolve(__dirname, 'src/plugins/sdk/index.ts'),
+        '@hundredfold/plugin-sdk': path.resolve(__dirname, 'src/apps/sdk/index.ts'),
+        // The app SDK, a specifier for the same reason: an app's page imports it and lands on the dashboard's own
+        // React, so it is the plugin barrel's UI and host halves plus shared data and the page links.
+        '@hundredfold/app': path.resolve(__dirname, 'src/apps/sdk/app.ts'),
         // This one resolves at build time: the module is runtime code the bundle
         // really carries. It is a pure leaf with an empty import list, which is
         // what keeps that safe with no polyfills.

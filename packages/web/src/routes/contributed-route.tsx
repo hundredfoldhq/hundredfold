@@ -17,7 +17,7 @@ import { ContributionOutlet } from '@/contrib/slot'
 import { AREAS, type ResolvedContribution } from '@/contrib/types'
 import { useContributions } from '@/contrib/use-contributions'
 import { diskPluginsSettled, subscribeDiskPluginsSettled } from '@/plugins/disk-plugins'
-import { RouteParamsProvider } from '@/plugins/sdk/route-params'
+import { RouteParamsProvider } from '@/apps/sdk/route-params'
 
 /** What a `routes` contribution declares. The element itself comes from
  *  `render()`, like every other UI contribution. */

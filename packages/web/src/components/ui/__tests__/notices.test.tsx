@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearNoticeSink, raiseNotice } from '@/lib/notices'
-import { clearHostBridge, hostNotificationSink } from '@/plugins/sdk/host-bridge'
+import { clearHostBridge, hostNotificationSink } from '@/apps/sdk/host-bridge'
 import { Notices } from '../notices'
 
 function pluginNotice(title: string) {

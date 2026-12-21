@@ -20,7 +20,7 @@ import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
-import { PluginHostBridge } from "@/plugins/sdk/plugin-host-bridge"
+import { PluginHostBridge } from "@/apps/sdk/plugin-host-bridge"
 import { DiskPluginsBridge } from "@/plugins/disk-plugins-bridge"
 
 // A board member's whole app, loaded only for one: the operator's bundle never carries it.
