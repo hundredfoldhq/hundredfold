@@ -1,5 +1,5 @@
 import type { PDFDocumentProxy, PDFWorker } from "pdfjs-dist"
-import { createRangeTransport, openPdfBytes, RANGE_CHUNK_BYTES, type PdfSource, type RangeTransportClass } from "@/lib/pdf/range-transport"
+import { createRangeTransport, openPdfBytes, RANGE_CHUNK_BYTES, type PdfBytes, type PdfSource, type RangeTransportClass } from "@/lib/pdf/range-transport"
 import { PdfSourceError } from "@/lib/pdf/pdf-failure"
 import { installPdfPolyfills } from "@/lib/pdf/polyfills"
 
@@ -24,15 +24,40 @@ function loadLibrary(): Promise<PdfJs> {
 }
 
 let sharedWorker: PDFWorker | null = null
+/**
+ * When each worker has started. pdf.js's own `worker.promise` resolves as soon as a worker is handed over as a port,
+ * whether or not its script ever ran, so it cannot say. A worker that started posts its `ready` message as its script
+ * loads; one whose script could not be fetched or run fires `error` instead.
+ */
+const workerStarts = new WeakMap<PDFWorker, Promise<void>>()
 
 /** The one worker every document shares: a module worker of the app's own origin, so the shell's CSP (`worker-src 'self'`) allows it. */
 function workerOf(lib: PdfJs): PDFWorker {
   if (!sharedWorker || sharedWorker.destroyed) {
     const port = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" })
+    const started = new Promise<void>((resolve, reject) => {
+      port.addEventListener("message", () => resolve(), { once: true })
+      port.addEventListener("error", (event) => reject(new Error(event.message || "The PDF worker failed to start")), { once: true })
+    })
+    // Heard by whoever opens a document on this worker; a worker nobody has used yet is not an unhandled rejection.
+    started.catch(() => {})
     // The typings declare `port` as null; the library takes the Worker.
     sharedWorker = new lib.PDFWorker({ port: port as unknown as null })
+    workerStarts.set(sharedWorker, started)
   }
   return sharedWorker
+}
+
+/** A promise that rejects with an `AbortError` when `signal` aborts, and the way to stop listening once it no longer matters. */
+function whenAborted(signal: AbortSignal): { aborted: Promise<never>; stop: () => void } {
+  let onAbort = () => {}
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(new DOMException("The PDF was closed before it opened", "AbortError"))
+    if (signal.aborted) onAbort()
+    else signal.addEventListener("abort", onAbort, { once: true })
+  })
+  aborted.catch(() => {})
+  return { aborted, stop: () => signal.removeEventListener("abort", onAbort) }
 }
 
 /**
@@ -74,18 +99,36 @@ export async function loadPdf(source: PdfSource, signal: AbortSignal, onTranspor
   const [lib, bytes] = await Promise.all([loadLibrary(), openPdfBytes(source, signal)])
   // Aborted while the library was still loading: no listener added now would ever fire, so nothing is opened.
   if (signal.aborted) throw new DOMException("The PDF was closed before it opened", "AbortError")
+  const { aborted, stop } = whenAborted(signal)
+  try {
+    return await openDocument(lib, bytes, signal, onTransportError, aborted)
+  } finally {
+    stop()
+  }
+}
+
+/** Rejects, as the load itself, with whatever a range read reports while the document opens: pdf.js has no error channel on a range, and would wait for the bytes for ever. */
+function transportFailure(onTransportError: (error: unknown) => void): { failed: Promise<never>; report: (error: unknown) => void } {
+  let fail: (error: unknown) => void = () => {}
+  const failed = new Promise<never>((_, reject) => { fail = reject })
+  failed.catch(() => {})
+  return { failed, report: (error) => { fail(error); onTransportError(error) } }
+}
+
+async function openDocument(lib: PdfJs, bytes: PdfBytes, signal: AbortSignal, onTransportError: (error: unknown) => void, aborted: Promise<never>): Promise<PdfLoad> {
   const worker = workerOf(lib)
   try {
-    await worker.promise
+    await Promise.race([workerStarts.get(worker), aborted])
   } catch (error) {
+    if (signal.aborted) throw error
     dropWorker(worker)
     throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)
   }
-  if (signal.aborted) throw new DOMException("The PDF was closed before it opened", "AbortError")
+  const { failed, report } = transportFailure(onTransportError)
   const base = dataBase(lib.version)
   const input = bytes.whole
     ? { data: bytes.initial }
-    : { range: createRangeTransport(lib.PDFDataRangeTransport as unknown as RangeTransportClass, bytes, signal, onTransportError) as InstanceType<typeof lib.PDFDataRangeTransport>, length: bytes.length }
+    : { range: createRangeTransport(lib.PDFDataRangeTransport as unknown as RangeTransportClass, bytes, signal, report) as InstanceType<typeof lib.PDFDataRangeTransport>, length: bytes.length }
   const task = lib.getDocument({
     ...input,
     worker,
@@ -105,14 +148,15 @@ export async function loadPdf(source: PdfSource, signal: AbortSignal, onTranspor
   const destroy = () => { void task.destroy().catch(() => {}) }
   signal.addEventListener("abort", destroy, { once: true })
   try {
-    const doc = await task.promise
+    // The load ends with the document, with the first failure of a range read, or with the abort: whichever comes first.
+    const doc = await Promise.race([task.promise, failed, aborted])
     // A file with no pages has nothing to show: the viewer would wait for a first page that never comes.
     if (doc.numPages < 1) throw new PdfSourceError("unreadable", "The PDF has no pages")
     return { doc, destroy }
   } catch (error) {
     signal.removeEventListener("abort", destroy)
     destroy()
-    // Whatever the failure, the worker stays: it is only dropped, above, when it is the worker that failed.
+    // Whatever the failure, the worker stays: it is only dropped, above, when it is the worker that failed to start.
     throw error
   }
 }

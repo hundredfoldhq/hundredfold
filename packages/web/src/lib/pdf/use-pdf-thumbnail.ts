@@ -41,7 +41,8 @@ function whenOnScreen(element: Element, settled: () => boolean, start: () => Abo
   let controller: AbortController | null = null
   const observer = new IntersectionObserver((entries) => {
     if (settled()) return
-    const visible = entries.some((entry) => entry.isIntersecting)
+    // The last entry is the card's current state: a batch can hold an earlier one that has since been undone.
+    const visible = entries[entries.length - 1]?.isIntersecting === true
     if (visible && !controller) controller = start()
     // Left the screen before it was drawn: it is taken off the queue, or stopped, and starts again if the tile returns.
     if (!visible && controller) {

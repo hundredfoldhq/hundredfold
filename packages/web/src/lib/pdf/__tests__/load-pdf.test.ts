@@ -9,21 +9,15 @@ const lib = vi.hoisted(() => {
     abort() {}
   }
   const workers: PDFWorker[] = []
-  const nextWorkerStart: { failure: Error | null } = { failure: null }
+  // As in pdf.js 6, a worker handed over as a port is ready at once, whether or not its script ever ran.
   class PDFWorker {
     destroyed = false
-    promise: Promise<void>
-    constructor(readonly options: { port: unknown }) {
-      const failure = nextWorkerStart.failure
-      nextWorkerStart.failure = null
-      this.promise = failure ? Promise.reject(failure) : Promise.resolve()
-      this.promise.catch(() => {})
-      workers.push(this)
-    }
+    promise = Promise.resolve()
+    constructor(readonly options: { port: unknown }) { workers.push(this) }
     get port() { return this.options.port }
     destroy() { this.destroyed = true }
   }
-  return { getDocument, destroyTask, PDFDataRangeTransport, PDFWorker, workers, nextWorkerStart, version: '9.9.9' }
+  return { getDocument, destroyTask, PDFDataRangeTransport, PDFWorker, workers, version: '9.9.9' }
 })
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => lib)
 
@@ -34,8 +28,21 @@ vi.mock('@/lib/pdf/range-transport', async (importOriginal) => ({
 }))
 
 import { loadPdf } from '@/lib/pdf/load-pdf'
+import { PdfSourceError } from '@/lib/pdf/pdf-failure'
 
-class FakeWorker { constructor(readonly url: URL, readonly options: unknown) {} }
+/** What the next `Worker` does as its script loads: posts its first message (started), fires `error` (could not start), or does neither (still loading). */
+const nextWorker: { start: 'ready' | 'error' | 'silent' } = { start: 'ready' }
+class FakeWorker extends EventTarget {
+  constructor(readonly url: URL, readonly options: unknown) {
+    super()
+    const start = nextWorker.start
+    nextWorker.start = 'ready'
+    queueMicrotask(() => {
+      if (start === 'ready') this.dispatchEvent(new Event('message'))
+      else if (start === 'error') this.dispatchEvent(Object.assign(new Event('error'), { message: 'The worker script could not be loaded' }))
+    })
+  }
+}
 const ranged = () => ({ length: 5_000_000, initial: new Uint8Array(10), whole: false, read: async () => new Uint8Array(1) })
 const source = { url: '/api/files/p1', size: 5_000_000, ranges: true as const }
 
@@ -140,7 +147,7 @@ describe('opening a document with pdf.js', () => {
     await loadPdf(source, new AbortController().signal, () => {})
     lib.workers.at(-1)!.destroy()
     const before = lib.workers.length
-    lib.nextWorkerStart.failure = new Error('The worker could not start')
+    nextWorker.start = 'error'
     lib.getDocument.mockClear()
     await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toMatchObject({ name: 'PdfSourceError', kind: 'network' })
     expect(lib.workers).toHaveLength(before + 1)
@@ -149,5 +156,48 @@ describe('opening a document with pdf.js', () => {
     await loadPdf(source, new AbortController().signal, () => {})
     expect(lib.workers).toHaveLength(before + 2)
     expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
+  })
+
+  it('does not wait for ever on a worker that has neither started nor failed: an abort ends the load', async () => {
+    lib.workers.at(-1)!.destroy()
+    nextWorker.start = 'silent'
+    const controller = new AbortController()
+    const load = loadPdf(source, controller.signal, () => {})
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    controller.abort()
+    await expect(load).rejects.toMatchObject({ name: 'AbortError' })
+    expect(lib.getDocument).not.toHaveBeenCalled()
+    // The worker is still loading, not failed: it is kept for the next document, not dropped. (This one never will, so the test ends it.)
+    expect(lib.workers.at(-1)!.destroyed).toBe(false)
+    lib.workers.at(-1)!.destroy()
+  })
+
+  it('ends a load that never settles when the signal aborts, and ends the document', async () => {
+    lib.getDocument.mockImplementationOnce(() => ({ promise: new Promise(() => {}), destroy: lib.destroyTask }))
+    lib.getDocument.mockClear()
+    lib.destroyTask.mockClear()
+    const controller = new AbortController()
+    const load = loadPdf(source, controller.signal, () => {})
+    await vi.waitFor(() => expect(lib.getDocument).toHaveBeenCalled())
+    controller.abort()
+    await expect(load).rejects.toMatchObject({ name: 'AbortError' })
+    expect(lib.destroyTask).toHaveBeenCalled()
+  })
+
+  it('fails a load that never settles when a range read fails while it opens, and still tells the caller', async () => {
+    let transport: { requestDataRange: (begin: number, end: number) => void } | null = null
+    opened.bytes = { length: 5_000_000, initial: new Uint8Array(10), whole: false, read: async () => { throw new PdfSourceError('network') } }
+    lib.getDocument.mockImplementationOnce((options: Record<string, unknown>) => {
+      transport = options.range as typeof transport
+      return { promise: new Promise(() => {}), destroy: lib.destroyTask }
+    })
+    const heard: unknown[] = []
+    lib.destroyTask.mockClear()
+    const load = loadPdf(source, new AbortController().signal, (error) => heard.push(error))
+    await vi.waitFor(() => expect(transport).not.toBeNull())
+    transport!.requestDataRange(1_000_000, 1_131_072)
+    await expect(load).rejects.toMatchObject({ name: 'PdfSourceError', kind: 'network' })
+    expect(heard).toHaveLength(1)
+    expect(lib.destroyTask).toHaveBeenCalled()
   })
 })

@@ -1,3 +1,4 @@
+import type { PDFPageProxy } from "pdfjs-dist"
 import { loadPdf } from "@/lib/pdf/load-pdf"
 import { MAX_DEVICE_PIXEL_RATIO, MAX_CANVAS_PIXELS } from "@/lib/pdf/page-geometry"
 import type { PdfSource } from "@/lib/pdf/range-transport"
@@ -84,39 +85,51 @@ function release(canvas: Drawn): void {
   canvas.height = 0
 }
 
-async function draw(source: PdfSource, cssWidth: number, signal: AbortSignal): Promise<string> {
-  let transportFailed: (error: unknown) => void = () => {}
-  const transport = new Promise<never>((_, reject) => { transportFailed = reject })
-  // Heard only if a range read fails while the page is drawing; otherwise it is never settled.
-  transport.catch(() => {})
-  const loaded = await loadPdf(source, signal, transportFailed)
+/**
+ * Ends with the first of: a range read failing (pdf.js has no error channel on one, and would wait for the bytes for
+ * ever) or the abort. Everything `draw` awaits is raced against it, so a job always leaves the queue: a job that never
+ * settled would hold the one place in it for the rest of the session.
+ */
+function bailOut(signal: AbortSignal): { bail: Promise<never>; onTransportError: (error: unknown) => void } {
+  let fail: (error: unknown) => void = () => {}
+  const bail = new Promise<never>((_, reject) => { fail = reject })
+  // Heard only when something is raced against it and it settles first.
+  bail.catch(() => {})
+  if (signal.aborted) fail(abortError())
+  else signal.addEventListener("abort", () => fail(abortError()), { once: true })
+  return { bail, onTransportError: fail }
+}
+
+/** Page 1 drawn into a new canvas `cssWidth` wide (the top of it: no taller than `MAX_HEIGHT_OVER_WIDTH` times its width), and the PNG of it as an object URL. */
+async function drawPage(page: PDFPageProxy, cssWidth: number, signal: AbortSignal, bail: Promise<never>): Promise<string> {
+  const natural = page.getViewport({ scale: 1 })
+  const wanted = Math.max(1, Math.min(window.devicePixelRatio || 1, MAX_DEVICE_PIXEL_RATIO))
+  const kept = Math.min((cssWidth * natural.height) / natural.width, cssWidth * MAX_HEIGHT_OVER_WIDTH)
+  const ratio = Math.min(wanted, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, cssWidth * kept)))
+  const viewport = page.getViewport({ scale: (cssWidth / natural.width) * ratio })
+  const canvas = makeCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(kept * ratio)))
+  const task = page.render({ canvas: canvas as HTMLCanvasElement, viewport })
   try {
-    const page = await loaded.doc.getPage(1)
+    await Promise.race([task.promise, bail])
     if (signal.aborted) throw abortError()
-    const natural = page.getViewport({ scale: 1 })
-    const wanted = Math.max(1, Math.min(window.devicePixelRatio || 1, MAX_DEVICE_PIXEL_RATIO))
-    const fullHeight = (cssWidth * natural.height) / natural.width
-    const kept = Math.min(fullHeight, cssWidth * MAX_HEIGHT_OVER_WIDTH)
-    const ratio = Math.min(wanted, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, cssWidth * kept)))
-    const viewport = page.getViewport({ scale: (cssWidth / natural.width) * ratio })
-    const canvas = makeCanvas(Math.max(1, Math.floor(viewport.width)), Math.max(1, Math.floor(kept * ratio)))
-    try {
-      const task = page.render({ canvas: canvas as HTMLCanvasElement, viewport })
-      const stop = () => task.cancel()
-      signal.addEventListener("abort", stop, { once: true })
-      try {
-        await Promise.race([task.promise, transport])
-      } finally {
-        signal.removeEventListener("abort", stop)
-      }
-      if (signal.aborted) throw abortError()
-      const blob = await toBlob(canvas)
-      // Aborted while the picture was being made: no URL is made, so none is left to revoke.
-      if (signal.aborted) throw abortError()
-      return URL.createObjectURL(blob)
-    } finally {
-      release(canvas)
-    }
+    const blob = await toBlob(canvas)
+    // Aborted while the picture was being made: no URL is made, so none is left to revoke.
+    if (signal.aborted) throw abortError()
+    return URL.createObjectURL(blob)
+  } finally {
+    // After a bail-out the render may still be running: stop it so it does not go on holding the canvas.
+    task.cancel()
+    release(canvas)
+  }
+}
+
+async function draw(source: PdfSource, cssWidth: number, signal: AbortSignal): Promise<string> {
+  const { bail, onTransportError } = bailOut(signal)
+  const loaded = await loadPdf(source, signal, onTransportError)
+  try {
+    const page = await Promise.race([loaded.doc.getPage(1), bail])
+    if (signal.aborted) throw abortError()
+    return await drawPage(page, cssWidth, signal, bail)
   } finally {
     loaded.destroy()
   }

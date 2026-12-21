@@ -25,7 +25,7 @@ class FakeOffscreen {
 }
 
 /** Every `loadPdf` call is a document that opens now and draws when the test says. */
-function documentWith(pageWidth = 612, pageHeight = 792) {
+function documentWith(pageWidth = 612, pageHeight = 792, pageNeverArrives = false) {
   loader.loadPdf.mockImplementation(async (source: { url: string }, _signal: AbortSignal, onTransportError: (error: unknown) => void) => {
     let settle: { resolve: () => void; reject: (error: Error) => void } = { resolve: () => {}, reject: () => {} }
     const drawn = new Promise<void>((resolve, reject) => { settle = { resolve, reject } })
@@ -33,7 +33,7 @@ function documentWith(pageWidth = 612, pageHeight = 792) {
     const destroy = vi.fn()
     opened.push({ source, destroy, render, finish: settle.resolve, fail: settle.reject, onTransportError })
     const page = { getViewport: ({ scale }: { scale: number }) => ({ width: pageWidth * scale, height: pageHeight * scale }), render }
-    return { doc: { numPages: 3, getPage: vi.fn(async () => page) }, destroy }
+    return { doc: { numPages: 3, getPage: vi.fn(() => pageNeverArrives ? new Promise(() => {}) : Promise.resolve(page)) }, destroy }
   })
 }
 
@@ -172,6 +172,40 @@ describe('the queue', () => {
     await expect(pdfThumbnail(source('a'), 208, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
     expect(loader.loadPdf).not.toHaveBeenCalled()
     expect(thumbnailQueueState()).toEqual({ waiting: 0, running: false })
+  })
+
+  it('lets a job leave the queue when its page never arrives and it is aborted, and the next file draws', async () => {
+    documentWith(612, 792, true)
+    const stuck = new AbortController()
+    const first = pdfThumbnail(source('a'), 208, stuck.signal)
+    await flush()
+    documentWith()
+    const second = pdfThumbnail(source('b'), 208, new AbortController().signal)
+    await flush()
+    expect(opened).toHaveLength(1)
+    stuck.abort()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    await flush()
+    expect(opened).toHaveLength(2)
+    expect(opened[0].destroy).toHaveBeenCalledTimes(1)
+    opened[1].finish()
+    await expect(second).resolves.toBe('blob:thumb')
+    expect(thumbnailQueueState()).toEqual({ waiting: 0, running: false })
+  })
+
+  it('fails a job whose range read fails while the page is being fetched, and the next file draws', async () => {
+    documentWith(612, 792, true)
+    const first = pdfThumbnail(source('a'), 208, new AbortController().signal)
+    await flush()
+    documentWith()
+    const second = pdfThumbnail(source('b'), 208, new AbortController().signal)
+    await flush()
+    opened[0].onTransportError(new Error('the tail read failed'))
+    await expect(first).rejects.toThrow('the tail read failed')
+    await flush()
+    expect(opened).toHaveLength(2)
+    opened[1].finish()
+    await expect(second).resolves.toBe('blob:thumb')
   })
 
   it('goes on to the next job after one fails or is aborted while it runs', async () => {
