@@ -4,14 +4,18 @@ import { buildApp, type BuildProblem, type BuiltApp } from "./build.js";
 import type { AppDescription } from "./describe.js";
 import { APP_ID_PATTERN, ENTRY_FILES, validateAppId } from "./discovery.js";
 import { APPS_DIR } from "./paths.js";
+import { LINT, TYPE_CHECK, findTool, lintApp, typeCheckApp, type PartResult, type Problem, type ToolFinder } from "./check-tools.js";
 
 /**
- * `hundredfold app check <path-or-id>`: compile both halves and say what the app is, without enabling it or running its
- * code. Type-checking and linting join it later; this version says so rather than letting a pass read as a full one.
+ * `hundredfold app check <path-or-id>`: compile both halves, type-check and lint, and say what the app is, without enabling
+ * it or running its code. A compile failure stops there; type and lint problems are listed together, sorted by place. A
+ * part whose optional tool is not installed is reported as skipped, never as passed.
  */
 
 export interface CheckOptions {
   json?: boolean;
+  /** Where the optional tools (`typescript`, `@types/react`, `oxlint`) are looked for. A test says one is missing. */
+  findTool?: ToolFinder;
 }
 
 export interface CheckResult {
@@ -67,6 +71,19 @@ function descriptionLines(app: BuiltApp): string[] {
   ];
 }
 
+/** One part's problems by file, then place. */
+function sorted(problems: Problem[]): Problem[] {
+  return [...problems].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || a.rule.localeCompare(b.rule));
+}
+
+function problemLine({ file, line, column, rule, message }: Problem): string {
+  return `${file}:${line}:${column}  error  ${rule}  ${message}`;
+}
+
+function countLine(count: number): string {
+  return `${count} error${count === 1 ? "" : "s"}`;
+}
+
 function failure(problem: BuildProblem, json: boolean): CheckResult {
   const { file, line, column, reason } = problem;
   if (json) return { exitCode: 1, output: JSON.stringify({ ok: false, errors: [{ file, line, column, rule: LOAD_RULE, message: reason }], exports: [] }, null, 2) };
@@ -74,9 +91,34 @@ function failure(problem: BuildProblem, json: boolean): CheckResult {
   return { exitCode: 1, output: `${at}  error  ${LOAD_RULE}  ${reason}\n1 error` };
 }
 
-function success(app: BuiltApp, json: boolean): CheckResult {
-  if (json) return { exitCode: 0, output: JSON.stringify({ ok: true, errors: [], exports: exportsLine(app).split(", "), description: app.description, skipped: ["type-check", "lint"] }, null, 2) };
-  return { exitCode: 0, output: [`exports: ${exportsLine(app)}`, ...descriptionLines(app), "note: type-check and lint are not part of this check yet", "0 errors"].join("\n") };
+/** The parts that ran, as the problems they found, part by part in the order given (the contract lists lint before types),
+ *  and the parts they skipped, with why. */
+function gather(parts: Array<[string, PartResult]>): { problems: Problem[]; skipped: Array<{ check: string; reason: string }> } {
+  const problems: Problem[] = [];
+  const skipped: Array<{ check: string; reason: string }> = [];
+  for (const [check, result] of parts) {
+    if ("skipped" in result) skipped.push({ check, reason: result.skipped });
+    else problems.push(...sorted(result.problems));
+  }
+  return { problems, skipped };
+}
+
+function report(app: BuiltApp, found: ReturnType<typeof gather>, json: boolean): CheckResult {
+  const { problems, skipped } = found;
+  const exitCode = problems.length === 0 ? 0 : 1;
+  if (json) {
+    return { exitCode, output: JSON.stringify({ ok: exitCode === 0, errors: problems, exports: exportsLine(app).split(", "), description: app.description, skipped }, null, 2) };
+  }
+  return {
+    exitCode,
+    output: [
+      ...problems.map(problemLine),
+      `exports: ${exportsLine(app)}`,
+      ...descriptionLines(app),
+      ...skipped.map(({ check, reason }) => `skipped: ${check}, ${reason}`),
+      countLine(problems.length),
+    ].join("\n"),
+  };
 }
 
 export async function runAppCheck(pathOrId: string, options: CheckOptions = {}): Promise<CheckResult> {
@@ -94,5 +136,10 @@ export async function runAppCheck(pathOrId: string, options: CheckOptions = {}):
   if (idProblem) return failure({ file: id, reason: idProblem }, json);
 
   const outcome = await buildApp({ id, dir, entry: path.join(dir, entryName) });
-  return outcome.ok ? success(outcome.app, json) : failure(outcome.problem, json);
+  if (!outcome.ok) return failure(outcome.problem, json);
+  // One after the other: both tools use every core they are given, and the host is shared.
+  const find = options.findTool ?? findTool;
+  const types = await typeCheckApp(dir, entryName, find);
+  const lint = await lintApp(dir, entryName, outcome.app.description, find);
+  return report(outcome.app, gather([[LINT, lint], [TYPE_CHECK, types]]), json);
 }

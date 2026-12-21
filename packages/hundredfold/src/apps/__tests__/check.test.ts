@@ -2,15 +2,20 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // HUNDREDFOLD_HOME before anything reaches paths.js, which reads it once.
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-apps-check-"));
 process.env.HUNDREDFOLD_HOME = tmpHome;
 
 let runAppCheck: typeof import("../check.js").runAppCheck;
+let findTool: typeof import("../check-tools.js").findTool;
 beforeAll(async () => {
   ({ runAppCheck } = await import("../check.js"));
+  ({ findTool } = await import("../check-tools.js"));
 });
+
+const EXAMPLE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../examples/apps/meal-prep");
 
 const roots: string[] = [];
 afterEach(() => {
@@ -44,7 +49,7 @@ const APP = `
   export default function Page() { return <div /> }
 `;
 
-describe("runAppCheck", () => {
+describe("runAppCheck", { timeout: 60_000 }, () => {
   it("lists the exports in the contract's order, then the description, and exits 0", async () => {
     const result = await runAppCheck(folder({ "app.tsx": APP }));
     expect(result.exitCode).toBe(0);
@@ -60,17 +65,17 @@ describe("runAppCheck", () => {
     expect(lines).toContain("setting printerUrl (url)");
     expect(lines).toContain("skill: Plan first.");
     expect(lines[lines.length - 1]).toBe("0 errors");
-    // A pass here is a compile only, and says so.
-    expect(result.output).toContain("type-check and lint are not part of this check yet");
+    // Both optional tools are installed here, so neither part is skipped.
+    expect(result.output).not.toContain("skipped:");
   });
 
   it("prints --json that parses, with the exports and the description", async () => {
     const result = await runAppCheck(folder({ "app.tsx": APP }), { json: true });
-    const parsed = JSON.parse(result.output) as { ok: boolean; exports: string[]; description: { functions: Array<{ name: string }> }; skipped: string[] };
+    const parsed = JSON.parse(result.output) as { ok: boolean; exports: string[]; description: { functions: Array<{ name: string }> }; skipped: unknown[] };
     expect(parsed.ok).toBe(true);
     expect(parsed.exports).toContain("server(1)");
     expect(parsed.description.functions.map((fn) => fn.name)).toEqual(["addStep", "done"]);
-    expect(parsed.skipped).toEqual(["type-check", "lint"]);
+    expect(parsed.skipped).toEqual([]);
   });
 
   it("exits 1 with one line per problem, file and position first, and the exports left out", async () => {
@@ -79,6 +84,91 @@ describe("runAppCheck", () => {
     expect(result.output).toMatch(/^app\.tsx:\d+:\d+  error  hundredfold-app\/load  `server` must be an object literal/);
     expect(result.output.split("\n").pop()).toBe("1 error");
     expect(result.output).not.toContain("exports:");
+  });
+
+  it("lists lint problems, then type errors, each with file, line, column and rule, then the exports and the count", async () => {
+    const dir = folder({
+      "app.tsx": `import { internal, shared } from "@hundredfold/app"
+import { Row } from "./ui/Row"
+export const steps = shared.list("steps")
+export const again = shared.map("steps")
+export const server = {
+  async start(input: { id: string }, ctx: any) { await ctx.timers.after(1, "stepDon", input) },
+  done: internal(async () => 1),
+}
+export default function Page() { return <Row count={server.start({ id: "a" })} /> }
+`,
+      "ui/Row.tsx": `export function Row({ count }: { count: number }) { return <div>{count}</div> }\n`,
+    });
+    const result = await runAppCheck(dir);
+    expect(result.exitCode).toBe(1);
+    const lines = result.output.split("\n");
+    expect(lines.slice(0, 3)).toEqual([
+      `app.tsx:4:33  error  hundredfold-app/shared-key-unique  shared data key "steps" is already used on line 3`,
+      `app.tsx:6:76  error  hundredfold-app/timer-function-exists  timer names "stepDon", which is not a server function`,
+      expect.stringMatching(/^app\.tsx:9:46  error  TS2322  Type 'Promise<void>' is not assignable to type 'number'\.$/),
+    ]);
+    expect(lines[3]).toMatch(/^exports: default, server\(1\), again, steps$/);
+    expect(lines[lines.length - 1]).toBe("3 errors");
+  });
+
+  it("reports a type error in another file of the app, at that file's own line", async () => {
+    const dir = folder({
+      "app.tsx": `import { total } from "./steps"\nexport default function Page() { return <div>{total}</div> }\n`,
+      "steps.ts": `export type Step = { minutes: number }\n\nexport const total: number = "ten"\n`,
+    });
+    const result = await runAppCheck(dir, { json: true });
+    const parsed = JSON.parse(result.output) as { ok: boolean; errors: Array<Record<string, unknown>> };
+    expect(result.exitCode).toBe(1);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.errors).toEqual([{ file: "steps.ts", line: 3, column: 14, rule: "TS2322", message: "Type 'string' is not assignable to type 'number'." }]);
+  });
+
+  it("leaves the author's files as they were, and nothing behind", async () => {
+    const dir = folder({ "app.tsx": `export const server = { async a(input: { n: number }) { return input.n } }\nexport const bad: number = "x"\n` });
+    const before = fs.readFileSync(path.join(dir, "app.tsx"), "utf8");
+    const scratchBefore = fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("hundredfold-check-") || name.startsWith("hundredfold-lint-"));
+    await runAppCheck(dir);
+    expect(fs.readFileSync(path.join(dir, "app.tsx"), "utf8")).toBe(before);
+    expect(fs.readdirSync(dir)).toEqual(["app.tsx"]);
+    expect(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith("hundredfold-check-") || name.startsWith("hundredfold-lint-"))).toEqual(scratchBefore);
+  });
+
+  it.each([
+    ["typescript", "skipped: type-check, typescript is not installed"],
+    ["oxlint", "skipped: lint, oxlint is not installed"],
+  ])("reports a part as skipped, not passed, when %s is not installed", async (missing, line) => {
+    const find = (name: string) => (name === missing ? null : findTool(name));
+    const dir = folder({ "app.tsx": `export const bad: number = "x"\nexport const server = { async a() { return 1 } }\n` });
+    const result = await runAppCheck(dir, { findTool: find });
+    expect(result.output.split("\n")).toContain(line);
+    // What did run still counts: the type error is found when only the linter is missing.
+    expect(result.exitCode).toBe(missing === "typescript" ? 0 : 1);
+    const json = JSON.parse((await runAppCheck(dir, { json: true, findTool: find })).output) as { skipped: unknown[] };
+    expect(json.skipped).toHaveLength(1);
+  });
+
+  it("passes the meal prep example, with its types and lint, and prints its exports", async () => {
+    const result = await runAppCheck(EXAMPLE);
+    expect(result.output.split("\n")).toContain(
+      "exports: default, Panel, server(6), search, commands(1), webhooks(1), background, settings(1), skill, meta, cookSession, freezer, printer, steps",
+    );
+    expect(result.output).not.toContain("skipped:");
+    expect(result.output.split("\n").pop()).toBe("0 errors");
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("keeps the example inside its folder, and its page to the three packages a page may import", () => {
+    const files = ["app.tsx", "steps.ts", "printer.server.ts", "ui/StepRow.tsx", "icon.svg"].map((name) => path.join(EXAMPLE, name));
+    for (const file of files) expect(fs.existsSync(file)).toBe(true);
+    for (const file of files.filter((name) => /\.tsx?$/.test(name))) {
+      const specifiers = [...fs.readFileSync(file, "utf8").matchAll(/(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].map((match) => match[1]!);
+      for (const specifier of specifiers) {
+        if (specifier.startsWith(".")) expect(path.resolve(path.dirname(file), specifier).startsWith(EXAMPLE + path.sep)).toBe(true);
+        else if (specifier.startsWith("node:")) expect(file).toMatch(/\.server\.ts$/);
+        else expect(["@hundredfold/app", "react", "react/jsx-runtime"]).toContain(specifier);
+      }
+    }
   });
 
   it("reports a page that reaches a gateway-only file as an error with the chain, and --json parses", async () => {
@@ -130,6 +220,21 @@ describe("runAppCheck", () => {
     expect(result.output).toContain("Bad_Name");
     expect(result.output).toContain("hundredfold-app/load");
     expect(JSON.parse((await runAppCheck(dir, { json: true })).output).ok).toBe(false);
+  });
+
+  it("surfaces a reserved app id and a reserved function name from the loader, as load errors", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-apps-check-reserved-"));
+    roots.push(root);
+    const reserved = path.join(root, "list");
+    fs.mkdirSync(reserved);
+    fs.writeFileSync(path.join(reserved, "app.ts"), `export const server = { async a() { return 1 } }`);
+    const id = await runAppCheck(reserved);
+    expect(id.exitCode).toBe(1);
+    expect(id.output).toMatch(/hundredfold-app\/load  .*reserved/);
+
+    const name = await runAppCheck(folder({ "app.ts": `export const server = { async help() { return 1 } }` }));
+    expect(name.exitCode).toBe(1);
+    expect(name.output).toMatch(/hundredfold-app\/load  .*"help"/);
   });
 
   it("reports a bigint default as a load error in json, and does not throw", async () => {

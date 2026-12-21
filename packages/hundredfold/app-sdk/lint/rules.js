@@ -1,0 +1,284 @@
+/**
+ * The `hundredfold-app` rules (spec FR-041, research R1 step 5). Each is an oxlint JS-plugin rule, written against the
+ * ESTree shape oxlint gives it, so it runs on `.ts`, `.tsx`, `.js` and `.jsx` alike.
+ *
+ * What a single file cannot know (the names of the app's server functions, which are internal, where the entry file is)
+ * arrives as the rule's options from `hundredfold app check`; without them a rule judges what the file itself says.
+ */
+import {
+  OPTIONS_SCHEMA, isEntry, isServerFile, keyName, regionFinder, sdkNames, serverDeclarator, serverFunctions, stringValue, unwrap,
+} from "./helpers.js";
+
+const rule = (create) => ({ meta: { schema: OPTIONS_SCHEMA }, create });
+
+const FUNCTIONS = new Set(["FunctionExpression", "ArrowFunctionExpression", "FunctionDeclaration"]);
+const SHARED_KINDS = new Set(["list", "map", "value"]);
+
+// --- Shared data -----------------------------------------------------------------------------------------------------
+
+/** Calls of `shared.list(...)`, `shared.map(...)` and `shared.value(...)`. */
+function onSharedCall(context, visit) {
+  let names = null;
+  return {
+    Program(program) {
+      names = sdkNames(program, "shared");
+    },
+    CallExpression(node) {
+      const { callee } = node;
+      if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier") return;
+      if (!names.has(callee.object.name) || !SHARED_KINDS.has(callee.property.name)) return;
+      visit(node, callee.property.name);
+    },
+  };
+}
+
+const sharedKeyLiteral = rule((context) =>
+  onSharedCall(context, (node, kind) => {
+    if (stringValue(node.arguments[0]) !== null) return;
+    context.report({ node: node.arguments[0] ?? node, message: `the key of shared.${kind}() must be a string literal, so the gateway can read it without running the app` });
+  }),
+);
+
+const sharedKeyUnique = rule((context) => {
+  const seen = new Map();
+  return onSharedCall(context, (node) => {
+    const key = stringValue(node.arguments[0]);
+    if (key === null) return;
+    const first = seen.get(key);
+    if (!first) return seen.set(key, node);
+    const line = context.sourceCode.getLocFromIndex(first.range[0]).line;
+    context.report({ node: node.arguments[0], message: `shared data key "${key}" is already used on line ${line}` });
+  });
+});
+
+// --- Server functions ------------------------------------------------------------------------------------------------
+
+function checkParameters(context, name, fn) {
+  if (fn.params.some((param) => param.type === "RestElement")) {
+    context.report({ node: fn, message: `server function "${name}" takes a rest parameter; it takes one input, then ctx` });
+  } else if (fn.params.length > 2) {
+    context.report({ node: fn, message: `server function "${name}" takes ${fn.params.length} parameters; it takes one input, then ctx` });
+  }
+}
+
+const serverShape = rule((context) => ({
+  Program(program) {
+    const init = unwrap(serverDeclarator(program)?.init);
+    if (!init) return;
+    if (init.type !== "ObjectExpression") return context.report({ node: init, message: "`server` must be an object of functions, written out in the entry file" });
+    const wrap = sdkNames(program, "internal");
+    for (const property of init.properties) {
+      if (property.type !== "Property") {
+        context.report({ node: property, message: "`server` members must be written out one by one, not spread in" });
+        continue;
+      }
+      const name = keyName(property);
+      if (name === null) {
+        context.report({ node: property, message: "`server` member names must be plain names, not computed" });
+        continue;
+      }
+      let value = unwrap(property.value);
+      if (value.type === "CallExpression" && value.callee.type === "Identifier" && wrap.has(value.callee.name)) value = unwrap(value.arguments[0]) ?? value;
+      if (property.kind !== "init" || !(FUNCTIONS.has(value.type) || value.type === "Identifier" || value.type === "CallExpression")) {
+        context.report({ node: property, message: `server.${name} must be a function taking one input` });
+      } else if (FUNCTIONS.has(value.type)) {
+        checkParameters(context, name, value);
+      }
+    }
+  },
+}));
+
+/** `ctx.timers.at(when, "name", ...)`, `ctx.timers.after(ms, "name", ...)` and `callback: "name"` of `ctx.sessions.start`. */
+const timerFunctionExists = rule((context) => {
+  let names = null;
+  const unknown = (node, what, name) => {
+    if (names && name !== null && !names.has(name)) context.report({ node, message: `${what} names "${name}", which is not a server function` });
+  };
+  const member = (node, property) => node?.type === "MemberExpression" && !node.computed && node.property.name === property;
+  return {
+    Program(program) {
+      names = serverFunctions(context, program).names;
+    },
+    CallExpression(node) {
+      const { callee } = node;
+      if (member(callee, "at") || member(callee, "after")) {
+        const owner = callee.object;
+        if (owner.type === "Identifier" ? owner.name === "timers" : member(owner, "timers")) unknown(node.arguments[1], "timer", stringValue(node.arguments[1]));
+      } else if (member(callee, "start") && member(callee.object, "sessions")) {
+        const request = unwrap(node.arguments[0]);
+        if (request?.type !== "ObjectExpression") return;
+        for (const property of request.properties) {
+          if (property.type === "Property" && keyName(property) === "callback") unknown(property.value, "callback", stringValue(property.value));
+        }
+      }
+    },
+  };
+});
+
+/** A `server` function's own `server.x(input)` is the page's stub; gateway code has to pass `ctx`, or use `ctx.server.x`. */
+const serverCallNeedsCtx = rule((context) => {
+  let region;
+  return {
+    Program(program) {
+      region = regionFinder(context, program);
+    },
+    CallExpression(node) {
+      const { callee } = node;
+      if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier" || callee.object.name !== "server") return;
+      if (node.arguments.length >= 2 || region(node) !== "gateway") return;
+      context.report({ node, message: `gateway code calls server.${callee.property.name}(input) without ctx; pass ctx as the second argument, or call ctx.server.${callee.property.name}(input)` });
+    },
+  };
+});
+
+const noInternalInBrowser = rule((context) => {
+  let region;
+  let internal;
+  return {
+    Program(program) {
+      region = regionFinder(context, program);
+      internal = serverFunctions(context, program).internal;
+    },
+    MemberExpression(node) {
+      if (node.computed || node.object.type !== "Identifier" || node.object.name !== "server" || !internal.has(node.property.name)) return;
+      if (region(node) !== "browser") return;
+      context.report({ node: node.property, message: `server.${node.property.name} is internal: the page has no stub for it, and the call route refuses it` });
+    },
+  };
+});
+
+// --- Imports and gateway access --------------------------------------------------------------------------------------
+
+const SERVER_SPECIFIER = /\.server(\.[cm]?[jt]sx?)?$/;
+const isServerSpecifier = (source) => typeof source?.value === "string" && SERVER_SPECIFIER.test(source.value);
+
+/**
+ * A page must not import a `.server` file. In a file the page loads as a whole that is any import; in the entry, which
+ * holds both halves, it is a binding the page's own exports use. The build refuses what actually reaches the page; this
+ * says so for a file the build never reached, and names the line.
+ */
+const noServerImport = rule((context) => {
+  if (isServerFile(context.filename)) return {};
+  const entry = isEntry(context);
+  const bound = new Map();
+  const told = new Set();
+  let region;
+  const tell = (node, specifier) => {
+    if (told.has(node)) return;
+    told.add(node);
+    context.report({ node, message: `imports ${specifier} into browser code` });
+  };
+  return {
+    Program(program) {
+      region = regionFinder(context, program);
+    },
+    ImportDeclaration(node) {
+      if (node.importKind === "type" || !isServerSpecifier(node.source)) return;
+      if (!entry) return tell(node, node.source.value);
+      for (const specifier of node.specifiers) if (specifier.importKind !== "type") bound.set(specifier.local.name, node);
+    },
+    ImportExpression(node) {
+      if (isServerSpecifier(node.source) && (!entry || region(node) === "browser")) tell(node, node.source.value);
+    },
+    ExportAllDeclaration(node) {
+      if (!entry && node.exportKind !== "type" && isServerSpecifier(node.source)) tell(node, node.source.value);
+    },
+    ExportNamedDeclaration(node) {
+      if (!entry && node.exportKind !== "type" && isServerSpecifier(node.source)) tell(node, node.source.value);
+    },
+    Identifier(node) {
+      const declaration = bound.get(node.name);
+      if (!declaration || region(node) !== "browser") return;
+      const { parent } = node;
+      if ((parent.type === "MemberExpression" && parent.property === node && !parent.computed) || (parent.type === "Property" && parent.key === node && !parent.computed && !parent.shorthand)) return;
+      tell(declaration, declaration.source.value);
+    },
+  };
+});
+
+/** The text an address starts with, when that much is written out: `/api/x`, `"/api/" + id`, `` `/api/${id}` ``. */
+function leadingText(node) {
+  node = unwrap(node);
+  if (!node) return null;
+  if (node.type === "Literal") return typeof node.value === "string" ? node.value : null;
+  if (node.type === "TemplateLiteral") return node.quasis[0].value.cooked ?? null;
+  return node.type === "BinaryExpression" && node.operator === "+" ? leadingText(node.left) : null;
+}
+
+const GATEWAY_API = /^(?:(?:https?|wss?):\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?)?\/api\//;
+const ORIGIN = /^(?:(?:window|globalThis|self)\.)?location\.(?:origin|host)$/;
+const REQUESTERS = new Set(["fetch", "WebSocket", "EventSource", "Request"]);
+
+const noGatewayFetch = rule((context) => {
+  /** `fetch("/api/...")`, or `` `${location.origin}/api/...` ``: an address on the gateway itself. */
+  const addressesGateway = (argument) => {
+    const text = leadingText(argument);
+    if (text !== null && GATEWAY_API.test(text)) return true;
+    const template = unwrap(argument);
+    if (template?.type !== "TemplateLiteral" || template.quasis[0].value.cooked !== "") return false;
+    const first = template.expressions[0];
+    return first !== undefined && ORIGIN.test(context.sourceCode.getText(first)) && (template.quasis[1].value.cooked ?? "").startsWith("/api/");
+  };
+  const check = (node, name) => {
+    if (REQUESTERS.has(name) && node.arguments[0] && addressesGateway(node.arguments[0])) {
+      context.report({ node: node.arguments[0], message: "app code does not call the gateway's own API; use a server function, or a host verb of `@hundredfold/app`" });
+    }
+  };
+  return {
+    CallExpression(node) {
+      const { callee } = node;
+      if (callee.type === "Identifier") check(node, callee.name);
+      else if (callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && ["window", "globalThis", "self"].includes(callee.object.name)) check(node, callee.property.name);
+    },
+    NewExpression(node) {
+      if (node.callee.type === "Identifier") check(node, node.callee.name);
+    },
+  };
+});
+
+// --- Top level -------------------------------------------------------------------------------------------------------
+
+/**
+ * Code at the top of the entry or of any file the page can load runs in both halves, since the build cannot tell which
+ * half wanted it (research R1 step 5). `shared.*(...)` declarations and `internal(...)` are what the build reads and
+ * replaces, so those stay; any other call belongs in a `.server` file or inside a function.
+ */
+const noTopLevelEffects = rule((context) => {
+  if (isServerFile(context.filename)) return {};
+  let depth = 0;
+  let shared = new Set(["shared"]);
+  let internal = new Set(["internal"]);
+  const enter = () => void depth++;
+  const leave = () => void depth--;
+  return {
+    Program(program) {
+      shared = sdkNames(program, "shared");
+      internal = sdkNames(program, "internal");
+    },
+    FunctionDeclaration: enter,
+    "FunctionDeclaration:exit": leave,
+    FunctionExpression: enter,
+    "FunctionExpression:exit": leave,
+    ArrowFunctionExpression: enter,
+    "ArrowFunctionExpression:exit": leave,
+    CallExpression(node) {
+      if (depth > 0) return;
+      const { callee } = node;
+      if (callee.type === "Identifier" && internal.has(callee.name)) return;
+      if (callee.type === "MemberExpression" && callee.object.type === "Identifier" && shared.has(callee.object.name)) return;
+      context.report({ node, message: "a call at the top level runs in the browser and in the gateway; move it into a .server file or inside a function" });
+    },
+  };
+});
+
+export const RULES = {
+  "shared-key-literal": sharedKeyLiteral,
+  "shared-key-unique": sharedKeyUnique,
+  "server-shape": serverShape,
+  "timer-function-exists": timerFunctionExists,
+  "no-server-import": noServerImport,
+  "no-gateway-fetch": noGatewayFetch,
+  "no-internal-in-browser": noInternalInBrowser,
+  "server-call-needs-ctx": serverCallNeedsCtx,
+  "no-top-level-effects": noTopLevelEffects,
+};

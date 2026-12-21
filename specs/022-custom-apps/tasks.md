@@ -235,16 +235,16 @@ calls the app's callback.
 - [x] T047 [C] `packages/hundredfold/app-sdk/index.d.ts`: the published types of `@hundredfold/app`, from
       contracts/developer-api.md (including `AppStorage`, `AppHost` and the record types it names), first in stream C.
       A type-level test compiles the example of contracts/example-meal-prep.md against it.
-- [ ] T048 [C] `check` type-checks (temporary tsconfig outside the app, research R4) and lints with
+- [x] T048 [C] `check` type-checks (temporary tsconfig outside the app, research R4) and lints with
       `packages/hundredfold/app-sdk/lint/` (an oxlint JS plugin, rules in FR-041 plus `no-top-level-effects`, research
       R1), extending `runAppCheck` (T007); output per contracts §8; a missing optional tool reported as skipped. Also
       `hundredfold-app/server-call-needs-ctx` (gateway code calling `server.x(input)` without `ctx`) and reserved app
       ids and function names (§8).
-- [ ] T049 [P] [C] Tests: each lint rule fires on a bad fixture and not on a good one (fixtures of its own, not the
+- [x] T049 [P] [C] Tests: each lint rule fires on a bad fixture and not on a good one (fixtures of its own, not the
       example); a type error is reported with file and line.
 - [x] T050 [C] `T/skills/create-app/SKILL.md` (FR-015), saying where gateway-only setup goes and that described exports
       are literals; `T/CLAUDE.md`: one line and one owner-table row (FR-042, `:35`, `:47`).
-- [ ] T051 [C] `examples/apps/meal-prep/` from contracts/example-meal-prep.md, split into `app.tsx`, `steps.ts`,
+- [x] T051 [C] `examples/apps/meal-prep/` from contracts/example-meal-prep.md, split into `app.tsx`, `steps.ts`,
       `printer.server.ts`, `ui/StepRow.tsx`, `icon.svg`; passes `check` with types and lint.
 - [x] T052 [C] `docs/apps.md` from contracts/developer-api.md.
 - [ ] T053 [C] Run [quickstart.md](quickstart.md) end to end on a sandbox once phases 1–7 have merged; screenshots on the
