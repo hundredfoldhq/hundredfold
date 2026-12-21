@@ -144,6 +144,7 @@ const setEnabled: Handler = async ({ req, res, params, runtime, deps }) => {
 };
 
 const client: Handler = async (request) => {
+  if (!identified(request)) return;
   const state = await installed(request);
   if (!state) return;
   const built = state.enabled ? builtOf(state) : null;
@@ -161,6 +162,7 @@ const client: Handler = async (request) => {
 const INERT_SVG = { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" };
 
 const icon: Handler = async (request) => {
+  if (!identified(request)) return;
   const state = await installed(request);
   if (!state) return;
   const file = state.icon === "ok" ? await resolveContainedPath(state.app.dir, path.join(state.app.dir, "icon.svg")) : null;

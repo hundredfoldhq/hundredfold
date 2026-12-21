@@ -307,7 +307,13 @@ describe("who may use a route", () => {
   it("refuses an unauthenticated caller a call, a change and the described reads", async () => {
     expect((await post("/api/apps/pantry/call/echo", {}, anonymous)).status).toBe(403);
     expect((await post("/api/apps/pantry/enabled", { enabled: false }, anonymous)).status).toBe(403);
-    for (const url of ["/api/apps", "/api/apps/pantry", "/api/apps/pantry/settings"]) expect([url, (await get(url, anonymous)).status]).toEqual([url, 403]);
+    const described = reads.filter((url) => !url.includes("/assets/"));
+    for (const url of described) expect([url, (await get(url, anonymous)).status]).toEqual([url, 403]);
+  });
+
+  it("opens the reads to the dashboard's own fetch on a gateway with no sign-in", async () => {
+    const fetched = { "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+    for (const url of reads) expect([url, (await get(url, fetched)).status]).toEqual([url, 200]);
   });
 });
 
