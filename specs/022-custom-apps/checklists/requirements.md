@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,8 +31,7 @@
 
 ## Notes
 
-- Gate questions Q1 to Q4 are answered by the operator (2026-12-21) and folded into the spec; Q5 (which plugin extension
-  points apps keep) is open.
+- All gate questions (Q1 to Q10) are answered by the operator (2026-12-21) and folded into the spec.
 - The spec names existing code in "What exists today" because constitution Principle VII applies to a spec that makes claims
   about the tree. The proposed developer API is deliberately kept out of spec.md, in `contracts/developer-api.md`, because
   the operator asked for it with the proposal; `/speckit-plan` owns it after the gate.

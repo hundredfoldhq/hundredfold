@@ -2,7 +2,7 @@
 
 **Status**: proposal. This is the surface an app author, human or agent, writes against. Names and shapes are for review at
 the gate; `/speckit-plan` settles them and records what changed. Where it assumes an open gate answer, it uses the
-recommended option (Q9 A: secret webhook addresses). Q1 to Q6 are answered (spec, Questions for the gate).
+recommended option where the spec left one. All gate questions are answered (spec, Questions for the gate).
 
 Apps replace plugins (spec Decision 1). `@hundredfold/app` is the only SDK; `@hundredfold/plugin-sdk`, `AREAS` and
 `register(ctx)` are removed with the plugin host.
@@ -389,13 +389,15 @@ export const webhooks = {
 }
 ```
 
-- Address, by gate question 9 option A: `POST|GET|PUT|... <gateway>/hooks/<app id>/<webhook name>/<secret>`. Hundredfold
+- Address (spec FR-038): `POST|GET|PUT|... <gateway>/hooks/<app id>/<webhook name>/<secret>`. Hundredfold
   makes the secret; Settings and `hundredfold app <id> webhooks` show the full address and rotate it. A wrong secret, an
   unknown app or a disabled one all answer 404.
 - `ctx.caller` is `{ kind: 'webhook', name }`. The handler has everything a server function has: shared data, storage,
   timers, sessions, host verbs. A thrown error answers 500 with no detail; the detail goes to the log.
 - Returning nothing answers 204. An object body is sent as JSON; a string or bytes as given, with the headers returned.
 - Per-app rate cap (proposed 60 calls a minute, 429 past it) and the 30 second call cap.
+- Every call is kept in the webhook's history (spec FR-039): Settings › Apps › the app › Webhooks, or
+  `hundredfold app <id> webhooks --history <name> [--json]`.
 
 ---
 
@@ -463,8 +465,9 @@ in `config.yaml`, and Settings edits the same keys:
 
 ```yaml
 navigation:
-  sidebar: [chat, todos, app:meal-prep, calendar, notes, org, cron, settings]   # anything not listed follows, in default order
-  bottomBar: [chat, todos, app:meal-prep, calendar]                             # More is always added last; extras go to More
+  sidebar: [chat, todos, app:meal-prep, calendar, notes, org, cron, settings]   # desktop rail; anything not listed follows, in default order
+  bottomBar: [chat, app:meal-prep, todos, calendar]                             # phone: first four, then More; extras go to More
+  more: [settings, org, cron, notes]                                            # phone More screen order; anything not listed follows
 apps:
   settings:
     meal-prep: { }

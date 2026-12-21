@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft, waiting at the spec gate (see Questions for the gate)
+**Status**: Spec gate passed (operator, 2026-12-21); plan next
 
 **Input**: Let the operator, or an agent working for them, add custom apps that run and appear inside Hundredfold. An app is
 one file, close to what models already write (React, plus server functions in the style of `use server`). From that file the
@@ -420,10 +420,12 @@ give an app an SVG with a script in it and see the script removed.
   handlers, external references or embedded content), cap its size, and draw it wherever the app appears: sidebar, phone
   bottom bar and More screen, tab strip, Settings, search results and the palette. Without a usable SVG, the app's named
   icon (`meta.icon`) or the default glyph is used. The shipped apps skill MUST tell agents to draw one.
-- **FR-028**: The operator MUST be able to set the sidebar's order, with apps placed among the built-in items, in Settings
-  and in `config.yaml`; the two are the same setting. The order applies on every device.
-- **FR-029**: The operator MUST be able to pin apps to the phone's bottom bar, in Settings and in `config.yaml`. The bar has a
-  fixed number of places; pinned apps that do not fit appear on the More screen, in order.
+- **FR-028**: The operator MUST be able to set the order of every item, built-in and app alike, in three places: the
+  desktop rail, the phone's bottom bar and the phone's More screen. Settings and `config.yaml` edit the same setting, and
+  it applies on every device (Q7 answer).
+- **FR-029**: The phone's bottom bar MUST have five places: More is always last, and the other four are the first four of
+  the operator's bottom-bar list (Chat and Todos by default). Anything listed past four, and everything not listed, is on
+  the More screen in the More screen's order (Q8 answer).
 - **FR-030**: An app's full view MUST open as a tab in the tab strip, with its icon and name, like Todos does (Q6 answer).
 - **FR-031**: Pressing an app's rail item MUST open its panel in the sidebar when the app has one, and fold it when it is
   already open, as Calendar does; an app with no panel opens or focuses its full view tab instead. Dragging the rail item
@@ -438,7 +440,7 @@ give an app an SVG with a script in it and see the script removed.
   handler in the gateway with the method, headers, query and body, and the handler's reply (status, headers, body, which
   may be an image or text) goes back to the caller. Handlers MUST have the same access as server functions: shared data,
   storage, timers, sessions and the host verbs. A disabled or unknown app's webhook MUST answer 404. Bodies MUST be capped
-  on the bytes received, not on the declared length. How a caller proves it may call a webhook is gate question 9.
+  on the bytes received, not on the declared length. A caller proves it may call a webhook by knowing its secret address (Q9 answer, FR-038).
 - **FR-034**: Apps MUST be able to define one background task, started when the app is enabled or the gateway starts and
   stopped when it is disabled, edited or the gateway stops, with the same access as server functions. A task that crashes
   MUST be restarted with backoff and left down, visibly in Settings, after 5 restarts, as plugin background tasks are
@@ -458,6 +460,16 @@ give an app an SVG with a script in it and see the script removed.
   dashboard starts; its rail icon, name and palette commands MUST still show from the gateway's description of the app
   without loading its code. An app's worker MUST start only when first needed (a call, search, webhook or timer), except
   that an app with a background task starts when enabled.
+
+**Webhook addresses and history** (operator, 2026-12-21)
+
+- **FR-038**: Each webhook MUST have a secret address, `/hooks/<app>/<name>/<secret>`, made by Hundredfold and shown,
+  copied and rotated in Settings › Apps and with `hundredfold app <id> webhooks`. No gateway login is needed to call it; a
+  wrong secret answers the same 404 as an unknown app. Rotating makes the old address stop working at once.
+- **FR-039**: Hundredfold MUST keep a history of each webhook's calls (time, method, headers, query, body, the reply's
+  status, how long it took, and any error), viewable in a sub-screen of the app in Settings › Apps and with
+  `hundredfold app <id> webhooks --history <name>`. It keeps the last 100 calls per webhook, for 14 days, with bodies cut
+  at 64 KB and `Authorization` and `Cookie` headers masked. History survives restarts and is deleted with the app's data.
 
 ### Out of scope
 
@@ -511,7 +523,7 @@ give an app an SVG with a script in it and see the script removed.
 
 ## Questions for the gate
 
-Answered by the operator on 2026-12-21:
+All questions are answered, by the operator on 2026-12-21:
 
 - **Q1. Who turns an app on?** Any agent, or the operator, with no approval: an agent that writes an app enables it to test
   it (FR-004). A new folder still starts off.
@@ -523,32 +535,9 @@ Answered by the operator on 2026-12-21:
   FR-034). Home widgets are replaced by panels (FR-031). Status bar chips, Todo detail actions and sections and chat
   composer chips are removed (FR-023).
 - **Q6. The tab bar.** An app's full view opens as a tab (FR-030); with no panel, pressing the app opens that tab.
-
-Still open:
-
-**Q7. What can the operator reorder in the sidebar?**
-
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | Everything: one order for the whole sidebar, built-in items and apps alike. | The operator puts Meal prep under Todos, or Settings at the top. One list in config. |
-| B | Apps only, placed between built-in items that stay in their fixed order. | Smaller change; built-in items cannot move. |
-| C | B, plus hiding built-in items. | More control; hiding is a new behaviour for every built-in page. |
-
-**Q8. What on the phone's bottom bar is fixed?** Today it holds four: Chat, Todos, Calendar or Notes, and More.
-
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | Five places. More is always last; the other four come from one pinned list, Chat and Todos by default. Anything pinned past four goes to More. | The operator can swap Calendar for Meal prep, or drop Todos for it. |
-| B | Chat, Todos and More stay; two places for pinned apps or Calendar or Notes. | Keeps the everyday tabs; less room. |
-
-**Q9. How does a caller prove it may call a webhook?** A device or another service usually cannot sign in.
-
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | Each webhook gets a secret address, `/hooks/<app>/<name>/<random secret>`, made by Hundredfold, shown and rotated in Settings and by `hundredfold app <id> webhooks`. No gateway login. | Works with any device or service that can call a URL. Anyone with the address can call it, so it is treated like a password. |
-| B | Callers send the gateway's own token. | Nothing new to manage; the device holds a key to the whole gateway, and most webhook senders cannot add a header. |
-| C | A, and the app may also check a signature header itself (as many services sign their calls). | A plus a stronger check where the sender supports it; the app does the checking. |
-
-**Q10. "Drag it open to the full view."** I have read this as: drag the app's rail item into the tab area to open its full
-view, as you can with Calendar and Todos today, plus the "Open full view" link in the panel. If you meant dragging the
-panel's edge wider until it becomes the full view, say so; that is new for every panel, Calendar's included.
+- **Q7. Reordering.** Every item, built-in and app, can be reordered on the desktop rail, the phone's bottom bar and the
+  phone's More screen (FR-028).
+- **Q8. The phone's bottom bar.** Five places, More always last, the other four from the operator's list (FR-029).
+- **Q9. Webhook callers.** A secret address per webhook (FR-038), with a viewable history of payloads (FR-039).
+- **Q10. Opening the full view.** As read: an item with a sidebar opens it, as Chat does; one without opens the full view
+  at once, as the Settings cog does; a panel can carry its own "Open full view" button or link (FR-031, FR-032).
