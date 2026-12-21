@@ -3,6 +3,8 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { call, context, home, startRouteHarness, stopRouteHarness } from "./todo-route-harness.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
+import { refreshDepartments } from "../department-registry.js";
+import { setDepartmentScopeResolver } from "../../work-items/department-scope.js";
 
 /**
  * Every way a session starts through the API lands on the boosted account while a boost is on, and routes as it always did
@@ -17,6 +19,12 @@ const BOOST_FILE = path.join(home, "state", "account-boost.json");
 
 fs.writeFileSync(path.join(home, "org", "claude-worker.yaml"),
   "name: claude-worker\ndisplayName: Claude Worker\ndepartment: platform\nrank: employee\nengine: claude\nmodel: opus\npersona: test\n");
+
+// A scoped department: its own folder under `org/`, with the file that confines it and the agents that belong to it.
+fs.mkdirSync(path.join(home, "org", "lab"), { recursive: true });
+fs.writeFileSync(path.join(home, "org", "lab", "department.yaml"), "scope: scoped\n");
+fs.writeFileSync(path.join(home, "org", "lab", "lab-claude.yaml"),
+  "name: lab-claude\ndisplayName: Lab Claude\ndepartment: lab\nrank: employee\nengine: claude\nmodel: opus\npersona: test\n");
 
 const harnessConfig = context.getConfig;
 function config(): HundredfoldConfig {
@@ -147,5 +155,23 @@ describe("sessions that already exist", () => {
     boost();
     expect(registry.getSession(before)).toMatchObject({ engine: "codex", claudeConfigDir: null });
     expect(pickOf(before)).toBeUndefined();
+  });
+});
+
+describe("an agent confined to a department", () => {
+  beforeAll(() => refreshDepartments());
+  afterAll(() => setDepartmentScopeResolver(null));
+
+  it("is pinned to the boosted account like any other agent already on Claude", async () => {
+    boost();
+    const { body } = await call("POST", "/api/sessions", { prompt: "hello", employee: "lab-claude" });
+    expect(registry.getSession(body.id)).toMatchObject({ engine: "claude", model: "opus", claudeConfigDir: SPARE_DIR });
+    expect(pickOf(body.id)).toMatchObject({ picked: spareKey, reason: "boost" });
+  });
+
+  it("starts as it did with no boost once the boost is off", async () => {
+    const { body } = await call("POST", "/api/sessions", { prompt: "hello", employee: "lab-claude" });
+    expect(registry.getSession(body.id)).toMatchObject({ engine: "claude", claudeConfigDir: null });
+    expect(pickOf(body.id)).toBeUndefined();
   });
 });

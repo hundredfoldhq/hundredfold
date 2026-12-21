@@ -679,6 +679,46 @@ describe('a large text', () => {
   })
 })
 
+describe('the viewer in the desktop shell, where Save writes to the Downloads folder', () => {
+  const head = (type: string, headers: Record<string, string> = {}) => new Response(null, { status: 200, headers: { 'content-type': type, ...headers } })
+  let saveToDownloads: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    saveToDownloads = vi.fn(async () => ({ fileName: 'backup (1).zip', directory: '/home/u/Downloads' }))
+    ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = { runtime: 'tauri', platform: 'macos', saveToDownloads }
+    // A macOS WebView offers the share sheet; the desktop shell must not use it.
+    vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share: vi.fn(async () => {}) })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('offers Save to Downloads on a card without reading the file: the shell fetches it itself', async () => {
+    respond = (_path, method) => { if (method !== 'HEAD') throw new Error('the body must not be read'); return head('application/pdf', { 'content-length': '5' }) }
+    render(<GatewayFileView file={file('a.pdf')} />)
+    const card = await screen.findByTestId('gateway-file-card')
+    expect(card.textContent).toContain("This kind of file can't be previewed here.")
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+    const button = screen.getByRole('button', { name: 'Save a.pdf to Downloads' })
+    expect(button.getAttribute('title')).toBe('Save to Downloads')
+  })
+
+  it('saves a file past the bridge limit, which the page could never hold, and says where it went', async () => {
+    respond = () => head('application/zip', { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES * 2) })
+    render(<GatewayFileView file={file('backup.zip')} />)
+    fireEvent.click(await screen.findByTestId('gateway-file-save'))
+    expect((await screen.findByTestId('gateway-file-save-status')).textContent).toBe('Saved backup (1).zip to Downloads')
+    expect(saveToDownloads).toHaveBeenCalledWith({ target: { origin: 'http://localhost' }, path: '/api/files/f1', fileName: 'backup.zip' })
+    expect(calls).toEqual(['HEAD /api/files/f1'])
+    expect(navigator.share).not.toHaveBeenCalled()
+  })
+
+  it('says so when the save fails', async () => {
+    saveToDownloads.mockRejectedValue({ code: 'downloads-unavailable', message: 'x' })
+    respond = () => head('application/zip', { 'content-length': '5' })
+    render(<GatewayFileView file={file('backup.zip')} />)
+    fireEvent.click(await screen.findByTestId('gateway-file-save'))
+    expect((await screen.findByTestId('gateway-file-save-status')).textContent).toBe("Couldn't find your Downloads folder")
+  })
+})
+
 describe('the viewer in the native shell, where a read of the body cannot be cut short', () => {
   const MB = 1024 * 1024
   const head = (type: string, headers: Record<string, string> = {}) => new Response(null, { status: 200, headers: { 'content-type': type, ...headers } })

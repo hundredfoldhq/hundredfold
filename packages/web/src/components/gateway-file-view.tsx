@@ -10,7 +10,7 @@ import { galleryOf } from "@/lib/gateway-gallery"
 import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-kind"
 import { htmlPreviewDocument } from "@/lib/html-preview-document"
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
-import { canSaveFiles, saveGatewayFile, type SaveOutcome } from "@/lib/save-gateway-file"
+import { canSaveFiles, saveGatewayFileReport, shellSavesFiles, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 import { useTheme } from "@/routes/providers"
 
@@ -51,18 +51,19 @@ const ICON_BUTTON = "focus-outline pointer-events-auto grid size-10 flex-none pl
 
 const LABELLED_BUTTON = "focus-outline pointer-events-auto inline-flex h-10 items-center gap-2 rounded-full bg-[var(--fill-secondary)] px-4 text-[length:var(--text-body)] font-medium text-[var(--text-primary)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] active:scale-[0.98] disabled:opacity-60"
 
-/** Save/Share for the open file: the platform's share sheet where it has one, else a blob download. Never navigates. */
+/** Save/Share for the open file: the desktop shell's Downloads folder, a phone's share sheet where it has one, else a blob download. Never navigates. */
 function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFileRef; bytes?: Blob; label?: string; labelled?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const available = useMemo(() => canSaveFiles(), [])
   if (!available) return null
+  const toDownloads = shellSavesFiles()
   const save = async () => {
     setBusy(true)
     setMessage(null)
-    const outcome = await saveGatewayFile(file, bytes)
+    const { outcome, message: said } = await saveGatewayFileReport(file, bytes)
     setBusy(false)
-    setMessage(SAVE_MESSAGES[outcome] ?? null)
+    setMessage(said ?? SAVE_MESSAGES[outcome] ?? null)
   }
   return (
     <>
@@ -70,8 +71,8 @@ function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFil
       <button
         type="button"
         data-testid="gateway-file-save"
-        aria-label={label ?? `Save ${file.name}`}
-        title="Save or share"
+        aria-label={toDownloads ? `Save ${file.name} to Downloads` : (label ?? `Save ${file.name}`)}
+        title={toDownloads ? "Save to Downloads" : "Save or share"}
         disabled={busy}
         onClick={() => void save()}
         className={labelled ? LABELLED_BUTTON : ICON_BUTTON}
