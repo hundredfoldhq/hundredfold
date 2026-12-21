@@ -19,12 +19,12 @@ seedProbeHome(tmpHome);
  */
 const denied = vi.hoisted(() => ({ verb: null as string | null }));
 
-vi.mock("../host/permissions.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../host/permissions.js")>();
+vi.mock("../../apps/host/permissions.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../apps/host/permissions.js")>();
   return {
     ...actual,
-    assertVerbAllowed: (pluginId: string, verb: import("../host/permissions.js").PluginHostVerb) => {
-      if (verb === denied.verb) throw new actual.PluginHostDeniedError(pluginId, verb);
+    assertVerbAllowed: (pluginId: string, verb: import("../../apps/host/permissions.js").HostVerb) => {
+      if (verb === denied.verb) throw new actual.HostDeniedError(pluginId, verb);
       actual.assertVerbAllowed(pluginId, verb);
     },
   };
