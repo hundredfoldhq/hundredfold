@@ -254,6 +254,8 @@ interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; 
   `fireId`, so it can skip work it already did. Overdue at start or on re-enable: called with `lateMs` set.
 - A key replaces any armed timer with the same key. With no key, the gateway makes one up and returns it.
 - `origin` is whoever's call set the timer, so the timer's function can message the session that asked.
+- A function that throws is not retried: the firing counts as done, and the error goes to the gateway log and the app's
+  row in Settings. Retries are only for a firing a crash interrupted.
 - Per-app cap on armed timers (proposed 100); past it, `at` rejects with the cap.
 
 ---
@@ -331,7 +333,8 @@ the shape of section 1; run `hundredfold app list` to see them and `hundredfold 
 
 ## 9. HTTP API
 
-For callers that are neither the page nor the command line. All under `/api/`, behind the gateway's existing auth.
+What the app's page and the `hundredfold app` command call, and what any other client may call. All under `/api/`, behind
+the gateway's existing auth.
 
 | Method and path | Body | Response |
 | --- | --- | --- |
@@ -342,8 +345,9 @@ For callers that are neither the page nor the command line. All under `/api/`, b
 | `GET /api/apps/<id>/shared` (WebSocket) | | snapshot of every key, then `{ key, op, ... , version }` per change |
 | `GET /api/apps/<id>/timers` | | `TimerInfo[]` |
 
-A caller may send `X-Hundredfold-Session-Id`; it becomes `ctx.caller.sessionId` as a hint (spec Decision 9). The request body
-may say `"caller": "page"`; anything else is `http`. `POST .../call/<fn>` refuses an internal function with the same 404 as
-an unknown one.
+Who is calling travels in headers, never in the body, which is only the function's input. `X-Hundredfold-Caller-Kind` is
+`page` (the browser stub sends it) or `cli` (the `hundredfold app` command sends it); anything else, or none, is `http`.
+`X-Hundredfold-Session-Id`, when sent, becomes `ctx.caller.sessionId`. Both are hints, not proof (spec Decision 9).
+`POST .../call/<fn>` refuses an internal function with the same 404 as an unknown one.
 
 The existing `/api/plugins/<id>/...` routes are unchanged; one-file apps serve their page through them.

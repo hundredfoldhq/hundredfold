@@ -319,7 +319,8 @@ failure.
   of the same key, cancel by key, and list their timers.
 - **FR-018**: Timers MUST survive gateway restarts and be delivered at least once: once when the gateway stays up, again
   after a crash that interrupted the function. Each firing carries a fire id that is the same on every retry, and tells the
-  function how late it is.
+  function how late it is. A function that throws is not retried; the
+  firing is done and the error is logged and shown on the app's row.
 - **FR-019**: Apps MUST be able to send a message to a session, and be told when that session no longer exists.
 - **FR-020**: Apps MUST be able to start a side session with a preset (quick or full agent) and a callback that receives the
   result or the failure.
