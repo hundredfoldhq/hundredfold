@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initDb } from "../../shared/db.js";
 import { decidedAppLists } from "../config.js";
 import { appStorage } from "../storage.js";
-import { claimFiring, insertTimer, MAX_ARMED_TIMERS } from "../timer-store.js";
+import { claimFiring, insertTimer, LATEST_FIRED_SQL, MAX_ARMED_TIMERS, timerWarnings } from "../timer-store.js";
 import { fakeClock } from "./fake-clock.js";
 import { runtimeHarness, until } from "./runtime-harness.js";
 
@@ -386,5 +386,29 @@ describe("old timers", () => {
     h.clock.advance(8 * 24 * 60 * 60_000);
     await h.reboot();
     expect(rows("pot")).toEqual([]);
+  });
+
+  it("are pruned while the gateway runs, too", async () => {
+    const h = await harness();
+    await h.arm({ ms: 1, fn: "ring", key: "done" });
+    h.clock.advance(1);
+    await until(() => rows("pot")[0]?.status === "fired");
+    h.clock.advance(8 * 24 * 60 * 60_000);
+    await h.arm({ ms: 60_000, fn: "ring", key: "next" });
+    expect(rows("pot").map((row) => row.key)).toEqual(["next"]);
+  });
+
+  it("are read for the app's row by seeking, however many there are", () => {
+    const db = initDb();
+    const add = db.prepare("INSERT INTO app_timers (id, app_id, key, fn, due_at, status, error, fired_at) VALUES (?, 'pot', 'k', ?, 0, 'fired', ?, ?)");
+    add.run("a", "boom", "earlier", 1);
+    add.run("b", "boom", null, 2);
+    add.run("c", "ring", null, 1);
+    add.run("d", "ring", "latest", 2);
+    expect(timerWarnings("pot")).toEqual(['timer "ring" failed: latest']);
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${LATEST_FIRED_SQL}`).all({ appId: "pot" }) as Array<{ detail: string }>;
+    const reads = plan.map((step) => step.detail).filter((detail) => /app_timers|SCAN t\b|SEARCH t\b/.test(detail));
+    expect(reads.length).toBeGreaterThan(0);
+    for (const read of reads) expect(read).toMatch(/^SEARCH .*(app_timers_fired|INTEGER PRIMARY KEY)/);
   });
 });

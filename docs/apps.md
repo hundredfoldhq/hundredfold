@@ -287,7 +287,7 @@ The function named is called with the payload and `ctx.caller.kind === 'timer'`.
 ## Sessions
 
 ```ts
-// Say something into a session, as if a person had typed it. Voice sessions speak it.
+// Say something into a session. It starts a turn as a person's message would, and voice sessions speak the answer.
 const sent = await ctx.sessions.message(sessionId, 'Timer finished.')
 if (!sent.delivered) ctx.log(sent.reason)          // 'ended' or 'not-found'
 
@@ -296,6 +296,10 @@ await ctx.sessions.start({ preset: 'quick', prompt, callback: 'swapReady', paylo
 ```
 
 `preset: 'quick'` uses a short system prompt, no tools and a small fast model (`apps.sessions.quickModel`), and is archived after its callback; on an engine that cannot drop tools it is a plain session. `preset: 'agent'` is a normal session, with `employee` and `model` if you give them. The callback receives a `SideSessionResult`: `{ sessionId, ok, answer?, error?, payload }`.
+
+A message is never taken for the operator's own words: the agent and the chat are told which app sent it.
+
+**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later.
 
 ---
 

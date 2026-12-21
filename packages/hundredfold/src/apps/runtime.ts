@@ -77,8 +77,14 @@ export class AppRuntime {
     this.appsDir = options.appsDir ?? APPS_DIR;
     this.dataDir = options.dataDir ?? APP_DATA_DIR;
     this.moduleDir = options.moduleDir ?? APP_MODULES_DIR;
-    this.timers = new AppTimers({ ready: (id) => this.runner(id), onFailed: (id) => this.rowChanged(id), clock: options.clock });
-    this.sideSessions = new SideSessions({ emit: options.emit, ready: (id) => this.runner(id), functions: (id) => this.functionsOf(id), nameOf: (id) => this.nameOf(id), onWarning: (id) => this.rowChanged(id) });
+    this.timers = new AppTimers({
+      ready: (id) => this.runner(id),
+      onFailed: (id) => this.rowChanged(id),
+      isOff: (id) => !isAppEnabled(id, options.getConfig()),
+      onCallbackDone: (sessionId) => this.sideSessions.delivered(sessionId),
+      clock: options.clock,
+    });
+    this.sideSessions = new SideSessions({ emit: options.emit, timers: this.timers, functions: (id) => this.functionsOf(id), nameOf: (id) => this.nameOf(id), onWarning: (id) => this.rowChanged(id) });
     this.host = new WorkerHost({
       entry: options.workerEntry ?? new URL("./worker/entry.js", import.meta.url),
       handle: requestHandler({ timers: timerRequests(this.timers, (id) => this.functionsOf(id)), sessions: this.sideSessions }),
@@ -111,7 +117,7 @@ export class AppRuntime {
   async stop(): Promise<void> {
     this.stopped = true;
     this.timers.stop();
-    setSideSessionHandler(null);
+    // The side session handler stays: a result that arrives while stopping is kept for the next start.
     await this.watcher?.close();
     this.watcher = null;
     await this.host.stopAll();
@@ -181,6 +187,7 @@ export class AppRuntime {
     if (state) this.states.set(id, { ...state, enabled, unstable: false });
     this.options.emit("apps:changed", { id });
     if (enabled) this.timers.release(id);
+    else this.timers.pump();
   }
 
   async deleteData(id: string): Promise<void> {

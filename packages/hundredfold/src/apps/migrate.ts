@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS app_kv (
 );
 `;
 
-// One armed timer per key; a firing one may sit beside its successor, as a function that re-arms itself needs.
+// One armed timer per key; a firing one may sit beside its successor, as a function that re-arms itself needs. A row with a
+// `session_id` is no timer: it is that side session's result, waiting to be handed to its callback.
 const APP_TIMERS_DDL = `
 CREATE TABLE IF NOT EXISTS app_timers (
   id TEXT PRIMARY KEY,
@@ -24,9 +25,11 @@ CREATE TABLE IF NOT EXISTS app_timers (
   status TEXT NOT NULL,
   fire_id TEXT,
   error TEXT,
-  fired_at INTEGER
+  fired_at INTEGER,
+  session_id TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS app_timers_armed_key ON app_timers (app_id, key) WHERE status = 'armed';
+CREATE UNIQUE INDEX IF NOT EXISTS app_timers_armed_key ON app_timers (app_id, key) WHERE status = 'armed' AND session_id IS NULL;
+CREATE INDEX IF NOT EXISTS app_timers_fired ON app_timers (app_id, fn, fired_at) WHERE status = 'fired';
 CREATE INDEX IF NOT EXISTS app_timers_due ON app_timers (status, due_at);
 `;
 

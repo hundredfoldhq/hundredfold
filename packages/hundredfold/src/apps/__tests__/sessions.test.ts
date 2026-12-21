@@ -52,6 +52,15 @@ export const server = {
   async ask(input, ctx) { return ctx.sessions.start({ callback: "answered", ...input }) },
   async tell({ sessionId, text }, ctx) { return ctx.sessions.message(sessionId, text) },
   answered: internal(async (result, ctx) => { await ctx.storage.set("result:" + result.sessionId, { result, caller: ctx.caller }) }),
+  slow: internal(async (result, ctx) => {
+    const tries = (await ctx.storage.get("tries")) ?? 0
+    await ctx.storage.set("tries", tries + 1)
+    if (tries === 0) await new Promise(() => {})
+    await ctx.storage.set("result:" + result.sessionId, { result, caller: ctx.caller })
+  }),
+  dies: internal(async (result, ctx) => { await ctx.storage.set("tries", ((await ctx.storage.get("tries")) ?? 0) + 1); process.exit(3) }),
+  bad: internal(async () => { throw new Error("no such pot") }),
+  async peek({ cancel }, ctx) { return { listed: await ctx.timers.list(), cancelled: await ctx.timers.cancel(cancel) } },
 }
 `;
 
@@ -71,12 +80,33 @@ afterEach(() => {
   runs.length = 0;
   engine.supportsQuick = true;
   vi.unstubAllGlobals();
-  initDb().exec("DELETE FROM app_kv");
+  initDb().exec("DELETE FROM app_kv; DELETE FROM app_timers");
 });
 
 const resultFor = (sessionId: string) => appStorage("pot").get(`result:${sessionId}`) as { result: unknown; caller: unknown } | undefined;
 const ask = (input: object): Promise<{ sessionId: string }> => h.call("pot", "ask", input, { kind: "cli", sessionId: "asker" });
 const warnings = async () => (await h.runtime.list())[0]!.warnings;
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 300));
+const enable = async (on: boolean) => {
+  h.config.apps = decidedAppLists(h.config.apps, "pot", on);
+  await h.runtime.decided("pot", on);
+};
+
+/** A quick side session that is still running; `finish` answers it. */
+async function running(): Promise<{ sessionId: string; finish: () => Promise<void> }> {
+  let answered = () => {};
+  answer = () => new Promise((resolve) => (answered = () => resolve({ result: "late" })));
+  const { sessionId } = await ask({ preset: "quick", prompt: "q" });
+  await until(() => runs.length === 1);
+  return {
+    sessionId,
+    finish: async () => {
+      answered();
+      await until(() => getSession(sessionId)!.status === "idle");
+      await quiet();
+    },
+  };
+}
 
 describe("a quick side session", () => {
   it("runs with no tools on the small model, hands its answer to the callback and is archived", async () => {
@@ -111,20 +141,6 @@ describe("a quick side session", () => {
     expect(runs[0]!.quick).toBeUndefined();
     expect(runs[0]!.systemPrompt).not.toBe(QUICK_SYSTEM_PROMPT);
     await expect(warnings()).resolves.toEqual(["quick preset not supported on claude; ran a plain session"]);
-  });
-
-  it("calls nothing once the app has been turned off", async () => {
-    let finish = () => {};
-    answer = () => new Promise((resolve) => (finish = () => resolve({ result: "late" })));
-    const { sessionId } = await ask({ preset: "quick", prompt: "q" });
-    await until(() => runs.length === 1);
-    h.config.apps = decidedAppLists(h.config.apps, "pot", false);
-    await h.runtime.decided("pot", false);
-    finish();
-    await until(() => getSession(sessionId)?.archivedAt !== null);
-    expect(resultFor(sessionId)).toBeUndefined();
-    h.config.apps = decidedAppLists(h.config.apps, "pot", true);
-    await h.runtime.decided("pot", true);
   });
 
   it("has no tools on the retry after a usage limit either", async () => {
@@ -168,6 +184,88 @@ describe("an agent side session", () => {
     await expect(ask({ prompt: "q", preset: "slow" })).rejects.toThrow('`preset` is "quick" or "agent"');
     await expect(ask({})).rejects.toThrow("needs a `prompt`");
     expect(runs).toEqual([]);
+  });
+});
+
+describe("a result on its way to the callback", () => {
+  it("is handed over again, under the same session id, when a restart cut the callback short", async () => {
+    answer = async () => ({ result: "done" });
+    const { sessionId } = await ask({ preset: "quick", prompt: "q", callback: "slow" });
+    await until(() => appStorage("pot").get("tries") === 1);
+    await h.restart();
+    await until(() => resultFor(sessionId) !== undefined);
+    expect(resultFor(sessionId)!.result).toMatchObject({ sessionId, ok: true, answer: "done" });
+    expect(appStorage("pot").get("tries")).toBe(2);
+    await until(() => getSession(sessionId)!.archivedAt !== null);
+  });
+
+  it("is kept when it comes while the gateway is restarting", async () => {
+    const side = await running();
+    await h.runtime.stop();
+    await side.finish();
+    await h.restart();
+    await until(() => resultFor(side.sessionId) !== undefined);
+    expect(resultFor(side.sessionId)!.result).toMatchObject({ ok: true, answer: "late" });
+  });
+
+  it("is kept while the app does not load, and handed over once it does", async () => {
+    const side = await running();
+    h.put("pot", { "app.ts": "export const server = {" });
+    await h.runtime.refresh(["pot"]);
+    await side.finish();
+    expect(resultFor(side.sessionId)).toBeUndefined();
+    h.put("pot", { "app.ts": `${APP}\n// fixed` });
+    await h.runtime.refresh(["pot"]);
+    await until(() => resultFor(side.sessionId) !== undefined);
+    await until(() => getSession(side.sessionId)!.archivedAt !== null);
+  });
+
+  it("is dropped for an app that has been turned off, and stays dropped when it is on again", async () => {
+    const side = await running();
+    await enable(false);
+    await side.finish();
+    await until(() => getSession(side.sessionId)!.archivedAt !== null);
+    await enable(true);
+    await quiet();
+    expect(resultFor(side.sessionId)).toBeUndefined();
+  });
+
+  it("is dropped when the app was turned off while the result waited", async () => {
+    const side = await running();
+    await h.runtime.stop();
+    await side.finish();
+    h.config.apps = decidedAppLists(h.config.apps, "pot", false);
+    await h.restart();
+    await enable(true);
+    await quiet();
+    expect(resultFor(side.sessionId)).toBeUndefined();
+  });
+});
+
+describe("a callback that fails", () => {
+  it("is run again when its worker dies under it, three times at most", async () => {
+    answer = async () => ({ result: "done" });
+    const { sessionId } = await ask({ preset: "quick", prompt: "q", callback: "dies" });
+    await until(() => getSession(sessionId)?.archivedAt !== null, 20_000);
+    expect(appStorage("pot").get("tries")).toBe(4);
+    await expect(warnings()).resolves.toContain('callback "dies" failed: worker-stopped');
+  }, 30_000);
+
+  it("by throwing is not run again, and the app's row says so", async () => {
+    answer = async () => ({ result: "done" });
+    const { sessionId } = await ask({ preset: "quick", prompt: "q", callback: "bad" });
+    await until(() => getSession(sessionId)?.archivedAt !== null);
+    await expect(warnings()).resolves.toContain('callback "bad" failed: no such pot');
+  });
+
+  it("is no timer of the app's: it is not listed, and no key cancels it", async () => {
+    answer = async () => ({ result: "done" });
+    const { sessionId } = await ask({ preset: "quick", prompt: "q", callback: "slow" });
+    await until(() => appStorage("pot").get("tries") === 1);
+    await expect(h.call("pot", "peek", { cancel: "x" })).resolves.toEqual({ listed: [], cancelled: false });
+    expect(h.runtime.listTimers("pot")).toEqual([]);
+    await h.restart();
+    await until(() => resultFor(sessionId) !== undefined);
   });
 });
 

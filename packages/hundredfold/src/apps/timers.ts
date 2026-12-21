@@ -1,19 +1,21 @@
 import { logger } from "../shared/logger.js";
 import { AppCallFailure } from "./call-failure.js";
 import type { CallErrorCode, Caller } from "./protocol.js";
-import { claimFiring, finishFiring, pendingTimers, pruneTimers, type TimerRow } from "./timer-store.js";
+import { claimFiring, dropRow, finishFiring, pendingTimers, pruneTimers, type TimerRow } from "./timer-store.js";
 import type { WorkerFailure } from "./worker-host.js";
 
 /**
  * Timers (research R6): one `setTimeout` for the earliest one. Delivery is at least once (spec Decision 11): a row is
  * `firing` while its function runs, keeps its `fireId` however often it is run, and waits as an `armed` one does while its
- * app cannot run.
+ * app cannot run. A side session's result is delivered to its callback the same way, told apart by the session id, except
+ * that an app turned off gets none (FR-020).
  */
 
 /** How often a collateral worker stop may re-run one firing. */
 const MAX_REFIRES = 3;
 /** The longest sleep, so that a machine that was suspended catches up soon after it wakes. */
 const MAX_SLEEP_MS = 30_000;
+const PRUNE_EVERY_MS = 60 * 60_000;
 
 export interface Clock {
   now(): number;
@@ -39,6 +41,10 @@ export interface TimersOptions {
   ready: (appId: string) => Promise<AppRunner | null>;
   /** A firing ended in an error. */
   onFailed: (appId: string) => void;
+  /** Whether the app has been turned off, as against being unable to run for now. */
+  isOff: (appId: string) => boolean;
+  /** A side session's result has been handed to its callback, or never will be. */
+  onCallbackDone: (sessionId: string) => void;
   clock?: Clock;
 }
 
@@ -53,6 +59,18 @@ interface Firing {
  *  function because the app does not load. */
 function mustWait(code: CallErrorCode, sent: boolean, collateral: boolean): boolean {
   return code === "unstable" || code === "load-error" || (!sent && (code === "timeout" || collateral));
+}
+
+function callerOf(row: TimerRow, fireId: string, now: number): Caller {
+  const origin = row.origin === null ? {} : { origin: JSON.parse(row.origin) };
+  if (row.sessionId !== null) return { kind: "session-callback", sessionId: row.sessionId, ...origin };
+  return { kind: "timer", timerKey: row.key, fireId, dueAt: row.dueAt, lateMs: Math.max(0, now - row.dueAt), ...origin };
+}
+
+/** What a firing is known by when a worker's end names the calls it took down. */
+function refOf(caller: Caller): string | null {
+  if (caller.kind === "timer") return caller.fireId;
+  return caller.kind === "session-callback" ? caller.sessionId : null;
 }
 
 function errorText(code: CallErrorCode, err: unknown): string {
@@ -76,6 +94,7 @@ export class AppTimers {
   /** Firings a worker's end took down with it, though they were not its cause. */
   private readonly collateral = new Set<string>();
   private readonly refires = new Map<string, number>();
+  private prunedAt = 0;
 
   constructor(private readonly options: TimersOptions) {
     this.clock = options.clock ?? systemClock;
@@ -85,7 +104,6 @@ export class AppTimers {
   start(): void {
     if (this.stopping) return;
     this.running = true;
-    pruneTimers(this.clock.now());
     this.pump();
   }
 
@@ -126,7 +144,8 @@ export class AppTimers {
   /** A worker ended by a timeout or a crash: the timers that were also running on it are run again. */
   interrupted(failure: WorkerFailure): void {
     for (const { caller } of failure.interrupted) {
-      if (caller.kind === "timer") this.collateral.add(caller.fireId);
+      const ref = refOf(caller);
+      if (ref !== null) this.collateral.add(ref);
     }
   }
 
@@ -135,13 +154,34 @@ export class AppTimers {
     if (!this.running || this.stopping) return;
     this.clock.clearTimeout(this.wake);
     const now = this.clock.now();
+    this.prune(now);
     let next: number | null = null;
     for (const row of pendingTimers()) {
-      if (this.inFlight.has(row.id) || this.held.has(row.appId)) continue;
+      if (this.skips(row)) continue;
       if (row.status === "firing" || row.dueAt <= now) this.fire(row);
       else next = Math.min(next ?? row.dueAt, row.dueAt);
     }
     this.wake = next === null ? null : this.clock.setTimeout(() => this.pump(), Math.min(next - now, MAX_SLEEP_MS));
+  }
+
+  private prune(now: number): void {
+    if (now - this.prunedAt < PRUNE_EVERY_MS) return;
+    this.prunedAt = now;
+    pruneTimers(now);
+  }
+
+  /** Under way, given up just now, or waiting for its app. */
+  private skips(row: TimerRow): boolean {
+    return this.inFlight.has(row.id) || this.dropped(row) || this.held.has(row.appId);
+  }
+
+  /** A result for an app that is off is given up, not kept until it is on again. */
+  private dropped({ id, appId, sessionId }: TimerRow): boolean {
+    if (sessionId === null || !this.options.isOff(appId)) return false;
+    dropRow(id, this.clock.now());
+    logger.info(`App "${appId}" is off, so the result of side session ${sessionId} was not handed to it`);
+    this.options.onCallbackDone(sessionId);
+    return true;
   }
 
   private fire(row: TimerRow): void {
@@ -169,14 +209,7 @@ export class AppTimers {
     const fireId = claimFiring(row.id);
     if (fireId === null) return;
     const firing: Firing = { row, build: runner.build, fireId, sent: false };
-    const caller: Caller = {
-      kind: "timer",
-      timerKey: row.key,
-      fireId,
-      dueAt: row.dueAt,
-      lateMs: Math.max(0, this.clock.now() - row.dueAt),
-      ...(row.origin === null ? {} : { origin: JSON.parse(row.origin) }),
-    };
+    const caller = callerOf(row, fireId, this.clock.now());
     this.underCall.add(row.id);
     try {
       await runner.call(row.fn, row.payload === null ? undefined : JSON.parse(row.payload), caller, () => (firing.sent = true));
@@ -190,7 +223,7 @@ export class AppTimers {
 
   private failed(firing: Firing, err: unknown): void {
     const code = err instanceof AppCallFailure ? err.code : "failed";
-    const collateral = this.collateral.delete(firing.fireId);
+    const collateral = this.collateral.delete(firing.row.sessionId ?? firing.fireId);
     if (this.stopping && code === "worker-stopped") return;
     if (mustWait(code, firing.sent, collateral)) this.held.set(firing.row.appId, firing.build);
     else if (code === "worker-stopped") this.stopped(firing, collateral);
@@ -209,8 +242,10 @@ export class AppTimers {
   private finish({ row, fireId }: Firing, error: string | null): void {
     this.refires.delete(row.id);
     finishFiring(row.id, fireId, error, this.clock.now());
+    if (row.sessionId !== null) this.options.onCallbackDone(row.sessionId);
     if (error === null) return;
-    logger.warn(`App "${row.appId}" timer "${row.key}" (${row.fn}) failed: ${error}`);
+    const what = row.sessionId === null ? `timer "${row.key}" (${row.fn})` : `callback "${row.fn}" for side session ${row.sessionId}`;
+    logger.warn(`App "${row.appId}" ${what} failed: ${error}`);
     this.options.onFailed(row.appId);
   }
 }

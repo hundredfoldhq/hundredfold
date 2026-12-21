@@ -2,8 +2,8 @@ import { UNKNOWN_BEHIND } from "../calendar/privacy/session-people.js";
 import { isSessionAwaitingOwnWork } from "../sessions/held-replies.js";
 import { isQuickSession } from "../sessions/quick-preset.js";
 import { archiveSession, getSession, updateSession } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
-import { logger } from "../shared/logger.js";
 import type { JsonObject, Session } from "../shared/types.js";
 import { messageSession, type MessageResult } from "./app-message.js";
 import { requireHostGateway } from "./host/gateway-link.js";
@@ -11,7 +11,8 @@ import { provenanceRef } from "./host/owner.js";
 import { assertVerbAllowed } from "./host/permissions.js";
 import type { Origin } from "./protocol.js";
 import type { SettledTurn, SideSessionHandler } from "./side-session-hook.js";
-import type { AppRunner } from "./timers.js";
+import { insertCallback } from "./timer-store.js";
+import type { AppTimers } from "./timers.js";
 
 /**
  * Side sessions (contract §6, research R11): a normal session an app starts, whose row carries the callback that receives
@@ -33,8 +34,8 @@ export interface SessionRequests {
 
 export interface SideSessionsOptions {
   emit: GatewayEmit;
-  /** Null while the app cannot run. */
-  ready: (appId: string) => Promise<AppRunner | null>;
+  /** Delivers the results that are kept for callbacks. */
+  timers: Pick<AppTimers, "clock" | "pump">;
   /** Every function the app declares, or null when there is no build to check against. */
   functions: (appId: string) => ReadonlySet<string> | null;
   /** What the app calls itself. */
@@ -88,6 +89,26 @@ function awaitedResult(sessionId: string, turn: SettledTurn): Session | null {
   return turn.error || !isSessionAwaitingOwnWork(row.id) ? row : null;
 }
 
+function resultOf(session: Session, turn: SettledTurn): SideSessionResult {
+  return {
+    sessionId: session.id,
+    ok: !turn.error,
+    ...(turn.error ? { error: turn.error } : { answer: turn.result ?? "" }),
+    payload: session.transportMeta?.appPayload,
+  };
+}
+
+/** Mark the session's result taken and keep it for the callback, as one write, so that a stop cannot lose it. */
+function keepResult(row: Session, turn: SettledTurn, now: number): boolean {
+  const fn = row.transportMeta?.appCallback;
+  const origin = row.transportMeta?.origin as Origin | undefined;
+  initDb().transaction(() => {
+    updateMeta(row.id, { appSettled: true });
+    if (typeof fn === "string") insertCallback(row.sourceRef, { fn, sessionId: row.id, result: resultOf(row, turn), origin }, now);
+  })();
+  return typeof fn === "string";
+}
+
 export class SideSessions implements SessionRequests, SideSessionHandler {
   /** Apps whose last quick start ran a plain session, with the engine that could not do otherwise. */
   private readonly plainQuick = new Map<string, string>();
@@ -113,17 +134,17 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
     return { sessionId: session.id };
   }
 
-  async settled(session: Session, turn: SettledTurn): Promise<void> {
+  settled(session: Session, turn: SettledTurn): void {
     const row = awaitedResult(session.id, turn);
     if (!row) return;
-    updateMeta(row.id, { appSettled: true });
-    const callback = row.transportMeta?.appCallback;
-    try {
-      if (typeof callback === "string") await this.callBack(row, callback, turn);
-    } catch (err) {
-      logger.warn(`App "${row.sourceRef}" callback "${String(callback)}" failed for session ${row.id}: ${err instanceof Error ? err.message : err}`);
-    }
-    if (row.transportMeta?.[APP_PRESET] === "quick" && archiveSession(row.id)) this.options.emit("session:updated", { sessionId: row.id });
+    if (keepResult(row, turn, this.options.timers.clock.now())) this.options.timers.pump();
+    else this.delivered(row.id);
+  }
+
+  /** Nothing more is to come of a side session's result: a quick one is put away. */
+  delivered(sessionId: string): void {
+    const quick = getSession(sessionId)?.transportMeta?.[APP_PRESET] === "quick";
+    if (quick && archiveSession(sessionId)) this.options.emit("session:updated", { sessionId });
   }
 
   private async spawn(appId: string, request: StartRequest, origin: Origin | undefined): Promise<Session> {
@@ -155,22 +176,5 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
     if (plain) this.plainQuick.set(appId, session.engine);
     else this.plainQuick.delete(appId);
     this.options.onWarning(appId);
-  }
-
-  private async callBack(session: Session, callback: string, turn: SettledTurn): Promise<void> {
-    const appId = session.sourceRef;
-    const result: SideSessionResult = {
-      sessionId: session.id,
-      ok: !turn.error,
-      ...(turn.error ? { error: turn.error } : { answer: turn.result ?? "" }),
-      payload: session.transportMeta?.appPayload,
-    };
-    const runner = await this.options.ready(appId);
-    if (!runner) {
-      logger.warn(`App "${appId}" cannot run, so "${callback}" was not called for side session ${session.id} (${result.ok ? "it succeeded" : result.error})`);
-      return;
-    }
-    const origin = session.transportMeta?.origin as Origin | undefined;
-    await runner.call(callback, result, { kind: "session-callback", sessionId: session.id, ...(origin ? { origin } : {}) }, () => {});
   }
 }
