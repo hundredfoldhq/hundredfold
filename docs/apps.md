@@ -365,7 +365,7 @@ Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, t
 ## Background task
 
 ```ts
-const printer = shared.value<{ online: boolean; checkedAt: number }>('printer', { online: false, checkedAt: 0 })
+export const printer = shared.value<{ online: boolean; checkedAt: number }>('printer', { online: false, checkedAt: 0 })
 
 /** Whether the label printer answers. */
 async function reachable(url: string) {
