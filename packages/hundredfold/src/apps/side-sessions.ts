@@ -1,7 +1,7 @@
 import { UNKNOWN_BEHIND } from "../calendar/privacy/session-people.js";
 import { isSessionAwaitingOwnWork } from "../sessions/held-replies.js";
 import { isQuickSession } from "../sessions/quick-preset.js";
-import { archiveSession, getSession, updateSession } from "../sessions/registry.js";
+import { archiveSession, getSession, listSessions, updateSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { JsonObject, Session } from "../shared/types.js";
@@ -139,6 +139,14 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
     if (!row) return;
     if (keepResult(row, turn, this.options.timers.clock.now())) this.options.timers.pump();
     else this.delivered(row.id);
+  }
+
+  /** The app's data is going: a session still running for it has nobody to report to, and keeps none of its payload. */
+  forget(appId: string): void {
+    for (const { id, sourceRef, transportMeta } of listSessions({ source: "app", includeArchived: true })) {
+      if (sourceRef !== appId || !transportMeta?.[APP_PRESET] || transportMeta.appSettled) continue;
+      updateMeta(id, { appCallback: null, appPayload: null });
+    }
   }
 
   /** Nothing more is to come of a side session's result: a quick one is put away. */

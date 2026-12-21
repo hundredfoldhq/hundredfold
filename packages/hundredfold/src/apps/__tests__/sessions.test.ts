@@ -313,6 +313,20 @@ describe("results waiting for a callback, beside the app's timers", () => {
     await quiet();
     expect(resultFor(side.sessionId)).toBeUndefined();
   });
+
+  it("are never made for a session still running when the app's data is removed", async () => {
+    let answered = () => {};
+    answer = () => new Promise((resolve) => (answered = () => resolve({ result: "late" })));
+    const { sessionId } = await ask({ preset: "quick", prompt: "q", payload: { item: "lemon" } });
+    await until(() => runs.length === 1);
+    await h.runtime.deleteData("pot");
+    expect(getSession(sessionId)!.transportMeta?.appPayload ?? null).toBeNull();
+    answered();
+    await until(() => getSession(sessionId)!.archivedAt !== null);
+    await quiet();
+    expect(unfinished()).toBe(0);
+    expect(resultFor(sessionId)).toBeUndefined();
+  });
 });
 
 describe("a side session whose turn is cut off", () => {

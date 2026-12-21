@@ -464,7 +464,8 @@ function scheduleRestartResume(gateway: RestartRecordGateway, candidate: Restart
       // Nothing is going to resume it, unless an earlier claim of this same nudge is still landing.
       if (result.reason !== "already-nudged") {
         clearRestartResumeDue(session.id);
-        notResumed(session);
+        // A delivered nudge is with the session, which carries on.
+        if (result.reason !== "already-delivered") notResumed(session);
       }
       recordRestartResume(gateway, session, result.reason);
       logger.info(`Did not nudge interrupted session ${session.id} (${describe(session)}) after restart: ${result.reason}`);

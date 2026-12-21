@@ -219,6 +219,7 @@ export class AppRuntime {
       await before;
       await this.host.stop(id, "data-delete");
       const unsent = pendingResults(id);
+      this.sideSessions.forget(id);
       // Dropped even if the folder cannot be removed: the rows are gone, and sockets reopen on what is there now.
       await deleteAppData(id, this.dataDir).finally(() => this.shared.drop(id));
       // Their rows went with the data, so nothing more comes of them.
