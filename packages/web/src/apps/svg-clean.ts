@@ -93,33 +93,44 @@ interface Budget {
   uses: number
 }
 
-function cleanElement(source: Element, depth: number, budget: Budget): IconNode | null {
-  if (source.namespaceURI !== SVG_NS || !ELEMENTS.has(source.localName)) return null
-  if (depth > MAX_DEPTH) throw new Refused('too deep')
-  if (++budget.elements > MAX_ELEMENTS) throw new Refused('too many elements')
-  const tag = source.localName
-  if (tag === 'use' && ++budget.uses > MAX_USES) throw new Refused('too many use elements')
+/** The elements an `href` may sit on, and only ever as a reference to an id in the same file. */
+const HREF_ELEMENTS: ReadonlySet<string> = new Set(['use', 'linearGradient', 'radialGradient'])
 
+/** Dropping the element it sits on, which an attribute asks for by returning this. */
+const DROP_ELEMENT = Symbol('drop element')
+
+function hrefValue(tag: string, raw: string): string | null | typeof DROP_ELEMENT {
+  const value = raw.trim()
+  // A reference to anything but an id in this file is how an icon would fetch or run something.
+  if (!LOCAL_ID.test(value)) return tag === 'use' ? DROP_ELEMENT : null
+  return HREF_ELEMENTS.has(tag) ? value : null
+}
+
+/** One attribute as the cleaned tree keeps it: its name and value, `null` to drop just it, or a signal to drop the element. */
+function cleanAttribute(tag: string, attribute: Attr): [string, string] | null | typeof DROP_ELEMENT {
+  const name = attributeName(attribute)
+  if (!name) return null
+  if (name === 'href') {
+    const value = hrefValue(tag, attribute.value)
+    return value === null || value === DROP_ELEMENT ? value : [name, value]
+  }
+  const value = attributeValue(name, attribute.value, tag)
+  if (value === 'refuse') throw new Refused(`attribute ${name}`)
+  return value === null ? null : [name, value]
+}
+
+/** The attributes an element keeps, or `null` when the element itself is dropped. */
+function cleanAttributes(source: Element, tag: string): Record<string, string> | null {
   const attrs: Record<string, string> = {}
   for (const attribute of Array.from(source.attributes)) {
-    const name = attributeName(attribute)
-    if (!name) continue
-    if (name === 'href') {
-      // A reference to anything but an id in this file is how an icon would fetch or run something.
-      if (!LOCAL_ID.test(attribute.value.trim())) {
-        if (tag === 'use') return null
-        continue
-      }
-      if (tag !== 'use' && tag !== 'linearGradient' && tag !== 'radialGradient') continue
-      attrs.href = attribute.value.trim()
-      continue
-    }
-    const value = attributeValue(name, attribute.value, tag)
-    if (value === 'refuse') throw new Refused(`attribute ${name}`)
-    if (value !== null) attrs[name] = value
+    const kept = cleanAttribute(tag, attribute)
+    if (kept === DROP_ELEMENT) return null
+    if (kept) attrs[kept[0]] = kept[1]
   }
-  if (tag === 'use' && !attrs.href) return null
+  return tag === 'use' && !attrs.href ? null : attrs
+}
 
+function cleanChildren(source: Element, tag: string, depth: number, budget: Budget): { children: IconNode[]; text?: string } {
   const children: IconNode[] = []
   let text: string | undefined
   for (const child of Array.from(source.childNodes)) {
@@ -130,7 +141,33 @@ function cleanElement(source: Element, depth: number, budget: Budget): IconNode 
       text = `${text ?? ''}${child.nodeValue ?? ''}`.slice(0, MAX_TEXT)
     }
   }
-  return { tag, attrs, children, text }
+  return { children, text }
+}
+
+function cleanElement(source: Element, depth: number, budget: Budget): IconNode | null {
+  if (source.namespaceURI !== SVG_NS || !ELEMENTS.has(source.localName)) return null
+  if (depth > MAX_DEPTH) throw new Refused('too deep')
+  if (++budget.elements > MAX_ELEMENTS) throw new Refused('too many elements')
+  const tag = source.localName
+  if (tag === 'use' && ++budget.uses > MAX_USES) throw new Refused('too many use elements')
+
+  const attrs = cleanAttributes(source, tag)
+  if (!attrs) return null
+  return { tag, attrs, ...cleanChildren(source, tag, depth, budget) }
+}
+
+/** The root of a well-formed SVG document in `source`, or null. */
+function svgRoot(source: string): Element | null {
+  let document: Document
+  try {
+    document = new DOMParser().parseFromString(source, 'image/svg+xml')
+  } catch {
+    return null
+  }
+  const root = document.documentElement
+  if (!root || root.namespaceURI !== SVG_NS || root.localName !== 'svg') return null
+  // A well-formedness error comes back as a document that carries a parsererror element, wherever the engine puts it.
+  return document.getElementsByTagName('parsererror').length > 0 ? null : root
 }
 
 /**
@@ -141,17 +178,8 @@ export function cleanSvgIcon(source: string): IconNode | null {
   if (typeof source !== 'string' || new TextEncoder().encode(source).length > ICON_MAX_BYTES) return null
   // No DTD at all: an internal subset is where entities and their expansion come from.
   if (/<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST|NOTATION)/i.test(source)) return null
-
-  let document: Document
-  try {
-    document = new DOMParser().parseFromString(source, 'image/svg+xml')
-  } catch {
-    return null
-  }
-  const root = document.documentElement
-  if (!root || root.namespaceURI !== SVG_NS || root.localName !== 'svg') return null
-  // A well-formedness error comes back as a document that carries a parsererror element, wherever the engine puts it.
-  if (document.getElementsByTagName('parsererror').length > 0) return null
+  const root = svgRoot(source)
+  if (!root) return null
 
   try {
     const cleaned = cleanElement(root, 0, { elements: 0, uses: 0 })

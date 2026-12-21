@@ -37,6 +37,20 @@ function useSectionFold(chatsOpen: boolean, onChatsOpenChange: (open: boolean) =
   return { consoles: false, calendar: false, appId: null, open: chatsOpen, onOpenChange: onChatsOpenChange }
 }
 
+/** The sidebar of the section the rail has picked, other than Chats, whose list the column's children are. */
+function SectionSidebar({ consoles, calendar, appId, onOpenBeside, onDeleteConsole, chatId }: {
+  consoles: boolean
+  calendar: boolean
+  appId: string | null
+  onOpenBeside?: (sessionId: string) => void
+  onDeleteConsole?: (sessionId: string, options: SessionDeleteOptions) => void
+  chatId?: string | null
+}) {
+  if (consoles) return <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} />
+  if (calendar) return <CalendarSidebar />
+  return appId ? <AppPanelSidebar key={appId} appId={appId} /> : null
+}
+
 interface SidebarColumnProps {
   open: boolean
   viewport: { width: number; height: number }
@@ -94,9 +108,7 @@ export function SidebarColumn({ open: chatsOpen, viewport, onOpenChange: onChats
               section's list sits on it. */}
           <div data-shell="panel" className="relative z-10 h-full">
             <div className="h-full" hidden={consoles || calendar || appId !== null}>{children}</div>
-            {consoles ? <ConsolesSidebar onOpenBeside={onOpenBeside} onDelete={onDeleteConsole} chatId={chatId} /> : null}
-            {calendar ? <CalendarSidebar /> : null}
-            {appId ? <AppPanelSidebar key={appId} appId={appId} /> : null}
+            <SectionSidebar consoles={consoles} calendar={calendar} appId={appId} onOpenBeside={onOpenBeside} onDeleteConsole={onDeleteConsole} chatId={chatId} />
           </div>
         </div>
       </div>

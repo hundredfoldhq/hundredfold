@@ -14,17 +14,28 @@ function isSecretState(value: unknown): value is SecretState {
   return typeof value === 'object' && value !== null && typeof (value as SecretState).set === 'boolean'
 }
 
+type Spec<T extends SettingSpec['type']> = Extract<SettingSpec, { type: T | 'text' | 'url' }>
+
+const textDraft = (spec: Spec<'text'>, stored: unknown): string => (typeof stored === 'string' ? stored : spec.default ?? '')
+
+const DRAFTS: { [T in SettingSpec['type']]: (spec: never, stored: unknown) => string | boolean } = {
+  secret: () => '',
+  boolean: (spec: Extract<SettingSpec, { type: 'boolean' }>, stored) => (typeof stored === 'boolean' ? stored : spec.default ?? false),
+  number: (spec: Extract<SettingSpec, { type: 'number' }>, stored) => {
+    if (stored !== undefined && stored !== null) return String(stored)
+    return spec.default === undefined ? '' : String(spec.default)
+  },
+  text: textDraft,
+  url: textDraft,
+}
+
+function draftValue(spec: SettingSpec, stored: unknown): string | boolean {
+  return (DRAFTS[spec.type] as (spec: SettingSpec, stored: unknown) => string | boolean)(spec, stored)
+}
+
 /** What each field starts as: the stored value, else the spec's default. Secrets start empty. */
 export function draftOf(settings: AppSettings): Draft {
-  const draft: Draft = {}
-  for (const [key, spec] of Object.entries(settings.schema)) {
-    const stored = settings.values[key]
-    if (spec.type === 'secret') draft[key] = ''
-    else if (spec.type === 'boolean') draft[key] = typeof stored === 'boolean' ? stored : spec.default ?? false
-    else if (spec.type === 'number') draft[key] = stored === undefined || stored === null ? (spec.default === undefined ? '' : String(spec.default)) : String(stored)
-    else draft[key] = typeof stored === 'string' ? stored : spec.default ?? ''
-  }
-  return draft
+  return Object.fromEntries(Object.entries(settings.schema).map(([key, spec]) => [key, draftValue(spec, settings.values[key])]))
 }
 
 /** The body of the PUT: every field but a secret left empty, which the gateway keeps. A blank number is left out. */
@@ -51,6 +62,22 @@ function secretHint(spec: SettingSpec, state: unknown): string {
   return `${base}${state.envRef ? `Set, from ${state.envRef}.` : 'Set. Leave empty to keep it.'}`
 }
 
+const INPUT_TYPES = { secret: 'password', number: 'number', url: 'url', text: 'text' } as const
+
+function FieldControl({ spec, draft, stored, onChange }: { spec: SettingSpec; draft: string | boolean; stored: unknown; onChange: (value: string | boolean) => void }) {
+  if (spec.type === 'boolean') return <ToggleSwitch checked={draft === true} onChange={onChange} ariaLabel={spec.label} />
+  const placeholder = spec.type === 'secret' && isSecretState(stored) && stored.set ? '••••••••' : undefined
+  return (
+    <SettingsInput
+      type={INPUT_TYPES[spec.type]}
+      value={typeof draft === 'string' ? draft : ''}
+      onChange={onChange}
+      placeholder={placeholder}
+      min={spec.type === 'number' ? spec.min : undefined}
+    />
+  )
+}
+
 function Field({ name, spec, draft, stored, invalid, onChange }: {
   name: string
   spec: SettingSpec
@@ -63,17 +90,7 @@ function Field({ name, spec, draft, stored, invalid, onChange }: {
   return (
     <div data-setting={name} data-invalid={invalid ? '' : undefined}>
       <FieldRow label={spec.label} hint={hint}>
-        {spec.type === 'boolean' ? (
-          <ToggleSwitch checked={draft === true} onChange={onChange} ariaLabel={spec.label} />
-        ) : (
-          <SettingsInput
-            type={spec.type === 'secret' ? 'password' : spec.type === 'number' ? 'number' : spec.type === 'url' ? 'url' : 'text'}
-            value={typeof draft === 'string' ? draft : ''}
-            onChange={onChange}
-            placeholder={spec.type === 'secret' ? (isSecretState(stored) && stored.set ? '••••••••' : '') : undefined}
-            min={spec.type === 'number' ? spec.min : undefined}
-          />
-        )}
+        <FieldControl spec={spec} draft={draft} stored={stored} onChange={onChange} />
       </FieldRow>
       {invalid ? (
         <p role="alert" className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">
@@ -84,28 +101,51 @@ function Field({ name, spec, draft, stored, invalid, onChange }: {
   )
 }
 
-export function AppSettingsForm({ appId, settings, onSaved }: { appId: string; settings: AppSettings; onSaved: (next: AppSettings) => void }) {
-  const [draft, setDraft] = useState<Draft>(() => draftOf(settings))
+type Refusal = { key?: string; message: string }
+
+function refusalOf(error: unknown): Refusal {
+  if (error instanceof AppsApiError) return { key: error.key, message: error.message }
+  return { message: error instanceof Error ? error.message : String(error) }
+}
+
+/** Saving one app's settings: what the form shows of it, and the save itself. */
+function useSettingsSave(appId: string, settings: AppSettings, draft: Draft, onSaved: (next: AppSettings, saved: Draft) => void) {
   const [busy, setBusy] = useState(false)
   // The gateway refuses a whole save for one key; it is named, beside its field and above the form.
-  const [refusal, setRefusal] = useState<{ key?: string; message: string } | null>(null)
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
   const [saved, setSaved] = useState(false)
-
   const save = async () => {
     setBusy(true)
     setRefusal(null)
     setSaved(false)
     try {
       const next = await appsApi.saveSettings(appId, valuesOf(settings.schema, draft))
-      onSaved(next)
-      setDraft(draftOf(next))
+      onSaved(next, draftOf(next))
       setSaved(true)
     } catch (error) {
-      setRefusal(error instanceof AppsApiError ? { key: error.key, message: error.message } : { message: error instanceof Error ? error.message : String(error) })
+      setRefusal(refusalOf(error))
     } finally {
       setBusy(false)
     }
   }
+  return { busy, refusal, saved, save, clearSaved: () => setSaved(false) }
+}
+
+function RefusalBanner({ appId, refusal }: { appId: string; refusal: Refusal }) {
+  return (
+    <div role="alert" data-testid={`app-settings-refusal-${appId}`} className="my-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+      {refusal.key ? <><strong>{refusal.key}</strong>: </> : null}
+      {refusal.message}
+    </div>
+  )
+}
+
+export function AppSettingsForm({ appId, settings, onSaved }: { appId: string; settings: AppSettings; onSaved: (next: AppSettings) => void }) {
+  const [draft, setDraft] = useState<Draft>(() => draftOf(settings))
+  const { busy, refusal, saved, save, clearSaved } = useSettingsSave(appId, settings, draft, (next, fresh) => {
+    onSaved(next)
+    setDraft(fresh)
+  })
 
   return (
     <form
@@ -118,12 +158,7 @@ export function AppSettingsForm({ appId, settings, onSaved }: { appId: string; s
         void save()
       }}
     >
-      {refusal ? (
-        <div role="alert" data-testid={`app-settings-refusal-${appId}`} className="my-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
-          {refusal.key ? <><strong>{refusal.key}</strong>: </> : null}
-          {refusal.message}
-        </div>
-      ) : null}
+      {refusal ? <RefusalBanner appId={appId} refusal={refusal} /> : null}
       {Object.entries(settings.schema).map(([name, spec]) => (
         <Field
           key={name}
@@ -133,7 +168,7 @@ export function AppSettingsForm({ appId, settings, onSaved }: { appId: string; s
           stored={settings.values[name]}
           invalid={refusal?.key === name ? refusal.message : null}
           onChange={(value) => {
-            setSaved(false)
+            clearSaved()
             setDraft((current) => ({ ...current, [name]: value }))
           }}
         />

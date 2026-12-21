@@ -29,12 +29,15 @@ function checkKey(key: string): void {
   }
 }
 
+const READERS: Record<HandleMeta['kind'], (entry: { kind: string; value: unknown } | undefined, meta: HandleMeta) => unknown> = {
+  value: (entry, meta) => (entry && entry.kind === 'value' ? entry.value : meta.initial),
+  list: (entry) => (entry && entry.kind === 'list' && Array.isArray(entry.value) ? entry.value : EMPTY_LIST),
+  map: (entry) => (entry && entry.kind === 'map' && entry.value && typeof entry.value === 'object' ? entry.value : EMPTY_MAP),
+}
+
 /** What a read gives for the handle now. The same value (the same array or object) until the data changes. */
 function read(meta: HandleMeta): unknown {
-  const entry = meta.store.snapshot()[meta.key]
-  if (meta.kind === 'value') return entry && entry.kind === 'value' ? entry.value : meta.initial
-  if (meta.kind === 'list') return entry && entry.kind === 'list' && Array.isArray(entry.value) ? entry.value : EMPTY_LIST
-  return entry && entry.kind === 'map' && entry.value && typeof entry.value === 'object' ? entry.value : EMPTY_MAP
+  return READERS[meta.kind](meta.store.snapshot()[meta.key], meta)
 }
 
 function attach<T extends object>(handle: T, meta: HandleMeta): T {

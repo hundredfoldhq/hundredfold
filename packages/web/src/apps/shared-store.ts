@@ -62,40 +62,57 @@ function defaultDeps(): SharedStoreDeps {
   }
 }
 
-function applyChange(entries: Record<string, SharedEntry>, change: Change): Record<string, SharedEntry> {
-  const current = entries[change.key]
-  const next = (kind: SharedKind, value: unknown): Record<string, SharedEntry> => ({ ...entries, [change.key]: { kind, value } })
-  const list = (): SharedItem[] => (current?.kind === 'list' && Array.isArray(current.value) ? (current.value as SharedItem[]) : [])
-  const map = (): Record<string, unknown> => (current?.kind === 'map' && current.value && typeof current.value === 'object' ? (current.value as Record<string, unknown>) : {})
-  switch (change.op) {
-    case 'set':
-      return next(current?.kind ?? 'value', change.value)
-    case 'push': {
-      const items = list()
-      const at = Number.isInteger(change.index) && change.index >= 0 && change.index <= items.length ? change.index : items.length
-      return next('list', [...items.slice(0, at), change.item, ...items.slice(at)])
-    }
-    case 'update':
-      return next('list', list().map((item) => (item.id === change.id ? { ...item, ...(change.patch as object), updatedAt: change.updatedAt } : item)))
-    case 'remove':
-      return next('list', list().filter((item) => item.id !== change.id))
-    case 'move': {
-      const items = [...list()]
-      const from = items.findIndex((item) => item.id === change.id)
-      if (from === -1) return entries
-      const [moved] = items.splice(from, 1)
-      items.splice(Math.max(0, Math.min(change.toIndex, items.length)), 0, moved!)
-      return next('list', items)
-    }
-    case 'clear':
-      return next('list', [])
-    case 'mapSet':
-      return next('map', { ...map(), [change.mapKey]: change.value })
-    case 'mapDelete': {
-      const { [change.mapKey]: _gone, ...rest } = map()
-      return next('map', rest)
-    }
-  }
+type Entries = Record<string, SharedEntry>
+type Applier<C extends Change = Change> = (entries: Entries, change: C, current: SharedEntry | undefined) => Entries
+
+function withEntry(entries: Entries, key: string, kind: SharedKind, value: unknown): Entries {
+  return { ...entries, [key]: { kind, value } }
+}
+
+function listOf(current: SharedEntry | undefined): SharedItem[] {
+  return current?.kind === 'list' && Array.isArray(current.value) ? (current.value as SharedItem[]) : []
+}
+
+function mapOf(current: SharedEntry | undefined): Record<string, unknown> {
+  return current?.kind === 'map' && current.value && typeof current.value === 'object' ? (current.value as Record<string, unknown>) : {}
+}
+
+function inRange(index: number, length: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index <= length
+}
+
+function moveItem(entries: Entries, change: Extract<Change, { op: 'move' }>, current: SharedEntry | undefined): Entries {
+  const items = [...listOf(current)]
+  const from = items.findIndex((item) => item.id === change.id)
+  if (from === -1) return entries
+  const [moved] = items.splice(from, 1)
+  items.splice(Math.max(0, Math.min(change.toIndex, items.length)), 0, moved!)
+  return withEntry(entries, change.key, 'list', items)
+}
+
+/** One applier per operation, each returning a new `entries` and never changing the one it was given. */
+const APPLIERS: { [Op in Change['op']]: Applier<Extract<Change, { op: Op }>> } = {
+  set: (entries, change, current) => withEntry(entries, change.key, current?.kind ?? 'value', change.value),
+  push: (entries, change, current) => {
+    const items = listOf(current)
+    const at = inRange(change.index, items.length) ? change.index : items.length
+    return withEntry(entries, change.key, 'list', [...items.slice(0, at), change.item, ...items.slice(at)])
+  },
+  update: (entries, change, current) =>
+    withEntry(entries, change.key, 'list', listOf(current).map((item) => (item.id === change.id ? { ...item, ...(change.patch as object), updatedAt: change.updatedAt } : item))),
+  remove: (entries, change, current) => withEntry(entries, change.key, 'list', listOf(current).filter((item) => item.id !== change.id)),
+  move: (entries, change, current) => moveItem(entries, change, current),
+  clear: (entries, change) => withEntry(entries, change.key, 'list', []),
+  mapSet: (entries, change, current) => withEntry(entries, change.key, 'map', { ...mapOf(current), [change.mapKey]: change.value }),
+  mapDelete: (entries, change, current) => {
+    const { [change.mapKey]: _gone, ...rest } = mapOf(current)
+    return withEntry(entries, change.key, 'map', rest)
+  },
+}
+
+function applyChange(entries: Entries, change: Change): Entries {
+  const apply = APPLIERS[change.op] as Applier | undefined
+  return apply ? apply(entries, change, entries[change.key]) : entries
 }
 
 export class SharedStore {
@@ -191,27 +208,37 @@ export class SharedStore {
 
   private receive(from: unknown, raw: string): void {
     if (from !== this.socket) return
-    let frame: { type?: unknown } & Record<string, unknown>
+    const frame = this.parse(raw)
+    if (!frame) return
+    if (frame.type === 'snapshot') this.takeSnapshot(frame)
+    else this.takeChange(frame as unknown as Change)
+  }
+
+  private parse(raw: string): ({ type?: unknown } & Record<string, unknown>) | null {
     try {
-      frame = JSON.parse(raw) as typeof frame
+      return JSON.parse(raw) as { type?: unknown } & Record<string, unknown>
     } catch {
       console.warn(`[apps] ${this.appId} received an unreadable shared-data frame`)
-      return
+      return null
     }
-    if (frame.type === 'snapshot' && typeof frame.version === 'number' && frame.data && typeof frame.data === 'object') {
-      this.entries = Object.fromEntries(
-        Object.entries(frame.data as Record<string, { kind?: unknown; value?: unknown }>)
-          .filter(([, entry]) => entry && (entry.kind === 'value' || entry.kind === 'list' || entry.kind === 'map'))
-          .map(([key, entry]) => [key, { kind: entry.kind as SharedKind, value: entry.value }]),
-      )
-      this.version = frame.version
-      this.snapshotSeen = true
-      this.emit()
-      return
-    }
-    const change = frame as unknown as Change
+  }
+
+  private takeSnapshot(frame: Record<string, unknown>): void {
+    if (typeof frame.version !== 'number' || !frame.data || typeof frame.data !== 'object') return
+    const known = (entry: { kind?: unknown }) => entry && (entry.kind === 'value' || entry.kind === 'list' || entry.kind === 'map')
+    this.entries = Object.fromEntries(
+      Object.entries(frame.data as Record<string, { kind?: unknown; value?: unknown }>)
+        .filter(([, entry]) => known(entry))
+        .map(([key, entry]) => [key, { kind: entry.kind as SharedKind, value: entry.value }]),
+    )
+    this.version = frame.version
+    this.snapshotSeen = true
+    this.emit()
+  }
+
+  private takeChange(change: Change): void {
     if (typeof change.key !== 'string' || typeof change.op !== 'string' || typeof change.version !== 'number') return
-    // Nothing is applied before the snapshot it builds on.
+    // Nothing is applied before the snapshot it builds on, and nothing twice.
     if (!this.snapshotSeen || change.version <= this.version) return
     if (change.version !== this.version + 1) {
       this.resync()

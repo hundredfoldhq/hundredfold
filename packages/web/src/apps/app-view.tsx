@@ -6,6 +6,7 @@ import { appDirectoryLoaded, useAppRow } from './directory'
 import { loadAppModule, type AppModule } from './loader'
 import { AppViewProvider } from './sdk/page'
 import { sharedStoreFor } from './shared-store'
+import type { AppRow } from './types'
 import { useApps } from './use-apps'
 
 /**
@@ -58,34 +59,42 @@ function componentOf(module: AppModule, part: AppPart): ComponentType | null {
   return part === 'panel' ? pick('Panel') : pick('default') ?? pick('Panel')
 }
 
-export function AppView({ appId, part, path = '/' }: { appId: string; part: AppPart; path?: string }) {
-  const { isLoading } = useApps()
+/** What stands in for the view while there is none to draw: the row says the app is off, failed, or is not there. */
+function standIn(appId: string, row: AppRow | undefined, waiting: boolean): ReactNode | null {
+  if (!row) {
+    return waiting
+      ? <Notice testId="app-loading" title="Loading…" />
+      : <Notice testId="app-missing" title="This app is not installed">There is no app called {appId} in this instance.</Notice>
+  }
+  const name = row.name || appId
+  if (!row.enabled) {
+    return <Notice testId="app-disabled" title={`${name} is off`}><Link className="underline" to="/settings/apps">Turn it on in Settings</Link></Notice>
+  }
+  if (row.status === 'error') {
+    return <Notice testId="app-error" tone="error" title={`${name} could not load`}>{row.error ?? 'The gateway reported an error loading this app.'}</Notice>
+  }
+  return null
+}
+
+function loadedStandIn(name: string, loaded: Loaded | null): ReactNode | null {
+  if (!loaded) return <Notice testId="app-loading" title="Loading…" />
+  if (loaded.error || !loaded.module) return <Notice testId="app-error" tone="error" title={`${name} could not load`}>{loaded.error}</Notice>
+  return null
+}
+
+/** The row for an app, and the module of the build it names once the app is on and loaded. */
+function useAppRuntime(appId: string) {
   const row = useAppRow(appId)
   const runnable = !!row && row.enabled && row.status === 'ok'
   const loaded = useAppModule(appId, row?.build, runnable)
-
   // Open while the view is: the store keeps its copy between views, but only an open socket keeps the copy current.
   useEffect(() => (runnable ? sharedStoreFor(appId).acquire() : undefined), [appId, runnable])
+  return { row, loaded }
+}
 
-  if (!row) {
-    return appDirectoryLoaded() || !isLoading
-      ? <Notice testId="app-missing" title="This app is not installed">There is no app called {appId} in this instance.</Notice>
-      : <Notice testId="app-loading" title="Loading…" />
-  }
-  if (!row.enabled) {
-    return <Notice testId="app-disabled" title={`${row.name || appId} is off`}><Link className="underline" to="/settings/apps">Turn it on in Settings</Link></Notice>
-  }
-  if (row.status === 'error') {
-    return <Notice testId="app-error" tone="error" title={`${row.name || appId} could not load`}>{row.error ?? 'The gateway reported an error loading this app.'}</Notice>
-  }
-  if (!loaded) return <Notice testId="app-loading" title="Loading…" />
-  if (loaded.error || !loaded.module) {
-    return <Notice testId="app-error" tone="error" title={`${row.name || appId} could not load`}>{loaded.error}</Notice>
-  }
-  const View = componentOf(loaded.module, part)
-  if (!View) {
-    return <Notice testId="app-no-view" title={`${row.name || appId} has no ${part === 'panel' ? 'panel' : 'full view'}`} />
-  }
+function AppBody({ appId, part, path, loaded, name }: { appId: string; part: AppPart; path: string; loaded: Loaded; name: string }) {
+  const View = loaded.module ? componentOf(loaded.module, part) : null
+  if (!View) return <Notice testId="app-no-view" title={`${name} has no ${part === 'panel' ? 'panel' : 'full view'}`} />
   return (
     <AppViewProvider value={{ appId, path }}>
       {/* Keyed by the build, so an edit remounts the app's component rather than patching a tree built by old code. */}
@@ -94,4 +103,13 @@ export function AppView({ appId, part, path = '/' }: { appId: string; part: AppP
       </ContribBoundary>
     </AppViewProvider>
   )
+}
+
+export function AppView({ appId, part, path = '/' }: { appId: string; part: AppPart; path?: string }) {
+  const { isLoading } = useApps()
+  const { row, loaded } = useAppRuntime(appId)
+  const name = row?.name || appId
+  const notice = standIn(appId, row, isLoading && !appDirectoryLoaded()) ?? loadedStandIn(name, loaded)
+  if (notice || !loaded) return notice
+  return <AppBody appId={appId} part={part} path={path} loaded={loaded} name={name} />
 }
