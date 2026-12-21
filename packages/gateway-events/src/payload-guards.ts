@@ -262,6 +262,12 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
       && isString(value.pluginId)
       && isString(value.message)
       && (value.level === "info" || value.level === "warning" || value.level === "error"),
+  "apps:changed": (value) => isRecord(value) && isOptionalString(value.id),
+  "app:notice": (value) =>
+    isRecord(value)
+      && isString(value.appId)
+      && isString(value.message)
+      && (value.level === "info" || value.level === "warning" || value.level === "error"),
   "cron:reloaded": isEmptyPayload,
   "cron:run-finished": (value) =>
     isRecord(value) && isString(value.jobId) && (value.status === "success" || value.status === "error"),

@@ -1055,7 +1055,7 @@ describe("every way of writing into a session records who wrote", () => {
 
   /** The ways that start or write into a session without a route naming it, from the callers in the source. */
   const CALLERS_SAY_WHO: Record<string, string[]> = {
-    "spawnSession(": ["gateway/api.ts", "gateway/held/chats.ts", "gateway/member-chats.ts", "board-hooks/actions.ts", "calendar/hooks/actions.ts", "calendar/runs/session.ts", "plugins/runtime.ts"],
+    "spawnSession(": ["gateway/api.ts", "gateway/held/chats.ts", "gateway/member-chats.ts", "board-hooks/actions.ts", "calendar/hooks/actions.ts", "calendar/runs/session.ts", "apps/host/context-gateway.ts"],
     "runCronJob(": ["cron/scheduler.ts", "gateway/cron-api.ts"],
     "startTodoDispatcher(": ["gateway/api.ts", "gateway/todo-redispatch.ts", "board-walk/walk.ts", "gateway/member-start.ts"],
     "startPuttingInProgress(": ["gateway/held/todos.ts", "gateway/member-start.ts"],
@@ -1068,10 +1068,10 @@ describe("every way of writing into a session records who wrote", () => {
         .filter((file) => new RegExp(`(?<![.\\w])${call.replace("(", "\\(")}`).test(fs.readFileSync(file, "utf-8")))
         .map((file) => path.relative(src, file)).filter((file) => !/(^|\/)(spawn-session|todo-dispatch|todo-employee-session|runner)\.ts$/.test(file) || files.includes(file));
       expect(callers.sort(), call).toEqual([...files].sort());
-      // The plugin host hands on what its verb builds, which says who (`plugins/host/sessions.ts`).
-      for (const file of files.filter((one) => one !== "plugins/runtime.ts")) expect(sourceOf(file), `${file} says who is behind ${call}`).toMatch(/\bbehind\b/);
+      // The plugin host hands on what its verb builds, which says who (`apps/host/sessions.ts`).
+      for (const file of files.filter((one) => one !== "apps/host/context-gateway.ts")) expect(sourceOf(file), `${file} says who is behind ${call}`).toMatch(/\bbehind\b/);
     }
-    expect(sourceOf("plugins/host/sessions.ts")).toContain("behind: UNKNOWN_BEHIND");
+    expect(sourceOf("apps/host/sessions.ts")).toContain("behind: UNKNOWN_BEHIND");
     // A scheduled dispatch goes through the same start by the function it names, and says who armed it.
     expect(sourceOf("gateway/dispatch-schedule-fire.ts")).toMatch(/behind: caller\.kind === "session"/);
     // And the one door every connector message comes through, and the one place a session row is made.

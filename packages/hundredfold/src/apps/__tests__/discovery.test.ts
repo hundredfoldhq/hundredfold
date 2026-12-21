@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { appIdOfPath, inventoryRow, isUnwatchedAppPath, loadApp, scanApps, validateAppId, watchApps } from "../discovery.js";
+import { appIdOfPath, inventoryRow, isUnwatchedAppPath, loadApp, rescanApps, scanApps, validateAppId, watchApps } from "../discovery.js";
 
 let root: string;
 
@@ -76,6 +76,17 @@ describe("scanApps", () => {
     const [a, b] = await Promise.all([scanApps(root), scanApps(root)]);
     expect(a).toBe(b);
   });
+
+  it("answers a rescan asked during a scan with one follow-up that sees the change", async () => {
+    put("one", { "app.ts": "" });
+    const before = scanApps(root);
+    put("two", { "app.ts": "" });
+    const [after, again] = [rescanApps(root), rescanApps(root)];
+    expect(after).toBe(again);
+    expect(after).not.toBe(before);
+    await before;
+    expect((await after).map((app) => app.id)).toEqual(["one", "two"]);
+  });
 });
 
 describe("inventoryRow", () => {
@@ -104,7 +115,7 @@ describe("loadApp", () => {
 describe("ids", () => {
   it("accepts 2 to 39 lowercase letters, digits and hyphens, and refuses the rest", () => {
     for (const ok of ["ab", "meal-prep", "a1", "0day"]) expect(validateAppId(ok), ok).toBeNull();
-    for (const bad of ["a", "-ab", "Ab", "a_b", "a".repeat(40), "hundredfold", "help"]) expect(validateAppId(bad), bad).not.toBeNull();
+    for (const bad of ["a", "-ab", "Ab", "a_b", "a".repeat(40), "hundredfold", "help", "list", "check", "enable", "disable"]) expect(validateAppId(bad), bad).not.toBeNull();
   });
 });
 

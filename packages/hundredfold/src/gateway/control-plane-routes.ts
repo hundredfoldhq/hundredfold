@@ -1,3 +1,4 @@
+import { appAdminAction } from "./apps-api.js";
 import { pluginAdminAction } from "./plugins-admin-api.js";
 import { matchRoute } from "./route-helpers.js";
 
@@ -74,5 +75,5 @@ function routeMatches(route: string, pathname: string): boolean {
 
 export function operatorOnlyControlPlaneRoute(method: string, pathname: string): string | null {
   const hit = OPERATOR_ONLY_ROUTES.find(([routeMethod, route]) => routeMethod === method && routeMatches(route, pathname));
-  return hit ? hit[2] : pluginAdminAction(method, pathname);
+  return hit ? hit[2] : pluginAdminAction(method, pathname) ?? appAdminAction(method, pathname);
 }

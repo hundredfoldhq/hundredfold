@@ -37,9 +37,29 @@ export function isStamped(dir: string, absolute: string): boolean {
   return isContainedIn(dir, absolute) && !path.relative(dir, absolute).split(path.sep).some((part) => SKIPPED_DIRS.has(part));
 }
 
+async function pathStamp(file: string): Promise<string> {
+  return fs.stat(file).then((stat) => `${file}:${stat.mtimeMs}:${stat.size}`, () => `${file}:gone`);
+}
+
 /** A stamp over paths the folder stamp does not cover. A folder's own time changes when a file is added to it, and a path
  *  that does not exist yet stamps as gone, so a file that appears later is noticed too. */
 export async function pathsStamp(files: string[]): Promise<string> {
-  const stats = await Promise.all(files.map((file) => fs.stat(file).then((stat) => `${file}:${stat.mtimeMs}:${stat.size}`, () => `${file}:gone`)));
-  return stats.join("\n");
+  return (await Promise.all(files.map(pathStamp))).join("\n");
+}
+
+/** The paths a build read outside the folder stamp, each with its stamp from before the first read. */
+export type Reads = Map<string, Promise<string>>;
+
+export async function noteRead(reads: Reads, file: string): Promise<void> {
+  let stamp = reads.get(file);
+  if (!stamp) {
+    stamp = pathStamp(file);
+    reads.set(file, stamp);
+  }
+  await stamp;
+}
+
+/** What `pathsStamp` would have said of the same paths, sorted, when each was first read. */
+export async function recordedStamp(reads: Reads): Promise<string> {
+  return (await Promise.all([...reads.keys()].sort().map((file) => reads.get(file)!))).join("\n");
 }

@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { dropBuild, getBuild } from "../build.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { dropBuild, FAILED_BUILD_TTL_MS, getBuild } from "../build.js";
+import { noteRead, pathsStamp, recordedStamp, type Reads } from "../stamp.js";
 import { removeApp, writeApp, writeBeside } from "./app-fixtures.js";
 
 const made: Array<{ root: string; id: string }> = [];
@@ -95,5 +96,29 @@ describe("getBuild", () => {
     expect((await getBuild(target)).ok).toBe(false);
     fs.writeFileSync(out, `export const out = async () => "fixed-now"`);
     expect(gatewayOf(await getBuild(target))).toContain("fixed-now");
+  });
+
+  it("tries a failed build again a few seconds later, so a package installed above the app is found", async () => {
+    const target = app({ "app.tsx": `import { tool } from "tool"\nexport const server = { async a() { return tool() } }\n${PAGE}` });
+    const failed = await getBuild(target);
+    expect(failed.ok).toBe(false);
+    writeBeside(target, "node_modules/tool/package.json", `{"name":"tool","main":"index.js"}`);
+    writeBeside(target, "node_modules/tool/index.js", `exports.tool = () => "installed-later"`);
+    expect(await getBuild(target)).toBe(failed);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + FAILED_BUILD_TTL_MS);
+    expect(gatewayOf(await getBuild(target))).toContain("installed-later");
+    vi.restoreAllMocks();
+  });
+});
+
+describe("the stamp of a file read from outside the app", () => {
+  it("is the one from before the read, so an edit made during the build reads as a change", async () => {
+    const target = app({ "app.ts": "" });
+    const shared = writeBeside(target, "shared.ts", "before");
+    const reads: Reads = new Map();
+    await noteRead(reads, shared);
+    fs.writeFileSync(shared, "edited while building");
+    await noteRead(reads, shared);
+    expect(await recordedStamp(reads)).not.toBe(await pathsStamp([shared]));
   });
 });
