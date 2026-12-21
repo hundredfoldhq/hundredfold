@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { initDb } from "../../shared/db.js";
 import { decidedAppLists } from "../config.js";
@@ -220,6 +223,31 @@ describe("a timer due while its app cannot run", () => {
     await until(() => rows("pot")[0]?.status === "fired");
     expect(runs("pot")[0]!.caller.fireId).toBe(held!.fireId);
   });
+
+  it("whose app was slow to load once is tried again after a while", async () => {
+    // Loading takes past the deadline only while the flag is there, and takes it away.
+    const flag = path.join(os.tmpdir(), `hundredfold-slow-load-${process.pid}`);
+    const app = `const fs = process.getBuiltinModule("node:fs")
+if (fs.existsSync(${JSON.stringify(flag)})) {
+  fs.rmSync(${JSON.stringify(flag)})
+  await new Promise((resolve) => setTimeout(resolve, 60000))
+}
+${APP}`;
+    const h = await harness({ callTimeoutMs: 3000 }, { "app.ts": app });
+    await h.arm({ ms: 60_000, fn: "ring" });
+    await h.reboot();
+    fs.writeFileSync(flag, "");
+    h.clock.advance(60_000);
+    await until(() => !fs.existsSync(flag));
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    expect(rows("pot")).toMatchObject([{ status: "firing" }]);
+    expect(runs("pot")).toHaveLength(0);
+    await until(() => {
+      h.clock.advance(1000);
+      return rows("pot")[0]?.status === "fired";
+    }, 20_000);
+    expect(runs("pot")).toHaveLength(1);
+  }, 40_000);
 
   it("is held while the app is unstable", async () => {
     const h = await harness({ callTimeoutMs: 300 });

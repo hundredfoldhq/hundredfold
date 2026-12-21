@@ -117,6 +117,8 @@ export function isPersistableClaudeTranscriptEntry(obj: any): boolean {
   return true;
 }
 
+const isAppPrompt = (type: string, content: string): boolean => type === "user" && isAppMessagePrompt(content.trim());
+
 export function transcriptEntryText(obj: any): { role: "user" | "assistant"; content: string } | null {
   if (!isPersistableClaudeTranscriptEntry(obj)) return null;
   let content = obj?.message?.content;
@@ -133,7 +135,8 @@ export function transcriptEntryText(obj: any): { role: "user" | "assistant"; con
   // On a resumed session the platform context refresh stands in front of all of it (spawnPrompt), so it comes off first.
   // The messages an interrupt kept from the engine wrap the prompt inside the left-background note, around the voice envelope.
   if (obj.type === "user") content = withoutVoiceEnvelope(withoutInterruptedPrompts(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content)))))));
-  if (!content.trim()) return null;
+  // An app's message sits behind the same wrappers as any prompt, so it is looked for again once they are off.
+  if (!content.trim() || isAppPrompt(obj.type, content)) return null;
   return { role: obj.type, content: content.trim() };
 }
 

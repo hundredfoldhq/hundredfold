@@ -16,6 +16,9 @@ const MAX_REFIRES = 3;
 /** The longest sleep, so that a machine that was suspended catches up soon after it wakes. */
 const MAX_SLEEP_MS = 30_000;
 const PRUNE_EVERY_MS = 60 * 60_000;
+/** How long before an app that was too slow to load is tried again; each further failure doubles it, up to the longest. */
+const RETRY_FIRST_MS = 30_000;
+const RETRY_MAX_MS = 10 * 60_000;
 
 export interface Clock {
   now(): number;
@@ -55,6 +58,12 @@ interface Firing {
   sent: boolean;
 }
 
+/** Why an app's due rows wait: the build that would not load, if there was one to try, and when to try anyway. */
+interface Hold {
+  build: string | null;
+  until: number | null;
+}
+
 /** Whether a firing waits for its app rather than ends: the app may not be started, or the call never reached the
  *  function because the app does not load. */
 function mustWait(code: CallErrorCode, sent: boolean, collateral: boolean): boolean {
@@ -84,8 +93,9 @@ export class AppTimers {
   private running = false;
   private stopping = false;
   private readonly inFlight = new Map<string, Promise<void>>();
-  /** Apps whose due timers wait, each with the build that would not load, or null when there was none to try. */
-  private readonly held = new Map<string, string | null>();
+  /** Apps whose due timers wait. */
+  private readonly held = new Map<string, Hold>();
+  private readonly retryAfter = new Map<string, number>();
   /** The build each app could last be run on, and its count of changes, so a hold decided on old news is not kept. */
   private readonly seenBuilds = new Map<string, string | null>();
   private readonly changes = new Map<string, number>();
@@ -128,13 +138,35 @@ export class AppTimers {
       this.seenBuilds.set(appId, build);
       this.changed(appId);
     }
-    if (build !== null && this.held.has(appId) && this.held.get(appId) !== build) this.release(appId);
+    const hold = this.held.get(appId);
+    if (build !== null && hold && hold.build !== build) this.release(appId);
   }
 
   /** The app may run again: it was enabled, or answered a call. */
   release(appId: string): void {
     this.changed(appId);
+    this.retryAfter.delete(appId);
     if (this.held.delete(appId)) this.pump();
+  }
+
+  /** `retry`: the cause may pass by itself, as a slow load does, so nothing need change before another try. */
+  private hold(appId: string, build: string | null, retry: boolean): void {
+    // Rows that failed together count once.
+    if (this.held.get(appId)?.until) return;
+    const delay = this.retryAfter.get(appId) ?? RETRY_FIRST_MS;
+    if (retry) this.retryAfter.set(appId, Math.min(delay * 2, RETRY_MAX_MS));
+    this.held.set(appId, { build, until: retry ? this.clock.now() + delay : null });
+  }
+
+  /** Let go the holds whose time for another try has come; the time of the next, if any. */
+  private lapse(now: number): number | null {
+    let next: number | null = null;
+    for (const [appId, { until }] of this.held) {
+      if (until === null) continue;
+      if (until <= now) this.held.delete(appId);
+      else next = Math.min(next ?? until, until);
+    }
+    return next;
   }
 
   private changed(appId: string): void {
@@ -155,7 +187,7 @@ export class AppTimers {
     this.clock.clearTimeout(this.wake);
     const now = this.clock.now();
     this.prune(now);
-    let next: number | null = null;
+    let next = this.lapse(now);
     for (const row of pendingTimers()) {
       if (this.skips(row)) continue;
       if (row.status === "firing" || row.dueAt <= now) this.fire(row);
@@ -188,7 +220,7 @@ export class AppTimers {
     const done = this.deliver(row)
       .catch((err) => {
         logger.error(`App "${row.appId}" timer "${row.key}" could not be delivered: ${err instanceof Error ? err.message : err}`);
-        this.held.set(row.appId, null);
+        this.hold(row.appId, null, true);
       })
       .finally(() => {
         this.inFlight.delete(row.id);
@@ -203,7 +235,7 @@ export class AppTimers {
     if (this.stopping) return;
     if (!runner) {
       // The app changed while it was being read: look again rather than hold it on what was true before.
-      if (changes === this.changes.get(row.appId)) this.held.set(row.appId, null);
+      if (changes === this.changes.get(row.appId)) this.hold(row.appId, null, false);
       return;
     }
     const fireId = claimFiring(row.id);
@@ -225,7 +257,7 @@ export class AppTimers {
     const code = err instanceof AppCallFailure ? err.code : "failed";
     const collateral = this.collateral.delete(firing.row.sessionId ?? firing.fireId);
     if (this.stopping && code === "worker-stopped") return;
-    if (mustWait(code, firing.sent, collateral)) this.held.set(firing.row.appId, firing.build);
+    if (mustWait(code, firing.sent, collateral)) this.hold(firing.row.appId, firing.build, code === "timeout" || code === "worker-stopped");
     else if (code === "worker-stopped") this.stopped(firing, collateral);
     else this.finish(firing, errorText(code, err));
   }
@@ -241,6 +273,7 @@ export class AppTimers {
 
   private finish({ row, fireId }: Firing, error: string | null): void {
     this.refires.delete(row.id);
+    if (error === null) this.retryAfter.delete(row.appId);
     finishFiring(row.id, fireId, error, this.clock.now());
     if (row.sessionId !== null) this.options.onCallbackDone(row.sessionId);
     if (error === null) return;

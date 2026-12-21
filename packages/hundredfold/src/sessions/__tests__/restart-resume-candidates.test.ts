@@ -258,6 +258,22 @@ describe("resumeRestartInterruptedSessions", () => {
     expect(registry.listPendingSessionDeliveries().map((d) => d.targetSessionId)).toEqual([marked.id]);
   });
 
+  it("tells the app waiting on a side session that nothing resumes it", async () => {
+    const { setSideSessionHandler } = await import("../../apps/side-session-hook.js");
+    const settled = vi.fn();
+    setSideSessionHandler({ settled, ranPlain: vi.fn() });
+    vi.useFakeTimers();
+    const running = session("running", {});
+    db.prepare("UPDATE sessions SET source = 'app' WHERE id = ?").run(running.id);
+    restartResume.interruptRunningSessionsForShutdown(GATEWAY);
+    gatewayConfig.resumeInterruptedSessions = false;
+
+    restartResume.resumeRestartInterruptedSessions(GATEWAY);
+    setSideSessionHandler(null);
+
+    expect(settled).toHaveBeenCalledWith(expect.objectContaining({ id: running.id }), { error: "the gateway restarted and did not resume the session" });
+  });
+
   it("claims nothing for any candidate when resumeInterruptedSessions is off", () => {
     vi.useFakeTimers();
     interruptedByRestart();

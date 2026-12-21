@@ -1,4 +1,5 @@
 import { loadConfig } from "../shared/config.js";
+import { appSessionFailed } from "../apps/side-session-hook.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { JsonObject, Session } from "../shared/types.js";
@@ -442,6 +443,11 @@ function withoutBoardWalkTurns<T extends { session: Session }>(gateway: RestartR
   });
 }
 
+/** Nothing will carry this session on by itself, so an app waiting on it is told it failed. */
+function notResumed(session: Session): void {
+  appSessionFailed(session, "the gateway restarted and did not resume the session");
+}
+
 /** Plan one nudge: stamp it as due, so its Todo stays in flight while it waits, then fire it on time. */
 function scheduleRestartResume(gateway: RestartRecordGateway, candidate: RestartResumeCandidate, dueAt: number): void {
   const { session } = candidate;
@@ -456,7 +462,10 @@ function scheduleRestartResume(gateway: RestartRecordGateway, candidate: Restart
       logger.info(`Nudged ${candidate.reason} session ${session.id} (${describe(session)}) to continue after restart`);
     } else {
       // Nothing is going to resume it, unless an earlier claim of this same nudge is still landing.
-      if (result.reason !== "already-nudged") clearRestartResumeDue(session.id);
+      if (result.reason !== "already-nudged") {
+        clearRestartResumeDue(session.id);
+        notResumed(session);
+      }
       recordRestartResume(gateway, session, result.reason);
       logger.info(`Did not nudge interrupted session ${session.id} (${describe(session)}) after restart: ${result.reason}`);
     }
@@ -479,6 +488,7 @@ export function resumeRestartInterruptedSessions(gateway: RestartRecordGateway):
   if (loadConfig().gateway.resumeInterruptedSessions === false) {
     for (const { session } of resumable) {
       recordRestartResume(gateway, session, "disabled");
+      notResumed(session);
       logger.info(`Interrupted session ${session.id} (${describe(session)}) left for the operator: restart resume nudges are off`);
     }
     logger.info(`Restart resume nudges are off — left ${resumable.length} interrupted session(s) for the operator`);
@@ -492,6 +502,7 @@ export function resumeRestartInterruptedSessions(gateway: RestartRecordGateway):
   for (const sessionId of plan.deferred) {
     const { session } = byId.get(sessionId)!;
     recordRestartResume(gateway, session, "deferred", `over the cap of ${MAX_RESTART_RESUMES}`);
+    notResumed(session);
     logger.warn(`Interrupted session ${sessionId} (${describe(session)}) left for the operator: over the restart resume cap of ${MAX_RESTART_RESUMES}`);
   }
   const overflow = plan.deferred.length > 0 ? ` (${plan.deferred.length} deferred over the cap of ${MAX_RESTART_RESUMES})` : "";

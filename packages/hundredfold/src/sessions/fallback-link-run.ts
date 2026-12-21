@@ -1,4 +1,5 @@
 import { isClaudeAuthFailure, observeClaudeTurnOutcome, refuseClaudeLaunch } from "./claude-auth-watch.js";
+import { QUICK_SYSTEM_PROMPT, runsQuick } from "./quick-preset.js";
 import { verifyLocalClaudeProfile } from "../shared/claude-profile-signin.js";
 import type { HundredfoldConfig } from "../shared/config-types.js";
 import { linkHealthKey } from "../shared/fallback-chain-health.js";
@@ -94,7 +95,7 @@ function remoteAccountDir(choice: SubstituteChoice): { remoteClaudeConfigDir?: s
 /** What the link's engine is given to work with: a quick session stays without tools on an engine that can run so, and
  *  is a plain one on any other. */
 function toolsOn(opts: WalkInput["opts"], engine: Engine, name: EngineName) {
-  if (opts.quick && engine.supportsQuick) return { quick: true };
+  if (runsQuick(opts.session, engine, name)) return { quick: true, systemPrompt: QUICK_SYSTEM_PROMPT };
   return resolveEngineRunMcp({ config: opts.config, employee: opts.employee, engine: name, sessionId: opts.session.id });
 }
 

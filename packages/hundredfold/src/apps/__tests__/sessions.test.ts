@@ -1,12 +1,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ApiContext } from "../../gateway/api.js";
-import { interruptSessionTurn } from "../../gateway/session-interrupt.js";
-import { USER_STOP_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
+import { interruptSessionTurn, killSessionEngines } from "../../gateway/session-interrupt.js";
+import { runtimeActivity } from "../../sessions/background-work.js";
+import { notifyParentOfExternalTurn } from "../../sessions/callbacks.js";
+import { runLink } from "../../sessions/fallback-link-run.js";
+import { USER_MESSAGE_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import { QUICK_SYSTEM_PROMPT } from "../../sessions/quick-preset.js";
 import { SessionQueue } from "../../sessions/queue.js";
 import { createSession, getSession } from "../../sessions/registry.js";
 import { markSessionStopped } from "../../sessions/stopped-marker.js";
 import { initDb } from "../../shared/db.js";
+import { ENGINE_SWITCHED_REASON } from "../../shared/engine-switch.js";
 import type { EngineResult, EngineRunOpts, HundredfoldConfig } from "../../shared/types.js";
 import { decidedAppLists } from "../config.js";
 import { hostGatewayFor } from "../host/context-gateway.js";
@@ -308,6 +312,76 @@ describe("results waiting for a callback, beside the app's timers", () => {
     await h.runtime.refresh(["pot"]);
     await quiet();
     expect(resultFor(side.sessionId)).toBeUndefined();
+  });
+});
+
+describe("a side session whose turn is cut off", () => {
+  const died = "Interrupted: claude process exited (code 1, signal unknown)";
+
+  it("has failed when nothing will carry it on", async () => {
+    answer = async () => ({ error: died });
+    const { sessionId } = await ask({ preset: "quick", prompt: "q" });
+    await until(() => resultFor(sessionId) !== undefined);
+    expect(resultFor(sessionId)!.result).toMatchObject({ ok: false, error: died });
+    await until(() => getSession(sessionId)!.archivedAt !== null);
+  });
+
+  it.each([USER_MESSAGE_INTERRUPTION_REASON, ENGINE_SWITCHED_REASON, "Interrupted: gateway shutting down"])("has not finished after '%s'", async (reason) => {
+    answer = async () => ({ error: reason });
+    const { sessionId } = await ask({ prompt: "q" });
+    await until(() => getSession(sessionId)!.status === "interrupted");
+    await quiet();
+    expect(resultFor(sessionId)).toBeUndefined();
+  });
+
+  it("has failed when it is reset", async () => {
+    answer = () => new Promise(() => {});
+    const { sessionId } = await ask({ preset: "quick", prompt: "q" });
+    await until(() => runs.length === 1);
+    killSessionEngines(context, getSession(sessionId)!, "Interrupted: session reset");
+    await until(() => resultFor(sessionId) !== undefined);
+    expect(resultFor(sessionId)!.result).toMatchObject({ ok: false, error: "Interrupted: session reset" });
+  });
+});
+
+describe("a side session that waits on its own background work", () => {
+  it("hands over the reply that work wakes, not the one before it", async () => {
+    answer = async (opts) => {
+      runtimeActivity.set(opts.sessionId!, { activeStreams: 0, activeMonitors: 1, lastActivityAt: Date.now() });
+      return { result: "started, waiting" };
+    };
+    const { sessionId } = await ask({ prompt: "q" });
+    await until(() => getSession(sessionId)!.status === "idle");
+    await quiet();
+    expect(resultFor(sessionId)).toBeUndefined();
+    runtimeActivity.delete(sessionId);
+    await notifyParentOfExternalTurn(getSession(sessionId)!, "all done", "turn-2");
+    await until(() => resultFor(sessionId) !== undefined);
+    expect(resultFor(sessionId)!.result).toMatchObject({ ok: true, answer: "all done" });
+  });
+});
+
+describe("a quick session moved to another engine", () => {
+  const moveTo = async (supportsQuick: boolean) => {
+    answer = async () => ({ result: "ok" });
+    const { sessionId } = await ask({ preset: "quick", prompt: "q" });
+    await until(() => resultFor(sessionId) !== undefined);
+    const other = { ...engine, name: "codex", supportsQuick };
+    await runLink({
+      walk: { opts: { session: getSession(sessionId)!, config, systemPrompt: "the platform context", hooks: {}, prompt: "q" }, remoteTarget: {} },
+      choice: { engine: "codex" }, engine: other, substitution: { engineConfig: { bin: "codex", model: "m" } }, prompt: "q", cwd: h.root,
+    } as unknown as Parameters<typeof runLink>[0]);
+    return runs.at(-1)!;
+  };
+
+  it("keeps no tools where the engine can do without them", async () => {
+    await expect(moveTo(true)).resolves.toMatchObject({ quick: true, systemPrompt: QUICK_SYSTEM_PROMPT });
+    await expect(warnings()).resolves.toEqual([]);
+  });
+
+  it("says on the app's row when it becomes a plain session", async () => {
+    expect((await moveTo(false)).quick).toBeUndefined();
+    await expect(warnings()).resolves.toEqual(["quick preset not supported on codex; ran a plain session"]);
   });
 });
 

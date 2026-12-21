@@ -302,7 +302,7 @@ await ctx.sessions.start({ preset: 'quick', prompt, callback: 'swapReady', paylo
 
 A message is never taken for the operator's own words: the agent and the chat are told which app sent it.
 
-**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later.
+**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later. A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed, and the callback gets `ok: false`.
 
 ---
 

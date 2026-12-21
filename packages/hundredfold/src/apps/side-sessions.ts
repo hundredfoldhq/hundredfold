@@ -130,7 +130,7 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
       throw new Error(`there is no server function "${request.callback}"`);
     }
     const session = await this.spawn(appId, request, origin);
-    if (request.preset === "quick") this.noteQuick(appId, session);
+    if (request.preset === "quick") this.noteQuick(appId, isQuickSession(session) ? null : session.engine);
     return { sessionId: session.id };
   }
 
@@ -170,11 +170,15 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
     return outcome.session;
   }
 
-  private noteQuick(appId: string, session: Session): void {
-    const plain = !isQuickSession(session);
-    if (plain === this.plainQuick.has(appId) && (!plain || this.plainQuick.get(appId) === session.engine)) return;
-    if (plain) this.plainQuick.set(appId, session.engine);
-    else this.plainQuick.delete(appId);
+  ranPlain(session: Session, engine: string): void {
+    this.noteQuick(session.sourceRef, engine);
+  }
+
+  /** `plainOn` names the engine a quick session ran as a plain one on, or is null when it ran quick. */
+  private noteQuick(appId: string, plainOn: string | null): void {
+    if ((this.plainQuick.get(appId) ?? null) === plainOn) return;
+    if (plainOn === null) this.plainQuick.delete(appId);
+    else this.plainQuick.set(appId, plainOn);
     this.options.onWarning(appId);
   }
 }
