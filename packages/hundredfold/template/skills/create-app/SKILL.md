@@ -130,7 +130,7 @@ export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 
 
 ## Two rules that break loads
 
-- **Write described exports as literals** in the entry file: `meta`, `settings`, `skill`, shared handles, `commands`, `webhooks`, `server`. `export const server = { ... }`, never a variable, a spread or a re-export.
+- **Write described exports as literals** in the entry file: `meta`, `settings`, `skill`, shared handles, `commands`, `webhooks`, `server`. `export const server = { ... }`, never a variable, a spread or a re-export. A member is a function, `internal(fn)`, or the name of one declared in the entry or imported from a `.server` file; the page calls it only as `server.name(...)`.
 - **Top-level code runs in both the page and the gateway.** Put gateway-only setup (reading a file, opening a client) in a `.server` file or inside a `server`, `search`, `webhooks` or `background` function.
 
 ## Also

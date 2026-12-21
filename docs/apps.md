@@ -162,6 +162,8 @@ export const server = functions                                                 
 
 A variable, a spread or a re-export fails the load, naming the export.
 
+A `server` member is a function, `internal(fn)`, or the name of one (`server = { done }`). A named function must be declared in the entry or imported from a `.server` file; from any other file the load fails, because the page could import that file and carry the body. The page calls it as `server.done(...)`: a page that calls `done` itself fails the load.
+
 ### Top-level code runs in both halves
 
 Put gateway-only setup, such as reading a file or opening a client, in a `.server` file or inside a `server`, `search`, `webhooks` or `background` function. `check` flags top-level calls in files the page can reach.
