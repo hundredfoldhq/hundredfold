@@ -9,7 +9,7 @@ import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
 import { FALLBACK_SCREENS } from './screens-fallback.mjs'
-import { BOOST_SCREENS } from './screens-boost.mjs'
+import { BOOST_LIMITS_SCREENS, BOOST_SCREENS } from './screens-boost.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { MEMBER_EMPLOYEE_SCREENS } from './screens-member-employees.mjs'
@@ -377,6 +377,7 @@ export const SCREENS = [
   ...CHAT_SCREENS,
   ...FALLBACK_SCREENS,
   ...BOOST_SCREENS,
+  ...BOOST_LIMITS_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
   ...MEMBER_EMPLOYEE_SCREENS,

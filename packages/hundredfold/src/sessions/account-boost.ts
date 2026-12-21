@@ -10,7 +10,6 @@ import type { AccountHeadroom, AccountPick } from "../shared/fallback-chain-wire
 import { activeAccountBoost, type AccountBoost } from "../shared/account-boost-store.js";
 import { isRemoteTarget } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, ModelRegistry } from "../shared/types.js";
-import { scopedDepartmentOf } from "../work-items/department-scope.js";
 
 /**
  * The temporary account boost, applied where a session starts (docs/fallback-chains.md, "Account boost").
@@ -22,10 +21,13 @@ import { scopedDepartmentOf } from "../work-items/department-scope.js";
  * session it must not touch:
  *
  * - one whose engine, model or profile the caller named (that choice stands);
- * - an agent on another host, or confined to a department (its allowance is its own, not the operator's to spend);
+ * - an agent on another host (the declared accounts are this machine's);
  * - an agent whose own login is a named profile when the boost is the default login (a session has no way to say
  *   "the default login" over a profile), and an agent that moves engine while carrying CLI flags written for its own;
  * - any session while the boosted account is at its limit, is no longer declared, or its engine is not here.
+ *
+ * An agent confined to a department is boosted like any other: such an agent runs on Claude only, so the boosted account
+ * is one its chain may use anyway.
  *
  * An agent on another engine is moved to Claude the way a spent allowance already moves one at creation: its model
  * goes through `fallbackModelMap`, and with no mapping the session runs on Claude's own default.
@@ -81,7 +83,6 @@ function agentRefusal(args: BoostRouteArgs, account: string, moved: boolean): st
   const { employee } = args;
   if (!employee) return undefined;
   if (isRemoteTarget(employee)) return "remote";
-  if (scopedDepartmentOf(employee.name) !== null) return "scoped";
   if (account === DEFAULT_CLAUDE_ACCOUNT && resolveEmployeeClaudeProfile(employee) !== null) return "own-profile";
   if (moved && (employee.cliFlags?.length ?? 0) > 0) return "cli-flags";
   return undefined;
