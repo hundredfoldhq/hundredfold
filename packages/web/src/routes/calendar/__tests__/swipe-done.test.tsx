@@ -166,6 +166,21 @@ describe("on a phone's day", () => {
     expect(calls.patchBlock).not.toHaveBeenCalled()
   })
 
+  it.each([["before the first has moved", false], ["after it has gone far enough", true]])("marks nothing when a second finger lands off the card %s", async (_when, moved) => {
+    show({ blocks: [work("a", "13:00", "14:00")] })
+    const button = await card("Todo a")
+    fireEvent.touchStart(button, { touches: [point(100, 300)] })
+    if (moved) fireEvent.touchMove(button, { touches: [point(300, 300)] })
+    fireEvent.touchStart(document.body, { touches: [point(300, 300), point(200, 600)] })
+    fireEvent.touchMove(button, { touches: [point(320, 300), point(200, 700)] })
+    fireEvent.touchEnd(button, { changedTouches: [point(320, 300)] })
+    await settle()
+    expect(calls.patchBlock).not.toHaveBeenCalled()
+    // The next swipe, with one finger, counts again.
+    swipe(button, [100, 300], [300, 300])
+    await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("a", { doneMin: 60 }))
+  })
+
   it("leaves a touch from the screen's edge to the back gesture", async () => {
     show({ blocks: [work("a", "13:00", "14:00")] })
     swipe(await card("Todo a"), [10, 300], [250, 300])

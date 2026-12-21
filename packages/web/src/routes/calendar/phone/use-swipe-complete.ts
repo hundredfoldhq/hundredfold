@@ -88,14 +88,30 @@ function sideways(press: Press | null, touch: { clientX: number; clientY: number
   return press.axis === "x" ? { dx, dy } : null
 }
 
+/** Calls `landed` when another finger comes down anywhere, on the card or off it, until the function returned is called: a
+ *  pinch or a second hand is not a swipe. Set up while the first finger's own touch is on its way, which it therefore never hears. */
+function useOtherFingers() {
+  const watching = useRef<AbortController | null>(null)
+  const stop = useCallback(() => watching.current?.abort(), [])
+  const watch = useCallback((landed: () => void) => {
+    stop()
+    watching.current = new AbortController()
+    document.addEventListener("touchstart", landed, { capture: true, passive: true, signal: watching.current.signal })
+  }, [stop])
+  useEffect(() => stop, [stop])
+  return { watch, stop }
+}
+
 /** The touch handlers of a card that can be swiped done, and what to draw behind it. With `enabled` false there are none. */
 export function useSwipeComplete(enabled: boolean, done: { run: () => void; pending: boolean }) {
   const press = useRef<Press | null>(null)
   const { drag, follow, back } = useCardMove(enabled)
   const { dragged, onClickCapture } = useDragClick()
+  const others = useOtherFingers()
   if (!enabled) return { drag: null, props: {} }
 
   const end = (card: HTMLElement) => {
+    others.stop()
     press.current = null
     back(card)
   }
@@ -106,9 +122,10 @@ export function useSwipeComplete(enabled: boolean, done: { run: () => void; pend
     onClickCapture,
     onTouchStart: ownTouch((event) => {
       dragged.current = false
-      // A second finger ends the first one's drag.
-      if (!takes(event) || done.pending) return end(event.currentTarget)
+      const card = event.currentTarget
+      if (!takes(event) || done.pending) return end(card)
       press.current = { x: event.touches[0]!.clientX, y: event.touches[0]!.clientY, axis: null }
+      others.watch(() => end(card))
     }),
     onTouchMove: ownTouch((event) => {
       const to = sideways(press.current, event.touches[0]!)

@@ -22,7 +22,9 @@ const DISMISS_AFTER_MS = 6_000
 /** A plugin in a loop must not be able to paper over the app, so the stack has
  *  a ceiling and the oldest falls off it. The ceiling is per source: a flood of
  *  plugin notices pushes out older plugin notices and never an app one, so the
- *  app's own errors are not throttled by anything a plugin does. */
+ *  app's own errors are not throttled by anything a plugin does. An app notice
+ *  with an action (Undo) is not counted and never pushed off: it may be the only
+ *  way back, and each one is a thing the person has just done. */
 const MAX_VISIBLE_PER_SOURCE = 3
 
 type Source = 'app' | 'plugin'
@@ -47,7 +49,7 @@ interface Notice {
 
 /** The oldest of a source falls off once it has more than its share on screen. */
 function capSource(notices: readonly Notice[], source: Source): readonly Notice[] {
-  const mine = notices.filter((notice) => notice.source === source)
+  const mine = notices.filter((notice) => notice.source === source && !(source === 'app' && notice.action))
   if (mine.length <= MAX_VISIBLE_PER_SOURCE) return notices
   const dropped = new Set(mine.slice(0, mine.length - MAX_VISIBLE_PER_SOURCE))
   return notices.filter((notice) => !dropped.has(notice))
