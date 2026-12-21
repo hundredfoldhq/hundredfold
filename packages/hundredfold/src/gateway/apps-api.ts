@@ -14,6 +14,7 @@ import { presentSettings, saveSettings } from "../apps/settings.js";
 import { logger } from "../shared/logger.js";
 import { wireHeader } from "../shared/wire-names.js";
 import { readAppsConfig, writeAppEnabled, writeAppSettings } from "./apps-config.js";
+import { sendSharedKey, writeSharedKey } from "./apps-shared-api.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, serverError, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
@@ -38,6 +39,7 @@ const CLIENT_ROUTE = "/api/apps/:id/client.js";
 const ASSETS_ROUTE = "/api/apps/:id/assets/*";
 const ICON_ROUTE = "/api/apps/:id/icon.svg";
 const SETTINGS_ROUTE = "/api/apps/:id/settings";
+const SHARED_ROUTE = "/api/apps/:id/shared/:key";
 const DATA_ROUTE = "/api/apps/:id/data";
 const TIMERS_ROUTE = "/api/apps/:id/timers";
 const REVEAL_ROUTE = "/api/apps/:id/reveal";
@@ -159,6 +161,12 @@ const client: Handler = async (request) => {
   request.res.end(built.browser);
 };
 
+const readShared: Handler = async (request) => {
+  if (identified(request)) await sendSharedKey(request.res, request.runtime, request.params.id!, request.params.key!);
+};
+
+const writeShared: Handler = ({ req, res, params, runtime }) => writeSharedKey(req, res, runtime, params.id!, params.key!);
+
 /** An SVG opened directly runs nothing (research R14). */
 const INERT_SVG = { "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" };
 
@@ -276,6 +284,8 @@ const ROUTES: ReadonlyArray<readonly [method: string, route: string, handler: Ha
   ["POST", CALL_ROUTE, call],
   ["POST", ENABLED_ROUTE, setEnabled],
   ["GET", CLIENT_ROUTE, client],
+  ["GET", SHARED_ROUTE, readShared],
+  ["POST", SHARED_ROUTE, writeShared],
   ["GET", ASSETS_ROUTE, asset],
   ["GET", ICON_ROUTE, icon],
   ["GET", SETTINGS_ROUTE, readSettings],

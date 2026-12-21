@@ -1,6 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { AppCallFailure } from "./call-failure.js";
 import type { Caller, FromWorker, ToWorker, WorkerInit } from "./protocol.js";
+import type { SharedChange, SharedSnapshot } from "./shared-types.js";
 import { crashReason, readMessage, stopped } from "./worker-messages.js";
 
 /** The gateway's side of one worker: its calls, their deadlines, and how it ends. */
@@ -28,10 +29,14 @@ export interface InstanceHooks {
   onFailure(instance: WorkerInstance, reason: "timeout" | "crash", detail: string, interrupted: InterruptedCall[]): void;
 }
 
+/** An app's shared data for one worker: what it holds now, then every change until the worker ends. */
+export type SharedFeed = (send: (change: SharedChange) => void) => { snapshot: SharedSnapshot; stop: () => void };
+
 export interface InstanceOptions {
   /** The built worker entry. */
   entry: string | URL;
-  init: WorkerInit;
+  init: Omit<WorkerInit, "shared">;
+  feed: SharedFeed;
   callTimeoutMs: number;
 }
 
@@ -53,6 +58,7 @@ export class WorkerInstance {
   private markDrained: () => void = () => {};
   private crash = "it exited";
   private exited: Promise<unknown> | null = null;
+  private readonly stopFeed: () => void;
 
   constructor(
     private readonly options: InstanceOptions,
@@ -64,8 +70,12 @@ export class WorkerInstance {
     this.drained = new Promise((resolve) => {
       this.markDrained = resolve;
     });
+    const feed = options.feed((change) => {
+      if (!this.dead) this.post({ type: "shared", change });
+    });
+    this.stopFeed = feed.stop;
     this.worker = new Worker(options.entry, {
-      workerData: options.init,
+      workerData: { ...options.init, shared: feed.snapshot } satisfies WorkerInit,
       resourceLimits: { maxOldGenerationSizeMb: MAX_OLD_GENERATION_MB },
       name: `app:${options.init.appId}`,
     });
@@ -171,6 +181,7 @@ export class WorkerInstance {
 
   private end(failure: AppCallFailure): void {
     this.dead = true;
+    this.stopFeed();
     for (const callId of [...this.calls.keys()]) this.take(callId)!.reject(failure);
     this.markReady();
     this.markDrained();

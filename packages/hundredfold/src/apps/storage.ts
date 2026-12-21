@@ -1,4 +1,5 @@
 import { initDb } from "../shared/db.js";
+import { storageText } from "./limits.js";
 
 /**
  * The key/value store one app sees. Every method is bound to the app it was made for, so no call takes an id: an app
@@ -20,12 +21,7 @@ export function appStorage(id: string): AppStorage {
       return row === undefined ? undefined : JSON.parse(row);
     },
     set(key, value) {
-      const encoded = JSON.stringify(value);
-      if (encoded === undefined) {
-        // JSON.stringify returns undefined for undefined, functions and symbols. Saying so beats better-sqlite3's
-        // "Invalid value" on the bind below.
-        throw new TypeError(`app storage values must be JSON-serializable; set("${key}") got ${typeof value}`);
-      }
+      const encoded = storageText(key, value);
       initDb()
         .prepare("INSERT INTO app_kv (app_id, key, value) VALUES (?, ?, ?) ON CONFLICT(app_id, key) DO UPDATE SET value = excluded.value")
         .run(id, key, encoded);

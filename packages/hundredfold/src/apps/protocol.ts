@@ -3,6 +3,8 @@
  * effect; the worker runs the app's code and asks for what it needs by message.
  */
 
+import type { SharedChange, SharedSnapshot } from "./shared-types.js";
+
 /** The caller that set a timer or started a side session, carried through so the app can answer it. */
 export type Origin = { kind: "page" | "cli" | "http"; sessionId?: string };
 
@@ -29,12 +31,15 @@ export interface WorkerInit {
   /** Where the worker writes it to import it, and the name its files share. */
   moduleDir: string;
   moduleName: string;
+  /** The shared data the app declares, as it is when the worker starts; changes follow by message. */
+  shared: SharedSnapshot;
 }
 
 export type ToWorker =
   | { type: "call"; callId: number; fn: string; input: unknown; caller: Caller; settings: Record<string, unknown> }
   | { type: "reply"; reqId: number; ok: true; value: unknown }
   | { type: "reply"; reqId: number; ok: false; error: { name: string; message: string; code?: string } }
+  | { type: "shared"; change: SharedChange }
   /** Finish what is running, then say `drained`. */
   | { type: "drain" };
 

@@ -17,11 +17,13 @@ import type { Caller } from "./protocol.js";
 import { builtOf, detailOf, errorOf, MAX_ICON_BYTES, rowOf, settingsSchema, type AppDetail, type AppRow, type AppState } from "./rows.js";
 import { requestHandler } from "./services.js";
 import { resolveSettings } from "./settings.js";
+import { SharedStore } from "./shared-store.js";
 import { setSideSessionHandler } from "./side-session-hook.js";
 import { SideSessions } from "./side-sessions.js";
 import { timerRequests } from "./timer-requests.js";
 import { listTimers, timerWarnings, type TimerInfo } from "./timer-store.js";
 import { AppTimers, type Clock, type AppRunner } from "./timers.js";
+import type { SharedFeed } from "./worker-instance.js";
 import { WorkerHost, type WorkerApp, type WorkerFailure } from "./worker-host.js";
 
 /**
@@ -59,6 +61,8 @@ async function iconOf(dir: string): Promise<AppState["icon"]> {
 
 export class AppRuntime {
   readonly appsDir: string;
+  /** Every app's shared data. Routes and sockets reach it through `sharedFor`. */
+  readonly shared = new SharedStore();
   private readonly dataDir: string;
   private readonly moduleDir: string;
   private readonly host: WorkerHost;
@@ -85,9 +89,10 @@ export class AppRuntime {
       clock: options.clock,
     });
     this.sideSessions = new SideSessions({ emit: options.emit, timers: this.timers, functions: (id) => this.functionsOf(id), nameOf: (id) => this.nameOf(id), onWarning: (id) => this.rowChanged(id) });
+    const requests = requestHandler({ timers: timerRequests(this.timers, (id) => this.functionsOf(id)), sessions: this.sideSessions });
     this.host = new WorkerHost({
       entry: options.workerEntry ?? new URL("./worker/entry.js", import.meta.url),
-      handle: requestHandler({ timers: timerRequests(this.timers, (id) => this.functionsOf(id)), sessions: this.sideSessions }),
+      handle: (appId, op, args) => (op === "shared.write" ? this.shared.apply(appId, String(args[0]), args[1]) : requests(appId, op, args)),
       onUnstable: (id) => this.markUnstable(id),
       onFailure: (failure) => {
         this.timers.interrupted(failure);
@@ -148,11 +153,7 @@ export class AppRuntime {
 
   /** Call a described, non-internal function; its result as JSON text. */
   async call(id: string, fn: string, input: unknown, caller: Caller): Promise<string> {
-    const state = await this.stateToCall(id);
-    // Unknown and disabled answer alike.
-    if (!state?.enabled) throw new AppCallFailure("not-found", `no app "${id}" is enabled`);
-    const built = builtOf(state);
-    if (!built) throw new AppCallFailure("load-error", errorOf(state) ?? "does not load");
+    const { state, built } = await this.running(id);
     // Only what the description lists: a member added to `server` by other code is not callable.
     if (!built.description.functions.some((entry) => entry.name === fn && !entry.internal)) throw new AppCallFailure("not-found", `"${id}" has no function "${fn}"`);
     try {
@@ -170,6 +171,12 @@ export class AppRuntime {
     return listTimers(id, this.timers.calling);
   }
 
+  /** The store, for a route or socket of an app that is on and loads: its keys are declared by the time this returns. */
+  async sharedFor(id: string): Promise<SharedStore> {
+    await this.running(id);
+    return this.shared;
+  }
+
   /** The config changed: stop what was turned off, start afresh what was turned on. */
   async reconcile(): Promise<void> {
     const config = this.options.getConfig();
@@ -182,7 +189,11 @@ export class AppRuntime {
   /** The operator or an agent turned an app on or off. */
   async decided(id: string, enabled: boolean): Promise<void> {
     if (enabled) this.host.reset(id);
-    else await this.host.stop(id, "disable");
+    else {
+      await this.host.stop(id, "disable");
+      // Unless it was turned on again while its calls finished.
+      if (!isAppEnabled(id, this.options.getConfig())) this.shared.drop(id);
+    }
     const state = this.states.get(id);
     if (state) this.states.set(id, { ...state, enabled, unstable: false });
     this.options.emit("apps:changed", { id });
@@ -195,7 +206,8 @@ export class AppRuntime {
     const deletion = (async () => {
       await before;
       await this.host.stop(id, "data-delete");
-      await deleteAppData(id, this.dataDir);
+      // Dropped even if the folder cannot be removed: the rows are gone, and sockets reopen on what is there now.
+      await deleteAppData(id, this.dataDir).finally(() => this.shared.drop(id));
     })();
     const hold = deletion
       .catch(() => {})
@@ -247,6 +259,15 @@ export class AppRuntime {
     this.options.emit("apps:changed", { id });
   }
 
+  private async running(id: string) {
+    const state = await this.stateToCall(id);
+    // Unknown and disabled answer alike.
+    if (!state?.enabled) throw new AppCallFailure("not-found", `no app "${id}" is enabled`);
+    const built = builtOf(state);
+    if (!built) throw new AppCallFailure("load-error", errorOf(state) ?? "does not load");
+    return { state, built };
+  }
+
   /** The app as read once no deletion of its data is under way. The caller starts its worker before awaiting again. */
   private async stateToCall(id: string): Promise<AppState | null> {
     for (;;) {
@@ -274,6 +295,7 @@ export class AppRuntime {
     this.timers.seen(id, null);
     dropBuild(id);
     await this.host.stop(id, "disable");
+    if (!this.states.has(id)) this.shared.drop(id);
     this.options.emit("apps:changed", { id });
   }
 
@@ -289,6 +311,7 @@ export class AppRuntime {
   private record(ticket: number, state: AppState): AppState {
     const { id } = state.app;
     const previous = this.states.get(id);
+    state.conflict = state.enabled && state.outcome?.ok ? this.shared.declare(id, state.outcome.app.description.shared) : null;
     // A rebuild retires the old worker now, and clears the record of the old code's failures.
     if (previous) this.host.adopt(id, this.keyOf(state));
     state.unstable = this.host.isUnstable(id);
@@ -307,7 +330,15 @@ export class AppRuntime {
   private workerApp(state: AppState): WorkerApp {
     const built = builtOf(state)!;
     const id = state.app.id;
-    return { id, key: this.keyOf(state), code: built.gateway, dataDir: path.join(this.dataDir, id), moduleDir: path.join(this.moduleDir, id), moduleName: sha(built.gateway) };
+    return { id, key: this.keyOf(state), code: built.gateway, dataDir: path.join(this.dataDir, id), moduleDir: path.join(this.moduleDir, id), moduleName: sha(built.gateway), feed: this.feedOf(id) };
+  }
+
+  private feedOf(id: string): SharedFeed {
+    return (send) => ({
+      snapshot: this.shared.snapshot(id, { declaredOnly: true }),
+      // A dropped app's workers have been stopped already.
+      stop: this.shared.subscribe(id, { change: (change) => send(change), reset: () => {} }),
+    });
   }
 
   private markUnstable(id: string): void {

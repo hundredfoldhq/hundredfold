@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parentPort, workerData } from "node:worker_threads";
 import type { FromWorker, ToWorker, WorkerInit } from "../protocol.js";
+import type { SharedReply } from "../shared-types.js";
 import { describeThrown } from "../thrown.js";
 import { RequestChannel } from "./channel.js";
 import { createContext, runFunction, type ServerObject } from "./context.js";
@@ -9,6 +10,7 @@ import { writeAppModules } from "./modules.js";
 import { codeOf } from "./own-error.js";
 import { encodeResult } from "./result.js";
 import { readSdk, SDK_SYMBOL } from "./sdk.js";
+import { applyShared, startShared } from "./shared.js";
 
 /**
  * One app's gateway-side code, in a thread of its own (research R3). Calls run concurrently; the gateway keeps their
@@ -28,6 +30,9 @@ function reportDrained(): void {
 }
 
 const channel: RequestChannel = new RequestChannel(post, reportDrained);
+
+// Before the app's module is imported, so its top level can read.
+startShared(init.shared, (key, op) => channel.send("shared.write", [key, op]) as Promise<SharedReply>);
 
 /** The stack, for the gateway's log. Reading it must not throw, whatever was thrown. */
 function stackOf(thrown: unknown): { stack?: string } {
@@ -74,6 +79,7 @@ async function load(): Promise<void> {
 port.on("message", (message: ToWorker) => {
   if (message.type === "call") void runCall(message);
   else if (message.type === "reply") channel.settle(message);
+  else if (message.type === "shared") applyShared(message.change);
   else {
     draining = true;
     reportDrained();

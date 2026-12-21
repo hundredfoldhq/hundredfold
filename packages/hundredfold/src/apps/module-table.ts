@@ -80,7 +80,7 @@ const PATTERN_PARTS: Record<string, (pattern: Node) => unknown[]> = {
 
 /** The names a pattern declares. Its property keys and default values are not among them: `{ hit: h, limit = helper }`
  *  declares `h` and `limit`, and `hit` and `helper` stay whatever they were. */
-function patternNames(pattern: unknown): string[] {
+export function patternNames(pattern: unknown): string[] {
   const node = asNode(pattern);
   if (!node) return [];
   if (node.type === "Identifier") return [node.name as string];
