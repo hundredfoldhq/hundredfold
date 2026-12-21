@@ -14,6 +14,7 @@ vi.mock('@/lib/auth', () => ({
 }))
 
 import { appIconComponent, clearAppIcons, ensureAppIcon, refreshAppIcon } from '../app-icon'
+import { setAppDirectory } from '../directory'
 import { followsTheme, ICON_MAX_BYTES, iconImage } from '../icon-image'
 
 const NS = 'xmlns="http://www.w3.org/2000/svg"'
@@ -43,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   clearAppIcons()
+  setAppDirectory([])
   vi.unstubAllGlobals()
 })
 
@@ -154,5 +156,42 @@ describe('the drawing', () => {
     act(() => refreshAppIcon('changing'))
     await waitFor(() => expect(drawn(container)!.tagName).toBe('IMG'))
     expect(iconOf('changing')).toBe(Icon)
+  })
+})
+
+describe('an app that is off', () => {
+  const off = appRow('off', { enabled: false, icon: { svg: true, name: 'clock' } })
+  const on = appRow('off', { icon: { svg: true, name: 'clock' } })
+
+  it('draws its named icon and never asks for its file', async () => {
+    Object.assign(file, { body: THEMED, status: 200 })
+    const Icon = appIconComponent(off)
+    const { container } = render(<Icon />)
+    await settle()
+    expect(file.fetched).toEqual([])
+    expect(drawn(container)).toBeNull()
+    expect(container.querySelector('svg')).not.toBeNull()
+  })
+
+  it('has its file dropped when it is turned off, and read afresh when it is on again', async () => {
+    Object.assign(file, { body: THEMED, status: 200 })
+    const On = appIconComponent(on)
+    const view = render(<On />)
+    await settle()
+    expect(file.fetched).toHaveLength(1)
+
+    setAppDirectory([off])
+    act(() => refreshAppIcon('off'))
+    const Off = appIconComponent(off)
+    view.rerender(<Off />)
+    await settle()
+    expect(file.fetched).toHaveLength(1)
+    expect(drawn(view.container)).toBeNull()
+
+    file.body = PAINTED
+    setAppDirectory([on])
+    view.rerender(<On />)
+    await waitFor(() => expect(drawn(view.container)!.tagName).toBe('IMG'))
+    expect(file.fetched).toHaveLength(2)
   })
 })

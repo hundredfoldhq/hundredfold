@@ -2,12 +2,14 @@ import { createElement, useEffect, useSyncExternalStore, type ComponentType, typ
 import { lookupIcon, Puzzle, type IconComponent } from '@/components/ui/icon'
 import { authFetch } from '@/lib/auth'
 import { cn } from '@/lib/utils'
+import { appRow } from './directory'
 import { iconImage, type IconImage } from './icon-image'
 import type { AppRow } from './types'
 
 /**
  * An app's icon (FR-027): its own `icon.svg`, drawn as a picture, else the named icon from the dashboard's set, else a
- * puzzle piece. The file is fetched once per app and kept; a change to the app fetches it again.
+ * puzzle piece. The file is fetched once per app and kept; a change to the app fetches it again. Only an app that is on
+ * has its file asked for, so a folder nobody has turned on draws nothing of its own, and turning an app off drops it.
  */
 type Entry = { state: 'loading' } | { state: 'ready'; image: IconImage | null }
 
@@ -38,9 +40,15 @@ export function ensureAppIcon(id: string): void {
   void read(id).catch(() => settle(id, { state: 'ready', image: null }))
 }
 
-/** Reads the icon again, for an app that changed. The old drawing stays until the new one is there. */
+/**
+ * Reads the icon again, for an app that changed; ask once the list has been read, so that an app just turned off, or
+ * whose file is no longer served, is seen to be. The old drawing stays until the new one is there.
+ */
 export function refreshAppIcon(id: string): void {
-  if (entries.has(id)) void read(id).catch(() => undefined)
+  if (!entries.has(id)) return
+  const row = appRow(id)
+  if (row && !(row.enabled && row.icon.svg)) return forgetAppIcon(id)
+  void read(id).catch(() => undefined)
 }
 
 /** For a change that names no app: every icon that has been asked for may be the one. */
@@ -98,13 +106,14 @@ const components = new Map<string, IconComponent>()
  * The icon component for an app: stable for the same app and icon, so a rail row that holds it is not remounted when
  * the list is read again. It takes the props the built-in icons take (`size`, `className`).
  */
-export function appIconComponent(row: Pick<AppRow, 'id' | 'icon'>): IconComponent {
-  const key = `${row.id}\u0000${row.icon.svg ? 'svg' : ''}\u0000${row.icon.name ?? ''}`
+export function appIconComponent(row: Pick<AppRow, 'id' | 'icon' | 'enabled'>): IconComponent {
+  const wanted = row.enabled && row.icon.svg
+  const key = `${row.id}\u0000${wanted ? 'svg' : ''}\u0000${row.icon.name ?? ''}`
   const kept = components.get(key)
   if (kept) return kept
   const fallback: IconComponent = (row.icon.name ? lookupIcon(row.icon.name) : undefined) ?? Puzzle
   const component = function AppIconGlyph(props: GlyphProps) {
-    const image = useAppIconImage(row.id, row.icon.svg)
+    const image = useAppIconImage(row.id, wanted)
     if (image) return drawImage(row.id, image, props)
     return createElement(fallback as ComponentType<GlyphProps>, { ...props, size: props.size ?? 16 })
   } as IconComponent

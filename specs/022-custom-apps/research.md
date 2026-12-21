@@ -296,6 +296,11 @@ SVG used as an image and loads nothing external from it, which leaves nothing fo
 - The gateway serves `icon.svg` as bytes only: at most 16 KB (else 404 and a warning on the app's row),
   `Content-Type: image/svg+xml`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and
   `X-Content-Type-Options: nosniff`, so opening it directly runs nothing.
+- A small file of nested references can freeze the tab that draws it. So the gateway also refuses one with a DOCTYPE or
+  entity, more than 8 `<use>` elements or more than 16 `url()` references: the row carries a warning naming the limit and
+  the route answers 404. This count of the text is a guard against accidents, not a security boundary (CSS rules get
+  round it). The dashboard asks for the file only of an app that is on, so `hundredfold app disable <id>` from a shell
+  always recovers a dashboard that such a file has frozen.
 - The dashboard fetches it, makes a `data:` URL of it and loads that in an `Image`. An error there (a file that is not
   well-formed SVG), a response that is not OK, or a file over 16 KB draws the fallback icon.
 - A file that uses `currentColor`, or names no colour at all, follows the theme: it is the CSS mask of a block in

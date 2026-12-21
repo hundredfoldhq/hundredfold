@@ -538,7 +538,9 @@ exports: default, Panel, server(6), search, commands(1), webhooks(1), background
 ```
 
 The icon is drawn as an image, so nothing in it runs or loads. One that uses `currentColor`, or names no colour, is drawn
-as one solid shape in the theme's colour: make cut-outs transparent, not white. One with its own colours keeps them.
+as one solid shape in the theme's colour: make cut-outs transparent, not white. One with its own colours keeps them. One
+with a DOCTYPE or entity, more than 8 `<use>` elements or more than 16 `url()` references is not served, and the app's
+row says so. An app that is off shows its named icon.
 
 Placement is the operator's, never the app's: an app cannot put itself on the bottom bar or reorder the sidebar. It lives
 in `config.yaml`, and Settings edits the same keys:
@@ -571,7 +573,7 @@ department-scoped sessions are refused all app routes, because `ctx.host` is uns
 | `POST /api/apps/<id>/enabled` | any | `{ enabled: boolean }` | `200 AppRow` |
 | `GET /api/apps/<id>/client.js?build=<hash>` | any | | the browser half, `text/javascript`, cacheable by `build` |
 | `GET /api/apps/<id>/assets/<path>` | any, and a caller with no identity (the login gate still applies) | | a file under the app's `assets/`, of an allowed type and never a dotfile, with `Cross-Origin-Resource-Policy: same-origin`; not private |
-| `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard draws it as an image; 404 when absent or oversize |
+| `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard draws it as an image; 404 when absent, oversize or past the limits of section 8a |
 | `GET /api/apps/<id>/shared` (WebSocket) | any | | `{ type: 'snapshot', version, data: { [key]: { kind, value } } }`, then one `SharedChange` per change |
 | `GET /api/apps/<id>/shared/<key>` | any | | `{ key, kind, value, version }` |
 | `POST /api/apps/<id>/shared/<key>` | any | one op: `{ op: 'set', value }`, `{ op: 'push', item }`, `{ op: 'update', id, patch }`, `{ op: 'remove', id }`, `{ op: 'move', id, toIndex }`, `{ op: 'clear' }`, `{ op: 'mapSet', mapKey, value }`, `{ op: 'mapDelete', mapKey }` | `200 { version, item? }` (`item` for `push` and `update`); `409` kind mismatch; `413` past the size cap |

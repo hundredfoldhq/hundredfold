@@ -38,9 +38,9 @@ export function AppsBridge() {
     () =>
       subscribe((frame: GatewayEvent) => {
         if (frame.event === 'apps:changed') {
-          if (frame.payload.id) refreshAppIcon(frame.payload.id)
-          else refreshAllAppIcons()
-          void queryClient.invalidateQueries({ queryKey: APPS_KEY })
+          const { id } = frame.payload
+          // The icons after the list: an app just turned off must not have its file asked for.
+          void queryClient.invalidateQueries({ queryKey: APPS_KEY }).then(() => (id ? refreshAppIcon(id) : refreshAllAppIcons()))
         } else if (frame.event === 'app:notice') {
           deliverAppNotice(frame.payload)
         }

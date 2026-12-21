@@ -31,16 +31,18 @@ beforeEach(() => {
 })
 
 describe('AppsBridge', () => {
-  it('reads the apps again when the gateway says one changed, and the icon of the one it names', () => {
+  it('reads the apps again when the gateway says one changed, then the icon of the one it names', async () => {
     const invalidate = mount()
     invalidate.mockClear()
     emit('apps:changed', { id: 'meal-prep' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: APPS_KEY })
-    expect(refreshed).toEqual(['meal-prep'])
+    // Not before the list is read: the app may have just been turned off.
+    expect(refreshed).toEqual([])
+    await vi.waitFor(() => expect(refreshed).toEqual(['meal-prep']))
     // A change that names no app may be any app's icon.
     emit('apps:changed', {})
     expect(invalidate).toHaveBeenCalledTimes(2)
-    expect(refreshed).toEqual(['meal-prep', '*'])
+    await vi.waitFor(() => expect(refreshed).toEqual(['meal-prep', '*']))
   })
 
   it('reads them again on connect, for what changed while the socket was down', () => {

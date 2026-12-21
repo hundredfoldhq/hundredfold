@@ -177,6 +177,29 @@ describe("the files of an app", () => {
     expect((await get("/api/apps/pantry")).body.warnings).toEqual(["icon.svg is larger than 16 KB and is not shown"]);
   });
 
+  const TOO_COMPLEX = 'icon.svg is not shown: it has a DOCTYPE or entity, more than 8 <use> elements or more than 16 url() references';
+  const drawing = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${inner}</svg>`;
+
+  it.each([
+    ["a DOCTYPE", `<!DOCTYPE svg>${drawing("")}`],
+    ["an entity", `<!entity a "b">${drawing("")}`],
+    ["9 use elements", drawing('<use href="#a"/>'.repeat(9))],
+    ["9 prefixed use elements", drawing('<s:use\nhref="#a"/>'.repeat(9))],
+    ["17 url() references", drawing('<rect fill="url(#a)"/>'.repeat(16) + '<rect mask="URL (#a)"/>')],
+  ])("serves no icon that could be slow to draw (%s), and the row says why", async (_what, icon) => {
+    install("pantry", { "icon.svg": icon });
+    expect((await get("/api/apps/pantry/icon.svg")).status).toBe(404);
+    const { body } = await get("/api/apps/pantry");
+    expect([body.icon.svg, body.warnings]).toEqual([false, [TOO_COMPLEX]]);
+  });
+
+  it("serves an icon at the limits", async () => {
+    const icon = drawing('<use href="#a"/>'.repeat(8) + '<rect fill="url(#a)"/>'.repeat(16) + "<user/>");
+    install("pantry", { "icon.svg": icon });
+    expect((await get("/api/apps/pantry/icon.svg")).text).toBe(icon);
+    expect((await get("/api/apps/pantry")).body.warnings).toEqual([]);
+  });
+
   it("serves the assets of an app that is itself called assets", async () => {
     install("assets", { "app.tsx": APP, "assets/label.png": "png-bytes" });
     await enable("assets");

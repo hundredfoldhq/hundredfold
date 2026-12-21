@@ -50,7 +50,6 @@ export async function open(browser: Browser, size: typeof DESKTOP, route: string
 
 export const configText = () => fs.readFileSync(path.join(instanceHome(), 'config.yaml'), 'utf8')
 export const writeConfig = (text: string) => fs.writeFileSync(path.join(instanceHome(), 'config.yaml'), text)
-export const editApp = (id: string, file: string, from: string, to: string) => {
-  const target = path.join(instanceHome(), 'apps', id, file)
-  fs.writeFileSync(target, fs.readFileSync(target, 'utf8').replace(from, to))
-}
+const appFile = (id: string, file: string) => path.join(instanceHome(), 'apps', id, file)
+export const writeAppFile = (id: string, file: string, text: string) => fs.writeFileSync(appFile(id, file), text)
+export const editApp = (id: string, file: string, from: string, to: string) => writeAppFile(id, file, fs.readFileSync(appFile(id, file), 'utf8').replace(from, to))

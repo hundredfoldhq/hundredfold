@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { DESKTOP, PHONE, configText, editApp, instanceHome, open, shot, writeConfig } from './gateway'
-import { writeApps } from './sample-apps'
+import { DESKTOP, PHONE, configText, editApp, instanceHome, open, shot, writeAppFile, writeConfig } from './gateway'
+import { APPS, writeApps } from './sample-apps'
 
 /**
  * Custom apps in the dashboard against the real gateway routes (quickstart steps 7 to 10), on desktop and phone, with or
@@ -117,9 +117,15 @@ test('Settings › Apps: status, the settings form and its refusal, the switch, 
 
   // The drawn control sits over the checkbox it stands for, so it is what a pointer presses.
   const toggle = page.getByTestId('app-row-unit-converter').locator('[data-slot="switch-control"]')
+  const asked: string[] = []
+  page.on('request', (request) => { if (request.url().includes('/unit-converter/icon.svg')) asked.push(request.url()) })
   await toggle.click()
   await expect(page.getByTestId('app-status-unit-converter')).toHaveText('Off')
   await expect(railItem(page, 'Unit converter')).toHaveCount(0)
+  // An app that is off draws the fallback, and its file is not asked for.
+  await expect(page.getByTestId('app-row-unit-converter').locator('[data-app-icon]')).toHaveCount(0)
+  await page.waitForTimeout(1_000)
+  expect(asked).toEqual([])
   await toggle.click()
   await expect(page.getByTestId('app-status-unit-converter')).toHaveText('Running')
   await expect(railItem(page, 'Unit converter')).toBeVisible()
@@ -131,6 +137,15 @@ test('Settings › Apps: status, the settings form and its refusal, the switch, 
   await shot(page, 'desktop-settings-broken')
   editApp('unit-converter', 'app.tsx', 'export default function (', 'export default function')
   await expect(page.getByTestId('app-status-unit-converter')).toHaveText('Running', { timeout: 15_000 })
+
+  // A file that could freeze the tab is not served, and the row says so.
+  const plain = APPS['unit-converter']!['icon.svg']!
+  writeAppFile('unit-converter', 'icon.svg', plain.replace('</svg>', `${'<use href="#a"/>'.repeat(9)}</svg>`))
+  await expect(page.getByTestId('app-warning-unit-converter')).toContainText('more than 8 <use> elements', { timeout: 15_000 })
+  await expect(page.getByTestId('app-row-unit-converter').locator('[data-app-icon]')).toHaveCount(0)
+  await shot(page, 'desktop-settings-icon-refused')
+  writeAppFile('unit-converter', 'icon.svg', plain)
+  await expect(page.getByTestId('app-warning-unit-converter')).toHaveCount(0, { timeout: 15_000 })
 
   await page.goto('/apps/kitchen-timer')
   await page.getByRole('button', { name: 'Ask the gateway' }).click()
