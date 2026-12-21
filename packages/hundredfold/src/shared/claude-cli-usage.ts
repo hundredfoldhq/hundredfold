@@ -265,8 +265,10 @@ export async function readClaudeCliUsageAt(options: ClaudeUsageReadOptions, env:
     .catch(() => undefined)
     .then((value): UsageReading => {
       const reading = { value, askedAtMs: now };
-      // A read asked earlier that finishes later (a refresh overtook it) does not replace the newer one kept.
-      if ((readings.get(key)?.askedAtMs ?? -Infinity) <= now) readings.set(key, reading);
+      // A read asked earlier that finishes later (a refresh overtook it) does not replace the newer one kept,
+      // unless the newer one failed: a reading beats none, and the asked-at it keeps is its own.
+      const kept = readings.get(key);
+      if (!kept || kept.askedAtMs <= now || (kept.value === undefined && value !== undefined)) readings.set(key, reading);
       return reading;
     })
     .finally(() => { if (inFlight.get(key) === next) inFlight.delete(key); });

@@ -110,6 +110,14 @@ describe("parseClaudeCliModels", () => {
     expect(windowOf("sonnet")).toBeUndefined();
   });
 
+  it("gives an alias its target's window before one reported under the alias, and records a target of any provider", () => {
+    const parsed = parseClaudeCliModels({ models: [{ value: "opus", resolvedModel: "provider.opus-v5", displayName: "Opus" }] });
+    expect(parsed.aliasTargets?.opus).toBe("provider.opus-v5");
+    const windows = new Map([["opus", 200_000], ["provider.opus-v5", 1_000_000]]);
+    expect(applyClaudeContextWindows(parsed, windows).find((m) => m.id === "opus")?.contextWindow).toBe(1_000_000);
+    expect(applyClaudeContextWindows(parsed, new Map([["opus", 200_000]])).find((m) => m.id === "opus")?.contextWindow).toBe(200_000);
+  });
+
   it("keeps the offline entry for a family the CLI does not list", () => {
     const out = parseClaudeCliModels({ models: CLI_INITIALIZE_MODELS.filter((m) => m.value !== "fable") });
     expect(out.models.find((m) => m.id === "fable")).toEqual(knownClaudeModels().models.find((m) => m.id === "fable"));

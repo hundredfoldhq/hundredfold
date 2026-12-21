@@ -308,6 +308,19 @@ describe.skipIf(process.platform === "win32")("readClaudeCliUsage, against a sta
       expect(fake.launches()).toHaveLength(2);
     });
 
+    it("keeps an overtaken read's reading when the refresh that overtook it failed", async () => {
+      fake.set({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } }, answerDelayMs: 1_500 });
+      const older = readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 9_200_000 });
+      await vi.waitFor(() => expect(fake.launches()).toHaveLength(1));
+      fake.set({ behaviour: "exit1" });
+      expect((await readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 9_201_000, fresh: true })).value).toBeUndefined();
+      await older;
+
+      const kept = await readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 9_202_000 });
+      expect(kept).toEqual({ value: CLI_RATE_LIMITS, askedAtMs: 9_200_000 });
+      expect(fake.launches()).toHaveLength(2);
+    });
+
     it("does not retry a failed read on every request, and does after half a minute", async () => {
       fake.set({ behaviour: "exit1" });
       const t0 = 5_000_000;

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { learnedClaudeContextWindows } from "../claude-context-windows.js";
 
 let dir: string;
@@ -33,6 +33,26 @@ describe("learnedClaudeContextWindows", () => {
     snapshot("list.json", []);
     fs.writeFileSync(path.join(dir, "notes.txt"), "x");
     expect(learnedClaudeContextWindows(dir).size).toBe(0);
+  });
+
+  it("parses a snapshot again only when it changed, and forgets one that is gone", () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-windows-"));
+    snapshot("a.json", { model: { id: "claude-opus-5-5" }, context_window: { context_window_size: 200_000 } }, 60_000);
+    snapshot("b.json", { model: { id: "claude-sonnet-5-5" }, context_window: { context_window_size: 1_000_000 } }, 60_000);
+    expect(learnedClaudeContextWindows(dir).size).toBe(2);
+
+    const reads = vi.spyOn(fs, "readFileSync");
+    try {
+      expect(learnedClaudeContextWindows(dir).size).toBe(2);
+      expect(reads).not.toHaveBeenCalled();
+
+      snapshot("a.json", { model: { id: "claude-opus-5-5" }, context_window: { context_window_size: 1_000_000 } });
+      fs.rmSync(path.join(dir, "b.json"));
+      expect(Object.fromEntries(learnedClaudeContextWindows(dir))).toEqual({ "claude-opus-5-5": 1_000_000 });
+      expect(reads.mock.calls.map(([file]) => path.basename(String(file)))).toEqual(["a.json"]);
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   it("is empty for a directory that does not exist", () => {

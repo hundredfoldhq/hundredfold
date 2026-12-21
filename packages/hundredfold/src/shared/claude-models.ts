@@ -103,7 +103,7 @@ function compareVersionsDescending(a: string, b: string): number {
 
 /**
  * The catalogue's models with the context window a session on each reported to the status line, where one has. An
- * alias takes its target's window, or its own if a session reported it under the alias. A model no session has run on
+ * alias takes its target's window first, or its own if a session reported it only under the alias. A model no session has run on
  * keeps whatever window it already had (none, from the CLI). Applied when the registry is built rather than when the
  * catalogue is read, so a window learned after discovery reaches the meter without waiting for the next discovery.
  */
@@ -111,7 +111,7 @@ export function applyClaudeContextWindows(discovery: Pick<ClaudeModelDiscovery, 
   if (windows.size === 0) return discovery.models;
   return discovery.models.map((model) => {
     const target = discovery.aliasTargets?.[model.id];
-    const window = windows.get(model.id) ?? (target ? windows.get(target) : undefined);
+    const window = (target ? windows.get(target) : undefined) ?? windows.get(model.id);
     return window === undefined || window === model.contextWindow ? model : { ...model, contextWindow: window };
   });
 }
@@ -147,7 +147,7 @@ export function parseClaudeCliModels(response: unknown, options: { effortLevels?
     if (isAliasId(value)) {
       const first = !aliases.has(value);
       if (first) aliases.set(value, modelFromCliEntry(value, label, entry, options.effortLevels));
-      if (first && resolved.startsWith("claude-")) aliasTargets[value] = resolved;
+      if (first && resolved && resolved !== value) aliasTargets[value] = resolved;
       // An alias is also the concrete model it resolves to, which a session can be pinned to.
       if (resolved.startsWith("claude-") && !concrete.has(resolved)) {
         concrete.set(resolved, modelFromCliEntry(resolved, label, entry, options.effortLevels));

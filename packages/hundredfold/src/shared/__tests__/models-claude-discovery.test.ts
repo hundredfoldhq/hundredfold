@@ -133,6 +133,14 @@ describe("refreshClaudeModels", () => {
     expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0]).toBe("Claude model discovery failed: the Claude CLI did not list its models (exited); keeping the last discovered catalog.");
   });
 
+  it("keeps the CLI's own effort options for the offline aliases when it then cannot list its models", async () => {
+    const { discoverClaudeEffortLevels } = await import("../claude-models.js");
+    vi.mocked(discoverClaudeEffortLevels).mockResolvedValueOnce(["low", "medium", "turbo"]);
+    vi.mocked(discoverClaudeModels).mockRejectedValueOnce(new ClaudeCatalogReadError("exited"));
+    await refreshClaudeModels(config);
+    expect(getModelRegistry(config).claude.models.find((m) => m.id === "opus")?.effortLevels).toEqual(["low", "medium", "turbo"]);
+  });
+
   it("shares one CLI start between reads that overlap", async () => {
     hoisted.discovered = { models: [sonnet5], authenticated: true };
     vi.mocked(discoverClaudeModels).mockClear();

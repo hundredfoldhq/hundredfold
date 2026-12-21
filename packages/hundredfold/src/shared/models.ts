@@ -289,9 +289,11 @@ async function readClaudeModels(bin: string, current: () => boolean): Promise<vo
   }
   try {
     const effortLevels = await discoverClaudeEffortLevels(bin);
+    if (!current()) return;
+    // The CLI's own effort options stand even when it then cannot list its models: the offline aliases take them.
+    discoveredClaudeEffortLevels = effortLevels;
     const discovered = await discoverClaudeModels({ bin, effortLevels: effortLevels.length > 0 ? effortLevels : undefined });
     if (!current()) return;
-    discoveredClaudeEffortLevels = effortLevels;
     keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
     if (!current()) return;
