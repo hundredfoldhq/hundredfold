@@ -5,13 +5,14 @@ import type { WorkItemAttachmentWire } from "@/lib/api"
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { AttachmentsSection } from "../task-page/attachments"
 
-/* The Files tab lists one file per full-width row with its whole name, previews the images in a strip that scrolls
- * rather than squeezes, and keeps Remove on screen (a hover-only control does not exist on a phone) behind a confirmation.
- * jsdom does no layout, so the measured box ratio and the scroll width are checked in the browser capture
- * (e2e/ui-capture); what is held here is the structure and the classes that produce it. */
+/* The Files tab lists one full-width card per file: the file's own preview with its whole name over the top, Save and
+ * Remove laid over the corner and always drawn (a hover-only control does not exist on a phone), and Remove behind a
+ * confirmation. jsdom does no layout, so the drawn ratio and the wrapping of a long name are checked in the browser
+ * capture (e2e/ui-capture); what is held here is the structure and the classes that produce it. */
 
 const caps = { attach: true, operatorControls: true }
 vi.mock("@/hooks/use-todo-capabilities", () => ({ useTodoCapabilities: () => caps }))
+vi.mock("@/lib/save-gateway-file", () => ({ canSaveFiles: () => true, saveGatewayFile: vi.fn(async () => "saved") }))
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
@@ -28,12 +29,12 @@ function row(id: string, extra: Partial<WorkItemAttachmentWire> = {}): WorkItemA
 }
 
 const LONG = [
-  "Refer-a-friend-proposal-final-v3-with-legal-review-comments.pdf",
-  "Refer-a-friend-proposal-final-v3-with-legal-review-comments-2.pdf",
-  "Refer-a-friend-proposal-final-v3-with-legal-review-comments-signed.pdf",
+  "Quarterly-planning-proposal-final-v3-with-review-comments.pdf",
+  "Quarterly-planning-proposal-final-v3-with-review-comments-second-pass.pdf",
+  "Quarterly-planning-proposal-final-v3-with-review-comments-signed-copy.pdf",
 ]
 const longFiles = LONG.map((filename, index) => row(`wia_00000000000${index + 1}`, { filename, mime: "application/pdf" }))
-const shots = ["a", "b", "c", "d", "e", "f"].map((name, index) => row(`wia_00000000001${index}`, { filename: `${name}.png`, mime: "image/png" }))
+const shots = ["a", "b", "c"].map((name, index) => row(`wia_00000000001${index}`, { filename: `${name}.png`, mime: "image/png" }))
 
 function show(attachments: WorkItemAttachmentWire[], onRemove = vi.fn()) {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -50,53 +51,52 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe("the Files tab rows", () => {
-  it("gives every file its own list row carrying the complete filename, however long and alike the names are", () => {
+describe("the Files tab cards", () => {
+  it("gives every file its own list card carrying the complete filename over it, however long and alike the names are", () => {
     show(longFiles)
-    const list = screen.getByTestId("attachment-strip")
-    const rows = within(list).getAllByRole("listitem")
-    expect(rows).toHaveLength(LONG.length)
+    const cards = within(screen.getByTestId("attachment-strip")).getAllByRole("listitem")
+    expect(cards).toHaveLength(LONG.length)
     LONG.forEach((name, index) => {
-      expect(within(rows[index]).getByTestId(`attachment-chip-wia_00000000000${index + 1}`).textContent).toBe(name)
+      expect(within(cards[index]).getByTestId(`attachment-title-wia_00000000000${index + 1}`).textContent).toBe(name)
     })
     // A name wraps; it is never cut to a fixed width.
-    const name = screen.getByTestId("attachment-chip-wia_000000000001")
-    expect(name.className).not.toMatch(/truncate|max-w-\[/)
-    expect(name.className).toContain("[overflow-wrap:anywhere]")
+    const title = screen.getByTestId("attachment-title-wia_000000000001")
+    expect(title.className).not.toMatch(/truncate|max-w-\[/)
+    expect(title.className).toContain("[overflow-wrap:anywhere]")
   })
 
-  it("keeps the type icon, the size and the comment grouping on the row", () => {
+  it("is the picture itself for an image and the file's type for anything else, both opening the file", () => {
+    show([...shots, longFiles[0]])
+    expect(screen.getAllByRole("button", { name: /^Preview / })).toHaveLength(shots.length)
+    expect(screen.queryByTestId("attachment-chip-wia_000000000010")).toBeNull()
+    const link = screen.getByTestId("attachment-chip-wia_000000000001")
+    expect(link.getAttribute("href")).toBe("/api/work-items/TSK-1/attachments/wia_000000000001")
+    expect(link.querySelector("svg")).toBeTruthy()
+  })
+
+  it("keeps the size and the comment grouping on the card", () => {
     const onComment = row("wia_000000000020", { commentId: "wic_0a1b2c3d4e5f", filename: "from-comment.txt", bytes: 3 * 1024 * 1024 })
     show([longFiles[0], onComment])
     expect(screen.getByTestId("attachment-size-wia_000000000001").textContent).toBe("2 KB")
     expect(screen.getByTestId("attachment-size-wia_000000000020").textContent).toBe("3.0 MB")
-    expect(screen.getByTestId("attachment-row-wia_000000000001").querySelector("svg")).toBeTruthy()
     expect(within(screen.getByTestId("attachment-comment-files")).getByText("From a comment")).toBeTruthy()
   })
-})
 
-describe("the preview strip", () => {
-  it("previews each image once, in a scrollable region whose tiles do not shrink; non-images get no tile", () => {
-    show([...shots, longFiles[0]])
-    const strip = screen.getByTestId("attachment-previews")
-    expect(strip.getAttribute("role")).toBe("region")
-    expect(strip.className).toContain("overflow-x-auto")
-    expect(within(strip).getAllByRole("button", { name: /^Preview / })).toHaveLength(shots.length)
-    expect(within(strip).queryByTestId("attachment-tile-wia_000000000001")).toBeNull()
-    for (const tile of within(strip).getAllByTestId(/^attachment-tile-/)) {
-      expect(tile.parentElement!.className).toContain("flex-none")
-      expect(tile.querySelector("img")!.className).toContain("aspect-[1.618/1]")
-    }
+  it("sets the title in white over a picture, and in the theme's ink over a file with no picture", () => {
+    show([shots[0], longFiles[0]])
+    expect(screen.getByTestId("attachment-title-wia_000000000010").className).toContain("text-white")
+    expect(screen.getByTestId("attachment-title-wia_000000000001").className).not.toContain("text-white")
   })
 
-  it("draws no strip when there is nothing to preview", () => {
-    show(longFiles)
-    expect(screen.queryByTestId("attachment-previews")).toBeNull()
+  it("offers Save on every card, named for its file", () => {
+    show([shots[0], longFiles[0]])
+    expect(screen.getByRole("button", { name: "Download a.png" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: `Download ${LONG[0]}` })).toBeTruthy()
   })
 })
 
 describe("removing a file", () => {
-  it("shows the control on every row without hover, and only removes after the confirmation names the file", async () => {
+  it("shows the control on every card without hover, and only removes after the confirmation names the file", async () => {
     await preloadDialogPopup()
     const onRemove = show(longFiles)
     for (const file of longFiles) {

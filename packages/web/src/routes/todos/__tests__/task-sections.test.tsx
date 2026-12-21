@@ -370,12 +370,12 @@ describe("attachments + activity", () => {
     // Files holds the Todo's own files and its comments': the description sits above the tabs, and no sub-tasks come beside them.
     expect(screen.getByTestId("task-tab-files").contains(screen.getByTestId("task-body"))).toBe(false)
     expect(screen.queryByTestId("task-subtasks")).toBeNull()
-    expect(screen.getByTestId("attachment-caption-wia_1").textContent).toBe("checkout-flow.png")
-    expect(screen.getByTestId("attachment-chip-wia_3").textContent).toBe("release-notes.pdf")
+    expect(screen.getByTestId("attachment-title-wia_1").textContent).toBe("checkout-flow.png")
+    expect(screen.getByTestId("attachment-title-wia_3").textContent).toBe("release-notes.pdf")
+    expect(screen.getByTestId("attachment-chip-wia_3").getAttribute("aria-label")).toBe("Open release-notes.pdf")
     // The comment-level attachment is listed too, apart from the item row, and says where it came from.
     expect(within(screen.getByTestId("attachment-strip")).queryByTestId("attachment-tile-wia_2")).toBeNull()
-    expect(within(screen.getByTestId("attachment-comment-files")).getByTestId("attachment-chip-wia_2")).toBeTruthy()
-    expect(within(screen.getByTestId("attachment-previews")).getByTestId("attachment-tile-wia_2")).toBeTruthy()
+    expect(within(screen.getByTestId("attachment-comment-files")).getByTestId("attachment-tile-wia_2")).toBeTruthy()
     expect(screen.getByTestId("attachment-comment-link-wia_2").textContent).toBe("From a comment")
     const file = new File(["bytes"], "spec.md", { type: "text/markdown" })
     fireEvent.change(screen.getByTestId("attachment-file-input"), { target: { files: [file] } })
