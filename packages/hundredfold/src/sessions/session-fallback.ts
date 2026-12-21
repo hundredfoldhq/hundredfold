@@ -148,7 +148,7 @@ function ownTarget(registry: ModelRegistry, own: StoredFallbackTarget): SessionF
 function allowedFallbackEngines(config: HundredfoldConfig, registry: ModelRegistry, session: Session, employee?: Employee): string[] {
   const scope = sessionSubstituteScope(session, employee, config);
   return Object.entries(registry)
-    .filter(([name, entry]) => entry.available && isKnownEngine(name) && engineAllowedAsSubstitute(scope, name))
+    .filter(([name, entry]) => entry.available && isKnownEngine(name) && engineAllowedAsSubstitute(scope, name, config))
     .map(([name]) => name);
 }
 

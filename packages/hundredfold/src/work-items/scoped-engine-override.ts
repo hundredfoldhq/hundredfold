@@ -1,5 +1,5 @@
 import { scopedEngineRefusal } from '../sessions/scoped-engine.js';
-import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed } from '../shared/scoped-engines.js';
+import { SCOPED_ENGINES_PHRASE, scopedEngineUnusableReason, scopedEngineUsable, type ScopedEngineConfig } from '../shared/scoped-engines.js';
 import { OPERATOR_ASSIGNEE } from './operator-assignee.js';
 import { departmentScope, scopeDepartmentOfItem } from './department-scope.js';
 import { getWorkItem } from './store.js';
@@ -18,14 +18,17 @@ import { getWorkItem } from './store.js';
  * Only a Todo with no runner at all (unassigned, or the operator's) is judged by
  * its department, since whoever picks it up from there may be a scoped member.
  */
-export function scopedOverrideRefusal(workItemId: string, engine: string | null | undefined, employee?: string | null): string | null {
-  if (!engine || scopedEngineAllowed(engine)) return null;
+export function scopedOverrideRefusal(workItemId: string, engine: string | null | undefined, config: ScopedEngineConfig, employee?: string | null): string | null {
+  if (!engine) return null;
   const item = getWorkItem(workItemId);
   if (!item) return null;
   const runner = employee === undefined ? item.assignee : employee;
-  if (runner && runner !== OPERATOR_ASSIGNEE) return scopedEngineRefusal(runner, engine);
+  if (runner && runner !== OPERATOR_ASSIGNEE) return scopedEngineRefusal(runner, engine, config);
   const department = scopeDepartmentOfItem(item, getWorkItem);
   if (!department || departmentScope(department) === 'open') return null;
+  if (scopedEngineUsable(engine, config)) return null;
+  const mode = scopedEngineUnusableReason(engine, config);
+  if (mode) return `Todo ${item.id} is in department "${department}", and ${mode}, so its engine override cannot be "${engine}" while \`engines.opencode.mode\` is not \`server\`. Name "claude" or no engine.`;
   return `Todo ${item.id} is in department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
     + `so its engine override cannot be "${engine}". Name "claude", "opencode" or no engine.`;
 }

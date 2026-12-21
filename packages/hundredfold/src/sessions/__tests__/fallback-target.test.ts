@@ -43,7 +43,7 @@ const config = {
     default: "claude",
     claude: { bin: "claude", model: "opus", fallback: ["opencode"] },
     codex: { bin: "codex", model: "gpt-5.6-sol" },
-    opencode: { bin: "opencode", model: "opencode/big-pickle" },
+    opencode: { bin: "opencode", mode: "server", model: "opencode/big-pickle" },
   },
   models: {
     claude: { default: "opus", models: [{ id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }] },

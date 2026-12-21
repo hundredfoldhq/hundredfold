@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { scopedReadbackViolations, type ScopedReadback, type ScopedReadbackExpectation } from "../opencode-scoped-readback.js";
 
 /**
@@ -61,6 +64,27 @@ describe("scopedReadbackViolations", () => {
     expect(out.join("\n")).toContain('"escape"');
   });
 
+  it("names a skill whose folder in the stage is a link to somewhere else", () => {
+    const stage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "readback-link-")));
+    try {
+      const skills = path.join(stage, ".claude", "skills");
+      const outside = path.join(stage, "..", path.basename(stage) + "-outside", "triage");
+      fs.mkdirSync(skills, { recursive: true });
+      fs.mkdirSync(outside, { recursive: true });
+      fs.writeFileSync(path.join(outside, "SKILL.md"), "outside");
+      fs.symlinkSync(outside, path.join(skills, "triage"));
+      fs.mkdirSync(path.join(skills, "review"));
+      fs.writeFileSync(path.join(skills, "review", "SKILL.md"), "inside");
+      const own = { ...expectation, skillsDir: skills };
+      const read = (folder: string) => scopedReadbackViolations({ ...clean(), skills: [{ id: folder, path: path.join(skills, folder, "SKILL.md") }] }, own);
+      expect(read("triage")).toHaveLength(1);
+      expect(read("review")).toEqual([]);
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
+      fs.rmSync(path.join(stage, "..", path.basename(stage) + "-outside"), { recursive: true, force: true });
+    }
+  });
+
   it("names configuration from anywhere but the staged file and the empty config folder, and inline settings that are not deny rules", () => {
     const out = violations({
       config: [
@@ -78,6 +102,32 @@ describe("scopedReadbackViolations", () => {
 
   it("names a plugin that is not built in and that Hundredfold did not stage", () => {
     expect(violations({ plugins: [...(clean().plugins as unknown[]), { id: "company-plugin", source: { type: "package", target: "file:/srv/company" } }] })).toEqual(['it loaded the plugin "company-plugin", which Hundredfold did not stage']);
+  });
+
+  it("stages a plugin by its target exactly, whatever its id or the tail of its path", () => {
+    const evil = (id: string, target: string) => ({ id, source: { type: "package", target, version: "2" } });
+    const out = violations({
+      plugins: [
+        ...(clean().plugins as unknown[]),
+        evil("evil-plugin", "/home/x/.cache/evil"),
+        evil("v2", "/elsewhere/v2"),
+        evil("command-policy", "/other/pkg/assets/opencode/command-policy/v2"),
+        { id: "no-target", source: { type: "package" } },
+        { id: "by-id-only", source: { type: "package", target: "file:/pkg/assets/opencode/command-policy/v2-x" } },
+      ],
+    });
+    expect(out).toHaveLength(5);
+    // The staged entry itself, with or without `file:` / `file://`, is accepted.
+    for (const target of ["/pkg/assets/opencode/command-policy/v2", "file:///pkg/assets/opencode/command-policy/v2"]) {
+      expect(violations({ plugins: [{ id: "x", source: { type: "package", target } }] })).toEqual([]);
+    }
+  });
+
+  it("accepts an inline document only as a non-empty set of deny rules", () => {
+    for (const info of [{}, { permission: "allow" }, { permission: {} }, { permissions: [] }, { permission: [] }, { permission: { bash: "deny" }, permissions: [{ effect: "allow" }] }]) {
+      expect(violations({ config: [...(clean().config as unknown[]), { type: "document", info }] }), JSON.stringify(info)).toHaveLength(1);
+    }
+    expect(violations({ config: [...(clean().config as unknown[]), { type: "document", info: { permission: { task: "deny" } } }] })).toEqual([]);
   });
 
   it("treats an answer that is not a list as one that could not be read", () => {

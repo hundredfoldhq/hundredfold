@@ -42,7 +42,7 @@ function configWith(claudeFallback: unknown[] = [], extra: Record<string, unknow
     engines: {
       ...baseConfig.engines,
       claude: { bin: "claude", model: "opus", fallback: claudeFallback },
-      opencode: { bin: "opencode", model: "base-go/alpha", accounts: ACCOUNTS, ...extra },
+      opencode: { bin: "opencode", mode: "server", model: "base-go/alpha", accounts: ACCOUNTS, ...extra },
     },
   } as unknown as HundredfoldConfig;
 }

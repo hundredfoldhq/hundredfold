@@ -30,7 +30,7 @@ let registry: typeof import("../registry.js");
 
 const config = {
   gateway: { port: 7797, host: "127.0.0.1" },
-  engines: { default: "claude", claude: { bin: "claude", model: "opus", accounts: { alpha: { configDir: ALPHA }, beta: { configDir: BETA } } }, codex: { bin: "codex", model: "gpt-5.5" } },
+  engines: { default: "claude", claude: { bin: "claude", model: "opus", accounts: { alpha: { configDir: ALPHA }, beta: { configDir: BETA } } }, codex: { bin: "codex", model: "gpt-5.5" }, opencode: { bin: "opencode", mode: "server" } },
   models: {
     claude: { default: "opus", models: [{ id: "opus" }, { id: "sonnet" }] },
     codex: { default: "gpt-5.5", models: [{ id: "gpt-5.5" }, { id: "gpt-5.4" }] },

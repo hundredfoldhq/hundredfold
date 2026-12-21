@@ -142,7 +142,7 @@ function serve() {
   const info = {
     pid: process.pid, cwd: process.cwd(), argv, config, hundredfoldSessionId: process.env.HUNDREDFOLD_SESSION_ID ?? null, hasPassword: Boolean(password),
     commandTimeoutMs: process.env.HUNDREDFOLD_OPENCODE_COMMAND_TIMEOUT_MS ?? null,
-    env: Object.fromEntries(["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_TEST_HOME", "OPENCODE_CONFIG_DIR", "OPENCODE_PERMISSION", "OPENCODE_CONFIG_CONTENT", "ANTHROPIC_API_KEY", "HUNDREDFOLD_DEPARTMENT"].map((name) => [name, process.env[name] ?? null])),
+    env: Object.fromEntries(["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG_PROJECT_DISABLE", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_TEST_HOME", "OPENCODE_CONFIG_DIR", "OPENCODE_PERMISSION", "OPENCODE_CONFIG_CONTENT", "ANTHROPIC_API_KEY", "HUNDREDFOLD_DEPARTMENT"].map((name) => [name, process.env[name] ?? null])),
   };
 
   const newId = (prefix) => `${prefix}_test${String(++seq).padStart(6, "0")}`;

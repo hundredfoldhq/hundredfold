@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SCOPED_OPENCODE_MIN_VERSION,
   buildScopedConfigFarm,
@@ -83,6 +83,14 @@ describe("scopedOpencodeEnv", () => {
     });
   });
 
+  it("sets both project-config switches over any inherited value, since the loader reads the newer name first", () => {
+    for (const inherited of ["0", "", "false"]) {
+      const env = scopedOpencodeEnv({ ...base, OPENCODE_CONFIG_PROJECT_DISABLE: inherited, OPENCODE_DISABLE_PROJECT_CONFIG: inherited, OPENCODE_CONFIG: "/operator/opencode.json", OPENCODE_CLI_CONFIG_CONTENT: "{}", OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "0" }, dirs);
+      expect(env).toMatchObject({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1" });
+      for (const name of ["OPENCODE_CONFIG", "OPENCODE_CLI_CONFIG_CONTENT", "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"]) expect(env).not.toHaveProperty(name);
+    }
+  });
+
   it("leaves HOME, XDG_DATA_HOME and everything else as it found them, and does not change its input", () => {
     const env = scopedOpencodeEnv(base, dirs);
     expect(env).toMatchObject({ HOME: "/home/real", XDG_DATA_HOME: "/home/real/.local/share", PATH: "/usr/bin" });
@@ -150,6 +158,50 @@ describe("the config farm", () => {
     const farm = path.join(tmp(), "farm");
     buildScopedConfigFarm(path.join(tmp(), "absent"), farm);
     expect(fs.readdirSync(farm)).toEqual(["opencode"]);
+  });
+
+  describe("the shared folder it lives under", () => {
+    // Under a temporary folder of the test's own (TMPDIR), so the predictable name is the test's to pre-empt.
+    const withTmp = (): { root: string; real: string } => {
+      const base = fs.realpathSync(tmp());
+      vi.stubEnv("TMPDIR", base);
+      return { root: path.dirname(scopedOpencodeDirsPath("probe")), real: tmp() };
+    };
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("is made closed to other users, and reused when it is already ours", () => {
+      const { root, real } = withTmp();
+      ensureScopedOpencodeDirs("a", real);
+      expect(fs.lstatSync(root).mode & 0o777).toBe(0o700);
+      expect(() => ensureScopedOpencodeDirs("b", real)).not.toThrow();
+    });
+
+    it("is refused when it is open to other users", () => {
+      const { root, real } = withTmp();
+      fs.mkdirSync(root, { mode: 0o755 });
+      fs.chmodSync(root, 0o755);
+      expect(() => ensureScopedOpencodeDirs("a", real)).toThrow(/open to other users/);
+    });
+
+    it("is refused when it is a link, even to a folder that is ours", () => {
+      const { root, real } = withTmp();
+      const elsewhere = tmp();
+      fs.symlinkSync(elsewhere, root);
+      expect(() => ensureScopedOpencodeDirs("a", real)).toThrow(/not a plain folder/);
+      expect(fs.readdirSync(elsewhere)).toEqual([]);
+    });
+
+    it("is refused when it belongs to another user", () => {
+      const { root, real } = withTmp();
+      fs.mkdirSync(root, { mode: 0o700 });
+      // The folder is ours, and the process now claims to be somebody else.
+      const uid = vi.spyOn(process, "getuid").mockReturnValue(process.getuid!() + 1);
+      try {
+        expect(() => ensureScopedOpencodeDirs("a", real)).toThrow(/belongs to another user/);
+      } finally {
+        uid.mockRestore();
+      }
+    });
   });
 
   it("the real config home is XDG_CONFIG_HOME when absolute, else ~/.config", () => {

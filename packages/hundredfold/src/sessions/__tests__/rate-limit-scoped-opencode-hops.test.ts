@@ -84,7 +84,7 @@ function opts(substitutes: Record<string, ReturnType<typeof vi.fn>>): RateLimitH
       engines: {
         claude: { bin: "claude", model: "opus", accounts: { work2: { configDir: WORK2 } } },
         codex: { bin: "codex", model: "gpt" },
-        opencode: { bin: "opencode", model: "acct-a/model-1" },
+        opencode: { bin: "opencode", mode: "server", model: "acct-a/model-1" },
       },
     } as unknown as RateLimitHandlerOpts["config"],
     engines: new Map(Object.entries(substitutes).map(([name, fn]) => [name, { run: fn } as unknown as RateLimitHandlerOpts["engine"]])),

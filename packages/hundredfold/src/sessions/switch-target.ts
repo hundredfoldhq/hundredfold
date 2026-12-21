@@ -150,7 +150,7 @@ function engineRefusal(config: HundredfoldConfig, session: Session, engine: stri
   if (namesOwnLogin(engine)) return refusal("invalid-target", `engine "${engine}" names the own login; name the engine and give an empty profile`);
   if (namesClaudeProfile(engine)) return refusal("invalid-target", `engine "${engine}" names a Claude profile; name the engine and give the profile separately`);
   if (!getModelRegistry(config)[engine]) return refusal("invalid-target", `unknown engine "${engine}"`);
-  const scoped = scopedSwitchRefusal(session, engine);
+  const scoped = scopedSwitchRefusal(session, engine, config);
   if (scoped) return refusal("not-allowed", scoped);
   // The selector lists installed engines only; a session asking names one blind, so it is checked where it would run.
   const employee = employeeOf(config, session);
@@ -462,7 +462,7 @@ export function listSwitchTargets(config: HundredfoldConfig, session: Session, n
   const reading = engineHealthForTarget(readEngineHealth(now), employee);
   const registry = getModelRegistry(config);
   const engines = Object.keys(registry)
-    .filter((name) => !scopedSwitchRefusal(session, name) && engineInstalledWhereRun(config, name, destination))
+    .filter((name) => !scopedSwitchRefusal(session, name, config) && engineInstalledWhereRun(config, name, destination))
     .map((name): SwitchTargetEngine => {
       const profiles = name === "claude" && !remote ? listProfiles(config, session, reading, now) : undefined;
       return {

@@ -77,7 +77,7 @@ const config = {
   engines: {
     default: "claude",
     claude: { bin: MISSING_CLAUDE, model: "sonnet", fallback: ["opencode"] },
-    opencode: { bin: FAKE_OPENCODE, model: "deepseek" },
+    opencode: { bin: FAKE_OPENCODE, mode: "server", model: "deepseek" },
   },
   models: {
     claude: { default: "sonnet", models: [{ id: "sonnet" }] },

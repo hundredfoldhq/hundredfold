@@ -26,7 +26,7 @@ function config(claude: Record<string, unknown> = {}, rest: Record<string, unkno
       default: "claude",
       claude: { bin: "claude", model: "opus", accounts: { A: { configDir: DIR_A }, B: { configDir: DIR_B } }, fallback: CHAIN, ...claude },
       codex: { bin: "codex", model: "gpt" },
-      opencode: { bin: "opencode", model: "opencode/big-pickle" },
+      opencode: { bin: "opencode", mode: "server", model: "opencode/big-pickle" },
       ...rest,
     },
   } as unknown as HundredfoldConfig;

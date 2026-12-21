@@ -3,7 +3,7 @@ import { DEFAULT_CLAUDE_ACCOUNT } from "../shared/engine-account.js";
 import { engineSupportsRemote, type EngineName } from "../shared/models.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
-import { scopedEngineAllowed } from "../shared/scoped-engines.js";
+import { scopedEngineUsable, type ScopedEngineConfig } from "../shared/scoped-engines.js";
 import { rateLimitRemoteTarget } from "./rate-limit-remote-target.js";
 import { sessionScopeDepartment } from "./session-scope.js";
 
@@ -20,13 +20,14 @@ export function substituteScoped(session: Session, remoteTarget: { remoteDepartm
   return Boolean(sessionScopeDepartment(session) ?? remoteTarget.remoteDepartment);
 }
 
-/** The structural half of "can this engine stand in": a scoped session takes claude or opencode only,
+/** The structural half of "can this engine stand in": a scoped session takes claude, or opencode in server mode,
  *  and a remote one an engine that can also run on its host. A session that is both takes claude only:
  *  a scoped opencode session runs on the gateway's own machine until its remote staging exists.
- *  Availability is the caller's. */
-export function engineAllowedAsSubstitute(scope: { scoped: boolean; remote: boolean }, candidate: EngineName): boolean {
+ *  Opencode in `run` mode is no stand-in for a scoped session: every turn on it is refused, so the chain would stop
+ *  there instead of reaching the links after it. Availability is the caller's. */
+export function engineAllowedAsSubstitute(scope: { scoped: boolean; remote: boolean }, candidate: EngineName, config: ScopedEngineConfig): boolean {
   if (scope.scoped && scope.remote) return candidate === "claude";
-  return (!scope.scoped || scopedEngineAllowed(candidate)) && (!scope.remote || engineSupportsRemote(candidate));
+  return (!scope.scoped || scopedEngineUsable(candidate, config)) && (!scope.remote || engineSupportsRemote(candidate));
 }
 
 /** An account's `fallbackModelMap`: the default account's lives under `engines.claude`. */

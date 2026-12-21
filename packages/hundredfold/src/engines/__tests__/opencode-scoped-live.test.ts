@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -126,6 +126,11 @@ describe.skipIf(!RUN)("a department-scoped opencode server, live", () => {
   };
 
   beforeAll(async () => {
+    // An inherited switch that says "project configuration on", under the newer of the loader's two names, which wins over the older.
+    // The gateway's own child environment keeps no OPENCODE_* of the gateway's, so the pool never passes it on; this only holds the
+    // probe to that. The switch's precedence over the older name is pinned by the env builder's unit test.
+    saved.OPENCODE_CONFIG_PROJECT_DISABLE = process.env.OPENCODE_CONFIG_PROJECT_DISABLE;
+    process.env.OPENCODE_CONFIG_PROJECT_DISABLE = "0";
     for (const key of ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]) saved[key] = process.env[key];
     // The "real" machine: a home with Claude's and the agents' files, a config home with opencode's own, ancestors of the stage.
     skill(path.join(home, ".agents", "skills"), SKILLS.homeAgents);
@@ -136,6 +141,9 @@ describe.skipIf(!RUN)("a department-scoped opencode server, live", () => {
     write(path.join(config, "opencode", "opencode.json"), JSON.stringify({ mcp: { servers: { "global-marker-mcp": { type: "local", command: ["sleep", "600"] } } } }));
     skill(path.join(config, "opencode", "skills"), SKILLS.global);
     write(path.join(config, "git", "config"), "[user]\n  name = probe\n");
+    // The ancestor is a git root: opencode's walk up from the working directory stops at one, so without it the stage's
+    // ancestors are never reached and a "nothing from the ancestors" assertion proves nothing.
+    execFileSync("git", ["init", "-q", ancestor], { stdio: "ignore" });
     write(path.join(ancestor, "AGENTS.md"), MARKERS.ancestorAgents);
     write(path.join(ancestor, "CLAUDE.md"), MARKERS.ancestorClaude);
     write(path.join(ancestor, "opencode.json"), JSON.stringify({ mcp: { servers: { "ancestor-marker-mcp": { type: "local", command: ["sleep", "600"] } } } }));
@@ -176,6 +184,8 @@ describe.skipIf(!RUN)("a department-scoped opencode server, live", () => {
     note(`control (unscoped) server: skills=${JSON.stringify(skills)} mcp=${JSON.stringify(names(await get(server, "/api/mcp"), "name"))}; instruction source lines: ${JSON.stringify(sent.all.match(/Instructions from: [^\\\n"]+/g)?.map((l) => l.replaceAll(root, "<root>")))}`);
     // opencode takes one AGENTS.md; with the confinement off it is the operator's global one, which the scoped server must never get.
     expect(sent.all).toContain(MARKERS.globalAgents);
+    // And the ancestors' own, which the walk up to the git root reaches: the scoped server below must not.
+    expect(sent.all).toContain(MARKERS.ancestorAgents);
     await pool.stop("live-control");
   }, 180_000);
 

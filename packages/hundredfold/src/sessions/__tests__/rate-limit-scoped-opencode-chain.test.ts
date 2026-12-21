@@ -44,7 +44,7 @@ const config = {
     default: "claude",
     claude: { bin: "claude", model: "opus", accounts: { friend: { configDir: FRIEND } } },
     codex: { bin: "codex", model: "gpt" },
-    opencode: { bin: "opencode", model: "acct-a/model-1" },
+    opencode: { bin: "opencode", mode: "server", model: "acct-a/model-1" },
   },
 } as unknown as HundredfoldConfig;
 const employee = { name: "lab-dev", engine: "opencode", model: "acct-a/model-1", fallback: CHAIN } as unknown as Employee;
@@ -96,6 +96,33 @@ describe("a department-scoped opencode session's chain", () => {
   it("a scoped session's substitute scope is scoped, wherever its employee sits", () => {
     expect(sessionSubstituteScope(scoped(), employee, config)).toMatchObject({ scoped: true, remote: false });
   });
+});
+
+describe("a scoped session's chain while opencode is not in server mode", () => {
+  const claudeChain = [{ engine: "opencode", model: "acct-b/model-1" }, { engine: "claude", profile: "friend", model: "sonnet" }, { engine: "opencode", model: "openrouter/vendor/model-2" }];
+  const claudeEmployee = { name: "lab-dev", engine: "claude", model: "opus", fallback: claudeChain } as unknown as Employee;
+  const claudeSession = () => makeSession({ engine: "claude", model: "opus", employee: "lab-dev", scopeDepartment: "lab" });
+  const registry = {
+    claude: { name: "claude", available: true, defaultModel: "opus", models: [{ id: "opus" }, { id: "sonnet" }] },
+    opencode: { name: "opencode", available: true, defaultModel: "acct-a/model-1", models: ["acct-b/model-1", "openrouter/vendor/model-2"].map((id) => ({ id })) },
+  } as unknown as ModelRegistry;
+
+  for (const [label, opencode] of [["run", { bin: "opencode", mode: "run", model: "acct-a/model-1" }], ["unset (which is run)", { bin: "opencode", model: "acct-a/model-1" }]] as const) {
+    const runConfig = { ...config, engines: { ...config.engines, opencode } } as unknown as HundredfoldConfig;
+
+    it(`walks past an opencode link to the Claude link after it, in ${label} mode: no turn on opencode would run`, () => {
+      const decided = chooseSubstituteOrReason({ config: runConfig, engines, session: claudeSession(), employee: claudeEmployee, account: "claude", remote: undefined, remoteTarget: {} });
+      expect(decided.choice).toMatchObject({ engine: "claude", model: "sonnet", claudeProfile: friend });
+      expect(decided.next?.skipped).toEqual([{ key: "opencode||acct-b/model-1", reason: "scoped" }]);
+    });
+
+    it(`shows the same in the session's fallback view in ${label} mode`, () => {
+      expect(resolveSessionFallbackTarget(runConfig, registry, claudeSession(), claudeEmployee)).toMatchObject({ engine: "claude" });
+      const view = sessionFallbackView(runConfig, registry, claudeSession(), claudeEmployee);
+      expect(view.chain.links.filter((link) => link.engine === "opencode").map((link) => link.skip)).toEqual(["scoped", "scoped"]);
+      expect(view.allowedEngines).toEqual(["claude"]);
+    });
+  }
 });
 
 describe("what the session shows as its next fallback", () => {

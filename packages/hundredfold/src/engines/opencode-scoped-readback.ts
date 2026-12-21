@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { logger } from "../shared/logger.js";
 import { record, str } from "./opencode-v2-events.js";
@@ -57,10 +58,28 @@ function within(dir: string, file: string): boolean {
   return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
+function realpathOr(file: string): string {
+  try {
+    return fs.realpathSync(file);
+  } catch {
+    return file;
+  }
+}
+
 function mcpViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
   const list = entries(body);
   if (!list) return ["its MCP servers could not be read"];
   return list.map((entry) => str(entry.name) ?? "(unnamed)").filter((name) => !expect.mcp.includes(name)).map((name) => `it loaded the MCP server "${name}", which the department does not list`);
+}
+
+/**
+ * The department skill folder a skill's path is in, or undefined. opencode reports a skill by the path it found it at: a folder in
+ * the stage's skills folder that is a link to somewhere else reads as inside it, so the file's real location is held to the
+ * folder too (a path that does not exist is judged as given).
+ */
+function stagedSkillFolder(skillsDir: string, file: string): string | undefined {
+  if (!within(skillsDir, file) || !within(skillsDir, realpathOr(file))) return undefined;
+  return path.relative(skillsDir, file).split(path.sep)[0];
 }
 
 function skillViolation(entry: Record<string, unknown>, expect: ScopedReadbackExpectation): string | undefined {
@@ -69,7 +88,7 @@ function skillViolation(entry: Record<string, unknown>, expect: ScopedReadbackEx
   if (file.startsWith(BUILTIN_SKILL_PATH)) {
     return SCOPED_OPENCODE_BUILTIN_SKILLS.includes(id) ? undefined : `it loaded the built-in skill "${id}", which is not one of opencode's two`;
   }
-  const folder = within(expect.skillsDir, file) ? path.relative(expect.skillsDir, file).split(path.sep)[0] : undefined;
+  const folder = stagedSkillFolder(expect.skillsDir, file);
   return folder !== undefined && expect.skills.includes(folder) ? undefined : `it loaded the skill "${id}" from ${file || "an unknown place"}, which the department does not list`;
 }
 
@@ -88,9 +107,11 @@ function isInlineDenyConfig(entry: Record<string, unknown>): boolean {
   if (str(entry.path) !== undefined || str(entry.type) !== "document") return false;
   const info = record(entry.info);
   if (!info || Object.keys(info).some((key) => key !== "permission" && key !== "permissions")) return false;
+  // A document with no rule at all (`{}`, `permission: "allow"`) is not Hundredfold's: at least one rule, every one a deny.
   const rules = Array.isArray(info.permissions) ? info.permissions.map((rule) => record(rule)?.effect) : [];
   const map = record(info.permission);
-  return [...rules, ...Object.values(map ?? {})].every((effect) => effect === "deny");
+  const effects = [...rules, ...Object.values(map ?? {})];
+  return effects.length > 0 && effects.every((effect) => effect === "deny");
 }
 
 function configViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
@@ -101,7 +122,7 @@ function configViolations(body: unknown, expect: ScopedReadbackExpectation): str
     .map((entry) => `it loaded configuration from ${str(entry.path) ?? JSON.stringify(entry).slice(0, 300)}`);
 }
 
-/** The plugin id's own name for an entry: `file:<dir>` staged, shown as that package or its directory. */
+/** Plugins that are not built in and not staged by Hundredfold. A staged plugin is told by its source's target, exactly. */
 function pluginViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
   const list = entries(body);
   if (!list) return ["its plugins could not be read"];
@@ -112,9 +133,16 @@ function pluginViolations(body: unknown, expect: ScopedReadbackExpectation): str
     .map(({ id }) => `it loaded the plugin "${id}", which Hundredfold did not stage`);
 }
 
-function pluginStaged(id: string, source: Record<string, unknown> | undefined, expect: ScopedReadbackExpectation): boolean {
-  const named = [id, ...Object.values(source ?? {}).map((value) => (typeof value === "string" ? value : ""))];
-  return expect.plugins.some((entry) => named.some((name) => name !== "" && (name === entry || name === entry.replace(/^file:(\/\/)?/, "") || entry.endsWith(name))));
+/** A plugin location without its `file:` or `file://` prefix, so the staged entry and the server's report of it compare. */
+function pluginLocation(value: string): string {
+  return value.replace(/^file:(\/\/)?/, "");
+}
+
+/** Staged only when the source's target is exactly a staged entry (with or without `file:`): the id and a name's suffix prove nothing. */
+function pluginStaged(_id: string, source: Record<string, unknown> | undefined, expect: ScopedReadbackExpectation): boolean {
+  const target = str(source?.target);
+  if (!target) return false;
+  return expect.plugins.some((entry) => pluginLocation(entry) === pluginLocation(target));
 }
 
 /** Everything in `read` that is outside the department's set, as sentences: empty when the server loaded nothing it should not have. */

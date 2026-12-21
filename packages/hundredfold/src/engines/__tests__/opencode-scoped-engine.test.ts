@@ -101,6 +101,30 @@ describe("a department-scoped opencode turn", () => {
     expect(verbs(log)).toEqual([]);
   });
 
+  it("is never run as a plain opencode run when the mode is flipped to run after the gate read it", async () => {
+    const { bin, log } = fakeBin();
+    const lifecycle = new PtyLifecycleManager({ maxLivePtys: 8, enforceLocalCap: false });
+    const pool = new OpencodeServerPool(lifecycle, { limits: () => ({}) });
+    pools.push(pool);
+    // The first read (the gate's) says server, every later one (dispatch's) says run: the operator changed it in between.
+    let reads = 0;
+    const engine = new OpencodeEngine({ mode: () => (reads++ === 0 ? "server" : "run"), servers: pool });
+    const result = await engine.run(turn(bin));
+    expect(result.error).toMatch(/^This department-scoped session cannot start a turn: .*engines\.opencode\.mode: server/);
+    expect(verbs(log)).not.toContain("run");
+    expect(verbs(log)).not.toContain("serve");
+  });
+
+  it("is interrupted while the gate probes the binary's version: nothing is started", async () => {
+    const { bin, log } = fakeBin();
+    const { engine } = engineOn();
+    const running = engine.run(turn(bin));
+    engine.kill("scoped-1", "Interrupted by test");
+    const result = await running;
+    expect(result.error).toBe("Interrupted by test");
+    expect(verbs(log).filter((verb) => verb === "serve" || verb === "run")).toEqual([]);
+  });
+
   it("is refused on a binary below 2.0.32, whatever 1.x or 2.x it is", async () => {
     for (const version of ["2.0.31", "2.0.28"]) {
       clearOpencodeVersionCache();
@@ -131,7 +155,7 @@ describe("a department-scoped opencode turn", () => {
   it("is refused, not run plain, when its server would not start at all", async () => {
     const { bin, log } = fakeBin({ FAKE_V2_SERVE_FAIL: "1" });
     const result = await engineOn().engine.run(turn(bin));
-    expect(result.error).toMatch(/cannot start a turn: its opencode server did not start .* never runs as a plain opencode run/);
+    expect(result.error).toMatch(/cannot start a turn: its opencode server did not start, and a department-scoped turn never runs as a plain opencode run\.$/);
     expect(verbs(log)).not.toContain("run");
   });
 

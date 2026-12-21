@@ -4,6 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { HundredfoldConfig } from "../../shared/types.js";
 
+/** The configuration the dispatch gates read: opencode in server mode, so a scoped opencode override is runnable. */
+const SERVER_MODE_CONFIG = { engines: { opencode: { mode: "server" } } };
+
 /**
  * A department-scoped employee's sessions run only on claude, so an engine
  * override that is not claude on a Todo of a scoped department (or held by a
@@ -92,15 +95,32 @@ describe("a non-claude engine override on a scoped department's Todo", () => {
   });
 });
 
+describe("an opencode engine override on a scoped department's Todo", () => {
+  it("is runnable only in server mode: in run mode, or with the mode unset, it is refused for the department and for a scoped assignee", async () => {
+    const { scopedOverrideRefusal } = await import("../scoped-engine-override.js");
+    const unassigned = todo("scoped opencode override", "lab");
+    const assigned = todo("scoped opencode assignee", "lab", SCOPED_MEMBER);
+    for (const config of [{ engines: { opencode: { mode: "run" } } }, { engines: {} }]) {
+      expect(scopedOverrideRefusal(unassigned, "opencode", config)).toContain("engines.opencode.mode");
+      expect(scopedOverrideRefusal(assigned, "opencode", config)).toContain("engines.opencode.mode");
+      expect(scopedOverrideRefusal(unassigned, "claude", config)).toBeNull();
+    }
+    expect(scopedOverrideRefusal(unassigned, "opencode", SERVER_MODE_CONFIG)).toBeNull();
+    expect(scopedOverrideRefusal(assigned, "opencode", SERVER_MODE_CONFIG)).toBeNull();
+    // An open agent's sessions are not confined, so the mode is not its override's concern.
+    expect(scopedOverrideRefusal(todo("open agent", "lab", OPEN_MEMBER), "opencode", { engines: {} })).toBeNull();
+  });
+});
+
 describe("an open agent holding a scoped department's Todo", () => {
   it("may have a non-claude override set and dispatched: its sessions are not claude-only", () => {
     const id = todo("open agent in scoped dept", "lab", OPEN_MEMBER);
     expect(dispatch.setTodoDispatchConfig(id, { engine: "codex" }, config()).ok).toBe(true);
 
-    const resolved = dispatch.resolveTodoDispatch(id, OPEN_MEMBER);
+    const resolved = dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, OPEN_MEMBER);
     expect(resolved.ok && resolved.preamble.engine).toBe("codex");
     // The same stored override is still refused for a scoped member picking the Todo up.
-    expect(dispatch.resolveTodoDispatch(id, SCOPED_MEMBER).ok).toBe(false);
+    expect(dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, SCOPED_MEMBER).ok).toBe(false);
   });
 
   it("is judged by the runner named, not the department: a dispatch by an open system agent goes ahead", () => {
@@ -111,7 +131,7 @@ describe("an open agent holding a scoped department's Todo", () => {
     } finally {
       scope.setDepartmentScopeResolver((department) => (department === "lab" ? "scoped" : "open"));
     }
-    const resolved = dispatch.resolveTodoDispatch(id, "todo-dispatcher");
+    const resolved = dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, "todo-dispatcher");
     expect(resolved.ok && resolved.preamble.engine).toBe("codex");
   });
 });
@@ -144,7 +164,7 @@ describe("an override stored before its Todo was scoped", () => {
     const id = todo("stale override", "lab");
     storeBadOverride(id);
 
-    const resolved = dispatch.resolveTodoDispatch(id, SCOPED_MEMBER);
+    const resolved = dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, SCOPED_MEMBER);
     expect(resolved.ok).toBe(false);
     const error = resolved.ok === false ? resolved.error : "";
     expect(error).toContain(id);
@@ -155,7 +175,7 @@ describe("an override stored before its Todo was scoped", () => {
   it("is surfaced for a delegation that names no agent, since the department alone refuses it", () => {
     const id = todo("stale override, no agent", "lab");
     storeBadOverride(id);
-    expect(dispatch.resolveTodoDispatch(id, null).ok).toBe(false);
+    expect(dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, null).ok).toBe(false);
   });
 
   it("refuses a model-only patch on top of a stored non-claude engine", () => {
@@ -170,13 +190,13 @@ describe("an override stored before its Todo was scoped", () => {
 
     expect(dispatch.setTodoDispatchConfig(id, { autoStart: false }, config()).ok).toBe(true);
     expect(dispatch.setTodoDispatchConfig(id, { engine: null }, config()).ok).toBe(true);
-    expect(dispatch.resolveTodoDispatch(id, SCOPED_MEMBER).ok).toBe(true);
+    expect(dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, SCOPED_MEMBER).ok).toBe(true);
   });
 
   it("does not touch an override on an open department's Todo", () => {
     const id = todo("open override", "platform", OPEN_MEMBER);
     expect(dispatch.setTodoDispatchConfig(id, { engine: "codex" }, config()).ok).toBe(true);
-    const resolved = dispatch.resolveTodoDispatch(id, OPEN_MEMBER);
+    const resolved = dispatch.resolveTodoDispatch(id, SERVER_MODE_CONFIG, OPEN_MEMBER);
     expect(resolved.ok && resolved.preamble.engine).toBe("codex");
   });
 });

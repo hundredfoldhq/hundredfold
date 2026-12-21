@@ -88,9 +88,9 @@ function profileHostProblem(config: HundredfoldConfig, scope: FallbackChainSpec[
 /** Why the subject's department or host rules the link out: a scoped session takes Claude or opencode only; a remote one an engine that runs on a host, and a profile only on its own host; a scoped one on a host Claude only; a local one no profile on another host. */
 function scopeSkip(config: HundredfoldConfig, scope: FallbackChainSpec["scope"], link: FallbackLink): "scoped" | "remote" | undefined {
   const engine = link.engine as EngineName;
-  if (!engineAllowedAsSubstitute({ scoped: scope.scoped, remote: false }, engine)) return "scoped";
+  if (!engineAllowedAsSubstitute({ scoped: scope.scoped, remote: false }, engine, config)) return "scoped";
   // A scoped session on a host is judged as both at once, so an engine only one of the two allows is refused there.
-  const remoteRefused = !engineAllowedAsSubstitute({ scoped: scope.scoped, remote: scope.remote }, engine) || profileHostProblem(config, scope, link) !== undefined;
+  const remoteRefused = !engineAllowedAsSubstitute({ scoped: scope.scoped, remote: scope.remote }, engine, config) || profileHostProblem(config, scope, link) !== undefined;
   return remoteRefused ? "remote" : undefined;
 }
 

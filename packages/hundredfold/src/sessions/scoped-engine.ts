@@ -1,4 +1,4 @@
-import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed } from "../shared/scoped-engines.js";
+import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed, scopedEngineUnusableReason, type ScopedEngineConfig } from "../shared/scoped-engines.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { sessionScopeDepartment, type SessionView } from "./session-scope.js";
 
@@ -20,9 +20,12 @@ export function isDepartmentScopedEmployee(employee: string | null | undefined):
 }
 
 /** Why a new session of `employee` cannot start on `engine`, or null when it can. */
-export function scopedEngineRefusal(employee: string | null | undefined, engine: string): string | null {
+export function scopedEngineRefusal(employee: string | null | undefined, engine: string, config: ScopedEngineConfig): string | null {
   const department = scopedDepartmentOf(employee);
-  if (!department || scopedEngineAllowed(engine)) return null;
+  if (!department) return null;
+  const mode = scopedEngineUnusableReason(engine, config);
+  if (mode) return `agent "${employee}" is confined to department "${department}", and ${mode}, so it cannot start on "${engine}" while \`engines.opencode.mode\` is not \`server\`.`;
+  if (scopedEngineAllowed(engine)) return null;
   return `agent "${employee}" is confined to department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
     + `so it cannot start on "${engine}". Name "claude", "opencode" or no engine (a Todo's own engine override counts as naming one).`;
 }
@@ -33,9 +36,12 @@ export function scopedEngineRefusal(employee: string | null | undefined, engine:
  * department), so the switch is refused exactly when the next turn would be. Switching to claude
  * is always allowed, which is how a session stranded on another engine gets back.
  */
-export function scopedSwitchRefusal(session: SessionView, engine: string): string | null {
+export function scopedSwitchRefusal(session: SessionView, engine: string, config: ScopedEngineConfig): string | null {
   const department = sessionScopeDepartment(session);
-  if (!department || scopedEngineAllowed(engine)) return null;
+  if (!department) return null;
+  const mode = scopedEngineUnusableReason(engine, config);
+  if (mode) return `this session is confined to department "${department}", and ${mode}, so it cannot switch to "${engine}" while \`engines.opencode.mode\` is not \`server\`.`;
+  if (scopedEngineAllowed(engine)) return null;
   return `this session is confined to department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
     + `so it cannot switch to "${engine}".`;
 }

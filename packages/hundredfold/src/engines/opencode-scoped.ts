@@ -40,8 +40,7 @@ export function scopedOpencodeVersionProblem(version: string | undefined): strin
   return undefined;
 }
 
-/** The mode a department-scoped opencode session needs, named as the refusal says it. */
-export const SCOPED_OPENCODE_MODE_PROBLEM = "a department-scoped opencode session needs `engines.opencode.mode: server`, whose server can be read back before it is used; `run` mode cannot be";
+export { SCOPED_OPENCODE_MODE_PROBLEM } from "../shared/scoped-engines.js";
 
 /**
  * What a local opencode server needs to know to serve a department-scoped session: the department, its stage directory as
@@ -78,7 +77,14 @@ export interface ScopedOpencodeDirs {
 }
 
 /** The environment variables a scoped session must not inherit: the operator's other ways of giving opencode configuration. */
-const DROPPED_CONFIG_ENV = ["OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "OPENCODE_PERMISSION"] as const;
+const DROPPED_CONFIG_ENV = [
+  "OPENCODE_CONFIG",
+  "OPENCODE_CONFIG_DIR",
+  "OPENCODE_CONFIG_CONTENT",
+  "OPENCODE_CLI_CONFIG_CONTENT",
+  "OPENCODE_PERMISSION",
+  "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
+] as const;
 
 /**
  * `base` as a scoped opencode process should have it: the inherited configuration inputs dropped, discovery of project
@@ -92,6 +98,9 @@ export function scopedOpencodeEnv(base: Readonly<Record<string, string>>, dirs: 
   for (const name of DROPPED_CONFIG_ENV) delete env[name];
   return {
     ...env,
+    // OpenCode 2.0.32 reads `OPENCODE_CONFIG_PROJECT_DISABLE ?? OPENCODE_DISABLE_PROJECT_CONFIG`: whichever is set first wins,
+    // so an inherited `OPENCODE_CONFIG_PROJECT_DISABLE=0` (or an empty one) would defeat the older name. Both are set.
+    OPENCODE_CONFIG_PROJECT_DISABLE: "1",
     OPENCODE_DISABLE_PROJECT_CONFIG: "1",
     OPENCODE_DISABLE_CLAUDE_CODE: "1",
     XDG_CONFIG_HOME: dirs.configHome,
@@ -155,9 +164,28 @@ export function scopedOpencodeDirsPath(sessionId: string): string {
   return path.join(base, safe(sessionId));
 }
 
+/**
+ * Make the folder every scoped session's folders live under, or refuse it. It sits in the shared temporary folder at a name
+ * anyone can predict, so a folder another user made there first (or a link to one) would let them place files the server
+ * reads as its own configuration. It must be a real folder, ours, and closed to everyone else.
+ */
+function ensureScopedRoot(): void {
+  const dir = root();
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  try {
+    fs.mkdirSync(dir, { mode: 0o700 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  }
+  const info = fs.lstatSync(dir);
+  if (!info.isDirectory()) throw new Error(`${dir} is not a plain folder`);
+  if (typeof process.getuid === "function" && info.uid !== process.getuid()) throw new Error(`${dir} belongs to another user`);
+  if ((info.mode & 0o077) !== 0) throw new Error(`${dir} is open to other users (its mode must be 0700)`);
+}
+
 /** Make the session's folders and rebuild its config farm (see {@link buildScopedConfigFarm}); `realConfig` is the home's real config folder. */
 export function ensureScopedOpencodeDirs(sessionId: string, realConfig: string = realConfigHome()): ScopedOpencodeDirs {
-  fs.mkdirSync(root(), { recursive: true, mode: 0o700 });
+  ensureScopedRoot();
   const base = scopedOpencodeDirsPath(sessionId);
   const dirs = { configHome: path.join(base, "config"), home: path.join(base, "home") };
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });

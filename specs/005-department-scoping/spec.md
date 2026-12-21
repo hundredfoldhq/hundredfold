@@ -682,23 +682,40 @@ scoped agent; D is that session's binding)
     No second instruction file is written.
   - **Discovery off.** opencode finds configuration in the system folder, its config home, the
     home directory's `.claude` and `.agents`, and every ancestor of its cwd. The server starts with
-    `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, a per-session
+    `OPENCODE_CONFIG_PROJECT_DISABLE=1`, `OPENCODE_DISABLE_PROJECT_CONFIG=1` (both: the loader reads
+    the first of the two names that is set, so an inherited value under the newer one would
+    otherwise beat the older) and `OPENCODE_DISABLE_CLAUDE_CODE=1`, a per-session
     `XDG_CONFIG_HOME` that links every entry of the real config home except an empty `opencode`
     folder (so `git`, `gh` and the like keep their configuration), and `OPENCODE_TEST_HOME`
     pointing at an empty folder, so `~/.agents` and `~/.claude` load nothing. `HOME` and
     `XDG_DATA_HOME` stay real: opencode's sign-ins and database are shared, as Claude's login is for
-    a scoped Claude session. Inherited `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG_CONTENT` and
-    `OPENCODE_PERMISSION` are dropped. The terminal view's client gets the same environment.
+    a scoped Claude session. Inherited `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`,
+    `OPENCODE_CONFIG_CONTENT`, `OPENCODE_CLI_CONFIG_CONTENT`, `OPENCODE_PERMISSION` and
+    `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` are dropped. The terminal view's client gets the same
+    environment. The folders live under a per-user folder in the shared temporary directory, which
+    must be a real folder, owned by the gateway's user and closed to others (mode 0700), or the
+    session is refused.
   - **Fail closed by read-back.** Before the first prompt the gateway reads back from the server
     its MCP servers, its skills, its configuration sources and its plugins, and refuses the turn,
     stopping the server, when any is outside the department's set (the confined MCP set; the
     department's staged skills and opencode's two built-in ones; the staged config file, the
     session's empty config folder and Hundredfold's own deny rules; the plugins Hundredfold
-    staged). A turn is never run as a plain `opencode run` instead. The instruction files the
+    staged, matched by their exact target; an inline document counts only as a non-empty set of
+    deny rules; a skill folder that is a link out of the stage is refused). A turn is never run as
+    a plain `opencode run` instead. The instruction files the
     model is given are not exposed by the server's API: they rest on the switches above and
-    the version floor, and a live probe against the real binary checks them.
+    the version floor, and a live probe against the real binary checks them. Two more facts of
+    OpenCode 2.0.32 belong here: its remote "well-known" configurations appear as documents with
+    no path and are refused by the read-back (they fail closed), and it re-reads configuration
+    while running, so the read-back is the check at start; what changes the session's own config
+    folder or stage mid-turn is the agent's own doing, inside the department's boundary.
   - **Mode and version.** A scoped opencode turn is refused on a binary below the floor and in
-    `run` mode, with the reason; the employee still loads, and `doctor` names the problem.
+    `run` mode, with the reason, at the engine itself (the one place a plain `opencode run`
+    starts), so a mode changed while a turn starts cannot run it plain; the employee still loads,
+    and `doctor` names the problem. Because every turn on opencode in `run` mode is refused, a new
+    session, an engine switch and a Todo's engine override naming opencode are refused up front
+    while the mode is not `server`, and a fallback chain passes an opencode link over (`scoped`)
+    to the links after it.
   - **Keys.** The server's environment comes from the scoped allow-list, so provider keys in the
     gateway's environment are not inherited. An account's key reaches it only through a declared
     `engines.opencode.accounts` entry its session may use, or a sign-in made through opencode.

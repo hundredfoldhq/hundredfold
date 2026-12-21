@@ -285,7 +285,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
       if (this.stagingWaits.get(id) === waiting) this.stagingWaits.delete(id);
     }
     if (waiting.interrupted) return interruptedBeforePost(opts, waiting.interrupted);
-    return refusal ? { sessionId: opts.resumeSessionId ?? "", result: "", error: `This department-scoped session cannot start a turn: ${refusal}.` } : undefined;
+    return refusal ? scopedPlainRunRefusal(opts, refusal) : undefined;
   }
 
   /**
@@ -366,17 +366,22 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     onStream: ((delta: StreamDelta) => void) | null,
     accounts: ReturnType<OpencodeAccountsReader>,
   ): Promise<EngineResult> {
+    // The mode is read once: it is the operator's to change at any time, and a turn that read `server` at its gate must not
+    // find `run` here (the scoped gate in `run` read it before the awaits that led to this point).
+    const serverMode = this.servers !== undefined && this.readMode() === "server";
     // A server belongs to a Hundredfold session; a turn without one has nothing to reuse it.
-    if (this.servers && this.readMode() === "server" && opts.sessionId) {
+    if (serverMode && opts.sessionId) {
       return await this.runOnServer(opts, trackingId, onStream);
     }
+    // A department-scoped turn is run on its read-back server or not at all, whatever the mode is by now.
+    if (scopedOpencodeSpecFor(opts.sessionId)) return scopedPlainRunRefusal(opts, SCOPED_OPENCODE_MODE_PROBLEM);
     // A held turn is posted to its own server, where the hold is read back: no other way of running it is held.
     if (opts.held) return { sessionId: opts.resumeSessionId || "", result: "", error: "held: this assistant needs opencode in server mode" };
     // Back in `run` mode with servers still warm from `server` mode: stop them,
     // and wait, or this turn's `opencode run` would write a session a server
     // still holds. (Only in `run` mode: a server-mode turn without a session id
     // must not stop every other session's server.)
-    if (this.servers && this.readMode() !== "server" && this.servers.size() > 0) await this.servers.stopAll();
+    if (this.servers && !serverMode && this.servers.size() > 0) await this.servers.stopAll();
     return await this.runPlain(opts, trackingId, onStream, accounts);
   }
 
@@ -387,6 +392,9 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     onStream: ((delta: StreamDelta) => void) | null,
     accountsRead?: ReturnType<OpencodeAccountsReader>,
   ): Promise<EngineResult> {
+    // The one place a plain `opencode run` starts: no scoped turn gets past here, however it came (the mode flipped, a server
+    // that did not start), because only a server is read back before it is used and given the confined environment.
+    if (scopedOpencodeSpecFor(opts.sessionId)) return scopedPlainRunRefusal(opts, SCOPED_OPENCODE_MODE_PROBLEM);
     // The binary's version decides the staged config's shape and whether the
     // turn needs `--standalone` (opencode-launch.ts); a remote host's comes
     // with its facts.
@@ -472,8 +480,9 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     // A department-scoped turn never runs as a plain `run` either: only a server is read back before it is used.
     if (scopedOpencodeSpecFor(opts.sessionId)) {
       logger.warn(`opencode scoped turn for session ${trackingId}: no server (${why.message})`);
-      const reason = why instanceof ScopedServerRefusal ? why.message : `its opencode server did not start (${why.message}), and a department-scoped turn never runs as a plain opencode run`;
-      return { sessionId: opts.resumeSessionId || "", result: "", error: `This department-scoped session cannot start a turn: ${reason}.` };
+      // What the server said stays in the log: a refusal's own sentence (ScopedServerRefusal) is the gateway's, a stderr tail is not.
+      const reason = why instanceof ScopedServerRefusal ? why.message : "its opencode server did not start, and a department-scoped turn never runs as a plain opencode run";
+      return scopedPlainRunRefusal(opts, reason);
     }
     // A held turn is posted to its own server and never runs as a plain `run`, which has no such read-back. A server that
     // would not start with the gateway's tools is an engine that is slow, not one that is loose: the turn is tried again, and
@@ -786,6 +795,11 @@ interface ServerTurnSlot {
  *  ran, so nothing is lost, and the session to resume is the one it was given. */
 function interruptedBeforePost(opts: EngineRunOpts, reason: string): EngineResult {
   return { sessionId: opts.resumeSessionId || "", result: "", error: reason };
+}
+
+/** The result that ends a department-scoped turn which may not run, with the gateway's own reason (never what a server printed). */
+function scopedPlainRunRefusal(opts: EngineRunOpts, reason: string): EngineResult {
+  return { sessionId: opts.resumeSessionId || "", result: "", error: `This department-scoped session cannot start a turn: ${reason}.` };
 }
 
 /** The scope a department-scoped session's server is started with; nothing for any other session. */

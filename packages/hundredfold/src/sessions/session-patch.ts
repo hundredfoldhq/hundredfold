@@ -114,7 +114,7 @@ export function validateNewSessionSelection(
   if (!registry[engine]) return { ok: false, error: `unknown engine "${engine}"` };
   // Refused here, before anything is created: a scoped session's first turn on
   // another engine would fail, and the failed attempt would strand its Todo.
-  const scopedRefusal = scopedEngineRefusal(defaults.employee, engine);
+  const scopedRefusal = scopedEngineRefusal(defaults.employee, engine, config);
   if (scopedRefusal) return { ok: false, error: scopedRefusal };
 
   // Nothing named this engine outright — it came from the config default or an

@@ -109,7 +109,7 @@ describe("a scoped server's staging", () => {
     expect(config.skills).toEqual([path.join(stage, ".claude", "skills")]);
     expect(Object.keys(config.mcp.servers)).toEqual(["hundredfold"]);
     expect(cwd).toBe(stage);
-    expect(env).toMatchObject({ OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_CONFIG_DIR: null, OPENCODE_PERMISSION: null });
+    expect(env).toMatchObject({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1", OPENCODE_DISABLE_CLAUDE_CODE: "1", OPENCODE_CONFIG_DIR: null, OPENCODE_PERMISSION: null });
     expect(env.XDG_CONFIG_HOME).toBe(path.join(scopedOpencodeDirsPath("scoped-1"), "config"));
     expect(env.OPENCODE_TEST_HOME).toBe(path.join(scopedOpencodeDirsPath("scoped-1"), "home"));
     // HOME and the data home are the real ones; the inline config is Hundredfold's alone.

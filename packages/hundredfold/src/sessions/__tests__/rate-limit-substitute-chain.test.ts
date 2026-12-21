@@ -44,7 +44,7 @@ function configWith(claude: Record<string, unknown> = {}, other: Record<string, 
     engines: {
       default: "claude",
       claude: { bin: "claude", model: "opus", accounts: { friend: { configDir: FRIEND } }, ...claude },
-      codex: { bin: "codex", model: "gpt" }, pi: { bin: "pi", model: "m" }, opencode: { bin: "opencode" }, ...other,
+      codex: { bin: "codex", model: "gpt" }, pi: { bin: "pi", model: "m" }, opencode: { bin: "opencode", mode: "server" }, ...other,
     },
   } as unknown as HundredfoldConfig;
 }
