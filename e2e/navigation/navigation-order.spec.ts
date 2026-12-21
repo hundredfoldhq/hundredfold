@@ -127,6 +127,26 @@ test('phone: pinning a fifth item puts it on More, and More follows its list', a
   await page.context().close()
 })
 
+test('phone: Chat taken off the bar is still reached from More, from a page tab', async ({ browser }) => {
+  const page = await open(browser, PHONE, '/settings/navigation')
+  await page.getByRole('button', { name: 'Remove Chat from the bottom bar' }).click()
+  await expect.poll(navigationBlock).toContain('bottomBar: - todos - calendar')
+  const primary = page.getByRole('navigation', { name: 'Primary' })
+  const sheet = page.getByRole('dialog', { name: 'More' })
+
+  for (const route of ['/org', '/todos']) {
+    await page.goto(route, { waitUntil: 'networkidle' })
+    await primary.getByRole('link', { name: 'More' }).click()
+    await sheet.getByRole('link', { name: 'Chat', exact: true }).click()
+    // The last of them: the one before is the back-swipe's preview of the list.
+    await expect(page.locator('[data-chat-list-scroll]').last()).toBeVisible()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(primary.getByRole('link', { name: 'More' })).toHaveAttribute('aria-current', 'page')
+  }
+  await shot(page, 'phone-chat-from-more')
+  await page.context().close()
+})
+
 test('a hand edit of config.yaml moves an open page, unknown ids skipped; reset goes back to the default', async ({ browser }) => {
   const page = await open(browser, DESKTOP, '/org')
   await expect.poll(async () => (await rail(page)).slice(1, 3)).toEqual(['Organization', 'Todos'])

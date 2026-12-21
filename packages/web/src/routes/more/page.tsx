@@ -5,7 +5,7 @@ import { ChevronRight, Sun, Moon, Palette, type IconComponent } from "@/componen
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useTheme } from "@/routes/providers"
 import { THEMES, type ThemeId } from "@/lib/themes"
-import type { NavItem } from "@/lib/nav"
+import { isContributed, type NavItem } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
@@ -144,9 +144,10 @@ export default function MorePage() {
   // boot has to reach it.
   const { moreItems } = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
   // Settings sits with Appearance in the App group while it is last; ordered anywhere else, it stays where it was put.
-  const last = moreItems.at(-1)
+  // A plugin's row, which trails any list, does not count.
+  const last = moreItems.filter((item) => !isContributed(item)).at(-1)
   const settings = last?.id === "settings" ? last : null
-  const links = settings ? moreItems.slice(0, -1) : moreItems
+  const links = moreItems.filter((item) => item !== settings)
   const close = useCloseSheet()
   const swipe = useSwipeDown(close)
 

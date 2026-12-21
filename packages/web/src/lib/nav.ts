@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/icon"
 import { contributions } from "@/contrib/registry"
 import { AREAS } from "@/contrib/types"
-import { CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
+import { CHATS_LIST_STATE, CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
 import { listedItems, mergeOrder, type NavigationOrder } from "./nav-order"
 import { TODOS_TAB_HREF } from "./todos-tab-entry"
 
@@ -52,18 +52,25 @@ export interface NavContributionData {
   icon?: IconComponent | IconName
 }
 
+const CONTRIBUTED_ID = "plugin:"
+
+/** A plugin's row. It has no stable name for a `navigation:` list, so it follows the listed items. */
+export function isContributed(item: NavItem): boolean {
+  return item.id.startsWith(CONTRIBUTED_ID)
+}
+
 function contributedNavItems(): NavItem[] {
   return contributions.getArea(AREAS.sidebarNav).flatMap((contribution) => {
     const data = contribution.data as Partial<NavContributionData> | undefined
     if (typeof data?.href !== "string" || !data.href.startsWith("/")) return []
     if (typeof data.label !== "string" || !data.label) return []
     const icon = typeof data.icon === "string" ? lookupIcon(data.icon) : data.icon
-    return [{ id: `plugin:${data.href}`, href: data.href, label: data.label, icon: icon ?? Puzzle }]
+    return [{ id: `${CONTRIBUTED_ID}${data.href}`, href: data.href, label: data.label, icon: icon ?? Puzzle }]
   })
 }
 
 const BASE_NAV_ITEMS: NavItem[] = [
-  { id: "chat", href: "/", label: "Chat", icon: MessageSquare },
+  { id: "chat", href: "/", label: "Chat", icon: MessageSquare, state: CHATS_LIST_STATE },
   { id: "todos", href: "/todos", label: "Todos", icon: ListChecks, to: TODOS_TAB_HREF },
   { id: "org", href: "/org", label: "Organization", icon: Users },
   { id: "cron", href: "/cron", label: "Cron", icon: Clock },

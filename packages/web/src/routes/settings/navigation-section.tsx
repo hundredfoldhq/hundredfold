@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { ChevronDown, ChevronUp, GripVertical, X } from "@/components/ui/icon"
 import { useFeatures } from "@/hooks/use-features"
 import { rowShift, useListDrag, type ListDragState } from "@/hooks/use-list-drag"
-import { BOTTOM_BAR_PLACES, CONSOLES_NAV_ITEM, navigationFor, type NavItem } from "@/lib/nav"
+import { BOTTOM_BAR_PLACES, CONSOLES_NAV_ITEM, isContributed, navigationFor, type NavItem } from "@/lib/nav"
 import { navigationOrderOf, reorderedList, type NavigationList } from "@/lib/nav-order"
 import { Section, SettingsSelect, WellHint } from "./shared"
 
@@ -12,8 +12,7 @@ type Direction = "up" | "down"
 const DRAG = { row: "[data-nav-row]", grip: "[data-nav-grip]" }
 const ROW_BUTTON_CLASS = "size-[34px] min-h-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
 
-/** A plugin's row has no stable name to write down, so it follows the listed items where it is. */
-const orderable = (items: NavItem[]) => items.filter((item) => !item.id.startsWith("plugin:"))
+const orderable = (items: NavItem[]) => items.filter((item) => !isContributed(item))
 
 function moved<T>(list: T[], from: number, to: number): T[] {
   const next = [...list]

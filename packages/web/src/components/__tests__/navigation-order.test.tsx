@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NavRibbon } from "../pill-nav"
 import { MobileTabBar } from "../chat/mobile-tab-bar"
 import MorePage from "@/routes/more/page"
+import { contributions } from "@/contrib/registry"
+import { AREAS } from "@/contrib/types"
 
 const getConfig = vi.fn()
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -71,6 +73,27 @@ describe("the navigation follows config's lists", () => {
     expect(consoles.getAttribute("aria-current")).toBe("page")
     expect(screen.getByRole("link", { name: "More" }).getAttribute("aria-current")).toBeNull()
     expect(screen.getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBeNull()
+  })
+
+  it("asks for the chat list from More's Chat, which a bare address behind a page tab would not reach", async () => {
+    renderWithConfig({ bottomBar: ["org"] }, <MorePage />, "/more")
+    fireEvent.click(await screen.findByRole("link", { name: "Chat" }))
+    expect(screen.getByTestId("where").textContent).toBe('/ {"section":"/"}')
+  })
+
+  it("keeps Settings in the App group when a plugin's row trails the list", async () => {
+    const remove = contributions.register({ id: "inbox-demo", area: AREAS.sidebarNav, data: { href: "/inbox-demo", label: "Inbox demo" } })
+    try {
+      renderWithConfig({ more: ["logs", "skills"] }, <MorePage />, "/more")
+      const sheet = await screen.findByRole("dialog", { name: "More" })
+      await waitFor(() => expect(within(sheet).getAllByRole("link")[0].textContent).toBe("Activity"))
+      const settings = within(sheet).getByRole("link", { name: "Settings" })
+      const plugin = within(sheet).getByRole("link", { name: "Inbox demo" })
+      expect(settings.parentElement).not.toBe(plugin.parentElement)
+      expect(within(settings.parentElement!).getByRole("group", { name: "Appearance" })).toBeTruthy()
+    } finally {
+      remove()
+    }
   })
 
   it("orders the More screen, with a fifth pinned item on it and Settings where it was listed", async () => {
