@@ -43,6 +43,9 @@ describe("parseClaudeResetText", () => {
     // Another layout, a time with no date, a nonsense date.
     expect(parseClaudeResetText("6am (Europe/London)", NOW)).toBeUndefined();
     expect(parseClaudeResetText("28 Dec 06:00 (Europe/London)", NOW)).toBeUndefined();
+    expect(parseClaudeResetText("Decoy 28, 6am (Europe/London)", NOW)).toBeUndefined();
+    expect(parseClaudeResetText("Dec. 28, 6am (Europe/London)", NOW)).toBe("2026-12-28T06:00:00.000Z");
+    expect(parseClaudeResetText("December 28, 6am (Europe/London)", NOW)).toBe("2026-12-28T06:00:00.000Z");
     expect(parseClaudeResetText("Dec 32, 6am (Europe/London)", NOW)).toBeUndefined();
     expect(parseClaudeResetText("Feb 30, 6am (Europe/London)", NOW)).toBeUndefined();
     expect(parseClaudeResetText("Dec 28, 13pm (Europe/London)", NOW)).toBeUndefined();

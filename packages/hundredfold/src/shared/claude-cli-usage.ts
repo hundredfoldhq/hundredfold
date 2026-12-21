@@ -26,6 +26,8 @@ export const CLAUDE_USAGE_TTL_MS = 60_000;
 /** A read that came back empty is not retried sooner than this: a broken CLI is not started on every page load. */
 export const CLAUDE_USAGE_FAILURE_TTL_MS = 30_000;
 
+/** A month as written in full or abbreviated: not any word that happens to begin with three of its letters. */
+const MONTH_NAME = /^(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)$/;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 interface ZonedFields { year: number; month: number; day: number; hour: number; minute: number }
@@ -69,7 +71,8 @@ interface ResetFields { month: number; day: number; hour: number; minute: number
 function resetFields(raw: string): ResetFields | undefined {
   const match = /^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s+\(((?:[A-Za-z_]+(?:\/[A-Za-z0-9_+\-]+)+)|UTC)\)$/i.exec(raw.trim());
   if (!match) return undefined;
-  const month = MONTHS.indexOf(match[1].slice(0, 3).toLowerCase()) + 1;
+  const monthName = match[1].toLowerCase();
+  const month = MONTH_NAME.test(monthName) ? MONTHS.indexOf(monthName.slice(0, 3)) + 1 : 0;
   const day = Number(match[2]);
   const hour12 = Number(match[3]);
   const minute = match[4] === undefined ? 0 : Number(match[4]);
