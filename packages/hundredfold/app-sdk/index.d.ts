@@ -151,9 +151,14 @@ export interface TimerInfo {
   dueAt: number
   payload: unknown
   origin?: Origin
+  /** It was interrupted and waits to fire again. It can share its key with an armed one. */
+  interrupted?: true
 }
 
-/** `fn` names a member of `export const server`. A key replaces any armed timer with the same key. */
+/**
+ * `fn` names a member of `export const server`. A key replaces any armed timer with the same key. `cancel(key)` removes
+ * that one and an interrupted one of the key together; a call that is running is left to finish, and `list` leaves it out.
+ */
 export interface AppTimers {
   at(when: number | Date, fn: ServerName, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>
   after(ms: number, fn: ServerName, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>

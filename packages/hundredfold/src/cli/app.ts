@@ -129,16 +129,16 @@ async function help(io: AppCliIo, id: string): Promise<void> {
 
 function timerLine(timer: TimerInfo): string {
   const payload = timer.payload === undefined ? "" : JSON.stringify(timer.payload);
-  return [new Date(timer.dueAt).toISOString(), timer.key, timer.fn, payload].filter(Boolean).join("  ");
+  return [new Date(timer.dueAt).toISOString(), timer.key, timer.fn, payload, timer.interrupted ? "(interrupted)" : ""].filter(Boolean).join("  ");
 }
 
 async function timers(io: AppCliIo, id: string, args: string[]): Promise<void> {
   const reply = await request(io, "GET", route(id, "/timers"));
   if (reply.status === 404) throw new CliError(`${id} timers: no app "${id}" is installed`);
   if (reply.status !== 200) throw new CliError(`${id} timers: ${reasonOf(reply)}`);
-  const armed = reply.body as TimerInfo[];
-  if (args.includes("--json")) return io.out(JSON.stringify(armed, null, 2));
-  io.out(armed.length > 0 ? armed.map(timerLine).join("\n") : "no armed timers");
+  const waiting = reply.body as TimerInfo[];
+  if (args.includes("--json")) return io.out(JSON.stringify(waiting, null, 2));
+  io.out(waiting.length > 0 ? waiting.map(timerLine).join("\n") : "no timers waiting");
 }
 
 async function purge(io: AppCliIo, id: string, args: string[]): Promise<void> {

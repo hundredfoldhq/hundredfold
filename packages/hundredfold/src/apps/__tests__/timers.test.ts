@@ -185,7 +185,7 @@ describe("a timer due while its app cannot run", () => {
     h.clock.advance(61_000);
     await quiet();
     expect(rows("pot")).toMatchObject([{ status: "armed" }]);
-    expect(h.runtime.armedTimers("pot")).toHaveLength(1);
+    expect(h.runtime.listTimers("pot")).toHaveLength(1);
     await h.enable(true);
     await until(() => rows("pot")[0]?.status === "fired");
     expect(runs("pot")[0]!.caller.lateMs).toBe(60_000);
@@ -252,10 +252,27 @@ describe("a timer due while its app cannot run", () => {
 function interrupted(h: Awaited<ReturnType<typeof harness>>, key: string): void {
   const now = h.clock.now();
   insertTimer("pot", { key, fn: "ring", payload: "old", dueAt: now }, now);
-  claimFiring(initDb().prepare("SELECT id FROM app_timers WHERE app_id = 'pot' AND key = ? AND status = 'armed'").pluck().get(key) as string);
+  claimFiring(idOf(key, "armed"));
 }
 
+const idOf = (key: string, status: string) =>
+  initDb().prepare("SELECT id FROM app_timers WHERE app_id = 'pot' AND key = ? AND status = ?").pluck().get(key, status) as string;
+
 describe("cancelling and replacing around a firing", () => {
+  it("lists one that waits to fire again beside the armed one of its key, and one cancel removes both", async () => {
+    const h = await harness();
+    // Armed first: setting a timer also delivers whatever is waiting.
+    await h.arm({ ms: 60_000, fn: "ring", key: "other" });
+    interrupted(h, "k");
+    // Under one key only by way of a crash: a set would have replaced the waiting one.
+    insertTimer("pot", { key: "k", fn: "ring", payload: "next", dueAt: h.clock.now() + 90_000 }, h.clock.now(), new Set([idOf("k", "firing")]));
+    const listed = await h.call("pot", "list");
+    expect(listed.map((timer: { key: string; interrupted?: true }) => [timer.key, timer.interrupted])).toEqual([["k", true], ["other", undefined], ["k", undefined]]);
+    expect(h.runtime.listTimers("pot")).toEqual(listed);
+    await expect(h.call("pot", "cancel", { key: "k" })).resolves.toBe(true);
+    expect((await h.call("pot", "list")).map((timer: { key: string }) => timer.key)).toEqual(["other"]);
+  });
+
   it("cancels one that was interrupted and waits to fire again", async () => {
     const h = await harness();
     interrupted(h, "k");
@@ -282,6 +299,7 @@ describe("cancelling and replacing around a firing", () => {
     await h.arm({ ms: 1, fn: "hang", key: "k" });
     h.clock.advance(1);
     await until(() => runs("pot").length === 1);
+    await expect(h.call("pot", "list")).resolves.toEqual([]);
     await expect(h.call("pot", "cancel", { key: "k" })).resolves.toBe(false);
     await h.arm({ ms: 60_000, fn: "ring", key: "k" });
     expect(rows("pot").map((row) => row.status)).toEqual(["firing", "armed"]);

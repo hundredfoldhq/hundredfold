@@ -15,6 +15,8 @@ export interface TimerInfo {
   dueAt: number;
   payload: unknown;
   origin?: Origin;
+  /** It was interrupted and waits to fire again. It can share its key with an armed one. */
+  interrupted?: true;
 }
 
 export interface TimerRow {
@@ -77,9 +79,12 @@ export function cancelTimer(appId: string, key: string, now: number, calling = N
   return initDb().prepare(sql).run(now, appId, key, JSON.stringify([...calling])).changes > 0;
 }
 
-export function armedTimers(appId: string): TimerInfo[] {
-  const rows = initDb().prepare(`SELECT ${COLUMNS} FROM app_timers WHERE app_id = ? AND status = 'armed' ORDER BY due_at, key`).all(appId) as TimerRow[];
-  return rows.map(infoOf);
+/** The timers still to fire, soonest first: what `cancelTimer` can cancel. A row in `calling` is being run now. */
+export function listTimers(appId: string, calling = NONE): TimerInfo[] {
+  const sql = `SELECT ${COLUMNS} FROM app_timers
+    WHERE app_id = ? AND status IN ('armed', 'firing') AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY due_at, key`;
+  const rows = initDb().prepare(sql).all(appId, JSON.stringify([...calling])) as TimerRow[];
+  return rows.map((row) => ({ ...infoOf(row), ...(row.status === "firing" ? { interrupted: true as const } : {}) }));
 }
 
 /** Every app's timers still to be delivered, soonest first. */

@@ -338,7 +338,7 @@ interface AppTimers {
   list(): Promise<TimerInfo[]>
 }
 
-interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; origin?: Origin }
+interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; origin?: Origin; interrupted?: true }
 ```
 
 - When due, the gateway calls `fn(payload, ctx)` with `ctx.caller.kind === 'timer'`. Delivery is at least once: once while
@@ -347,6 +347,9 @@ interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; 
 - A key replaces any armed timer with the same key. With no key, the gateway makes one up and returns it.
 - `cancel(key)` cancels the armed timer of that key, and one that was interrupted and waits to fire again; `at` and
   `after` replace the same ones. A call that is running is left to finish.
+- `list()`, the timers route and `hundredfold app <id> timers` give what `cancel` can cancel: armed timers, and ones
+  waiting to fire again, marked `interrupted: true`. Such a one can share its key with an armed one, and one
+  `cancel(key)` removes both.
 - `origin` is whoever's call set the timer, so the timer's function can message the session that asked.
 - A function that throws is not retried: the firing counts as done, and the error goes to the gateway log and the app's
   row in Settings. Retries are only for a firing a crash interrupted.
@@ -493,7 +496,7 @@ hundredfold app <id> help                          the app's skill, then each fu
 hundredfold app <id> <fn> [--flag value ...]       call a function; prints its result as JSON
 hundredfold app <id> <fn> --json '{"id":"a1b2"}'   the same, with the input given whole
 hundredfold app <id> state [key]                   print shared data, all keys or one
-hundredfold app <id> timers                        list armed timers
+hundredfold app <id> timers                        list timers still to fire
 hundredfold app check <path-or-id> [--json]       compile both halves, type-check (strict, against @hundredfold/app's
                                                    types) and lint (Hundredfold's app rules on oxlint); list exports;
                                                    exit non-zero on any error. Does not enable the app.

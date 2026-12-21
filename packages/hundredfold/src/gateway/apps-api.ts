@@ -210,7 +210,7 @@ const asset: Handler = async (request) => {
 const timers: Handler = async (request) => {
   if (!identified(request)) return;
   const state = await installed(request);
-  if (state) json(request.res, request.runtime.armedTimers(state.app.id));
+  if (state) json(request.res, request.runtime.listTimers(state.app.id));
 };
 
 function settingsReply(state: AppState, stored: Record<string, unknown>) {

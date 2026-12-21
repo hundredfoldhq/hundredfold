@@ -1,6 +1,6 @@
 import { AppTimers } from "./timers.js";
 import type { Origin } from "./protocol.js";
-import { armedTimers, cancelTimer, insertTimer, type TimerInfo } from "./timer-store.js";
+import { cancelTimer, insertTimer, listTimers, type TimerInfo } from "./timer-store.js";
 
 /** What a worker's `timers.*` requests do. The arguments arrived from an app, so each is checked. */
 
@@ -51,6 +51,6 @@ export function timerRequests(timers: AppTimers, functions: (appId: string) => R
       const wanted = keyOf(key);
       return wanted !== undefined && cancelTimer(appId, wanted, timers.clock.now(), timers.calling);
     },
-    list: armedTimers,
+    list: (appId) => listTimers(appId, timers.calling),
   };
 }

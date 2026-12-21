@@ -66,8 +66,8 @@ describe("hundredfold app", () => {
     expect((await run(["shelf", "purge", "--yes"])).out).toBe("shelf: stored data deleted");
   });
 
-  it("lists the armed timers, of an app that is off too", async () => {
-    expect((await run(["shelf", "timers"])).out).toBe("no armed timers");
+  it("lists the timers still to fire, of an app that is off too", async () => {
+    expect((await run(["shelf", "timers"])).out).toBe("no timers waiting");
     await run(["shelf", "remind", "--note", "rice"]);
     const line = '2999-01-01T00:00:00.000Z  restock  addStep  {"note":"rice"}';
     expect((await run(["shelf", "timers"])).out).toBe(line);

@@ -20,7 +20,7 @@ import { resolveSettings } from "./settings.js";
 import { setSideSessionHandler } from "./side-session-hook.js";
 import { SideSessions } from "./side-sessions.js";
 import { timerRequests } from "./timer-requests.js";
-import { armedTimers, timerWarnings, type TimerInfo } from "./timer-store.js";
+import { listTimers, timerWarnings, type TimerInfo } from "./timer-store.js";
 import { AppTimers, type Clock, type AppRunner } from "./timers.js";
 import { WorkerHost, type WorkerApp, type WorkerFailure } from "./worker-host.js";
 
@@ -159,9 +159,9 @@ export class AppRuntime {
     }
   }
 
-  /** The app's armed timers, whether or not it is on. */
-  armedTimers(id: string): TimerInfo[] {
-    return armedTimers(id);
+  /** The app's timers still to fire, whether or not it is on. */
+  listTimers(id: string): TimerInfo[] {
+    return listTimers(id, this.timers.calling);
   }
 
   /** The config changed: stop what was turned off, start afresh what was turned on. */

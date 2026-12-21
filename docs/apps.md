@@ -277,6 +277,7 @@ The function named is called with the payload and `ctx.caller.kind === 'timer'`.
 - **Delivery is at least once.** If the gateway stops while the function runs, it is called again after start with the same `ctx.caller.fireId`. Make its effects safe to repeat.
 - A timer overdue at start, or when the app is turned back on, fires with `ctx.caller.lateMs` set.
 - A key replaces any armed timer with the same key. Without one, the gateway makes one up and returns it.
+- `list()` gives the timers still to fire. One that was interrupted and waits to fire again is marked `interrupted: true`, and can share its key with an armed one: one `cancel(key)` removes both, and `at` or `after` with that key replaces both. A call that is running is not listed, and finishes whatever you cancel.
 - `ctx.caller.origin` is whoever's call set the timer, so the function can message the session that asked.
 - A function that throws is not retried: the firing is done, and the error goes to the log and the app's row in Settings.
 - An app may have 100 armed timers.
@@ -407,7 +408,7 @@ hundredfold app <id> help                          the app's skill, then each fu
 hundredfold app <id> <fn> [--flag value ...]       call a function; prints its result as JSON
 hundredfold app <id> <fn> --json '{"id":"a1b2"}'   the same, with the input given whole
 hundredfold app <id> state [key]                   print shared data
-hundredfold app <id> timers                        list armed timers
+hundredfold app <id> timers                        list timers still to fire
 hundredfold app check <path-or-id> [--json]        compile, type-check and lint; does not enable the app
 hundredfold app enable <id> | disable <id>         turn an app on or off
 hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]
