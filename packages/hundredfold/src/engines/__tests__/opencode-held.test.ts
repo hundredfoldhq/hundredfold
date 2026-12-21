@@ -40,6 +40,10 @@ describe("what a held opencode server is started with", () => {
     expect(heldServerEnvironment(inherited, own, real, "/staged.json")).toMatchObject({ OPENCODE_CONFIG: "/staged.json" });
   });
 
+  it("keeps its own home over an inherited OPENCODE_TEST_HOME", () => {
+    expect(heldServerEnvironment({ OPENCODE_TEST_HOME: "/users" }, own, real)).toMatchObject({ OPENCODE_TEST_HOME: own.home });
+  });
+
   it.each(["0", "", "false"])("switches project configuration off over an inherited OPENCODE_CONFIG_PROJECT_DISABLE of %j", (value) => {
     const env = heldServerEnvironment({ OPENCODE_CONFIG_PROJECT_DISABLE: value }, own, real);
     expect(env).toMatchObject({ OPENCODE_CONFIG_PROJECT_DISABLE: "1", OPENCODE_DISABLE_PROJECT_CONFIG: "1" });

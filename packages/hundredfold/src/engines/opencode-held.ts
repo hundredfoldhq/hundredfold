@@ -95,6 +95,8 @@ export function heldServerEnvironment(base: Record<string, string>, own: { home:
     XDG_CONFIG_HOME: own.config,
     XDG_STATE_HOME: own.state,
     XDG_DATA_HOME: real.data,
+    // opencode takes its home from this before `HOME`, so an inherited one would bring the skills under it back.
+    OPENCODE_TEST_HOME: own.home,
     ...(real.cache ? { XDG_CACHE_HOME: real.cache } : {}),
     ...(stagedConfig ? { OPENCODE_CONFIG: stagedConfig } : {}),
     OPENCODE_DISABLE_AUTOUPDATE: "1",
