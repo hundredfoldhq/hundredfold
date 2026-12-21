@@ -99,12 +99,12 @@ When the next step depends on a choice only the operator can make, and you can n
 {
   "question": "Which storage should the cache use?",
   "options": [{ "label": "SQLite", "detail": "no new dependency" }, { "label": "Redis", "detail": "shared across hosts" }],
-  "recommended": 0,
+  "recommended": 1,
   "todo": "ACM-42"
 }
 ```
 
-- Always give `recommended` (the option's index) and a one-line `detail` per option; `context` carries what the operator needs to decide; `other: true` lets them type their own answer.
+- Always give `recommended` (the option number, counting from 1) and a one-line `detail` per option; `context` carries what the operator needs to decide; `other: true` lets them type their own answer.
 - With `todo`, the gateway posts the decision on the Todo as a comment, moves the Todo to `blocked` (waiting on the operator) and shows the operator a card. Do not comment or call `update_work_item` yourself. When the operator answers, the Todo returns to `executing` and the answer wakes your session. End your turn right after the call.
 - Only the session executing the Todo can ask on it, and a Todo holds one open decision at a time: withdraw yours (`ask_decision { withdraw: "<decision id>" }`) before asking another. Without `todo` the decision goes to your own chat; use that when you hold no Todo.
 - Keep comment + `blocked` for a blocker that is not a choice between options: missing access, an external event, a dependency on another Todo, or an open question with no options to offer.
