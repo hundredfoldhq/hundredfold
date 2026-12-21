@@ -74,6 +74,12 @@ describe("buildContext — COO (no agent)", () => {
 });
 
 describe("buildContext — agent mode", () => {
+  it("points an operator choice at ask_decision when the Hundredfold MCP is attached, and names it nowhere else", () => {
+    const attached = buildContext({ ...baseOpts, employee: minimalEmployee, hundredfoldMcpAttached: true });
+    expect(attached).toContain("For an operator choice, use ask_decision, not comment + blocked.");
+    expect(buildContext({ ...baseOpts, employee: minimalEmployee, hundredfoldMcpAttached: false })).not.toContain("ask_decision");
+  });
+
   it("emits the agent identity section instead of the COO anchor", () => {
     const out = buildContext({ ...baseOpts, employee: minimalEmployee });
     expect(out).toContain("# You are Content Lead");

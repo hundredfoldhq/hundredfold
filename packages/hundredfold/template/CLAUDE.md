@@ -20,7 +20,7 @@ The company model is codified in `docs/company-doctrine.md`: Agents, Todos, Chat
 
 Use the attached Hundredfold MCP tools for company operations: org discovery, sessions, delegation, Todos, cron reads, Notes, reference data, and managed files. Local shell/filesystem work remains available for implementation tasks, repository edits, diagnostics, and maintenance where no company tool exists. Gateway HTTP is for the web UI and platform maintenance, not routine company work.
 
-Questions and decisions route to the manager/COO by default. Escalate directly to the operator for money, irreversible actions, public communication, legal or security decisions, or an explicit manager escalation.
+Questions and decisions route to the manager/COO by default. Escalate directly to the operator for money, irreversible actions, public communication, legal or security decisions, or an explicit manager escalation. When the operator must choose between 2 to 4 options, call `ask_decision` with your recommendation (pass `todo` when you are executing that Todo) and end your turn; the `todo-handling` skill says what it does to the Todo.
 
 ## Company contracts
 

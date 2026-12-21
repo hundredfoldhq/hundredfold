@@ -97,13 +97,13 @@ beforeEach(() => {
 });
 
 describe("board reminder text", () => {
-  it("keeps the default line, label included, under 120 o200k_base tokens", () => {
-    expect(new Tiktoken(o200k).encode(LINE).length).toBeLessThanOrEqual(120);
+  it("keeps the default line, label included, under 127 o200k_base tokens", () => {
+    expect(new Tiktoken(o200k).encode(LINE).length).toBeLessThanOrEqual(127);
   });
 
   it("blocks a Todo that waits outside its own delegation tree, and never assigns a blocked Todo to the operator", () => {
     expect(DEFAULT_BOARD_REMINDER).toContain("`executing` means you are working the Todo right now");
-    expect(DEFAULT_BOARD_REMINDER).toContain("Any other wait, or a question or decision for the operator: first comment who, what and your recommendation");
+    expect(DEFAULT_BOARD_REMINDER).toContain("Any other wait: first comment who, what and your recommendation");
     expect(DEFAULT_BOARD_REMINDER).toContain("then move it to `blocked` with no note, keeping the assignee");
     expect(DEFAULT_BOARD_REMINDER).toContain("tag the person responsible or @operator");
     expect(DEFAULT_BOARD_REMINDER).toContain("Unblocked: executing.");
@@ -118,6 +118,12 @@ describe("board reminder text", () => {
     expect(stay).toBeLessThan(block);
     expect(DEFAULT_BOARD_REMINDER).not.toContain("NEVER end a turn");
     expect(DEFAULT_BOARD_REMINDER).not.toMatch(/wait on a person or dependency/);
+  });
+
+  it("points a choice for the operator at ask_decision, before the comment-then-block path for any other wait", () => {
+    const ask = DEFAULT_BOARD_REMINDER.indexOf("Operator choice between options: ask_decision (todo), then end your turn.");
+    expect(ask).toBeGreaterThan(-1);
+    expect(ask).toBeLessThan(DEFAULT_BOARD_REMINDER.indexOf("Any other wait:"));
   });
 
   it("uses the built-in text when the instance sets none", () => {

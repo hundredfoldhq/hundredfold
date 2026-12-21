@@ -380,4 +380,13 @@ describe("template company doctrine", () => {
     expect(report).toContain("skills/sync/SKILL.md");
     expect(report).toContain("talk/card-reference.md");
   });
+
+  it("tells every agent to use ask_decision for an operator choice, and keeps comment + blocked for the rest", () => {
+    const skill = readTemplate("skills/todo-handling/SKILL.md");
+    expect(readTemplate("CLAUDE.md")).toContain("`ask_decision`");
+    expect(skill).toContain("## Ask the operator to choose: `ask_decision`");
+    expect(skill).toContain("Only the session executing the Todo can ask on it");
+    expect(skill).toContain("Keep comment + `blocked` for a blocker that is not a choice");
+    expect(skill).not.toContain("comment what is needed and the options, then stop it in blocked");
+  });
 });
