@@ -51,6 +51,20 @@ export type OperatorAlertEvent = "fallback" | "paused" | "stopped" | "resumed" |
  *  database reads as corrupted or not a database. `calendar`: a deadline on the operator's calendar is at risk. */
 export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
 
+/**
+ * `sessions.titles`: a short model call names a new chat from its first message. The shipped default is
+ * `claude` (Haiku, on the gateway's own Claude login); `openrouter` uses an OpenRouter key from the credential store
+ * opencode keeps (or `OPENROUTER_API_KEY`); `off` keeps the title cut from the first message.
+ * No key is ever written here. Every failure leaves the cut title standing.
+ */
+export interface SessionTitlesConfig {
+  provider?: "claude" | "openrouter" | "off";
+  /** The provider's model id. Default: `claude-haiku-5-5` for `claude`, `anthropic/claude-haiku-5-5` for `openrouter`. */
+  model?: string;
+  /** Give up after this many milliseconds. Default 8000, clamped to 1000..30000. */
+  timeoutMs?: number;
+}
+
 export interface HundredfoldConfig {
   /** The Todo calendar. Off unless `enabled` is true. */
   calendar?: CalendarConfig;
@@ -268,6 +282,8 @@ export interface HundredfoldConfig {
     /** Archive the sessions of a top-level Todo when it moves to `done`. Default true; `false` leaves them
      *  to be archived by hand (the "archive all" command). */
     archiveOnDone?: boolean;
+    /** Descriptive titles for new chats, from one short model call (sessions/title-generation.ts). */
+    titles?: SessionTitlesConfig;
     staleChat?: {
       enabled?: boolean;
       tokenThreshold?: number;
