@@ -1,7 +1,12 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ContribBoundary } from '@/contrib/boundary'
+import { Button } from '@/components/ui/button'
+import { isNativeShell } from '@/lib/app-shell'
+import { gatewayTransport } from '@/lib/gateway-transport'
+import { openExternal } from '@/platform'
 import { TriangleAlert } from '@/components/ui/icon'
+import { appPath } from './types'
 import { appDirectoryLoaded, useAppRow } from './directory'
 import { loadAppModule, type AppModule } from './loader'
 import { AppViewProvider } from './sdk/page'
@@ -82,10 +87,28 @@ function loadedStandIn(name: string, loaded: Loaded | null): ReactNode | null {
   return null
 }
 
+/**
+ * The installed app's content policy refuses the `blob:` modules an app's page is loaded from, so a view cannot run
+ * there. This is the one place that knows it: remove it, and `NATIVE_SHELL_BLOCKS_APPS`, when the shell allows app code.
+ */
+const NATIVE_SHELL_BLOCKS_APPS = true
+
+function blockedHere(): boolean {
+  return NATIVE_SHELL_BLOCKS_APPS && isNativeShell()
+}
+
+function NativeShellNotice({ appId }: { appId: string }) {
+  return (
+    <Notice testId="app-native-shell" title="Apps don't run in the installed app yet.">
+      <Button variant="secondary" onClick={() => void openExternal(gatewayTransport().httpUrl(appPath(appId)))}>Open in the browser</Button>
+    </Notice>
+  )
+}
+
 /** The row for an app, and the module of the build it names once the app is on and loaded. */
 function useAppRuntime(appId: string) {
   const row = useAppRow(appId)
-  const runnable = !!row && row.enabled && row.status === 'ok'
+  const runnable = !!row && row.enabled && row.status === 'ok' && !blockedHere()
   const loaded = useAppModule(appId, row?.build, runnable)
   // Open while the view is: the store keeps its copy between views, but only an open socket keeps the copy current.
   useEffect(() => (runnable ? sharedStoreFor(appId).acquire() : undefined), [appId, runnable])
@@ -109,7 +132,10 @@ export function AppView({ appId, part, path = '/' }: { appId: string; part: AppP
   const { isLoading } = useApps()
   const { row, loaded } = useAppRuntime(appId)
   const name = row?.name || appId
-  const notice = standIn(appId, row, isLoading && !appDirectoryLoaded()) ?? loadedStandIn(name, loaded)
-  if (notice || !loaded) return notice
+  const notice = standIn(appId, row, isLoading && !appDirectoryLoaded())
+  if (notice) return notice
+  if (blockedHere()) return <NativeShellNotice appId={appId} />
+  const pending = loadedStandIn(name, loaded)
+  if (pending || !loaded) return pending
   return <AppBody appId={appId} part={part} path={path} loaded={loaded} name={name} />
 }

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppView } from '../app-view'
@@ -25,6 +25,15 @@ vi.mock('../loader', () => ({
 vi.mock('../api', () => ({ appsApi: { list: vi.fn() }, AppsApiError: class extends Error {} }))
 import { appsApi } from '../api'
 
+const shell = vi.hoisted(() => ({ native: false, opened: [] as string[] }))
+vi.mock('@/lib/app-shell', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/app-shell')>()), isNativeShell: () => shell.native }))
+vi.mock('@/platform', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/platform')>()), openExternal: async (url: string) => { shell.opened.push(url); return { ok: true } } }))
+vi.mock('@/lib/gateway-transport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/gateway-transport')>()),
+  gatewayTransport: () => ({ httpUrl: (path: string) => `https://gateway.example${path}` }),
+}))
+
+
 class FakeSocket {
   onmessage: ((event: MessageEvent) => void) | null = null
   onclose = null
@@ -49,6 +58,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 beforeEach(() => {
+  shell.native = false
   loads.calls = []
   loads.modules.clear()
   loads.fail.clear()
@@ -156,5 +166,42 @@ describe('AppView', () => {
     await act(async () => setAppDirectory(rows))
     await waitFor(() => expect(screen.getByTestId('app-error').textContent).toContain('Unexpected'))
     expect(screen.queryByText('full view')).toBeNull()
+  })
+})
+
+describe('AppView in the installed app', () => {
+  beforeEach(() => {
+    shell.opened = []
+    loads.modules.set('meal-prep@b1', { default: () => <p>full view</p>, Panel: () => <p>panel</p> })
+  })
+
+  it.each(['page', 'panel'] as const)('asks for no code for the %s, and says apps do not run there', async (part) => {
+    shell.native = true
+    await mountAndRead(<AppView appId="meal-prep" part={part} />)
+    expect((await screen.findByTestId('app-native-shell')).textContent).toContain("Apps don't run in the installed app yet.")
+    expect(screen.queryByText('full view')).toBeNull()
+    expect(loads.calls).toEqual([])
+  })
+
+  it('opens the same app on the gateway in the system browser', async () => {
+    shell.native = true
+    await mountAndRead(<AppView appId="meal-prep" part="page" path="/session/today" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in the browser' }))
+    expect(shell.opened).toEqual(['https://gateway.example/apps/meal-prep'])
+  })
+
+  it('still says an app is off or failed, as it does anywhere', async () => {
+    shell.native = true
+    rows = [appRow('meal-prep', { status: 'error', error: 'broken' })]
+    await mountAndRead(<AppView appId="meal-prep" part="page" />)
+    expect((await screen.findByTestId('app-error')).textContent).toContain('broken')
+  })
+
+  it('changes nothing in a browser', async () => {
+    shell.native = false
+    await mountAndRead(<AppView appId="meal-prep" part="page" />)
+    expect(await screen.findByText('full view')).toBeTruthy()
+    expect(screen.queryByTestId('app-native-shell')).toBeNull()
+    expect(loads.calls).toEqual(['meal-prep@b1'])
   })
 })
