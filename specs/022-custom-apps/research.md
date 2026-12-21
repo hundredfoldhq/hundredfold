@@ -38,6 +38,12 @@ Calls made in planning, each with what was rejected. Any can be reversed; revers
    setup goes in a `.server` file or inside a gateway export. `check`'s lint rule `hundredfold-app/no-top-level-effects`
    flags top-level calls in the entry and browser-reachable files other than `shared.*(...)` declarations and
    `internal(...)`. If such a statement reaches `node:` or a `.server` file, step 4 refuses the load anyway.
+6. **Named members, and one resolver.** A `server` member may name a function (`server = { done }`,
+   `{ done: internal(impl) }`). Every declaration between the member and its body is cut from the browser half like a
+   removed export, and so is a function `webhooks`, `background` or `search` names. A `server` member imported from another file must come from a `.server` file: the page may import any other, and
+   would carry the body. Which file a specifier names is only ever asked of esbuild (`build.resolve`, and
+   `metafile.outputs[*].exports` for what an `export *` brings in), and the entry is its spliced text wherever it is
+   loaded from, also by a file that imports it back.
 
 Tests (T004) assert on bundle contents, not formatting: a server body referenced from the page, a `.server` file reached
 through two hops, a top-level helper only the server uses (dropped, app loads), a server-only top-level call (kept, and

@@ -170,6 +170,10 @@ code may import only `@hundredfold/app`, `react`, `react/jsx-runtime` and the ap
 spread or a re-export. Anything else fails the load with the export named. Function help is the first line of the doc
 comment; the input shape is printed from the parameter's type as written (a type alias in the same file is expanded).
 
+A `server` member is a function, `internal(function)`, or the name of one. A named function is declared in the entry file or
+imported from a `.server` file; from any other file it fails the load, because the page may import that file and would
+carry the body. In the page, call it as `server.fn(...)`: a page that calls the named function itself fails the load.
+
 **Top-level code runs in both halves.** Gateway-only setup (reading a file, opening a client) goes in a `.server` file or
 inside a gateway export; `check` flags top-level calls in browser-reachable files.
 

@@ -20,6 +20,7 @@
     "dist/",
     "template/",
     "assets/",
+    "app-sdk/",
     "scripts/fix-node-pty-permissions.mjs"
   ],
   "scripts": {
@@ -41,6 +42,7 @@
     "@whiskeysockets/baileys": "7.0.0-rc13",
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
+    "acorn": "^8.18.0",
     "axios": "^1.18.1",
     "better-sqlite3": "^12.11.1",
     "busboy": "^1.6.0",
@@ -64,6 +66,11 @@
     "yaml": "2.9.0",
     "zod": "^4.4.3"
   },
+  "optionalDependencies": {
+    "@types/react": "^19.1.0",
+    "oxlint": "1.98.0",
+    "typescript": "7.1.1-rc"
+  },
   "devDependencies": {
     "@hundredfold/gateway-events": "workspace:*",
     "@types/better-sqlite3": "^7.6.0",
@@ -77,7 +84,6 @@
     "@types/ws": "^8.5.0",
     "@vitest/coverage-v8": "^4.1.0",
     "js-tiktoken": "1.0.21",
-    "typescript": "7.1.1-rc",
     "vitest": "^4.1.0"
   },
   "keywords": [

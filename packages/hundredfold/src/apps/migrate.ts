@@ -1,0 +1,16 @@
+import type Database from "better-sqlite3";
+
+// App tables live in the registry database rather than under APPS_DIR: that folder is watched, so an app writing a key
+// would trip a rebuild of itself.
+const APP_KV_DDL = `
+CREATE TABLE IF NOT EXISTS app_kv (
+  app_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (app_id, key)
+);
+`;
+
+export function migrateAppsSchema(db: Database.Database): void {
+  db.exec(APP_KV_DDL);
+}

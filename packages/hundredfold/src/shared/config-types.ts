@@ -260,6 +260,15 @@ export interface HundredfoldConfig {
    *  enabled and `disabled` wins over `enabled` (src/plugins/enablement.ts);
    *  `settings[<id>]` reaches that plugin as `ctx.settings` (plugins/backend.ts). */
   plugins?: { enabled?: string[]; disabled?: string[]; settings?: Record<string, Record<string, unknown>> };
+  /** Custom apps the operator has decided on, with the same fail-closed reading as `plugins`
+   *  (src/apps/config.ts). `settings[<id>]` reaches that app as `ctx.settings`; `sessions.quickModel` is the model of
+   *  the quick side-session preset. */
+  apps?: {
+    enabled?: string[];
+    disabled?: string[];
+    settings?: Record<string, Record<string, unknown>>;
+    sessions?: { quickModel?: string };
+  };
   /** The operator's order for the dashboard's navigation, as lists of item ids (`chat`, `todos`, ..., `app:<id>`):
    *  the desktop rail, the phone's bottom bar and its More screen. Listed items come first and an id nothing has is
    *  skipped; with no list, the order is the default. Read by the dashboard only. */
