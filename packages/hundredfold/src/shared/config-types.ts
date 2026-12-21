@@ -53,14 +53,18 @@ export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
 
 /**
  * `sessions.titles`: a short model call names a new chat from its first message. The shipped default is
- * `claude` (Haiku, with `ANTHROPIC_API_KEY` from the gateway's environment; with no key nothing is sent); `openrouter` uses an OpenRouter key from the credential store
- * opencode keeps (or `OPENROUTER_API_KEY`); `off` keeps the title cut from the first message.
- * No key is ever written here. Every failure leaves the cut title standing.
+ * `claude` (Haiku, with the Anthropic API key `apiKey` names; with no `apiKey` nothing is sent); `openrouter` uses `apiKey`,
+ * else the OpenRouter key from the credential store opencode keeps (or `OPENROUTER_API_KEY`); `off` keeps the title cut
+ * from the first message. No key is ever written here. Every failure leaves the cut title standing.
  */
 export interface SessionTitlesConfig {
   provider?: "claude" | "openrouter" | "off";
-  /** The provider's model id. Default: `claude-haiku-5-5` for `claude`, `anthropic/claude-haiku-5.5` for `openrouter`. */
+  /** The provider's model id. Default: `claude-haiku-5-5` for `claude`, `anthropic/claude-haiku-5.5` for `openrouter`.
+   *  For `claude` it must be a model that accepts thinking turned off (the Haiku models do; Opus, Sonnet and Fable answer 400). */
   model?: string;
+  /** The provider's API key as a `${VAR}` reference, never the key itself. The gateway withholds that variable from
+   *  every process it starts and resolves it only for this call. Pick a name nothing else reads. Sensitive: redacted on GET /api/config. */
+  apiKey?: string;
   /** Give up after this many milliseconds. Default 8000, clamped to 1000..30000. */
   timeoutMs?: number;
 }

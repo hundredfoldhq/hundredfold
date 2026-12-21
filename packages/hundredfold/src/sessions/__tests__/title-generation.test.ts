@@ -22,8 +22,12 @@ beforeAll(async () => {
 const FIRST = "hey so i have been thinking, our nightly backup job fails on the first of the month and nobody knows why, can you dig into the cron logs and tell me what is going on";
 const TITLE = "Nightly backup fails on the 1st of the month";
 
+/** The variable the tests' `apiKey` names. Every `titles` object carries it unless it spells out `apiKey` itself. */
+const KEY_REF = "${TEST_TITLES_KEY}";
+
 function config(titles?: unknown): HundredfoldConfig {
-  return { sessions: titles === undefined ? undefined : { titles }, engines: { default: "claude", claude: {} } } as unknown as HundredfoldConfig;
+  const withKey = titles && typeof titles === "object" && !("apiKey" in titles) ? { apiKey: KEY_REF, ...titles } : titles;
+  return { sessions: withKey === undefined ? undefined : { titles: withKey }, engines: { default: "claude", claude: {} } } as unknown as HundredfoldConfig;
 }
 
 function chat() {
@@ -38,7 +42,7 @@ function openrouterReply(text: string, status = 200) {
   return vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), { status }));
 }
 
-const claudeDeps = (fetchImpl: ReturnType<typeof vi.fn>) => ({ fetch: fetchImpl as unknown as typeof fetch, env: { ANTHROPIC_API_KEY: "key-from-env" } as NodeJS.ProcessEnv });
+const claudeDeps = (fetchImpl: ReturnType<typeof vi.fn>) => ({ fetch: fetchImpl as unknown as typeof fetch, env: { TEST_TITLES_KEY: "key-from-env" } });
 
 describe("cleanGeneratedTitle", () => {
   it("keeps the first line, drops quoting and markdown, and caps the length", () => {
@@ -63,7 +67,7 @@ describe("resolveTitleConfig", () => {
 });
 
 describe("requestSessionTitle: the provider is chosen by config", () => {
-  it("asks Anthropic with the API key from the environment when provider is claude", async () => {
+  it("asks Anthropic with the key sessions.titles.apiKey names when provider is claude", async () => {
     const fetchImpl = claudeReply(TITLE);
     const title = await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, claudeDeps(fetchImpl));
     expect(title).toBe(TITLE);
@@ -93,18 +97,21 @@ describe("requestSessionTitle: the provider is chosen by config", () => {
     const routed = JSON.parse(((router.mock.calls[0] as unknown as [string, RequestInit])[1]).body as string);
     expect(routed.model).toBe("anthropic/claude-haiku-5.5");
     expect(routed).not.toHaveProperty("temperature");
+    expect(routed.reasoning).toEqual({ effort: "none" });
     expect(routed.max_tokens).toBeGreaterThanOrEqual(256);
   });
 
-  it("never sends the Claude login's OAuth token: with no ANTHROPIC_API_KEY nothing is requested", async () => {
+  it("never reads a bare ANTHROPIC_API_KEY nor the Claude login: with no apiKey nothing is requested", async () => {
     const fetchImpl = claudeReply(TITLE);
-    expect(await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, env: {} })).toBeUndefined();
+    const env = { ANTHROPIC_API_KEY: "bare-anthropic-key", CLAUDE_CODE_OAUTH_TOKEN: "login-token" };
+    expect(await gen.requestSessionTitle(config({ provider: "claude", apiKey: undefined }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, env })).toBeUndefined();
+    expect(await gen.requestSessionTitle(config({ provider: "claude", apiKey: "literal-key" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, env })).toBeUndefined();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("asks OpenRouter with the stored key when provider is openrouter, with no code change", async () => {
     const fetchImpl = openrouterReply(TITLE);
-    const title = await gen.requestSessionTitle(config({ provider: "openrouter", model: "vendor/small-model" }), FIRST, {
+    const title = await gen.requestSessionTitle(config({ provider: "openrouter", model: "vendor/small-model", apiKey: undefined }), FIRST, {
       fetch: fetchImpl as unknown as typeof fetch, openrouterKey: () => "key-from-store",
     });
     expect(title).toBe(TITLE);
@@ -114,10 +121,19 @@ describe("requestSessionTitle: the provider is chosen by config", () => {
     expect(JSON.parse(init.body as string).model).toBe("vendor/small-model");
   });
 
+  it("OpenRouter takes the key apiKey names over the stored one", async () => {
+    const fetchImpl = openrouterReply(TITLE);
+    await gen.requestSessionTitle(config({ provider: "openrouter" }), FIRST, {
+      fetch: fetchImpl as unknown as typeof fetch, env: { TEST_TITLES_KEY: "key-from-config" }, openrouterKey: () => "key-from-store",
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer key-from-config");
+  });
+
   it("makes no request without a credential, and none when titles are off", async () => {
     const fetchImpl = claudeReply(TITLE);
     expect(await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, env: {} })).toBeUndefined();
-    expect(await gen.requestSessionTitle(config({ provider: "openrouter" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, openrouterKey: () => undefined })).toBeUndefined();
+    expect(await gen.requestSessionTitle(config({ provider: "openrouter", apiKey: undefined }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, openrouterKey: () => undefined })).toBeUndefined();
     expect(await gen.requestSessionTitle(config({ provider: "off" }), FIRST, claudeDeps(fetchImpl))).toBeUndefined();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
