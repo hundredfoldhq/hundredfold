@@ -599,6 +599,35 @@ names the stand-in as `substituteTarget {engine, profile?, model?}`. The
 session API reports the chain, its position, the next hop and the hops under
 `fallback.chain`.
 
+## Account boost
+
+When one Claude account is close to its limit reset with capacity to spare, the operator can use that capacity up
+without editing anything: a **boost** makes the account the default for every session that starts while it lasts.
+The configured routing (chains, balanced groups, agents' engines) is untouched and applies again by itself when the
+boost ends.
+
+- **Set** on Settings > Engines: each Claude account's card (the default login on the Claude card) shows its headroom
+  and the reset of the usage window that limits it, with a Boost button. A banner at the top of the section says what is
+  on, until when, and stops it. Over the API: `GET|PUT|DELETE /api/engine-limits/boost` (writes are the operator's).
+  `PUT {account, endsAt?}` boosts that account until `endsAt`; without one, until the reset of its tightest usage
+  window (refused with `400` when none is known). One boost is on at a time; a second replaces it. A boost on an account
+  at its limit is refused with `409`.
+- **Which sessions.** Every new session: chats, spawns, delegations, a Todo's Dispatcher, agents woken on a Todo,
+  cron jobs and connector conversations. An agent whose engine is not Claude moves to Claude, the way a spent
+  allowance moves one at creation: its model goes through `fallbackModelMap`, else Claude's own default runs, and it
+  leaves its effort level behind. That includes an agent whose fallback mode is auto-resume (start where it prefers and wait out a spent allowance):
+  while a boost is on, its new sessions start on the boosted account instead. A session pinned to the account records `transportMeta.accountPick` with
+  `reason: "boost"`, which the chat's fallback chip shows as "Chosen by the account boost".
+- **Which not.** Sessions that exist (they never move); a session whose engine, model or profile the caller named
+  (including `claude:<name>`, `claude:@own` and a Todo's engine override); an agent on another host; an agent confined
+  to a department; an agent whose own login is a named profile when the boost is the default login; an agent on another
+  engine that carries `cliFlags`, which are written for its own engine; and any session while the boosted account is at
+  its limit (the boost stays on its clock and applies again if the account reopens before it ends). Those start as
+  they always did, and the normal fallback applies to a boosted session that later hits a limit.
+- **Ends** at `endsAt`, by default the account's reset. A boost never writes `config.yaml` or an agent's file: it is a
+  file under the instance's `state/` directory, so it survives a restart. Only declared accounts on this machine can
+  be boosted; opencode accounts and accounts on another host cannot.
+
 ## A session started on a chosen profile
 
 A session's own target is normally its agent's Claude login. A session created with `engine: "claude:<name>"` (see [Starting on a chosen profile](session-fallback-mode.md#starting-on-a-chosen-profile)) has that declared account as its own target instead: its chain starts there, an agent-less session inherits the account's chain from `engines.claude.accounts.<name>.fallback`, and an entry that names the chosen account is the own target, so it is not listed a second time. An account swap made at a usage limit still returns to the chosen account, not to the agent's.
@@ -616,6 +645,7 @@ A session's own target is normally its agent's Claude login. A session created w
 - Engine and account chains are written through `PUT /api/config`; an
   agent's through `PATCH /api/org/employees/<name>` with `fallback` (a list,
   or `null` to inherit).
+- `GET|PUT|DELETE /api/engine-limits/boost`: the [account boost](#account-boost).
 - `GET /api/fallback-preview?engine=claude:<name>` previews the chain a session started on that account would get.
 - `GET /api/sessions/<id>`: `fallback.chain` (`SessionFallbackChainView`): the
   links, the position, the next hop, the hops, `servedBy`, and `origin`: where the

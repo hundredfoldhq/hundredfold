@@ -9,7 +9,9 @@ import { initDb } from "../shared/db.js";
 import { createSession, getSession, insertMessage, listSessionsByWorkItem, updateSession } from "../sessions/registry.js";
 import { incomingKindOf, recordMessageEvent } from "../sessions/message-events.js";
 import { unlinkedExecutor } from "../work-items/unlinked-executor.js";
-import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation } from "../sessions/account-pin.js";
+import { chargeAccountStart, metaWithAccountPick, pinAccountAtCreation, type AccountPin } from "../sessions/account-pin.js";
+import { boostRouteAtCreation, type BoostRoute } from "../sessions/account-boost.js";
+import { getModelRegistry } from "../shared/models.js";
 import { todoHoldRefusal } from "../work-items/todo-hold.js";
 import { startDateHold } from "../work-items/start-date.js";
 import { enqueueQueueItem } from "../sessions/queue-item-registry.js";
@@ -22,7 +24,7 @@ import { isExecutionAttempt } from "../work-items/link-role.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { logger } from "../shared/logger.js";
-import type { Employee, Engine, Session } from "../shared/types.js";
+import type { Employee, Engine, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "./org-registry.js";
 import { preflightSystemEmployee } from "./system-employee-spawn.js";
 import { TODO_DISPATCHER_NAME } from "./system-employees.js";
@@ -101,6 +103,8 @@ interface DispatcherPlan {
   model: string | undefined;
   engine: Engine;
   prompt: string;
+  /** The operator's temporary boost, when it put this Dispatcher on its account: the session is pinned there instead of by the chains. */
+  boost?: BoostRoute;
 }
 
 type PlanResult = { ok: true; plan: DispatcherPlan } | { ok: false; result: StartTodoDispatcherResult };
@@ -180,6 +184,23 @@ export function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string 
   ].join("\n\n");
 }
 
+/**
+ * The engine and model the Dispatcher starts on: the Todo's own override, else its own, else the operator's boost when one is on.
+ * The override is a named engine, which the boost leaves where it is.
+ */
+function dispatcherStart(
+  config: HundredfoldConfig, context: ApiContext, dispatcher: Employee, preamble: { engine?: string | null; model?: string | null },
+): { engineName: string; model: string | undefined; boost?: BoostRoute } {
+  const asked = { engineName: preamble.engine ?? dispatcher.engine, model: preamble.engine ? preamble.model ?? undefined : dispatcher.model };
+  const registry = getModelRegistry(config);
+  const boost = boostRouteAtCreation({
+    config, employee: dispatcher, engine: asked.engineName, model: asked.model, named: Boolean(preamble.engine),
+    claudeAvailable: context.sessionManager.getEngine("claude") !== undefined && registry.claude?.available === true, registry,
+  });
+  if (!boost) return asked;
+  return { engineName: boost.engine, model: boost.moved ? boost.model : asked.model, boost };
+}
+
 /** Resolve preferences, take the claim, and preflight the engine — releasing
  *  the claim on every path that cannot go on to spawn. */
 function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | undefined): PlanResult {
@@ -201,8 +222,7 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   }
   // The Todo's override beats the Dispatcher employee's own engine/model:
   // it exists to move a stuck Todo onto another engine, so it has to win.
-  const engineName = dispatchPrefs.preamble.engine ?? dispatcher.engine;
-  const model = dispatchPrefs.preamble.engine ? dispatchPrefs.preamble.model ?? undefined : dispatcher.model;
+  const { engineName, model, boost } = dispatcherStart(config, context, dispatcher, dispatchPrefs.preamble);
   const preflight = preflightSystemEmployee({
     employee: dispatcher, label: "Todo Dispatcher", settingLabel: "Dispatcher",
     engineName, globalMcp: config.mcp,
@@ -214,14 +234,14 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   }
   return {
     ok: true,
-    plan: { claim, dispatcher, engineName, model, engine: preflight.engine, prompt: dispatcherPrompt(item, dispatchPrefs.preamble.prefix, suffix) },
+    plan: { claim, dispatcher, engineName, model, engine: preflight.engine, prompt: dispatcherPrompt(item, dispatchPrefs.preamble.prefix, suffix), ...(boost ? { boost } : {}) },
   };
 }
 
 function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind">): Session {
   const { transportMeta, userId, behind } = opts;
   const sessionKey = todoDispatcherSessionKey(item.id);
-  const pin = pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
+  const pin: AccountPin = plan.boost ?? pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
     // The assignee as pressed binds the Dispatcher, whatever happens to the Todo while it routes.
     transportMeta: metaWithAccountPick({ ...transportMeta, ...dispatchAssigneeMeta(item) }, pin),
@@ -236,7 +256,7 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     employee: plan.dispatcher.name,
     ...(behind ? { people: behind } : {}),
     model: pin.model ?? plan.model,
-    effortLevel: plan.dispatcher.effortLevel,
+    effortLevel: plan.boost?.moved ? undefined : plan.dispatcher.effortLevel,
     prompt: plan.prompt,
     title: `Dispatch ${item.id}`,
     portalName: context.getConfig().portal?.portalName,

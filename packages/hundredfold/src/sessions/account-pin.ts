@@ -233,7 +233,8 @@ export function metaWithAccountPick(
 
 /** Charges a start that really happened to the account it picked. Call it once, right after the session row was created; never for a validation or a preview. */
 export function chargeAccountStart(pin: Pick<AccountPin, "accountPick"> | undefined): void {
-  if (pin?.accountPick) recordAccountStart(pin.accountPick);
+  // A boosted start belongs to no group's rotation: nothing was weighed against it, so nothing is owed.
+  if (pin?.accountPick && pin.accountPick.reason !== "boost") recordAccountStart(pin.accountPick);
 }
 
 /** The groups a config writes in the chains it holds (the Claude engine's, each declared Claude account's and the opencode engine's), as one comparable string. */

@@ -73,6 +73,8 @@ export const LOGS_DIR = path.join(HUNDREDFOLD_HOME, "logs");
 export const TMP_DIR = path.join(HUNDREDFOLD_HOME, "tmp");
 /** Durable, bounded terminal snapshots used to restore CLI views after restart. */
 export const PTY_SNAPSHOTS_DIR = path.join(HUNDREDFOLD_HOME, "state", "pty-snapshots");
+/** The operator's temporary account boost: runtime state that survives a restart and is never config (shared/account-boost-store.ts). */
+export const ACCOUNT_BOOST_FILE = path.join(HUNDREDFOLD_HOME, "state", "account-boost.json");
 export const ENGINE_LIMITS_DIR = path.join(TMP_DIR, "engine-limits");
 export const CLAUDE_LIMITS_DIR = path.join(ENGINE_LIMITS_DIR, "claude");
 export const PID_FILE = path.join(HUNDREDFOLD_HOME, "gateway.pid");
