@@ -5607,7 +5607,7 @@ export async function handleApiRequest(
           return json(res, { message: "The gateway's tools did not reach the engine in time." }, 451);
         }
       }
-      context.hookRegistry.deliver(hundredfoldSessionId, hook);
+      await context.hookRegistry.deliver(hundredfoldSessionId, hook);
       // Central engineSessionId capture: persist claude's OWN session id the moment
       // it reports one (SessionStart, or Stop as backup), independent of turn state.
       // Without this, an interrupted turn or an idle CLI-view spawn never persisted
