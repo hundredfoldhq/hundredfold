@@ -1,4 +1,6 @@
 import type { SessionMessage } from "../message-row.js";
+import { clipToBytes } from "./clip-to-bytes.js";
+import { isToolCallRow, toolTranscriptLine } from "./tool-transcript-line.js";
 
 /**
  * The prompt that brings an engine conversation up to date: a transcript of
@@ -20,15 +22,13 @@ export const SYNC_TRANSCRIPT_MESSAGES = 20;
 export const TRANSCRIPT_MAX_BYTES = 24_000;
 export const TRANSCRIPT_MESSAGE_MAX_BYTES = 4_000;
 
-/** `text` cut to at most `max` UTF-8 bytes, marked where it was cut. */
-export function clipToBytes(text: string, max: number): string {
-  if (Buffer.byteLength(text) <= max) return text;
-  const marker = " […clipped]";
-  let clipped = Buffer.from(text).subarray(0, max - Buffer.byteLength(marker)).toString("utf8");
-  // A cut through a multi-byte character decodes to U+FFFD; drop it.
-  clipped = clipped.replace(/\uFFFD$/, "");
-  return `${clipped}${marker}`;
-}
+/**
+ * Tool calls are counted apart from messages, so a turn of many calls does not
+ * push out what was said. They take the room the messages leave, and at least
+ * `TOOL_CALLS_RESERVED_BYTES`: without it a few long messages would leave none.
+ */
+const TRANSCRIPT_TOOL_CALLS = 20;
+const TOOL_CALLS_RESERVED_BYTES = 4_000;
 
 /** Notification kinds that are a message from another session; any other is the gateway's own notice. */
 export const FROM_ANOTHER_SESSION = new Set(["agent-relay", "child-reply", "child-error"]);
@@ -51,6 +51,7 @@ function isFromAnotherSession(message: Pick<SessionMessage, "role" | "meta">): b
  * them reads as if the last request were still the one to answer.
  */
 export function syncTranscriptLine(message: SessionMessage): string | undefined {
+  if (isToolCallRow(message)) return toolTranscriptLine(message);
   if (message.role === "user" || message.role === "assistant") return `${message.role.toUpperCase()}: ${clipToBytes(message.content, TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
   if (isFromAnotherSession(message)) return `MESSAGE FROM ANOTHER SESSION: ${clipToBytes(engineText(message), TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
   return undefined;
@@ -94,22 +95,35 @@ export function withoutCurrentMessage(messages: readonly SessionMessage[], promp
   return [...messages];
 }
 
-/**
- * The newest transcript lines of `messages`, oldest first: at most `maxLines`
- * of them and `TRANSCRIPT_MAX_BYTES` together, the oldest dropped first.
- */
-export function syncTranscriptLines(messages: readonly SessionMessage[], maxLines = SYNC_TRANSCRIPT_MESSAGES): string[] {
-  const lines: string[] = [];
-  let bytes = 0;
-  for (let i = messages.length - 1; i >= 0 && lines.length < maxLines; i--) {
-    const line = syncTranscriptLine(messages[i]!);
+interface PickedLines {
+  lines: Array<{ at: number; line: string }>;
+  bytes: number;
+}
+
+/** The newest transcript lines of the rows `wanted` picks, at most `maxLines` and `maxBytes` of them. */
+function newestLines(messages: readonly SessionMessage[], wanted: (message: SessionMessage) => boolean, maxLines: number, maxBytes: number): PickedLines {
+  const picked: PickedLines = { lines: [], bytes: 0 };
+  for (let at = messages.length - 1; at >= 0 && picked.lines.length < maxLines; at--) {
+    const line = wanted(messages[at]!) ? syncTranscriptLine(messages[at]!) : undefined;
     if (line === undefined) continue;
     const size = Buffer.byteLength(line) + 2;
-    if (bytes + size > TRANSCRIPT_MAX_BYTES) break;
-    bytes += size;
-    lines.unshift(line);
+    if (picked.bytes + size > maxBytes) break;
+    picked.bytes += size;
+    picked.lines.push({ at, line });
   }
-  return lines;
+  return picked;
+}
+
+/**
+ * The newest transcript lines of `messages`, oldest first: at most `maxLines`
+ * messages and `TRANSCRIPT_TOOL_CALLS` tool calls, `TRANSCRIPT_MAX_BYTES`
+ * together, the oldest of each dropped first.
+ */
+export function syncTranscriptLines(messages: readonly SessionMessage[], maxLines = SYNC_TRANSCRIPT_MESSAGES): string[] {
+  const reserved = newestLines(messages, isToolCallRow, TRANSCRIPT_TOOL_CALLS, TOOL_CALLS_RESERVED_BYTES).bytes;
+  const said = newestLines(messages, (message) => !isToolCallRow(message), maxLines, TRANSCRIPT_MAX_BYTES - reserved);
+  const done = newestLines(messages, isToolCallRow, TRANSCRIPT_TOOL_CALLS, TRANSCRIPT_MAX_BYTES - said.bytes);
+  return [...said.lines, ...done.lines].sort((a, b) => a.at - b.at).map(({ line }) => line);
 }
 
 /** The transcript of `messages`, within the budget of `syncTranscriptLines`. */
