@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire } from "@/lib/api"
@@ -12,7 +12,8 @@ import { AttachmentsSection } from "../task-page/attachments"
 
 const caps = { attach: true, operatorControls: true }
 vi.mock("@/hooks/use-todo-capabilities", () => ({ useTodoCapabilities: () => caps }))
-vi.mock("@/lib/save-gateway-file", () => ({ canSaveFiles: () => true, saveGatewayFile: vi.fn(async () => "saved") }))
+const save = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/save-gateway-file", () => ({ canSaveFiles: () => true, saveGatewayFile: save }))
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return {
@@ -36,8 +37,8 @@ const LONG = [
 const longFiles = LONG.map((filename, index) => row(`wia_00000000000${index + 1}`, { filename, mime: "application/pdf" }))
 const shots = ["a", "b", "c"].map((name, index) => row(`wia_00000000001${index}`, { filename: `${name}.png`, mime: "image/png" }))
 
-function show(attachments: WorkItemAttachmentWire[], onRemove = vi.fn()) {
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+function show(attachments: WorkItemAttachmentWire[], onRemove = vi.fn(), installed = false) {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: installed && query.includes("standalone"), addEventListener() {}, removeEventListener() {} }))
   render(
     <MemoryRouter>
       <AttachmentsSection attachments={attachments} onUpload={vi.fn()} onRemove={onRemove} />
@@ -59,10 +60,37 @@ describe("the Files tab cards", () => {
     LONG.forEach((name, index) => {
       expect(within(cards[index]).getByTestId(`attachment-title-wia_00000000000${index + 1}`).textContent).toBe(name)
     })
-    // A name wraps; it is never cut to a fixed width.
-    const title = screen.getByTestId("attachment-title-wia_000000000001")
-    expect(title.className).not.toMatch(/truncate|max-w-\[/)
-    expect(title.className).toContain("[overflow-wrap:anywhere]")
+  })
+
+  it("never cuts a name, by width or by lines, over a picture or a type: a phone has no tooltip to finish it", () => {
+    show([row("wia_000000000030", { filename: `${"a-very-long-name-".repeat(14)}.png`, mime: "image/png" }), longFiles[0]])
+    for (const id of ["wia_000000000030", "wia_000000000001"]) {
+      const title = screen.getByTestId(`attachment-title-${id}`)
+      expect(title.className).toContain("[overflow-wrap:anywhere]")
+      // The title and the band it sits on take the height of the text; the card grows for it (`clip`, not `hidden`, which would drop that minimum).
+      for (const box of [title, title.parentElement!]) {
+        expect(box.className).not.toMatch(/line-clamp|truncate|ellipsis|whitespace-nowrap|overflow-hidden|\bmax-[wh]-|\babsolute\b/)
+      }
+      const card = screen.getByTestId(`attachment-row-${id}`)
+      expect(card.className).toContain("overflow-clip")
+      expect(card.className).not.toContain("overflow-hidden")
+    }
+  })
+
+  it("fades the bands out in a strip of their own between the texts, never as a layer over them", () => {
+    show([shots[0]])
+    const card = screen.getByTestId("attachment-row-wia_000000000010")
+    const strip = within(card).getByTestId("attachment-window-wia_000000000010")
+    expect(strip.previousElementSibling).toBe(within(card).getByTestId("attachment-title-wia_000000000010").parentElement)
+    expect(strip.nextElementSibling).toBe(within(card).getByTestId("attachment-size-wia_000000000010").parentElement)
+    expect(strip.className).toMatch(/\bmin-h-16\b/)
+    expect(card.innerHTML).not.toMatch(/(before|after):bg-gradient/)
+  })
+
+  it("marks the face of every card as the stop whose focus rings the card", () => {
+    show([shots[0], longFiles[0]])
+    expect(screen.getByTestId("attachment-tile-wia_000000000010").hasAttribute("data-file-card-open")).toBe(true)
+    expect(screen.getByTestId("attachment-chip-wia_000000000001").hasAttribute("data-file-card-open")).toBe(true)
   })
 
   it("is the picture itself for an image and the file's type for anything else, both opening the file", () => {
@@ -71,7 +99,8 @@ describe("the Files tab cards", () => {
     expect(screen.queryByTestId("attachment-chip-wia_000000000010")).toBeNull()
     const link = screen.getByTestId("attachment-chip-wia_000000000001")
     expect(link.getAttribute("href")).toBe("/api/work-items/TSK-1/attachments/wia_000000000001")
-    expect(link.querySelector("svg")).toBeTruthy()
+    expect(screen.getByTestId("attachment-row-wia_000000000001").querySelector("svg.self-center")).toBeTruthy()
+    expect(screen.getByTestId("attachment-row-wia_000000000010").querySelector("svg.self-center")).toBeNull()
   })
 
   it("keeps the size and the comment grouping on the card", () => {
@@ -90,9 +119,17 @@ describe("the Files tab cards", () => {
 
   it("offers Save on every card, named for its file", () => {
     show([shots[0], longFiles[0]])
-    expect(screen.getByRole("button", { name: "Download a.png" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: `Download ${LONG[0]}` })).toBeTruthy()
+    expect(screen.getByRole("link", { name: "Download a.png" }).getAttribute("download")).toBe("a.png")
+    expect(screen.getByRole("link", { name: `Download ${LONG[0]}` }).getAttribute("download")).toBe(LONG[0])
   })
+
+  it.each([["failed", "Couldn't save this file"], ["retry", "Tap again to save"], ["unavailable", "Saving isn't available here"]])(
+    "says on the card, in an installed app, when a save comes back %s", async (outcome, words) => {
+      save.mockResolvedValue(outcome)
+      show([shots[0]], vi.fn(), true)
+      fireEvent.click(screen.getByRole("button", { name: "Download a.png" }))
+      await waitFor(() => expect(within(screen.getByTestId("attachment-row-wia_000000000010")).getByRole("status").textContent).toBe(words))
+    })
 })
 
 describe("removing a file", () => {

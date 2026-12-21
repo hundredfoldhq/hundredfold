@@ -42,7 +42,7 @@ describe("AttachmentsSection earlier versions", () => {
     render(<AttachmentsSection attachments={[older, current]} onUpload={vi.fn()} onRemove={onRemove} />)
 
     const strip = screen.getByTestId("attachment-strip")
-    expect(within(strip).getAllByRole("link")).toHaveLength(1)
+    expect(within(strip).getAllByRole("link", { name: /^Open / })).toHaveLength(1)
     expect(screen.getByTestId("attachment-chip-wia_000000000002")).toBeTruthy()
     expect(screen.queryByTestId("attachment-chip-wia_000000000001")).toBeNull()
 
@@ -62,8 +62,8 @@ describe("AttachmentsSection earlier versions", () => {
     const onComment = row("wia_000000000004", { commentId: "wic_0a1b2c3d4e5f" })
     render(<AttachmentsSection attachments={[onItem, onComment]} onUpload={vi.fn()} onRemove={vi.fn()} />)
     expect(screen.queryByTestId("attachment-earlier-versions")).toBeNull()
-    expect(within(screen.getByTestId("attachment-strip")).getAllByRole("link")).toHaveLength(1)
-    expect(within(screen.getByTestId("attachment-comment-files")).getAllByRole("link")).toHaveLength(1)
+    expect(within(screen.getByTestId("attachment-strip")).getAllByRole("link", { name: /^Open / })).toHaveLength(1)
+    expect(within(screen.getByTestId("attachment-comment-files")).getAllByRole("link", { name: /^Open / })).toHaveLength(1)
   })
 
   it("says in the confirmation that removing a revision brings the previous version back, and that removing a lone file is for good", async () => {

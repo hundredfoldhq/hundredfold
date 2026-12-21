@@ -1,53 +1,37 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react"
+import type { MouseEvent, ReactNode } from "react"
+import { SaveLink } from "@/components/save-link"
 import { Download } from "@/components/ui/icon"
 import { FileTypeIcon } from "@/lib/file-type-icon"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { gatewayFileRef } from "@/lib/gateway-file"
-import { canSaveFiles, saveGatewayFile } from "@/lib/save-gateway-file"
 import { AttachmentTile, type AttachmentPreview } from "./attachment-preview"
 
 /* One file of the Files tab: a full-width rounded card that is the preview of the file itself. A picture or video
  * fills the card; any other file shows its type until a first-page preview exists for it (the PDF thumbnail slots
- * in here, as `previewable`). The title sits over the top edge (three lines at most, the full name in its tooltip and the card's label), the size and where the file came from over the
- * bottom, and Save and Remove are buttons laid over the corner, always drawn (a hover-only control does not exist
- * on a phone). A plain tap anywhere else on the card opens the file in the app's viewer.
+ * in here, as `previewable`). The whole name sits over the top edge, never cut: names that differ only at the end must
+ * be told apart, and a phone has no tooltip to finish one. The size and where the file came from sit over the bottom,
+ * and Save and Remove are buttons laid over the corner, always drawn (a hover-only control does not exist on a phone).
+ * A plain tap anywhere else on the card opens the file in the app's viewer.
  *
- * Over a picture the text is white on a scrim, which reads on any image; over the plain type surface it takes the
- * theme's own ink, so it reads there in both themes. */
+ * The name and the details are in the card's flow with the face behind them, so a name too long for the card's ratio
+ * makes the card taller (`overflow-clip`, unlike `hidden`, keeps that minimum). Over a picture the text is white on a
+ * band exactly as tall as the text, which holds AA over a white picture in both themes (the theme's own scrim is too
+ * light for that), and fades out only beyond it. Over the plain type surface it takes the theme's ink. */
 
 const ROUND_BUTTON = "focus-outline pointer-events-auto grid size-11 flex-none place-items-center rounded-full outline-none transition-colors active:scale-[0.96] min-[701px]:size-9"
-const ON_PICTURE = "bg-[var(--scrim)] text-white hover:bg-[var(--scrim)]/80"
-const ON_SURFACE = "bg-[var(--fill-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
 
-/** Saves (or shares) the file where the platform can; never navigates. */
-function SaveControl({ attachment, onPicture }: { attachment: WorkItemAttachmentWire; onPicture: boolean }) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const available = useMemo(() => canSaveFiles(), [])
-  if (!available) return null
-  const save = async () => {
-    const file = gatewayFileRef(api.workItemAttachmentUrl(attachment.workItemId, attachment.id), attachment.filename, attachment.mime)
-    if (!file) return
-    setBusy(true)
-    setFailed(false)
-    const outcome = await saveGatewayFile(file)
-    setBusy(false)
-    setFailed(outcome === "failed" || outcome === "unavailable")
-  }
-  return (
-    <button
-      type="button"
-      data-testid={`attachment-save-${attachment.id}`}
-      aria-label={failed ? `Couldn't save ${attachment.filename}; try again` : `Download ${attachment.filename}`}
-      title={failed ? "Couldn't save this file" : "Download"}
-      disabled={busy}
-      onClick={() => void save()}
-      className={`${ROUND_BUTTON} ${onPicture ? ON_PICTURE : ON_SURFACE} disabled:opacity-60`}
-    >
-      <Download size={16} aria-hidden />
-    </button>
-  )
+/** A round button laid over the card's corner, drawn for a picture or for the plain type surface behind it. */
+export function cardButtonClass(onPicture: boolean): string {
+  return `${ROUND_BUTTON} ${onPicture ? "bg-black/60 text-white hover:bg-black/80" : "bg-[var(--fill-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`
 }
+
+/** Behind the text over a picture, exactly as tall as the text. */
+const PICTURE_BAND = "bg-black/60 text-white"
+/** Between the two bands: the picture, with each band fading out into it. Its minimum keeps both fades off the text and a strip of the picture in view however long the name is. */
+const PICTURE_WINDOW = "pointer-events-none relative min-h-16 flex-1 bg-[linear-gradient(to_bottom,rgb(0_0_0/0.6),transparent_2rem,transparent_calc(100%-2rem),rgb(0_0_0/0.6))]"
+
+/** The face's focus ring goes round the whole card: drawn on the face it would be clipped by the card's corners. */
+const CARD_RING = "has-[[data-file-card-open]:focus-visible]:outline-2 has-[[data-file-card-open]:focus-visible]:outline-offset-2 has-[[data-file-card-open]:focus-visible]:outline-[var(--focus)]"
 
 interface CardProps {
   attachment: WorkItemAttachmentWire
@@ -62,7 +46,7 @@ interface CardProps {
   source: ReactNode
 }
 
-/** The card's face: the picture (a tile that opens the viewer), or the file's type as a link that does. */
+/** The card's face: the picture (a tile that opens the viewer), or a link that does, behind the file's type. */
 function CardFace({ attachment, preview, gallery, previewable, open }: Omit<CardProps, "remove" | "source">) {
   if (previewable) return <AttachmentTile attachment={attachment} preview={preview} gallery={gallery} fill />
   return (
@@ -72,34 +56,47 @@ function CardFace({ attachment, preview, gallery, previewable, open }: Omit<Card
       rel="noopener noreferrer"
       onClick={open}
       data-testid={`attachment-chip-${attachment.id}`}
+      data-file-card-open
       aria-label={`Open ${attachment.filename}`}
-      className="focus-outline grid h-full w-full place-items-center pb-6 pt-[72px] text-[var(--text-quaternary)] outline-none transition-colors hover:bg-[var(--fill-secondary)]"
-    >
-      <FileTypeIcon mime={attachment.mime} name={attachment.filename} size={56} aria-hidden />
-    </a>
+      className="focus-outline block h-full w-full outline-none transition-colors hover:bg-[var(--fill-secondary)]"
+    />
   )
 }
 
 export function AttachmentCard(props: CardProps) {
   const { attachment, previewable, remove, source } = props
+  const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
   return (
     <li
       data-testid={`attachment-row-${attachment.id}`}
-      className="relative aspect-[1.618/1] w-full min-w-0 overflow-hidden rounded-[16px] bg-[var(--fill-tertiary)] shadow-[var(--shadow-ambient)] min-[701px]:max-h-[380px]"
+      className={`relative flex aspect-[1.618/1] w-full min-w-0 flex-col justify-between overflow-clip rounded-[16px] bg-[var(--fill-tertiary)] shadow-[var(--shadow-ambient)] min-[701px]:max-h-[380px] ${CARD_RING}`}
     >
-      <CardFace {...props} />
-      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 p-2 pl-3.5 ${previewable ? "bg-gradient-to-b from-[var(--scrim)] via-[var(--scrim)] to-transparent pb-7" : ""}`}>
+      <div className="absolute inset-0">
+        <CardFace {...props} />
+      </div>
+      <div className={`pointer-events-none relative flex flex-none items-start gap-2 p-2 pl-3.5 ${previewable ? PICTURE_BAND : ""}`}>
         <span
           data-testid={`attachment-title-${attachment.id}`}
-          title={attachment.filename}
-          className={`line-clamp-3 min-w-0 flex-1 pt-1.5 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere] ${previewable ? "text-white" : "text-[var(--text-primary)]"}`}
+          className={`min-w-0 flex-1 py-1.5 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere] ${previewable ? "text-white" : "text-[var(--text-primary)]"}`}
         >
           {attachment.filename}
         </span>
-        <SaveControl attachment={attachment} onPicture={previewable} />
+        <SaveLink
+          href={url}
+          file={gatewayFileRef(url, attachment.filename, attachment.mime)}
+          downloadName={attachment.filename}
+          label={`Download ${attachment.filename}`}
+          testId={`attachment-save-${attachment.id}`}
+          className={cardButtonClass(previewable)}
+        >
+          <Download size={16} aria-hidden />
+        </SaveLink>
         {remove}
       </div>
-      <div className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end gap-3 px-3.5 pb-2.5 pt-8 text-[11.5px] ${previewable ? "bg-gradient-to-t from-[var(--scrim)] to-transparent text-white" : "text-[var(--text-tertiary)]"}`}>
+      {previewable ? <div aria-hidden data-testid={`attachment-window-${attachment.id}`} className={PICTURE_WINDOW} /> : (
+        <FileTypeIcon mime={attachment.mime} name={attachment.filename} size={56} aria-hidden className="pointer-events-none relative my-2 flex-none self-center text-[var(--text-quaternary)]" />
+      )}
+      <div className={`pointer-events-none relative flex flex-none items-center gap-3 px-3.5 pb-2.5 pt-1.5 text-[11.5px] ${previewable ? PICTURE_BAND : "text-[var(--text-tertiary)]"}`}>
         <span data-testid={`attachment-size-${attachment.id}`}>{formatBytes(attachment.bytes)}</span>
         <span className="pointer-events-auto">{source}</span>
       </div>

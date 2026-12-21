@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, preloadDialogPop
 import { FileDropOverlay } from "@/components/ui/file-drop-overlay"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { useAttachmentPreview } from "./attachment-preview"
-import { AttachmentCard, formatBytes } from "./attachment-card"
+import { AttachmentCard, cardButtonClass, formatBytes } from "./attachment-card"
 
 /* The Files tab: a paperclip that opens the picker, then one full-width card per file (attachment-card.tsx), the
  * file's own preview with its title, Save and Remove laid over it. Every file of the Todo is listed: those
@@ -73,12 +73,12 @@ export function AttachmentsSection({
   // current files, and the replaced versions wait in a collapsed list below
   // (still openable, removable — removing the current one brings the
   // previous version back). Files on the Todo itself and files on its comments
-  // are listed apart, but their previews share one strip.
+  // are listed apart, but their pictures share one slideshow.
   const current = attachments.filter((attachment) => !attachment.supersededBy)
   const itemLevel = current.filter((attachment) => attachment.commentId === null)
   const commentLevel = current.filter((attachment) => attachment.commentId !== null)
   const earlierVersions = attachments.filter((attachment) => attachment.supersededBy)
-  // The slideshow runs in the order the strip draws: the Todo's own files, then the comments'.
+  // The slideshow runs in the order the cards are drawn: the Todo's own files, then the comments'.
   const previewable = [...itemLevel, ...commentLevel].filter((attachment) => preview.canPreview(attachment))
 
   // A plain tap opens the file in the app's viewer (Save/Share is there); a modified or middle click is the link's own, a browser tab.
@@ -99,13 +99,9 @@ export function AttachmentsSection({
       onPointerEnter={warmConfirm}
       onFocus={warmConfirm}
       onTouchStart={warmConfirm}
-      className={`focus-outline pointer-events-auto grid size-11 flex-none place-items-center outline-none transition-colors min-[701px]:size-9 ${
-        tone === "picture"
-          ? "rounded-full bg-[var(--scrim)] text-white hover:bg-[var(--scrim)]/80"
-          : tone === "surface"
-            ? "rounded-full bg-[var(--fill-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            : "rounded-md text-[var(--text-quaternary)] hover:text-[var(--text-secondary)]"
-      }`}
+      className={tone === "plain"
+        ? "focus-outline grid size-11 flex-none place-items-center rounded-md text-[var(--text-quaternary)] outline-none transition-colors hover:text-[var(--text-secondary)] min-[701px]:size-9"
+        : cardButtonClass(tone === "picture")}
     >
       <Trash2 size={14} aria-hidden />
     </button>

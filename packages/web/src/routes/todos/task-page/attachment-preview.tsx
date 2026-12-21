@@ -121,6 +121,7 @@ export function AttachmentTile({
       <button
         type="button"
         data-testid={testId ?? `attachment-tile-${attachment.id}`}
+        data-file-card-open={fill || undefined}
         aria-label={`${video ? "Play" : "Preview"} ${attachment.filename}`}
         onClick={(event) => preview.open(attachment, gallery, event.currentTarget)}
         className={`focus-outline block w-full overflow-hidden bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
