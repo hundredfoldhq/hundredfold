@@ -12,7 +12,10 @@ Calls made in planning, each with what was rejected. Any can be reversed; revers
    whole declarations of `search`, `webhooks`, `background`, `settings` and `skill` removed. The gateway half is the same
    entry with `default`, `Panel` and `commands` removed. A `server` that is not an object literal written in the entry
    (a spread, a computed key, a re-export from another file, `export { x as server }`) is a load error naming the
-   export; so is `export { x as default }` or a re-export of any gateway export.
+   export; so is a `default` that is an import binding, or a re-export of any gateway export (a relative `export *` is
+   followed, and refused if it reaches a gateway-only name). `export { x as default }` of a binding declared in the
+   entry loads like `export default x`: esbuild's transform writes every export as a clause, so the two cannot be told
+   apart after step 1.
 3. Each half is bundled by esbuild with tree shaking from its spliced entry, given to esbuild as file contents with the
    real `resolveDir`, so relative imports, other files and the app's `node_modules` resolve as written. In the browser
    build, `node:*` and `*.server.*` resolve as external and side-effect free (an `onResolve` returning
@@ -25,8 +28,10 @@ Calls made in planning, each with what was rejected. Any can be reversed; revers
    `inputs` also lists imports that tree shaking dropped. A valid app whose server code imports `node:fs` or a `.server`
    file loads; a page that really reaches one, directly, through another file or by dynamic `import()`, does not.
    The same pass refuses a browser half that still references a removed export's name (`settings`, `skill`, `search`,
-   `webhooks`, `background`): acorn's scope walk of the spliced entry finds it, so it is a load error rather than a
-   throw in the browser.
+   `webhooks`, `background`), so it is a load error rather than a throw in the browser: the splice replaces each removed
+   declaration with `import { <name> } from 'removed:<name>'`, resolved as external and side-effect free. If the page
+   still reads the name the import survives into the output and this check names it; if nothing reads it, or a local
+   binding shadows it, the import drops out. (acorn has no scope walker, and `acorn-walk` is not a dependency.)
 5. **Top-level statements.** A top-level statement of the entry or of a non-`.server` file that tree shaking cannot drop
    (a call, `const cfg = JSON.parse(...)`, anything with a possible side effect) is kept in **both** halves: esbuild cannot
    know it is server-only. That is the author's responsibility, stated in FR-008, the docs and the skill: gateway-only
@@ -36,7 +41,8 @@ Calls made in planning, each with what was rejected. Any can be reversed; revers
 
 Tests (T004) assert on bundle contents, not formatting: a server body referenced from the page, a `.server` file reached
 through two hops, a top-level helper only the server uses (dropped, app loads), a server-only top-level call (kept, and
-flagged by lint), `export { x as default }`, a re-exported `server` (load error), an internal function referenced from
+flagged by lint), `export { x as default }` of a local (loads), a default that is an import binding and a re-exported
+`server` (load errors), an internal function referenced from
 the page, TypeScript-only syntax.
 
 **Rationale**: the plan's first version re-exported the browser exports from a generated wrapper; the page's own
