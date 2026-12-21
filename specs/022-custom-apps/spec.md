@@ -61,7 +61,7 @@ carry over into apps, and the rest is removed with it. The last column says whic
 | `packages/web/src/lib/nav.ts:58` | The sidebar's items are a fixed list; plugin rows always go last (`nav.ts:99`) | Replaced by an order the operator sets (FR-028) |
 | `packages/web/src/lib/nav.ts:104` | The phone's bottom bar is fixed: Chat, Todos, Calendar or Notes, then More; everything else is on the More screen | Apps can be pinned there, overflowing to More (FR-029) |
 | `packages/web/src/components/ui/icon.tsx:94` | `lookupIcon`: a plugin's icon can only be a name from the app's own icon set | Apps can also ship their own SVG icon (FR-027) |
-| `packages/web/src/hooks/use-chat-tabs.ts:24` | The tab strip holds chat tabs and file tabs; Todos opens there as a tab (`packages/web/src/lib/todos-tab-entry.ts:18`) | An app's full view opens as a tab there too (FR-030) |
+| `packages/web/src/components/shell/tabs/registry.ts:229` | The shell's tab registry; built-in pages are `app:<page>` tabs (`app-tabs.ts:92`) | An app's full view opens as its own `apps:<id>` tab kind (FR-030) |
 | `packages/web/src/lib/commands/registry.ts:62` | `useRegisterCommands`, the command palette's registry | Apps' commands join it |
 | `packages/web/src/components/global-search/use-global-search.ts:37` | Global search | Apps' search results join it |
 | `packages/web/src/plugins/sdk/sdk-ui.d.ts:33` | The plugin SDK already exports UI primitives: Button, Card, Input, Dialog, Select, Tabs, Textarea and more | Carried over: `@hundredfold/app` exports them (FR-025) |
@@ -264,7 +264,8 @@ failure.
 1. **Given** an app starts a side session with a callback, **When** the session finishes, **Then** the callback runs with
    its final answer, or with its failure.
 2. **Given** the quick preset, **Then** the session starts with a small system prompt, no tools and a cheaper, faster
-   default model, which the operator can change in config.
+   default model, which the operator can change in config. On an engine whose CLI cannot run without tools, it runs as a
+   plain session on that model and the app's row says so (research R11).
 3. **Given** the app is disabled before the session finishes, **Then** the callback is not called and the result is logged.
 
 ---
@@ -356,7 +357,10 @@ give an app an SVG with a script in it and see the script removed.
 - **FR-007**: A server function MUST receive who called it: the page, the command line (with the calling session when there
   is one), a timer, or a callback.
 - **FR-008**: The code served to the browser MUST NOT contain the body or server-only imports of anything that runs in the
-  gateway: server functions and the search export alike (see Edge Cases). Internal server functions get no browser stub.
+  gateway: server functions, `search`, `webhooks` and `background` alike (see Edge Cases), and an app whose browser code
+  would still reach a `node:` import or a `.server` file MUST fail to load. Internal server functions get no browser stub.
+  Top-level statements of the entry file and of files the browser code imports run in both halves; gateway-only setup
+  belongs in a `.server` file or inside a gateway export (the docs, the skill and `check`'s lint say so).
 - **FR-008a**: A server function marked internal MUST be refused by the call route whatever caller the request claims to
   be; only timers, callbacks and other server functions reach it.
 - **FR-009**: A throwing server function MUST fail only that call, with an error naming the app and function; its stack stays
@@ -474,8 +478,10 @@ give an app an SVG with a script in it and see the script removed.
 **Isolation, settings and loading** (operator, 2026-12-21)
 
 - **FR-035**: Each enabled app's gateway-side code MUST run in its own worker thread (Decision 8). A call, search answer or
-  webhook that passes its time limit MUST be ended by stopping that worker, and the app's other work restarts on a fresh
-  one; the gateway's own work MUST NOT be delayed by an app's code.
+  webhook that passes its time limit MUST be ended by stopping that worker; a search answer past its budget is dropped and
+  aborted without stopping the worker. Other calls on a stopped worker fail rather than run twice; timers it interrupted
+  fire again with the same fire id, and the background task restarts (research R3). The gateway's own work MUST NOT be
+  delayed by an app's code, including by an app sending it messages faster than it can answer.
 - **FR-036**: An app MAY declare its settings (name, type such as text, number, URL, on/off or secret, label, default).
   Settings › Apps MUST show them as a form, store them under the app in `config.yaml`, and hand them to the app's code.
   A secret setting MAY be written as an environment reference (`${VAR}`), as other secrets in `config.yaml` are

@@ -144,14 +144,14 @@ export const server = {
     const step = steps.get(id)
     if (!step) return
     if (step.status !== 'done') await steps.update(id, { status: 'done', endsAt: null })   // idempotent by state
-    if (ctx.storage.get(`told:${fireId}`)) return                                          // idempotent by fireId
-    ctx.host.notify({ title: `${step.title} is done`, level: 'success' })
+    if (await ctx.storage.get(`told:${fireId}`)) return                                    // idempotent by fireId
+    await ctx.host.notify(`${step.title} is done`, 'info')
     const asker = origin?.sessionId ?? cookSession.get().startedBy
     if (asker) {
       const sent = await ctx.sessions.message(asker, `Timer finished: ${step.title}.`)
       if (!sent.delivered) ctx.log(`could not tell ${asker}: ${sent.reason}`)
     }
-    ctx.storage.set(`told:${fireId}`, true)
+    await ctx.storage.set(`told:${fireId}`, true)
   }),
 
   /** Side-session callback. */

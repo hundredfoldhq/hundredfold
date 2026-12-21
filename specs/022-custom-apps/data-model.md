@@ -14,6 +14,8 @@ apps:
   settings:
     meal-prep:
       printerUrl: http://printer.local/status
+  sessions:
+    quickModel: haiku           # the quick side-session preset's model (research R11)
 navigation:
   sidebar: [chat, todos, app:meal-prep, calendar]
   bottomBar: [chat, app:meal-prep, todos, calendar]
@@ -101,6 +103,8 @@ metadata holds `{ appCallback, appPayload, origin }`. The completion branch in `
 
 ## In memory
 
-- **App inventory row**: `{ id, name, version, enabled, status: ok|error|disabled, error?, warnings[], exports[], functions[],
-  webhooks[], shared[], settings schema, hasIcon, background: { state, restarts } }`, rebuilt on scan.
-- **Worker state** per app: `idle | starting | ready | stopping`, in-flight calls with deadlines.
+- **App inventory row**: what `GET /api/apps` serves (`AppRow`, contracts §9), plus `exports[]`, `shared[]`, the
+  settings schema, the build stamps of every input file and the description read by acorn (research R1a); rebuilt on
+  scan. `status: error` carries `error: unstable` after 5 worker stops in 10 minutes (research R3).
+- **Worker state** per app: `idle | starting | ready | stopping`, in-flight calls with deadlines, unacknowledged `ctx`
+  requests (at most 256), recent stop times; during an edit, an old worker draining beside the new one.

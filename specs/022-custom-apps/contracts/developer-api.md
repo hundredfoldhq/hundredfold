@@ -65,7 +65,7 @@ export const server = {
   stepDone: internal(async ({ id }: { id: string }, ctx) => {
     // Timers are at least once; a retry after a crash carries the same fireId. Finishing twice is harmless here.
     const step = await steps.update(id, { status: 'done' })
-    ctx.host.notify({ title: `${step.title} is done`, level: 'success' })
+    await ctx.host.notify(`${step.title} is done`, 'info')
     const sessionId = ctx.caller.kind === 'timer' ? ctx.caller.origin?.sessionId : undefined
     if (sessionId) await ctx.sessions.message(sessionId, `Timer finished: ${step.title}.`)
   }),
@@ -164,6 +164,15 @@ code may import only `@hundredfold/app`, `react`, `react/jsx-runtime` and the ap
 | `skill` | `string` | The app's skill (or `SKILL.md`) |
 | `settings` | `Record<string, SettingSpec>` | The app's settings, drawn as a form in Settings › Apps (section 3a) |
 
+**Write described exports as literals.** The gateway describes an app without running it (research R1a), so `meta`,
+`settings`, `skill`, the shared handles, `commands` (their `id`, `title` and `keywords`; `run` may be any function),
+`webhooks` and `server` must be literals written in the entry file: `export const server = { ... }`, not a variable, a
+spread or a re-export. Anything else fails the load with the export named. Function help is the first line of the doc
+comment; the input shape is printed from the parameter's type as written (a type alias in the same file is expanded).
+
+**Top-level code runs in both halves.** Gateway-only setup (reading a file, opening a client) goes in a `.server` file or
+inside a gateway export; `check` flags top-level calls in browser-reachable files.
+
 Every enabled app with a full view or a panel gets a rail item (desktop) and an entry on the phone; where it sits is the
 operator's (section 8a). The gateway compiles the file twice. Four exports run in the gateway: `server`, `search`,
 `webhooks` and `background`. The browser build replaces each non-internal `server` function with a stub that calls the
@@ -191,6 +200,24 @@ interface AppServerContext {
   sessions: AppSessions                     // section 6
   server: typeof server                     // call another of this app's functions with the same caller
 }
+
+interface AppStorage {                       // per-app key/value store over app_kv; values are JSON
+  get(key: string): Promise<unknown>         // undefined when absent
+  set(key: string, value: unknown): Promise<void>
+  delete(key: string): Promise<void>
+}
+
+interface AppHost {                          // the plugin host verbs, carried over; each is a promise in the worker
+  todos: { list(filter?: TodoFilter): Promise<Todo[]>; create(draft: TodoDraft): Promise<Todo>; comment(todoId: string, body: string): Promise<TodoComment> }
+  sessions: { spawn(request: SpawnRequest): Promise<SessionSummary> }
+  employees: { list(): Promise<Employee[]> }
+  notes: { list(query?: string): Promise<NoteSummary[]>; read(path: string): Promise<NoteDocument>; create(draft: NoteDraft): Promise<NoteDocument> }
+  connectors: { send(connector: string, message: ConnectorMessage): Promise<void> }
+  cron: { jobs(): Promise<CronJob[]>; runs(jobId: string, limit?: number): Promise<Record<string, unknown>[]> }
+  knowledge: { search(query: string): Promise<KnowledgeHit[]> }
+  notify(message: string, level?: 'info' | 'warning' | 'error'): Promise<void>   // a dashboard notice; never rejects
+}
+// The record types are the plugin host's (packages/hundredfold/src/plugins/host/), renamed; T047 writes them out.
 
 // page, cli and http are declared by the caller and not proven (spec Decision 9): use them to route replies, never to
 // decide what a caller may do. timer, session-callback, webhook and background are set by the gateway itself.
@@ -225,7 +252,12 @@ Rules:
 Everything that runs in the gateway (`server`, `search`, `webhooks`, `background`) runs in a worker thread of the app's
 own (spec Decision 8, FR-035), started on first need. `ctx` is the same; its calls to shared data, storage, timers,
 sessions and host verbs go to the gateway by message, so they are all promises except reads of shared data, which the
-worker keeps a live copy of. A call past its time limit stops the worker; the next call gets a fresh one.
+worker keeps a live copy of. Calls run concurrently in the worker. A call past its time limit stops the worker: other
+calls running there fail with `code: 'worker-stopped'` (they are not run again, since they may have had effects), a timer
+it interrupted fires again with the same `fireId`, the background task restarts, and the next call gets a fresh worker.
+A slow `search` is aborted, not stopped. After an edit, new calls run on the new code at once while running ones finish
+on the old. More than 256 unanswered `ctx` requests wait in the worker; past 10,000 they reject with
+`code: 'backpressure'`.
 
 ```ts
 type SettingSpec =
@@ -253,8 +285,7 @@ shared.map<T>(key: string): SharedMap<T>
 
 interface SharedValue<T> {
   get(): T
-  set(value: T): Promise<T>
-  update(fn: (current: T) => T): Promise<T>
+  set(value: T): Promise<T>                        // replaces the whole value; there is no read-modify-write op
 }
 
 type Item<T> = T & { id: string; updatedAt: number }
@@ -284,7 +315,8 @@ function useShared<T>(handle: SharedMap<T>): Record<string, T>
 
 - Keys are scoped to the app: `steps` in `meal-prep` is stored as `meal-prep/steps`. A key is 1 to 64 of `a-z A-Z 0-9 _ -`.
 - The same handle works in the page and the server. Reads are synchronous everywhere (the page holds a live copy). Writes are
-  promises: in the page they go to the gateway and come back to every tab, including the writer's.
+  promises: in the page they are sent as ops to `POST /api/apps/<id>/shared/<key>` and come back over the socket to every
+  tab, including the writer's; the promise settles when the gateway has applied the op.
 - Writes are applied in arrival order; `update` patches only the fields given, so two people changing different fields of one
   item both win, and the same field goes to the later write.
 - A cap per app on stored size (proposed 5 MB) makes an oversize write reject with the cap in the message.
@@ -325,7 +357,9 @@ interface AppSessions {
   /** Start a side session. Its result comes back by callback; this returns as soon as it has started. */
   start(request: {
     prompt: string
-    preset?: 'quick' | 'agent'       // quick: short system prompt, no tools, cheap fast model. agent: a normal session.
+    preset?: 'quick' | 'agent'       // quick: short system prompt, no tools, a small fast model (apps.sessions.quickModel),
+                                     // low effort, archived after its callback; a plain session on engines that cannot drop
+                                     // tools (research R11). agent: a normal session, with `employee` and `model` if given.
     employee?: string
     model?: string
     callback?: keyof typeof server   // called with a SideSessionResult
@@ -455,7 +489,10 @@ hundredfold app check <path-or-id> [--json]       compile both halves, type-chec
                                                    types) and lint (Hundredfold's app rules on oxlint); list exports;
                                                    exit non-zero on any error. Does not enable the app.
 hundredfold app enable <id> | disable <id>         turn an app on or off; any agent may, no approval
-hundredfold app <id> webhooks [--rotate <name>]    list webhook addresses; rotate one's secret
+hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]
+                                                   list webhook addresses; rotate one's secret; show a webhook's calls
+hundredfold app <id> purge --yes                   delete the app's data (shared data, storage, timers, webhook
+                                                   secrets and history, its data folder); not its files or settings
 ```
 
 - Exit code 0 with the result on stdout; non-zero with one line on stderr naming the app, the function and the reason.
@@ -509,17 +546,47 @@ Built-in items are named by a stable id (`chat`, `todos`, `calendar`, ...); apps
 
 ## 9. HTTP API
 
-What the app's page and the `hundredfold app` command call, and what any other client may call. All under `/api/`, behind
-the gateway's existing auth.
+What the app's page, Settings › Apps and the `hundredfold app` command call, and what any other client may call. All under
+`/api/apps/`, behind the gateway's existing auth, except `/hooks/` (section 7b). **Authority** (research R10): *any* =
+the operator or any capability-bound session; *operator* = refused to capability-bound sessions with 403. Unknown and
+disabled apps answer 404 alike wherever the app's code would run (call, shared, `client.js`, hooks).
 
-| Method and path | Body | Response |
-| --- | --- | --- |
-| `GET /api/apps` | | `[{ id, name, version, enabled, status, error?, functions: [{ name, help, input }] }]` (`input` is the printed input shape, section 3; internal functions are not listed) |
-| `GET /api/apps/<id>` | | the row above plus `skill`, `shared: [{ key, kind }]`, `exports: [...]` |
-| `POST /api/apps/<id>/call/<fn>` | the function's input as JSON | `200 { result }`; `4xx/5xx { error: { app, fn, code, message } }` |
-| `GET /api/apps/<id>/shared/<key>` | | `{ key, kind, value, version }` |
-| `GET /api/apps/<id>/shared` (WebSocket) | | snapshot of every key, then one message per change (below) |
-| `GET /api/apps/<id>/timers` | | `TimerInfo[]` |
+| Method and path | Who | Body | Response |
+| --- | --- | --- | --- |
+| `GET /api/apps` | any | | `AppRow[]` (below) |
+| `GET /api/apps/<id>` | any | | `AppRow` plus `skill`, `exports: string[]`, `shared: [{ key, kind }]` |
+| `POST /api/apps/<id>/call/<fn>` | any | the function's input as JSON | `200 { result }`; `4xx/5xx { error: { app, fn, code, message } }`; internal and unknown functions 404 alike |
+| `POST /api/apps/<id>/enabled` | any | `{ enabled: boolean }` | `200 AppRow` |
+| `GET /api/apps/<id>/client.js?build=<hash>` | any | | the browser half, `text/javascript`, cacheable by `build` |
+| `GET /api/apps/<id>/assets/<path>` | any | | a file under the app's `assets/` |
+| `GET /api/apps/<id>/icon.svg` | any | | the cleaned icon (section 8a), or 404 |
+| `GET /api/apps/<id>/shared` (WebSocket) | any | | `{ type: 'snapshot', version, data: { [key]: { kind, value } } }`, then one `SharedChange` per change |
+| `GET /api/apps/<id>/shared/<key>` | any | | `{ key, kind, value, version }` |
+| `POST /api/apps/<id>/shared/<key>` | any | one op: `{ op: 'set', value }`, `{ op: 'push', item }`, `{ op: 'update', id, patch }`, `{ op: 'remove', id }`, `{ op: 'move', id, toIndex }`, `{ op: 'clear' }`, `{ op: 'mapSet', mapKey, value }`, `{ op: 'mapDelete', mapKey }` | `200 { version, item? }` (`item` for `push` and `update`); `409` kind mismatch; `413` past the size cap |
+| `GET /api/apps/<id>/timers` | any | | `TimerInfo[]` |
+| `GET /api/apps/<id>/settings` | any | | `{ schema: Record<string, SettingSpec>, values: Record<string, unknown \| { set: boolean, envRef?: string }> }`; a secret is never returned |
+| `PUT /api/apps/<id>/settings` | operator | `{ values: Record<string, unknown> }`; a secret left out is kept | `200` as GET; `400 { error, key }` for an unknown key or a wrong type |
+| `GET /api/apps/<id>/webhooks` | any | | `[{ name, help, url, createdAt }]` (`url` holds the secret) |
+| `POST /api/apps/<id>/webhooks/<name>/rotate` | operator | | `{ name, url }` |
+| `GET /api/apps/<id>/webhooks/<name>/calls[?limit=]` | any | | `[{ id, at, method, status, durationMs, error? }]`, newest first |
+| `GET /api/apps/<id>/webhooks/<name>/calls/<callId>` | any | | the call with `headers` (masked), `query`, `body`, `bodyTruncated` |
+| `DELETE /api/apps/<id>/data` | operator | | `204` |
+| `POST /api/apps/<id>/reveal` | operator | | `204`; opens the folder on the gateway's desktop, as plugins did |
+
+```ts
+type AppRow = {
+  id: string; name: string; version?: string; enabled: boolean
+  status: 'ok' | 'error' | 'disabled'; error?: string; warnings: string[]
+  build?: string                                   // hash of the browser half; changes on every rebuild
+  icon: { svg: boolean; name?: string }            // svg: fetch icon.svg; else meta.icon from the icon set
+  hasPage: boolean; hasPanel: boolean
+  commands: { id: string; title: string; keywords?: string[] }[]
+  functions: { name: string; help?: string; input?: string }[]   // internal ones are not listed
+  webhooks: { name: string; help?: string }[]
+  background: null | { state: 'running' | 'stopped' | 'crashed' | 'given-up'; restarts: number; error?: string }
+  hasSettings: boolean
+}
+```
 
 Live change messages carry the app-wide `version`, one higher per change, so a client that misses one reloads the snapshot:
 
@@ -535,9 +602,16 @@ type SharedChange =
   | { key: string; op: 'mapDelete'; mapKey: string; version: number }
 ```
 
+**Global search.** `GET /api/search/global` gains `apps: [{ appId, name, results: SearchResult[] }]` beside its existing
+groups, one entry per enabled app with `search` that answered within 300 ms, at most 10 results each.
+
+**Events** (on the gateway's existing event stream, `packages/gateway-events`): `apps:changed { id?: string }` after a scan,
+build, enable, disable or error, and `app:notice { appId, message, level }` for `ctx.host.notify`. They replace
+`plugins:changed` and `plugin:notice`. On `apps:changed` the dashboard refetches the list and remounts any open view whose
+`build` changed (research R13).
+
 Who is calling travels in headers, never in the body, which is only the function's input. `X-Hundredfold-Caller-Kind` is
 `page` (the browser stub sends it) or `cli` (the `hundredfold app` command sends it); anything else, or none, is `http`.
 `X-Hundredfold-Session-Id`, when sent, becomes `ctx.caller.sessionId`. Both are hints, not proof (spec Decision 9).
-`POST .../call/<fn>` refuses an internal function with the same 404 as an unknown one.
 
-The page's compiled code and the app's static files are served under `/api/apps/<id>/` too; `/api/plugins/*` is removed.
+`/api/plugins/*` is removed in phase 9.

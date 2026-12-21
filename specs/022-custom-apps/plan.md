@@ -39,7 +39,7 @@ Lines verified against `origin/main` at `bedd8b392`. `G/` = `packages/hundredfol
 | `G/plugins/event-log.ts:14` | per-plugin event ring (200, memory only) | rejected: shared data replaces it |
 | `G/plugins/host/permissions.ts:14` | `PLUGIN_HOST_VERBS` and their in-process implementations in `G/plugins/host/*.ts` | **moved** to `G/apps/host/` as the app host verbs (`sessions.ts:19` spawn stays) |
 | `G/gateway/plugins-api.ts:39` | `/api/plugins/` routes, dispatched at `G/gateway/api.ts:5217` | replaced by `/api/apps/` and `/hooks/`; removed in phase 9 |
-| `G/gateway/plugins-admin-api.ts:27` | enable, reveal, rescan routes | **pattern** for the apps admin routes |
+| `G/gateway/plugins-admin-api.ts:27` | enable, reveal, rescan routes, all operator-only through `G/gateway/control-plane-routes.ts:77` | **pattern** for the code shape only: enable is open to agents (FR-004); the authority per route is research R10 |
 | `G/gateway/plugin-events-ws.ts:13` | per-plugin event socket, upgraded at `G/gateway/server.ts:1239` | **pattern** for the shared-data socket at the same upgrade switch (`server.ts:1211`) |
 | `G/shared/config-types.ts:262` | `plugins?: { enabled, disabled, settings }` | replaced by `apps?: {...}` and `navigation?: {...}`; `plugins` removed |
 | `W/plugins/disk-plugins.ts:150` | `scanDiskPlugins`: fetch inventory, load each enabled plugin at start | rejected: apps load on first open (FR-037) |
@@ -60,7 +60,7 @@ Lines verified against `origin/main` at `bedd8b392`. `G/` = `packages/hundredfol
 | `W/components/pill-nav.tsx:263` | `NavRibbon`, the desktop rail; Calendar as a section row (`:236`) | apps join as section rows when they have a panel |
 | `W/components/shell/shell-section.tsx:56` | `activateRailSection`: open or fold a rail item's sidebar | **reused** for app panels (FR-031) |
 | `W/routes/chat/layout/pane-tab-dnd.ts:81` | `openTabDragProps`: drag a rail item into the tabs | **reused** for app rail items |
-| `W/hooks/use-chat-tabs.ts:24` | `ChatTab = SessionTab \| FileTab`; Todos opens as a tab (`W/lib/todos-tab-entry.ts:18`) | gains `AppTab` (FR-030) |
+| `W/components/shell/tabs/registry.ts:229` | the shell's tab registry; `app:` prefix for built-in pages (`app:settings`, `app:notes`, `W/components/shell/tabs/app-tabs.ts:92`), rendered by `app-tab-view.tsx` | gains an `apps:<id>` tab kind for an app's full view (FR-030); a separate prefix, so an app folder named `settings` cannot collide |
 | `W/components/ui/icon.tsx:94` | `lookupIcon`: names from the app's icon set only | kept as the fallback; app SVGs drawn beside it (FR-027) |
 | `W/lib/commands/registry.ts:62` | `useRegisterCommands` | apps' commands registered through it (FR-022) |
 | `W/components/global-search/use-global-search.ts:37` | global search, fed by `GET /api/search/global` (`G/gateway/search-api.ts:224`) | the gateway adds app results to that response (FR-021) |
@@ -93,7 +93,7 @@ Lines verified against `origin/main` at `bedd8b392`. `G/` = `packages/hundredfol
 
 ## Technical Context
 
-**Language/Version**: TypeScript on Node 24 (gateway, CLI, workers); React 19 (dashboard).
+**Language/Version**: TypeScript on Node 22 or later, as `engines` says (gateway, CLI, workers); React 19 (dashboard).
 
 **Primary Dependencies**: esbuild 0.27 (already a runtime dependency) for bundling both halves; `acorn` (new, runtime,
 about 120 KB, no dependencies) to find and split the entry file's exports; `ws` (already) for the shared-data socket;
@@ -164,14 +164,18 @@ W/routes/settings/apps/ ── list, enable, errors, settings form, webhooks and
 
 Key calls, with the reasoning in [research.md](research.md):
 
-- **R1. Split by exports, bundle by esbuild.** acorn parses the entry file (after esbuild strips TypeScript and JSX) to list
-  its exports and the members of `server`. The browser build replaces the entry with a generated module that re-exports
-  the browser exports and a `server` object of stubs; esbuild bundles it with tree shaking, so code only the gateway exports
-  use drops out. A `node:` import or a `.server` file still reachable from the browser build fails the load with the
-  import chain (esbuild's metafile gives it).
-- **R3. Worker per app.** A call past its limit terminates the worker; queued calls retry on a fresh one. The worker's
-  `ctx` is a proxy: shared-data reads are local (the worker subscribes to its app's changes); writes, storage, timers,
-  sessions and host verbs are messages to the main thread, which owns the database.
+- **R1. Splice the source, bundle, check the output.** acorn parses the entry (after esbuild strips TypeScript and JSX).
+  The browser half is the entry with the `server` initializer replaced by stubs and the gateway-only exports cut out, by
+  node offsets; the gateway half is the entry with the UI exports cut out. esbuild bundles each with tree shaking;
+  `node:` and `.server` imports are external and side-effect free in the browser build, and the **metafile of the
+  output** decides: any that reached it fails the load with the import chain. Top-level statements stay in both halves;
+  server-only setup belongs in `.server` files (FR-008, lint).
+- **R1a. Literal descriptions.** `meta`, `settings`, `skill`, shared handles, `commands` and the `server` members are read
+  by acorn and must be literals; help lines come from doc comments, `input` from the original source text.
+- **R3. Worker per app.** Calls run concurrently in the app's worker with a 30 s deadline on the main thread. A timeout
+  terminates the worker: other calls fail (not retried), a timer caught by it re-fires with its `fireId`, the background
+  task restarts without counting a crash, and searches are aborted rather than stopping the worker. Edits overlap old and
+  new workers. The `ctx` proxy has 256 requests in flight at most, so one app cannot flood the main thread.
 - **R5. Shared data as versioned ops.** Each write is an op (`set`, `push`, `update`, `remove`, `move`, `clear`, `mapSet`,
   `mapDelete`) applied in one SQLite transaction that bumps the app's version; the op is broadcast with the version. A
   client that sees a gap reloads the snapshot.
@@ -183,12 +187,15 @@ Key calls, with the reasoning in [research.md](research.md):
 
 ## Phases
 
-Each phase is one pull request into the integration branch `feat/custom-apps` (cut from this spec branch), reviewed on
-its own; phases 1 and 9 are reviewed at the highest tier (new architecture; deletion). [tasks.md](tasks.md) has the task lists.
+Each phase is built by one stream, or by two when it has a gateway half and a web half (5, 6, 7), and each stream's part
+of a phase is one pull request into the integration branch `feat/custom-apps` (cut from this spec branch). Phase 1 is two
+pull requests, 1a and 1b, so stream C can start on 1a. Phases 1 and 9 and the webhook gate are reviewed at the highest
+tier (new architecture; deletion; an unauthenticated route). [tasks.md](tasks.md) has the task lists.
 
 | Phase | What | Depends on | Spec |
 |---|---|---|---|
-| 1 | **App runtime core**: discovery, config, build and split, worker host, call route, describe API, enable/disable, `hundredfold app list/help/call/check(compile only)/enable/disable` | none | US1, US2; FR-001–009, 014, 016, 035, 040 |
+| 1a | **Build**: config, discovery, the split and the literal description (R1, R1a), `app_kv` and the migration file, the `check.ts` stub | none | US2; FR-001–003, 008, 040 |
+| 1b | **Run**: worker host (R3), `ctx` with storage and host verbs, the routes and their authority (R10), events (R13), settings and delete data (R12), `hundredfold app list/help/call/check(compile only)/enable/disable/purge` | 1a | US1, US2; FR-004–007, 009, 014, 016, 035, 036 |
 | 2 | **Shared data**: store, ops, socket, worker live copy, `useShared`, CLI `state` | 1 | US3; FR-010–013 |
 | 3 | **Dashboard host**: `@hundredfold/app` SDK, lazy loader, AppTab full view, panels as rail sections, `AppLink`/`openTab`, app icons, Settings › Apps (list, enable, errors, settings form) | 1 (2 for live data in pages) | US1, US7; FR-025, 027, 030–032, 036, 037 |
 | 4 | **Timers and sessions**: `app_timers`, firing, `ctx.sessions.message`, side sessions with presets and callbacks | 1, 2 | US4, US6; FR-017–020 |

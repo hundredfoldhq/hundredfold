@@ -4,22 +4,74 @@ Calls made in planning, each with what was rejected. Any can be reversed; revers
 
 ## R1. Splitting an app into a browser half and a gateway half
 
-**Decision**: esbuild first strips TypeScript and JSX from the entry file; acorn parses the plain JavaScript to list the
-named exports and the property names of the `server` object literal. Two virtual entry modules are generated:
+**Decision**: a source splice, then two esbuild bundles, then a check on what reached the browser output.
 
-- browser: re-exports `default`, `Panel`, `commands`, `meta`, `settings`, shared-data handles, and a `server` object whose
-  non-internal members are stubs calling `POST /api/apps/<id>/call/<fn>`;
-- gateway: re-exports `server`, `search`, `webhooks`, `background`, `settings`, shared-data handles, `skill`, `meta`.
+1. esbuild `transform` strips TypeScript and JSX from the entry file (ESM out, comments kept). acorn parses the result.
+2. **Browser half**: a copy of the stripped entry with, by acorn's node offsets, the `server` object literal's initializer
+   replaced by a generated object of stubs (one per non-internal member, calling `POST /api/apps/<id>/call/<fn>`), and the
+   whole declarations of `search`, `webhooks`, `background`, `settings` and `skill` removed. The gateway half is the same
+   entry with `default`, `Panel` and `commands` removed. A `server` that is not an object literal written in the entry
+   (a spread, a computed key, a re-export from another file, `export { x as server }`) is a load error naming the
+   export; so is `export { x as default }` or a re-export of any gateway export.
+3. Each half is bundled by esbuild with tree shaking from its spliced entry, given to esbuild as file contents with the
+   real `resolveDir`, so relative imports, other files and the app's `node_modules` resolve as written. In the browser
+   build, `node:*` and `*.server.*` resolve as external and side-effect free (an `onResolve` returning
+   `sideEffects: false`), so an import only removed code used drops out; nothing is refused at resolve time.
+4. **The check is on the output.** After the browser build, the metafile is read: any `*.server.*` input, any `node:` or
+   other bare import left in the output except `@hundredfold/app`, `react` and `react/jsx-runtime`, fails the load with
+   the importer chain (built from `metafile.inputs[*].imports`). A valid app whose server code imports `node:fs` or a
+   `.server` file loads; a page that really reaches one does not.
+5. **Top-level statements.** A top-level statement of the entry or of a non-`.server` file that tree shaking cannot drop
+   (a call, `const cfg = JSON.parse(...)`, anything with a possible side effect) is kept in **both** halves: esbuild cannot
+   know it is server-only. That is the author's responsibility, stated in FR-008, the docs and the skill: gateway-only
+   setup goes in a `.server` file or inside a gateway export. `check`'s lint rule `hundredfold-app/no-top-level-effects`
+   flags top-level calls in the entry and browser-reachable files other than `shared.*(...)` declarations and
+   `internal(...)`. If such a statement reaches `node:` or a `.server` file, step 4 refuses the load anyway.
 
-esbuild bundles each with tree shaking. The browser build marks `node:*` and every `*.server.*` file as forbidden through a
-resolve plugin that fails with the importer chain; the metafile proves no gateway-only input reached the output.
+Tests (T004) assert on bundle contents, not formatting: a server body referenced from the page, a `.server` file reached
+through two hops, a top-level helper only the server uses (dropped, app loads), a server-only top-level call (kept, and
+flagged by lint), `export { x as default }`, a re-exported `server` (load error), an internal function referenced from
+the page, TypeScript-only syntax.
 
-**Rationale**: esbuild is already a runtime dependency and bundles in milliseconds; it has no AST rewrite hook, so the
-split needs a parser, and acorn is small, dependency-free and parses exactly the output esbuild produces.
+**Rationale**: the plan's first version re-exported the browser exports from a generated wrapper; the page's own
+`server.x()` then still pointed at the real object and every body leaked (shown with esbuild 0.27.7 and acorn 8.18.0 in
+review). A resolve-time guard refuses valid apps whose server code imports `node:`. Splicing the source removes the
+bodies before esbuild sees them, and checking the output judges what actually shipped.
 
 **Alternatives**: the TypeScript compiler API at runtime (typescript 7 is a native binary; too heavy for every load, and it
 stays optional, R4). Babel (large). A `"use server"` directive per function (operator chose one `server` object, Q3).
 Separate files only (`server.ts` + `client.tsx`; the operator wanted one entry file, with extra files optional).
+
+## R1a. Where the app's description comes from
+
+The gateway describes an app (`GET /api/apps`, `help`, the rail, Settings, the palette) without running its code: the main
+thread never runs app code (FR-035) and an idle app has no worker (FR-037). So every described export must be readable
+from the source.
+
+**Decision**: acorn reads them from the stripped entry, and they must be **literals**; anything else is a load error naming
+the export and saying it must be written as a literal.
+
+| Export | Must be | Read as |
+|---|---|---|
+| `meta` | object literal of string literals | name, version, icon name |
+| `settings` | object literal of object literals whose values are literals | the settings schema |
+| `skill` | a string literal or a template literal with no `${}` | the skill text (or `SKILL.md`) |
+| shared handles | `export const x = shared.list('k')`, `shared.map('k')` or `shared.value('k', <JSON literal>)`, `shared` being the binding imported from `@hundredfold/app` | `{ key, kind }` and the initial value |
+| `commands` | array literal of object literals with literal `id`, `title`, `keywords` (`run` is any function) | palette entries |
+| `webhooks` | object literal | names and each member's doc comment |
+| `server` | object literal (R1) | names, `internal(...)` marks, doc comments |
+| `search`, `background`, `default`, `Panel` | any | presence only |
+
+**Function help** is the first line of the member's leading doc comment (esbuild keeps `/** */` comments; acorn's
+`onComment` attaches them). **`input`** is printed from the original source text, not the stripped one: esbuild's source
+map for the transform maps the first parameter back to the original file, and the type annotation's text is sliced from
+there by bracket matching. If the annotation is one identifier and the entry file declares `type X = {...}` or
+`interface X {...}` at top level, its body is printed; any other type prints as written (`AddStepInput` stays
+`AddStepInput` if it is imported). Any failure prints no `input`, never a load error. It is help text, not a schema:
+inputs are not validated against it.
+
+**Rationale**: type names do not survive the strip and `typescript` is optional (R4); literals are what agents write
+anyway, and a load error with the reason is clearer than a describe that silently guesses.
 
 ## R2. New runtime dependency: acorn
 
@@ -30,17 +82,48 @@ Separate files only (`server.ts` + `client.tsx`; the operator wanted one entry f
 ## R3. Where app gateway code runs
 
 **Decision**: one `worker_threads` Worker per enabled app, started lazily (first call, search, webhook or timer) and eagerly
-when the app has a background task. The main thread keeps the database and every side effect; the worker gets a `ctx`
-proxy. A call past its limit terminates the worker; the call fails with a timeout and later calls start a new one. An
-edit to the app replaces the worker after in-flight calls settle (bounded by the call limit).
+when the app has a background task, with `resourceLimits.maxOldGenerationSizeMb` 256. The main thread keeps the database
+and every side effect; the worker gets a `ctx` proxy.
+
+**Calls run concurrently in the worker**; there is no queue in front of it. A call's deadline (30 s) is kept on the main
+thread. What happens when one call passes its deadline:
+
+| Work on that worker | What happens |
+|---|---|
+| The call that timed out | fails with `code: 'timeout'`; the worker is terminated |
+| Other calls in flight (page, CLI, HTTP, webhook) | fail with `code: 'worker-stopped'`; **not** retried, since they may have had side effects. The next call starts a fresh worker |
+| A timer firing on it, not the one that timed out | collateral: re-fired on the fresh worker with the same `fireId`, as after a crash (Decision 11). At most 3 collateral re-fires per firing, then `fired` with error `worker-stopped` |
+| A timer whose own call timed out | `fired`, error `timeout`; not retried (a throw is not retried either) |
+| The background task | collateral: restarted at once on the fresh worker; does **not** count towards its 5 crash restarts |
+| A search answer | never stops the worker: past 300 ms its `signal` aborts and its answer is dropped for that query. It is still a call with the 30 s deadline |
+
+**Unstable app**: a worker terminated 5 times within 10 minutes, for any reason, puts the app in `error: unstable`; it
+starts no worker until it is edited or re-enabled. This bounds a background task or timer that loops on a fresh worker.
+
+**Edits overlap**: on a rebuild, new calls go at once to a new worker on the new code (the spec's edge case); the old
+worker finishes its in-flight calls, bounded by their deadlines, then is terminated. The background task is stopped on
+the old worker (signal, then at most 5 s) and started on the new one, so the two may overlap for up to 5 s. Shared data
+stays consistent because every write is applied on the main thread.
+
+**Back-pressure**: the `ctx` proxy in the worker allows 256 unacknowledged requests per worker; further requests wait in
+the worker, up to 10,000, after which they reject with `code: 'backpressure'`. The main thread's queue from one app is
+therefore at most 256 messages, and a flood of un-awaited writes costs the worker its own memory (capped by
+`resourceLimits`; exceeding it terminates the worker, counted as a crash). T009 tests it: 100,000 un-awaited writes from
+one app while a second app's call completes and the main thread's event-loop delay (`perf_hooks.monitorEventLoopDelay`)
+stays under 50 ms at p99.
+
+**Loading the worker in tests**: the worker entry (`G/apps/worker/entry.ts`) is built to JS by the package build; the host
+takes its path as a parameter. Tests build it once with esbuild into a temporary file in a vitest `globalSetup`.
 
 **Rationale**: a loop that never yields cannot be interrupted on the main thread, and agents write apps; a runaway app must
 not freeze every session (operator decision, borrowed from VS Code's extension host). Replacing the worker also frees old
-code, which ESM re-import cannot (`docs/plugins.md:346`).
+code, which ESM re-import cannot (`docs/plugins.md:346`). Retrying calls could repeat their side effects; re-firing
+timers keeps Decision 11's promise, because a timer's `fireId` is what lets the app make a retry safe.
 
 **Alternatives**: in-process like plugins (rejected: freezes the gateway). One shared worker for all apps (one app's loop
 stalls the others). A child process per app (stronger isolation, heavier start and memory; worker threads are enough under
-one-user full trust). `vm` contexts (same thread; no interruption of sync loops).
+one-user full trust). `vm` contexts (same thread; no interruption of sync loops). Retrying in-flight calls on a fresh
+worker (repeats side effects).
 
 ## R4. Type-checking and linting in `hundredfold app check`
 
@@ -58,7 +141,8 @@ errors agents most often make). The repo's own oxlint config (not shipped; the a
 
 ## R5. Shared data
 
-**Decision**: table `app_shared (app_id, key, kind, value_json, version)` plus a per-app version counter. Every write is an
+**Decision**: table `app_shared (app_id, key, kind, value, updated_at)` plus `app_shared_version (app_id, version)`, the
+per-app counter (data-model.md). Every write is an
 op applied in one transaction: it validates the kind, applies the op to the stored value, bumps the app's version, and
 broadcasts `{ key, op, ..., version }` to the app's socket subscribers and its worker. List items carry gateway-made
 8-character ids. Size is checked on the stored JSON after the op (5 MB per app).
@@ -105,3 +189,55 @@ truncated to 64 KB, `Authorization` and `Cookie` masked. `/hooks/` is answered b
 and `HUNDREDFOLD_SESSION_ID` from the environment (`G/sessions/context.ts:929`); outside, `gatewayBaseUrl` and
 `resolveServerToken` (`G/mcp/server.ts:45`). It sends `X-Hundredfold-Caller-Kind: cli` and `X-Hundredfold-Session-Id`.
 `check` runs locally (it needs no gateway).
+
+## R10. Who may call the app routes
+
+**Decision**: the routes are not operator-only as a whole, because FR-004 lets any agent enable an app. Authority per
+route, using the gateway's existing caller identity (`resolveScopedWriteCallerIdentity`, `G/gateway/api.ts:887`):
+
+| Route | Operator | Capability-bound session | Unidentified tool / unauthenticated |
+|---|---|---|---|
+| reads: list, describe, `client.js`, assets, icon, shared read, timers, webhook list and history | yes | yes | no |
+| call a function, shared write (page) | yes | yes | no |
+| enable / disable | yes | yes (FR-004) | no |
+| settings save, webhook rotate, delete data, reveal folder | yes | **no** (403, as `control-plane-routes.ts:77`) | no |
+
+The operator-only ones go in `OPERATOR_ONLY_ROUTES` (`G/gateway/control-plane-routes.ts`) through one `appAdminAction`
+function, as plugins do (`plugins-admin-api.ts:38`). The `hundredfold app` CLI sends the gateway token, so from a shell it
+is the operator, as every `hundredfold` command is today. Every new route literal gets a rule in
+`G/gateway/private-read-rules.ts`: the reads are `not-enforced` (app data cannot be sorted by board, like plugin data),
+the writes `write-only`. `/hooks/*` is outside `/api/` and answered before the login gate (R8).
+
+## R11. The quick side-session preset
+
+`spawnSession` (`G/gateway/spawn-session.ts:51`) has no option for a session with no tools or a short system prompt.
+
+**Decision**: add one, `quick: true` on `SpawnSessionInput`, carried to the engine adapter. An adapter that can run a turn
+with no tools and a replaced system prompt does so with its CLI's own flags (Claude Code first; T032 names the flags after
+reading the installed CLI's `--help`, and tests the argv it builds). An adapter that cannot runs a plain session and the
+app's row shows the warning "quick preset not supported on <engine>; ran a plain session". Either way the model is
+`apps.sessions.quickModel` (default: the default engine's smallest model, `haiku` on Claude) at low effort, no employee,
+and the session is archived once its callback has run. `agent` is a normal session with the employee and model given.
+
+**Alternatives**: dropping "no tools" from US6 (changes what the operator approved). A direct model API call outside
+sessions (a second way to reach a model, with its own keys and accounting).
+
+## R12. App settings and secrets
+
+**Decision**: the gateway validates a save against the app's declared settings (R1a): unknown keys and values of the wrong
+type are refused with the key and the reason; `number` checks `min`/`max`; `url` must parse. Values are stored under
+`apps.settings.<id>` in `config.yaml` through the existing atomic save. `GET /api/apps/<id>/settings` returns, per key,
+the value, or for a `secret` only `{ set: boolean, envRef?: "VAR" }`; a save that leaves a secret out keeps it.
+`GET /api/config` redacts the whole `apps.settings` subtree (its key-name redaction, `config-payload.ts:13`, would miss a
+secret called `printerPin`). Workers get resolved values (`${VAR}` expanded, `G/shared/env-ref.ts:20`).
+
+**Delete data** (`DELETE /api/apps/<id>/data`, `hundredfold app <id> purge --yes`) deletes the app's rows in every
+`app_*` table and its data directory; it does not touch the folder or config.
+
+## R13. Telling the dashboard an app changed
+
+**Decision**: two gateway events in `packages/gateway-events`, replacing `plugins:changed` and `plugin:notice`:
+`apps:changed { id?: string }` after a scan, build, enable, disable or error, and `app:notice { appId, message, level }`
+for `ctx.host.notify`. The list response carries each app's `build` (a hash of its browser bundle). On `apps:changed`
+the dashboard refetches the list; an open view whose `build` changed re-imports `client.js?build=<hash>` and remounts
+inside its error boundary. Shared data lives in the gateway, so the view comes back with its state (SC-002).
