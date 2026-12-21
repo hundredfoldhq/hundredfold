@@ -89,7 +89,7 @@ call work; `client.js` contains no server function body; a `while(true)` functio
       guards), emitted on scan, build, enable, disable, error and `notify`.
 - [ ] T012 [A] `G/cli/app.ts` and the `app` group in `packages/hundredfold/bin/hundredfold.ts` (research R9): `list`,
       `<id> help`, `<id> <fn>` with flags and `--json`, `enable`, `disable`, `purge --yes`, `check` (through
-      `runAppCheck`). Exit codes and messages per contracts §8.
+      `runAppCheck`). Exit codes and messages per contracts §8. Refuses reserved app ids and function names at load (§8).
 - [ ] T013 [P] [A] Tests for T010–T012: unknown and disabled apps answer alike; the authority table row by row (a
       capability-bound session may enable and call, is refused settings save, rotate, delete data and reveal; an
       unidentified tool is refused all); `private-read-rules.test.ts` passes; a secret setting is absent from the settings
@@ -237,7 +237,9 @@ calls the app's callback.
       A type-level test compiles the example of contracts/example-meal-prep.md against it.
 - [ ] T048 [C] `check` type-checks (temporary tsconfig outside the app, research R4) and lints with
       `packages/hundredfold/app-sdk/lint/` (an oxlint JS plugin, rules in FR-041 plus `no-top-level-effects`, research
-      R1), extending `runAppCheck` (T007); output per contracts §8; a missing optional tool reported as skipped.
+      R1), extending `runAppCheck` (T007); output per contracts §8; a missing optional tool reported as skipped. Also
+      `hundredfold-app/server-call-needs-ctx` (gateway code calling `server.x(input)` without `ctx`) and reserved app
+      ids and function names (§8).
 - [ ] T049 [P] [C] Tests: each lint rule fires on a bad fixture and not on a good one (fixtures of its own, not the
       example); a type error is reported with file and line.
 - [x] T050 [C] `T/skills/create-app/SKILL.md` (FR-015), saying where gateway-only setup goes and that described exports
