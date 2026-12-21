@@ -65,7 +65,7 @@ describe("switching a session's engine mid-chat", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toContain('department "lab"');
-    expect(res.body.error).toContain("run only on the claude engine");
+    expect(res.body.error).toContain("run only on the claude or opencode engine");
     expect(res.body.error).not.toContain("Name \"claude\" or no engine");
     expect(reg.getSession(session.id)?.engine).toBe("claude");
   });

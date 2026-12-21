@@ -9,7 +9,7 @@ import type { SessionReroute } from "./engine-override-window.js";
 import { logger } from "../shared/logger.js";
 import { resolveEmployeeClaudeProfile } from "../shared/claude-profile.js";
 import { orgRegistry } from "../gateway/org-registry.js";
-import { runsOnlyOnClaude, scopedEngineRefusal } from "./scoped-engine.js";
+import { isDepartmentScopedEmployee, scopedEngineRefusal } from "./scoped-engine.js";
 import { startsOnPreferredEngine } from "./session-fallback.js";
 import type { SessionFallbackMode } from "../shared/session-fallback-config.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
@@ -144,7 +144,7 @@ export function validateNewSessionSelection(
   // Nor is a session whose fallback mode is `auto-resume` (`defaults.fallbackMode`, else the config's):
   // it starts where it prefers and waits out a spent allowance.
   if (!boost && body.engine === undefined && body.model === undefined && isKnownEngine(engine) && (!ownAccount || pin.accountPick !== undefined)
-    && !runsOnlyOnClaude(defaults.employee) && !startsOnPreferredEngine(config, defaults.fallbackMode)) {
+    && !isDepartmentScopedEmployee(defaults.employee) && !startsOnPreferredEngine(config, defaults.fallbackMode)) {
     // NOT scoped by host, unlike the other two engine-choosing paths: `defaults`
     // carries the employee's NAME, not its record, so this cannot tell whether
     // the session runs here or on another machine. Until the Employee is

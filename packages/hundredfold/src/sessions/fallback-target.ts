@@ -6,6 +6,7 @@ import { isLinkExhausted, isLinkSignedOut } from "../shared/fallback-chain-healt
 import {
   sessionFallbackTargetShapeError, parseStoredFallbackTarget, type StoredFallbackTarget,
 } from "../shared/session-fallback-config.js";
+import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed } from "../shared/scoped-engines.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
@@ -82,8 +83,8 @@ export function fallbackTargetRefusal(
   if (!entry) return `unknown engine "${target.engine}"`;
   const scope = sessionSubstituteScope(session, employee, config);
   if (!engineAllowedAsSubstitute(scope, target.engine as EngineName)) {
-    return scope.scoped && target.engine !== "claude"
-      ? `this session is confined to a department, so its fallback must stay on claude (not "${target.engine}")`
+    return scope.scoped && !scopedEngineAllowed(target.engine)
+      ? `this session is confined to a department, so its fallback must stay on ${SCOPED_ENGINES_PHRASE} (not "${target.engine}")`
       : `this session runs on a remote host, and "${target.engine}" cannot run there`;
   }
   if (!engineAvailable(config, target.engine as EngineName)) return `engine "${target.engine}" is not installed`;
@@ -114,7 +115,7 @@ function engineRefusal(input: ChooseSubstituteInput, target: StoredFallbackTarge
   if (!isKnownEngine(target.engine)) return "is not an engine this gateway knows";
   const scoped = substituteScoped(session, remoteTarget);
   if (!engineAllowedAsSubstitute({ scoped, remote: Boolean(remote) }, target.engine)) {
-    return scoped && target.engine !== "claude" ? "is not allowed for a department-scoped session" : "cannot run on this session's remote host";
+    return scoped && !scopedEngineAllowed(target.engine) ? "is not allowed for a department-scoped session" : "cannot run on this session's remote host";
   }
   const installed = remote
     ? remoteEngineAvailable(sshDestination(remote), target.engine as RemoteEngineName) !== false

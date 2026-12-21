@@ -87,6 +87,7 @@
 // GET /test/info how it was started (argv, the OPENCODE_CONFIG file's contents).
 import http from "node:http";
 import fs from "node:fs";
+import path from "node:path";
 
 const argv = process.argv.slice(2);
 const verb = argv[0];
@@ -106,7 +107,12 @@ if (verb === "--version") {
   process.stdout.write(`opencode v${cli}\n`);
   process.exit(0);
 }
-if (verb !== "serve") {
+// The terminal view's client (`--server <url>`): records the environment it was given, then stays up a moment as a TUI does.
+if (verb === "--server" && process.env.FAKE_V2_VIEW_ENV_LOG) {
+  const names = ["HOME", "XDG_CONFIG_HOME", "OPENCODE_TEST_HOME", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_CONFIG_DIR", "OPENAI_API_KEY", "HUNDREDFOLD_DEPARTMENT"];
+  fs.appendFileSync(process.env.FAKE_V2_VIEW_ENV_LOG, `${JSON.stringify(Object.fromEntries(names.map((name) => [name, process.env[name] ?? null])))}\n`);
+  setTimeout(() => process.exit(0), 5000);
+} else if (verb !== "serve") {
   process.stderr.write(`fake-opencode-v2: unsupported verb ${verb}\n`);
   process.exit(2);
 }
@@ -136,7 +142,7 @@ function serve() {
   const info = {
     pid: process.pid, cwd: process.cwd(), argv, config, hundredfoldSessionId: process.env.HUNDREDFOLD_SESSION_ID ?? null, hasPassword: Boolean(password),
     commandTimeoutMs: process.env.HUNDREDFOLD_OPENCODE_COMMAND_TIMEOUT_MS ?? null,
-    env: Object.fromEntries(["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_DISABLE_PROJECT_CONFIG"].map((name) => [name, process.env[name] ?? null])),
+    env: Object.fromEntries(["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_TEST_HOME", "OPENCODE_CONFIG_DIR", "OPENCODE_PERMISSION", "OPENCODE_CONFIG_CONTENT", "ANTHROPIC_API_KEY", "HUNDREDFOLD_DEPARTMENT"].map((name) => [name, process.env[name] ?? null])),
   };
 
   const newId = (prefix) => `${prefix}_test${String(++seq).padStart(6, "0")}`;
@@ -700,11 +706,35 @@ function serve() {
     if (url.pathname === "/api/info") return json(res, 200, { version: VERSION, pid: process.pid });
     if (url.pathname === "/api/event") return openEventStream(res);
     if (url.pathname === "/api/mcp" && req.method === "GET") {
-      const names = Object.keys(config?.mcp?.servers ?? {});
+      const names = [...Object.keys(config?.mcp?.servers ?? {}), ...JSON.parse(process.env.FAKE_V2_EXTRA_MCP ?? "[]")];
       const status = process.env.FAKE_V2_MCP_FAIL === "1" ? "failed" : "connected";
       const listed = mcpCalls++ === 0 ? [] : names.map((name) => ({ name, status: { status } }));
       entry.answered = listed.map((m) => `${m.name}:${m.status.status}`);
       return data(res, listed);
+    }
+    // What a scoped server read back asks for (the real server's own routes): its skills (the built-in two and every skill folder
+    // the config's `skills` names, one more as FAKE_V2_EXTRA_SKILL JSON {id, path}), its configuration sources (the config
+    // home's opencode folder, the OPENCODE_CONFIG file, the inline OPENCODE_CONFIG_CONTENT, and FAKE_V2_EXTRA_CONFIG JSON) and its plugins.
+    if (url.pathname === "/api/skill" && req.method === "GET" && process.env.FAKE_V2_READBACK_FAIL === "1") return json(res, 500, { message: "fake: skills unavailable" });
+    if (url.pathname === "/api/skill" && req.method === "GET") {
+      const dirs = Array.isArray(config?.skills) ? config.skills : [];
+      const found = dirs.flatMap((dir) => { try { return fs.readdirSync(dir).map((name) => ({ id: name, name, path: path.join(dir, name, "SKILL.md") })); } catch { return []; } });
+      const builtin = ["opencode", "report"].map((id) => ({ id, name: id, path: `/builtin/${id}.md` }));
+      return data(res, [...builtin, ...found, ...(process.env.FAKE_V2_EXTRA_SKILL ? [JSON.parse(process.env.FAKE_V2_EXTRA_SKILL)] : [])]);
+    }
+    if (url.pathname === "/api/config" && req.method === "GET") {
+      const home = process.env.XDG_CONFIG_HOME ?? "";
+      const inline = process.env.OPENCODE_CONFIG_CONTENT ? [{ type: "document", info: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT) }] : [];
+      return json(res, 200, [
+        { type: "directory", path: path.join(home, "opencode") },
+        ...(process.env.OPENCODE_CONFIG ? [{ type: "document", path: process.env.OPENCODE_CONFIG, info: config }] : []),
+        ...inline,
+        ...JSON.parse(process.env.FAKE_V2_EXTRA_CONFIG ?? "[]"),
+      ]);
+    }
+    if (url.pathname === "/api/plugin" && req.method === "GET") {
+      const staged = (Array.isArray(config?.plugins) ? config.plugins : []).map((target) => ({ id: path.basename(target), source: { type: "package", target } }));
+      return data(res, [{ id: "opencode.agent", source: { type: "builtin" } }, ...staged, ...JSON.parse(process.env.FAKE_V2_EXTRA_PLUGIN ?? "[]")]);
     }
     // The agents the folder defines, as the server lists them: FAKE_V2_AGENT is one of them as JSON ({name, permissions}).
     if (url.pathname === "/api/agent" && req.method === "GET") return data(res, process.env.FAKE_V2_AGENT ? [JSON.parse(process.env.FAKE_V2_AGENT)] : []);
@@ -729,4 +759,4 @@ function serve() {
   process.on("SIGINT", stop);
 }
 
-serve();
+if (verb === "serve") serve();

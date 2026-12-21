@@ -1,0 +1,143 @@
+import path from "node:path";
+import { logger } from "../shared/logger.js";
+import { record, str } from "./opencode-v2-events.js";
+import { v2Request, type V2Endpoint } from "./opencode-v2-api.js";
+import { SCOPED_OPENCODE_BUILTIN_SKILLS } from "./opencode-scoped.js";
+
+/**
+ * The read-back of a department-scoped opencode server (the analogue of the held sessions' read-back in
+ * opencode-held.ts). A switch in the loader's environment and a config file are not a boundary Hundredfold owns, so before
+ * a scoped server is first used the gateway asks it what it loaded and refuses it, failing closed, when anything is outside
+ * the department's set. An answer that cannot be read is a refusal too.
+ *
+ * Read back (OpenCode 2.0.32 routes):
+ *  - `GET /api/mcp`: the MCP servers it knows, which must all be in the staged set;
+ *  - `GET /api/skill`: every skill, which must be one of the department's staged skills (by folder and by path) or one of
+ *    the two built into the binary;
+ *  - `GET /api/config`: every configuration source it loaded (a document or a folder), which must be the staged file, the
+ *    session's empty config folder or Hundredfold's inline deny rules, so nothing from the system folder, the operator's
+ *    config home or any ancestor of the stage directory loaded;
+ *  - `GET /api/plugin`: every plugin that is not built in, which must be one Hundredfold staged.
+ *
+ * Not readable (the server has no route for it): the instruction files it put in the model's prompt. They rest on the
+ * discovery switches, the empty config home and opencode home, and the version floor (SCOPED_OPENCODE_MIN_VERSION), and are
+ * checked against the real binary by the live probe.
+ */
+
+/** What a scoped server is allowed to have loaded. */
+export interface ScopedReadbackExpectation {
+  /** The MCP server names the staged config carries. */
+  mcp: readonly string[];
+  /** The stage directory's skills folder, as the staged config names it. */
+  skillsDir: string;
+  /** The department's skills. */
+  skills: readonly string[];
+  /** The configuration sources that may appear: the staged config file and the session's empty `opencode` config folder. */
+  configSources: readonly string[];
+  /** The plugin entries Hundredfold staged (`file:<dir>`), whose installed copies may appear as plugins. */
+  plugins: readonly string[];
+}
+
+/** The routes' answers, as parsed. */
+export interface ScopedReadback {
+  mcp: unknown;
+  skills: unknown;
+  config: unknown;
+  plugins: unknown;
+}
+
+const BUILTIN_SKILL_PATH = "/builtin/";
+
+function entries(body: unknown): Array<Record<string, unknown>> | undefined {
+  return Array.isArray(body) ? body.map((entry) => record(entry) ?? {}) : undefined;
+}
+
+function within(dir: string, file: string): boolean {
+  const relative = path.relative(dir, file);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+function mcpViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
+  const list = entries(body);
+  if (!list) return ["its MCP servers could not be read"];
+  return list.map((entry) => str(entry.name) ?? "(unnamed)").filter((name) => !expect.mcp.includes(name)).map((name) => `it loaded the MCP server "${name}", which the department does not list`);
+}
+
+function skillViolation(entry: Record<string, unknown>, expect: ScopedReadbackExpectation): string | undefined {
+  const id = str(entry.id) ?? str(entry.name) ?? "(unnamed)";
+  const file = str(entry.path) ?? "";
+  if (file.startsWith(BUILTIN_SKILL_PATH)) {
+    return SCOPED_OPENCODE_BUILTIN_SKILLS.includes(id) ? undefined : `it loaded the built-in skill "${id}", which is not one of opencode's two`;
+  }
+  const folder = within(expect.skillsDir, file) ? path.relative(expect.skillsDir, file).split(path.sep)[0] : undefined;
+  return folder !== undefined && expect.skills.includes(folder) ? undefined : `it loaded the skill "${id}" from ${file || "an unknown place"}, which the department does not list`;
+}
+
+function skillViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
+  const list = entries(body);
+  if (!list) return ["its skills could not be read"];
+  return list.flatMap((entry) => skillViolation(entry, expect) ?? []);
+}
+
+/**
+ * Hundredfold's own inline configuration (`OPENCODE_CONFIG_CONTENT`, which denies opencode's subagent tool) is listed as a
+ * document with no path. It is accepted only as what it is: permission rules, every one a deny. Anything else with no path
+ * is configuration the gateway did not give the server.
+ */
+function isInlineDenyConfig(entry: Record<string, unknown>): boolean {
+  if (str(entry.path) !== undefined || str(entry.type) !== "document") return false;
+  const info = record(entry.info);
+  if (!info || Object.keys(info).some((key) => key !== "permission" && key !== "permissions")) return false;
+  const rules = Array.isArray(info.permissions) ? info.permissions.map((rule) => record(rule)?.effect) : [];
+  const map = record(info.permission);
+  return [...rules, ...Object.values(map ?? {})].every((effect) => effect === "deny");
+}
+
+function configViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
+  const list = entries(body);
+  if (!list) return ["its configuration sources could not be read"];
+  return list
+    .filter((entry) => !expect.configSources.includes(str(entry.path) ?? "") && !isInlineDenyConfig(entry))
+    .map((entry) => `it loaded configuration from ${str(entry.path) ?? JSON.stringify(entry).slice(0, 300)}`);
+}
+
+/** The plugin id's own name for an entry: `file:<dir>` staged, shown as that package or its directory. */
+function pluginViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
+  const list = entries(body);
+  if (!list) return ["its plugins could not be read"];
+  return list
+    .filter((entry) => str(record(entry.source)?.type) !== "builtin")
+    .map((entry) => ({ id: str(entry.id) ?? "(unnamed)", source: record(entry.source) }))
+    .filter(({ id, source }) => !pluginStaged(id, source, expect))
+    .map(({ id }) => `it loaded the plugin "${id}", which Hundredfold did not stage`);
+}
+
+function pluginStaged(id: string, source: Record<string, unknown> | undefined, expect: ScopedReadbackExpectation): boolean {
+  const named = [id, ...Object.values(source ?? {}).map((value) => (typeof value === "string" ? value : ""))];
+  return expect.plugins.some((entry) => named.some((name) => name !== "" && (name === entry || name === entry.replace(/^file:(\/\/)?/, "") || entry.endsWith(name))));
+}
+
+/** Everything in `read` that is outside the department's set, as sentences: empty when the server loaded nothing it should not have. */
+export function scopedReadbackViolations(read: ScopedReadback, expect: ScopedReadbackExpectation): string[] {
+  return [
+    ...mcpViolations(read.mcp, expect),
+    ...skillViolations(read.skills, expect),
+    ...configViolations(read.config, expect),
+    ...pluginViolations(read.plugins, expect),
+  ];
+}
+
+/**
+ * Ask the server what it loaded and say why it may not be used, or undefined when it holds to the department's set. Throws
+ * nothing: a server that did not answer is refused ("could not be read"), as an answer that was wrong is.
+ */
+export async function readBackScopedOpencode(server: V2Endpoint, expect: ScopedReadbackExpectation): Promise<string | undefined> {
+  try {
+    const [mcp, skills, config, plugins] = await Promise.all(["/api/mcp", "/api/skill", "/api/config", "/api/plugin"].map((route) => v2Request(server, "GET", route)));
+    const violations = scopedReadbackViolations({ mcp, skills, config, plugins }, expect);
+    return violations.length > 0 ? `${violations.join("; ")}` : undefined;
+  } catch (err) {
+    logger.warn(`Scoped opencode server: what it loaded could not be read back: ${err instanceof Error ? err.message : String(err)}`);
+    return "what it loaded could not be read back";
+  }
+}

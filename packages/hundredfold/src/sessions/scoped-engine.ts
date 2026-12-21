@@ -1,25 +1,30 @@
+import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed } from "../shared/scoped-engines.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
 import { sessionScopeDepartment, type SessionView } from "./session-scope.js";
 
 /**
- * A department-scoped employee's sessions run only on claude (FR-026): the turn
+ * A department-scoped employee's sessions run only on claude or opencode (FR-026): the turn
  * gate in `turn/scoped-turn.ts` refuses every other engine. These are the same
  * rule asked up front: at creation, so a new session is never put on an engine whose
  * first turn is bound to be refused, and on a mid-chat engine switch, so an existing
  * session is never moved onto one.
  */
 
-/** Whether `employee` is confined to a department, so its sessions start on claude whatever the engine health says. */
-export function runsOnlyOnClaude(employee: string | null | undefined): boolean {
+/**
+ * Whether `employee` is confined to a department. Its sessions start on the engine it prefers whatever the engine
+ * health says: an allowance reroute at creation never moves it, so it cannot land on an engine a scoped session
+ * may not use. A rate limit then walks its chain on the allowed engines only (`engineAllowedAsSubstitute`).
+ */
+export function isDepartmentScopedEmployee(employee: string | null | undefined): boolean {
   return scopedDepartmentOf(employee) !== null;
 }
 
 /** Why a new session of `employee` cannot start on `engine`, or null when it can. */
 export function scopedEngineRefusal(employee: string | null | undefined, engine: string): string | null {
   const department = scopedDepartmentOf(employee);
-  if (!department || engine === "claude") return null;
-  return `agent "${employee}" is confined to department "${department}", whose sessions run only on the claude engine, `
-    + `so it cannot start on "${engine}". Name "claude" or no engine (a Todo's own engine override counts as naming one).`;
+  if (!department || scopedEngineAllowed(engine)) return null;
+  return `agent "${employee}" is confined to department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
+    + `so it cannot start on "${engine}". Name "claude", "opencode" or no engine (a Todo's own engine override counts as naming one).`;
 }
 
 /**
@@ -30,7 +35,7 @@ export function scopedEngineRefusal(employee: string | null | undefined, engine:
  */
 export function scopedSwitchRefusal(session: SessionView, engine: string): string | null {
   const department = sessionScopeDepartment(session);
-  if (!department || engine === "claude") return null;
-  return `this session is confined to department "${department}", whose sessions run only on the claude engine, `
+  if (!department || scopedEngineAllowed(engine)) return null;
+  return `this session is confined to department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
     + `so it cannot switch to "${engine}".`;
 }

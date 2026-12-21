@@ -18,7 +18,10 @@ import {
 } from "./opencode-launch.js";
 import type { OpencodeMode } from "../shared/config-types.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
-import { type OpencodeServer, type OpencodeServerPool, type OpencodeServerSpec } from "./opencode-server.js";
+import { ScopedServerRefusal, type OpencodeServer, type OpencodeServerPool, type OpencodeServerSpec } from "./opencode-server.js";
+import { scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
+import { SCOPED_OPENCODE_MODE_PROBLEM, scopedOpencodeVersionProblem } from "./opencode-scoped.js";
+import path from "node:path";
 import type { OpencodeAccountsReader } from "./opencode-accounts.js";
 import { OpencodeServerTurn } from "./opencode-server-turn.js";
 import { interruptAtToolBoundary, type ToolBoundary } from "./opencode-tool-boundary.js";
@@ -270,6 +273,36 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     return !!live && !live.proc.killed && live.proc.exitCode === null;
   }
 
+  /** A scoped turn's gate (see {@link scopedTurnRefusal}), registered as a wait so an interrupt during it is kept. The result that ends the turn, or undefined to go on. */
+  private async gateScopedTurn(opts: EngineRunOpts): Promise<EngineResult | undefined> {
+    const id = opts.sessionId!;
+    const waiting: StagingWait = { abort: new AbortController() };
+    this.stagingWaits.set(id, waiting);
+    let refusal: string | undefined;
+    try {
+      refusal = await this.scopedTurnRefusal(opts);
+    } finally {
+      if (this.stagingWaits.get(id) === waiting) this.stagingWaits.delete(id);
+    }
+    if (waiting.interrupted) return interruptedBeforePost(opts, waiting.interrupted);
+    return refusal ? { sessionId: opts.resumeSessionId ?? "", result: "", error: `This department-scoped session cannot start a turn: ${refusal}.` } : undefined;
+  }
+
+  /**
+   * Why a department-scoped session's turn may not run here at all, or undefined. Its server is read back before it is used,
+   * so it needs server mode (a plain `run` cannot be read back), a binary at or past the version its confinement was verified
+   * on, this machine (the remote staging is separate), and the department's stage directory as its working directory.
+   */
+  private async scopedTurnRefusal(opts: EngineRunOpts): Promise<string | undefined> {
+    const scoped = scopedOpencodeSpecFor(opts.sessionId);
+    if (!scoped) return undefined;
+    if (isRemoteTarget(opts)) return "a department-scoped opencode session cannot run on a remote host yet";
+    if (!this.servers || this.readMode() !== "server") return SCOPED_OPENCODE_MODE_PROBLEM;
+    const version = scopedOpencodeVersionProblem(await localOpencodeVersion(resolveBin("opencode", opts.bin)));
+    if (version) return version;
+    return path.resolve(opts.cwd) === scoped.stageDir ? undefined : "it is not running in the department's stage directory";
+  }
+
   /** The accounts this turn's session may use, asked for as the session on the model it runs. */
   private accountsFor(sessionId: string, model: string | undefined): ReturnType<OpencodeAccountsReader> {
     return this.readAccounts({ sessionId, ...(model ? { model } : {}) });
@@ -278,6 +311,11 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   async run(requested: EngineRunOpts): Promise<EngineResult> {
     // A held session's turn is given the hold by whoever calls (sessions/held/central.ts); a call that was not is refused.
     if (!requested.held && requested.sessionId && isHeldSession(requested.sessionId)) return { sessionId: requested.resumeSessionId ?? "", result: "", error: "held: this turn was not given the hold" };
+    // An unscoped turn goes straight on, with nothing awaited first: its slot is registered before the caller can interrupt it.
+    if (scopedOpencodeSpecFor(requested.sessionId)) {
+      const gated = await this.gateScopedTurn(requested);
+      if (gated) return gated;
+    }
     const trackingId = requested.sessionId || `opencode-${Date.now()}`;
     const accounts = this.accountsFor(trackingId, requested.model);
     // An account model whose base's details have not loaded yet (a fresh gateway's first turn) waits for them: staged now,
@@ -431,6 +469,12 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     onStream: ((delta: StreamDelta) => void) | null,
     why: Error,
   ): Promise<EngineResult> {
+    // A department-scoped turn never runs as a plain `run` either: only a server is read back before it is used.
+    if (scopedOpencodeSpecFor(opts.sessionId)) {
+      logger.warn(`opencode scoped turn for session ${trackingId}: no server (${why.message})`);
+      const reason = why instanceof ScopedServerRefusal ? why.message : `its opencode server did not start (${why.message}), and a department-scoped turn never runs as a plain opencode run`;
+      return { sessionId: opts.resumeSessionId || "", result: "", error: `This department-scoped session cannot start a turn: ${reason}.` };
+    }
     // A held turn is posted to its own server and never runs as a plain `run`, which has no such read-back. A server that
     // would not start with the gateway's tools is an engine that is slow, not one that is loose: the turn is tried again, and
     // its person told to try later. What the server said is the log's, and never the person's.
@@ -744,6 +788,12 @@ function interruptedBeforePost(opts: EngineRunOpts, reason: string): EngineResul
   return { sessionId: opts.resumeSessionId || "", result: "", error: reason };
 }
 
+/** The scope a department-scoped session's server is started with; nothing for any other session. */
+function scopedSpecPart(sessionId: string | undefined): { scoped?: OpencodeServerSpec["scoped"] } {
+  const scoped = scopedOpencodeSpecFor(sessionId);
+  return scoped ? { scoped } : {};
+}
+
 /** What a turn needs its server started with. */
 function serverSpecFor(opts: EngineRunOpts): OpencodeServerSpec {
   return {
@@ -752,6 +802,7 @@ function serverSpecFor(opts: EngineRunOpts): OpencodeServerSpec {
     ...(opts.model ? { model: opts.model } : {}),
     ...(opts.resolvedMcp ? { resolvedMcp: opts.resolvedMcp } : {}),
     ...(opts.held ? { held: opts.held } : {}),
+    ...scopedSpecPart(opts.sessionId),
     ...(opts.remoteHost ? { remoteHost: opts.remoteHost } : {}),
     ...(opts.remoteUser ? { remoteUser: opts.remoteUser } : {}),
     ...(opts.remoteCwd ? { remoteCwd: opts.remoteCwd } : {}),

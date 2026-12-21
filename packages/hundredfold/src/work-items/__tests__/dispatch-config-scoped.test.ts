@@ -64,7 +64,7 @@ describe("a non-claude engine override on a scoped department's Todo", () => {
     expect(result.ok).toBe(false);
     const error = result.ok === false ? result.error : "";
     expect(error).toContain('department "lab"');
-    expect(error).toContain("run only on the claude engine");
+    expect(error).toContain("run only on the claude or opencode engine");
     expect(error).toContain('"codex"');
     expect(dispatch.getTodoDispatchConfig(id)).toBeUndefined();
   });
@@ -149,7 +149,7 @@ describe("an override stored before its Todo was scoped", () => {
     const error = resolved.ok === false ? resolved.error : "";
     expect(error).toContain(id);
     expect(error).toContain("engine: null");
-    expect(error).toContain("run only on the claude engine");
+    expect(error).toContain("run only on the claude or opencode engine");
   });
 
   it("is surfaced for a delegation that names no agent, since the department alone refuses it", () => {

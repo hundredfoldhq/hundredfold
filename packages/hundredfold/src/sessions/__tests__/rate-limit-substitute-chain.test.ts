@@ -151,13 +151,19 @@ describe("remote sessions keep the remote rule", () => {
 });
 
 describe("a department-scoped session", () => {
-  it("takes a Claude account and skips every other engine, with the reason", () => {
+  it("takes a Claude account and skips every engine it may not use, with the reason", () => {
     const scoped = makeSession({ engine: "claude", scopeDepartment: "side-project" });
-    const config = configWith({ fallback: [{ engine: "opencode", model: "x/m" }, { engine: "claude", profile: "friend" }] });
+    const config = configWith({ fallback: [{ engine: "codex" }, { engine: "claude", profile: "friend" }] });
     const { choice, next } = decide(config, { session: scoped });
     expect(choice?.accounts?.substitute).toBe(FRIEND_ACCOUNT);
-    expect(next?.skipped).toEqual([{ key: "opencode||x/m", reason: "scoped" }]);
-    expect(decide(configWith({ fallback: [{ engine: "opencode", model: "x/m" }] }), { session: scoped }).choice).toBeUndefined();
+    expect(next?.skipped).toEqual([{ key: "codex||", reason: "scoped" }]);
+    expect(decide(configWith({ fallback: [{ engine: "codex" }, { engine: "pi" }] }), { session: scoped }).choice).toBeUndefined();
+  });
+
+  it("takes an opencode link too, in the order it is written (opencode is an engine a scoped session may use)", () => {
+    const scoped = makeSession({ engine: "claude", scopeDepartment: "side-project" });
+    const config = configWith({ fallback: [{ engine: "opencode", model: "x/m" }, { engine: "claude", profile: "friend" }] });
+    expect(decide(config, { session: scoped }).choice).toEqual({ engine: "opencode", model: "x/m", claudeProfile: null });
   });
 });
 

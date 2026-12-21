@@ -8,7 +8,7 @@ import { availabilityRegistry, engineInstalledWhereRun } from "./availability-re
 import { rerouteAtCreation, type RerouteChoice } from "./fallback-reroute.js";
 import { logger } from "../shared/logger.js";
 import { reroutedSessionMeta } from "./engine-override-window.js";
-import { runsOnlyOnClaude } from "./scoped-engine.js";
+import { isDepartmentScopedEmployee } from "./scoped-engine.js";
 import { startsOnPreferredEngine } from "./session-fallback.js";
 import type { SessionFallbackMode } from "../shared/session-fallback-config.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
@@ -52,12 +52,12 @@ function startScope(destination: string | undefined): { scoped: false; remote: b
  * Whether the session starts where it prefers whatever its engine's health says: the caller named an engine or a model,
  * a local named Claude profile (FR-056: its own account, its rate limit walks its own chain; a pinned account is the
  * session's own, so a named login is no reason to start it where it is), a department-scoped employee (it runs only on
- * claude, and a rate limit then moves it between claude accounts only), or a fallback mode that waits out a limit.
+ * claude or opencode, and a rate limit then moves it along its chain on those engines only), or a fallback mode that waits out a limit.
  */
 function startsWherePreferred(config: HundredfoldConfig, preference: NewSessionEnginePreference, preferred: EngineName, pin: AccountPin): boolean {
   const named = preference.engine !== undefined || preference.model !== undefined;
   const ownAccount = preferred === "claude" && resolveEmployeeClaudeProfile(preference.employee) !== null && pin.accountPick === undefined;
-  return named || ownAccount || runsOnlyOnClaude(preference.employee?.name) || startsOnPreferredEngine(config, preference.fallbackMode);
+  return named || ownAccount || isDepartmentScopedEmployee(preference.employee?.name) || startsOnPreferredEngine(config, preference.fallbackMode);
 }
 
 /**

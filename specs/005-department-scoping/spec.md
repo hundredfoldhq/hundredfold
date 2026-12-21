@@ -650,18 +650,60 @@ scoped agent; D is that session's binding)
   FR-061, so a scoped session never retries or attaches in `$HUNDREDFOLD_HOME`. A grep test fails on
   any `cwd: HUNDREDFOLD_HOME` at a session-spawn site outside an allow-list. The allow-list covers the
   ssh process's own local cwd (`packages/hundredfold/src/engines/claude-interactive.ts:3102`, `:3240`)
-  and engines a scoped agent cannot use (opencode, pi).
-- **FR-026a**: **No engine substitute for a scoped session.** Another engine cannot use the stage
-  dir's Claude layout, and in `$HUNDREDFOLD_HOME` it would read the company `AGENTS.md`. So a scoped
-  session MUST skip engine entries in any fallback chain, its account's own (FR-079) or
-  `engines.claude.fallback`, and accept only Claude-account entries. With none left, it waits
-  for its reset. Until Phase 6, a scoped session skips engine fallback entirely. This applies
-  to remote scoped sessions too, and takes precedence over FR-056's remote inheritance.
-- **FR-026**: In v1 a scoped agent MUST use the `claude` engine, because the stage dir uses
-  Claude's layout (`CLAUDE.md`, `.claude/skills/`). It MAY run locally or on a remote host
-  (D5). Validation refuses another engine and says why. A scoped agent with a `remoteHost`
+  and engines a scoped agent cannot use (pi and the others FR-026 refuses). A scoped session on
+  opencode takes the same cwd from the same helper, and its engine refuses the turn when that cwd
+  is not the stage dir (FR-026).
+- **FR-026a**: **A scoped session's substitutes stay on the engines it may use.** One list
+  decides it, the same one FR-026 holds an agent to: `claude` and `opencode`
+  (`SCOPED_ENGINES`, `packages/hundredfold/src/shared/scoped-engines.ts`). Any other engine cannot
+  use the stage dir, and in `$HUNDREDFOLD_HOME` it would read the company `AGENTS.md`. So a scoped
+  session MUST skip entries on any other engine in any fallback chain, its account's own (FR-079),
+  `engines.claude.fallback`, or its employee's, and takes Claude-account entries and entries on
+  opencode (an opencode account, or a model on a provider an opencode account declares, OpenRouter
+  among them) in the order they are written. Each skipped entry is reported as `scoped`. Every link
+  keeps the session's department binding and its stage dir (FR-020b); an opencode link is
+  confined as FR-026 says. With none left, the session waits for its reset. This applies to remote
+  scoped sessions too, and takes precedence over FR-056's remote inheritance; a scoped opencode
+  session does not run on a remote host until its remote staging exists, so a remote scoped session
+  still takes only what runs on its host.
+- **FR-026**: A scoped agent MUST use the `claude` or the `opencode` engine; validation refuses
+  another and says why (the refusal names both). The stage dir uses Claude's layout
+  (`CLAUDE.md`, `.claude/skills/`), which opencode is given by path. A scoped agent MAY run
+  locally or on a remote host (D5) when it is on claude. A scoped agent with a `remoteHost`
   is refused until Phase 5 has merged, because before then its session would run in
   `remoteCwd` with the company home linked in. The refusal names the reason.
+
+  **A scoped opencode session** (Phase 6 note) runs on the gateway's own machine, on OpenCode 2
+  2.0.32 or newer (the release whose loader this was verified against) in server mode, and is
+  confined as follows. A scoped opencode agent with a `remoteHost` is refused at org load, with
+  the reason, until its remote staging exists.
+  - **Instructions and skills by path, never by discovery.** The server's staged config names the
+    stage dir's `CLAUDE.md` (`instructions`) and `.claude/skills` (`skills`) by absolute path.
+    No second instruction file is written.
+  - **Discovery off.** opencode finds configuration in the system folder, its config home, the
+    home directory's `.claude` and `.agents`, and every ancestor of its cwd. The server starts with
+    `OPENCODE_DISABLE_PROJECT_CONFIG=1` and `OPENCODE_DISABLE_CLAUDE_CODE=1`, a per-session
+    `XDG_CONFIG_HOME` that links every entry of the real config home except an empty `opencode`
+    folder (so `git`, `gh` and the like keep their configuration), and `OPENCODE_TEST_HOME`
+    pointing at an empty folder, so `~/.agents` and `~/.claude` load nothing. `HOME` and
+    `XDG_DATA_HOME` stay real: opencode's sign-ins and database are shared, as Claude's login is for
+    a scoped Claude session. Inherited `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG_CONTENT` and
+    `OPENCODE_PERMISSION` are dropped. The terminal view's client gets the same environment.
+  - **Fail closed by read-back.** Before the first prompt the gateway reads back from the server
+    its MCP servers, its skills, its configuration sources and its plugins, and refuses the turn,
+    stopping the server, when any is outside the department's set (the confined MCP set; the
+    department's staged skills and opencode's two built-in ones; the staged config file, the
+    session's empty config folder and Hundredfold's own deny rules; the plugins Hundredfold
+    staged). A turn is never run as a plain `opencode run` instead. The instruction files the
+    model is given are not exposed by the server's API: they rest on the switches above and
+    the version floor, and a live probe against the real binary checks them.
+  - **Mode and version.** A scoped opencode turn is refused on a binary below the floor and in
+    `run` mode, with the reason; the employee still loads, and `doctor` names the problem.
+  - **Keys.** The server's environment comes from the scoped allow-list, so provider keys in the
+    gateway's environment are not inherited. An account's key reaches it only through a declared
+    `engines.opencode.accounts` entry its session may use, or a sign-in made through opencode.
+  - **Tools.** The MCP set and the `hundredfold` tools are confined as for a Claude session
+    (`resolveEngineRunMcp`: the built-in server and the department's allow-listed ones).
 - **FR-027**: A department MAY carry a skill allow-list. Of the company skills, a scoped
   session is offered only the allow-listed ones, through:
   - copies in the stage dir;
@@ -1071,7 +1113,7 @@ lists the ten places that assume one account.
     - the profile resolver (FR-051) honours an active account override until its `until`, then
       hands the session back to its own account;
   - a scoped session's substitute keeps its stage dir (FR-020b) and binding, and only
-    Claude-account entries apply to it (FR-026a);
+    Claude-account and opencode entries apply to it (FR-026a);
   - putting `claude:<name>` in `engines.claude.fallback` moves the default account's
     sessions, including unscoped company sessions, onto that account when the default is
     limited. The docs say so;

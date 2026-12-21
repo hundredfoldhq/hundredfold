@@ -131,8 +131,8 @@ describe("listSwitchTargets", () => {
     expect(claude.health.state).toBe("ok");
   });
 
-  it("lists claude only for a department-scoped session, and no profiles for a remote agent's", () => {
-    expect(listSwitchTargets(config, session({ employee: "lab-dev" })).engines.map((e) => e.name)).toEqual(["claude"]);
+  it("lists claude and opencode only for a department-scoped session, and no profiles for a remote agent's", () => {
+    expect(listSwitchTargets(config, session({ employee: "lab-dev" })).engines.map((e) => e.name)).toEqual(["claude", "opencode"]);
     const remote = listSwitchTargets(config, session({ employee: "far-dev" }));
     expect(remote.engines.find((e) => e.name === "claude")!.profiles).toBeUndefined();
   });
