@@ -187,9 +187,15 @@ describe("secret shapes the first rules missed", () => {
   });
 
   it("finds a secret of each shape across a chunk cut", () => {
-    for (const [, input, secret] of shapes) {
+    // Grep lines are left out: their prefix is read only within 200 characters of the line start, which a
+    // single long line passes whatever the cut does. Their shapes are tested on their own above.
+    // A bearer header is the case that needs the seam: its cut can fall between the scheme and the token.
+    const cuts: Array<[string, string, string]> = [...shapes.filter(([name]) => !/grep/.test(name)), ["a bearer header", "Authorization: Bearer fixture-bearer", "fixture-bearer"]];
+    for (const [, input, secret] of cuts) {
       for (let offset = 32_768 - input.length - 2; offset <= 32_768 + 2; offset++) {
-        const text = `${"a".repeat(Math.max(0, offset))}\n${input}\n${"b".repeat(40_000)}`;
+        // No spaces or line breaks in the filler, so the cut can fall inside the shape: `|` is no word
+        // character and no cut point, so the shape still starts a word.
+        const text = `${"a".repeat(Math.max(0, offset))}|${input}|${"b".repeat(40_000)}`;
         expect(redactLargeText(text), `offset ${offset}`).not.toContain(secret);
       }
     }
@@ -203,7 +209,7 @@ describe("secret shapes the first rules missed", () => {
   });
 
   it("runs a quoted value to its closing quote, or to its line's end when it never closes", () => {
-    expect(redactText('API_TOKEN="open\nnext line')).toBe('API_TOKEN="[REDACTED]\nnext line');
+    expect(redactText('API_TOKEN="open\nnext line')).toBe("API_TOKEN=[REDACTED]\nnext line");
     expect(redactText(`API_TOKEN="${"w ".repeat(2_000)}"`)).toBe('API_TOKEN="[REDACTED]"');
     expect(redactLargeText(`${"a".repeat(32_700)} API_TOKEN="${"w ".repeat(300)}" tail`)).not.toContain("w w w w w w w w");
   });
@@ -216,5 +222,51 @@ describe("secret shapes the first rules missed", () => {
       redactLargeText(unit.repeat(Math.ceil(1_000_000 / unit.length)));
     }
     expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe("a value word that runs past its quotes", () => {
+  // The value continues after a closing quote; every byte of the word must go.
+  const leaks = [
+    'API_TOKEN=""fixture-leak',
+    'API_KEY="""fixture-leak"""',
+    "API_KEY='''fixture-leak'''",
+    'API_TOKEN="abc"fixture-leak',
+    "PASSWORD='abc'\\''fixture-leak'",
+    "password='ab''fixture-leak'",
+    'API_TOKEN="$PFX"fixture-leak',
+  ];
+
+  for (const input of leaks) {
+    it(`redacts the whole word of ${JSON.stringify(input)}`, () => {
+      expect(redactText(input)).not.toContain("fixture-leak");
+      expect(redactLargeText(input)).not.toContain("fixture-leak");
+    });
+  }
+
+  it("keeps the quotes only when the word is exactly one quoted string", () => {
+    expect(redactText('API_TOKEN="abc" next')).toBe('API_TOKEN="[REDACTED]" next');
+    expect(redactText('API_TOKEN="abc"fixture-leak next')).toBe("API_TOKEN=[REDACTED] next");
+  });
+
+  it("leaves an empty pair that ends its word as it is", () => {
+    expect(redactText('API_TOKEN="" next')).toBe('API_TOKEN="" next');
+    expect(redactText("API_TOKEN=''")).toBe("API_TOKEN=''");
+  });
+});
+
+describe("a quote that closes an outer string is not a value's opening quote", () => {
+  it("leaves a grep pattern and a call's string as they are", () => {
+    expect(redactText('grep "TOKEN=" .env && echo done')).toBe('grep "TOKEN=" .env && echo done');
+    expect(redactText('if line.startswith("API_KEY="):  # c')).toBe('if line.startswith("API_KEY="):  # c');
+  });
+});
+
+describe("a long JSON string value", () => {
+  it("is redacted without overflowing the regex stack, and a plain one is left alone", () => {
+    const long = "a".repeat(16_000_000);
+    expect(() => redactText(`{"note":"${long}"}`)).not.toThrow();
+    expect(redactText(`{"note":"${long}"}`)).toBe(`{"note":"${long}"}`);
+    expect(redactText(`{"token":"${long}"}`)).toBe('{"token":"[REDACTED]"}');
   });
 });

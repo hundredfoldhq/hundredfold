@@ -22,17 +22,42 @@ export function redactJson<T>(value: T): T {
  * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
  * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
  */
-const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|pwd|apikey|privatekey|auth)$/i;
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|apikey|privatekey|auth)$/i;
 
 function isSecretJsonKey(key: string): boolean {
   return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
 }
 
 /**
- * `"key": "value"` in text, also as it sits inside an escaped JSON string (`\"key\":\"value\"`).
- * The value stops before the next unescaped quote, which is left for the next match to start at.
+ * The head of `"key": "value"` in text, also as it sits inside an escaped JSON string (`\"key\":\"value\"`).
+ * The value is found by `jsonValueEnd`, in code: a pattern that repeats a group over a long value
+ * overflows the regex engine's stack.
  */
-const JSON_STRING_PAIR = /(\\?"([A-Za-z0-9_.-]{1,64})\\?"\s*:\s*\\?")((?:\\(?!")|[^"\\])+)(?=\\?")/g;
+const JSON_PAIR_HEAD = /\\?"([A-Za-z0-9_.-]{1,64})\\?"\s*:\s*\\?"/g;
+
+/** Where a JSON string value that starts at `from` ends: at its quote, or at the escaped quote of an escaped string. */
+function jsonValueEnd(text: string, from: number): number {
+  for (let i = from; i < text.length; i += 1) {
+    if (text[i] === '"') return i;
+    if (text[i] === "\\" && text[i + 1] === '"') return i;
+  }
+  return text.length;
+}
+
+/** Replaces the value of every pair whose key is a secret key, in text and in escaped text alike. */
+function redactJsonPairs(text: string): string {
+  let out = "";
+  let last = 0;
+  for (let m = JSON_PAIR_HEAD.exec(text); m; m = JSON_PAIR_HEAD.exec(text)) {
+    const valueStart = m.index + m[0].length;
+    const valueEnd = jsonValueEnd(text, valueStart);
+    JSON_PAIR_HEAD.lastIndex = valueEnd;
+    if (valueEnd === valueStart || !isSecretJsonKey(m[1])) continue;
+    out += `${text.slice(last, valueStart)}[REDACTED]`;
+    last = valueEnd;
+  }
+  return out + text.slice(last);
+}
 
 /**
  * Where a quoted value that opens just before `from` ends: at its closing quote, else at the end of
@@ -43,17 +68,51 @@ function quotedValueEnd(text: string, from: number, quote: string): number {
   while (i < text.length) {
     const c = text[i];
     if (c === quote || c === "\n") return i;
-    i += c === "\\" ? 2 : 1;
+    i += c === "\\" && quote === '"' ? 2 : 1;
   }
   return text.length;
+}
+
+/**
+ * End of the shell word that starts at `from`. Whitespace outside quotes ends it, and a quoted run is
+ * taken whole, so `"ab"cd` and `'a'\''b'` are each one word. A quote left open runs to its line's end.
+ */
+function shellWordEnd(text: string, from: number): number {
+  let i = from;
+  while (i < text.length && !/\s/.test(text[i])) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      const close = quotedValueEnd(text, i + 1, c);
+      i = close < text.length && text[close] === c ? close + 1 : close;
+    } else {
+      i += 1;
+    }
+  }
+  return i;
+}
+
+/**
+ * The part of an assignment's value to replace, as `[from, to)`, or undefined when there is nothing
+ * to replace. A value that is exactly one quoted string keeps its quotes; an empty pair stays as it is,
+ * and so does a quote just before the name, which closes a string (`grep "TOKEN=" file`).
+ */
+function secretSpan(text: string, nameStart: number, valueStart: number): [number, number] | undefined {
+  const quote = text[valueStart];
+  const quoted = quote === '"' || quote === "'";
+  if (quoted && text[nameStart - 1] === quote) return undefined;
+  const end = shellWordEnd(text, valueStart);
+  if (end === valueStart) return undefined;
+  const single = quoted && end - valueStart >= 2 && text[end - 1] === quote && quotedValueEnd(text, valueStart + 1, quote) === end - 1;
+  if (!single) return [valueStart, end];
+  return end - valueStart === 2 ? undefined : [valueStart + 1, end - 1];
 }
 
 /**
  * `NAME=value` where the name holds a secret word, of any length. The name is matched on its own
  * and tested in code (`[A-Z0-9_]*KEYWORD[A-Z0-9_]*` backtracks quadratically on one long word),
  * and only a secret's value is consumed: a plain pair in front of a secret one (`a=1&token=x`)
- * must not swallow it. A quoted value (`NAME="two words"`) runs to its closing quote, or to the
- * end of its line, so none of it survives past its first word.
+ * must not swallow it. The value is the whole shell word that follows, so `NAME="two words"` and
+ * `NAME="abc"tail` are each taken to their end.
  */
 function redactAssignments(text: string): string {
   let out = "";
@@ -61,20 +120,10 @@ function redactAssignments(text: string): string {
   for (const m of text.matchAll(/\b([A-Z0-9_]+)(\s*=\s*)/gi)) {
     const valueStart = m.index + m[0].length;
     if (valueStart < last || !ENV_SECRET_NAME.test(m[1])) continue;
-    const quote = text[valueStart];
-    if (quote === '"' || quote === "'") {
-      const end = quotedValueEnd(text, valueStart + 1, quote);
-      if (end > valueStart + 1) {
-        out += `${text.slice(last, valueStart + 1)}[REDACTED]`;
-        last = end;
-      }
-      continue;
-    }
-    let valueEnd = valueStart;
-    while (valueEnd < text.length && !/\s/.test(text[valueEnd])) valueEnd += 1;
-    if (valueEnd === valueStart) continue;
-    out += `${text.slice(last, valueStart)}[REDACTED]`;
-    last = valueEnd;
+    const span = secretSpan(text, m.index, valueStart);
+    if (!span) continue;
+    out += `${text.slice(last, span[0])}[REDACTED]`;
+    last = span[1];
   }
   return out + text.slice(last);
 }
@@ -95,8 +144,7 @@ export function redactText(input: string): string {
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
   s = s.replace(/\b([a-z][a-z0-9+.-]{0,31}:\/\/)([^\s/@:]+):([^\s/@]+)@/gi, "$1$2:[REDACTED]@");
-  s = s.replace(JSON_STRING_PAIR, (whole, head: string, key: string) =>
-    isSecretJsonKey(key) ? `${head}[REDACTED]` : whole);
+  s = redactJsonPairs(s);
   // `[ \t]*`, not `\s*`: a run of blank lines must not be matched from every one of its starts.
   s = s.replace(/^([ \t]*)([\w.-]+)([ \t]*:[ \t]*)[^\n#]+/gim, (whole, indent: string, name: string, colon: string) =>
     !/^authorization\b/i.test(name) && SECRET_KEY_RE.test(name) ? `${indent}${name}${colon}[REDACTED]` : whole);
@@ -133,18 +181,75 @@ function redactPrivateKeys(text: string): string {
   }
 }
 
+/** How far past a chunk's end a cut is looked for when nothing before the end is a cut point. */
+const REDACT_CUT_REACH = REDACT_CHUNK * 8;
+/** Characters that cannot sit inside a value, so a cut after one is safe in compact JSON and minified output. */
+const CUT_DELIMITERS = new Set([",", "}", "]", "&", ";"]);
+
+interface CutPoints {
+  newline: number;
+  space: number;
+  delimiter: number;
+  /** The last cut point up to the chunk's end, of any kind. */
+  any: number;
+  /** The first cut point past the chunk's end. */
+  after: number;
+}
+
+/** What kind of cut point `text[i]` is, or "" when it is none. */
+function cutKind(text: string, i: number): string {
+  const c = text[i];
+  if (c === "\n") return "nl";
+  if (c === " " || c === "\t") {
+    // `name: value` and `NAME= value` keep their value with the name: a cut after the separator splits them.
+    return text[i - 1] === ":" || text[i - 1] === "=" ? "" : "sp";
+  }
+  return CUT_DELIMITERS.has(c) ? "dl" : "";
+}
+
+/** The cut points from `from`. A quoted run is jumped whole, so a point inside a quoted value is not one. */
+function cutPoints(text: string, from: number, limit: number, reach: number): CutPoints {
+  const cuts: CutPoints = { newline: -1, space: -1, delimiter: -1, any: -1, after: -1 };
+  for (let i = from; i < reach; i += 1) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      // Stop at the closing quote, or at the line break that ends an unclosed quote, which is a cut point of its own.
+      const end = quotedValueEnd(text, i + 1, c);
+      i = text[end] === c ? end : end - 1;
+      continue;
+    }
+    const kind = cutKind(text, i);
+    if (!kind) continue;
+    const p = i + 1;
+    if (p > limit) {
+      cuts.after = p;
+      break;
+    }
+    cuts.any = p;
+    if (kind === "nl") cuts.newline = p;
+    else if (kind === "sp") cuts.space = p;
+    else cuts.delimiter = p;
+  }
+  return cuts;
+}
+
+/**
+ * Where a chunk ends: after a line break, a space or a delimiter, the nearest to its end. A cut is
+ * never taken inside a quoted value, since the seam sees only the redacted half of a value it splits.
+ * Where there is no cut point before the end, the first one after it is taken, and failing that the
+ * end itself.
+ */
 function cutAt(text: string, from: number): number {
   const limit = Math.min(from + REDACT_CHUNK, text.length);
   if (limit === text.length) return limit;
-  const window = text.slice(Math.max(from, limit - REDACT_CUT_WINDOW), limit);
-  const start = limit - window.length;
-  const newline = window.lastIndexOf("\n");
-  if (newline >= 0) return start + newline + 1;
-  const space = Math.max(window.lastIndexOf(" "), window.lastIndexOf("\t"));
-  if (space >= 0) return start + space + 1;
-  // Compact JSON, minified output and base64 have neither: cut after the last delimiter that cannot sit inside a value.
-  const delimiter = Math.max(window.lastIndexOf(","), window.lastIndexOf("}"), window.lastIndexOf("]"), window.lastIndexOf("&"), window.lastIndexOf(";"));
-  return delimiter >= 0 ? start + delimiter + 1 : limit;
+  const reach = Math.min(text.length, from + REDACT_CUT_REACH);
+  const cuts = cutPoints(text, from, limit, reach);
+  const windowStart = limit - REDACT_CUT_WINDOW;
+  // Compact JSON, minified output and base64 have neither a line break nor a space: a delimiter serves.
+  for (const p of [cuts.newline, cuts.space, cuts.delimiter]) if (p >= windowStart) return p;
+  if (cuts.any >= 0) return cuts.any;
+  if (cuts.after >= 0) return cuts.after;
+  return reach === text.length ? text.length : limit;
 }
 
 /**

@@ -315,3 +315,19 @@ describe("secret shapes in a call's stored detail", () => {
     }
   });
 });
+
+describe("a value word that runs past its quotes, in the stored detail", () => {
+  const leaks = ['API_TOKEN=""fixture-leak', 'API_KEY="""fixture-leak"""', 'API_TOKEN="abc"fixture-leak', "PASSWORD='abc'\\''fixture-leak'"];
+
+  it("keeps the leaked tail out of the start, end and whole copies", () => {
+    for (const leak of leaks) {
+      expect(JSON.stringify(toolStartParts({ command: leak }))).not.toContain("fixture-leak");
+      const end = toolEndParts({ input: { command: leak }, output: leak });
+      expect(JSON.stringify(end)).not.toContain("fixture-leak");
+      // A card that is cut keeps a whole copy: the long output makes one here.
+      const cut = toolEndParts({ input: { command: leak }, output: `${"z".repeat(TOOL_OUTPUT_MAX + 10)}\n${leak}` });
+      expect(cut.toolFull).toBeDefined();
+      expect(JSON.stringify(cut)).not.toContain("fixture-leak");
+    }
+  });
+});
