@@ -288,3 +288,30 @@ describe("the whole of a call, kept when its card was cut", () => {
     expect(toolEndDetail({ output: "q".repeat(5_000) })).not.toHaveProperty("full");
   });
 });
+
+describe("secret shapes in a call's stored detail", () => {
+  const shapes = [
+    '{"access_token":"fixture-one"}',
+    '{"data":"{\\"token\\":\\"fixture-two\\"}"}',
+    'API_TOKEN="two words fixture-three"',
+    "file:3:password: fixture-four",
+  ];
+  const secrets = ["fixture-one", "fixture-two", "fixture-three", "fixture-four"];
+
+  it("redacts each shape in a call's input at its start and in its output at its end", () => {
+    for (const [i, shape] of shapes.entries()) {
+      const start = toolStartParts({ command: shape });
+      expect(JSON.stringify(start)).not.toContain(secrets[i]);
+      const end = toolEndParts({ input: { command: shape }, output: shape });
+      expect(JSON.stringify(end)).not.toContain(secrets[i]);
+      expect(JSON.stringify(end.toolDetail)).toContain("[REDACTED]");
+    }
+  });
+
+  it("redacts each shape in a whole call kept when its card was cut", () => {
+    for (const [i, shape] of shapes.entries()) {
+      const end = toolEndParts({ input: { command: shape }, output: `${"x".repeat(TOOL_OUTPUT_MAX + 10)}\n${shape}` });
+      expect(JSON.stringify(end.toolFull)).not.toContain(secrets[i]);
+    }
+  });
+});

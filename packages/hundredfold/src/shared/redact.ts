@@ -19,10 +19,41 @@ export function redactJson<T>(value: T): T {
 }
 
 /**
+ * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
+ * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
+ */
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|pwd|apikey|privatekey|auth)$/i;
+
+function isSecretJsonKey(key: string): boolean {
+  return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
+}
+
+/**
+ * `"key": "value"` in text, also as it sits inside an escaped JSON string (`\"key\":\"value\"`).
+ * The value stops before the next unescaped quote, which is left for the next match to start at.
+ */
+const JSON_STRING_PAIR = /(\\?"([A-Za-z0-9_.-]{1,64})\\?"\s*:\s*\\?")((?:\\(?!")|[^"\\])+)(?=\\?")/g;
+
+/**
+ * Where a quoted value that opens just before `from` ends: at its closing quote, else at the end of
+ * its line. Each call covers only text no later call will scan again, so a line costs one pass.
+ */
+function quotedValueEnd(text: string, from: number, quote: string): number {
+  let i = from;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === quote || c === "\n") return i;
+    i += c === "\\" ? 2 : 1;
+  }
+  return text.length;
+}
+
+/**
  * `NAME=value` where the name holds a secret word, of any length. The name is matched on its own
  * and tested in code (`[A-Z0-9_]*KEYWORD[A-Z0-9_]*` backtracks quadratically on one long word),
  * and only a secret's value is consumed: a plain pair in front of a secret one (`a=1&token=x`)
- * must not swallow it.
+ * must not swallow it. A quoted value (`NAME="two words"`) runs to its closing quote, or to the
+ * end of its line, so none of it survives past its first word.
  */
 function redactAssignments(text: string): string {
   let out = "";
@@ -30,6 +61,15 @@ function redactAssignments(text: string): string {
   for (const m of text.matchAll(/\b([A-Z0-9_]+)(\s*=\s*)/gi)) {
     const valueStart = m.index + m[0].length;
     if (valueStart < last || !ENV_SECRET_NAME.test(m[1])) continue;
+    const quote = text[valueStart];
+    if (quote === '"' || quote === "'") {
+      const end = quotedValueEnd(text, valueStart + 1, quote);
+      if (end > valueStart + 1) {
+        out += `${text.slice(last, valueStart + 1)}[REDACTED]`;
+        last = end;
+      }
+      continue;
+    }
     let valueEnd = valueStart;
     while (valueEnd < text.length && !/\s/.test(text[valueEnd])) valueEnd += 1;
     if (valueEnd === valueStart) continue;
@@ -55,10 +95,16 @@ export function redactText(input: string): string {
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
   s = s.replace(/\b([a-z][a-z0-9+.-]{0,31}:\/\/)([^\s/@:]+):([^\s/@]+)@/gi, "$1$2:[REDACTED]@");
-  s = s.replace(/("(?:token|secret|password|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|auth)"\s*:\s*")[^"]+(")/gi, "$1[REDACTED]$2");
+  s = s.replace(JSON_STRING_PAIR, (whole, head: string, key: string) =>
+    isSecretJsonKey(key) ? `${head}[REDACTED]` : whole);
   // `[ \t]*`, not `\s*`: a run of blank lines must not be matched from every one of its starts.
   s = s.replace(/^([ \t]*)([\w.-]+)([ \t]*:[ \t]*)[^\n#]+/gim, (whole, indent: string, name: string, colon: string) =>
     !/^authorization\b/i.test(name) && SECRET_KEY_RE.test(name) ? `${indent}${name}${colon}[REDACTED]` : whole);
+  // The same rule after grep's `path:line:` (or `path-line-`, or a bare `line:`) prefix, which the rule
+  // above, anchored at the line start, cannot see past. Every count is bounded: unbounded, a run of
+  // `-123-` words backtracks the name at each of its starts.
+  s = s.replace(/^((?:\S{1,200}?[:-])?\d{1,9}[:-][ \t]*)([\w.-]{1,100})([ \t]*:[ \t]*)[^\n#]+/gm, (whole, prefix: string, name: string, colon: string) =>
+    !/^authorization\b/i.test(name) && SECRET_KEY_RE.test(name) ? `${prefix}${name}${colon}[REDACTED]` : whole);
   return s;
 }
 

@@ -157,3 +157,64 @@ describe("credentials in a URL", () => {
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 });
+
+describe("secret shapes the first rules missed", () => {
+  // Each shape with its value; the value must not survive either redactor.
+  const shapes: Array<[string, string, string]> = [
+    ["a JSON key whose last word is a secret word", '{"access_token":"fixture-one"}', "fixture-one"],
+    ["a camelCase JSON key ending in a secret word", '{"clientSecret": "fixture-two"}', "fixture-two"],
+    ["a JSON key with a dash", '{"x-api-key":"fixture-three"}', "fixture-three"],
+    ["JSON nested as an escaped string", '{"data":"{\\"token\\":\\"fixture-four\\"}"}', "fixture-four"],
+    ["a quoted assignment with a space in its value", 'API_TOKEN="two words fixture-five"', "fixture-five"],
+    ["a single-quoted assignment with a space", "API_TOKEN='two words fixture-six'", "fixture-six"],
+    ["a grep line with a path and line number", "file:3:password: fixture-seven", "fixture-seven"],
+    ["a grep context line with dashes", "file-3-password: fixture-eight", "fixture-eight"],
+    ["a grep line with a bare line number", "3:password: fixture-nine", "fixture-nine"],
+  ];
+
+  for (const [name, input, secret] of shapes) {
+    it(`redacts ${name}`, () => {
+      expect(redactText(input)).not.toContain(secret);
+      expect(redactLargeText(input)).not.toContain(secret);
+    });
+  }
+
+  it("keeps the shape around the value", () => {
+    expect(redactText('{"access_token":"fixture-one","id":"keep"}')).toBe('{"access_token":"[REDACTED]","id":"keep"}');
+    expect(redactText('{"data":"{\\"token\\":\\"fixture-four\\"}"}')).toBe('{"data":"{\\"token\\":\\"[REDACTED]\\"}"}');
+    expect(redactText('API_TOKEN="two words fixture-five" next')).toBe('API_TOKEN="[REDACTED]" next');
+    expect(redactText("file:3:password: fixture-seven")).toBe("file:3:password: [REDACTED]");
+  });
+
+  it("finds a secret of each shape across a chunk cut", () => {
+    for (const [, input, secret] of shapes) {
+      for (let offset = 32_768 - input.length - 2; offset <= 32_768 + 2; offset++) {
+        const text = `${"a".repeat(Math.max(0, offset))}\n${input}\n${"b".repeat(40_000)}`;
+        expect(redactLargeText(text), `offset ${offset}`).not.toContain(secret);
+      }
+    }
+  });
+
+  it("leaves plain text that only mentions such a word as it was", () => {
+    expect(redactText('{"author":"fixture-x","tokens":"5"}')).toBe('{"author":"fixture-x","tokens":"5"}');
+    expect(redactText("docs.md:3: passwords are hashed")).toBe("docs.md:3: passwords are hashed");
+    expect(redactText('MESSAGE="plain words"')).toBe('MESSAGE="plain words"');
+    expect(redactText('API_TOKEN=""')).toBe('API_TOKEN=""');
+  });
+
+  it("runs a quoted value to its closing quote, or to its line's end when it never closes", () => {
+    expect(redactText('API_TOKEN="open\nnext line')).toBe('API_TOKEN="[REDACTED]\nnext line');
+    expect(redactText(`API_TOKEN="${"w ".repeat(2_000)}"`)).toBe('API_TOKEN="[REDACTED]"');
+    expect(redactLargeText(`${"a".repeat(32_700)} API_TOKEN="${"w ".repeat(300)}" tail`)).not.toContain("w w w w w w w w");
+  });
+
+  it("takes linear time on one long unbroken run of each shape", () => {
+    const units = ['"access_token":"', 'API_TOKEN="', "file:3:password: ", "3:password:", '"token\\":\\"', "file:1:a:1:"];
+    const started = Date.now();
+    for (const unit of units) {
+      redactText(unit.repeat(Math.ceil(300_000 / unit.length)));
+      redactLargeText(unit.repeat(Math.ceil(1_000_000 / unit.length)));
+    }
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
