@@ -17,10 +17,16 @@ Calls made in planning, each with what was rejected. Any can be reversed; revers
    real `resolveDir`, so relative imports, other files and the app's `node_modules` resolve as written. In the browser
    build, `node:*` and `*.server.*` resolve as external and side-effect free (an `onResolve` returning
    `sideEffects: false`), so an import only removed code used drops out; nothing is refused at resolve time.
-4. **The check is on the output.** After the browser build, the metafile is read: any `*.server.*` input, any `node:` or
-   other bare import left in the output except `@hundredfold/app`, `react` and `react/jsx-runtime`, fails the load with
-   the importer chain (built from `metafile.inputs[*].imports`). A valid app whose server code imports `node:fs` or a
-   `.server` file loads; a page that really reaches one does not.
+4. **The check is on the output.** After the browser build, every import left in the output
+   (`metafile.outputs[*].imports`, static and dynamic) must be one of `@hundredfold/app`, `react` or `react/jsx-runtime`.
+   Anything else, a `.server` file (external, so never in `metafile.inputs`), a `node:` module or any other bare
+   specifier, fails the load. The chain is the shortest path from the entry to that import through
+   `metafile.inputs[*].imports`, using only input files that contributed to the output (`outputs[*].inputs`), since
+   `inputs` also lists imports that tree shaking dropped. A valid app whose server code imports `node:fs` or a `.server`
+   file loads; a page that really reaches one, directly, through another file or by dynamic `import()`, does not.
+   The same pass refuses a browser half that still references a removed export's name (`settings`, `skill`, `search`,
+   `webhooks`, `background`): acorn's scope walk of the spliced entry finds it, so it is a load error rather than a
+   throw in the browser.
 5. **Top-level statements.** A top-level statement of the entry or of a non-`.server` file that tree shaking cannot drop
    (a call, `const cfg = JSON.parse(...)`, anything with a possible side effect) is kept in **both** halves: esbuild cannot
    know it is server-only. That is the author's responsibility, stated in FR-008, the docs and the skill: gateway-only
@@ -54,7 +60,7 @@ the export and saying it must be written as a literal.
 | Export | Must be | Read as |
 |---|---|---|
 | `meta` | object literal of string literals | name, version, icon name |
-| `settings` | object literal of object literals whose values are literals | the settings schema |
+| `settings` | object literal of object literals whose values are literals (a signed number such as `-5` counts) | the settings schema |
 | `skill` | a string literal or a template literal with no `${}` | the skill text (or `SKILL.md`) |
 | shared handles | `export const x = shared.list('k')`, `shared.map('k')` or `shared.value('k', <JSON literal>)`, `shared` being the binding imported from `@hundredfold/app` | `{ key, kind }` and the initial value |
 | `commands` | array literal of object literals with literal `id`, `title`, `keywords` (`run` is any function) | palette entries |
@@ -97,7 +103,8 @@ thread. What happens when one call passes its deadline:
 | The background task | collateral: restarted at once on the fresh worker; does **not** count towards its 5 crash restarts |
 | A search answer | never stops the worker: past 300 ms its `signal` aborts and its answer is dropped for that query. It is still a call with the 30 s deadline |
 
-**Unstable app**: a worker terminated 5 times within 10 minutes, for any reason, puts the app in `error: unstable`; it
+**Unstable app**: 5 timeouts or crashes (a call past its deadline, an uncaught error exit, `resourceLimits` exceeded)
+within 10 minutes put the app in `error: unstable`; ending a worker for a rebuild, a disable or shutdown does not count. It
 starts no worker until it is edited or re-enabled. This bounds a background task or timer that loops on a fresh worker.
 
 **Edits overlap**: on a rebuild, new calls go at once to a new worker on the new code (the spec's edge case); the old
@@ -141,11 +148,20 @@ errors agents most often make). The repo's own oxlint config (not shipped; the a
 
 ## R5. Shared data
 
-**Decision**: table `app_shared (app_id, key, kind, value, updated_at)` plus `app_shared_version (app_id, version)`, the
-per-app counter (data-model.md). Every write is an
-op applied in one transaction: it validates the kind, applies the op to the stored value, bumps the app's version, and
-broadcasts `{ key, op, ..., version }` to the app's socket subscribers and its worker. List items carry gateway-made
-8-character ids. Size is checked on the stored JSON after the op (5 MB per app).
+**Decision**: a list is stored one row per item and a map one row per entry, so a write costs one item, not the
+whole key: `app_shared (app_id, key, kind, value)` holds each key's kind and, for a `value`, the value;
+`app_shared_items (app_id, key, item_id, pos, value, updated_at)` holds list items (sparse integer `pos`, a move takes the
+midpoint and renumbers the list in the same transaction only when no gap is left) and map entries (`item_id` is the map
+key); `app_shared_version (app_id, version, bytes)` holds the per-app counter and stored size (data-model.md). Every
+write is an op applied in one transaction: it validates the kind, applies the op to the affected row, bumps the version,
+adjusts `bytes` by the delta and refuses the op past 5 MB per app (one `value` at most 256 KB), then broadcasts
+`{ key, op, ..., version }` to the app's socket subscribers and its worker. List items carry gateway-made 8-character
+ids. The gateway keeps each loaded app's shared data parsed in memory, updated by the same ops, for snapshots.
+
+**Main-thread budget** (with R3): the main thread takes `ctx` requests from a per-app queue, round robin across apps, for
+at most 4 ms per loop turn, then yields with `setImmediate`. With per-item rows a write is a few small statements, so a
+turn applies many. T020 floods a 30,000-item list with 100,000 un-awaited `update`s while a second app's call completes
+and the event-loop delay stays under 50 ms at p99.
 
 **Rationale**: last write wins per item field is the spec's rule (Decision 3); versioned ops let a client detect a gap and
 reload, and keep updates small.
@@ -158,8 +174,10 @@ edits to different items).
 **Decision**: table `app_timers`. A single scheduler keeps one `setTimeout` for the earliest `armed` timer, re-armed on every
 insert, cancel and fire. Firing: set `status = 'firing'`, `fire_id` (stable for that firing), call the function in the
 app's worker, then `fired`; a throw also ends as `fired` with the error kept. At boot, `firing` rows re-fire with the same
-`fire_id`; overdue `armed` rows fire with `lateMs`. A disabled app's timers stay `armed` and are skipped until it is
-enabled.
+`fire_id`; overdue `armed` rows fire with `lateMs`. A timer due while its app cannot run (disabled, failing to load after
+an edit, unstable, or not yet built at boot) stays `armed` and is never dropped; it fires, with `lateMs`, as soon as the
+app can run again (spec Decision 11). A firing whose function no longer exists after an edit ends `fired` with that
+error.
 
 **Rationale**: meets "within 1 second" without a sweep; at-least-once with a stable id (spec Decision 11).
 
@@ -228,8 +246,10 @@ sessions (a second way to reach a model, with its own keys and accounting).
 type are refused with the key and the reason; `number` checks `min`/`max`; `url` must parse. Values are stored under
 `apps.settings.<id>` in `config.yaml` through the existing atomic save. `GET /api/apps/<id>/settings` returns, per key,
 the value, or for a `secret` only `{ set: boolean, envRef?: "VAR" }`; a save that leaves a secret out keeps it.
-`GET /api/config` redacts the whole `apps.settings` subtree (its key-name redaction, `config-payload.ts:13`, would miss a
-secret called `printerPin`). Workers get resolved values (`${VAR}` expanded, `G/shared/env-ref.ts:20`).
+`GET /api/config` **omits** `apps.settings` from the document it serves: its key-name redaction (`config-payload.ts:13`)
+would miss a secret called `printerPin`, and a redacted value would be written back as `"***"` by the next whole-document
+save (`deepMerge`, `config-payload.ts:107`, keeps stored values only for secret-looking keys). An omitted subtree is kept
+as stored. Workers get resolved values (`${VAR}` expanded, `G/shared/env-ref.ts:20`).
 
 **Delete data** (`DELETE /api/apps/<id>/data`, `hundredfold app <id> purge --yes`) deletes the app's rows in every
 `app_*` table and its data directory; it does not touch the folder or config.
@@ -241,3 +261,17 @@ secret called `printerPin`). Workers get resolved values (`${VAR}` expanded, `G/
 for `ctx.host.notify`. The list response carries each app's `build` (a hash of its browser bundle). On `apps:changed`
 the dashboard refetches the list; an open view whose `build` changed re-imports `client.js?build=<hash>` and remounts
 inside its error boundary. Shared data lives in the gateway, so the view comes back with its state (SC-002).
+
+## R14. Cleaning an app's SVG icon
+
+Neither package has an SVG or HTML sanitizer, and regexes are not one.
+
+**Decision**: the gateway serves `icon.svg` as bytes only: at most 16 KB (else 404 and a warning on the app's row),
+`Content-Type: image/svg+xml`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and
+`X-Content-Type-Options: nosniff`, so opening it directly runs nothing. The dashboard cleans it before drawing it inline:
+`DOMParser` (`image/svg+xml`), then a walk that keeps only allowlisted elements (`svg`, `g`, `path`, `circle`, `ellipse`,
+`line`, `polyline`, `polygon`, `rect`, `title`, `desc`, `defs`, `clipPath`, `mask`, `linearGradient`, `radialGradient`,
+`stop`, `use`) and allowlisted presentation and geometry attributes; every `on*` attribute, `style` and `class`, and any
+`href`/`xlink:href` that is not a local `#id`, are dropped; a parse error draws the fallback icon. The cleaned tree is
+re-serialised and drawn in `currentColor`. Tests (T028): `<script>`, `onload`, `foreignObject`, an external and a
+`javascript:` `href`, a `<style>` element, oversize, malformed XML.

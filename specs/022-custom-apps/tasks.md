@@ -30,15 +30,19 @@ exports and the literal description.
       debounce, ignoring `node_modules`, `.git`; any file change in a folder rebuilds that app only.
 - [ ] T003 [A] `G/apps/build.ts` (research R1): strip, acorn parse, splice the browser and gateway entries by node offsets,
       bundle each with esbuild from contents with the real `resolveDir`; in the browser build `node:*` and `*.server.*`
-      external and side-effect free; then the metafile check of the browser output (any `.server` input, any bare import
-      but `@hundredfold/app`, `react`, `react/jsx-runtime`) with the importer chain. Load errors for a non-literal or
+      external and side-effect free; then the metafile check of the browser output: every import left in
+      `outputs[*].imports` (static or dynamic) other than `@hundredfold/app`, `react`, `react/jsx-runtime` fails the load,
+      with the chain through inputs that contributed to the output; a browser half still referencing a removed export's
+      name is a load error. Load errors for a non-literal or
       re-exported `server` and a re-exported default. Cache by the stamps of every input file; `build` hash per browser
       half.
 - [ ] T004 [P] [A] Tests for T003, asserting on bundle contents and error chains, not formatting: a server body referenced
-      from the page; a `.server` file reached through two hops (refused); server code importing `node:fs` and a `.server`
+      from the page; a `.server` file reached directly, through two hops and by dynamic
+      `import()` (each refused, with its chain); server code importing `node:fs` and a `.server`
       file (loads, neither in the browser output); a top-level helper only the server uses (dropped); a server-only
       top-level call (kept in both halves, documented); `export { x as default }`; a re-exported `server` (load error);
-      an internal function referenced from the page (no stub); TypeScript-only syntax.
+      an internal function referenced from the page (no stub); a page reading `settings` (load
+      error); TypeScript-only syntax.
 - [ ] T005 [A] `G/apps/describe.ts` (research R1a): read `meta`, `settings`, `skill`/`SKILL.md` (both is an error), shared
       handles, `commands`, `webhooks` and `server` members as literals, else a load error naming the export; help from
       leading doc comments; `input` sliced from the original source through the transform's source map, same-file type
@@ -60,9 +64,11 @@ call work; `client.js` contains no server function body; a `while(true)` functio
 - [ ] T008 [A] `G/apps/worker-host.ts` and `G/apps/worker/entry.ts` (research R3): a Worker per app with
       `resourceLimits`, lazy start, a message protocol for calls and `ctx` requests, concurrent calls with a 30 s
       deadline on the main thread, the termination table (other calls `worker-stopped`; collateral timer and background
-      hooks for phases 4 and 5 as callbacks), unstable after 5 stops in 10 minutes, overlapping old and new workers on a
+      hooks for phases 4 and 5 as callbacks), unstable after 5 timeouts or crashes in 10 minutes (rebuild, disable and
+      shutdown do not count), overlapping old and new workers on a
       rebuild, stop on disable and shutdown (5 s). Back-pressure: 256 unacknowledged `ctx` requests, 10,000 waiting,
-      then `backpressure`. The `ctx` for this phase: `app`, `caller`, `settings` (resolved), `log`, `storage`, `host`
+      then `backpressure`; on the main thread a per-app request queue served round robin for at most 4 ms a loop turn,
+      then `setImmediate` (research R5). The `ctx` for this phase: `app`, `caller`, `settings` (resolved), `log`, `storage`, `host`
       (verbs moved from `G/plugins/host/` into `G/apps/host/`, plugins importing them from there until phase 9, `notify`
       as `notify(message, level)`), `server`. The worker entry is built by the package build; the host takes its path.
 - [ ] T009 [P] [A] Tests for T008 against real workers (entry built in a vitest `globalSetup`): a call returns; a throw fails
@@ -70,13 +76,14 @@ call work; `client.js` contains no server function body; a `while(true)` functio
       app's call completes, and a concurrent call on the same app fails `worker-stopped` and is not re-run; a rebuild
       mid-call finishes the old call on old code while a new call runs new code; 100,000 un-awaited writes keep the main
       thread's event-loop delay under 50 ms at p99 and end in `backpressure` or completion, not unbounded memory; 5
-      stops in 10 minutes mark the app unstable.
+      timeouts in 10 minutes mark the app unstable, and 10 rebuilds in a minute do not.
 - [ ] T010 [A] `G/gateway/apps-api.ts` (contracts §9, research R10): list, describe, call (caller kind and session id from
-      headers; internal and unknown 404 alike), enabled, `client.js?build=`, `assets/`, `icon.svg` (cleaned, FR-027),
+      headers; internal and unknown 404 alike), enabled, `client.js?build=`, `assets/`, `icon.svg` (bytes, 16 KB cap and the headers
+      of research R14; cleaning is the dashboard's, T023),
       settings GET/PUT (research R12: validation by declared type, secrets never returned, kept when left out), delete
       data, reveal; dispatched beside `G/gateway/api.ts:5217`. Operator-only routes through one `appAdminAction` in
       `G/gateway/control-plane-routes.ts`; every route literal in `G/gateway/private-read-rules.ts`. `GET /api/config`
-      redacts the whole `apps.settings` subtree (`G/gateway/config-payload.ts`). Start the runtime beside
+      omits `apps.settings` from its document (`G/gateway/config-payload.ts`, research R12). Start the runtime beside
       `G/gateway/server.ts:1306`.
 - [ ] T011 [A] Events (research R13): `apps:changed` and `app:notice` in `packages/gateway-events` (types and payload
       guards), emitted on scan, build, enable, disable, error and `notify`.
@@ -86,7 +93,8 @@ call work; `client.js` contains no server function body; a `while(true)` functio
 - [ ] T013 [P] [A] Tests for T010–T012: unknown and disabled apps answer alike; the authority table row by row (a
       capability-bound session may enable and call, is refused settings save, rotate, delete data and reveal; an
       unidentified tool is refused all); `private-read-rules.test.ts` passes; a secret setting is absent from the settings
-      GET and from `GET /api/config`; a wrong-typed setting is refused with its key; flags parse to numbers and booleans;
+      GET and from `GET /api/config`; a `GET /api/config` then whole-document `PUT` leaves `apps.settings` (secret and
+      plain values) exactly as stored; a wrong-typed setting is refused with its key; flags parse to numbers and booleans;
       the caller reaches `ctx.caller` with kind `cli` and the session id.
 
 ---
@@ -97,9 +105,11 @@ call work; `client.js` contains no server function body; a `while(true)` functio
 
 **Independent test**: two socket clients and a worker see an op within 1 s; restart keeps the data; a gap reloads.
 
-- [ ] T014 [A] `app_shared` and `app_shared_version` in `G/apps/migrate.ts` (data-model).
+- [ ] T014 [A] `app_shared`, `app_shared_items` and `app_shared_version` in `G/apps/migrate.ts` (data-model).
 - [ ] T015 [A] `G/apps/shared-store.ts` (research R5): declare (kind fixed per key, load error on conflict), ops in one
-      transaction with the version bump, 8-character item ids, 5 MB per-app cap, snapshot read, change listeners.
+      transaction on the affected row with the version bump and `bytes` delta, one row per list item or map entry, sparse
+      `pos` with midpoint moves, 8-character item ids, 5 MB per-app and 256 KB per-value caps, parsed data kept in memory
+      for snapshots, change listeners.
 - [ ] T016 [P] [A] Tests for T015: every op, patch-only `update`, two writers to different fields of one item both win, cap
       refusal names the cap, kind conflict, key isolation between apps.
 - [ ] T017 [A] `G/gateway/apps-shared-ws.ts`: `/api/apps/<id>/shared` socket at the upgrade switch
@@ -109,7 +119,8 @@ call work; `client.js` contains no server function body; a `while(true)` functio
 - [ ] T019 [A] CLI `hundredfold app <id> state [key]`.
 - [ ] T020 [P] [A] Tests for T017–T019: a socket client that misses a version reloads the snapshot; the worker's copy sees
       a page write before its next call returns; a write through the POST route reaches a second socket client; 409 and
-      413 from the route.
+      413 from the route; 100,000 un-awaited `update`s from a worker on a 30,000-item list while a second app's call
+      completes and the event-loop delay stays under 50 ms at p99; a `move` into a full gap renumbers and keeps order.
 
 ---
 
@@ -128,7 +139,8 @@ reload on edit, Settings › Apps.
       behind), with the new specifier set; fetch `client.js?build=` on first open only (FR-037); error boundary per app
       view.
 - [ ] T023 [B] `W/apps/nav-items.ts`: app items from `AppRow` (name, icon, `hasPanel`, `hasPage`, commands) without
-      loading code; `icon.svg` fetched and drawn inline in `currentColor`, fallback to `lookupIcon`
+      loading code; `icon.svg` fetched, cleaned with `DOMParser` and an element and attribute allowlist (research R14),
+      and drawn inline in `currentColor`, fallback to `lookupIcon`
       (`W/components/ui/icon.tsx:94`).
 - [ ] T024 [B] Rail behaviour: an app with a panel is a section (`W/components/shell/shell-section.tsx:56`,
       `W/components/pill-nav.tsx:236`); without one, pressing opens or focuses its tab; drag into the tabs via
@@ -141,7 +153,8 @@ reload on edit, Settings › Apps.
       boundary.
 - [ ] T027 [B] `W/routes/settings/apps/`: list (status, errors, warnings, background state), enable toggle, open folder,
       the settings form from the schema (FR-036; secrets shown as set or not, never filled), delete data.
-- [ ] T028 [P] [B] Tests: rail press open/fold/tab; lazy load (no `client.js` request before first open); an `apps:<id>`
+- [ ] T028 [P] [B] Tests: SVG cleaning (`<script>`, `onload`, `foreignObject`, external and `javascript:` `href`, `<style>`,
+      oversize, malformed XML draws the fallback); rail press open/fold/tab; lazy load (no `client.js` request before first open); an `apps:<id>`
       tab beside `app:settings` for an app named `settings`; reload on a changed `build` keeps shared data; settings form
       refusal shown with its key.
 
@@ -150,14 +163,16 @@ reload on edit, Settings › Apps.
 ## Phase 4: Timers and sessions (stream A; US4, US6; FR-017–020)
 
 **Independent test**: with a fake clock, timers fire once within 1 s, late after downtime, again with the same `fireId`
-after a crash mid-call and after a collateral worker stop, never while the app is disabled; a side session's completion
+after a crash mid-call and after a collateral worker stop, never while the app is disabled or failing to load; a side session's completion
 calls the app's callback.
 
 - [ ] T029 [A] `app_timers` and `G/apps/timers.ts` (research R6), clock injected; `ctx.timers.at/after/cancel/list`;
-      100-armed cap; key replacement; prune; the collateral re-fire from T008's hook (at most 3, then `fired` with
+      100-armed cap; key replacement; prune; timers due while the app cannot run (disabled, failing to load, unstable,
+      not yet built) stay `armed` and fire late once it can; the collateral re-fire from T008's hook (at most 3, then `fired` with
       `worker-stopped`).
-- [ ] T030 [P] [A] Tests for T029 covering every case in the independent test, plus two timers due at once and a timer
-      whose own call times out (`fired`, `timeout`, not retried).
+- [ ] T030 [P] [A] Tests for T029 covering every case in the independent test, plus two timers due at once, a timer
+      whose own call times out (`fired`, `timeout`, not retried), and a broken `app.tsx` saved while a timer is due (held,
+      then fired late with the same payload once the file is fixed).
 - [ ] T031 [A] `ctx.sessions.message` through `claimSessionDelivery` (`G/sessions/registry.ts:3180`), returning
       `{ delivered, reason }` for ended or unknown sessions.
 - [ ] T032 [A] `ctx.sessions.start` (research R11) through `spawnSession` (`G/gateway/spawn-session.ts:318`): a `quick`

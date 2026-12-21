@@ -305,8 +305,10 @@ give an app an SVG with a script in it and see the script removed.
   once that plugins are no longer loaded (FR-026); nothing in them runs.
 - **A gateway-only file reached from the page.** Load error naming the import chain (FR-040).
 - **Type and lint errors.** Shown, not blocking; only a compile failure stops an app (FR-041).
-- **Server code in the page.** The page as served must never contain a server function's body, its imports, or anything only
-  the server uses. A file where the split cannot be made safely is a load error, not a leak.
+- **Server code in the page.** The page as served must never contain the body of a server function, `search`, a webhook or
+  the background task, nor a `.server` file or a `node:` import; an app whose browser code would still reach one is a load
+  error, not a leak. Top-level statements of browser-reachable files are the exception: they run in both halves, so
+  gateway-only setup belongs in a `.server` file or inside a gateway export (FR-008; `check` flags it).
 - **Input and output must be JSON.** A server function returning something that is not JSON (a function, a cycle) fails at
   the call with a message naming the function.
 - **Long-running server function.** Calls are capped (default 30 seconds) and the caller gets a timeout; long work belongs in

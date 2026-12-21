@@ -33,21 +33,33 @@ navigation:
 | value | TEXT | JSON |
 | | | PRIMARY KEY (app_id, key) |
 
-## `app_shared`: shared data
+## `app_shared`: shared data keys
 
 | Column | Type | Notes |
 |---|---|---|
 | app_id | TEXT | |
 | key | TEXT | 1–64 of `A-Za-z0-9_-` |
 | kind | TEXT | `value` \| `list` \| `map`; a key keeps its first kind, and a different declaration is a load error |
-| value | TEXT | JSON: the value; for a list an array of items `{ id, updatedAt, ...fields }`; for a map an object |
+| value | TEXT | JSON, for `kind = value` only (at most 256 KB); null for lists and maps |
 | updated_at | INTEGER | epoch ms |
 | | | PRIMARY KEY (app_id, key) |
 
-`app_shared_version (app_id PRIMARY KEY, version INTEGER)`: bumped by one per op, in the op's transaction.
+## `app_shared_items`: list items and map entries
 
-Rules: the sum of `length(value)` per app is at most 5 MB after an op, else the op is refused. Keys no longer declared by
-the app keep their rows (spec Edge Cases, renamed key) and are listed by `hundredfold app <id> state`.
+| Column | Type | Notes |
+|---|---|---|
+| app_id, key | TEXT | the list or map |
+| item_id | TEXT | a list item's 8-character id, or the map key |
+| pos | INTEGER | list order, sparse (steps of 1024); null for maps |
+| value | TEXT | JSON: the item's fields (without `id`/`updatedAt`) or the map value |
+| updated_at | INTEGER | epoch ms |
+| | | PRIMARY KEY (app_id, key, item_id); index on (app_id, key, pos) |
+
+`app_shared_version (app_id PRIMARY KEY, version INTEGER, bytes INTEGER)`: `version` bumped by one per op and `bytes`
+adjusted by the op's size delta, in the op's transaction.
+
+Rules: `bytes` per app is at most 5 MB after an op, else the op is refused. Keys no longer declared by the app keep their
+rows (spec Edge Cases, renamed key) and are listed by `hundredfold app <id> state`.
 
 ## `app_timers`
 
@@ -105,6 +117,7 @@ metadata holds `{ appCallback, appPayload, origin }`. The completion branch in `
 
 - **App inventory row**: what `GET /api/apps` serves (`AppRow`, contracts §9), plus `exports[]`, `shared[]`, the
   settings schema, the build stamps of every input file and the description read by acorn (research R1a); rebuilt on
-  scan. `status: error` carries `error: unstable` after 5 worker stops in 10 minutes (research R3).
+  scan. `status: error` carries `error: unstable` after 5 timeouts or crashes in 10 minutes; rebuilds, disables and shutdown do
+  not count (research R3).
 - **Worker state** per app: `idle | starting | ready | stopping`, in-flight calls with deadlines, unacknowledged `ctx`
   requests (at most 256), recent stop times; during an edit, an old worker draining beside the new one.

@@ -319,7 +319,8 @@ function useShared<T>(handle: SharedMap<T>): Record<string, T>
   tab, including the writer's; the promise settles when the gateway has applied the op.
 - Writes are applied in arrival order; `update` patches only the fields given, so two people changing different fields of one
   item both win, and the same field goes to the later write.
-- A cap per app on stored size (proposed 5 MB) makes an oversize write reject with the cap in the message.
+- A cap per app on stored size (5 MB, and 256 KB for one `shared.value`) makes an oversize write reject with the cap in the
+  message.
 
 ---
 
@@ -559,7 +560,7 @@ disabled apps answer 404 alike wherever the app's code would run (call, shared, 
 | `POST /api/apps/<id>/enabled` | any | `{ enabled: boolean }` | `200 AppRow` |
 | `GET /api/apps/<id>/client.js?build=<hash>` | any | | the browser half, `text/javascript`, cacheable by `build` |
 | `GET /api/apps/<id>/assets/<path>` | any | | a file under the app's `assets/` |
-| `GET /api/apps/<id>/icon.svg` | any | | the cleaned icon (section 8a), or 404 |
+| `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard cleans it before drawing it; 404 when absent or oversize |
 | `GET /api/apps/<id>/shared` (WebSocket) | any | | `{ type: 'snapshot', version, data: { [key]: { kind, value } } }`, then one `SharedChange` per change |
 | `GET /api/apps/<id>/shared/<key>` | any | | `{ key, kind, value, version }` |
 | `POST /api/apps/<id>/shared/<key>` | any | one op: `{ op: 'set', value }`, `{ op: 'push', item }`, `{ op: 'update', id, patch }`, `{ op: 'remove', id }`, `{ op: 'move', id, toIndex }`, `{ op: 'clear' }`, `{ op: 'mapSet', mapKey, value }`, `{ op: 'mapDelete', mapKey }` | `200 { version, item? }` (`item` for `push` and `update`); `409` kind mismatch; `413` past the size cap |

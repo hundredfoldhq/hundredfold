@@ -100,7 +100,7 @@ about 120 KB, no dependencies) to find and split the entry file's exports; `ws` 
 `typescript` and `oxlint` as **optional** runtime dependencies for `hundredfold app check` (FR-041; research R4); Node
 `worker_threads`.
 
-**Storage**: the company SQLite database: new tables `app_kv`, `app_shared`, `app_timers`, `app_webhook_secrets`,
+**Storage**: the company SQLite database: new tables `app_kv`, `app_shared`, `app_shared_items`, `app_timers`, `app_webhook_secrets`,
 `app_webhook_calls` (see [data-model.md](data-model.md)). `plugin_kv` is dropped in phase 9. Config: `apps:` and
 `navigation:` in `config.yaml`.
 
@@ -158,7 +158,7 @@ G/apps/timers.ts (app_timers, next-due setTimeout, fireId)    G/apps/webhooks.ts
 G/apps/background.ts (supervisor carried over)                G/apps/sessions.ts (message, side sessions, callbacks)
 G/gateway/apps-api.ts (/api/apps/*)                           G/cli/app.ts (hundredfold app ...)
 
-W/apps/ ── describe-driven nav items, lazy loader of the browser bundle, AppTab, panel host, @hundredfold/app SDK
+W/apps/ ── describe-driven nav items, lazy loader of the browser bundle, `apps:<id>` tab, panel host, @hundredfold/app SDK
 W/routes/settings/apps/ ── list, enable, errors, settings form, webhooks and history
 ```
 
@@ -175,8 +175,9 @@ Key calls, with the reasoning in [research.md](research.md):
 - **R3. Worker per app.** Calls run concurrently in the app's worker with a 30 s deadline on the main thread. A timeout
   terminates the worker: other calls fail (not retried), a timer caught by it re-fires with its `fireId`, the background
   task restarts without counting a crash, and searches are aborted rather than stopping the worker. Edits overlap old and
-  new workers. The `ctx` proxy has 256 requests in flight at most, so one app cannot flood the main thread.
-- **R5. Shared data as versioned ops.** Each write is an op (`set`, `push`, `update`, `remove`, `move`, `clear`, `mapSet`,
+  new workers. The `ctx` proxy has 256 requests in flight at most, and the main thread spends at most 4 ms a loop turn on
+  them, so one app cannot flood the gateway.
+- **R5. Shared data as versioned ops, one row per item.** Each write is an op (`set`, `push`, `update`, `remove`, `move`, `clear`, `mapSet`,
   `mapDelete`) applied in one SQLite transaction that bumps the app's version; the op is broadcast with the version. A
   client that sees a gap reloads the snapshot.
 - **R6. Timers.** One `setTimeout` for the earliest armed timer across all apps, re-armed on every change; firing marks
@@ -197,7 +198,7 @@ tier (new architecture; deletion; an unauthenticated route). [tasks.md](tasks.md
 | 1a | **Build**: config, discovery, the split and the literal description (R1, R1a), `app_kv` and the migration file, the `check.ts` stub | none | US2; FR-001–003, 008, 040 |
 | 1b | **Run**: worker host (R3), `ctx` with storage and host verbs, the routes and their authority (R10), events (R13), settings and delete data (R12), `hundredfold app list/help/call/check(compile only)/enable/disable/purge` | 1a | US1, US2; FR-004–007, 009, 014, 016, 035, 036 |
 | 2 | **Shared data**: store, ops, socket, worker live copy, `useShared`, CLI `state` | 1 | US3; FR-010–013 |
-| 3 | **Dashboard host**: `@hundredfold/app` SDK, lazy loader, AppTab full view, panels as rail sections, `AppLink`/`openTab`, app icons, Settings › Apps (list, enable, errors, settings form) | 1 (2 for live data in pages) | US1, US7; FR-025, 027, 030–032, 036, 037 |
+| 3 | **Dashboard host**: `@hundredfold/app` SDK, lazy loader, the full view as an `apps:<id>` tab, panels as rail sections, `AppLink`/`openTab`, app icons, Settings › Apps (list, enable, errors, settings form) | 1 (2 for live data in pages) | US1, US7; FR-025, 027, 030–032, 036, 037 |
 | 4 | **Timers and sessions**: `app_timers`, firing, `ctx.sessions.message`, side sessions with presets and callbacks | 1, 2 | US4, US6; FR-017–020 |
 | 5 | **Webhooks and background task**: secret addresses, rotation, history, rate and body caps, background supervisor | 1, 2; Settings parts on 3 | FR-033, 034, 038, 039 |
 | 6 | **Search and commands** | 1, 3 | US5; FR-021, 022 |
