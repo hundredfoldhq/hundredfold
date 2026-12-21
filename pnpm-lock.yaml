@@ -178,6 +178,9 @@ importers:
         specifier: ^4.1.0
         version: 4.1.0(@types/node@22.19.15)(jsdom@29.0.0)(vite@8.0.0(@emnapi/core@1.9.0)(@emnapi/runtime@1.11.2)(@types/node@22.19.15)(esbuild@0.27.7)(jiti@2.6.1)(terser@5.50.0)(yaml@2.9.0))
     optionalDependencies:
+      '@types/react':
+        specifier: ^19.1.0
+        version: 19.2.14
       oxlint:
         specifier: 1.98.0
         version: 1.98.0(oxlint-tsgolint@7.0.2009)
