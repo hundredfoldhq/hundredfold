@@ -39,6 +39,10 @@ const workerPorts = new WeakMap<PDFWorker, Worker>()
 /** How long a started worker has to answer a ping before it is taken for gone. */
 export const WORKER_PING_TIMEOUT_MS = 5_000
 let pings = 0
+/** How many documents are open (loading, or loaded and not yet destroyed) on each worker. */
+const workerUsers = new WeakMap<PDFWorker, number>()
+/** Workers a newer one has taken over from, which are ended once the last document on them is. */
+const superseded = new WeakSet<PDFWorker>()
 
 /** The one worker every document shares: a module worker of the app's own origin, so the shell's CSP (`worker-src 'self'`) allows it. */
 function workerOf(lib: PdfJs): PDFWorker {
@@ -136,6 +140,31 @@ function transportFailure(onTransportError: (error: unknown) => void): { failed:
   return { failed, report: (error) => { fail(error); onTransportError(error) } }
 }
 
+/**
+ * A worker that missed its ping may be dead, or may only be busy: pdf.js decodes on the worker's thread, and a big
+ * image can keep it from answering for longer than the ping waits. It is not ended while a document is open on it (a
+ * busy worker finishes them; a dead one's are the viewer's to close). New opens go to a new worker, and the old one
+ * ends when its last document does.
+ */
+function supersedeWorker(worker: PDFWorker): void {
+  if (sharedWorker === worker) sharedWorker = null
+  superseded.add(worker)
+  if (!workerUsers.get(worker)) dropWorker(worker)
+}
+
+/** One more document is open on `worker`; the returned function says it has ended (once). */
+function useWorker(worker: PDFWorker): () => void {
+  workerUsers.set(worker, (workerUsers.get(worker) ?? 0) + 1)
+  let ended = false
+  return () => {
+    if (ended) return
+    ended = true
+    const left = (workerUsers.get(worker) ?? 1) - 1
+    workerUsers.set(worker, left)
+    if (left === 0 && superseded.has(worker)) dropWorker(worker)
+  }
+}
+
 /** Drops `worker` and ends every load still waiting on it. */
 function retireWorker(worker: PDFWorker): void {
   dropWorker(worker)
@@ -168,7 +197,7 @@ function answers(port: Worker): Promise<boolean> {
   })
 }
 
-/** The shared worker once it has started and answers; one that does not is dropped and a new one tried, once. */
+/** The shared worker once it has started and answers; one that does not is passed over and a new one tried, once. */
 async function liveWorker(lib: PdfJs, signal: AbortSignal, aborted: Promise<never>): Promise<PDFWorker> {
   for (let attempt = 0; ; attempt++) {
     const worker = workerOf(lib)
@@ -180,22 +209,23 @@ async function liveWorker(lib: PdfJs, signal: AbortSignal, aborted: Promise<neve
       throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)
     }
     if (await Promise.race([answers(workerPorts.get(worker)!), aborted])) return worker
-    retireWorker(worker)
+    supersedeWorker(worker)
     if (attempt > 0) throw new PdfSourceError("network", "The PDF worker does not answer")
   }
 }
 
 /**
  * Whether a load failed because the worker under it is gone, not because of the file: this module saw it die, pdf.js
- * says so in its own words, or the worker is no longer the shared one (it was dropped, or pdf.js destroyed it).
+ * says so in its own words, or pdf.js destroyed it.
  */
 function workerLost(worker: PDFWorker, error: unknown): boolean {
-  if (worker.destroyed || sharedWorker !== worker) return true
+  if (worker.destroyed) return true
   return error instanceof Error && (error.message === WORKER_STOPPED || /\bWorker was (destroyed|terminated)\b/.test(error.message))
 }
 
 async function openDocument(lib: PdfJs, bytes: PdfBytes, signal: AbortSignal, onTransportError: (error: unknown) => void, aborted: Promise<never>): Promise<PdfLoad> {
   const worker = await liveWorker(lib, signal, aborted)
+  const release = useWorker(worker)
   const { failed, report } = transportFailure(onTransportError)
   const base = dataBase(lib.version)
   const input = bytes.whole
@@ -216,7 +246,10 @@ async function openDocument(lib: PdfJs, bytes: PdfBytes, signal: AbortSignal, on
     standardFontDataUrl: `${base}standard_fonts/`,
     wasmUrl: `${base}wasm/`,
   })
-  const destroy = () => { void task.destroy().catch(() => {}) }
+  const destroy = () => {
+    void task.destroy().catch(() => {})
+    release()
+  }
   signal.addEventListener("abort", destroy, { once: true })
   try {
     // The load ends with the document, with the first failure of a range read, or with the abort: whichever comes first.
@@ -228,7 +261,7 @@ async function openDocument(lib: PdfJs, bytes: PdfBytes, signal: AbortSignal, on
     signal.removeEventListener("abort", destroy)
     destroy()
     // The worker stays when the document is at fault. It goes when the load failed because the worker did: pdf.js says
-    // so when it finds the worker destroyed or terminated, and a worker already dropped (it fired `error`) is not shared.
+    // so when it finds the worker destroyed or terminated, and a worker that fired `error` ends the loads waiting on it.
     if (!signal.aborted && workerLost(worker, error)) {
       retireWorker(worker)
       throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)

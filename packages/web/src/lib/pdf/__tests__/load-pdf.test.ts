@@ -36,9 +36,13 @@ const nextWorker: { start: 'ready' | 'error' | 'silent' } = { start: 'ready' }
 class FakeWorker extends EventTarget {
   /** A worker that closed itself after it started: it says nothing, ever, and answers no ping. */
   closed = false
+  /** A worker busy with a long decode answers a ping only when it is done: how long, in ms. */
+  pongDelay = 0
   postMessage(message: { hundredfoldPing?: number }) {
     if (this.closed || message.hundredfoldPing === undefined) return
-    queueMicrotask(() => this.dispatchEvent(Object.assign(new Event('message'), { data: { hundredfoldPong: message.hundredfoldPing } })))
+    const pong = () => this.dispatchEvent(Object.assign(new Event('message'), { data: { hundredfoldPong: message.hundredfoldPing } }))
+    if (this.pongDelay > 0) setTimeout(pong, this.pongDelay)
+    else queueMicrotask(pong)
   }
   constructor(readonly url: URL, readonly options: unknown) {
     super()
@@ -212,7 +216,9 @@ describe('opening a document with pdf.js', () => {
   })
 
   it('finds a worker that closed itself after it started, which fires no event, and opens the next PDF on a new one', async () => {
-    await loadPdf(source, new AbortController().signal, () => {})
+    // A worker of its own: the ones before it have documents that were never ended.
+    lib.workers.at(-1)!.destroy()
+    const first = await loadPdf(source, new AbortController().signal, () => {})
     const dead = lib.workers.at(-1)!
     ;(dead.port as FakeWorker).closed = true
     const before = lib.workers.length
@@ -228,14 +234,56 @@ describe('opening a document with pdf.js', () => {
     } finally {
       vi.useRealTimers()
     }
-    expect(dead.destroyed).toBe(true)
     expect(lib.workers).toHaveLength(before + 1)
     expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
+    // The old worker goes when the document that was open on it does.
+    expect(dead.destroyed).toBe(false)
+    first.destroy()
+    expect(dead.destroyed).toBe(true)
     // The new one answers, so the open after it is not held up.
     lib.getDocument.mockClear()
     await loadPdf(source, new AbortController().signal, () => {})
     expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
     expect(lib.workers).toHaveLength(before + 1)
+  })
+
+  it('does not drop a worker that is only busy: a ping it answers late moves new opens to a new worker, and the document in flight on it still finishes', async () => {
+    lib.workers.at(-1)!.destroy()
+    // Started and used once, the document since ended: the worker is idle and not due to be dropped.
+    ;(await loadPdf(source, new AbortController().signal, () => {})).destroy()
+    const busy = lib.workers.at(-1)!
+    const before = lib.workers.length
+    let finishA: (doc: { numPages: number }) => void = () => {}
+    lib.getDocument.mockImplementationOnce(() => ({ promise: new Promise((resolve) => { finishA = resolve }), destroy: lib.destroyTask }))
+    lib.getDocument.mockClear()
+    vi.useFakeTimers()
+    try {
+      const loadA = loadPdf(source, new AbortController().signal, () => {})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(lib.getDocument).toHaveBeenCalledTimes(1)
+      expect(lib.getDocument.mock.calls[0][0].worker).toBe(busy)
+      // A big image keeps the worker's thread busy past the ping's wait.
+      ;(busy.port as FakeWorker).pongDelay = 11_000
+      const loadB = loadPdf(source, new AbortController().signal, () => {})
+      await vi.advanceTimersByTimeAsync(WORKER_PING_TIMEOUT_MS)
+      const openedB = await loadB
+      expect(openedB.doc.numPages).toBe(1)
+      expect(lib.workers).toHaveLength(before + 1)
+      expect(lib.getDocument.mock.calls[1][0].worker).toBe(lib.workers.at(-1))
+      // The busy worker is left alone: not destroyed, and its document is not failed.
+      expect(busy.destroyed).toBe(false)
+      await vi.advanceTimersByTimeAsync(11_000)
+      finishA({ numPages: 4 })
+      const openedA = await loadA
+      expect(openedA.doc.numPages).toBe(4)
+      expect(busy.destroyed).toBe(false)
+      // Only when nothing is open on it any more.
+      openedA.destroy()
+      expect(busy.destroyed).toBe(true)
+      expect(lib.workers.at(-1)!.destroyed).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('ends the load of a PDF whose every worker is deaf as a network failure that Retry can mend, rather than waiting for ever', async () => {
