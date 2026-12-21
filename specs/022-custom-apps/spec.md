@@ -100,9 +100,13 @@ These are the hard calls, made here so the plan does not reopen them. Each can b
    parser as a runtime dependency (the plan names it; `acorn`, run on esbuild's plain JavaScript output, is the leading
    candidate). The gateway half is compiled for the gateway as the page half is for the browser, and the gateway resolves
    `@hundredfold/app` itself in both, so an app folder needs no `node_modules`.
-8. **One user, full trust, unchanged.** Server functions run in the gateway with full access, as `server.js` does today.
-   Permissions and isolation wait until Hundredfold is shared; keeping each app in its own folder and namespace keeps that
-   door open.
+8. **One user, full trust, but each app's server code runs on its own thread** (operator, 2026-12-21, borrowed from VS
+   Code's extension host). An app's server functions, search, webhooks and background task run in a worker thread of
+   their own, not on the gateway's main thread, with full Node access. A runaway loop in agent-written code then freezes
+   that app alone, and the gateway can end it (stop the worker) when a call passes its time limit, which it cannot do to
+   code on its own thread. Shared data, storage, timers, sessions and host verbs reach the gateway by message; the gateway
+   still owns all of them. Reloading an app replaces its worker, which also frees the old code that plugin reloads leak
+   today (`docs/plugins.md:346`). Permissions wait until Hundredfold is shared.
 9. **Who called is a hint, not a credential.** The session a command-line call names, and the caller kind (page, command
    line, HTTP) a request declares, are taken at the caller's word: shells hold the session id but not the capability that
    would prove it. Apps use them to route replies ("tell the session that started this timer"), never to decide what a caller
@@ -300,7 +304,7 @@ give an app an SVG with a script in it and see the script removed.
 - **Input and output must be JSON.** A server function returning something that is not JSON (a function, a cycle) fails at
   the call with a message naming the function.
 - **Long-running server function.** Calls are capped (default 30 seconds) and the caller gets a timeout; long work belongs in
-  a timer or a side session.
+  a timer or a side session. A call that never yields (a loop) is ended by stopping the app's worker (FR-035).
 - **Hot reload mid-call.** A call already running finishes on the old code; the next call uses the new code.
 - **Renamed key.** Data under the old key stays, is visible through the command line, and can be deleted; it is never
   silently moved.
@@ -440,6 +444,20 @@ give an app an SVG with a script in it and see the script removed.
   MUST be restarted with backoff and left down, visibly in Settings, after 5 restarts, as plugin background tasks are
   today.
 
+**Isolation, settings and loading** (operator, 2026-12-21)
+
+- **FR-035**: Each enabled app's gateway-side code MUST run in its own worker thread (Decision 8). A call, search answer or
+  webhook that passes its time limit MUST be ended by stopping that worker, and the app's other work restarts on a fresh
+  one; the gateway's own work MUST NOT be delayed by an app's code.
+- **FR-036**: An app MAY declare its settings (name, type such as text, number, URL, on/off or secret, label, default).
+  Settings › Apps MUST show them as a form, store them under the app in `config.yaml` (secrets in the gateway's existing
+  secret store, never in the file), and hand them to the app's code; values that fail their declared type MUST be refused
+  with the reason.
+- **FR-037**: An app's page and panel code MUST be fetched by the dashboard only when the app is first opened, not when the
+  dashboard starts; its rail icon, name and palette commands MUST still show from the gateway's description of the app
+  without loading its code. An app's worker MUST start only when first needed (a call, search, webhook or timer), except
+  that an app with a background task starts when enabled.
+
 ### Out of scope
 
 - Hardware integrations, such as a network printer. An app can reach one from a server function; that is the app's code,
@@ -487,8 +505,8 @@ give an app an SVG with a script in it and see the script removed.
   they reach the rest of the gateway.
 - The example meal prep app is the named consumer of every new capability (constitution Principle V); anything it does not
   use is out of scope. The HTTP API's consumers are the app's page and the `hundredfold app` command, which both call it.
-- Each edit to an app reimports its gateway half, and the plugin host already notes that old copies stay in memory
-  (`docs/plugins.md:346`). Agents saving often makes this worse; the plan measures it and says what bounds it.
+- Each app's worker thread costs memory (roughly 10 to 20 MB for an idle one); FR-037 starts workers only when needed.
+  The plan measures it on the example app.
 
 ## Questions for the gate
 

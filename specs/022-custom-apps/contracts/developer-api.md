@@ -144,6 +144,7 @@ A longer skill can live in `SKILL.md` beside the file instead of the `skill` exp
 | `search` | `(query, ctx) => Promise<SearchResult[]>` | Global search (section 7); runs in the gateway |
 | `commands` | `Command[]` | Command palette entries (section 7) |
 | `skill` | `string` | The app's skill (or `SKILL.md`) |
+| `settings` | `Record<string, SettingSpec>` | The app's settings, drawn as a form in Settings › Apps (section 3a) |
 
 Every enabled app with a full view or a panel gets a rail item (desktop) and an entry on the phone; where it sits is the
 operator's (section 8a). The gateway compiles the file twice. Four exports run in the gateway: `server`, `search`,
@@ -198,6 +199,28 @@ Rules:
 - `ctx` is never sent by a caller; the host fills it.
 - The first line of a function's doc comment is its CLI help line; its input type, where the file is TypeScript, is printed
   as the input shape.
+
+---
+
+## 3a. Where server code runs, and settings
+
+Everything that runs in the gateway (`server`, `search`, `webhooks`, `background`) runs in a worker thread of the app's
+own (spec Decision 8, FR-035), started on first need. `ctx` is the same; its calls to shared data, storage, timers,
+sessions and host verbs go to the gateway by message, so they are all promises except reads of shared data, which the
+worker keeps a live copy of. A call past its time limit stops the worker; the next call gets a fresh one.
+
+```ts
+type SettingSpec =
+  | { type: 'text' | 'url'; label: string; default?: string; help?: string }
+  | { type: 'number'; label: string; default?: number; min?: number; max?: number; help?: string }
+  | { type: 'boolean'; label: string; default?: boolean; help?: string }
+  | { type: 'secret'; label: string; help?: string }        // kept in the gateway's secret store, never in config.yaml
+
+export const settings = {
+  printerUrl: { type: 'url', label: 'Label printer address', help: 'Where the background task checks the printer' },
+}
+// In gateway code: ctx.settings.printerUrl, typed from the declaration, read live.
+```
 
 ---
 

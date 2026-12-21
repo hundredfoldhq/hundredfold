@@ -20,6 +20,11 @@ import {
 
 export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'utensils' }
 
+/** Drawn as a form in Settings › Apps; read as ctx.settings.printerUrl. */
+export const settings = {
+  printerUrl: { type: 'url', label: 'Label printer address', help: 'Checked every 30 seconds by the background task' },
+}
+
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // 1. Data contract
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -188,7 +193,7 @@ export const webhooks = {
 }
 
 /** Background task: is the printer reachable? Runs while the app is on. The printer's address is the operator's,
- *  in config.yaml under apps.settings.meal-prep.printerUrl. */
+ *  set in Settings › Apps (the settings export above). */
 export const background = {
   async start(ctx: AppServerContext & { signal: AbortSignal; sleep(ms: number): Promise<void> }) {
     while (!ctx.signal.aborted) {
@@ -291,7 +296,7 @@ After cooking, record portions with freeze.
 // {
 //   "id": "meal-prep", "name": "Meal prep", "version": "0.1.0", "enabled": true, "status": "ok",
 //   "skill": "Tracks a cooking session as steps with timers, and what is in the freezer. ...",     // elided here
-//   "exports": ["default", "Panel", "server", "search", "commands", "webhooks", "background", "skill", "meta"],
+//   "exports": ["default", "Panel", "server", "search", "commands", "webhooks", "background", "settings", "skill", "meta"],
 //   "shared": [ { "key": "steps", "kind": "list" }, { "key": "session", "kind": "value" }, { "key": "freezer", "kind": "map" },
 //              { "key": "printer", "kind": "value" } ],
 //   "webhooks": [ { "name": "printed", "help": "The label printer calls this when a step's label is out." } ],
