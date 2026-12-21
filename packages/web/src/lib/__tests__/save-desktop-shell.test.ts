@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { isDesktopShell, prefersShareSheet } from "../app-shell"
-import { canSaveFiles, saveGatewayFile, saveGatewayFileReport } from "../save-gateway-file"
+import { canSaveFiles, saveGatewayFile, saveGatewayFileReport, shellSavesFiles } from "../save-gateway-file"
 import { installGatewayTransport, type GatewayTransport } from "../gateway-transport"
 import type { HundredfoldNativeBridge } from "@/platform/native-bridge"
 
@@ -99,7 +99,7 @@ describe.each(["macos", "windows", "linux"] as const)("saving a gateway file in 
       "Couldn't find your Downloads folder",
       "The gateway didn't serve this file",
       "The download was interrupted",
-      "Couldn't save this file",
+      "Couldn't write to your Downloads folder",
       "Couldn't save this file",
     ])
   })
@@ -110,16 +110,33 @@ describe.each(["macos", "windows", "linux"] as const)("saving a gateway file in 
     expect(await saveGatewayFile(file)).toBe("saved")
   })
 
-  it("offers no Save when the shell has no Downloads command, and never falls back to a share sheet or a download", async () => {
+  it("a shell that predates the Downloads command keeps the share sheet it had, and its old labels", async () => {
     matchMedia({})
     const share = vi.fn(async () => {})
     stubShare(share)
+    shell(platform)
+    expect(isDesktopShell()).toBe(true)
+    expect(shellSavesFiles()).toBe(false)
+    expect(prefersShareSheet()).toBe(true)
+    expect(canSaveFiles()).toBe(true)
+    expect(await saveGatewayFile(file)).toBe("shared")
+    expect(share).toHaveBeenCalledTimes(1)
+  })
+
+  it("an older shell with no share sheet either says saving is unavailable and offers no Save, as before", async () => {
+    matchMedia({})
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
     shell(platform)
     expect(canSaveFiles()).toBe(false)
     expect(await saveGatewayFile(file)).toBe("unavailable")
-    expect(share).not.toHaveBeenCalled()
     expect(click).not.toHaveBeenCalled()
+  })
+
+  it("names the two ways a pairing or a redirect can fail", async () => {
+    matchMedia({})
+    shell(platform, vi.fn().mockRejectedValueOnce({ code: "not-paired" }).mockRejectedValueOnce({ code: "redirect-denied" }))
+    expect((await saveGatewayFileReport(file)).message).toBe("This workspace isn't paired any more: pair it again to save files")
+    expect((await saveGatewayFileReport(file)).message).toBe("The gateway didn't serve this file")
   })
 })
 

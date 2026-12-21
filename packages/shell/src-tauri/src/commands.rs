@@ -183,6 +183,10 @@ impl NativeError {
 
 pub struct NativeState {
     pub client: reqwest::Client,
+    /// For saving a file to disk (download.rs): no limit on the whole transfer, which the 15 s of `client` would cut,
+    /// only on how long the gateway may stay silent, so a large file that keeps arriving is never abandoned.
+    #[cfg(desktop)]
+    pub download_client: reqwest::Client,
     pub credentials: SharedCredentialStore,
     /// The same store as `credentials`, kept to ask whether it survives the app being
     /// closed. Chosen off the startup path: see [`DeferredStore`].
@@ -198,9 +202,18 @@ impl NativeState {
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .map_err(|_| NativeError::transport())?;
+        #[cfg(desktop)]
+        let download_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(std::time::Duration::from_secs(3))
+            .read_timeout(crate::download::STALL_TIMEOUT)
+            .build()
+            .map_err(|_| NativeError::transport())?;
         let credential_choice = Arc::new(DeferredStore::start(crate::credentials::os_store()));
         Ok(Self {
             client,
+            #[cfg(desktop)]
+            download_client,
             credentials: credential_choice.clone(),
             credential_choice,
             streams: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),

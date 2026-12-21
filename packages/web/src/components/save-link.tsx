@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
-import { isDesktopShell, isInstalledApp } from "@/lib/app-shell"
+import { isInstalledApp } from "@/lib/app-shell"
 import type { GatewayFileRef } from "@/lib/gateway-file"
-import { canSaveFiles, saveGatewayFileReport, type SaveOutcome, type SaveReport } from "@/lib/save-gateway-file"
+import { canSaveFiles, saveGatewayFileReport, shellSavesFiles, type SaveOutcome, type SaveReport } from "@/lib/save-gateway-file"
 
 const NOTES: Partial<Record<SaveOutcome, string>> = {
   retry: "Tap again to save",
@@ -9,15 +9,28 @@ const NOTES: Partial<Record<SaveOutcome, string>> = {
   failed: "Couldn't save this file",
 }
 
-/** What an installed app's Save says back, for a moment: the desktop shell says where the file went or why it did not, a phone's share sheet only when it did not hand the file over. */
+/** What an installed app's Save says back, for a moment: the desktop shell says where the file went or why it did not, a phone's share sheet only when it did not hand the file over. `saving` shows until the save ends. */
 function useSaveNote() {
-  const [note, setNote] = useState<string | null>(null)
+  // Keyed on the report, not its text: the same words twice in a row are two reports, and the second gets its own full time.
+  const [note, setNote] = useState<{ text: string; id: number } | null>(null)
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (!note) return
     const timer = window.setTimeout(() => setNote(null), 3000)
     return () => window.clearTimeout(timer)
   }, [note])
-  return { note, report: ({ outcome, message }: SaveReport) => setNote(message ?? NOTES[outcome] ?? null) }
+  const start = () => { setSaving(true); setNote(null) }
+  const report = ({ outcome, message }: SaveReport) => {
+    setSaving(false)
+    const text = message ?? NOTES[outcome]
+    setNote(text ? { text, id: Date.now() + Math.random() } : null)
+  }
+  return { note: saving ? "Saving…" : (note?.text ?? null), saving, start, report }
+}
+
+/** The desktop shell's button says where the file goes; a phone's or a home-screen app's keeps the caller's label. */
+function saveWords(file: GatewayFileRef, label: string): { aria: string; title?: string } {
+  return shellSavesFiles() ? { aria: `Save ${file.name} to Downloads`, title: "Save to Downloads" } : { aria: label }
 }
 
 /**
@@ -40,7 +53,7 @@ export function SaveLink({ href, file, label, downloadName, className, style, te
   testId?: string
   children: ReactNode
 }) {
-  const { note, report } = useSaveNote()
+  const { note, saving, start, report } = useSaveNote()
   if (!isInstalledApp()) {
     return (
       <a href={href} download={downloadName ?? file?.name ?? ""} aria-label={label} data-testid={testId} className={className} style={style}>
@@ -49,22 +62,24 @@ export function SaveLink({ href, file, label, downloadName, className, style, te
     )
   }
   if (!file || !canSaveFiles()) return null
-  const toDownloads = isDesktopShell()
+  const { aria, title } = saveWords(file, label)
   return (
     <span className="relative inline-flex">
       <button
         type="button"
-        aria-label={toDownloads ? `Save ${file.name} to Downloads` : label}
-        title={toDownloads ? "Save to Downloads" : undefined}
+        aria-label={aria}
+        title={title}
         data-testid={testId}
-        onClick={() => void saveGatewayFileReport(file).then(report)}
+        disabled={saving}
+        aria-busy={saving || undefined}
+        onClick={() => { start(); void saveGatewayFileReport(file).then(report) }}
         className={className}
         style={style}
       >
         {children}
       </button>
       {note && (
-        <span role="status" data-testid="save-link-note" className="pointer-events-none absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] px-2 py-1 text-[12px] text-[var(--text-primary)] shadow-[var(--shadow-overlay)]">
+        <span role="status" data-testid="save-link-note" className="pointer-events-none absolute right-0 top-full z-10 mt-1 max-w-[260px] truncate whitespace-nowrap rounded-[var(--radius-md)] bg-[var(--material-thick-opaque)] px-2 py-1 text-[12px] text-[var(--text-primary)] shadow-[var(--shadow-overlay)]">
           {note}
         </span>
       )}

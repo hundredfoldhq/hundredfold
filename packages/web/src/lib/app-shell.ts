@@ -55,10 +55,12 @@ export function wantsBrowserTab(event: { metaKey: boolean; ctrlKey: boolean; shi
  * Whether a saved file should go to the platform's share sheet rather than be downloaded: a phone or tablet app or a
  * home-screen app (a download there has nowhere to land) or a touch-first device. Desktop browsers that can also share
  * files (Chrome on Windows) still download, which is what a person at a desk expects Save to do, and the desktop
- * shell saves to the Downloads folder (never a share sheet, though its WebView offers one).
+ * shell saves to the Downloads folder (never a share sheet, though its WebView offers one) when it has the command.
  */
 export function prefersShareSheet(): boolean {
-  if (isDesktopShell()) return false
+  // A desktop shell that predates the Downloads command (the page comes from the gateway, the shell is installed
+  // separately) is not told apart from an installed app: it keeps the share sheet it had.
+  if (downloadsBridge()) return false
   if (isInstalledApp()) return true
   return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true
 }

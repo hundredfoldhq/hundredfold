@@ -1,7 +1,7 @@
 import { authFetch } from "@/lib/auth"
 import type { GatewayFileRef } from "@/lib/gateway-file"
 import { canShareFiles, share } from "@/platform/sharing"
-import { downloadsBridge, isDesktopShell, isInstalledApp, prefersShareSheet } from "@/lib/app-shell"
+import { downloadsBridge, isInstalledApp, prefersShareSheet } from "@/lib/app-shell"
 import { gatewayTransport } from "@/lib/gateway-transport"
 
 /** `retry`: an installed app's share sheet refused the first ask with `NotAllowedError` (the tap's activation lapsed during the fetch); the bytes are held for one more tap. */
@@ -24,7 +24,8 @@ export interface SaveReport {
  */
 export function canSaveFiles(): boolean {
   if (typeof document === "undefined") return false
-  if (isDesktopShell()) return downloadsBridge() !== undefined
+  // A desktop shell without the command (an older install) falls through to the installed-app rule: the share sheet.
+  if (downloadsBridge()) return true
   return !isInstalledApp() || canShareFiles([new File([], "probe", { type: "text/plain" })])
 }
 
@@ -86,8 +87,11 @@ async function shareOutcome(asFile: File, url: string): Promise<SaveOutcome | nu
 
 const SHELL_FAILURES: Record<string, string> = {
   "downloads-unavailable": "Couldn't find your Downloads folder",
+  "download-failed": "Couldn't write to your Downloads folder",
   "download-refused": "The gateway didn't serve this file",
+  "redirect-denied": "The gateway didn't serve this file",
   "transport-failed": "The download was interrupted",
+  "not-paired": "This workspace isn't paired any more: pair it again to save files",
 }
 
 function shellErrorCode(error: unknown): string {

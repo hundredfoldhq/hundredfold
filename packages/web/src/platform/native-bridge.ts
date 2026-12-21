@@ -148,9 +148,11 @@ export interface HundredfoldNativeBridge {
    * Save a gateway file to the person's Downloads folder (the desktop shell only; absent on the phone shells, which
    * share instead, and on a shell that predates it). The shell fetches the file itself with the pairing's credential and
    * streams it to disk, so the page sends an address and a name, no bytes, and there is no size limit. It never
-   * overwrites: a taken name is saved as `name (1).ext`. Rejects with `{ code, message }`; `downloads-unavailable`
-   * (no Downloads folder), `download-refused` (the gateway did not serve the file), `download-failed` (the disk) and
-   * `transport-failed` (the connection broke) are the ones a save raises.
+   * overwrites: a taken name is saved as `name (1).ext`. Rejects with `{ code, message }`: `downloads-unavailable`
+   * (no Downloads folder), `download-failed` (the disk), `download-refused` (the gateway did not serve the file),
+   * `redirect-denied` (it answered with a redirect, which is never followed), `transport-failed` (the connection
+   * broke, stalled or ended short), `not-paired` (no credential for the gateway), and `invalid-origin`, `insecure-origin`,
+   * `invalid-path`, `denied` as for `request`.
    */
   saveToDownloads?(input: NativeSaveInput): Promise<NativeSavedFile>
   /**

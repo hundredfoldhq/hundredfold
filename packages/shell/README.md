@@ -189,7 +189,7 @@ Differences from macOS to know about:
   `request` does not apply) and nothing passes through the page. The folder is the OS's own Downloads folder, or
   `~/Downloads` for a Linux account with no user-dirs setting. A name already taken is kept and the new file becomes
   `name (1).ext`; the name is cleaned (one path segment, no reserved characters or device names) and the bytes land
-  under a hidden `.part` name, so a failed save leaves nothing behind. Why not a save dialog: it needs a window-modal
+  under a `.part` name (hidden on macOS and Linux by its leading dot), so a failed or cancelled save leaves nothing behind; only a process killed outright can leave an empty claimed name and its `.part`. A shell that predates the command keeps the share sheet (the page checks for it). Why not a save dialog: it needs a window-modal
   OS prompt per file, which a Save on a chat card should not interrupt with, and Downloads is where a browser puts it.
 
 ## Android system bars

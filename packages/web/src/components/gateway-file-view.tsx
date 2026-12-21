@@ -6,12 +6,11 @@ import { VideoPlayer } from "@/components/ui/video-player"
 import { FileTypeIcon } from "@/lib/file-type-icon"
 import { formatSize } from "@/components/chat/file-view-notices"
 import type { GatewayFileRef } from "@/lib/gateway-file"
-import { isDesktopShell } from "@/lib/app-shell"
 import { galleryOf } from "@/lib/gateway-gallery"
 import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-kind"
 import { htmlPreviewDocument } from "@/lib/html-preview-document"
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
-import { canSaveFiles, saveGatewayFileReport, type SaveOutcome } from "@/lib/save-gateway-file"
+import { canSaveFiles, saveGatewayFileReport, shellSavesFiles, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 import { useTheme } from "@/routes/providers"
 
@@ -58,7 +57,7 @@ function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFil
   const [message, setMessage] = useState<string | null>(null)
   const available = useMemo(() => canSaveFiles(), [])
   if (!available) return null
-  const toDownloads = isDesktopShell()
+  const toDownloads = shellSavesFiles()
   const save = async () => {
     setBusy(true)
     setMessage(null)

@@ -35,10 +35,9 @@ const NAME_MAX_BYTES: usize = 200;
 const FALLBACK_NAME: &str = "download";
 /// How many ` (n)` names are tried before the save gives up on finding a free one.
 const MAX_SIBLINGS: u32 = 10_000;
-/// How long the gateway may go without sending the next piece before the save is abandoned.
-const STALL_TIMEOUT: Duration = Duration::from_secs(30);
-/// The whole save, for a very large file on a slow link; the client's own 15 s limit is for API calls.
-const TOTAL_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// How long the gateway may go without answering, or without sending the next piece, before the save is abandoned.
+/// There is no limit on the whole transfer: a large file that keeps arriving is never cut off.
+pub const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 /// Pieces buffered between the network and the disk writer.
 const PIECES_IN_FLIGHT: usize = 8;
 
@@ -70,9 +69,21 @@ fn bidi_control(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-fn is_windows_device_name(stem: &str) -> bool {
-    let upper = stem.to_ascii_uppercase();
-    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+/// Whether `name` (the part before the first dot) is a Windows device: `CON`, `NUL`, `COM1`…`COM9` (also with the
+/// superscript digits Windows reads as the same), `LPT1`…`LPT9`, `CONIN$` and `CONOUT$`, in any case, and with or
+/// without spaces before the dot (`CON .txt` is `CON`).
+fn is_windows_device_name(name: &str) -> bool {
+    let upper: String = name
+        .trim_end()
+        .chars()
+        .map(|c| match c {
+            '\u{b9}' => '1',
+            '\u{b2}' => '2',
+            '\u{b3}' => '3',
+            c => c.to_ascii_uppercase(),
+        })
+        .collect();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || ["COM", "LPT"].iter().any(|prefix| {
             upper
                 .strip_prefix(prefix)
@@ -80,10 +91,19 @@ fn is_windows_device_name(stem: &str) -> bool {
         })
 }
 
-/// The name split into stem and extension (with its dot). A leading dot or a very long "extension" is part of the stem.
+/// The name split into stem and extension (with its dot). A leading dot or a very long "extension" is part of the stem,
+/// and `.tar` before the last extension belongs to it (`archive.tar.gz` is `archive` and `.tar.gz`), as a browser does.
 fn split_extension(name: &str) -> (&str, &str) {
     match name.rfind('.') {
-        Some(at) if at > 0 && name.len() - at <= 17 => name.split_at(at),
+        Some(at) if at > 0 && name.len() - at <= 17 => {
+            let before = &name[..at];
+            let tar = before.len().saturating_sub(4);
+            if tar > 0 && before.is_char_boundary(tar) && before[tar..].eq_ignore_ascii_case(".tar") {
+                name.split_at(tar)
+            } else {
+                name.split_at(at)
+            }
+        }
         _ => (name, ""),
     }
 }
@@ -113,7 +133,8 @@ pub fn sanitize_file_name(raw: &str) -> String {
         return FALLBACK_NAME.to_owned();
     }
     let (stem, extension) = split_extension(trimmed);
-    let stem = cut_to(stem, NAME_MAX_BYTES - extension.len());
+    // A cut can leave the stem ending in a dot or a space, which Windows strips, so the name that is reported would not be the file's.
+    let stem = cut_to(stem, NAME_MAX_BYTES - extension.len()).trim_end_matches(|c: char| c == '.' || c.is_whitespace());
     // The stem of `CON.txt` is `CON`; so is everything before the first dot (`con.tar.gz`), which Windows also reads as a device.
     let device = stem.split('.').next().is_some_and(is_windows_device_name);
     let name = format!("{}{stem}{extension}", if device { "_" } else { "" });
@@ -199,7 +220,7 @@ where
 
 /// Saves `stream` into `dir` as `name` (or `name (1)` … if taken) and returns the name it took. `expected` is the
 /// length the gateway announced: a stream that ends short of it is a failed save, never a truncated file.
-/// On any failure no file is left in `dir`.
+/// On any failure, or if the save is dropped before it ends, no file is left in `dir`.
 pub async fn save_stream<S, B, E>(
     dir: &Path,
     name: &str,
@@ -213,27 +234,40 @@ where
 {
     let claimed = claim_name(dir, &sanitize_file_name(name)).map_err(|_| NativeError::download_failed())?;
     let part = part_path(&claimed);
-    let outcome = async {
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&part)
-            .map_err(|_| NativeError::download_failed())?;
-        let written = write_stream(stream, file, stall).await?;
-        if expected.is_some_and(|length| length != written) {
-            return Err(NativeError::transport());
-        }
-        // Replaces the empty claim: a rename over an existing file is atomic on every desktop OS.
-        fs::rename(&part, &claimed).map_err(|_| NativeError::download_failed())
+    // Takes both files away again unless the save completes: on an error, and also when the save is dropped
+    // part-way (the app is closing, the page went away).
+    let mut cleanup = Cleanup { paths: [claimed.clone(), part.clone()], armed: true };
+    // `create_new`: a link planted at this name is never followed.
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part)
+        .map_err(|_| NativeError::download_failed())?;
+    let written = write_stream(stream, file, stall).await?;
+    if expected.is_some_and(|length| length != written) {
+        return Err(NativeError::transport());
     }
-    .await;
-    if outcome.is_err() {
-        let _ = fs::remove_file(&part);
-        let _ = fs::remove_file(&claimed);
-    }
-    outcome?;
+    // Replaces the empty claim: a rename over an existing file is atomic on every desktop OS.
+    fs::rename(&part, &claimed).map_err(|_| NativeError::download_failed())?;
+    cleanup.armed = false;
     Ok(claimed.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
+/// Removes a save's two files when it ends without completing (see `save_stream`). A process killed outright cannot
+/// run it, and leaves an empty claimed name and its `.part` behind.
+struct Cleanup {
+    paths: [PathBuf; 2],
+    armed: bool,
+}
+
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        if self.armed {
+            for path in &self.paths {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
 }
 
 /// The Downloads folder, created when it does not exist yet. The OS's own answer wins (the user-dirs setting on Linux,
@@ -261,7 +295,7 @@ pub async fn save_to_downloads(
     let credential = get_off_runtime(&state.credentials, &origin)
         .await?
         .ok_or_else(NativeError::not_paired)?;
-    let file_name = fetch_into(&state.client, url, &credential.cookie_header, &dir, &input.file_name, STALL_TIMEOUT).await?;
+    let file_name = fetch_into(&state.download_client, url, &credential.cookie_header, &dir, &input.file_name, STALL_TIMEOUT).await?;
     Ok(SavedDownload { file_name, directory: dir.to_string_lossy().into_owned() })
 }
 
@@ -275,12 +309,10 @@ async fn fetch_into(
     name: &str,
     stall: Duration,
 ) -> Result<String, NativeError> {
-    let response = client
-        .get(url)
-        .header(header::COOKIE, cookie)
-        .timeout(TOTAL_TIMEOUT)
-        .send()
+    // A gateway that accepts the connection and never answers is given up on, as one that stops sending is.
+    let response = tokio::time::timeout(stall, client.get(url).header(header::COOKIE, cookie).send())
         .await
+        .map_err(|_| NativeError::transport())?
         .map_err(|_| NativeError::transport())?;
     if response.status().is_redirection() {
         return Err(NativeError::redirect_denied());
@@ -298,7 +330,7 @@ mod tests {
         claim_name, ensure_downloads_dir, fetch_into, part_path, sanitize_file_name, save_stream, sibling_name,
         NAME_MAX_BYTES,
     };
-    use futures_util::stream;
+    use futures_util::{stream, StreamExt};
     use std::{fs, path::PathBuf, time::Duration};
 
     const STALL: Duration = Duration::from_millis(200);
@@ -346,11 +378,19 @@ mod tests {
 
     #[test]
     fn a_windows_device_name_is_not_used_as_it_is() {
-        for name in ["CON", "con.txt", "Nul.tar.gz", "COM1.log", "lpt9"] {
+        for name in ["CON", "con.txt", "Nul.tar.gz", "COM1.log", "lpt9", "CONIN$", "conout$.txt", "COM\u{b9}.txt", "LPT\u{b3}", "CON .txt"] {
             assert!(sanitize_file_name(name).starts_with('_'), "{name}");
         }
         assert_eq!(sanitize_file_name("COM10.txt"), "COM10.txt");
         assert_eq!(sanitize_file_name("console.txt"), "console.txt");
+    }
+
+    #[test]
+    fn a_cut_name_never_ends_in_a_dot_or_space() {
+        let name = format!("{}.{}", "a".repeat(199), "b".repeat(30));
+        let cleaned = sanitize_file_name(&name);
+        assert!(cleaned.len() <= NAME_MAX_BYTES);
+        assert!(!cleaned.ends_with('.') && !cleaned.ends_with(' '), "{cleaned:?}");
     }
 
     #[test]
@@ -375,7 +415,8 @@ mod tests {
     fn a_taken_name_gets_a_number_before_its_extension() {
         assert_eq!(sibling_name("report.docx", 0), "report.docx");
         assert_eq!(sibling_name("report.docx", 2), "report (2).docx");
-        assert_eq!(sibling_name("archive.tar.gz", 1), "archive.tar (1).gz");
+        assert_eq!(sibling_name("archive.tar.gz", 1), "archive (1).tar.gz");
+        assert_eq!(sibling_name("data.v2.gz", 1), "data.v2 (1).gz");
         assert_eq!(sibling_name("README", 1), "README (1)");
         assert_eq!(sibling_name("bashrc", 3), "bashrc (3)");
     }
@@ -593,6 +634,47 @@ mod tests {
         server.join().unwrap();
         assert_eq!(error.code, "transport-failed");
         assert!(listing(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_save_that_is_dropped_part_way_leaves_nothing() {
+        let dir = scratch("dropped");
+        // A stream that sends a piece and then waits for ever, polled until the piece is on disk, then dropped.
+        let source = Box::pin(stream::iter(vec![Ok::<_, ()>(b"part".to_vec())]).chain(stream::pending()));
+        tauri::async_runtime::block_on(async {
+            let save = save_stream(&dir, "a.bin", None, source, Duration::from_secs(60));
+            let _ = tokio::time::timeout(Duration::from_millis(300), save).await;
+        });
+        assert!(listing(&dir).is_empty(), "{:?}", listing(&dir));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_planted_part_file_is_not_followed() {
+        let dir = scratch("planted");
+        // The name the next save will claim is `a.bin`; its `.part` is already a link to somewhere else.
+        #[cfg(unix)]
+        {
+            let target = dir.join("elsewhere");
+            fs::write(&target, "keep").unwrap();
+            std::os::unix::fs::symlink(&target, dir.join(".a.bin.part")).unwrap();
+            let error = tauri::async_runtime::block_on(save_stream(&dir, "a.bin", None, pieces(&[b"x"]), STALL)).unwrap_err();
+            assert_eq!(error.code, "download-failed");
+            assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_gateway_that_never_answers_is_given_up_on() {
+        let dir = scratch("silent");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = url::Url::parse(&format!("http://{}/api/files/doc-1", listener.local_addr().unwrap())).unwrap();
+        let error = tauri::async_runtime::block_on(fetch_into(&reqwest::Client::new(), url, "c=1", &dir, "a.bin", Duration::from_millis(200))).unwrap_err();
+        assert_eq!(error.code, "transport-failed");
+        assert!(listing(&dir).is_empty());
+        drop(listener);
         let _ = fs::remove_dir_all(&dir);
     }
 }

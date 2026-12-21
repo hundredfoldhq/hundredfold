@@ -3,7 +3,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { SaveLink } from "../save-link"
 
 const save = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/save-gateway-file", () => ({ canSaveFiles: () => true, saveGatewayFileReport: save }))
+vi.mock("@/lib/save-gateway-file", () => ({
+  canSaveFiles: () => true,
+  saveGatewayFileReport: save,
+  shellSavesFiles: () => typeof (window as { __HUNDREDFOLD_NATIVE__?: { saveToDownloads?: unknown } }).__HUNDREDFOLD_NATIVE__?.saveToDownloads === "function",
+}))
 
 const file = { url: "/api/files/doc-1", name: "spec.pdf" }
 
@@ -67,6 +71,22 @@ describe("SaveLink", () => {
       fireEvent.click(button)
       await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved spec.pdf to Downloads"))
       expect(save).toHaveBeenCalledWith(file)
+    })
+
+    it("shows Saving… and is disabled until the save ends, so a second click cannot start a parallel download", async () => {
+      desktop("macos")
+      let finish: (report: unknown) => void = () => {}
+      save.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+      render(<SaveLink href="/x" file={file} label="Download spec.pdf">x</SaveLink>)
+      const button = screen.getByRole("button", { name: "Save spec.pdf to Downloads" })
+      fireEvent.click(button)
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saving…"))
+      expect((button as HTMLButtonElement).disabled).toBe(true)
+      fireEvent.click(button)
+      expect(save).toHaveBeenCalledTimes(1)
+      finish({ outcome: "saved", message: "Saved spec.pdf to Downloads" })
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved spec.pdf to Downloads"))
+      expect((button as HTMLButtonElement).disabled).toBe(false)
     })
 
     it("says why a save failed", async () => {
