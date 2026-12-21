@@ -165,6 +165,11 @@ function readTemplate(value: unknown, ctx: TemplateContext): SeriesTemplate {
   return preferredOf(template as unknown as SeriesTemplate, value, ctx.base);
 }
 
+/** A flex sent alone that narrows an any-time preference, which holds a clock that is not a time of day: it would make it one. */
+const narrowsAnyTime = (given: Body, base: SeriesTemplate | undefined): boolean =>
+  given.preferredTime === undefined && typeof given.preferredFlexMin === "number" && given.preferredFlexMin !== ANY_TIME_FLEX
+  && base?.preferredTime === ANY_TIME_CLOCK && base.preferredFlexMin === ANY_TIME_FLEX;
+
 /** A template's preferred time and how far it may move go together: an hour unless said, and none without a time. */
 function preferredOf(template: SeriesTemplate, given: Body, base?: SeriesTemplate): SeriesTemplate {
   const { preferredTime, preferredFlexMin, ...rest } = template;
@@ -174,9 +179,7 @@ function preferredOf(template: SeriesTemplate, given: Body, base?: SeriesTemplat
     if (typeof given.preferredFlexMin === "number") throw invalid("template.preferredFlexMin needs a template.preferredTime");
     return preferredTime === null ? { ...rest, preferredTime: null } : rest;
   }
-  // Any time that day holds a clock that is not a time of day: narrowing it alone would make it one.
-  if (given.preferredTime === undefined && typeof given.preferredFlexMin === "number" && given.preferredFlexMin !== ANY_TIME_FLEX
-    && base?.preferredTime === ANY_TIME_CLOCK && base.preferredFlexMin === ANY_TIME_FLEX) throw invalid("template.preferredFlexMin needs a template.preferredTime: any time that day has none");
+  if (narrowsAnyTime(given, base)) throw invalid("template.preferredFlexMin needs a template.preferredTime: any time that day has none");
   return { ...rest, preferredTime, preferredFlexMin: preferredFlexMin ?? DEFAULT_FLEX_MIN };
 }
 

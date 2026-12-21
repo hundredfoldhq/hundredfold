@@ -52,8 +52,8 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
 }
 
 /** The preferred time of a block's Todo, said only of a Todo that has one, and not of its block at a fixed time, which has no other. */
-const preferredOf = (time: string | null | undefined, flexMin: number | null | undefined, block: PlacerBlock): { preferredTime?: string } =>
-  (time && flexMin !== ANY_TIME_FLEX && block.source !== "fixed" ? { preferredTime: time } : {});
+const preferredOf = (extras: BlockExtras | undefined, block: PlacerBlock): { preferredTime?: string } =>
+  (extras?.preferredTime && extras.preferredFlexMin !== ANY_TIME_FLEX && block.source !== "fixed" ? { preferredTime: extras.preferredTime } : {});
 
 interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null; preferredTime: string | null; preferredFlexMin: number | null }
 
@@ -75,7 +75,7 @@ function blocksIn(
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
     estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
-    ...preferredOf(extras.get(block.id)?.preferredTime, extras.get(block.id)?.preferredFlexMin, block),
+    ...preferredOf(extras.get(block.id), block),
     // The reply says which are private and narrows what a reader may not see (privacy/calendar-replies.ts).
     private: false, reason: extras.get(block.id)?.reason ?? "",
   }));
