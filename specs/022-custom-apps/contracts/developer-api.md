@@ -11,7 +11,8 @@ file can still export `register(ctx)` for anything the named exports below do no
 
 ## 1. A whole app, in one file
 
-`~/.hundredfold/plugins/meal-prep/app.tsx`, the whole example app:
+`~/.hundredfold/plugins/meal-prep/app.tsx`, a cut-down example (the shipped one, FR-024, adds a home widget, a shared
+value, a "suggest a swap" side session and search over steps too):
 
 ```tsx
 import { Button, Card, CardContent, CardHeader, CardTitle, internal, shared, useShared } from '@hundredfold/app'
@@ -29,6 +30,8 @@ type Step = {
 
 // Shared data: one list, keyed "steps", scoped to this app. Live in every tab, the server and the CLI.
 export const steps = shared.list<Step>('steps')
+// What is in the freezer, by meal name. Search reads it.
+export const freezer = shared.map<{ portions: number; cookedOn: string }>('freezer')
 
 // Server functions: run in the gateway. The page calls them as `server.addStep(...)`; the CLI as
 // `hundredfold app meal-prep addStep --title ... --minutes 40`. The doc comment is the CLI help.
@@ -50,15 +53,33 @@ export const server = {
     return { endsAt }
   },
 
-  /** Called by the timer. Not meant for the CLI, so it is marked internal. */
+  /** Start the first waiting step. */
+  async startNext(_input: {}, ctx) {
+    const next = steps.all().find(s => s.status === 'waiting')
+    if (!next) return null
+    return ctx.server.startStep({ id: next.id })
+  },
+
+  /** Called by the timer. Internal: no browser stub, and the call route refuses it. */
   stepDone: internal(async ({ id }: { id: string }, ctx) => {
+    // Timers are at least once; a retry after a crash carries the same fireId. Finishing twice is harmless here.
     const step = await steps.update(id, { status: 'done' })
     ctx.host.notify({ title: `${step.title} is done`, level: 'success' })
-    if (ctx.caller.origin?.sessionId) {
-      await ctx.sessions.message(ctx.caller.origin.sessionId, `Timer finished: ${step.title}.`)
-    }
+    const sessionId = ctx.caller.kind === 'timer' ? ctx.caller.origin?.sessionId : undefined
+    if (sessionId) await ctx.sessions.message(sessionId, `Timer finished: ${step.title}.`)
   }),
 }
+
+// Global search. Runs in the gateway, like `server`, and is never sent to the browser.
+export async function search(query: string) {
+  const q = query.toLowerCase()
+  return freezer.entries()
+    .filter(([meal]) => meal.toLowerCase().includes(q))
+    .map(([meal, f]) => ({ id: meal, title: meal, subtitle: `${f.portions} portions, frozen ${f.cookedOn}` }))
+}
+
+// Palette entries. Run in the page.
+export const commands = [{ id: 'start-next', title: 'Start next step', run: () => server.startNext({}) }]
 
 // The page, at /apps/meal-prep.
 export default function MealPrep() {
@@ -89,8 +110,11 @@ Plan across all recipes first, then add steps in order with addStep (minutes, me
 `
 ```
 
-`internal` is exported by `@hundredfold/app`; it marks a server function the CLI and HTTP API will not call, while timers,
-callbacks and other server functions still can.
+`internal` is exported by `@hundredfold/app`. It marks a server function that only timers, callbacks and other server
+functions can call: the browser gets no stub for it, and the call route refuses it whoever the request says it is from.
+
+`@hundredfold/app` is the plugin SDK (React, the UI primitives `Button`, `Card`, `Input`, `Dialog`, `Select`, `Tabs`, ...,
+`Icon`, `host`) plus the app helpers in this document. It is the one import specifier added to the page loader.
 
 A longer skill can live in `SKILL.md` beside the file instead of the `skill` export; having both is a load error.
 
@@ -101,21 +125,22 @@ A longer skill can live in `SKILL.md` beside the file instead of the `skill` exp
 | Export | Type | What the host does with it |
 | --- | --- | --- |
 | `default` | React component | The app's page, at `/apps/<id>` |
-| `pages` | `Record<string, Component>` | Extra pages at `/apps/<id>/<path>` (same path grammar as plugin routes, `:param` captures) |
 | `meta` | `{ name?, version?, icon? }` | Settings row and default sidebar label/icon |
 | `server` | `Record<string, ServerFn>` | Server functions (section 3) |
 | any `shared.*` value | `SharedValue \| SharedList \| SharedMap` | Shared data (section 4); found by type, so the export's name is free |
 | `sidebar` | `{ label?, icon?, order? }` | A sidebar row to the default page |
 | `Widget` | React component | A pane in the home widgets area |
-| `search` | `(query, ctx) => Promise<SearchResult[]>` | Global search (section 7) |
+| `search` | `(query, ctx) => Promise<SearchResult[]>` | Global search (section 7); runs in the gateway |
 | `commands` | `Command[]` | Command palette entries (section 7) |
 | `skill` | `string` | The app's skill (or `SKILL.md`) |
 | `register` | `(ctx) => void` | The existing plugin hook, for anything else (status bar chip, Todo detail section, ...) |
 
-The page is served without the server functions: the gateway compiles the file twice. The browser build replaces every
-`server.*` function with a stub that calls the gateway, and drops whatever only those functions used; the server build drops
-the page and widgets. If the browser build would still reference something the server needs (a `node:` import, for
-example), the app fails to load with that reason instead of shipping it.
+The gateway compiles the file twice. Two exports run in the gateway: `server` and `search`. The browser build replaces each
+non-internal `server` function with a stub that calls the gateway, removes internal ones and `search`, and drops whatever
+only they used. The gateway build drops the page, `Widget` and `commands`. If the browser build would still reference
+something only the gateway may have (a `node:` import, for example), the app fails to load with that reason instead of
+shipping it. Doing this needs a parser the gateway does not have today (spec Decision 7). In the gateway build
+`@hundredfold/app` resolves to the gateway's own implementation of shared data and `internal`; UI imports are gone by then.
 
 ---
 
@@ -136,11 +161,13 @@ interface AppServerContext {
   server: typeof server                     // call another of this app's functions with the same caller
 }
 
+// page, cli and http are declared by the caller and not proven (spec Decision 9): use them to route replies, never to
+// decide what a caller may do. timer and session-callback are set by the gateway itself.
 type Caller =
   | { kind: 'page' }
-  | { kind: 'cli'; sessionId?: string; employee?: string }   // sessionId present when run from inside a session
-  | { kind: 'http' }
-  | { kind: 'timer'; timerKey: string; dueAt: number; lateMs: number; origin?: Origin }
+  | { kind: 'cli'; sessionId?: string }                      // sessionId present when run from inside a session
+  | { kind: 'http'; sessionId?: string }
+  | { kind: 'timer'; timerKey: string; fireId: string; dueAt: number; lateMs: number; origin?: Origin }
   | { kind: 'session-callback'; sessionId: string; origin?: Origin }
 
 // The caller that set the timer or started the side session, carried through so the app can answer it.
@@ -222,8 +249,9 @@ interface AppTimers {
 interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; origin?: Origin }
 ```
 
-- When due, the gateway calls `fn(payload, ctx)` with `ctx.caller.kind === 'timer'`, once. Overdue at start or on re-enable:
-  called once, with `lateMs` set.
+- When due, the gateway calls `fn(payload, ctx)` with `ctx.caller.kind === 'timer'`. Delivery is at least once: once while
+  the gateway stays up; if it stops while the function runs, the function is called again after start with the same
+  `fireId`, so it can skip work it already did. Overdue at start or on re-enable: called with `lateMs` set.
 - A key replaces any armed timer with the same key. With no key, the gateway makes one up and returns it.
 - `origin` is whoever's call set the timer, so the timer's function can message the session that asked.
 - Per-app cap on armed timers (proposed 100); past it, `at` rejects with the cap.
@@ -286,14 +314,14 @@ hundredfold app <id> <fn> --json '{"id":"a1b2"}'   the same, with the input give
 hundredfold app <id> state [key]                   print shared data, all keys or one
 hundredfold app <id> timers                        list armed timers
 hundredfold app check <path-or-id>                 compile the file and list exports, without enabling it
-hundredfold app new <id>                           write a starter app file
 ```
 
 - Exit code 0 with the result on stdout; non-zero with one line on stderr naming the app, the function and the reason.
 - An unknown app and a disabled app get the same message, as plugin routes do today.
-- Run inside a session, the call carries that session's identity, so `ctx.caller.sessionId` is set without the agent passing
-  anything. (The gateway already issues each session an identity, `HUNDREDFOLD_SESSION_ID` and a capability, at
-  `packages/hundredfold/src/mcp/identity.ts:64`; the plan decides how the command line presents it.)
+- Run inside a session, the command reads `HUNDREDFOLD_SESSION_ID` and the gateway token, which every session's shell already
+  has, and sends the id as `X-Hundredfold-Session-Id`, the header sessions already send
+  (`packages/hundredfold/src/sessions/context.ts:929`). `ctx.caller.sessionId` is then set without the agent passing
+  anything. It is a hint, not proof: shells do not hold the session capability (spec Decision 9).
 
 The one shared skill shipped with Hundredfold, `hundredfold-apps`, says: apps live in the plugins folder, each is one file in
 the shape of section 1; run `hundredfold app list` to see them and `hundredfold app <id> help` before using one; use
@@ -314,7 +342,8 @@ For callers that are neither the page nor the command line. All under `/api/`, b
 | `GET /api/apps/<id>/shared` (WebSocket) | | snapshot of every key, then `{ key, op, ... , version }` per change |
 | `GET /api/apps/<id>/timers` | | `TimerInfo[]` |
 
-A caller may send `X-Hundredfold-Session` with its session identity; it becomes `ctx.caller.sessionId` only once the gateway
-has checked it, as the MCP server does today.
+A caller may send `X-Hundredfold-Session-Id`; it becomes `ctx.caller.sessionId` as a hint (spec Decision 9). The request body
+may say `"caller": "page"`; anything else is `http`. `POST .../call/<fn>` refuses an internal function with the same 404 as
+an unknown one.
 
 The existing `/api/plugins/<id>/...` routes are unchanged; one-file apps serve their page through them.

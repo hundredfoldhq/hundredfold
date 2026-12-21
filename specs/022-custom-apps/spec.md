@@ -48,7 +48,12 @@ mechanism.
 | `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | An app's page, sidebar entry and widget map onto these |
 | `packages/web/src/lib/commands/registry.ts:62` | `useRegisterCommands`, the command palette's registry | Apps' commands join it |
 | `packages/web/src/components/global-search/use-global-search.ts:37` | Global search | Apps' search results join it |
-| `packages/hundredfold/src/heartbeats/store.ts:117` | `armHeartbeat`: durable timers owned by a session, at least 60 seconds apart, at most 5 per session | Rejected as the app timer: wrong owner and too coarse (a cooking timer is app-owned and to the second) |
+| `packages/web/src/plugins/sdk/sdk-ui.d.ts:33` | The plugin SDK already exports UI primitives: Button, Card, Input, Dialog, Select, Tabs, Textarea and more | The app's UI primitives (FR-025) |
+| `packages/web/src/plugins/sdk/runtime.ts:22` | The page loader allows exactly three import specifiers: the plugin SDK, `react`, `react/jsx-runtime` | One more, `@hundredfold/app`, is added (FR-025) |
+| `packages/hundredfold/src/plugins/backend.ts:148` | A plugin's `server.js` is imported into the gateway as written, with no compile step | The server half of an app needs compiling for the gateway (Decision 7) |
+| `packages/hundredfold/src/heartbeats/store.ts:117` | `armHeartbeat`: durable timers owned by a session, at least 60 seconds apart, at most 5 per session, swept every 15 seconds (`packages/hundredfold/src/heartbeats/scheduler.ts:9`) | Rejected as the app timer: wrong owner, and a 15 second sweep cannot fire within 1 second. Its delivery outbox, which keys each tick so a retry is not doubled (`packages/hundredfold/src/heartbeats/delivery.ts:33`), is the model for timer fire ids (FR-018) |
+| `packages/hundredfold/src/cron/scheduler.ts:40` | `startScheduler`: operator-defined cron jobs that start agent prompts on a wall-clock schedule | Rejected as the app timer: jobs are config, not app state, and fire prompts rather than functions |
+| `packages/hundredfold/src/sessions/context.ts:929` | Sessions' shells already have `HUNDREDFOLD_SESSION_ID` and the gateway token, and send `X-Hundredfold-Session-Id` on their calls. The session capability is given only to the built-in MCP server, not to the shell | The command line names its session this way (Decision 9) |
 | `packages/hundredfold/bin/hundredfold.ts:241` | The `hundredfold` command line already has subcommands (`skills`, `backup`, ...) | The app command line is one more subcommand |
 
 The plugin docs state the trust posture this feature keeps: a plugin runs with the app's full authority, and the boundaries
@@ -71,11 +76,26 @@ These are the hard calls, made here so the plan does not reopen them. Each can b
 5. **Side sessions call back; apps do not wait on them.** A session takes minutes, a page request must not.
 6. **Timers belong to the app, live in the gateway, and survive restarts.** They call a server function when due, with no
    agent involved. They are separate from session heartbeats (see the table).
-7. **No new build tool.** The gateway already compiles plugin pages with esbuild on demand; it compiles apps the same way. No
-   Vite, no Next.js, no per-app React: every app shares the dashboard's one copy.
+7. **No new build tool, one new parser.** No Vite, no Next.js, no per-app React: every app shares the dashboard's one copy,
+   and the gateway keeps compiling on demand with the esbuild it already has. Splitting one file into a page half and a
+   gateway half cannot be done with esbuild alone (it has no hook to rewrite code), so the gateway gains one small JavaScript
+   parser as a runtime dependency (the plan names it; `acorn`, run on esbuild's plain JavaScript output, is the leading
+   candidate). The gateway half is compiled for the gateway as the page half is for the browser, and the gateway resolves
+   `@hundredfold/app` itself in both, so an app folder needs no `node_modules`.
 8. **One user, full trust, unchanged.** Server functions run in the gateway with full access, as `server.js` does today.
    Permissions and isolation wait until Hundredfold is shared; keeping each app in its own folder and namespace keeps that
    door open.
+9. **Who called is a hint, not a credential.** The session a command-line call names, and the caller kind (page, command
+   line, HTTP) a request declares, are taken at the caller's word: shells hold the session id but not the capability that
+   would prove it. Apps use them to route replies ("tell the session that started this timer"), never to decide what a caller
+   may do. That is acceptable under Decision 8; proving the session would mean giving every shell the capability, which is a
+   security change for its own spec.
+10. **One `hundredfold app` command, not a command line in each app's folder.** The operator's notes put a small command
+    line in each app's folder. One subcommand of the `hundredfold` command already on every session's path does the same job
+    for every app, and writing files into the watched apps folder would reload the app (`docs/plugins.md:340`).
+11. **Timers are at least once.** A gateway that crashes while a timer's function runs cannot know whether its side effects
+    happened, so it calls again on start. Each firing carries a fire id that stays the same across retries, so a function can
+    make itself safe to repeat. A timer is never silently dropped.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -103,6 +123,8 @@ browser and confirm it does not contain the server function's body.
    reload.
 5. **Given** an app file that does not compile, **Then** the app's row in Settings shows the file, line and reason, and the
    rest of Hundredfold is unaffected.
+6. **Given** the page needs a button, input, card, dialog or select, **Then** it imports the same primitives the built-in
+   views use, and they match the app's theme with no styling by the author.
 
 ---
 
@@ -123,7 +145,7 @@ and get its result as JSON with exit code 0; call it with bad input and get a re
 1. **Given** an enabled app, **When** an agent asks for its help, **Then** it gets the app's own skill text and every server
    function with its description and inputs.
 2. **Given** a server function, **When** it is called from the command line, **Then** it runs the same definition the page
-   calls, and the function can see that a command line in session S called it.
+   calls, and the function is told that a command line in session S called it (as a hint, see Decision 9).
 3. **Given** a disabled or unknown app, **Then** the command says so and exits non-zero, with the same message for both.
 4. **Given** any number of apps installed, **Then** no agent's tool list or system prompt grows.
 
@@ -160,18 +182,22 @@ started it gets a message saying so; in voice mode the agent says it aloud.
 **Why this priority**: timers are what make meal prep more than a list, and they must not depend on a session staying alive.
 
 **Independent Test**: start a timer due in 5 seconds, stop the gateway before it is due, start it after, and see the function
-called once, marked late. Start one from a session and see the message arrive in that session.
+called once, marked late. Kill the gateway while a timer's function is running, start it, and see the function called again
+with the same fire id. Start one from a session and see the message arrive in that session.
 
 **Acceptance Scenarios**:
 
-1. **Given** a timer due at T, **Then** its server function is called once, within 1 second of T.
+1. **Given** a timer due at T and a gateway that stays up, **Then** its server function is called once, within 1 second of
+   T.
 2. **Given** the gateway was down at T, **Then** the function is called once soon after start, and it can tell it is late and
    by how much.
-3. **Given** a timer with a key, **When** another timer is set with the same key, **Then** it replaces the first; a timer can
+3. **Given** the gateway stopped while the function was running, **Then** it is called again after start with the same fire
+   id, and the timer is not dropped.
+4. **Given** a timer with a key, **When** another timer is set with the same key, **Then** it replaces the first; a timer can
    be cancelled by key.
-4. **Given** the timer was started from a session's command line, **When** it fires, **Then** the app can send that session a
+5. **Given** the timer was started from a session's command line, **When** it fires, **Then** the app can send that session a
    message; if the session has ended, the app is told and can notify the operator instead.
-5. **Given** the app is disabled, **Then** its timers do not fire; on re-enable, overdue ones fire once, marked late.
+6. **Given** the app is disabled, **Then** its timers do not fire; on re-enable, overdue ones fire once, marked late.
 
 ---
 
@@ -253,8 +279,8 @@ failure.
   home widget, search, commands, skill. An app that does not export one simply does not have it.
 - **FR-004**: Apps MUST follow the plugin host's enable policy, inventory rows, error reporting and hot reload. The existing
   plugin format MUST keep working unchanged.
-- **FR-005**: An app's page MUST be reachable at an address under the app's id that cannot collide with the app's own pages
-  or another app's.
+- **FR-005**: An app's page MUST be reachable at an address under the app's id that cannot collide with the dashboard's own
+  pages or another app's.
 
 **Server functions**
 
@@ -262,8 +288,10 @@ failure.
   command line, the HTTP API, timers, side-session callbacks and other server functions.
 - **FR-007**: A server function MUST receive who called it: the page, the command line (with the calling session when there
   is one), a timer, or a callback.
-- **FR-008**: The code served to the browser MUST NOT contain any server function's body or server-only imports (see Edge
-  Cases).
+- **FR-008**: The code served to the browser MUST NOT contain the body or server-only imports of anything that runs in the
+  gateway: server functions and the search export alike (see Edge Cases). Internal server functions get no browser stub.
+- **FR-008a**: A server function marked internal MUST be refused by the call route whatever caller the request claims to
+  be; only timers, callbacks and other server functions reach it.
 - **FR-009**: A throwing server function MUST fail only that call, with an error naming the app and function; its stack stays
   in the gateway log, as plugin handler errors do today.
 
@@ -282,15 +310,16 @@ failure.
   without enabling it.
 - **FR-015**: Hundredfold MUST ship one skill explaining how to write and use apps, and MUST NOT add any tool to agents for
   apps.
-- **FR-016**: Calls from a session's command line MUST carry that session's identity to the server function, without the
-  agent passing it.
+- **FR-016**: Calls from a session's command line MUST carry that session's id to the server function, without the agent
+  passing it, using the header sessions already send. The id is a hint for routing replies, not proof (Decision 9).
 
 **Timers and side sessions**
 
 - **FR-017**: Apps MUST be able to set a timer at a time or after a delay, with an optional key that replaces an earlier timer
   of the same key, cancel by key, and list their timers.
-- **FR-018**: Timers MUST survive gateway restarts and fire once each, overdue ones on start, telling the function how late
-  it is.
+- **FR-018**: Timers MUST survive gateway restarts and be delivered at least once: once when the gateway stays up, again
+  after a crash that interrupted the function. Each firing carries a fire id that is the same on every retry, and tells the
+  function how late it is.
 - **FR-019**: Apps MUST be able to send a message to a session, and be told when that session no longer exists.
 - **FR-020**: Apps MUST be able to start a side session with a preset (quick or full agent) and a callback that receives the
   result or the failure.
@@ -305,13 +334,22 @@ failure.
 
 **Example and docs**
 
-- **FR-024**: The repository MUST ship a minimal meal prep example app that exercises one page, two server functions, one
-  shared list, one timer, one command line call and a skill, and the plugin docs MUST describe the one-file format.
+- **FR-024**: The repository MUST ship a meal prep example app that uses every capability above, so each has a consumer
+  (constitution Principle V): a page and a home widget showing running timers; a shared list of steps, a shared value for the
+  cooking session and a shared map of what is in the freezer; server functions to add, start and finish steps; a timer per
+  running step that messages the session that started it; search over the freezer and the steps; a "start next step"
+  palette command; a "suggest a swap" button that starts a quick side session; command-line calls; and a skill. The plugin
+  docs MUST describe the one-file format.
+- **FR-025**: Apps MUST use the plugin SDK's existing UI primitives, so they match the built-in views. `@hundredfold/app`
+  MUST re-export the plugin SDK and add the app helpers (shared data, `useShared`, `internal`), and is the one import
+  specifier added to the loader. New primitives are added only when the example app needs one.
 
 ### Out of scope
 
-- The label printer: ESP32 firmware, the Niimbot protocol and label rendering. The example app can post to a printer from a
-  server function once one exists; that is the app's code, not Hundredfold's.
+- Hardware integrations, such as a network printer. An app can reach one from a server function; that is the app's code,
+  not Hundredfold's.
+- Extra named pages per app (`pages`): an app has one page in this feature, and can still add routes through the plugin
+  `register` hook. A starter-file command (`hundredfold app new`).
 - Permissions, sandboxing, installing apps from anywhere but the instance's own folder, and any app store.
 - Built-in views rebuilt as apps.
 - npm packages in the page (the server side has full Node access already).
@@ -323,8 +361,8 @@ failure.
 - **App**: id, name, version, folder, enabled, status and load error, what it exports.
 - **Server function**: app, name, description, inputs.
 - **Shared item**: app, key, kind (value, list or map), contents, list item ids, updated time.
-- **Timer**: app, key, due time, function, payload, the session that set it, state (armed, fired, cancelled, held while
-  disabled).
+- **Timer**: app, key, due time, function, payload, the session that set it, fire id, state (armed, firing, fired,
+  cancelled, held while disabled).
 - **Side session request**: app, preset, prompt, callback function, payload, the session it started, outcome.
 
 ## Success Criteria *(mandatory)*
@@ -336,7 +374,8 @@ failure.
   turning it on.
 - **SC-002**: An edit to an app file shows on an open page within 2 seconds, with shared data and running timers intact.
 - **SC-003**: A change to shared data shows on every other open page within 1 second.
-- **SC-004**: Timers fire within 1 second of their due time, and none is lost or doubled across a gateway restart.
+- **SC-004**: With the gateway up, timers fire within 1 second of their due time, once. Across a gateway restart no timer is
+  lost, and a timer whose function was interrupted fires again with the same fire id.
 - **SC-005**: Installing any number of apps adds zero tokens to an agent's tool list and system prompt.
 - **SC-006**: A slow or broken app delays global search by no more than 300 ms and never breaks a page outside its own slot.
 - **SC-007**: The meal prep example runs end to end: add steps from the command line, start one from the phone, see it count
@@ -350,7 +389,9 @@ failure.
 - Agent sessions can already run the `hundredfold` command line on the gateway's host; remote session hosts reach apps the way
   they reach the rest of the gateway.
 - The example meal prep app is the named consumer of every new capability (constitution Principle V); anything it does not
-  use is out of scope.
+  use is out of scope. The HTTP API's consumers are the app's page and the `hundredfold app` command, which both call it.
+- Each edit to an app reimports its gateway half, and the plugin host already notes that old copies stay in memory
+  (`docs/plugins.md:346`). Agents saving often makes this worse; the plan measures it and says what bounds it.
 
 ## Questions for the gate
 
