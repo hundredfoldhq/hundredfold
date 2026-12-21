@@ -715,8 +715,9 @@ scoped agent; D is that session's binding)
     session, an engine switch and a Todo's engine override naming opencode are refused up front
     while the mode is not `server`, and a fallback chain passes an opencode link over (`scoped`)
     to the links after it.
-  - **Platform.** A Windows gateway runs no scoped opencode session of its own: the loader was
-    verified on Linux only, and the private folders are held to POSIX mode bits. A new session, a
+  - **Platform.** A Windows gateway runs no scoped opencode session of its own: the private
+    folders are held to POSIX mode bits, which Windows does not have. macOS is allowed, though the
+    loader has been verified on Linux only. A new session, a
     switch, a Todo's override and a turn are refused with that reason, a fallback chain passes the
     link over, and `doctor` names it; the employee still loads. It takes precedence over the mode,
     which would not help. A session on an agent's `remoteHost` is not refused for it.

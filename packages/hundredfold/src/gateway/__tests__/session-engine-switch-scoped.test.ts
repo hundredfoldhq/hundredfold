@@ -1,6 +1,9 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, makeReq, makeRes, operatorHeaders, reg } from "./helpers/work-items-route-harness.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
+
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
 
 // The mid-chat engine switch (PATCH /api/sessions/:id) holds a department-scoped
 // employee's session to the claude engine, the same as starting one does: the

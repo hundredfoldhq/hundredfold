@@ -4,6 +4,9 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HundredfoldConfig, Session } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 /**
  * The refusal's list: structured (`listSwitchTargets`) and rendered into `error`
  * (`renderRefusal`), bounded; and the property that every target the list offers a session is

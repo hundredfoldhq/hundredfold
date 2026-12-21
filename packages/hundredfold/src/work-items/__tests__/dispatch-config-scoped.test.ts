@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import type { HundredfoldConfig } from "../../shared/types.js";
+
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
 
 /** The configuration the dispatch gates read: opencode in server mode, so a scoped opencode override is runnable. */
 const SERVER_MODE_CONFIG = { engines: { opencode: { mode: "server" } } };

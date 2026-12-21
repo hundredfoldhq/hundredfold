@@ -6,6 +6,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HundredfoldConfig } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 /**
  * `POST /api/compactions` with a target (contracts §2) against the real gateway API, registry and
  * outbox, in a temp home: every row's status and body keys, and that a refusal leaves the target,

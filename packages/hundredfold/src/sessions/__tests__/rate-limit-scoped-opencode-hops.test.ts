@@ -69,6 +69,9 @@ import { departmentStageDir } from "../../gateway/department-scope/paths.js";
 import { resetDepartmentFixtures, writeDepartmentFile, writeEmployeeFile, writeSkill } from "../../gateway/__tests__/department-fixtures.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 const SLUG = "rl-scoped-dept";
 const WORK2 = "/srv/operator/.claude-work2";
 const stageDir = () => resolvedStageDir(SLUG);

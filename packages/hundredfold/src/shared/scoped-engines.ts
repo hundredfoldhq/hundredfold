@@ -1,3 +1,5 @@
+import { gatewayPlatform } from "./gateway-platform.js";
+
 /**
  * The engines a department-scoped session may run on: claude, whose layout the department's
  * stage directory is written in, and opencode, which is handed that same directory's
@@ -23,13 +25,14 @@ export interface ScopedEngineConfig {
 }
 
 /**
- * Why a Windows gateway runs no department-scoped opencode session of its own: the confinement is verified against
- * OpenCode's loader on Linux only, and its private folders are held to POSIX mode bits, which Windows does not have.
- * A session on an agent's `remoteHost` is not the gateway's, so it is not refused for this.
+ * Why a Windows gateway runs no department-scoped opencode session of its own: the session's private folders are held
+ * to POSIX mode bits, which Windows does not have. macOS has them and is allowed, though the confinement has only been
+ * verified against OpenCode's loader on Linux. A session on an agent's `remoteHost` is not the gateway's, so it is not
+ * refused for this.
  */
-export const SCOPED_OPENCODE_PLATFORM_PROBLEM = "a department-scoped opencode session cannot run on a Windows gateway, where its confinement has not been verified (an agent with a `remoteHost` runs it on that host, and claude runs on the gateway)";
+export const SCOPED_OPENCODE_PLATFORM_PROBLEM = "a department-scoped opencode session cannot run on a Windows gateway, which lacks the POSIX file modes that keep the session's private folders private (an agent with a `remoteHost` runs it on that host, and claude runs on the gateway)";
 
-/** Where the session would run: on a remote host, else on this gateway, whose platform is `platform` (default: this process's). */
+/** Where the session would run: on a remote host, else on this gateway, whose platform is `platform` (default: {@link gatewayPlatform}). */
 export interface ScopedEngineWhere {
   remote?: boolean;
   platform?: NodeJS.Platform;
@@ -37,7 +40,7 @@ export interface ScopedEngineWhere {
 
 /** Why this gateway's platform rules out a department-scoped opencode session that would run on it, or undefined. */
 export function scopedOpencodePlatformProblem(where: ScopedEngineWhere = {}): string | undefined {
-  return !where.remote && (where.platform ?? process.platform) === "win32" ? SCOPED_OPENCODE_PLATFORM_PROBLEM : undefined;
+  return !where.remote && (where.platform ?? gatewayPlatform()) === "win32" ? SCOPED_OPENCODE_PLATFORM_PROBLEM : undefined;
 }
 
 /**

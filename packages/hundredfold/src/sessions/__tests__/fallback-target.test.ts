@@ -37,6 +37,9 @@ const { makeSession } = await import("./helpers/session-fixture.js");
 const { setDepartmentScopeResolver, setEmployeeDepartmentResolver } = await import("../../work-items/department-scope.js");
 import type { HundredfoldConfig, Session } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 const STATE_PATH = path.join(tmp, "tmp", "engine-health.json");
 const config = {
   engines: {

@@ -33,6 +33,9 @@ import { claudeProfileFromDir } from "../../shared/claude-profile.js";
 import { makeSession } from "./helpers/session-fixture.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 const FRIEND = path.join(os.tmpdir(), "claude-chain-friend");
 const friend = claudeProfileFromDir(FRIEND);
 const FRIEND_ACCOUNT = `claude:${friend.key}`;

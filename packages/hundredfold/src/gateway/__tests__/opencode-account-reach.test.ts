@@ -3,6 +3,9 @@ import type { Employee, HundredfoldConfig, ModelInfo } from "../../shared/types.
 import type { OpencodeCloneModel } from "../../shared/opencode-clone.js";
 import { baseConfig, loadApi, registry as sessions, resetFallbackFixture, unloadApi } from "./session-fallback-api-harness.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 /**
  * Which accounts a session's opencode processes get (design, "Staging"): only
  * those its resolved chain can reach, so one session's process environment never

@@ -625,7 +625,9 @@ boost ends.
   they always did, and the normal fallback applies to a boosted session that later hits a limit.
   An agent confined to a department is boosted like any other, so a boost on a declared account also moves its agent
   off the department's own profile while the boost is on (an unconfined agent with its own profile behaves the same).
-  A confined agent on opencode moves to Claude like any opencode agent, and its session stays confined there.
+  A confined agent on opencode moves to Claude like any opencode agent, and its session stays confined there. The
+  exception is where its own engine is refused first: on a Windows gateway, or while `engines.opencode.mode` is not
+  `server`, its new session is refused before the boost applies.
 - **Ends** at `endsAt`, by default the account's reset. A boost never writes `config.yaml` or an agent's file: it is a
   file under the instance's `state/` directory, so it survives a restart. Only declared accounts on this machine can
   be boosted; opencode accounts and accounts on another host cannot.

@@ -7,7 +7,7 @@ import { scopedOpencodeVersionProblem } from "../../engines/opencode-scoped.js";
 
 const reading = (over: Partial<Parameters<typeof scopedOpencodeFindings>[0]> = {}) => {
   const version = "version" in over ? over.version : "2.0.32";
-  return { employees: ["lab-qa", "lab-dev"], mode: "server" as const, version, versionProblem: scopedOpencodeVersionProblem(version), ...over };
+  return { employees: ["lab-qa", "lab-dev"], platform: "linux" as const, mode: "server" as const, version, versionProblem: scopedOpencodeVersionProblem(version), ...over };
 };
 
 describe("scopedOpencodeFindings", () => {

@@ -5,9 +5,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { makeSession } from "./helpers/session-fixture.js";
 
 /**
- * A Windows gateway runs no department-scoped opencode session of its own (its confinement is verified on Linux only),
+ * A Windows gateway runs no department-scoped opencode session of its own (its private folders rely on POSIX file modes),
  * and every gate that decides where one may run says so with that reason. A scoped agent on a `remoteHost` runs it
- * there and is not refused. The platform is stubbed, so these run anywhere.
+ * there and is not refused. The gate's platform is mocked, so these run anywhere.
  */
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-scoped-platform-"));
@@ -24,6 +24,9 @@ vi.mock("../../engines/opencode-scoped-session.js", async (importOriginal) => ({
   scopedOpencodeSpecFor: () => spec.value,
 }));
 
+const host = vi.hoisted(() => ({ platform: "linux" as NodeJS.Platform }));
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => host.platform }));
+
 // `lab` has one agent here and one on a host; `solo` has none on a host.
 agents.set("lab-dev", { name: "lab-dev", department: "lab", engine: "opencode" });
 agents.set("lab-remote", { name: "lab-remote", department: "lab", engine: "opencode", remoteHost: "box" });
@@ -31,8 +34,7 @@ agents.set("solo-dev", { name: "solo-dev", department: "solo", engine: "opencode
 
 const SERVER = { engines: { opencode: { mode: "server" } } };
 const RUN = { engines: { opencode: { mode: "run" } } };
-const realPlatform = process.platform;
-const onPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, "platform", { value, configurable: true });
+const onPlatform = (value: NodeJS.Platform) => { host.platform = value; };
 
 type Store = typeof import("../../work-items/store.js");
 let store: Store;
@@ -46,7 +48,7 @@ beforeAll(async () => {
   scope.setDepartmentScopeResolver((department) => (department === "lab" || department === "solo" ? "scoped" : "open"));
 });
 
-afterEach(() => onPlatform(realPlatform));
+afterEach(() => onPlatform("linux"));
 afterAll(() => {
   scope.setEmployeeDepartmentResolver(null);
   scope.setDepartmentScopeResolver(null);

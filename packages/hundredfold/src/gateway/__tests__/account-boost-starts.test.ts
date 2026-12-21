@@ -184,7 +184,8 @@ describe("an agent confined to a department", () => {
     expect(pickOf(body.id)).toMatchObject({ picked: spareKey, reason: "boost" });
   });
 
-  it("moves one on opencode to Claude, where it stays scoped: its department, the stage directory, its MCP set only", async () => {
+  // A scoped opencode agent cannot start on a Windows gateway, and the claude stub is a shell script.
+  it.skipIf(process.platform === "win32")("moves one on opencode to Claude, where it stays scoped: its department, the stage directory, its MCP set only", async () => {
     const manager = context.sessionManager as unknown as { getEngine: (name: string) => unknown };
     const original = manager.getEngine;
     const runs: Array<{ cwd: string; resolvedMcp?: { mcpServers?: Record<string, unknown> } }> = [];
