@@ -20,12 +20,19 @@ the gate, not a plan: `/speckit-plan` settles it.
 
 - **App**: a folder in the instance's apps directory holding one app file and, optionally, a skill file and assets. Its id is
   the folder name.
-- **App file**: the single source file of an app. Its named exports say what the app provides (a page, server functions,
-  shared data, a sidebar entry, search, commands, a skill).
+- **App file**: the single source file of an app. Its named exports say what the app provides (a page, a panel, server functions,
+  shared data, webhooks, a background task, search, commands, a skill).
 - **Server function**: a function defined in the app file that runs in the gateway. The app's page, the command line, timers
   and other server functions all call the same definition.
 - **Shared data**: a named value, list or map owned by the gateway and scoped to one app. Every open page, server function and
   command-line call sees the same data, and open pages update live when it changes.
+- **Rail**: the column of icons at the far left of the desktop workspace (Chat, Todos, Calendar, ...).
+- **Panel**: an app's own view in the workspace sidebar, the column beside the rail, where the chat list and the calendar's
+  sidebar show today. Optional.
+- **Full view**: the app's page, open as a tab in the tab strip, with its own address.
+- **Webhook**: an address on the gateway that something outside Hundredfold (a device, another service) calls, handled by
+  the app's code.
+- **Background task**: app code the gateway keeps running for as long as the app is on.
 - **Timer**: a durable instruction held by the gateway to call one of an app's server functions at a stated time.
 - **Side session**: an agent session an app starts with a prompt, whose result comes back to the app.
 - **Plugin**: the extension system Hundredfold has today (see What exists today). Apps replace it and it is removed
@@ -43,14 +50,17 @@ carry over into apps, and the rest is removed with it. The last column says whic
 | `packages/hundredfold/src/plugins/client-transform.ts:61` | The gateway already compiles JSX with esbuild when it serves a plugin's page | Carried over, extended to TypeScript and to splitting server code out of the page |
 | `packages/hundredfold/src/plugins/storage.ts:19` | `pluginStorage`, a per-plugin key/value store in the company database | Carried over as the app's key/value store; shared data persists beside it |
 | `packages/hundredfold/src/plugins/event-log.ts:14` | A per-plugin event stream, 200 events kept in memory, replay by cursor | Removed: shared data replaces it (this stream is lost on restart and holds no state); see FR-012 |
-| `packages/hundredfold/src/plugins/watcher-supervisor.ts:26` | Supervised background task per plugin, capped at 5 restarts | Removed unless gate question 5 keeps background tasks |
+| `packages/hundredfold/src/plugins/watcher-supervisor.ts:26` | Supervised background task per plugin, capped at 5 restarts | Carried over as the app's background task (Q5 answer, FR-034) |
 | `packages/hundredfold/src/plugins/enablement.ts:18` | `isPluginEnabled`: only `config.yaml` turns a plugin on; absence is off | Carried over, changed: an agent may enable an app itself (Q1 answer, FR-004) |
 | `packages/hundredfold/src/plugins/host/permissions.ts:14` | `PLUGIN_HOST_VERBS`, the typed host verbs (Todos, sessions, notes, connectors, cron, knowledge, notify) | Carried over as the app's host verbs; this feature adds verbs |
-| `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | Page, sidebar entry and home widget carry over; the rest per gate question 5 |
+| `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | The page carries over as the full view and the nav row as the app's rail item. Home widgets, status bar, Todo detail and chat composer are removed (Q5 answer; the status bar and Todo detail slots draw nothing on main today) |
+| `packages/web/src/components/shell/shell-section.tsx:10` | Calendar is a rail item with a sidebar of its own (a section) and also a tab with an address (`packages/web/src/components/pill-nav.tsx:236`) | An app with a panel works the same way (FR-031) |
+| `packages/web/src/routes/chat/layout/pane-tab-dnd.ts:81` | `openTabDragProps`: dragging a rail item into the tab area opens that item's tab | Dragging an app's rail item opens its full view (FR-031) |
+| `docs/plugins.md:284` | A plugin's `server.js` returns a route map of raw handlers under `/api/plugins/<id>/`, behind the gateway's login | Replaced by named webhooks (FR-033, gate question 9) |
 | `packages/web/src/lib/nav.ts:58` | The sidebar's items are a fixed list; plugin rows always go last (`nav.ts:99`) | Replaced by an order the operator sets (FR-028) |
 | `packages/web/src/lib/nav.ts:104` | The phone's bottom bar is fixed: Chat, Todos, Calendar or Notes, then More; everything else is on the More screen | Apps can be pinned there, overflowing to More (FR-029) |
 | `packages/web/src/components/ui/icon.tsx:94` | `lookupIcon`: a plugin's icon can only be a name from the app's own icon set | Apps can also ship their own SVG icon (FR-027) |
-| `packages/web/src/hooks/use-chat-tabs.ts:24` | The tab strip holds chat tabs and file tabs; Todos opens there as a tab (`packages/web/src/lib/todos-tab-entry.ts:18`) | An app can open as a tab there too (FR-030, gate question 6) |
+| `packages/web/src/hooks/use-chat-tabs.ts:24` | The tab strip holds chat tabs and file tabs; Todos opens there as a tab (`packages/web/src/lib/todos-tab-entry.ts:18`) | An app's full view opens as a tab there too (FR-030) |
 | `packages/web/src/lib/commands/registry.ts:62` | `useRegisterCommands`, the command palette's registry | Apps' commands join it |
 | `packages/web/src/components/global-search/use-global-search.ts:37` | Global search | Apps' search results join it |
 | `packages/web/src/plugins/sdk/sdk-ui.d.ts:33` | The plugin SDK already exports UI primitives: Button, Card, Input, Dialog, Select, Tabs, Textarea and more | Carried over: `@hundredfold/app` exports them (FR-025) |
@@ -123,8 +133,8 @@ browser and confirm it does not contain the server function's body.
 
 1. **Given** a new folder with one app file and no other files, **When** the gateway scans, **Then** the app appears in
    Settings with its name, off.
-2. **Given** the app is turned on, **Then** its page opens at its own address and its sidebar entry appears on desktop and
-   phone.
+2. **Given** the app is turned on, **Then** its rail item appears on desktop and its entry on the phone, and its full view
+   opens at its own address.
 3. **Given** the page, **When** it calls a server function, **Then** the function runs in the gateway and its return value
    reaches the page; a thrown error reaches the page as an error naming the function, and the gateway keeps running.
 4. **Given** the agent saves an edit to the app file, **Then** an open page shows the change within 2 seconds without a full
@@ -300,6 +310,11 @@ give an app an SVG with a script in it and see the script removed.
 - **App removed.** Its timers are cancelled and its contributions go; its shared data and storage stay until explicitly
   purged, so removing and restoring a folder loses nothing.
 - **Command line outside a session.** It works; the app sees no calling session.
+- **A webhook while the app is off.** It answers 404, the same as an unknown app, so a caller cannot tell installed from
+  not.
+- **A webhook flood.** Calls past a per-app rate (proposed 60 a minute) answer 429; a slow handler is cut off at the same
+  30 seconds as a server function.
+- **A background task that ignores stop.** The gateway stops waiting after 5 seconds, logs it, and carries on.
 - **A hostile or broken icon.** An SVG with scripts, event handlers, external links or embedded pages has them removed
   before it is drawn; one that will not parse, or is over the size cap (proposed 16 KB), is not used.
 - **An order naming things that do not exist.** Unknown or removed entries in the sidebar or bottom-bar order are skipped,
@@ -316,8 +331,8 @@ give an app an SVG with a script in it and see the script removed.
   folder name, its name and version taken from the file when it states them.
 - **FR-002**: The app file MUST accept JSX and TypeScript, and MUST NOT need a build step, install or manifest from its
   author.
-- **FR-003**: What an app provides MUST follow from its named exports: page, server functions, shared data, sidebar entry,
-  home widget, search, commands, skill. An app that does not export one simply does not have it.
+- **FR-003**: What an app provides MUST follow from its named exports: page, panel, server functions, shared data, webhooks,
+  background task, search, commands, skill. An app that does not export one simply does not have it.
 - **FR-004**: A new app MUST start off, so a copied folder never runs by itself, and MUST be enabled or disabled by the
   operator in Settings or by any agent with `hundredfold app enable|disable <id>`, with no approval step. Apps MUST each
   have a row in Settings › Apps whether enabled,
@@ -373,20 +388,22 @@ give an app an SVG with a script in it and see the script removed.
 - **FR-021**: Apps MUST be able to contribute global search results, answered within a stated time budget or dropped for
   that query.
 - **FR-022**: Apps MUST be able to contribute command palette entries.
-- **FR-023**: Which of the plugin host's other extension points apps keep (status bar chip, Todo detail actions and
-  sections, chat composer chip, a supervised background task, raw HTTP routes) is gate question 5. Whatever is kept MUST
-  have a consumer in the example app.
+- **FR-023**: Apps MUST NOT have home widgets, status bar chips, Todo detail actions or sections, or chat composer chips;
+  those plugin extension points are removed with plugins (Q5 answer).
 
 **Example and docs**
 
 - **FR-024**: The repository MUST ship a meal prep example app that uses every capability above, so each has a consumer
-  (constitution Principle V): a page and a home widget showing running timers; a shared list of steps, a shared value for the
+  (constitution Principle V): a full view of the whole session, and a panel listing what is running with
+  an "Open full view" link; a shared list of steps, a shared value for the
   cooking session and a shared map of what is in the freezer; server functions to add, start and finish steps; a timer per
   running step that messages the session that started it; search over the freezer and the steps; a "start next step"
-  palette command; a "suggest a swap" button that starts a quick side session; command-line calls; and a skill. Apps docs
+  palette command; a "suggest a swap" button that starts a quick side session; command-line calls; a skill; a webhook a network label printer calls when a label is
+  printed, which marks the step labelled; and a background task that checks every 30 seconds whether that printer is
+  reachable and keeps a shared value saying so. Apps docs
   MUST replace the plugin docs.
 - **FR-025**: Apps MUST use the UI primitives the plugin SDK exports today, so they match the built-in views.
-  `@hundredfold/app` MUST export them, React and the app helpers (shared data, `useShared`, `internal`), and is the one SDK
+  `@hundredfold/app` MUST export them, React and the app helpers (shared data, `useShared`, `internal`, `AppLink`, `openTab`, `useAppPath`), and is the one SDK
   specifier the page loader allows. New primitives are added only when the example app needs one.
 - **FR-026**: Once apps ship, the plugin host MUST be removed (Decision 1). An instance that still has plugin folders or a
   `plugins:` section MUST be told once, in the startup log and in Settings, that plugins are no longer loaded and where the
@@ -403,7 +420,25 @@ give an app an SVG with a script in it and see the script removed.
   and in `config.yaml`; the two are the same setting. The order applies on every device.
 - **FR-029**: The operator MUST be able to pin apps to the phone's bottom bar, in Settings and in `config.yaml`. The bar has a
   fixed number of places; pinned apps that do not fit appear on the More screen, in order.
-- **FR-030**: An app MUST open as a tab in the tab strip, with its icon and name, like Todos does (gate question 6).
+- **FR-030**: An app's full view MUST open as a tab in the tab strip, with its icon and name, like Todos does (Q6 answer).
+- **FR-031**: Pressing an app's rail item MUST open its panel in the sidebar when the app has one, and fold it when it is
+  already open, as Calendar does; an app with no panel opens or focuses its full view tab instead. Dragging the rail item
+  into the tab area MUST open the full view, as for Calendar and Todos. On the phone, which has no sidebar, the app's entry
+  opens the full view, or the panel full screen when the app has no page.
+- **FR-032**: The full view MUST have an address (`/apps/<id>` and below), and `@hundredfold/app` MUST give apps a link
+  that opens it as a tab (for "Open full view" in a panel) and a function that does the same, with an optional path.
+
+**Webhooks and background tasks**
+
+- **FR-033**: Apps MUST be able to define named webhooks. Each gets a fixed address on the gateway; a call runs the app's
+  handler in the gateway with the method, headers, query and body, and the handler's reply (status, headers, body, which
+  may be an image or text) goes back to the caller. Handlers MUST have the same access as server functions: shared data,
+  storage, timers, sessions and the host verbs. A disabled or unknown app's webhook MUST answer 404. Bodies MUST be capped
+  on the bytes received, not on the declared length. How a caller proves it may call a webhook is gate question 9.
+- **FR-034**: Apps MUST be able to define one background task, started when the app is enabled or the gateway starts and
+  stopped when it is disabled, edited or the gateway stops, with the same access as server functions. A task that crashes
+  MUST be restarted with backoff and left down, visibly in Settings, after 5 restarts, as plugin background tasks are
+  today.
 
 ### Out of scope
 
@@ -465,20 +500,12 @@ Answered by the operator on 2026-12-21:
 - **Q3. How server functions are written.** One exported object, `export const server = { ... }`.
 - **Q4. Existing plugins and their data.** Not used; delete their stored data and config section, stop loading them
   (FR-026).
+- **Q5. Which plugin extension points apps keep.** Webhooks and a background task, both with shared data (FR-033,
+  FR-034). Home widgets are replaced by panels (FR-031). Status bar chips, Todo detail actions and sections and chat
+  composer chips are removed (FR-023).
+- **Q6. The tab bar.** An app's full view opens as a tab (FR-030); with no panel, pressing the app opens that tab.
 
 Still open:
-
-**Q5. Which plugin extension points do apps keep, beyond page, sidebar, home widget, search and commands?** The example app
-uses none of them, and the constitution's Principle V says not to keep an extension point with no consumer.
-
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | None now. Status bar chip, Todo detail actions and sections, chat composer chip, supervised background task and raw HTTP routes are removed, and come back when an app needs one. | Smallest system; each is small to add back with its first consumer. |
-| B | Keep raw HTTP routes too (`export const routes`), for webhooks and devices on the network that need a fixed URL. | Covers the case where something outside Hundredfold calls the app. No consumer in the example. |
-| C | Keep all of them. | Nothing lost; several extension points nothing uses. |
-
-**Q6. "The Todo tab bar": is it the row of tabs at the top of the chat screen, where Todos, chats and files open as tabs?**
-If so, an app opens as a tab there with its icon (FR-030). If you meant somewhere else, say where.
 
 **Q7. What can the operator reorder in the sidebar?**
 
@@ -494,3 +521,15 @@ If so, an app opens as a tab there with its icon (FR-030). If you meant somewher
 | --- | --- | --- |
 | A (recommended) | Five places. More is always last; the other four come from one pinned list, Chat and Todos by default. Anything pinned past four goes to More. | The operator can swap Calendar for Meal prep, or drop Todos for it. |
 | B | Chat, Todos and More stay; two places for pinned apps or Calendar or Notes. | Keeps the everyday tabs; less room. |
+
+**Q9. How does a caller prove it may call a webhook?** A device or another service usually cannot sign in.
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | Each webhook gets a secret address, `/hooks/<app>/<name>/<random secret>`, made by Hundredfold, shown and rotated in Settings and by `hundredfold app <id> webhooks`. No gateway login. | Works with any device or service that can call a URL. Anyone with the address can call it, so it is treated like a password. |
+| B | Callers send the gateway's own token. | Nothing new to manage; the device holds a key to the whole gateway, and most webhook senders cannot add a header. |
+| C | A, and the app may also check a signature header itself (as many services sign their calls). | A plus a stronger check where the sender supports it; the app does the checking. |
+
+**Q10. "Drag it open to the full view."** I have read this as: drag the app's rail item into the tab area to open its full
+view, as you can with Calendar and Todos today, plus the "Open full view" link in the panel. If you meant dragging the
+panel's edge wider until it becomes the full view, say so; that is new for every panel, Calendar's included.

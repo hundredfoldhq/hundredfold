@@ -2,7 +2,7 @@
 
 **Status**: proposal. This is the surface an app author, human or agent, writes against. Names and shapes are for review at
 the gate; `/speckit-plan` settles them and records what changed. Where it assumes an open gate answer, it uses the
-recommended option (Q5 A: no other extension points). Q1 to Q4 are answered (spec, Questions for the gate).
+recommended option (Q9 A: secret webhook addresses). Q1 to Q6 are answered (spec, Questions for the gate).
 
 Apps replace plugins (spec Decision 1). `@hundredfold/app` is the only SDK; `@hundredfold/plugin-sdk`, `AREAS` and
 `register(ctx)` are removed with the plugin host.
@@ -16,7 +16,7 @@ key's shape, every function's input and output, and what the host derives: the d
 messages), is [example-meal-prep.md](example-meal-prep.md).
 
 ```tsx
-import { Button, Card, CardContent, CardHeader, CardTitle, internal, shared, useShared } from '@hundredfold/app'
+import { AppLink, Button, Card, CardContent, CardHeader, CardTitle, internal, shared, useShared } from '@hundredfold/app'
 
 export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'utensils' }
 
@@ -100,8 +100,17 @@ export default function MealPrep() {
   )
 }
 
-// A sidebar entry to the page. Leave it out and the app has no sidebar row.
-export const sidebar = { label: 'Meal prep' }
+// The panel: what the workspace sidebar shows when the app's rail item is pressed. Leave it out and pressing the item
+// opens the full view (the default export) as a tab instead.
+export function Panel() {
+  const running = useShared(steps).filter(s => s.status === 'running')
+  return (
+    <div>
+      {running.map(s => <div key={s.id}>{s.title}</div>)}
+      <AppLink to="/">Open full view</AppLink>
+    </div>
+  )
+}
 
 // The app's own skill: read by `hundredfold app meal-prep help`, never put in a prompt by itself.
 export const skill = `
@@ -125,19 +134,22 @@ A longer skill can live in `SKILL.md` beside the file instead of the `skill` exp
 
 | Export | Type | What the host does with it |
 | --- | --- | --- |
-| `default` | React component | The app's page, at `/apps/<id>` |
-| `meta` | `{ name?, version?, icon? }` | Settings row and default sidebar label; `icon` is a name from the app's icon set, used when there is no `icon.svg` |
+| `default` | React component | The full view: a tab with the address `/apps/<id>` (and below; the component reads the rest of the path with `useAppPath()`) |
+| `Panel` | React component | The app's view in the workspace sidebar, opened from its rail item (section 7a) |
+| `meta` | `{ name?, version?, icon? }` | Name on the rail item, tab and Settings row; `icon` is a name from the app's icon set, used when there is no `icon.svg` |
 | `server` | `Record<string, ServerFn>` | Server functions (section 3) |
 | any `shared.*` value | `SharedValue \| SharedList \| SharedMap` | Shared data (section 4); found by type, so the export's name is free |
-| `sidebar` | `{ label?, icon?, order? }` | A sidebar row to the default page |
-| `Widget` | React component | A pane in the home widgets area |
+| `webhooks` | `Record<string, WebhookHandler>` | Webhooks (section 7b); run in the gateway |
+| `background` | `{ start(ctx), stop() }` | The app's background task (section 7c); runs in the gateway |
 | `search` | `(query, ctx) => Promise<SearchResult[]>` | Global search (section 7); runs in the gateway |
 | `commands` | `Command[]` | Command palette entries (section 7) |
 | `skill` | `string` | The app's skill (or `SKILL.md`) |
 
-The gateway compiles the file twice. Two exports run in the gateway: `server` and `search`. The browser build replaces each
-non-internal `server` function with a stub that calls the gateway, removes internal ones and `search`, and drops whatever
-only they used. The gateway build drops the page, `Widget` and `commands`. If the browser build would still reference
+Every enabled app with a full view or a panel gets a rail item (desktop) and an entry on the phone; where it sits is the
+operator's (section 8a). The gateway compiles the file twice. Four exports run in the gateway: `server`, `search`,
+`webhooks` and `background`. The browser build replaces each non-internal `server` function with a stub that calls the
+gateway, removes internal ones and the other three, and drops whatever only they used. The gateway build drops the full
+view, `Panel` and `commands`. If the browser build would still reference
 something only the gateway may have (a `node:` import, for example), the app fails to load with that reason instead of
 shipping it. Doing this needs a parser the gateway does not have today (spec Decision 7). In the gateway build
 `@hundredfold/app` resolves to the gateway's own implementation of shared data and `internal`; UI imports are gone by then.
@@ -162,13 +174,15 @@ interface AppServerContext {
 }
 
 // page, cli and http are declared by the caller and not proven (spec Decision 9): use them to route replies, never to
-// decide what a caller may do. timer and session-callback are set by the gateway itself.
+// decide what a caller may do. timer, session-callback, webhook and background are set by the gateway itself.
 type Caller =
   | { kind: 'page' }
   | { kind: 'cli'; sessionId?: string }                      // sessionId present when run from inside a session
   | { kind: 'http'; sessionId?: string }
   | { kind: 'timer'; timerKey: string; fireId: string; dueAt: number; lateMs: number; origin?: Origin }
   | { kind: 'session-callback'; sessionId: string; origin?: Origin }
+  | { kind: 'webhook'; name: string }
+  | { kind: 'background' }
 
 // The caller that set the timer or started the side session, carried through so the app can answer it.
 type Origin = { kind: 'page' | 'cli' | 'http'; sessionId?: string }
@@ -310,6 +324,81 @@ Commands run in the page; the palette shows them as "Meal prep: Start next step"
 
 ---
 
+## 7a. Panel and full view
+
+```ts
+// In a panel or anywhere in the app's UI:
+<AppLink to="/">Open full view</AppLink>          // a real link (href /apps/<id>/); a click opens or focuses the app's tab
+<AppLink to="/session/today">Today</AppLink>     // a path below the full view
+openTab(path?: string): void                     // the same from code, e.g. after a button press
+useAppPath(): string                             // in the full view: the path below /apps/<id>, '/' at the top
+```
+
+- Pressing the rail item opens the panel in the sidebar, or folds it if it is open (as Calendar does). No `Panel`: it opens
+  or focuses the full view's tab.
+- Dragging the rail item into the tab area opens the full view, as for Calendar and Todos.
+- On the phone there is no sidebar: the app's entry opens the full view, or the panel full screen when there is no full
+  view.
+
+---
+
+## 7b. Webhooks
+
+```ts
+type WebhookRequest = {
+  method: string
+  headers: Record<string, string>
+  query: Record<string, string>
+  body: string                     // raw text, capped (proposed 1 MB)
+  json?: unknown                   // parsed when the body is JSON
+}
+type WebhookReply = { status?: number; headers?: Record<string, string>; body?: string | Uint8Array | object }
+type WebhookHandler = (req: WebhookRequest, ctx: AppServerContext) => Promise<WebhookReply | void> | WebhookReply | void
+
+// From the full example (example-meal-prep.md), where Step has `labelled` and `printer` is a shared value.
+export const webhooks = {
+  /** Called by the label printer when a label is out. */
+  async printed(req, ctx) {
+    const { stepId } = req.json as { stepId: string }
+    await steps.update(stepId, { labelled: true })     // the same shared data the page and CLI see
+    return { status: 204 }
+  },
+}
+```
+
+- Address, by gate question 9 option A: `POST|GET|PUT|... <gateway>/hooks/<app id>/<webhook name>/<secret>`. Hundredfold
+  makes the secret; Settings and `hundredfold app <id> webhooks` show the full address and rotate it. A wrong secret, an
+  unknown app or a disabled one all answer 404.
+- `ctx.caller` is `{ kind: 'webhook', name }`. The handler has everything a server function has: shared data, storage,
+  timers, sessions, host verbs. A thrown error answers 500 with no detail; the detail goes to the log.
+- Returning nothing answers 204. An object body is sent as JSON; a string or bytes as given, with the headers returned.
+- Per-app rate cap (proposed 60 calls a minute, 429 past it) and the 30 second call cap.
+
+---
+
+## 7c. Background task
+
+```ts
+export const background = {
+  async start(ctx: AppServerContext) {       // the promise is the task's lifetime: settling or throwing ends it
+    while (!ctx.signal.aborted) {
+      await printer.set({ online: await reachable(ctx.settings.printerUrl as string), checkedAt: Date.now() })
+      await ctx.sleep(30_000)                // resolves early when the task is stopped
+    }
+  },
+  stop() {},                                 // optional: release anything start() opened
+}
+```
+
+- Started when the app is enabled and when the gateway starts; stopped when it is disabled or edited (then started again
+  on the new code) and when the gateway stops. `ctx.signal` aborts on stop; the gateway waits 5 seconds, then moves on.
+- A crash (a throw, or `start` settling while the app is still on) restarts it with backoff from 1 second, doubling; after
+  5 restarts it stays down and Settings says so.
+- `ctx.caller` is `{ kind: 'background' }`; the context also has `signal` and `sleep(ms)`. `printer` above is the full
+  example's shared value.
+
+---
+
 ## 8. The command line
 
 ```
@@ -321,6 +410,7 @@ hundredfold app <id> state [key]                   print shared data, all keys o
 hundredfold app <id> timers                        list armed timers
 hundredfold app check <path-or-id>                 compile the file and list exports, without enabling it
 hundredfold app enable <id> | disable <id>         turn an app on or off; any agent may, no approval
+hundredfold app <id> webhooks [--rotate <name>]    list webhook addresses; rotate one's secret
 ```
 
 - Exit code 0 with the result on stdout; non-zero with one line on stderr naming the app, the function and the reason.

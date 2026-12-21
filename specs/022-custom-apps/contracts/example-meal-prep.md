@@ -7,15 +7,15 @@ repository's linter does not try to resolve `@hundredfold/app`, which does not e
 
 ```tsx
 // Example app for the custom apps spec (FR-024): the whole meal prep app, as one file.
-// Lives at <instance home>/apps/meal-prep/app.tsx. Draft for the spec gate; names follow developer-api.md.
+// Lives at <instance home>/apps/meal-prep/app.tsx, beside an icon.svg. Draft for the spec gate; names follow developer-api.md.
 //
 // The data contract is the first section: every shared key, its shape, and every server function's input and output.
 // The host derives the app's CLI help, the HTTP API's description and the page's typed stubs from it.
 
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, React,
-  internal, shared, useShared,
-  type AppServerContext, type Item, type SideSessionResult,
+  AppLink, internal, shared, useShared,
+  type AppServerContext, type Item, type SideSessionResult, type WebhookReply, type WebhookRequest,
 } from '@hundredfold/app'
 
 export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'utensils' }
@@ -34,6 +34,7 @@ export type Step = {
   status: 'waiting' | 'running' | 'done'
   endsAt: number | null                  // epoch ms, set while running
   swap: string | null                    // the last "suggest a swap" answer, if any
+  labelled: boolean                      // the label printer has printed this step's label
 }
 
 /** The cooking session as a whole. One value. */
@@ -52,6 +53,13 @@ export type FreezerEntry = {
 export const steps = shared.list<Step>('steps')
 export const cookSession = shared.value<CookSession>('session', { startedAt: null, startedBy: null })
 export const freezer = shared.map<FreezerEntry>('freezer')
+
+/** Whether the network label printer answered the background task's last check. */
+export type PrinterState = { online: boolean; checkedAt: number | null }
+export const printer = shared.value<PrinterState>('printer', { online: false, checkedAt: null })
+
+/** What the label printer posts to the `printed` webhook. */
+export type PrintedPayload = { stepId: string }
 
 // Server function inputs and outputs. JSON only.
 export type AddStepInput = { title: string; minutes: number; meal?: string; oven?: boolean; ingredients?: string[] }
@@ -74,7 +82,7 @@ export const server = {
     }
     return steps.push({
       title: input.title.trim(), minutes: input.minutes, meal: input.meal ?? null, oven: !!input.oven,
-      ingredients: input.ingredients ?? [], status: 'waiting', endsAt: null, swap: null,
+      ingredients: input.ingredients ?? [], status: 'waiting', endsAt: null, swap: null, labelled: false,
     })
   },
 
@@ -168,10 +176,35 @@ export const commands = [
   { id: 'start-next', title: 'Start next step', run: () => server.startNext({}) },
 ]
 
-export const sidebar = { label: 'Meal prep', icon: 'utensils' }
+/** Webhooks. Address: <gateway>/hooks/meal-prep/printed/<secret>, shown in Settings. Run in the gateway. */
+export const webhooks = {
+  /** The label printer calls this when a step's label is out. */
+  async printed(req: WebhookRequest): Promise<WebhookReply> {
+    const { stepId } = (req.json ?? {}) as Partial<PrintedPayload>
+    if (!stepId || !steps.get(stepId)) return { status: 404, body: { error: 'unknown step' } }
+    await steps.update(stepId, { labelled: true })
+    return { status: 204 }
+  },
+}
+
+/** Background task: is the printer reachable? Runs while the app is on. The printer's address is the operator's,
+ *  in config.yaml under apps.settings.meal-prep.printerUrl. */
+export const background = {
+  async start(ctx: AppServerContext & { signal: AbortSignal; sleep(ms: number): Promise<void> }) {
+    while (!ctx.signal.aborted) {
+      const url = ctx.settings.printerUrl as string | undefined
+      let online = false
+      if (url) {
+        try { online = (await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(5_000) })).ok } catch { online = false }
+      }
+      if (printer.get().online !== online || printer.get().checkedAt === null) await printer.set({ online, checkedAt: Date.now() })
+      await ctx.sleep(30_000)
+    }
+  },
+}
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// 4. UI (the page at /apps/meal-prep, and a home widget)
+// 4. UI (the full view at /apps/meal-prep, and the panel in the workspace sidebar)
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // Shared data re-renders on change only, so a countdown needs its own clock.
@@ -209,6 +242,7 @@ export default function MealPrep() {
                 Swap {ingredient}?
               </Button>
             ))}
+            {step.labelled && <Badge variant="success">labelled</Badge>}
             {step.swap && <div>{step.swap}</div>}
           </div>
         ))}
@@ -219,12 +253,22 @@ export default function MealPrep() {
   )
 }
 
-/** Home widget: what is running now. */
-export function Widget() {
-  const running = useShared(steps).filter(s => s.status === 'running')
+/** Panel: shown in the workspace sidebar when Meal prep's rail item is pressed. What is running, what is next, and the
+ *  way to the full view. Without this export, pressing the rail item would open the full view as a tab. */
+export function Panel() {
+  const list = useShared(steps)
+  const online = useShared(printer).online
   const now = useNow()
-  if (running.length === 0) return null
-  return <Card><CardContent>{running.map(s => <div key={s.id}>{s.title}: {timeLeft(s.endsAt, now)}</div>)}</CardContent></Card>
+  const running = list.filter(s => s.status === 'running')
+  const next = list.find(s => s.status === 'waiting')
+  return (
+    <div>
+      {running.map(s => <div key={s.id}>{s.title}: {timeLeft(s.endsAt, now)}</div>)}
+      {next && <Button size="sm" onClick={() => server.startStep({ id: next.id })}>Start: {next.title}</Button>}
+      <Badge variant={online ? 'success' : 'warning'}>{online ? 'Printer ready' : 'Printer offline'}</Badge>
+      <AppLink to="/">Open full view</AppLink>
+    </div>
+  )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -247,8 +291,11 @@ After cooking, record portions with freeze.
 // {
 //   "id": "meal-prep", "name": "Meal prep", "version": "0.1.0", "enabled": true, "status": "ok",
 //   "skill": "Tracks a cooking session as steps with timers, and what is in the freezer. ...",     // elided here
-//   "exports": ["default", "Widget", "server", "search", "commands", "sidebar", "skill", "meta"],
-//   "shared": [ { "key": "steps", "kind": "list" }, { "key": "session", "kind": "value" }, { "key": "freezer", "kind": "map" } ],
+//   "exports": ["default", "Panel", "server", "search", "commands", "webhooks", "background", "skill", "meta"],
+//   "shared": [ { "key": "steps", "kind": "list" }, { "key": "session", "kind": "value" }, { "key": "freezer", "kind": "map" },
+//              { "key": "printer", "kind": "value" } ],
+//   "webhooks": [ { "name": "printed", "help": "The label printer calls this when a step's label is out." } ],
+//   "background": { "state": "running", "restarts": 0 },
 //   "functions": [
 //     { "name": "addStep",     "help": "Add a prep step. ...",         "input": "{ title: string; minutes: number; meal?: string; oven?: boolean; ingredients?: string[] }" },
 //     { "name": "startStep",   "help": "Start a step's timer. ...",    "input": "{ id: string }" },
@@ -261,7 +308,7 @@ After cooking, record portions with freeze.
 //
 // $ hundredfold app meal-prep addStep --title "Roast chicken thighs" --minutes 40 --meal "Chicken curry" --oven
 // {"id":"k3f9a2xq","title":"Roast chicken thighs","minutes":40,"meal":"Chicken curry","oven":true,"ingredients":[],
-//  "status":"waiting","endsAt":null,"swap":null,"updatedAt":1766325600000}
+//  "status":"waiting","endsAt":null,"swap":null,"labelled":false,"updatedAt":1766325600000}
 //
 // $ hundredfold app meal-prep state steps
 // {"key":"steps","kind":"list","version":7,"value":[{"id":"k3f9a2xq","title":"Roast chicken thighs", ... }]}
