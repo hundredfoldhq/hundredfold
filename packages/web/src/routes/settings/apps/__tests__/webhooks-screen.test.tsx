@@ -83,13 +83,19 @@ describe('Settings › Apps › webhooks', () => {
     expect(screen.getByTestId('webhook-rotate-printed').textContent).toContain('The old address stops working at once.')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(api.rotateWebhook).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Reveal the printed address' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the printed address' }))
+    await screen.findByText('Copied')
     api.webhooks.mockResolvedValue([{ name: 'printed', url: URL_2, createdAt: 2 }])
     fireEvent.click(screen.getByRole('button', { name: 'Replace the printed address' }))
     fireEvent.click(screen.getByRole('button', { name: 'Make new address' }))
     await screen.findByText('New address made. The old one no longer works.')
     expect(api.rotateWebhook).toHaveBeenCalledWith('meal-prep', 'printed')
+    // The new address starts covered, and nothing has been copied of it.
+    await waitFor(() => expect(screen.queryByText('Copied')).toBeNull())
+    expect(address()).not.toContain('second-secret-value')
     fireEvent.click(screen.getByRole('button', { name: 'Reveal the printed address' }))
-    await waitFor(() => expect(address()).toBe(URL_2))
+    expect(address()).toBe(URL_2)
   })
 
   it('says why a replacement was refused', async () => {

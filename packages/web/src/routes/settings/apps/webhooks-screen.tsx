@@ -84,7 +84,8 @@ function Webhook({ appId, hook }: { appId: string; hook: AppWebhook }) {
         <h2 className="break-all text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">{hook.name}</h2>
         {hook.help ? <p className={NOTE}>{hook.help}</p> : null}
       </div>
-      <Address hook={hook} />
+      {/* A new address starts covered, with nothing said of the one before. */}
+      <Address key={hook.url} hook={hook} />
       <Rotate appId={appId} name={hook.name} />
       <WebhookHistory appId={appId} name={hook.name} />
     </section>
