@@ -190,6 +190,28 @@ describe('SharedStore', () => {
     expect(write.settled).toBe(true)
   })
 
+  // Deleting an app's data closes its sockets and starts the version again, so a number kept from before says nothing.
+  it.each([
+    ['the last view let go', (_socket: FakeSocket, release: () => void) => release()],
+    ['the gateway closed the socket', (socket: FakeSocket) => socket.drop()],
+  ])('waits for a fresh snapshot after %s, even where the count has started again', async (_name, lose) => {
+    const { store, sockets, snapshot, timers } = setup()
+    const release = store.acquire()
+    snapshot(sockets[0]!, 9, { count: { kind: 'value', value: 3 } })
+    lose(sockets[0]!, release)
+
+    const settled = vi.fn()
+    void store.write('count', { op: 'set', value: 1 }).then(settled)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(settled).not.toHaveBeenCalled()
+
+    // A socket is open for the write, or the reconnect opens one.
+    if (sockets.length === 1) timers.shift()?.()
+    snapshot(sockets.at(-1)!, 1, { count: { kind: 'value', value: 1 } })
+    await vi.waitFor(() => expect(settled).toHaveBeenCalled())
+    expect(store.snapshot().count?.value).toBe(1)
+  })
+
   it('rejects a write the gateway refused, with its words', async () => {
     const { store, replyWith } = setup()
     replyWith(() => ({ ok: false, status: 413, body: { error: { message: 'steps is past the 256 KB cap' } } }))

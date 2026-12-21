@@ -33,6 +33,8 @@ beforeEach(() => {
 describe('AppsBridge', () => {
   it('reads the apps again when the gateway says one changed, then the icon of the one it names', async () => {
     const invalidate = mount()
+    await vi.waitFor(() => expect(refreshed).toEqual(['*']))
+    refreshed.length = 0
     invalidate.mockClear()
     emit('apps:changed', { id: 'meal-prep' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: APPS_KEY })
@@ -45,9 +47,10 @@ describe('AppsBridge', () => {
     await vi.waitFor(() => expect(refreshed).toEqual(['meal-prep', '*']))
   })
 
-  it('reads them again on connect, for what changed while the socket was down', () => {
+  it('reads them and their icons again on connect, for what changed while the socket was down', async () => {
     const invalidate = mount()
     expect(invalidate).toHaveBeenCalledWith({ queryKey: APPS_KEY })
+    await vi.waitFor(() => expect(refreshed).toEqual(['*']))
   })
 
   it('does not read them for another event', () => {

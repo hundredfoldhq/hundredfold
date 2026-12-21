@@ -170,7 +170,7 @@ export class SharedStore {
     }
     socket.onclose = () => {
       if (this.socket !== socket) return
-      this.socket = null
+      this.forgetSocket()
       if (this.refs > 0) this.reconnectSoon()
     }
   }
@@ -178,13 +178,23 @@ export class SharedStore {
   private disconnect(): void {
     this.cancelReconnect?.()
     this.cancelReconnect = null
-    const socket = this.socket
+    this.closeSocket()
+  }
+
+  /** The copy stays for the views to show, but its version no longer says anything: deleting the app's data starts the
+   *  count again, so only the next snapshot can tell where a write stands. */
+  private forgetSocket(): void {
     this.socket = null
-    if (socket) {
-      socket.onmessage = null
-      socket.onclose = null
-      socket.close()
-    }
+    this.version = -1
+  }
+
+  private closeSocket(): void {
+    const socket = this.socket
+    this.forgetSocket()
+    if (!socket) return
+    socket.onmessage = null
+    socket.onclose = null
+    socket.close()
   }
 
   private reconnectSoon(): void {
@@ -199,13 +209,7 @@ export class SharedStore {
 
   /** A missed change: drop the socket and open another, whose first frame is a fresh snapshot. */
   private resync(): void {
-    const socket = this.socket
-    this.socket = null
-    if (socket) {
-      socket.onmessage = null
-      socket.onclose = null
-      socket.close()
-    }
+    this.closeSocket()
     if (this.refs > 0) this.connect()
   }
 

@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
-import { DESKTOP, PHONE, configText, editApp, instanceHome, open, shot, writeAppFile, writeConfig } from './gateway'
+import { DESKTOP, PHONE, configText, editApp, enable, instanceHome, open, shot, writeAppFile, writeConfig } from './gateway'
 import { APPS, writeApps } from './sample-apps'
 
 /**
- * Custom apps in the dashboard against the real gateway routes (quickstart steps 7 to 10), on desktop and phone, with or
+ * Custom apps in the dashboard against the real gateway routes (quickstart steps 7 and 10), on desktop and phone, with or
  * without sign-in. It writes two apps into a throwaway instance and turns them on.
  */
 
@@ -21,11 +21,6 @@ function watch(page: Page): Page {
   })
   return page
 }
-
-const enable = (page: Page, id: string) => page.evaluate(async (app) => {
-  const response = await fetch(`/api/apps/${app}/enabled`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) })
-  return response.status
-}, id)
 
 test.beforeAll(async ({ browser }) => {
   writeApps(instanceHome())
@@ -184,4 +179,40 @@ test('phone: the app is on More, opens its full view, and can be pinned to the b
   await expect(page.getByTestId('app-status-kitchen-timer')).toHaveText('Running')
   await shot(page, 'phone-settings-apps')
   await page.context().close()
+})
+
+test('Settings › Navigation: pin an app to the phone bar, a fifth goes to More, and the rail order is saved', async ({ browser }) => {
+  const original = configText()
+  try {
+    const phone = watch(await open(browser, PHONE, '/settings/navigation'))
+    const bar = phone.getByRole('navigation', { name: 'Primary' })
+    const rows = phone.getByRole('list', { name: 'bottom bar', exact: true }).getByRole('listitem')
+    const add = phone.getByRole('combobox', { name: 'Add to the bottom bar' })
+    const kitchen = rows.filter({ hasText: 'Kitchen timer' })
+    // Four are on the bar already, so the app is the fifth until it is moved up.
+    await add.selectOption({ label: 'Kitchen timer' })
+    await expect(kitchen).toContainText('on More')
+    await phone.getByRole('button', { name: 'Move Kitchen timer up in the bottom bar' }).click()
+    await expect(kitchen).not.toContainText('on More')
+    await expect(bar.locator('[data-app-icon="kitchen-timer"]')).toBeVisible()
+    await add.selectOption({ label: 'Unit converter' })
+    await expect(rows.filter({ hasText: 'Unit converter' })).toContainText('on More')
+    await expect.poll(configText).toContain('app:unit-converter')
+    await expect(bar.locator('[data-app-icon="unit-converter"]')).toHaveCount(0)
+    await shot(phone, 'phone-pinned')
+    await bar.getByRole('link', { name: 'More' }).click()
+    await expect(phone.getByRole('dialog', { name: 'More' }).locator('[data-app-icon="unit-converter"]')).toBeVisible()
+    await phone.context().close()
+
+    const desktop = watch(await open(browser, DESKTOP, '/settings/navigation'))
+    const apps = () => rail(desktop).locator('[data-app-icon]').evaluateAll((icons) => icons.map((icon) => icon.getAttribute('data-app-icon')))
+    await expect.poll(apps).toEqual(['kitchen-timer', 'unit-converter'])
+    await desktop.getByRole('button', { name: 'Move Unit converter up in the sidebar' }).click()
+    await expect.poll(apps).toEqual(['unit-converter', 'kitchen-timer'])
+    await expect.poll(configText).toMatch(/sidebar:[^]*app:unit-converter[^]*app:kitchen-timer/)
+    await shot(desktop, 'desktop-settings-navigation')
+    await desktop.context().close()
+  } finally {
+    writeConfig(original)
+  }
 })

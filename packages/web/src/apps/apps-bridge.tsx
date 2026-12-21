@@ -23,15 +23,15 @@ export function deliverAppNotice({ appId, message, level }: GatewayEventMap['app
 
 /**
  * Renders nothing. On `apps:changed` (a scan, a build, enable, disable or an error) the list is read again, and every
- * view reads its row from it: one whose `build` changed imports the new build and remounts. A reconnect reads it too,
- * because an event that fired while the socket was down is one nobody will resend.
+ * view reads its row from it: one whose `build` changed imports the new build and remounts. A reconnect reads it and
+ * the icons again, because an event that fired while the socket was down is one nobody will resend.
  */
 export function AppsBridge() {
   const { connected, subscribe } = useGateway()
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    if (connected) void queryClient.invalidateQueries({ queryKey: APPS_KEY })
+    if (connected) void queryClient.invalidateQueries({ queryKey: APPS_KEY }).then(refreshAllAppIcons)
   }, [connected, queryClient])
 
   useEffect(
