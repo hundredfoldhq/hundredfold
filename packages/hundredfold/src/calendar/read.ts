@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { heldChangeLabels } from "../gateway/held/annotation.js";
+import { ANY_TIME_FLEX } from "./preferred-time.js";
 import { isPlaced } from "./apply.js";
 import { blockChangesSince, type CalendarChange } from "./changes.js";
 import { ignoredCalendars, listEvents, readExternalEvents } from "./google/events-store.js";
@@ -51,10 +52,10 @@ function busyIn(stored: readonly BusyBlock[], snapshot: PlacerSnapshot, range: R
 }
 
 /** The preferred time of a block's Todo, said only of a Todo that has one, and not of its block at a fixed time, which has no other. */
-const preferredOf = (time: string | null | undefined, block: PlacerBlock): { preferredTime?: string } =>
-  (time && block.source !== "fixed" ? { preferredTime: time } : {});
+const preferredOf = (extras: BlockExtras | undefined, block: PlacerBlock): { preferredTime?: string } =>
+  (extras?.preferredTime && extras.preferredFlexMin !== ANY_TIME_FLEX && block.source !== "fixed" ? { preferredTime: extras.preferredTime } : {});
 
-interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null; preferredTime: string | null }
+interface BlockExtras { id: string; reason: string; estimateMin: number | null; estimateKind: EstimateKind | null; preferredTime: string | null; preferredFlexMin: number | null }
 
 /**
  * The blocks in the range. A Todo made from an event holds the event's time as a fixed block, so the event, which says it
@@ -64,7 +65,7 @@ function blocksIn(
   query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>, linked: ReadonlySet<string>,
 ) {
   const stored = query.db.prepare(
-    `SELECT block.id, block.reason, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind, pt.time AS preferredTime
+    `SELECT block.id, block.reason, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind, pt.time AS preferredTime, pt.flex_min AS preferredFlexMin
        FROM calendar_work_blocks block LEFT JOIN todo_schedule ts ON ts.todo_id = block.todo_id
          LEFT JOIN todo_preferred_time pt ON pt.todo_id = block.todo_id WHERE block.owner = ?`,
   ).all(query.owner) as BlockExtras[];
@@ -74,7 +75,7 @@ function blocksIn(
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
     estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
-    ...preferredOf(extras.get(block.id)?.preferredTime, block),
+    ...preferredOf(extras.get(block.id), block),
     // The reply says which are private and narrows what a reader may not see (privacy/calendar-replies.ts).
     private: false, reason: extras.get(block.id)?.reason ?? "",
   }));

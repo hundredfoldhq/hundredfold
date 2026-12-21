@@ -228,9 +228,31 @@ describe("the calendar tool, repeating Todos", () => {
     const id = idOf(made);
     expect(made).toContain(`${id} "Walk" on platform, every day around 12:30, give or take 2 hours from 2027-01-04`);
     expect(await agent.calendar({ op: "repeat" })).toContain("around 12:30, give or take 2 hours");
-    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("around 12:30, any time that day");
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("every day any time that day");
     expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00" } })).toMatch(/every day at 10:00 from/);
     expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00", template: { preferredTime: "12:30" } } })).toMatch(/fixed time or a preferred time, not both/);
+  });
+
+  it("makes one for any time that day with no time of day, and lists it with no clock", async () => {
+    const agent = await client(started("@operator"));
+    const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, template: { title: "Stretch", estimateMin: 30, preferredFlexMin: 1440 } } });
+    expect(made).toContain("every day any time that day from 2027-01-04");
+    expect(made).not.toContain("around");
+    expect(await agent.calendar({ op: "repeat" })).not.toContain("00:00");
+    // 30 minutes still needs a time.
+    const id = idOf(made);
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredTime: null } } })).not.toContain("any time that day");
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 30 } } })).toMatch(/needs a template.preferredTime/);
+    // Cleared, it takes any time that day again with none sent.
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("any time that day");
+    // A fixed time is let go of, as for a Todo.
+    expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00" } })).toMatch(/every day at 10:00/);
+    const again = await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } });
+    expect(again).toContain("any time that day");
+    expect(again).not.toContain("at 10:00");
+    // Held with the neutral clock, narrowing alone would make it a time of day: that is refused, and a time named with it is not.
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 60 } } })).toMatch(/any time that day has none/);
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredTime: "12:30", preferredFlexMin: 60 } } })).toContain("around 12:30, give or take 1 hour");
   });
 
   it("makes, lists, changes and clears a repeat under a Todo, which it names and which gives it its board", async () => {

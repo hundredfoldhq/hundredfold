@@ -28,7 +28,7 @@ import {
 } from "./request.js";
 import { commitChangeSet } from "./changes.js";
 import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
-import { DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
+import { ANY_TIME_CLOCK, ANY_TIME_FLEX, DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { addDays, GRID_MIN, localDate } from "./time.js";
 
 /** Repeating Todos over HTTP (contracts/calendar-api.md, "Repeating Todos"). */
@@ -162,16 +162,24 @@ function readTemplate(value: unknown, ctx: TemplateContext): SeriesTemplate {
   for (const [field, read] of Object.entries(TEMPLATE_READERS)) {
     if (value[field] !== undefined) template[field] = read(value[field], ctx);
   }
-  return preferredOf(template as unknown as SeriesTemplate, value);
+  return preferredOf(template as unknown as SeriesTemplate, value, ctx.base);
 }
 
+/** A flex sent alone that narrows an any-time preference, which holds a clock that is not a time of day: it would make it one. */
+const narrowsAnyTime = (given: Body, base: SeriesTemplate | undefined): boolean =>
+  given.preferredTime === undefined && typeof given.preferredFlexMin === "number" && given.preferredFlexMin !== ANY_TIME_FLEX
+  && base?.preferredTime === ANY_TIME_CLOCK && base.preferredFlexMin === ANY_TIME_FLEX;
+
 /** A template's preferred time and how far it may move go together: an hour unless said, and none without a time. */
-function preferredOf(template: SeriesTemplate, given: Body): SeriesTemplate {
+function preferredOf(template: SeriesTemplate, given: Body, base?: SeriesTemplate): SeriesTemplate {
   const { preferredTime, preferredFlexMin, ...rest } = template;
   if (preferredTime === undefined || preferredTime === null) {
+    // Any time that day needs no time of day: a repeat with none is given the neutral clock.
+    if (given.preferredFlexMin === ANY_TIME_FLEX && given.preferredTime === undefined) return { ...rest, preferredTime: ANY_TIME_CLOCK, preferredFlexMin: ANY_TIME_FLEX };
     if (typeof given.preferredFlexMin === "number") throw invalid("template.preferredFlexMin needs a template.preferredTime");
     return preferredTime === null ? { ...rest, preferredTime: null } : rest;
   }
+  if (narrowsAnyTime(given, base)) throw invalid("template.preferredFlexMin needs a template.preferredTime: any time that day has none");
   return { ...rest, preferredTime, preferredFlexMin: preferredFlexMin ?? DEFAULT_FLEX_MIN };
 }
 
@@ -299,7 +307,7 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
  * refused, as it is not clear which it means.
  */
 function oneTimeOf(body: Body, series: Series): Series {
-  const preferredSet = isObject(body.template) && typeof body.template.preferredTime === "string";
+  const preferredSet = isObject(body.template) && (typeof body.template.preferredTime === "string" || body.template.preferredFlexMin === ANY_TIME_FLEX);
   const fixedSet = typeof body.fixedTime === "string";
   if (preferredSet && fixedSet) throw invalid("A repeating Todo has a fixed time or a preferred time, not both: send one of them");
   if (series.fixedTime === null || series.template.preferredTime == null) return series;
