@@ -12,7 +12,7 @@ export const BLOCKED_NOTE_RETIRED =
   'a move to blocked takes no note: post the blocker first with comment_work_item { id, body } (what is needed, from whom, your recommendation; tag the person it waits on: the person responsible get_work_item shows, else @operator), then move the Todo to blocked';
 
 export const BLOCKED_NEEDS_COMMENT =
-  'post the blocker before moving to blocked: comment_work_item { id, body } saying what is needed, from whom and your recommendation (tag the person it waits on: the person responsible get_work_item shows, else @operator), then retry this move. If it is a choice between 2 to 4 options for the operator, call ask_decision { question, options, recommended, todo } instead, which posts the comment and blocks the Todo itself';
+  'post the blocker before moving to blocked: comment_work_item { id, body } saying what is needed, from whom and your recommendation (tag the person it waits on: the person responsible get_work_item shows, else @operator), then retry this move. If you are executing the Todo and it is a choice between 2 to 4 options for the operator, call ask_decision { question, options, recommended, todo } instead, which posts the comment and blocks the Todo itself';
 
 /**
  * The refusal for a blocker comment that does not tag the person the Todo waits on.

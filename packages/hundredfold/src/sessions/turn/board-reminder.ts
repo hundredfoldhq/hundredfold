@@ -6,7 +6,7 @@ import type { HundredfoldConfig } from "../../shared/types.js";
  * compacted conversation stops attending to them, and a session woken by a
  * comment or a message is the one most likely to work feedback on an
  * `in_review` Todo without moving it, or to leave a Todo that needs a person in
- * `executing`. One fixed paragraph: at most 127 o200k_base tokens with its label, pinned by
+ * `executing`. One fixed paragraph: at most 142 o200k_base tokens with its label, pinned by
  * board-reminder.test.ts. Each turn's copy stays in the engine's history, so a
  * conversation of N turns holds N of them until it is compacted.
  */
@@ -14,8 +14,8 @@ export const DEFAULT_BOARD_REMINDER =
   "Todo board: check status with get_work_item before changing it. "
   + "`executing` means you are working the Todo right now (feedback on in_review). "
   + "While child Todos, delegations or QA you started are running, stay `executing` and end your turn; results wake you. "
-  + "Operator choice between options: ask_decision (todo), then end your turn. "
-  + "Any other wait: first comment who, what and your recommendation "
+  + "Operator must pick from 2 to 4 options and you are executing the Todo: ask_decision (todo), then end your turn. "
+  + "Any other wait or operator question: first comment who, what and your recommendation "
   + "(tag the person responsible or @operator), then move it to `blocked` with no note, keeping the assignee. "
   + "Unblocked: executing. "
   + "Finished: in_review + note.";
