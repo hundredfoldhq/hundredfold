@@ -48,7 +48,9 @@ function isFromAnotherSession(message: Pick<SessionMessage, "role" | "meta">): b
  * One message as a catch-up transcript line, or nothing for a row the
  * transcript leaves out. A message from another session is kept: an agent's
  * briefs, follow-ups and verdicts arrive that way, and a transcript without
- * them reads as if the last request were still the one to answer.
+ * them reads as if the last request were still the one to answer. The model's
+ * thinking is left out: Claude can refuse a prompt that quotes it, as an attempt
+ * to extract its reasoning, and the hop would fail with it.
  */
 export function syncTranscriptLine(message: SessionMessage): string | undefined {
   if (isToolCallRow(message)) return toolTranscriptLine(message);

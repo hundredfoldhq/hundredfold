@@ -103,6 +103,14 @@ describe("a handoff says what each tool call did", () => {
     expect(prompt.match(/^CURRENT MESSAGE:/gm)).toHaveLength(1);
   });
 
+  it("leaves the model's thinking out", async () => {
+    const id = newSession();
+    reg.insertMessage(id, "thinking", "weighing two ways to do it");
+    calls(id, { name: "Bash", input: { command: "ls" }, output: "a" });
+
+    expect(historyOf(await handoff(id))).toBe('TOOL CALL (Bash): {"command":"ls"} RESULT: "a"');
+  });
+
   it("hands over no secret the stored detail redacted", async () => {
     const id = newSession();
     const secret = "s3cr3tvalue-abcdef123456";
