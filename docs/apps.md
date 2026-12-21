@@ -327,7 +327,7 @@ Every enabled app with a full view or a panel gets a sidebar item on the desktop
 - Pressing the sidebar item opens the panel, or folds it if it is open. Without a `Panel`, it opens the full view as a tab. Dragging the item into the tab area opens the full view.
 - On the phone there is no sidebar: the entry opens the full view, or the panel full screen when there is no full view.
 - The panel and the full view are drawn inside padding, so an app needs none of its own at the edge.
-- `<AppLink to="/">` is a link to the full view; a path below it works too. `openTab(path?)` does the same from code, and `useAppPath()` gives the full view the path below `/apps/<id>`.
+- `<AppLink to="/">` is a link to the full view; a path below it works too. `openTab(path?)` does the same from code, and `useAppPath()` gives the full view the path below `/apps/<id>`. It looks like a link unless you give it a look of your own: `<Button asChild><AppLink to="/">Open full view</AppLink></Button>` draws it as a button.
 
 ### Search and commands
 
@@ -339,7 +339,9 @@ export async function search(query: string, ctx: { signal: AbortSignal }) {
 export const commands = [{ id: 'start-next', title: 'Start next step', run: () => server.startNext({}) }]
 ```
 
-`search` runs in the gateway and can read shared data and storage. An answer after 300 ms is dropped for that query, and at most 10 results are shown. Commands run in the page; the palette shows them as "Meal prep: Start next step".
+`search` runs in the gateway, in the dashboard's global search, and reads your shared data; its `ctx` has only the `signal`. Every app is asked at once, and an answer after 300 ms is dropped for that query: the signal aborts, and your worker carries on. An app that is off, failing or unstable is not asked. At most 10 results are shown; titles are cut at 200 characters and subtitles at 300. `path` is below `/apps/<id>`, and picking the result opens your full view there; a path that leaves the app is ignored.
+
+Commands run in the page; the palette shows them as "Meal prep: Start next step". Listing them loads nothing: your code is fetched when one is run, and an error in `run` is shown as a notice naming the app. In the installed app, where app code cannot run yet, a command opens the app's "Open in the browser" message instead.
 
 ### Icon and placement
 
@@ -369,7 +371,7 @@ export const webhooks = {
 }
 ```
 
-Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, that needs no login. `hundredfold app <id> webhooks` and **Settings › Apps** show it and rotate it; rotating stops the old address at once. A wrong secret, an unknown app and a disabled one all answer 404.
+Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, that needs no login. `hundredfold app <id> webhooks` and **Settings › Apps › Webhooks** show it (masked there until you reveal it) and rotate it; rotating stops the old address at once. A wrong secret, an unknown app and a disabled one all answer 404.
 
 - The request has `method`, `headers`, `query`, the raw `body` (1 MB at most) and, for a JSON body, `json`. The handler's `ctx` has everything a server function has; `ctx.caller` is `{ kind: 'webhook', name }`.
 - Return `{ status?, headers?, body? }`: an object body is sent as JSON, a string or bytes as given. Returning nothing answers 204. A thrown error answers 500 with no detail; the detail goes to the log.
