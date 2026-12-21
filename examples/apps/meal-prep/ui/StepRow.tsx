@@ -8,14 +8,16 @@ export type StepRowProps = {
   step: Item<Step>
   /** The page's clock, so a countdown re-renders. */
   now: number
+  /** The step the page was opened at. */
+  current: boolean
   onStart(id: string): void
   onFinish(id: string): void
   onSwap(id: string, ingredient: string): void
 }
 
-export function StepRow({ step, now, onStart, onFinish, onSwap }: StepRowProps) {
+export function StepRow({ step, now, current, onStart, onFinish, onSwap }: StepRowProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div aria-current={current || undefined} className={`flex flex-wrap items-center gap-2 rounded-md px-2 py-1 ${current ? 'bg-[var(--fill-tertiary)]' : ''}`}>
       <span>{step.title}</span> {step.oven && <Badge>oven</Badge>} <Badge>{step.status}</Badge>
       {step.status === 'running' && <span>{timeLeft(step.endsAt, now)}</span>}
       {step.status === 'waiting' && <Button onClick={() => onStart(step.id)}>Start</Button>}

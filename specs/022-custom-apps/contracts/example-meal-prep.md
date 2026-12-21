@@ -14,7 +14,7 @@ repository's linter does not try to resolve `@hundredfold/app`, which does not e
 
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, React,
-  AppLink, internal, shared, useShared,
+  AppLink, internal, shared, useAppPath, useShared,
   type AppServerContext, type Item, type SideSessionResult, type WebhookReply, type WebhookRequest,
 } from '@hundredfold/app'
 
@@ -172,7 +172,7 @@ export async function search(query: string) {
     .map(([meal, f]) => ({ id: `freezer:${meal}`, title: meal, subtitle: `${f.portions} portions, frozen ${f.cookedOn}` }))
   const cooking = steps.all()
     .filter(s => s.title.toLowerCase().includes(q))
-    .map(s => ({ id: `step:${s.id}`, title: s.title, subtitle: `${s.status}${s.meal ? `, ${s.meal}` : ''}` }))
+    .map(s => ({ id: `step:${s.id}`, title: s.title, subtitle: `${s.status}${s.meal ? `, ${s.meal}` : ''}`, path: `/steps/${s.id}` }))
   return [...frozen, ...cooking].slice(0, 10)
 }
 
@@ -231,13 +231,16 @@ function timeLeft(endsAt: number | null, now: number) {
 export default function MealPrep() {
   const list = useShared(steps)
   const now = useNow()
+  // A search result opens the page at /steps/<id>.
+  const path = useAppPath()
   const [title, setTitle] = React.useState('')
   return (
     <Card>
       <CardHeader><CardTitle>Meal prep</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-2">
         {list.map(step => (
-          <div key={step.id} className="flex flex-wrap items-center gap-2">
+          <div key={step.id} aria-current={path === `/steps/${step.id}` || undefined}
+            className={`flex flex-wrap items-center gap-2 rounded-md px-2 py-1 ${path === `/steps/${step.id}` ? 'bg-[var(--fill-tertiary)]' : ''}`}>
             <span>{step.title}</span> {step.oven && <Badge>oven</Badge>} <Badge>{step.status}</Badge>
             {step.status === 'running' && <span>{timeLeft(step.endsAt, now)}</span>}
             {step.status === 'waiting' && <Button onClick={() => server.startStep({ id: step.id })}>Start</Button>}

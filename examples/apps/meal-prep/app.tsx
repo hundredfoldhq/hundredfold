@@ -11,7 +11,7 @@
 
 import {
   Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, React,
-  AppLink, internal, shared, useShared,
+  AppLink, internal, shared, useAppPath, useShared,
   type AppBackgroundContext, type AppServerContext, type Item, type SideSessionResult, type WebhookReply, type WebhookRequest,
 } from '@hundredfold/app'
 import { isPrinterReachable } from './printer.server'
@@ -140,7 +140,7 @@ export async function search(query: string) {
     .map(([meal, f]) => ({ id: `freezer:${meal}`, title: meal, subtitle: `${f.portions} portions, frozen ${f.cookedOn}` }))
   const cooking = steps.all()
     .filter((s) => s.title.toLowerCase().includes(q))
-    .map((s) => ({ id: `step:${s.id}`, title: s.title, subtitle: `${s.status}${s.meal ? `, ${s.meal}` : ''}` }))
+    .map((s) => ({ id: `step:${s.id}`, title: s.title, subtitle: `${s.status}${s.meal ? `, ${s.meal}` : ''}`, path: `/steps/${s.id}` }))
   return [...frozen, ...cooking].slice(0, 10)
 }
 
@@ -190,6 +190,8 @@ function useNow(everyMs = 1_000) {
 export default function MealPrep() {
   const list = useShared(steps)
   const now = useNow()
+  // A search result opens the page at /steps/<id>.
+  const path = useAppPath()
   const [title, setTitle] = React.useState('')
   return (
     <Card>
@@ -200,6 +202,7 @@ export default function MealPrep() {
             key={step.id}
             step={step}
             now={now}
+            current={path === `/steps/${step.id}`}
             onStart={(id) => server.startStep({ id })}
             onFinish={(id) => server.finishStep({ id })}
             onSwap={(id, ingredient) => server.suggestSwap({ id, ingredient })}
