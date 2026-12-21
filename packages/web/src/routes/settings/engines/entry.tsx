@@ -7,7 +7,7 @@ import { AccountCard, EngineCard, RemoteAccountCard } from "./engine-card"
 import { OpencodeAccountsList } from "./opencode-accounts"
 import { AccountLabelsContext, AccountProvidersContext } from "@/hooks/account-labels"
 import { LegacyFallbackRow } from "./legacy-row"
-import { AccountBoostBanner } from "./account-boost"
+import { AccountBoostBanner } from "@/components/account-boost"
 import type { ChainBodyProps } from "./chain-body"
 import {
   accountEntriesFor,

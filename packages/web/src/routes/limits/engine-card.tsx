@@ -1,5 +1,6 @@
 import { Fragment } from "react"
 import { AlertTriangle } from "@/components/ui/icon"
+import { AccountBoostControl } from "@/components/account-boost"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitWindow } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
@@ -219,8 +220,15 @@ export interface EngineCardProps {
   title?: string
 }
 
+/** The account key a boost names for this card: its account's, or the default login's for a Claude card that reports no accounts. */
+function boostKeyOf(engine: EngineLimitEngineSnapshot, account?: EngineLimitAccountSnapshot): string | undefined {
+  if (engine.pending) return undefined
+  return account?.account ?? (engine.name === "claude" ? "claude" : undefined)
+}
+
 export function EngineCard({ engine, now, account, title }: EngineCardProps) {
   const { tone, note } = toneAndNote(engine, account, now)
+  const boostKey = boostKeyOf(engine, account)
   const creditLabel = creditLabelFor(engine)
 
   return (
@@ -240,6 +248,8 @@ export function EngineCard({ engine, now, account, title }: EngineCardProps) {
       <div className="flex-1">
         <CardBody engine={engine} account={account} now={now} />
       </div>
+
+      {boostKey && <div className="mt-[var(--space-5)]"><AccountBoostControl accountKey={boostKey} compact /></div>}
 
       {creditLabel && (
         <div className="mt-[var(--space-5)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
