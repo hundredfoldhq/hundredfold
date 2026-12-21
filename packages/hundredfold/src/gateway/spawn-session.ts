@@ -26,6 +26,8 @@ import { isRawEngineCommand } from "../shared/skill-commands.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
 import type { ApiContext } from "./api.js";
 import { awaitingFirstMessageMeta } from "../sessions/awaiting-first-message.js";
+import { QUICK_PRESET_META_KEY } from "../sessions/quick-preset.js";
+import { quickSpawnInput } from "./quick-spawn.js";
 
 /**
  * Spawning a session, with nothing about HTTP in it.
@@ -43,6 +45,8 @@ import { awaitingFirstMessageMeta } from "../sessions/awaiting-first-message.js"
 export interface SpawnProvenance {
   source: string;
   sourceRef: string;
+  /** The session's lane, where many sessions share a `sourceRef`; absent, the `sourceRef` itself. */
+  sessionKey?: string;
 }
 
 /** A spawn that carries its first message. */
@@ -91,6 +95,8 @@ export interface SpawnSessionInput {
    *  persisted and queued text never carries. */
   speech?: boolean;
   provenance?: SpawnProvenance;
+  /** The quick preset (research R11): see quick-spawn.ts. An engine that cannot drop its tools runs a plain session. */
+  quick?: boolean;
   /**
    * Create the row idle: no first message, no turn, no engine run. The first
    * message arrives later through the ordinary delivery path (a spoken start),
@@ -131,7 +137,7 @@ function defaultProvenance(): SpawnProvenance {
  *  gateway-default session. */
 type SpawnSelection =
   | { ok: false; error: string; status?: 400 | 403 }
-  | { ok: true; engineName: string; model?: string; effortLevel?: string; reroute?: SessionReroute; fallbackMode?: SessionFallbackMode; claudeConfigDir?: string; accountPick?: AccountPick; remoteAccountPin?: RemoteAccountPin; ownLogin?: true };
+  | { ok: true; engineName: string; model?: string; effortLevel?: string; reroute?: SessionReroute; fallbackMode?: SessionFallbackMode; claudeConfigDir?: string; accountPick?: AccountPick; remoteAccountPin?: RemoteAccountPin; ownLogin?: true; quickPreset?: true };
 
 /** The mode a spawn stores: its explicit one, else the parent's rule (undefined for a root). */
 function resolveFallbackMode(
@@ -317,10 +323,11 @@ function recordFirstMessage(session: Session, input: FirstMessageInput): void {
 
 export async function spawnSession(
   context: ApiContext,
-  input: SpawnSessionInput,
+  requested: SpawnSessionInput,
 ): Promise<SpawnSessionOutcome> {
-  if (!input.awaitFirstMessage && typeof input.prompt !== "string") return { ok: false, error: "prompt or message is required" };
+  if (!requested.awaitFirstMessage && typeof requested.prompt !== "string") return { ok: false, error: "prompt or message is required" };
   const config = context.getConfig();
+  const input = quickSpawnInput(config, requested);
   const employeeName = input.employee ?? null;
   const fallbackMode = resolveFallbackMode(config, input);
   if (!fallbackMode.ok) return fallbackMode;
@@ -332,13 +339,19 @@ export async function spawnSession(
   const fallback = storedFallback(config, input, employeeName, selection);
   if (!fallback.ok) return fallback;
 
-  const session = createSpawnedSession(config, input, employeeName, selection, fallback.stored);
+  const session = createSpawnedSession(config, input, employeeName, markQuick(context, input, selection), fallback.stored);
   logger.info(`Web session created: ${session.id} (model=${selection.model || "default"})`);
   if (input.awaitFirstMessage) return { ok: true, session, dispatched: false };
   const first: FirstMessageInput = { ...input, prompt: input.prompt as string };
   recordFirstMessage(session, first);
 
   return startFirstTurn(context, session, first, selection.engineName);
+}
+
+/** A quick spawn on an engine that can run one is marked so; on any other it is a plain session. */
+function markQuick(context: ApiContext, input: SpawnSessionInput, selection: Extract<SpawnSelection, { ok: true }>): Extract<SpawnSelection, { ok: true }> {
+  const supported = input.quick && context.sessionManager.getEngine(selection.engineName)?.supportsQuick;
+  return supported ? { ...selection, quickPreset: true } : selection;
 }
 
 /** The row for a spawn, charged to the account the balancer picked once it exists. */
@@ -354,7 +367,7 @@ function createSpawnedSession(
     // The transport a reply surfaces on, which is the dashboard however the
     // spawn was asked for — a plugin has no channel of its own to answer to.
     connector: "web",
-    sessionKey: provenance.sourceRef,
+    sessionKey: provenance.sessionKey ?? provenance.sourceRef,
     replyContext: { source: "web" },
     userId: input.userId,
     ...(input.held ? { held: input.held } : {}),
@@ -379,7 +392,7 @@ function createSpawnedSession(
     promptExcerpt: input.promptExcerpt,
     title: input.title,
     portalName: config.portal?.portalName,
-    transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(undefined, selection))),
+    transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(selection.quickPreset ? { [QUICK_PRESET_META_KEY]: true } : undefined, selection))),
   });
   // The detachment, the requester and what the caller ties to the session land with the row, before the first turn can be enqueued.
   const session = initDb().transaction(() => {

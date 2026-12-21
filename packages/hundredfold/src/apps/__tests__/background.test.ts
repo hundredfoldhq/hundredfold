@@ -66,7 +66,30 @@ async function stoppedTicking(id: string): Promise<boolean> {
   return read<number>(id, "ticks") === before;
 }
 
+/** Both set a timer that says who it would answer. */
+const ASKER = `
+export const server = {
+  async ring(label, ctx) { await ctx.storage.set("rang:" + label, { kind: ctx.caller.kind, origin: ctx.caller.origin ?? null }) },
+}
+export const webhooks = {
+  async door(request, ctx) { await ctx.timers.after(0, "ring", "webhook") },
+}
+export const background = {
+  async start(ctx) { await ctx.timers.after(0, "ring", "background") },
+}
+`;
+
 describe("the background task", () => {
+  it("sets a timer with nobody to answer, as a webhook does", async () => {
+    const h = harness();
+    h.put("bg-asker", { "app.ts": ASKER });
+    await h.runtime.start();
+    await h.runtime.webhook("bg-asker", "door", { method: "POST", headers: {}, query: {}, body: "" }, () => true);
+    await until(() => read("bg-asker", "rang:webhook") !== undefined && read("bg-asker", "rang:background") !== undefined);
+    expect(read("bg-asker", "rang:webhook")).toEqual({ kind: "timer", origin: null });
+    expect(read("bg-asker", "rang:background")).toEqual({ kind: "timer", origin: null });
+  });
+
   it("starts when the gateway does, as the background caller, and shows as running", async () => {
     const h = harness();
     h.put("bg-boot", { "app.ts": TICKING });

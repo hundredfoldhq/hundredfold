@@ -42,6 +42,7 @@ const ICON_ROUTE = "/api/apps/:id/icon.svg";
 const SETTINGS_ROUTE = "/api/apps/:id/settings";
 const SHARED_ROUTE = "/api/apps/:id/shared/:key";
 const DATA_ROUTE = "/api/apps/:id/data";
+const TIMERS_ROUTE = "/api/apps/:id/timers";
 const REVEAL_ROUTE = "/api/apps/:id/reveal";
 const WEBHOOKS_ROUTE = "/api/apps/:id/webhooks";
 const ROTATE_ROUTE = "/api/apps/:id/webhooks/:name/rotate";
@@ -218,6 +219,12 @@ const asset: Handler = async (request) => {
   createReadStream(file).on("error", () => request.res.destroy()).pipe(request.res);
 };
 
+const timers: Handler = async (request) => {
+  if (!identified(request)) return;
+  const state = await installed(request);
+  if (state) json(request.res, request.runtime.listTimers(state.app.id));
+};
+
 function settingsReply(state: AppState, stored: Record<string, unknown>) {
   const schema = settingsSchema(state) ?? {};
   return { schema, values: presentSettings(schema, stored) };
@@ -309,6 +316,7 @@ const ROUTES: ReadonlyArray<readonly [method: string, route: string, handler: Ha
   ["GET", ASSETS_ROUTE, asset],
   ["GET", ICON_ROUTE, icon],
   ["GET", SETTINGS_ROUTE, readSettings],
+  ["GET", TIMERS_ROUTE, timers],
   ["PUT", SETTINGS_ROUTE, writeSettings],
   ["DELETE", DATA_ROUTE, deleteData],
   ["POST", REVEAL_ROUTE, reveal],

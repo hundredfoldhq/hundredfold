@@ -109,6 +109,12 @@ const LOOP = `
 export const server = {
   // The loop starts a moment later, so a call made after this one still reaches the worker.
   async spin() { await new Promise((resolve) => setTimeout(resolve, 300)); while (true) {} },
+  // Loops only once a call made after this one is running here too, so which deadline comes first never depends on timing.
+  async hog(_input, ctx) {
+    await ctx.storage.set("hogging", true)
+    while (!(await ctx.storage.get("runs"))) await new Promise((resolve) => setTimeout(resolve, 10))
+    while (true) {}
+  },
   async wait(_input, ctx) {
     await ctx.storage.set("runs", ((await ctx.storage.get("runs")) ?? 0) + 1)
     await new Promise((resolve) => setTimeout(resolve, 60_000))
@@ -120,13 +126,17 @@ export const server = {
 
 describe("a worker that will not stop", () => {
   it("is ended at the deadline, while another app answers and a second call on it is not run again", async () => {
-    const h = harness({ callTimeoutMs: 1_500 });
+    const h = harness({ callTimeoutMs: 3_000 });
     h.put("looper", { "app.ts": LOOP });
     h.put("other", { "app.ts": ECHO });
     appStorage("looper").delete("runs");
+    appStorage("looper").delete("hogging");
+    // Both workers are up before the deadline starts to matter.
     await h.call("looper", "ping");
+    await h.call("other", "echo", {});
     const order: string[] = [];
-    const spinning = failure(h.call("looper", "spin")).then((err) => (order.push("looper"), err));
+    const spinning = failure(h.call("looper", "hog")).then((err) => (order.push("looper"), err));
+    await until(() => appStorage("looper").get("hogging") === true);
     const waiting = failure(h.call("looper", "wait"));
     await until(() => appStorage("looper").get("runs") === 1);
     const other = h.call("other", "echo", { ok: true }).then((value) => (order.push("other"), value));

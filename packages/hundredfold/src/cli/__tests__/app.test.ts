@@ -10,6 +10,7 @@ export const server = {
   /** Add a step. */
   async addStep(input: { title: string; minutes: number; oven?: boolean }, ctx: AppServerContext) { return { input, caller: ctx.caller } },
   async boom() { throw new Error("shelf\\nis empty") },
+  async remind({ note }: { note: string }, ctx: AppServerContext) { await ctx.timers.at(Date.parse("2999-01-01T00:00:00Z"), "addStep", { note }, { key: "restock" }) },
 }
 `;
 
@@ -42,7 +43,7 @@ afterAll(async () => {
 describe("hundredfold app", () => {
   it("enables, lists and helps", async () => {
     expect(await run(["enable", "shelf"])).toEqual({ code: 0, out: "shelf enabled", err: "" });
-    expect((await run(["list"])).out).toBe("shelf  ok  addStep, boom");
+    expect((await run(["list"])).out).toBe("shelf  ok  addStep, boom, remind");
     expect(JSON.parse((await run(["list", "--json"])).out)[0]).toMatchObject({ id: "shelf", status: "ok" });
     const help = await run(["shelf", "help"]);
     expect(help.out).toContain("Ask which one.");
@@ -102,6 +103,21 @@ describe("hundredfold app", () => {
     expect(JSON.parse(out[0]!)).toEqual([{ id: "kept" }]);
   });
 
+  it("lists the timers still to fire, of an app that is off too", async () => {
+    expect((await run(["shelf", "timers"])).out).toBe("no timers waiting");
+    await run(["shelf", "remind", "--note", "rice"]);
+    // A side session's result waiting for its callback is no timer: neither the route nor the command line shows it.
+    const { insertCallback } = await import("../../apps/timer-store.js");
+    insertCallback("shelf", { fn: "addStep", sessionId: "s-waiting", result: {} }, Date.now());
+    const line = '2999-01-01T00:00:00.000Z  restock  addStep  {"note":"rice"}';
+    expect((await run(["shelf", "timers"])).out).toBe(line);
+    await run(["disable", "shelf"]);
+    expect((await run(["shelf", "timers"])).out).toBe(line);
+    expect(JSON.parse((await run(["shelf", "timers", "--json"])).out)).toMatchObject([{ key: "restock", fn: "addStep", payload: { note: "rice" }, origin: { kind: "cli" } }]);
+    expect(await run(["ghost", "timers"])).toMatchObject({ code: 1, err: 'ghost timers: no app "ghost" is installed' });
+    await run(["enable", "shelf"]);
+  });
+
   it("says the same of a disabled app and an unknown one", async () => {
     await run(["disable", "shelf"]);
     for (const word of ["help", "addStep"]) {
@@ -114,6 +130,6 @@ describe("hundredfold app", () => {
   it("checks a folder without a gateway", async () => {
     const reply = await run(["check", `${appsDir}/shelf`], { HUNDREDFOLD_GATEWAY_URL: "http://127.0.0.1:1" });
     expect(reply.code).toBe(0);
-    expect(reply.out).toContain("exports: server(2), skill");
+    expect(reply.out).toContain("exports: server(3), skill");
   });
 });

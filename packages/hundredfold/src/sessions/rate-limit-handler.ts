@@ -326,6 +326,7 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
           model: retryModel,
           effortLevel,
           cliFlags,
+          quick: opts.quick,
           // The retry is a fresh spawn, not a resume of the limited process, so it
           // re-states where the session runs. Omit this and a rate-limited remote
           // turn silently comes back on the gateway. A session standing on a remote

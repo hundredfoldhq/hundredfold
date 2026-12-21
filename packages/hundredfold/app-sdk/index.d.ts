@@ -151,9 +151,14 @@ export interface TimerInfo {
   dueAt: number
   payload: unknown
   origin?: Origin
+  /** It was interrupted and waits to fire again. It can share its key with an armed one. */
+  interrupted?: true
 }
 
-/** `fn` names a member of `export const server`. A key replaces any armed timer with the same key. */
+/**
+ * `fn` names a member of `export const server`. A key replaces any armed timer with the same key. `cancel(key)` removes
+ * that one and an interrupted one of the key together; a call that is running is left to finish, and `list` leaves it out.
+ */
 export interface AppTimers {
   at(when: number | Date, fn: ServerName, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>
   after(ms: number, fn: ServerName, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>
@@ -169,13 +174,16 @@ export interface SideSessionRequest {
   preset?: 'quick' | 'agent'
   employee?: string
   model?: string
-  /** The server function called with a `SideSessionResult`. */
+  /**
+   * The server function called with a `SideSessionResult`, at least once: again, with the same `sessionId`, if a restart or
+   * a stopped worker interrupted it. Never for an app that has been turned off.
+   */
   callback?: ServerName
   payload?: unknown
 }
 
 export interface AppSessions {
-  /** Send a message into a session, as if a person had typed it. Voice sessions speak it. */
+  /** Send a message into a session. It starts a turn and is shown as from the app, never as the operator's own words. */
   message(sessionId: string, text: string): Promise<{ delivered: boolean; reason?: 'ended' | 'not-found' }>
   /** Start a side session. Returns as soon as it has started; the result arrives at `callback`. */
   start(request: SideSessionRequest): Promise<{ sessionId: string }>
