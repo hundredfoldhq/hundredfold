@@ -77,7 +77,7 @@ const config = {
   engines: {
     default: "claude",
     claude: { bin: MISSING_CLAUDE, model: "sonnet", fallback: ["opencode"] },
-    opencode: { bin: FAKE_OPENCODE, model: "deepseek" },
+    opencode: { bin: FAKE_OPENCODE, mode: "server", model: "deepseek" },
   },
   models: {
     claude: { default: "sonnet", models: [{ id: "sonnet" }] },
@@ -211,7 +211,7 @@ describe("delegating to a department-scoped agent", () => {
   it("refuses a named non-claude engine before linking anything, and a corrected retry succeeds", async () => {
     const { id, dispatcherId } = await dispatchedTodo("Named the wrong engine");
 
-    const refused = await delegate(dispatcherId, id, { engine: "opencode" });
+    const refused = await delegate(dispatcherId, id, { engine: "codex" });
 
     expect(refused.status).toBe(400);
     expect(refused.body.error).toMatch(/lab-dev.*department "lab".*claude/);
@@ -223,13 +223,23 @@ describe("delegating to a department-scoped agent", () => {
     expect(registry.getSession(retried.body.sessionId)?.engine).toBe("claude");
   });
 
+  it("takes a named opencode engine: it is one a scoped session may run on", async () => {
+    const { id, dispatcherId } = await dispatchedTodo("Named opencode");
+
+    const accepted = await delegate(dispatcherId, id, { engine: "opencode" });
+
+    expect(accepted.status).toBe(201);
+    expect(registry.getSession(accepted.body.sessionId)?.engine).toBe("opencode");
+    expect(registry.getSession(accepted.body.sessionId)?.scopeDepartment).toBe("lab");
+  });
+
   it("refuses to set a Todo engine override its scoped delegate cannot run on", async () => {
     const { id } = await dispatchedTodo("Todo pinned to another engine at set time");
 
-    const refused = dispatchConfig.setTodoDispatchConfig(id, { engine: "opencode" }, config);
+    const refused = dispatchConfig.setTodoDispatchConfig(id, { engine: "codex" }, config);
 
     expect(refused.ok).toBe(false);
-    expect(refused.ok === false && refused.error).toMatch(/run only on the claude engine/);
+    expect(refused.ok === false && refused.error).toMatch(/run only on the claude or opencode engine/);
     expect(dispatchConfig.getTodoDispatchConfig(id)?.engine ?? null).toBeNull();
   });
 
@@ -238,7 +248,7 @@ describe("delegating to a department-scoped agent", () => {
     // As left behind by a release that validated the override against the registry only.
     const db = (await import("../../shared/db.js")).initDb();
     db.prepare("INSERT INTO work_item_dispatch (work_item_id, skills, engine, model, updated_at) VALUES (?, NULL, ?, NULL, ?)")
-      .run(id, "opencode", new Date().toISOString());
+      .run(id, "codex", new Date().toISOString());
 
     const refused = await delegate(dispatcherId, id);
 

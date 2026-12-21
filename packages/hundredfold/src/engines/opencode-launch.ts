@@ -32,6 +32,8 @@ import {
   type RemoteOpencodeStaging,
 } from "./remote-stage.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { departmentSessionEnv } from "../gateway/department-scope/session-env.js";
+import { scopedOpencodeEnv, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { envNamesFor } from "../shared/codename-env.js";
 
 /**
@@ -158,19 +160,26 @@ export interface OpencodeProcessOptions {
   commandTimeoutMs?: number;
   /** The declared accounts: every account's key variable is taken out of the environment the process inherits ({@link OpencodeAccountStaging.scrub}), so it holds only the keys its caller adds back. */
   accounts?: OpencodeAccountStaging;
+  /** A department-scoped local session's folders: its process starts from the scoped allow-list environment, with discovery off and a config home and home of its own (opencode-scoped.ts). */
+  scoped?: ScopedOpencodeDirs;
 }
 
-/** The gateway's environment with the other engines' variables scrubbed out, and `denyExact` (account key variables) with them. */
-const gatewayChildEnv = (denyExact: readonly string[] = []): Record<string, string> =>
-  buildEngineChildEnv(process.env, { scrubClaudeCode: true, scrubCodex: true, scrubOpencode: true, denyExact });
+/** The gateway's environment with the other engines' variables scrubbed out, and `denyExact` (account key variables) with them. A scoped session keeps only the scoped allow-list of it. */
+const gatewayChildEnv = (denyExact: readonly string[] = [], scopedSession = false): Record<string, string> =>
+  buildEngineChildEnv(process.env, { scrubClaudeCode: true, scrubCodex: true, scrubOpencode: true, denyExact, ...(scopedSession ? { scopedSession } : {}) });
 
 /** The environment every gateway-spawned opencode process starts from. Exported
  *  for the server mode, whose server, client and view must start from exactly
  *  the environment a `run` turn does. */
 export function cleanEnv(sessionId: string, opts: OpencodeProcessOptions): Record<string, string> {
-  const env = gatewayChildEnv(opts.accounts?.scrub);
+  const env = gatewayChildEnv(opts.accounts?.scrub, Boolean(opts.scoped));
   env.HUNDREDFOLD_SESSION_ID = sessionId;
   Object.assign(env, employeeSessionEnv(sessionId));
+  if (opts.scoped) {
+    // Every process of a department-scoped session carries its marker (FR-028). The inline config is Hundredfold's own, built from no inherited value.
+    Object.assign(env, departmentSessionEnv(sessionId));
+    return Object.assign(scopedOpencodeEnv(env, opts.scoped), opencodeProcessEnv(opts));
+  }
   Object.assign(env, opencodeProcessEnv(opts, env.OPENCODE_CONFIG_CONTENT));
   return env;
 }

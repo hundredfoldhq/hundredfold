@@ -15,7 +15,9 @@ import type { OpencodeMode, OpencodeServerConfig, RemoteExecutionConfig } from "
 import { LOCAL_HOST_KEY, type PtyHandle, type PtyLifecycleManager } from "./pty-lifecycle.js";
 import {
   buildOpencodeSessionConfig,
+  buildOpencodeSessionConfigFor,
   cleanupOpencodeSessionConfig,
+  writeOpencodeConfigFile,
   writeOpencodeSessionConfig,
   type OpencodeConfigHandle,
 } from "./opencode-mcp.js";
@@ -45,11 +47,22 @@ import {
   notJsonHealthReason,
   opencodeApiOf,
   opencodeMajor,
+  compareVersions,
   type OpencodeApi,
 } from "./opencode-version.js";
+export { compareVersions };
 import { v2AbortTurn, v2Prompt, v2RunningSessions, v2WaitMcpReady } from "./opencode-v2-api.js";
 import { ServerHolds, type HoldKind } from "./opencode-server-holds.js";
 import type { OpencodeAccountsReader, OpencodeAccountStaging } from "./opencode-accounts.js";
+import {
+  ensureScopedOpencodeDirs,
+  removeScopedOpencodeDirs,
+  scopedOpencodeConfig,
+  scopedOpencodeVersionProblem,
+  type OpencodeScopedSpec,
+  type ScopedOpencodeDirs,
+} from "./opencode-scoped.js";
+import { readBackScopedOpencode, type ScopedReadbackExpectation } from "./opencode-scoped-readback.js";
 
 /**
  * opencode server mode: one `opencode serve` per Hundredfold session.
@@ -90,6 +103,8 @@ export interface OpencodeServerSpec extends RemoteTarget {
   resolvedMcp?: ResolvedMcpConfig;
   /** A held session's server (sessions/held): its own home and configuration folders, and nothing of the user's. */
   held?: HeldTurn;
+  /** A department-scoped session's server (opencode-scoped.ts): given the stage directory's files by path, started with discovery off, and read back before its first prompt. Local only. */
+  scoped?: OpencodeScopedSpec;
 }
 
 export interface OpencodeServer {
@@ -134,6 +149,8 @@ export interface OpencodeServer {
   /** The opencode session the last turn named: where the terminal view attaches. */
   engineSessionId?: string;
   configHandle?: OpencodeConfigHandle;
+  /** A scoped server's per-session folders and what it may have loaded (opencode-scoped.ts): the terminal view starts from the same folders. */
+  scoped?: { dirs: ScopedOpencodeDirs; expect: ScopedReadbackExpectation };
   output: string;
 }
 
@@ -236,7 +253,9 @@ export function serverFingerprint(spec: OpencodeServerSpec, accounts?: OpencodeA
   // The deny rides in the server's environment, so a server started the other way must be replaced. Added only when the subagent tool is allowed: the default keeps the fingerprint a server had before the setting existed.
   const subagents = subagentsAllowed ? { subagents: "allowed" } : {};
   const held = spec.held ? { held: { tools: spec.held.tools, server: spec.held.serverName } } : {};
-  return crypto.createHash("sha256").update(JSON.stringify({ where, mcp, ...staged, ...subagents, ...held })).digest("hex");
+  // A server started for a department and one started without it differ in what they load, so the scope is part of what a server is.
+  const scoped = spec.scoped ? { scoped: { department: spec.scoped.department, stage: spec.scoped.stageDir, skills: spec.scoped.skills } } : {};
+  return crypto.createHash("sha256").update(JSON.stringify({ where, mcp, ...staged, ...subagents, ...held, ...scoped })).digest("hex");
 }
 
 /** What a local server starts with: the gateway's scrubbed environment, the server's password, the staged config's path and each account's key variable. The last is set explicitly, since the staged config names it as `{env:<keyEnv>}`. */
@@ -267,18 +286,6 @@ function heldLocalServerEnv(sessionId: string, base: Record<string, string>): Re
     ensureHeldOpencodeDirs(sessionId),
     { data: process.env.XDG_DATA_HOME ?? path.join(realHome, ".local", "share"), cache: process.env.XDG_CACHE_HOME ?? path.join(realHome, ".cache") },
   );
-}
-
-/** Compare dotted numeric versions: negative when a < b. A pre-release or build
- *  suffix is ignored, and a missing part counts as 0. */
-export function compareVersions(a: string, b: string): number {
-  const parts = (v: string) => v.replace(/^v/, "").split(/[-+]/)[0]!.split(".").map((n) => Number.parseInt(n, 10) || 0);
-  const [x, y] = [parts(a), parts(b)];
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const d = (x[i] ?? 0) - (y[i] ?? 0);
-    if (d !== 0) return d;
-  }
-  return 0;
 }
 
 /** Why a server of this version cannot be used, or undefined when it can. */
@@ -328,6 +335,35 @@ function healthRefusal(health: HealthReading): string | undefined {
 class RequestStatusError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
+  }
+}
+
+/**
+ * The API a local binary speaks, from its version, unless a restage already knows it. A scoped server's binary is also held
+ * to the version its confinement was verified on, before anything is staged or started.
+ */
+async function localServerApi(bin: string, spec: OpencodeServerSpec, knownApi: OpencodeApi | undefined): Promise<OpencodeApi> {
+  if (knownApi !== undefined) return knownApi;
+  const version = await localOpencodeVersion(bin);
+  const tooOld = spec.scoped ? scopedOpencodeVersionProblem(version) : undefined;
+  if (tooOld) throw new ScopedServerRefusal(tooOld);
+  return opencodeApiOf(version);
+}
+
+/** A scoped spec held to the machine it can be confined on (its MCP set was held to the department's when the spec was built, opencode-scoped-session.ts); any other spec as it is. */
+function scopedSpecConfined(spec: OpencodeServerSpec): OpencodeServerSpec {
+  if (spec.scoped && isRemoteTarget(spec)) throw new ScopedServerRefusal("a department-scoped opencode session cannot run on a remote host yet");
+  return spec;
+}
+
+/**
+ * A department-scoped server that may not be used: its binary is too old, or it loaded something outside the department's set.
+ * Distinct from a server that merely would not start, because the turn is then refused, never run another way (opencode.ts).
+ */
+export class ScopedServerRefusal extends Error {
+  constructor(reason: string) {
+    super(`a department-scoped opencode session cannot use this server: ${reason}`);
+    this.name = "ScopedServerRefusal";
   }
 }
 
@@ -405,9 +441,10 @@ export class OpencodeServerPool {
    */
   async acquire(
     sessionId: string,
-    spec: OpencodeServerSpec,
+    requested: OpencodeServerSpec,
     opts: { reuseAny?: boolean; existingOnly?: boolean; signal?: AbortSignal } = {},
   ): Promise<OpencodeServer> {
+    const spec = scopedSpecConfined(requested);
     const off = this.unsupportedReason(serverHostKey(spec));
     if (off) throw new Error(`server mode is off for this host: ${off}`);
     if (opts.existingOnly) return this.hold(sessionId, "view", await this.existingServer(sessionId));
@@ -671,10 +708,12 @@ export class OpencodeServerPool {
     try {
       await this.waitBootstrapped(server, this.bootstrapTimeoutMs());
       await this.waitMcpConnected(server, spec, bootstrapStart);
+      await this.readBackScoped(server);
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       const output = server.output.trim().split("\n").slice(-5).join(" | ");
       await this.stop(sessionId);
+      if (err instanceof ScopedServerRefusal) throw err;
       throw new Error(`opencode server did not start: ${why}${output ? ` (${output})` : ""}`);
     }
     server.ready = true;
@@ -747,6 +786,21 @@ export class OpencodeServerPool {
       throw new Error(`opencode server refused: ${refusal}`);
     }
     server.api = opencodeApiOf(health.version);
+    const tooOld = server.scoped ? scopedOpencodeVersionProblem(health.version) : undefined;
+    if (tooOld) {
+      await this.stop(sessionId);
+      throw new ScopedServerRefusal(tooOld);
+    }
+  }
+
+  /** Before a scoped server is first used: what it loaded must be the department's set, or the server is stopped and refused (opencode-scoped-readback.ts). */
+  private async readBackScoped(server: OpencodeServer): Promise<void> {
+    if (!server.scoped) return;
+    const problem = await readBackScopedOpencode(server, server.scoped.expect);
+    if (problem) {
+      logger.warn(`opencode server for session ${server.sessionId} refused: ${problem}`);
+      throw new ScopedServerRefusal(`it loaded something outside the department's set: ${problem}`);
+    }
   }
 
   /**
@@ -826,18 +880,47 @@ export class OpencodeServerPool {
 
   /**
    * The staged configuration and the environment of a local server. A held session's server loads no plugin, not even
-   * the gateway's own, and has a home and configuration of its own (heldLocalServerEnv).
+   * the gateway's own, and has a home and configuration of its own (heldLocalServerEnv). A department-scoped session's
+   * server is given its stage directory's files by path and starts from the scoped environment (stageScopedLocalServer).
    */
   private stageLocalServer(
     sessionId: string,
     spec: OpencodeServerSpec,
     from: { api: OpencodeApi; processOptions: OpencodeProcessOptions; accounts: OpencodeAccountStaging | undefined; password: string },
-  ): { configHandle: OpencodeConfigHandle; env: Record<string, string> } {
+  ): { configHandle: OpencodeConfigHandle; env: Record<string, string>; scoped?: OpencodeServer["scoped"] } {
+    if (spec.scoped) return this.stageScopedLocalServer(sessionId, { ...spec, scoped: spec.scoped }, from);
     const { api, processOptions, accounts, password } = from;
     const plugins = spec.held ? [] : localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
     const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
     const baseEnv = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
     return { configHandle, env: spec.held ? heldLocalServerEnv(sessionId, baseEnv) : baseEnv };
+  }
+
+  /**
+   * A scoped server's staging: the session's own config farm and home (rebuilt each start), the staged config with the stage
+   * directory's `CLAUDE.md` and skills added by absolute path, and an environment from the scoped allow-list with discovery
+   * off. What the read-back will accept goes with it. The gateway's own plugins (command policy, timeout) stay: they are the
+   * session's safeguards, not configuration of the operator's.
+   */
+  private stageScopedLocalServer(
+    sessionId: string,
+    spec: OpencodeServerSpec & { scoped: OpencodeScopedSpec },
+    from: { api: OpencodeApi; processOptions: OpencodeProcessOptions; accounts: OpencodeAccountStaging | undefined; password: string },
+  ): { configHandle: OpencodeConfigHandle; env: Record<string, string>; scoped: NonNullable<OpencodeServer["scoped"]> } {
+    const { api, processOptions, accounts, password } = from;
+    const dirs = ensureScopedOpencodeDirs(sessionId);
+    const plugins = localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
+    const config = buildOpencodeSessionConfigFor(spec.resolvedMcp, api, plugins, accounts, scopedOpencodeConfig(spec.scoped.stageDir, spec.scoped.skills));
+    const configHandle = writeOpencodeConfigFile(config, `${sessionId}.server`);
+    const env = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}), scoped: dirs }, password, configHandle, accounts);
+    const expect: ScopedReadbackExpectation = {
+      mcp: Object.keys(buildOpencodeSessionConfig(spec.resolvedMcp)?.mcp ?? {}),
+      skillsDir: path.join(spec.scoped.stageDir, ".claude", "skills"),
+      skills: spec.scoped.skills,
+      configSources: [...(configHandle.staged ? [configHandle.configPath] : []), path.join(dirs.configHome, "opencode")],
+      plugins,
+    };
+    return { configHandle, env, scoped: { dirs, expect } };
   }
 
   private async spawnLocal(
@@ -852,10 +935,10 @@ export class OpencodeServerPool {
     // A directory of its own, apart from the one a `run` turn stages: the
     // server reads it for its whole life, and a `run` turn deletes its copy
     // when it settles.
-    const api = knownApi ?? opencodeApiOf(await localOpencodeVersion(bin));
+    const api = await localServerApi(bin, spec, knownApi);
     const processOptions = this.processOptions();
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
-    const { configHandle, env } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
+    const { configHandle, env, scoped } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
     const proc = spawn(bin, buildOpencodeServeArgs(port), {
       cwd: spec.cwd,
@@ -878,6 +961,7 @@ export class OpencodeServerPool {
       exited: false,
       ready: false,
       configHandle,
+      ...(scoped ? { scoped } : {}),
       ...(configHandle.staged ? { stagedApi: api } : {}),
       output: "",
     });
@@ -1014,6 +1098,7 @@ export class OpencodeServerPool {
     this.servers.delete(sessionId);
     this.holds.clear(sessionId);
     cleanupOpencodeSessionConfig(server.configHandle);
+    if (server.scoped) removeScopedOpencodeDirs(sessionId);
     for (const listener of this.releasedListeners) listener(sessionId);
     if (this.servers.size === 0) this.disarmSweep();
   }

@@ -2,7 +2,7 @@ import { isHeldSession } from "../sessions/held/held-sessions.js";
 import * as pty from "node-pty";
 import type { EngineResult, EngineRunOpts, InterruptibleEngine, ResolvedMcpConfig } from "../shared/types.js";
 import type { OpencodeMode } from "../shared/config-types.js";
-import type { OpencodeAccountsReader, OpencodeAccountStaging } from "./opencode-accounts.js";
+import type { OpencodeAccountsReader } from "./opencode-accounts.js";
 import { logger } from "../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { resolveBin } from "../shared/resolve-bin.js";
@@ -13,7 +13,9 @@ import type { PtyControlEvent, PtyIdleSpawnOpts, PtySnapshotSubscription, PtyVie
 import type { OpencodeEngine } from "./opencode.js";
 import type { OpencodeServer, OpencodeServerPool, OpencodeServerSpec } from "./opencode-server.js";
 import { buildOpencodeViewArgs } from "./opencode-protocol.js";
+import type { OpencodeProcessOptions } from "./opencode-launch.js";
 import { cleanEnv, opencodeProcessEnv, REMOTE_ENV_DENY } from "./opencode-launch.js";
+import { confinedScopedMcp, scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
 import { buildSshSpawnArgs, remoteNodeDir, remoteSessionBinDir } from "./remote-stage.js";
 
 /** Why the view refuses in `run` mode. The dashboard hides the toggle then
@@ -383,9 +385,10 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   /** What the terminal view's processes start with. The view only watches the server, so its environment holds no account's key. */
-  private viewProcessOptions(sessionId: string, disableFff: boolean): { disableFff: boolean; disableSubagents: boolean; accounts?: OpencodeAccountStaging } {
+  private viewProcessOptions(sessionId: string, disableFff: boolean, server?: OpencodeServer): OpencodeProcessOptions {
     const accounts = this.deps.accounts?.({ sessionId });
-    return { disableFff, disableSubagents: this.deps.disableSubagents?.() ?? true, ...(accounts ? { accounts } : {}) };
+    // A scoped session's view loads configuration like its server does: the same folders, with discovery off (opencode-scoped.ts).
+    return { disableFff, disableSubagents: this.deps.disableSubagents?.() ?? true, ...(accounts ? { accounts } : {}), ...(server?.scoped ? { scoped: server.scoped.dirs } : {}) };
   }
 
   private spawnView(sessionId: string, server: OpencodeServer, engineSessionId: string | undefined): pty.IPty {
@@ -397,7 +400,7 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
       + `(opencode session: ${engineSessionId ?? "none yet"})`,
     );
     const disableFff = this.deps.disableFff?.() ?? true;
-    const processOptions = this.viewProcessOptions(sessionId, disableFff);
+    const processOptions = this.viewProcessOptions(sessionId, disableFff, server);
     const where = server.remote;
     if (!where) {
       return pty.spawn(server.bin, args, {
@@ -431,19 +434,15 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   private specFor(sessionId: string, opts: PtyIdleSpawnOpts): OpencodeServerSpec {
-    const resolvedMcp = this.deps.resolveMcp?.(sessionId);
+    const scoped = scopedOpencodeSpecFor(sessionId);
+    const resolvedMcp = confinedScopedMcp(this.deps.resolveMcp?.(sessionId), scoped);
     const bin = opts.bin || this.deps.bin?.();
     return {
       cwd: opts.cwd || HUNDREDFOLD_HOME,
       ...(bin ? { bin } : {}),
       ...(resolvedMcp ? { resolvedMcp } : {}),
-      ...(isRemoteTarget(opts)
-        ? {
-          remoteHost: opts.remoteHost,
-          ...(opts.remoteUser ? { remoteUser: opts.remoteUser } : {}),
-          ...(opts.remoteCwd ? { remoteCwd: opts.remoteCwd } : {}),
-        }
-        : {}),
+      ...(scoped ? { scoped } : {}),
+      ...remoteSpecPart(opts),
     };
   }
 
@@ -472,4 +471,14 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
     if (timer) clearTimeout(timer);
     this.closeTimers.delete(sessionId);
   }
+}
+
+/** The remote target a view's server is started on, when the session has one. */
+function remoteSpecPart(opts: PtyIdleSpawnOpts): Pick<OpencodeServerSpec, "remoteHost" | "remoteUser" | "remoteCwd"> {
+  if (!isRemoteTarget(opts)) return {};
+  return {
+    remoteHost: opts.remoteHost,
+    ...(opts.remoteUser ? { remoteUser: opts.remoteUser } : {}),
+    ...(opts.remoteCwd ? { remoteCwd: opts.remoteCwd } : {}),
+  };
 }

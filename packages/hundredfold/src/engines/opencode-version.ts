@@ -55,3 +55,15 @@ export function notJsonHealthReason(): string {
   return "the server answered /global/health with something other than JSON, as an OpenCode 2 server does, "
     + "but did not report its version on /api/info";
 }
+
+/** Compare dotted numeric versions: negative when a < b. A pre-release or build
+ *  suffix is ignored, and a missing part counts as 0. */
+export function compareVersions(a: string, b: string): number {
+  const parts = (v: string) => v.replace(/^v/, "").split(/[-+]/)[0]!.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}

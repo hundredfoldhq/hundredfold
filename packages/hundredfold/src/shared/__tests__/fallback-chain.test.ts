@@ -26,7 +26,7 @@ function config(claude: Record<string, unknown> = {}, rest: Record<string, unkno
       default: "claude",
       claude: { bin: "claude", model: "opus", accounts: { A: { configDir: DIR_A }, B: { configDir: DIR_B } }, fallback: CHAIN, ...claude },
       codex: { bin: "codex", model: "gpt" },
-      opencode: { bin: "opencode", model: "opencode/big-pickle" },
+      opencode: { bin: "opencode", mode: "server", model: "opencode/big-pickle" },
       ...rest,
     },
   } as unknown as HundredfoldConfig;
@@ -235,13 +235,21 @@ describe("links passed over", () => {
     expect(skips(resolve({ registry: r }).links)).toEqual([undefined, undefined, "not-installed", "not-installed"]);
   });
 
-  it("scoped: a department-scoped session takes Claude links only", () => {
-    expect(skips(resolve({ session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, "scoped", "scoped"]);
+  it("scoped: a department-scoped session takes Claude and opencode links only", () => {
+    expect(skips(resolve({ session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, undefined, undefined]);
+    const withCodex = config({ fallback: [...CHAIN.slice(0, 3), { engine: "codex" }, { engine: "pi" }] });
+    expect(skips(resolve({ config: withCodex, registry: registry({ pi: entry("pi", ["pi-default"]) }), session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, undefined, "scoped", "scoped"]);
   });
 
   it("remote: an engine that cannot run on a host, and a remote session's local profile", () => {
     const remote = employee({ remoteHost: "build.example", fallback: [{ engine: "codex" }, { engine: "claude", profile: "A" }, { engine: "opencode", model: "openrouter/x" }, { engine: "claude", model: "sonnet" }] });
     expect(skips(resolve({ employee: remote }).links)).toEqual(["remote", "remote", undefined, undefined]);
+  });
+
+  it("scoped on a remote host: opencode is passed over there until a scoped opencode session can run on a host", () => {
+    const remote = employee({ remoteHost: "build.example", fallback: [{ engine: "opencode", model: "openrouter/x" }, { engine: "claude", model: "sonnet" }, { engine: "codex" }] });
+    expect(skips(resolve({ employee: remote, session: { scopeDepartment: "ops" } }).links)).toEqual(["remote", undefined, "scoped"]);
+    expect(skips(resolve({ employee: remote }).links)).toEqual([undefined, undefined, "remote"]);
   });
 
   it("profile-unknown: a profile that is not a declared account, or sits on a non-Claude link", () => {

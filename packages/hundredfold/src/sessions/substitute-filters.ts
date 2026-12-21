@@ -3,6 +3,7 @@ import { DEFAULT_CLAUDE_ACCOUNT } from "../shared/engine-account.js";
 import { engineSupportsRemote, type EngineName } from "../shared/models.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
+import { scopedEngineUsable, type ScopedEngineConfig } from "../shared/scoped-engines.js";
 import { rateLimitRemoteTarget } from "./rate-limit-remote-target.js";
 import { sessionScopeDepartment } from "./session-scope.js";
 
@@ -12,17 +13,21 @@ import { sessionScopeDepartment } from "./session-scope.js";
  * says what it would pick (`session-fallback.ts`), so the two cannot drift.
  */
 
-/** Whether a session is department-scoped (FR-026a): it must stay on claude, so only
- *  Claude-account entries apply. `sessionScopeDepartment` is the one answer; a remote
+/** Whether a session is department-scoped (FR-026a): it must stay on claude or opencode, so only
+ *  entries on those engines apply. `sessionScopeDepartment` is the one answer; a remote
  *  target's department counts too, for a session whose binding was lost. */
 export function substituteScoped(session: Session, remoteTarget: { remoteDepartment?: string | null }): boolean {
   return Boolean(sessionScopeDepartment(session) ?? remoteTarget.remoteDepartment);
 }
 
-/** The structural half of "can this engine stand in": a scoped session takes claude only,
- *  and a remote one an engine that can also run on its host. Availability is the caller's. */
-export function engineAllowedAsSubstitute(scope: { scoped: boolean; remote: boolean }, candidate: EngineName): boolean {
-  return (!scope.scoped || candidate === "claude") && (!scope.remote || engineSupportsRemote(candidate));
+/** The structural half of "can this engine stand in": a scoped session takes claude, or opencode in server mode,
+ *  and a remote one an engine that can also run on its host. A session that is both takes claude only:
+ *  a scoped opencode session runs on the gateway's own machine until its remote staging exists.
+ *  Opencode in `run` mode is no stand-in for a scoped session: every turn on it is refused, so the chain would stop
+ *  there instead of reaching the links after it. Availability is the caller's. */
+export function engineAllowedAsSubstitute(scope: { scoped: boolean; remote: boolean }, candidate: EngineName, config: ScopedEngineConfig): boolean {
+  if (scope.scoped && scope.remote) return candidate === "claude";
+  return (!scope.scoped || scopedEngineUsable(candidate, config)) && (!scope.remote || engineSupportsRemote(candidate));
 }
 
 /** An account's `fallbackModelMap`: the default account's lives under `engines.claude`. */

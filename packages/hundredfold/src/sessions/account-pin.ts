@@ -14,7 +14,7 @@ import type { Employee, HundredfoldConfig, JsonObject } from "../shared/types.js
 import { OWN_LOGIN_META_KEY } from "./account-pick-meta.js";
 import { availabilityRegistry, engineInstalledWhereRun } from "./availability-registry.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
-import { runsOnlyOnClaude } from "./scoped-engine.js";
+import { isDepartmentScopedEmployee } from "./scoped-engine.js";
 
 /**
  * Where a new session's account is chosen: the one function every start
@@ -143,7 +143,7 @@ function homeOf(args: AccountPinArgs): FoundHome | undefined {
 
 /** Where the pick's candidates are judged: on the gateway, or on the employee's host (a profile there only on its own `user@host`). */
 function scopeOf(employee: Employee | undefined): FallbackChainSpec["scope"] {
-  const scoped = runsOnlyOnClaude(employee?.name);
+  const scoped = isDepartmentScopedEmployee(employee?.name);
   return isRemoteTarget(employee) ? { scoped, remote: true, host: sshDestination(employee) } : { scoped, remote: false };
 }
 
