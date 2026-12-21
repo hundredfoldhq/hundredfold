@@ -134,7 +134,8 @@ for (const size of SIZES) {
       const locked = cardOf(page, 'locked.pdf')
       await expect(locked).toHaveCount(1)
       await expect(locked).toHaveAttribute('data-pdf-thumbnail', 'failed')
-      await expect(locked.getByRole('link', { name: 'Open locked.pdf' }).locator('svg').first()).toBeVisible()
+      // The type icon is the card's middle element; the link over the face is empty.
+      await expect(locked.locator('svg:not(button svg):not(a svg)').first()).toBeVisible()
       await expect(locked.locator('img')).toHaveCount(0)
       // Five cards: two pictures and three PDFs, none of the PDFs a slideshow member.
       await expect(page.getByTestId('attachment-strip').getByRole('listitem')).toHaveCount(5)
@@ -150,7 +151,7 @@ for (const size of SIZES) {
         expect(Math.abs(picture.height - box.height)).toBeLessThan(1.5)
         if (box.height < 379) expect(box.width / box.height).toBeCloseTo(1.618, 1)
         else expect(box.height).toBeLessThanOrEqual(380.5)
-        await expect(card.getByRole('button', { name: /^Download / })).toBeVisible()
+        await expect(card.getByRole('link', { name: /^Download / })).toBeVisible()
       }
       const fetched = served.ranges.reduce((sum, range) => sum + (range.end - range.begin + 1), 0)
       expect(served.ranges.length).toBeGreaterThan(0)
