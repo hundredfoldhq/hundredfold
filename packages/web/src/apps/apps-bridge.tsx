@@ -1,36 +1,23 @@
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { GatewayEvent } from '@hundredfold/gateway-events'
+import type { GatewayEvent, GatewayEventMap } from '@hundredfold/gateway-events'
 import { useGateway } from '@/hooks/use-gateway'
 import { hostNotificationSink } from './sdk/host-bridge'
 import { refreshAllAppIcons, refreshAppIcon } from './app-icon'
 import { APPS_KEY } from './use-apps'
 
-/**
- * What the gateway says of apps (research R13). The two events are written out here by name because they live in the
- * gateway-events package's payload table, which this view reads loosely: a frame it does not know is not an error.
- */
-export const APPS_CHANGED = 'apps:changed'
-export const APP_NOTICE = 'app:notice'
-
-type AppFrame = { event: string; payload?: unknown }
-
-const LEVELS = new Set(['info', 'warning', 'error'])
-
 /** `ctx.host.notify` from an app's code reaches the same surface a plugin's did. */
-export function deliverAppNotice(payload: unknown): void {
-  const { appId, message, level } = (payload ?? {}) as { appId?: unknown; message?: unknown; level?: unknown }
-  if (typeof message !== 'string' || !message) return
+export function deliverAppNotice({ appId, message, level }: GatewayEventMap['app:notice']): void {
+  if (!message) return
   const sink = hostNotificationSink()
-  const noticeLevel = typeof level === 'string' && LEVELS.has(level) ? (level as 'info' | 'warning' | 'error') : 'info'
   if (!sink) {
-    console.warn(`[apps] no notification surface is mounted; dropping ${noticeLevel} from ${String(appId)}: ${message}`)
+    console.warn(`[apps] no notification surface is mounted; dropping ${level} from ${String(appId)}: ${message}`)
     return
   }
   try {
-    sink({ title: message, level: noticeLevel })
+    sink({ title: message, level })
   } catch (error) {
-    console.error(`[apps] the notification surface threw on ${noticeLevel} from ${String(appId)}: ${message}`, error)
+    console.error(`[apps] the notification surface threw on ${level} from ${String(appId)}: ${message}`, error)
   }
 }
 
@@ -50,14 +37,12 @@ export function AppsBridge() {
   useEffect(
     () =>
       subscribe((frame: GatewayEvent) => {
-        const { event, payload } = frame as unknown as AppFrame
-        if (event === APPS_CHANGED) {
-          const id = (payload as { id?: unknown } | undefined)?.id
-          if (typeof id === 'string') refreshAppIcon(id)
+        if (frame.event === 'apps:changed') {
+          if (frame.payload.id) refreshAppIcon(frame.payload.id)
           else refreshAllAppIcons()
           void queryClient.invalidateQueries({ queryKey: APPS_KEY })
-        } else if (event === APP_NOTICE) {
-          deliverAppNotice(payload)
+        } else if (frame.event === 'app:notice') {
+          deliverAppNotice(frame.payload)
         }
       }),
     [subscribe, queryClient],

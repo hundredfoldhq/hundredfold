@@ -64,13 +64,10 @@ describe('AppsBridge', () => {
     expect(sink).toHaveBeenCalledWith({ title: 'Timer finished', level: 'warning' })
   })
 
-  it('takes an unknown level as info and drops a notice with no message', () => {
+  it('drops a notice with no message', () => {
     const sink = vi.fn()
     registerHostNotificationSink(sink)
-    deliverAppNotice({ appId: 'a', message: 'x', level: 'loud' })
-    deliverAppNotice({ appId: 'a', message: '' })
-    deliverAppNotice(undefined)
-    expect(sink).toHaveBeenCalledTimes(1)
-    expect(sink).toHaveBeenCalledWith({ title: 'x', level: 'info' })
+    deliverAppNotice({ appId: 'a', message: '', level: 'info' })
+    expect(sink).not.toHaveBeenCalled()
   })
 })
