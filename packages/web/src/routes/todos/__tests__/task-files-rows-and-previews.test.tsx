@@ -91,6 +91,9 @@ describe("the Files tab cards", () => {
     show([shots[0], longFiles[0]])
     expect(screen.getByTestId("attachment-tile-wia_000000000010").hasAttribute("data-file-card-open")).toBe(true)
     expect(screen.getByTestId("attachment-chip-wia_000000000001").hasAttribute("data-file-card-open")).toBe(true)
+    for (const id of ["wia_000000000010", "wia_000000000001"]) {
+      expect(screen.getByTestId(`attachment-row-${id}`).className).toContain("has-[[data-file-card-open]:focus-visible]:outline-2")
+    }
   })
 
   it("is the picture itself for an image and the file's type for anything else, both opening the file", () => {
