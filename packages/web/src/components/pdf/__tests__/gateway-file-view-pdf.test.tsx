@@ -123,6 +123,7 @@ describe('the viewer opens a PDF', () => {
     ready()
     render(<GatewayFileView file={file()} embedded />)
     await screen.findByTestId('gateway-file-pdf-viewer')
+    expect(screen.getByTestId('gateway-file-save')).toBeTruthy()
     expect(calls).toEqual(['GET /api/files/p1'])
   })
 
