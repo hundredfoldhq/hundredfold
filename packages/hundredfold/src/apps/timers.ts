@@ -8,7 +8,7 @@ import type { WorkerFailure } from "./worker-host.js";
  * Timers (research R6): one `setTimeout` for the earliest one. Delivery is at least once (spec Decision 11): a row is
  * `firing` while its function runs, keeps its `fireId` however often it is run, and waits as an `armed` one does while its
  * app cannot run. A side session's result is delivered to its callback the same way, told apart by the session id, except
- * that an app turned off gets none (FR-020).
+ * that an app turned off gets none.
  */
 
 /** How often a collateral worker stop may re-run one firing. */
