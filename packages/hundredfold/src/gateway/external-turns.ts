@@ -15,6 +15,7 @@ import { withoutBoardReminder } from "../sessions/turn/board-reminder.js";
 import { withoutPauseNotice } from "../sessions/pause-notice.js";
 import { withoutLeftBackgroundNote } from "../sessions/left-background-tasks.js";
 import { withoutVoiceEnvelope } from "../voice/envelope.js";
+import { withoutCatchUpFraming } from "../sessions/turn/catch-up-framing.js";
 
 /** Marks assistant rows this sync stored, so a voice attachment can tell the engine's own replies from a gateway turn's. */
 const EXTERNAL_META = { [EXTERNAL_TURN_META_KEY]: true };
@@ -130,7 +131,8 @@ export function transcriptEntryText(obj: any): { role: "user" | "assistant"; con
   // The voice envelope sits behind the left-background note, so it comes off second.
   // On a resumed session the platform context refresh stands in front of all of it (spawnPrompt), so it comes off first.
   // The messages an interrupt kept from the engine wrap the prompt inside the left-background note, around the voice envelope.
-  if (obj.type === "user") content = withoutVoiceEnvelope(withoutInterruptedPrompts(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content)))))));
+  // A fallback hop, engine switch or lost conversation frames the whole prompt in a catch-up (catch-up-framing.ts), behind the left-background note and around the rest.
+  if (obj.type === "user") content = withoutVoiceEnvelope(withoutInterruptedPrompts(withoutCatchUpFraming(withoutLeftBackgroundNote(withoutPauseNotice(withoutBoardReminder(withoutPlainMarks(withoutPlatformContextRefresh(content))))))));
   if (!content.trim()) return null;
   return { role: obj.type, content: content.trim() };
 }
