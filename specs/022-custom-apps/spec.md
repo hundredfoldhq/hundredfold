@@ -47,6 +47,10 @@ carry over into apps, and the rest is removed with it. The last column says whic
 | `packages/hundredfold/src/plugins/enablement.ts:18` | `isPluginEnabled`: only `config.yaml` turns a plugin on; absence is off | Carried over, changed: an agent may enable an app itself (Q1 answer, FR-004) |
 | `packages/hundredfold/src/plugins/host/permissions.ts:14` | `PLUGIN_HOST_VERBS`, the typed host verbs (Todos, sessions, notes, connectors, cron, knowledge, notify) | Carried over as the app's host verbs; this feature adds verbs |
 | `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | Page, sidebar entry and home widget carry over; the rest per gate question 5 |
+| `packages/web/src/lib/nav.ts:58` | The sidebar's items are a fixed list; plugin rows always go last (`nav.ts:99`) | Replaced by an order the operator sets (FR-028) |
+| `packages/web/src/lib/nav.ts:104` | The phone's bottom bar is fixed: Chat, Todos, Calendar or Notes, then More; everything else is on the More screen | Apps can be pinned there, overflowing to More (FR-029) |
+| `packages/web/src/components/ui/icon.tsx:94` | `lookupIcon`: a plugin's icon can only be a name from the app's own icon set | Apps can also ship their own SVG icon (FR-027) |
+| `packages/web/src/hooks/use-chat-tabs.ts:24` | The tab strip holds chat tabs and file tabs; Todos opens there as a tab (`packages/web/src/lib/todos-tab-entry.ts:18`) | An app can open as a tab there too (FR-030, gate question 6) |
 | `packages/web/src/lib/commands/registry.ts:62` | `useRegisterCommands`, the command palette's registry | Apps' commands join it |
 | `packages/web/src/components/global-search/use-global-search.ts:37` | Global search | Apps' search results join it |
 | `packages/web/src/plugins/sdk/sdk-ui.d.ts:33` | The plugin SDK already exports UI primitives: Button, Card, Input, Dialog, Select, Tabs, Textarea and more | Carried over: `@hundredfold/app` exports them (FR-025) |
@@ -248,6 +252,35 @@ failure.
 
 ---
 
+### User Story 7 - An app has its own icon and its own place (Priority: P2)
+
+The agent that builds the meal prep app also draws it a small SVG icon, a pan. The pan shows on the app's sidebar row, on its
+tab when the app is open as a tab, in Settings, in search results and in the palette. The operator moves Meal prep to just
+under Todos in the sidebar, and pins it to the phone's bottom bar. On a phone with no room left, it goes to the More screen
+instead of crowding the bar.
+
+**Why this priority**: an app that looks built in and sits where the operator wants it gets used; one with a generic glyph at
+the bottom of the list does not.
+
+**Independent Test**: give an app an `icon.svg`, check it appears in every place listed; move the app in Settings and in
+`config.yaml` and see the sidebar follow; pin more apps than the bottom bar holds and see the extra ones on the More screen;
+give an app an SVG with a script in it and see the script removed.
+
+**Acceptance Scenarios**:
+
+1. **Given** an app folder with `icon.svg`, **Then** that icon is used wherever the app appears, and follows light and dark
+   themes when drawn in `currentColor`.
+2. **Given** no icon, or an icon that is invalid or too large, **Then** the app gets a named icon from the app's set or the
+   default glyph, and Settings says why its own icon was not used.
+3. **Given** the operator drags Meal prep under Todos in Settings, **Then** the sidebar shows it there on every device, and
+   `config.yaml` holds the same order; editing `config.yaml` by hand moves it the same way.
+4. **Given** the operator pins an app to the bottom bar and the bar has room, **Then** it shows there; **Given** it has no
+   room, **Then** the app is on the More screen in pinned order, and nothing on the bar is pushed off.
+5. **Given** an app is disabled or removed, **Then** its place is kept in the order, so turning it back on puts it back where
+   it was.
+
+---
+
 ### Edge Cases
 
 - **Old plugins after the upgrade.** An instance that still has plugin folders or a `plugins:` config section is told
@@ -267,6 +300,10 @@ failure.
 - **App removed.** Its timers are cancelled and its contributions go; its shared data and storage stay until explicitly
   purged, so removing and restoring a folder loses nothing.
 - **Command line outside a session.** It works; the app sees no calling session.
+- **A hostile or broken icon.** An SVG with scripts, event handlers, external links or embedded pages has them removed
+  before it is drawn; one that will not parse, or is over the size cap (proposed 16 KB), is not used.
+- **An order naming things that do not exist.** Unknown or removed entries in the sidebar or bottom-bar order are skipped,
+  and new apps not in the order go to the end of the sidebar.
 - **Many timers.** Each app has a cap on armed timers; arming past it fails with the cap in the message.
 
 ## Requirements *(mandatory)*
@@ -356,6 +393,18 @@ failure.
   apps docs are. Their stored data is deleted and the `plugins:` section dropped from `config.yaml` (Q4 answer); the folders on disk
   are left alone, since Hundredfold does not delete files it did not write.
 
+**Icons and placement**
+
+- **FR-027**: An app MAY ship an SVG icon as `icon.svg` in its folder. Hundredfold MUST clean it (no scripts, event
+  handlers, external references or embedded content), cap its size, and draw it wherever the app appears: sidebar, phone
+  bottom bar and More screen, tab strip, Settings, search results and the palette. Without a usable SVG, the app's named
+  icon (`meta.icon`) or the default glyph is used. The shipped apps skill MUST tell agents to draw one.
+- **FR-028**: The operator MUST be able to set the sidebar's order, with apps placed among the built-in items, in Settings
+  and in `config.yaml`; the two are the same setting. The order applies on every device.
+- **FR-029**: The operator MUST be able to pin apps to the phone's bottom bar, in Settings and in `config.yaml`. The bar has a
+  fixed number of places; pinned apps that do not fit appear on the More screen, in order.
+- **FR-030**: An app MUST open as a tab in the tab strip, with its icon and name, like Todos does (gate question 6).
+
 ### Out of scope
 
 - Hardware integrations, such as a network printer. An app can reach one from a server function; that is the app's code,
@@ -427,3 +476,21 @@ uses none of them, and the constitution's Principle V says not to keep an extens
 | A (recommended) | None now. Status bar chip, Todo detail actions and sections, chat composer chip, supervised background task and raw HTTP routes are removed, and come back when an app needs one. | Smallest system; each is small to add back with its first consumer. |
 | B | Keep raw HTTP routes too (`export const routes`), for webhooks and devices on the network that need a fixed URL. | Covers the case where something outside Hundredfold calls the app. No consumer in the example. |
 | C | Keep all of them. | Nothing lost; several extension points nothing uses. |
+
+**Q6. "The Todo tab bar": is it the row of tabs at the top of the chat screen, where Todos, chats and files open as tabs?**
+If so, an app opens as a tab there with its icon (FR-030). If you meant somewhere else, say where.
+
+**Q7. What can the operator reorder in the sidebar?**
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | Everything: one order for the whole sidebar, built-in items and apps alike. | The operator puts Meal prep under Todos, or Settings at the top. One list in config. |
+| B | Apps only, placed between built-in items that stay in their fixed order. | Smaller change; built-in items cannot move. |
+| C | B, plus hiding built-in items. | More control; hiding is a new behaviour for every built-in page. |
+
+**Q8. What on the phone's bottom bar is fixed?** Today it holds four: Chat, Todos, Calendar or Notes, and More.
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | Five places. More is always last; the other four come from one pinned list, Chat and Todos by default. Anything pinned past four goes to More. | The operator can swap Calendar for Meal prep, or drop Todos for it. |
+| B | Chat, Todos and More stay; two places for pinned apps or Calendar or Notes. | Keeps the everyday tabs; less room. |

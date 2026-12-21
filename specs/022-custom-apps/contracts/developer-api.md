@@ -126,7 +126,7 @@ A longer skill can live in `SKILL.md` beside the file instead of the `skill` exp
 | Export | Type | What the host does with it |
 | --- | --- | --- |
 | `default` | React component | The app's page, at `/apps/<id>` |
-| `meta` | `{ name?, version?, icon? }` | Settings row and default sidebar label/icon |
+| `meta` | `{ name?, version?, icon? }` | Settings row and default sidebar label; `icon` is a name from the app's icon set, used when there is no `icon.svg` |
 | `server` | `Record<string, ServerFn>` | Server functions (section 3) |
 | any `shared.*` value | `SharedValue \| SharedList \| SharedMap` | Shared data (section 4); found by type, so the export's name is free |
 | `sidebar` | `{ label?, icon?, order? }` | A sidebar row to the default page |
@@ -332,9 +332,32 @@ hundredfold app enable <id> | disable <id>         turn an app on or off; any ag
 
 The one shared skill shipped with Hundredfold, `hundredfold-apps`, says: apps live in `<instance home>/apps/`, each is one file in
 the shape of section 1; run `hundredfold app list` to see them and `hundredfold app <id> help` before using one; use
-`hundredfold app check` after writing one; then `hundredfold app enable <id>` and try it.
+`hundredfold app check` after writing one; then `hundredfold app enable <id>` and try it; draw a small `icon.svg` (24x24 view box, `currentColor`) for it.
 
 ---
+
+## 8a. Icon and placement
+
+```
+<instance home>/apps/meal-prep/
+  app.tsx
+  icon.svg        optional: 24x24 viewBox, drawn in currentColor so it follows the theme; cleaned and capped at 16 KB
+  SKILL.md        optional: instead of the skill export
+```
+
+Placement is the operator's, never the app's: an app cannot put itself on the bottom bar or reorder the sidebar. It lives
+in `config.yaml`, and Settings edits the same keys:
+
+```yaml
+navigation:
+  sidebar: [chat, todos, app:meal-prep, calendar, notes, org, cron, settings]   # anything not listed follows, in default order
+  bottomBar: [chat, todos, app:meal-prep, calendar]                             # More is always added last; extras go to More
+apps:
+  settings:
+    meal-prep: { }
+```
+
+Built-in items are named by a stable id (`chat`, `todos`, `calendar`, ...); apps as `app:<id>`. Unknown entries are skipped.
 
 ## 9. HTTP API
 
