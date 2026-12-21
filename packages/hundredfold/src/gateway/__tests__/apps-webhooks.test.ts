@@ -377,6 +377,7 @@ describe("the webhook routes", () => {
     }
     const rows = (await api("GET", routes[0]!)).body;
     expect(rows.find((row: { name: string }) => row.name === "printed")).toEqual({ name: "printed", help: "A label is out.", url: expect.any(String), createdAt: expect.any(Number) });
+    expect(rows.find((row: { name: string }) => row.name === "text")).toMatchObject({ help: "" });
     expect((await api("GET", `/api/apps/nobody/webhooks`)).status).toBe(404);
     expect((await api("GET", `/api/apps/${id}/webhooks/unknown/calls`)).status).toBe(404);
     expect((await api("GET", `/api/apps/${id}/webhooks/printed/calls/nothing`)).status).toBe(404);

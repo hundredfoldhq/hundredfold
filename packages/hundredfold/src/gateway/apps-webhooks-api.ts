@@ -24,7 +24,7 @@ export function sendWebhooks(req: HttpRequest, res: ServerResponse, state: AppSt
   const id = state.app.id;
   const rows = declared(state).map(({ name, help }) => {
     const { secret, createdAt } = ensureSecret(id, name);
-    return { name, ...(help ? { help } : {}), url: addressOf(req, id, name, secret), createdAt };
+    return { name, help, url: addressOf(req, id, name, secret), createdAt };
   });
   json(res, rows);
 }
