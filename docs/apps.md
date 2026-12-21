@@ -207,7 +207,7 @@ The host fills the second argument; a caller never sends it.
 | `sessions` | [Sessions](#sessions) |
 | `server` | This app's other functions, called with the same caller |
 
-From gateway code (a webhook, timer, background task or another function), call another function as `ctx.server.name(input)`. Calling `server.name(input)` directly type-checks but passes no `ctx`, so the function fails as soon as it touches one.
+From gateway code (a webhook, timer, background task or another function), call another function as `ctx.server.name(input)`. Calling `server.name(input)` directly type-checks but passes no `ctx`, so the function fails as soon as it touches one; `check` flags it as `server-call-needs-ctx`.
 
 `ctx.caller.kind` is `page`, `cli`, `http`, `timer`, `session-callback`, `webhook` or `background`. A `cli` or `http` caller may carry the `sessionId` it ran in; `timer` and `session-callback` carry the `origin` that set them up. `page`, `cli` and `http` are declared by the caller and not proven: use them to route a reply, never to decide what a caller may do.
 
@@ -413,15 +413,37 @@ With `--flag value`, numbers and booleans are parsed. A failed command exits non
 
 ### `check`
 
-`check` compiles both halves, type-checks every file in strict TypeScript against `@hundredfold/app`'s types, lints with Hundredfold's app rules, and lists the exports. A part whose tool is not installed is reported as skipped, not passed.
+`check` compiles both halves, type-checks every file in strict TypeScript against `@hundredfold/app`'s types, lints with Hundredfold's app rules, and lists the exports. It does not enable the app or run its code, and exits non-zero on any error. Each problem is one line: file, line and column, the rule or TypeScript code, and what is wrong. Lint problems come first, then type errors, then the exports, one line for each function, shared handle, webhook, command and setting, and the error count. This is a real run on a copy of the example with three mistakes (a timer naming a function that does not exist, a page component importing a `.server` file, and a string where a number goes), the lines after `exports:` trimmed:
 
 ```
-app.tsx:42:7  error  hundredfold-app/timer-function-exists  timer names "stepDon", which is not a server function
-ui/StepRow.tsx:3:1  error  hundredfold-app/no-server-import  imports ../printer.server.ts into browser code
-app.tsx:88:12  error  TS2345  Argument of type 'string' is not assignable to parameter of type 'number'.
-exports: default, Panel, server(6), search, commands(1), webhooks(1), background, settings(1), skill, meta
-3 errors
+app.tsx:71:33  error  hundredfold-app/timer-function-exists  timer names "stepDon", which is not a server function
+ui/StepRow.tsx:4:1  error  hundredfold-app/no-server-import  imports ../printer.server into browser code
+app.tsx:71:33  error  TS2345  Argument of type '"stepDon"' is not assignable to parameter of type '"addStep" | "finishStep" | "freeze" | "startNext" | "startStep" | "stepDone" | "suggestSwap" | "swapReady"'.
+app.tsx:209:56  error  TS2322  Type 'string' is not assignable to type 'number'.
+exports: default, Panel, server(6), search, commands(1), webhooks(1), background, settings(1), skill, meta, cookSession, freezer, printer, steps
+...
+4 errors
 ```
+
+A compile failure (the app cannot be split, or the page reaches a gateway-only file) stops `check` at that one error, as it stops the app loading. `--json` prints the same as `{ ok, errors, exports, description, skipped, notes }`.
+
+`typescript`, `@types/react`, `@types/node` and `oxlint` are optional dependencies. If `@types/node` is missing the type-check still runs, with every `node:` module typed `any`, and `check` adds `note: @types/node is not installed: Node modules are not type-checked`. If another is not installed, `check` prints `skipped: type-check, typescript is not installed` (or `skipped: lint, oxlint is not installed`) in place of that part's problems: a skipped part is not a passed one.
+
+The lint rules, all under `hundredfold-app/`:
+
+| Rule | Flags |
+| --- | --- |
+| `shared-key-literal` | a key of `shared.list`, `shared.map` or `shared.value` that is not a string literal |
+| `shared-key-unique` | a shared data key used twice in the app, in one file or in two (the later file is reported) |
+| `server-shape` | a `server` that is not an object of functions, or a member taking more than an input and `ctx` |
+| `timer-function-exists` | `ctx.timers.at`, `ctx.timers.after` or a side session's `callback` naming a function `server` does not have |
+| `no-server-import` | browser code importing a `.server` file |
+| `no-gateway-fetch` | `fetch`, `WebSocket` or `EventSource` to the gateway's own `/api/`: a relative `/api/` path, `location.origin`, or a loopback address on the gateway's port. An app's own files are allowed: `/api/apps/<id>/assets/<path>`, with no `..` in the path |
+| `no-internal-in-browser` | the page calling `server.fn` where `fn` is `internal(...)` |
+| `server-call-needs-ctx` | gateway code calling `server.fn(input)` without `ctx` |
+| `no-top-level-effects` | a call at the top level of the entry or any file the page can load, other than `shared.*(...)`, `internal(...)` and React's `createContext`, `memo`, `forwardRef` and `lazy` (imported from `react`, or as `React.memo` and so on); a call nested in their arguments is judged on its own |
+
+Reserved app ids and function names are refused when the app loads, so `check` reports them as a load error.
 
 A compile failure stops an app loading. A type or lint error does not, but shows on its row in **Settings › Apps**. Get `check` clean.
 
