@@ -30,7 +30,6 @@ const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", 
 const VIDEO_EXTS = new Set(["mp4", "webm", "mov", "m4v", "ogv"])
 const AUDIO_EXTS = new Set(["mp3", "wav", "m4a", "ogg", "oga", "flac", "aac", "opus"])
 const HTML_EXTS = new Set(["html", "htm"])
-const PDF_TYPES = new Set(["application/pdf", "application/x-pdf"])
 const TEXT_EXTS = new Set(["txt", "log", "csv", "tsv", "env", "conf", "cfg", "properties", "ndjson", "jsonl", "diff", "patch", ...Object.keys(EXT_TO_LANG)])
 
 function essence(mime: string | null | undefined): string {
@@ -52,6 +51,15 @@ function kindFromExtension(name: string): GatewayFileKind {
 const TEXT_APPLICATION = /^application\/(?:json|ld\+json|xml|yaml|x-yaml|toml|javascript|x-javascript|ecmascript|typescript|x-sh|x-ndjson|sql|graphql|x-httpd-php)$/
 const TEXT_SUFFIX = /\+(?:json|xml|yaml)$/
 const MEDIA_PREFIXES: ReadonlyArray<readonly [string, GatewayFileKind]> = [["image/", "image"], ["video/", "video"], ["audio/", "audio"]]
+/** The kinds that a whole type names, as against a prefix (`image/`) or the text types. */
+const TYPE_KINDS: ReadonlyMap<string, GatewayFileKind> = new Map([
+  ["application/pdf", "pdf"],
+  ["application/x-pdf", "pdf"],
+  ["text/markdown", "markdown"],
+  ["text/x-markdown", "markdown"],
+  ["text/html", "html"],
+  ["application/xhtml+xml", "html"],
+])
 const GENERIC_TYPES = new Set(["", "application/octet-stream", "binary/octet-stream"])
 
 function isTextType(type: string): boolean {
@@ -68,9 +76,8 @@ export function gatewayFileKind(mime: string | null | undefined, name: string): 
   if (GENERIC_TYPES.has(type)) return kindFromExtension(name)
   const media = MEDIA_PREFIXES.find(([prefix]) => type.startsWith(prefix))
   if (media) return media[1]
-  if (PDF_TYPES.has(type)) return "pdf"
-  if (type === "text/markdown" || type === "text/x-markdown") return "markdown"
-  if (type === "text/html" || type === "application/xhtml+xml") return "html"
+  const named = TYPE_KINDS.get(type)
+  if (named) return named
   if (!isTextType(type)) return "file"
   if (HTML_EXTS.has(getExt(name))) return "html"
   return MARKDOWN_EXTS.has(getExt(name)) ? "markdown" : "text"

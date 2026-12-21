@@ -1,7 +1,4 @@
 import { createHash } from 'node:crypto'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 /**
  * Test PDFs, made when a run starts rather than committed: a PDF is binary, and the large ones are tens of
@@ -78,54 +75,71 @@ function pageContent(index: number, [width, height]: readonly [number, number]):
   return Buffer.from(`q 0.88 0.93 1 rg 0 0 ${width} ${height} re f Q BT /F1 48 Tf 40 ${Math.round(height / 2)} Td (${label}) Tj ET`, 'latin1')
 }
 
-/** A PDF of `options.pages` pages, as bytes. */
-export function buildPdf(options: PdfOptions): Buffer {
-  const { pages, rotate, size, padBytes, encrypt } = options
-  const crypto = encrypt ? cryptoFor(encrypt.user, encrypt.owner) : null
-  const kids = Array.from({ length: pages }, (_, i) => 4 + i * 2)
-  const parts: Buffer[] = []
-  const offsets: number[] = []
-  let length = 0
-  const push = (data: Buffer | string) => {
-    const buffer = typeof data === 'string' ? Buffer.from(data, 'latin1') : data
-    parts.push(buffer)
-    length += buffer.length
-  }
-  const object = (num: number, body: string) => {
-    offsets[num] = length
-    push(`${num} 0 obj\n${body}\nendobj\n`)
-  }
-  const stream = (num: number, dict: string, data: Buffer) => {
-    const bytes = crypto ? rc4(objectKey(crypto.key, num), data) : data
-    offsets[num] = length
-    push(`${num} 0 obj\n<< ${dict} /Length ${bytes.length} >>\nstream\n`)
-    push(bytes)
-    push('\nendstream\nendobj\n')
+/** The bytes of a PDF as they are written, and where each numbered object started. */
+class PdfWriter {
+  private readonly parts: Buffer[] = []
+  private readonly offsets: number[] = []
+  private length = 0
+
+  private readonly key: Buffer | null
+
+  constructor(key: Buffer | null) {
+    this.key = key
   }
 
-  push('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')
-  object(1, '<< /Type /Catalog /Pages 2 0 R >>')
-  object(2, `<< /Type /Pages /Count ${pages} /Kids [${kids.map((n) => `${n} 0 R`).join(' ')}] >>`)
-  object(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+  push(data: Buffer | string): void {
+    const buffer = typeof data === 'string' ? Buffer.from(data, 'latin1') : data
+    this.parts.push(buffer)
+    this.length += buffer.length
+  }
+
+  object(num: number, body: string): void {
+    this.offsets[num] = this.length
+    this.push(`${num} 0 obj\n${body}\nendobj\n`)
+  }
+
+  stream(num: number, dict: string, data: Buffer): void {
+    const bytes = this.key ? rc4(objectKey(this.key, num), data) : data
+    this.offsets[num] = this.length
+    this.push(`${num} 0 obj\n<< ${dict} /Length ${bytes.length} >>\nstream\n`)
+    this.push(bytes)
+    this.push('\nendstream\nendobj\n')
+  }
+
+  /** The cross-reference table and trailer for `count` objects (numbers 1 to count - 1). */
+  finish(count: number, trailerExtra: string): Buffer {
+    const xref = this.length
+    this.push(`xref\n0 ${count}\n0000000000 65535 f \n`)
+    for (let n = 1; n < count; n++) this.push(`${String(this.offsets[n]).padStart(10, '0')} 00000 n \n`)
+    this.push(`trailer\n<< /Size ${count} /Root 1 0 R${trailerExtra} >>\nstartxref\n${xref}\n%%EOF\n`)
+    return Buffer.concat(this.parts)
+  }
+}
+
+function writePages(out: PdfWriter, { pages, rotate, size }: PdfOptions): void {
   for (let i = 0; i < pages; i++) {
     const box = size?.(i) ?? LETTER
     const turn = rotate?.(i) ?? 0
-    object(4 + i * 2, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${box[0]} ${box[1]}] ${turn ? `/Rotate ${turn} ` : ''}/Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
-    stream(5 + i * 2, '', pageContent(i, box))
+    out.object(4 + i * 2, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${box[0]} ${box[1]}] ${turn ? `/Rotate ${turn} ` : ''}/Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`)
+    out.stream(5 + i * 2, '', pageContent(i, box))
   }
+}
+
+/** A PDF of `options.pages` pages, as bytes. */
+export function buildPdf(options: PdfOptions): Buffer {
+  const { pages, padBytes, encrypt } = options
+  const crypto = encrypt ? cryptoFor(encrypt.user, encrypt.owner) : null
+  const out = new PdfWriter(crypto?.key ?? null)
+  out.push('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')
+  out.object(1, '<< /Type /Catalog /Pages 2 0 R >>')
+  out.object(2, `<< /Type /Pages /Count ${pages} /Kids [${Array.from({ length: pages }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] >>`)
+  out.object(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+  writePages(out, options)
   let next = 4 + pages * 2
-  if (padBytes) stream(next++, '/Type /Unused', Buffer.alloc(padBytes, 0x20))
-  let encryptRef = ''
-  if (crypto) {
-    object(next, `<< /Filter /Standard /V 1 /R 2 /O ${hex(crypto.owner)} /U ${hex(crypto.user)} /P -4 >>`)
-    encryptRef = ` /Encrypt ${next} 0 R /ID [${hex(crypto.id)} ${hex(crypto.id)}]`
-    next++
-  }
-  const xref = length
-  push(`xref\n0 ${next}\n0000000000 65535 f \n`)
-  for (let n = 1; n < next; n++) push(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`)
-  push(`trailer\n<< /Size ${next} /Root 1 0 R${encryptRef} >>\nstartxref\n${xref}\n%%EOF\n`)
-  return Buffer.concat(parts)
+  if (padBytes) out.stream(next++, '/Type /Unused', Buffer.alloc(padBytes, 0x20))
+  if (!crypto) return out.finish(next, '')
+  out.object(next, `<< /Filter /Standard /V 1 /R 2 /O ${hex(crypto.owner)} /U ${hex(crypto.user)} /P -4 >>`)
+  return out.finish(next + 1, ` /Encrypt ${next} 0 R /ID [${hex(crypto.id)} ${hex(crypto.id)}]`)
 }
 
 export interface PdfFixture {
@@ -146,10 +160,4 @@ export function pdfFixtures(): Record<string, PdfFixture> {
     big: { name: 'big.pdf', bytes: buildPdf({ pages: 3, padBytes: 33 * 1024 * 1024 }) },
   }
   return out
-}
-
-/** `node fixtures.ts <dir>`: write them as files, for a live instance to attach. */
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]) && process.argv[2]) {
-  fs.mkdirSync(process.argv[2], { recursive: true })
-  for (const fixture of Object.values(pdfFixtures())) fs.writeFileSync(path.join(process.argv[2], fixture.name), fixture.bytes)
 }

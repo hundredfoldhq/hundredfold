@@ -266,6 +266,23 @@ function HtmlBody({ file, text, mode }: { file: GatewayFileRef; text: string; mo
   )
 }
 
+/** What a card says under the file's type and size: why the viewer shows no more of it when it knows, else what a card is. */
+function cardNote(reason: string | undefined, saveable: boolean): string {
+  if (reason) return reason
+  return saveable ? "This kind of file can't be previewed here." : "This kind of file can't be previewed or saved from here."
+}
+
+/** A card's buttons: Retry where another try could help, and Save/Share where the platform has one. */
+function CardActions({ file, bytes, saveable, onRetry }: { file: GatewayFileRef; bytes?: Blob; saveable: boolean; onRetry?: () => void }) {
+  if (!saveable && !onRetry) return null
+  return (
+    <div className="flex items-center gap-2">
+      {onRetry && <button type="button" data-testid="gateway-file-retry" onClick={onRetry} className={LABELLED_BUTTON}>Retry</button>}
+      {saveable && <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} labelled />}
+    </div>
+  )
+}
+
 /** A file shown as a card: its type and size, and Save/Share. `reason` says why a file the viewer could have shown is a card; `onRetry` offers another try where one could help. */
 function FileCard({ file, mime, size, bytes, embedded, reason, onRetry }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean; reason?: string; onRetry?: () => void }) {
   const type = mime.split(";")[0].trim() || "Unknown type"
@@ -283,14 +300,9 @@ function FileCard({ file, mime, size, bytes, embedded, reason, onRetry }: { file
         </p>
       </div>
       <p data-testid={reason ? "gateway-file-card-reason" : undefined} role={reason ? "alert" : undefined} className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-        {reason ?? (saveable ? "This kind of file can't be previewed here." : "This kind of file can't be previewed or saved from here.")}
+        {cardNote(reason, saveable)}
       </p>
-      {(saveable || onRetry) && (
-        <div className="flex items-center gap-2">
-          {onRetry && <button type="button" data-testid="gateway-file-retry" onClick={onRetry} className={LABELLED_BUTTON}>Retry</button>}
-          {saveable && <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} labelled />}
-        </div>
-      )}
+      <CardActions file={file} bytes={bytes} saveable={saveable} onRetry={onRetry} />
     </div>
   )
 }

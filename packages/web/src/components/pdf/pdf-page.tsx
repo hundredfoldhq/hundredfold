@@ -3,7 +3,7 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist"
 import { isCancellation } from "@/lib/pdf/pdf-failure"
 import { drawPage, pageAspect, releaseCanvas, type PageDraw } from "@/lib/pdf/render-page"
 
-interface PdfPageProps {
+export interface PdfPageProps {
   doc: PDFDocumentProxy
   /** 0-based. */
   index: number
@@ -30,9 +30,8 @@ function emptyHolder(holder: HTMLElement): void {
  * it). A redraw at a new width keeps the old canvas on screen until the new one is complete, so a zoom never shows a
  * blank page.
  */
-function useDrawnPage(doc: PDFDocumentProxy, index: number, renderWidth: number, holder: React.RefObject<HTMLDivElement | null>, handlers: Pick<PdfPageProps, "onAspect" | "onDrawn" | "onError">, setFailed: (failed: boolean) => void): void {
+function useDrawnPage({ doc, index, renderWidth, holder, onAspect, onDrawn, onError, setFailed }: Pick<PdfPageProps, "doc" | "index" | "renderWidth" | "onAspect" | "onDrawn" | "onError"> & { holder: React.RefObject<HTMLDivElement | null>; setFailed: (failed: boolean) => void }): void {
   const page = useRef<PDFPageProxy | null>(null)
-  const { onAspect, onDrawn, onError } = handlers
   useEffect(() => {
     let cancelled = false
     let draw: PageDraw | null = null
@@ -74,7 +73,7 @@ export const PdfPage = memo(function PdfPage(props: PdfPageProps) {
   const { doc, index, total, width, height, top, left, renderWidth, onAspect, onDrawn, onError } = props
   const holder = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
-  useDrawnPage(doc, index, renderWidth, holder, { onAspect, onDrawn, onError }, setFailed)
+  useDrawnPage({ doc, index, renderWidth, holder, onAspect, onDrawn, onError, setFailed })
   return (
     <div
       data-testid="pdf-page"

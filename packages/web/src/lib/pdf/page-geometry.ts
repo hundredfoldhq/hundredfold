@@ -84,7 +84,8 @@ export function currentPageOf(offsets: readonly number[], heights: readonly numb
 
 /** `page` clamped to the document's pages, 1-based; null when the text is not a number. */
 export function clampPage(text: string | number, total: number): number | null {
-  const value = typeof text === "number" ? text : Number(text.trim())
+  // `Number("")` is 0, which would clamp an empty field to page 1.
+  const value = typeof text === "number" ? text : text.trim() === "" ? NaN : Number(text)
   if (!Number.isFinite(value) || total < 1) return null
   return Math.min(total, Math.max(1, Math.trunc(value)))
 }

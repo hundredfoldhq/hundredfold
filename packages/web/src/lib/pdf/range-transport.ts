@@ -132,8 +132,11 @@ export async function openPdfBytes(source: PdfSource, signal: AbortSignal): Prom
   const first = await get(url, signal, `bytes=0-${RANGE_CHUNK_BYTES - 1}`)
   if (first.status === 200) return whole(url, signal, first)
   if (first.status !== 206) throw refusal(first.status)
-  const initial = await readLimited(first, RANGE_CHUNK_BYTES * 2)
-  const length = totalOf(first) ?? size
+  return fromFirstChunk(url, signal, await readLimited(first, RANGE_CHUNK_BYTES * 2), totalOf(first) ?? size)
+}
+
+/** What the first chunk says about the file: it is all of it, or `length` long and read on by range, or (no length given) not known to be either. */
+function fromFirstChunk(url: string, signal: AbortSignal, initial: Uint8Array, length: number | null): Promise<PdfBytes> | PdfBytes {
   // No total anywhere: a read shorter than the chunk is the whole file; a full chunk may be the first of many.
   if (length === null) return initial.length < RANGE_CHUNK_BYTES ? held(initial) : whole(url, signal)
   if (initial.length >= length) return held(initial.subarray(0, length))

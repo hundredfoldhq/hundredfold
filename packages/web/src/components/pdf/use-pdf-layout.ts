@@ -69,38 +69,11 @@ export interface PdfScroll {
   goTo: (index: number) => void
 }
 
-/**
- * What the scroll position says: which pages are within a viewport of the view (and so hold a canvas), which one the
- * reader is on, and a way to move. A change of layout (a zoom, a resize, a page that is not the size that was assumed)
- * keeps the reader at the same place in the same page, so the page under them does not jump.
- */
-export function usePdfScroll(scroller: RefObject<HTMLElement | null>, layout: Pick<PdfLayout, "heights" | "offsets">): PdfScroll {
-  const [reach, setReach] = useState<readonly [number, number]>([0, 0])
-  const [current, setCurrent] = useState(0)
-  const latest = useRef(layout)
-  const anchor = useRef({ index: 0, fraction: 0 })
+type Anchor = { index: number; fraction: number }
+
+/** Calls `measure` once a frame while the view scrolls, and keeps `anchor` at the place the reader is in the document. */
+function useScrollListener(scroller: RefObject<HTMLElement | null>, latest: RefObject<Pick<PdfLayout, "heights" | "offsets">>, anchor: RefObject<Anchor | null>, measure: () => void): void {
   const frame = useRef(0)
-
-  const measure = useCallback(() => {
-    const element = scroller.current
-    if (!element) return
-    const { heights, offsets } = latest.current
-    const view = element.clientHeight
-    const next = windowOf(offsets, heights, element.scrollTop, view, view)
-    setReach((previous) => previous[0] === next[0] && previous[1] === next[1] ? previous : next)
-    setCurrent(currentPageOf(offsets, heights, element.scrollTop, view))
-  }, [scroller])
-
-  useLayoutEffect(() => {
-    latest.current = layout
-    const element = scroller.current
-    if (!element) return
-    const { index, fraction } = anchor.current
-    const wanted = layout.offsets[index] + fraction * (layout.heights[index] ?? 0)
-    if (Number.isFinite(wanted) && Math.abs(element.scrollTop - wanted) > 1) element.scrollTop = wanted
-    measure()
-  }, [layout, scroller, measure])
-
   useEffect(() => {
     const element = scroller.current
     if (!element) return
@@ -116,7 +89,44 @@ export function usePdfScroll(scroller: RefObject<HTMLElement | null>, layout: Pi
       window.cancelAnimationFrame(frame.current)
       frame.current = 0
     }
-  }, [scroller, measure])
+  }, [scroller, latest, anchor, measure])
+}
+
+/**
+ * What the scroll position says: which pages are within a viewport of the view (and so hold a canvas), which one the
+ * reader is on, and a way to move. A change of layout (a zoom, a resize, a page that is not the size that was assumed)
+ * keeps the reader at the same place in the same page, so the page under them does not jump.
+ */
+export function usePdfScroll(scroller: RefObject<HTMLElement | null>, layout: Pick<PdfLayout, "heights" | "offsets">): PdfScroll {
+  const [reach, setReach] = useState<readonly [number, number]>([0, 0])
+  const [current, setCurrent] = useState(0)
+  const latest = useRef(layout)
+  // Where the reader is, as a page and how far down it: null until they have scrolled, so a fresh view stays at the top.
+  const anchor = useRef<Anchor | null>(null)
+
+  const measure = useCallback(() => {
+    const element = scroller.current
+    if (!element) return
+    const { heights, offsets } = latest.current
+    const view = element.clientHeight
+    const next = windowOf(offsets, heights, element.scrollTop, view, view)
+    setReach((previous) => previous[0] === next[0] && previous[1] === next[1] ? previous : next)
+    setCurrent(currentPageOf(offsets, heights, element.scrollTop, view))
+  }, [scroller])
+
+  useLayoutEffect(() => {
+    latest.current = layout
+    const element = scroller.current
+    if (!element) return
+    if (anchor.current) {
+      const { index, fraction } = anchor.current
+      const wanted = layout.offsets[index] + fraction * (layout.heights[index] ?? 0)
+      if (Number.isFinite(wanted) && Math.abs(element.scrollTop - wanted) > 1) element.scrollTop = wanted
+    }
+    measure()
+  }, [layout, scroller, measure])
+
+  useScrollListener(scroller, latest, anchor, measure)
 
   const goTo = useCallback((index: number) => {
     const element = scroller.current
