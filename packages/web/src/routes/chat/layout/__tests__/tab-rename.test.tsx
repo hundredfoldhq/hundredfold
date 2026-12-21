@@ -6,7 +6,7 @@ import { paneTabHandlers, paneTabItems } from '../pane-tab-ops'
 import { PaneTabStrip, type PaneTabItem, type PaneTabStripProps } from '../pane-tab-strip'
 import { menuActions } from '../pane-tab-controls'
 import { renderHook } from '@testing-library/react'
-import { renamedTitle, TabRenameInput, useInlineRename } from '../tab-rename'
+import { focusAfterKeyboardEdit, renamedTitle, TabRenameInput, useInlineRename } from '../tab-rename'
 
 describe('renamedTitle', () => {
   it('trims the draft', () => expect(renamedTitle('Alpha', '  Beta  ')).toBe('Beta'))
@@ -108,6 +108,28 @@ describe('useInlineRename', () => {
 
   it('offers no way to start with nothing to save with', () => {
     expect(renderHook(() => useInlineRename(undefined)).result.current.start).toBeUndefined()
+  })
+})
+
+describe('focusAfterKeyboardEdit', () => {
+  it('focuses the element with its focus ring held off, and lifts that when focus leaves it', () => {
+    const element = document.createElement('div')
+    element.setAttribute('role', 'tab')
+    element.tabIndex = -1
+    document.body.append(element)
+    const elsewhere = document.createElement('button')
+    document.body.append(elsewhere)
+    focusAfterKeyboardEdit(element)
+    expect(document.activeElement).toBe(element)
+    expect(element.hasAttribute('data-focus-quiet')).toBe(true)
+    elsewhere.focus()
+    expect(element.hasAttribute('data-focus-quiet')).toBe(false)
+    element.remove()
+    elsewhere.remove()
+  })
+
+  it('does nothing without an element to focus', () => {
+    expect(() => focusAfterKeyboardEdit(null)).not.toThrow()
   })
 })
 

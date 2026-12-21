@@ -150,7 +150,7 @@ export function TabControls({ tab, active, onClose, onUnpin }: { tab: PaneTabIte
   )
 }
 
-const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium has-[[role=tab]:focus-visible]:outline has-[[role=tab]:focus-visible]:outline-2 has-[[role=tab]:focus-visible]:-outline-offset-2 has-[[role=tab]:focus-visible]:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
+const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium has-[[role=tab]:focus-visible:not([data-focus-quiet])]:outline has-[[role=tab]:focus-visible:not([data-focus-quiet])]:outline-2 has-[[role=tab]:focus-visible:not([data-focus-quiet])]:-outline-offset-2 has-[[role=tab]:focus-visible:not([data-focus-quiet])]:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
 
 /** The tab itself inside its cell: the face, filling the pill up to the buttons, its focus drawn on the cell. */
 export const TAB_FACE_CLASS = 'flex min-w-0 flex-1 items-center gap-1.5 self-stretch outline-none'
