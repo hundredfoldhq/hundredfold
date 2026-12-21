@@ -11,13 +11,16 @@ const CODES: ReadonlySet<unknown> = new Set<CallErrorCode>(["not-found", "failed
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
+/** The messages that say nothing but their type. */
+const BARE = new Set<unknown>(["ready", "drained", "abandoned"]);
+
 type Fields = Partial<Record<"type" | "callId" | "searchId" | "ok" | "json" | "code" | "message" | "stack" | "reqId" | "op" | "args", unknown>>;
 
 /** The message, or null for anything that is not one the worker sends. */
 export function readMessage(message: unknown): FromWorker | null {
   if (typeof message !== "object" || message === null) return null;
   const fields = message as Fields;
-  if (fields.type === "ready" || fields.type === "drained" || fields.type === "abandoned") return { type: fields.type };
+  if (BARE.has(fields.type)) return { type: fields.type as "ready" | "drained" | "abandoned" };
   if (fields.type === "request") return readRequest(fields);
   if (fields.type === "result") return readResult(fields);
   if (fields.type === "search-result") return readSearch(fields);
