@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { EOL } from "node:os";
 import path from "node:path";
 import { buildApp, type BuiltApp } from "../build.js";
+import { applyEdits } from "../cut.js";
+import { AppLoadError } from "../load-error.js";
+import { strip } from "../strip.js";
 import { removeApp, writeApp, writeBeside } from "./app-fixtures.js";
 
 const made: Array<{ root: string }> = [];
@@ -732,8 +737,68 @@ describe("the functions the other gateway exports name", () => {
     expect(error).toContain("`impl`");
   });
 
+  it.each(["{ impl: h }", "{ a: [{ impl: h }] = [{}] }"])("are cut when the pattern %s has a key of the same name", async (pattern) => {
+    const app = await builtOk({ "app.tsx": `export async function impl() { return "${SECRET}" }\nexport const webhooks = { impl }\nconst ${pattern} = {} as any\n${PAGE}` });
+    expect(app.browser).not.toContain(SECRET);
+    expect(app.gateway).toContain(SECRET);
+  });
+
+  it("fail the load when a pattern in top-level code takes one as a default", async () => {
+    const error = await builtError({ "app.tsx": `async function impl() { return "${SECRET}" }\nexport const webhooks = { impl }\nexport const { limit = impl } = {} as any\n${PAGE}` });
+    expect(error).toContain("`impl`");
+  });
+
+  it("are cut when a bare var repeats the declaration", async () => {
+    const outcome = await build({ "app.jsx": `export var impl = async () => "${SECRET}"\nvar impl\nexport const webhooks = { impl }\n${PAGE}` });
+    expect(JSON.stringify(outcome.ok ? outcome.app.browser : outcome)).not.toContain(SECRET);
+  });
+
   it("leaves a plain value they share with the page alone", async () => {
     const app = await builtOk({ "app.tsx": `const every = "shared-marker"\nexport const background = { every, async start() {} }\nexport default function Page() { return <div>{every}</div> }` });
     expect(app.browser).toContain("shared-marker");
+  });
+});
+
+describe("a destructuring pattern beside the gateway exports", () => {
+  it.each([
+    ["a key named like a settings export", `export const settings = { a: { type: "text", label: "A" } }\nconst { settings: s } = { settings: 1 }`],
+    ["a key named like a server function", `async function helper() { return "${SECRET}" }\nexport const server = { helper }\nconst { helper: other } = { helper: 1 }`],
+  ])("does not take the name of %s for a declaration", async (_name, code) => {
+    const app = await builtOk({ "app.tsx": `${code}\n${PAGE}` });
+    expect(app.browser).not.toContain(SECRET);
+  });
+});
+
+describe("applyEdits", () => {
+  it("refuses edits that overlap, and applies ones that only touch", async () => {
+    const stripped = await strip("const a = 1, b = 2;", "app.js");
+    expect(() => applyEdits(stripped, [{ start: 0, end: 12, text: "x" }, { start: 6, end: 8, text: "y" }])).toThrow(AppLoadError);
+    expect(applyEdits(stripped, [{ start: 6, end: 11, text: "z = 3" }, { start: 6, end: 6, text: "/**/" }, { start: 0, end: 6, text: "let " }])).toMatch(/^let \/\*\*\/z = 3, b = 2;/);
+  });
+});
+
+describe("the gateway half as a module", () => {
+  /** What `server.a()` answers in a plain Node process: the test runner's own loader supplies a `require` of its own. The
+   *  file is written away from the app, since the worker need not load it from there. */
+  function answer(app: BuiltApp): unknown {
+    const holder = writeApp("loaded", { "gateway.mjs": app.gateway, "run.mjs": `import { server } from "./gateway.mjs"\nprocess.stdout.write(JSON.stringify(await server.a()))` });
+    made.push(holder);
+    return JSON.parse(execFileSync(process.execPath, [path.join(holder.dir, "run.mjs")], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }));
+  }
+
+  it("runs a CommonJS package that requires a Node module", async () => {
+    const app = await builtOk({
+      "app.tsx": `import { sep } from "tool"\nexport const server = { async a() { return sep } }\n${PAGE}`,
+      "node_modules/tool/index.js": `exports.sep = require("path").sep`,
+    });
+    expect(answer(app)).toBe(path.sep);
+  });
+
+  it("runs a .server file that makes its own require", async () => {
+    const app = await builtOk({
+      "app.tsx": `import { eol } from "./os.server"\nexport const server = { async a() { return eol() } }\n${PAGE}`,
+      "os.server.ts": `import { createRequire } from "node:module"\nconst require = createRequire(import.meta.url)\nexport const eol = () => require("os").EOL`,
+    });
+    expect(answer(app)).toBe(EOL);
   });
 });

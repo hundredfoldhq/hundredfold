@@ -145,12 +145,19 @@ export async function bundleBrowser(target: BuildTarget, contents: string, reads
   return { code: result.outputFiles[0]!.text, metafile: result.metafile };
 }
 
+/** A CommonJS package calls `require("path")`, which an ES module does not have. Given from the entry's own path, so it works
+ *  however the worker loads the text. */
+function requireBanner(entry: string): string {
+  return `import { createRequire as __hundredfoldCreateRequire } from "node:module";\nconst require = __hundredfoldCreateRequire(${JSON.stringify(entry)});`;
+}
+
 export async function bundleGateway(target: BuildTarget, contents: string, reads: Set<string>): Promise<Bundle> {
   const result = await esbuild({
     ...GATEWAY,
     entryPoints: [target.entry],
     absWorkingDir: target.dir,
     outfile: path.join(target.dir, "__gateway.js"),
+    banner: { js: requireBanner(target.entry) },
     plugins: [readsPlugin(target.dir, reads), entryPlugin(target.entry, contents), gatewayPlugin()],
   });
   return { code: result.outputFiles[0]!.text, metafile: result.metafile };

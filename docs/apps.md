@@ -168,6 +168,8 @@ A `server` member is a function, `internal(fn)`, or the name of one (`server = {
 
 Put gateway-only setup, such as reading a file or opening a client, in a `.server` file or inside a `server`, `search`, `webhooks` or `background` function. `check` flags top-level calls in files the page can reach.
 
+Everything the entry exports ships to the page, apart from `server`, `search`, `webhooks`, `background`, `settings`, `skill` and the functions they name. Do not export a helper that only the gateway should have; without the `export`, a helper only server code uses is dropped.
+
 ---
 
 ## Server functions

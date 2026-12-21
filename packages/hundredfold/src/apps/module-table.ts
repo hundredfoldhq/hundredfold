@@ -1,5 +1,5 @@
 import type * as acorn from "acorn";
-import { asNode, bodyOf, nameOf, walk, type Node } from "./ast.js";
+import { asNode, bodyOf, nameOf, type Node } from "./ast.js";
 
 /**
  * What a stripped module declares and exports, read once: the splice needs to find declarations and export clauses by
@@ -69,12 +69,27 @@ function readImport(statement: Node, table: ModuleTable): void {
   }
 }
 
+/** The parts of each kind of pattern that hold the names it declares. */
+const PATTERN_PARTS: Record<string, (pattern: Node) => unknown[]> = {
+  ObjectPattern: (pattern) => pattern.properties as unknown[],
+  Property: (pattern) => [pattern.value],
+  ArrayPattern: (pattern) => pattern.elements as unknown[],
+  AssignmentPattern: (pattern) => [pattern.left],
+  RestElement: (pattern) => [pattern.argument],
+};
+
+/** The names a pattern declares. Its property keys and default values are not among them: `{ hit: h, limit = helper }`
+ *  declares `h` and `limit`, and `hit` and `helper` stay whatever they were. */
 function patternNames(pattern: unknown): string[] {
-  const names: string[] = [];
-  walk(pattern, (node) => {
-    if (node.type === "Identifier") names.push(node.name as string);
-  });
-  return names;
+  const node = asNode(pattern);
+  if (!node) return [];
+  if (node.type === "Identifier") return [node.name as string];
+  return PATTERN_PARTS[node.type]?.(node).flatMap(patternNames) ?? [];
+}
+
+/** `var hit = ...; var hit;`: a repeat without a value says nothing about what `hit` is, so the first one stays. */
+function bindVariable(table: ModuleTable, name: string, binding: Extract<Binding, { kind: "var" }>): void {
+  if (binding.init || !table.bindings.has(name)) table.bindings.set(name, binding);
 }
 
 function readDeclaration(statement: Node, declaration: Node, table: ModuleTable): string[] {
@@ -83,7 +98,7 @@ function readDeclaration(statement: Node, declaration: Node, table: ModuleTable)
     for (const declarator of declaration.declarations as Node[]) {
       const init = asNode(declarator.init);
       for (const name of patternNames(declarator.id)) {
-        table.bindings.set(name, { kind: "var", statement, declaration, declarator, init });
+        bindVariable(table, name, { kind: "var", statement, declaration, declarator, init });
         names.push(name);
       }
     }
