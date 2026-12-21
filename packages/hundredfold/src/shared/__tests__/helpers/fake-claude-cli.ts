@@ -27,6 +27,8 @@ export interface FakeClaudeScenario {
   usageText?: string;
   /** Replaces the whole JSON `-p "/usage"` prints (a model turn, junk). */
   usageRaw?: string;
+  /** Milliseconds before a control request is answered, as it was when the launch read its scenario. */
+  answerDelayMs?: number;
 }
 
 export interface FakeClaudeLaunch {
@@ -113,6 +115,8 @@ function answer(message) {
   const byDir = scenario.controlByConfigDir && launch.configDir !== null ? scenario.controlByConfigDir[launch.configDir] : undefined;
   const table = byDir || scenario.control || {};
   if (!(subtype in table)) return reply(id, { subtype: "error", error: "Unsupported control request subtype: " + subtype, error_code: "unsupported_request" });
+  const delay = Number(scenario.answerDelayMs) || 0;
+  if (delay > 0) return void setTimeout(() => reply(id, { subtype: "success", response: table[subtype] }), delay);
   reply(id, { subtype: "success", response: table[subtype] });
 }
 `;

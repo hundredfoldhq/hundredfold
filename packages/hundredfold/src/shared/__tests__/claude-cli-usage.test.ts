@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearClaudeCliUsageCache,
   parseClaudeResetText,
@@ -291,6 +291,20 @@ describe.skipIf(process.platform === "win32")("readClaudeCliUsage, against a sta
       fake.set({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } } });
       expect(await read({ nowMs: 9_005_000 })).toBeUndefined();
       expect(await read({ nowMs: 9_006_000, fresh: true })).toEqual(CLI_RATE_LIMITS);
+      expect(fake.launches()).toHaveLength(2);
+    });
+
+    it("keeps a refresh's reading when an older read that it overtook finishes after it", async () => {
+      fake.set({ control: { get_usage: { rate_limits: { limits: [{ kind: "session", percent: 10 }] } } }, answerDelayMs: 1_500 });
+      const older = readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 9_100_000 });
+      await vi.waitFor(() => expect(fake.launches()).toHaveLength(1));
+      fake.set({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } } });
+      const refreshed = await readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 9_101_000, fresh: true });
+      expect((await older).askedAtMs).toBe(9_100_000);
+
+      const kept = await readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 9_102_000 });
+      expect(kept).toEqual(refreshed);
+      expect(kept.value).toEqual(CLI_RATE_LIMITS);
       expect(fake.launches()).toHaveLength(2);
     });
 
