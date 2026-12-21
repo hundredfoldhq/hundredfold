@@ -328,18 +328,17 @@ its own.
 
 The Engines page reads it over SSH on the same refresh as the local accounts,
 **only while the host answers**: a host that is asleep is never woken to be read,
-and its card shows the last reading and its age. The reading runs a small script
-with the host's own Node. The script reads the login where Claude Code keeps it
-for that profile (on a macOS host, the Keychain item named for the path; else
-`<profile>/.credentials.json`, or `~/.claude/.credentials.json` with no profile)
-and prints only the access token and its expiry, so the refresh token never
-crosses the network. The profile path is an argument, never part of the script.
-The gateway uses the token for one usage call, in memory, and drops it: it is
-never stored, logged, refreshed or put in an environment. The plan comes from
-`claude auth status` under the profile's `CLAUDE_CONFIG_DIR`. An expired token, or
-a locked Keychain on a macOS host, reads as "no live reading". The rate-limit
-backoff for a remote session takes its reset time from that account's last
-reading.
+and its card shows the last reading and its age. The reading runs the host's own
+Claude CLI under the account's `CLAUDE_CONFIG_DIR` (the host's default login with
+no profile), in a scratch directory, and asks it for the account's usage; the CLI
+holds the login and makes the request itself, so no token is read on the host or
+crosses the network, and the host shell's own `CLAUDE_CODE_OAUTH_TOKEN`,
+`ANTHROPIC_*` and config-dir variables are unset for it. It runs with no hooks
+and no MCP servers, and the host ends it after 25 seconds whatever the SSH
+connection does. The plan comes from `claude auth status` under the same
+directory. A host whose CLI is missing or signed out reads as "no live reading".
+The rate-limit backoff for a remote session takes its reset time from that
+account's last reading.
 
 ## Running Pi remotely
 
