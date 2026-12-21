@@ -99,6 +99,16 @@ function pinnedModel(pin: AccountPin): { model?: string } {
   return pin.model === undefined ? {} : { model: pin.model };
 }
 
+/** The boost that applies to a session starting on `preferred`, if one does: not to one that named an engine or a model. */
+function boostFor(config: HundredfoldConfig, engines: Map<string, Engine>, preference: NewSessionEnginePreference, preferred: EngineName): BoostRoute | undefined {
+  const registry = getModelRegistry(config);
+  return boostRouteAtCreation({
+    config, employee: preference.employee, engine: preferred, model: preference.model ?? preference.employee?.model,
+    named: preference.engine !== undefined || preference.model !== undefined,
+    claudeAvailable: engines.has("claude") && registry.claude?.available === true, registry,
+  });
+}
+
 /** The session a boost starts: on the boosted account, with the model its old engine maps to when it left that engine, and the pick recorded. */
 function boostedSelection(preference: NewSessionEnginePreference, boost: BoostRoute, transportMeta: JsonObject | null | undefined): ReturnType<typeof newSessionEngineSelection> {
   const defaults = inheritedDefaults(preference, boost.moved);
@@ -116,7 +126,8 @@ function boostedSelection(preference: NewSessionEnginePreference, boost: BoostRo
 /**
  * The engine, model and effort level a NEW routed session starts on.
  *
- * Anything the caller did not name is a preference, so a target whose allowance
+ * The operator's temporary boost, while one is on, comes before every configured route and leaves them as they are. Otherwise
+ * anything the caller did not name is a preference, so a target whose allowance
  * is spent gives way to the first member of its chain that can serve the turn —
  * and the session remembers what it preferred, so it goes back once that
  * allowance returns instead of staying on the stand-in.
@@ -128,14 +139,18 @@ export function newSessionEngineSelection(
   transportMeta?: JsonObject | null,
 ): { engine: EngineName; model?: string; effortLevel?: string; transportMeta?: JsonObject; claudeConfigDir?: string; accountPick?: AccountPick } {
   const preferred = (preference.engine ?? preference.employee?.engine ?? config.engines.default) as EngineName;
-  // The operator's temporary boost comes before every configured route, and leaves them as they are.
-  const registry = getModelRegistry(config);
-  const boost = boostRouteAtCreation({
-    config, employee: preference.employee, engine: preferred, model: preference.model ?? preference.employee?.model,
-    named: preference.engine !== undefined || preference.model !== undefined,
-    claudeAvailable: engines.has("claude") && registry.claude?.available === true, registry,
-  });
-  if (boost) return boostedSelection(preference, boost, transportMeta);
+  const boost = boostFor(config, engines, preference, preferred);
+  return boost ? boostedSelection(preference, boost, transportMeta) : configuredSelection(config, engines, preference, preferred, transportMeta);
+}
+
+/** The start the configuration routes: the balanced account, or a stand-in when the preferred target is out of allowance. */
+function configuredSelection(
+  config: HundredfoldConfig,
+  engines: Map<string, Engine>,
+  preference: NewSessionEnginePreference,
+  preferred: EngineName,
+  transportMeta?: JsonObject | null,
+): ReturnType<typeof newSessionEngineSelection> {
   // The account of a balanced Claude session, picked here and charged by the caller once the session exists.
   const pin = pinAccountAtCreation({ config, employee: preference.employee, engine: preferred, model: preference.model ?? preference.employee?.model });
   const meta = metaWithAccountPick(transportMeta ?? undefined, pin);

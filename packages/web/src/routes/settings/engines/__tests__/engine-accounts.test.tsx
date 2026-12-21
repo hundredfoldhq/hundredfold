@@ -16,6 +16,7 @@ const apiMocks = vi.hoisted(() => ({
   getOrg: vi.fn(),
 }))
 const registry = vi.hoisted(() => ({ current: undefined as unknown }))
+const boostState = vi.hoisted(() => ({ current: undefined as unknown }))
 const chains = vi.hoisted(() => ({ current: undefined as unknown }))
 
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
@@ -41,6 +42,11 @@ vi.mock('@/hooks/use-model-registry', async (importActual) => ({
 vi.mock('@/hooks/use-fallback-chains', async (importActual) => ({
   ...(await importActual<typeof import('@/hooks/use-fallback-chains')>()),
   useFallbackChains: () => ({ data: chains.current }),
+}))
+vi.mock('@/hooks/use-account-boost', () => ({
+  useAccountBoost: () => ({ data: boostState.current }),
+  useStartAccountBoost: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  useStopAccountBoost: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock('@/hooks/use-onboarding', () => ({ useOnboarding: () => ({ data: undefined }) }))
 vi.mock('@/components/ui/emoji-picker', () => ({ EmojiPicker: () => null }))
@@ -84,6 +90,7 @@ function loadConfig(config: Record<string, unknown>) {
 beforeEach(() => {
   vi.clearAllMocks()
   chains.current = undefined
+  boostState.current = undefined
   registry.current = {
     default: 'claude',
     engines: {
@@ -99,6 +106,38 @@ beforeEach(() => {
   loadConfig({ engines: { claude: { fallback: [{ engine: 'codex' }] } } })
   apiMocks.updateConfig.mockResolvedValue({})
   apiMocks.getOrg.mockResolvedValue({ employees: [] })
+})
+
+describe('the account boost', () => {
+  const accounts = [
+    { account: 'claude', label: 'claude', state: 'fresh', headroomPercent: 80 },
+    { account: 'claude:aaaaaaaa', label: 'spare', state: 'fresh', headroomPercent: 65 },
+  ]
+
+  beforeEach(() => {
+    loadConfig({ engines: { claude: { accounts: { spare: { configDir: '/s' }, bare: { remoteHost: 'build-host', configDir: '/home/me/.claude-c' } } } } })
+  })
+
+  it('puts a control on the Claude card and on each local account, and none on a remote one or another engine', async () => {
+    boostState.current = { boost: null, accounts }
+    await renderSettings()
+
+    const holders = (selector: string) => Array.from(document.querySelectorAll(`${selector} [data-account-boost]`)).map((node) => node.getAttribute('data-account-boost'))
+    expect(holders('[data-engine-card="claude"]')).toEqual(['claude'])
+    expect(holders('[data-account-card="spare"]')).toEqual(['claude:aaaaaaaa'])
+    expect(holders('[data-account-card="bare"]')).toEqual([])
+    expect(holders('[data-engine-card="codex"]')).toEqual([])
+    expect(document.querySelector('[data-account-boost-banner]')).toBeNull()
+  })
+
+  it('shows what is on at the top of the section, above every card', async () => {
+    boostState.current = { boost: { account: 'claude:aaaaaaaa', label: 'spare', startedAt: new Date().toISOString(), endsAt: new Date(Date.now() + 5 * 3_600_000).toISOString(), endsAtSource: 'reset', window: '7d', status: 'on' }, accounts }
+    await renderSettings()
+
+    const banner = document.querySelector('[data-account-boost-banner]')!
+    expect(banner.textContent).toMatch(/Boost on: new sessions start on spare/)
+    expect(banner.compareDocumentPosition(document.querySelector('[data-engine-card="claude"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })
 
 describe('Claude accounts', () => {

@@ -30,13 +30,19 @@ function isIso(value: unknown): value is string {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
+function isSource(value: unknown): value is AccountBoost["endsAtSource"] {
+  return value === "reset" || value === "custom";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** The record as the file holds it, or undefined for anything that is not a whole one. */
 function parsed(raw: unknown): AccountBoost | undefined {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
-  const record = raw as Record<string, unknown>;
-  const { account, startedAt, endsAt, endsAtSource, window } = record;
-  if (typeof account !== "string" || !account || !isIso(startedAt) || !isIso(endsAt)) return undefined;
-  if (endsAtSource !== "reset" && endsAtSource !== "custom") return undefined;
+  if (!isRecord(raw)) return undefined;
+  const { account, startedAt, endsAt, endsAtSource, window } = raw;
+  if (typeof account !== "string" || !account || !isIso(startedAt) || !isIso(endsAt) || !isSource(endsAtSource)) return undefined;
   return { account, startedAt, endsAt, endsAtSource, ...(typeof window === "string" && window ? { window } : {}) };
 }
 

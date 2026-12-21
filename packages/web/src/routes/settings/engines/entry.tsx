@@ -7,6 +7,7 @@ import { AccountCard, EngineCard, RemoteAccountCard } from "./engine-card"
 import { OpencodeAccountsList } from "./opencode-accounts"
 import { AccountLabelsContext, AccountProvidersContext } from "@/hooks/account-labels"
 import { LegacyFallbackRow } from "./legacy-row"
+import { AccountBoostBanner } from "./account-boost"
 import type { ChainBodyProps } from "./chain-body"
 import {
   accountEntriesFor,
@@ -151,6 +152,7 @@ function EnginesBody({ engines, sessions, onChange, registry }: EnginesSectionPr
     <AccountProvidersContext.Provider value={builtInProviders}>
     <Section title="Engine Fallbacks">
       <div ref={section}>
+        <AccountBoostBanner />
         {Object.values(registry.engines).map((entry) => (
           <div key={entry.name} className="flex flex-col gap-[var(--space-3)] border-t border-[var(--separator)] py-[var(--space-3)] first:border-t-0">
             <EngineCard entry={entry} body={bodyForEngine(entry.name, ctx)} map={mapFor(entry.name, ctx)} />

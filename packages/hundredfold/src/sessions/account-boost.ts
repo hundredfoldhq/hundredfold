@@ -95,24 +95,34 @@ function standingOf(args: BoostRouteArgs, account: string, model: string | null 
   return { headroom: headroom!, exhausted: candidate.exhausted };
 }
 
+/** The boost that is on and the account it names, when a session of this kind may be put on it. */
+function applicableBoost(args: BoostRouteArgs, now: Date): { boost: AccountBoost; moved: boolean } | undefined {
+  if (args.named || !args.claudeAvailable) return undefined;
+  const boost = args.inputs?.boost ?? activeAccountBoost(now);
+  if (!boost || !isBoostableAccount(args.config, boost.account)) return undefined;
+  const moved = args.engine !== "claude";
+  return agentRefusal(args, boost.account, moved) ? undefined : { boost, moved };
+}
+
+/** The profile directory a session needs to run on the boosted account: none when that is the login it would run as anyway. */
+function pinnedDirectory(args: BoostRouteArgs, account: string): string | undefined {
+  const declared = declaredAccountByKey(args.config, account);
+  return declared && declared.profile.dir !== resolveEmployeeClaudeProfile(args.employee)?.dir ? declared.profile.dir : undefined;
+}
+
 /**
  * Where a session that is starting now runs under the boost, or undefined when the boost does not apply to it.
  * Pure: it reads the boost, the health and the usage readings and changes nothing.
  */
 export function boostRouteAtCreation(args: BoostRouteArgs): BoostRoute | undefined {
-  if (args.named || !args.claudeAvailable) return undefined;
   const now = args.now ?? new Date();
-  const boost = args.inputs?.boost ?? activeAccountBoost(now);
-  if (!boost || !isBoostableAccount(args.config, boost.account)) return undefined;
-  const moved = args.engine !== "claude";
-  if (agentRefusal(args, boost.account, moved)) return undefined;
+  const found = applicableBoost(args, now);
+  if (!found) return undefined;
+  const { boost, moved } = found;
   const model = moved ? resolveSubstituteModel(args.config, args.registry, { from: args.engine, to: "claude", model: args.model }) : args.model;
   const { headroom, exhausted } = standingOf(args, boost.account, model, now);
   if (exhausted) return undefined;
-  const declared = declaredAccountByKey(args.config, boost.account);
-  // The session's own login when no profile is pinned: only a declared account other than the agent's own needs a directory.
-  const own = resolveEmployeeClaudeProfile(args.employee);
-  const dir = declared && declared.profile.dir !== own?.dir ? declared.profile.dir : undefined;
+  const dir = pinnedDirectory(args, boost.account);
   const accountPick: AccountPick = {
     at: now.toISOString(), trigger: "start", source: "none", groupIndex: 0,
     picked: boost.account, reason: "boost", candidates: [headroom], boostEndsAt: boost.endsAt,

@@ -16,7 +16,6 @@ import { boostRouteAtCreation, type BoostRouteArgs } from "../account-boost.js";
 const DIR_SPARE = "/srv/operator/.claude-spare";
 const DIR_WORK = "/srv/operator/.claude-work";
 const SPARE = `claude:${claudeProfileFromDir(DIR_SPARE).key}`;
-const WORK = `claude:${claudeProfileFromDir(DIR_WORK).key}`;
 const NOW = new Date("2026-12-01T12:00:00.000Z");
 const HOUR = 3_600_000;
 

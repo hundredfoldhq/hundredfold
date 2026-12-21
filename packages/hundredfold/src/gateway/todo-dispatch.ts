@@ -24,7 +24,7 @@ import { isExecutionAttempt } from "../work-items/link-role.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { logger } from "../shared/logger.js";
-import type { Employee, Engine, Session } from "../shared/types.js";
+import type { Employee, Engine, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "./org-registry.js";
 import { preflightSystemEmployee } from "./system-employee-spawn.js";
 import { TODO_DISPATCHER_NAME } from "./system-employees.js";
@@ -184,6 +184,23 @@ export function dispatcherPrompt(item: WorkItem, prefix: string, suffix: string 
   ].join("\n\n");
 }
 
+/**
+ * The engine and model the Dispatcher starts on: the Todo's own override, else its own, else the operator's boost when one is on.
+ * The override is a named engine, which the boost leaves where it is.
+ */
+function dispatcherStart(
+  config: HundredfoldConfig, context: ApiContext, dispatcher: Employee, preamble: { engine?: string | null; model?: string | null },
+): { engineName: string; model: string | undefined; boost?: BoostRoute } {
+  const asked = { engineName: preamble.engine ?? dispatcher.engine, model: preamble.engine ? preamble.model ?? undefined : dispatcher.model };
+  const registry = getModelRegistry(config);
+  const boost = boostRouteAtCreation({
+    config, employee: dispatcher, engine: asked.engineName, model: asked.model, named: Boolean(preamble.engine),
+    claudeAvailable: context.sessionManager.getEngine("claude") !== undefined && registry.claude?.available === true, registry,
+  });
+  if (!boost) return asked;
+  return { engineName: boost.engine, model: boost.moved ? boost.model : asked.model, boost };
+}
+
 /** Resolve preferences, take the claim, and preflight the engine — releasing
  *  the claim on every path that cannot go on to spawn. */
 function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | undefined): PlanResult {
@@ -205,18 +222,7 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   }
   // The Todo's override beats the Dispatcher employee's own engine/model:
   // it exists to move a stuck Todo onto another engine, so it has to win.
-  const asked = {
-    engineName: dispatchPrefs.preamble.engine ?? dispatcher.engine,
-    model: dispatchPrefs.preamble.engine ? dispatchPrefs.preamble.model ?? undefined : dispatcher.model,
-  };
-  const registry = getModelRegistry(config);
-  // The Todo's own engine override is a named engine: the boost leaves it where it is.
-  const boost = boostRouteAtCreation({
-    config, employee: dispatcher, engine: asked.engineName, model: asked.model, named: Boolean(dispatchPrefs.preamble.engine),
-    claudeAvailable: context.sessionManager.getEngine("claude") !== undefined && registry.claude?.available === true, registry,
-  });
-  const engineName = boost?.engine ?? asked.engineName;
-  const model = boost?.moved ? boost.model : asked.model;
+  const { engineName, model, boost } = dispatcherStart(config, context, dispatcher, dispatchPrefs.preamble);
   const preflight = preflightSystemEmployee({
     employee: dispatcher, label: "Todo Dispatcher", settingLabel: "Dispatcher",
     engineName, globalMcp: config.mcp,
