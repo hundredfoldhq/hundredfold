@@ -106,7 +106,7 @@ it('leaves every other frame out of the notification sink', () => {
 
 it('does not statically import the plugin SDK barrel onto the first paint', () => {
   // Vitest runs from the package root, so this is the file the host ships as.
-  const source = readFileSync('src/plugins/sdk/plugin-host-bridge.tsx', 'utf8')
+  const source = readFileSync('src/apps/sdk/plugin-host-bridge.tsx', 'utf8')
   expect(source).not.toMatch(/\bimport\s+['"]@hundredfold\/plugin-sdk['"]/)
 })
 

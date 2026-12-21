@@ -2,6 +2,8 @@ import { useContext } from "react"
 import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query"
 import { AREAS } from "@/contrib/types"
 import { useContributions } from "@/contrib/use-contributions"
+import { appNavItems } from "@/apps/nav-items"
+import { useApps } from "@/apps/use-apps"
 import { api } from "./api"
 import { navigationFor, type Navigation } from "./nav"
 import { navigationOrderOf, type NavigationOrder } from "./nav-order"
@@ -28,7 +30,7 @@ function useNavigationOrder(): NavigationOrder | undefined {
 }
 
 /**
- * `navigationFor`, in the operator's order and subscribed to the `sidebar.nav` area.
+ * `navigationFor`, in the operator's order, with the apps the gateway lists, and subscribed to the `sidebar.nav` area.
  *
  * The subscription is the whole point and the returned snapshot is unused:
  * `navigationFor` reads the registry itself, so without a subscription a plugin
@@ -37,5 +39,6 @@ function useNavigationOrder(): NavigationOrder | undefined {
  */
 export function useNavigation(notesEnabled: boolean, calendarEnabled = false): Navigation {
   useContributions(AREAS.sidebarNav)
-  return navigationFor(notesEnabled, calendarEnabled, useNavigationOrder())
+  const { apps } = useApps()
+  return navigationFor(notesEnabled, calendarEnabled, useNavigationOrder(), appNavItems(apps))
 }

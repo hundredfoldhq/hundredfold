@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import * as sdk from '@/plugins/sdk'
+import * as sdk from '@/apps/sdk'
 import { contributions } from '@/contrib/registry'
 import { loadRuntimePlugin, unloadRuntimePlugin } from '../runtime-loader'
 import { useDataUrlModules } from './data-url-modules'

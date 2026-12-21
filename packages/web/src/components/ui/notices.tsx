@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { registerNoticeSink, type NoticeLevel } from '@/lib/notices'
 import { cn } from '@/lib/utils'
-import { registerHostNotificationSink } from '@/plugins/sdk/host-bridge'
+import { registerHostNotificationSink } from '@/apps/sdk/host-bridge'
 
 /**
  * The one surface every notice lands on: the app's own (`raiseNotice`, which

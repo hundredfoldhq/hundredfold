@@ -26,10 +26,18 @@ export interface ShellSection {
   /** Whether the calendar sidebar is open in the Calendar section: its own fold too. */
   calendarOpen?: boolean
   setCalendarOpen?(open: boolean): void
-  /** The rail picked `section`: Chats, Consoles or Calendar. */
+  /** Whether the app's panel is open in an app section (`app:<id>`): its own fold, kept per app. */
+  appPanelOpen?: boolean
+  setAppPanelOpen?(open: boolean): void
+  /** The rail picked `section`: Chats, Consoles, Calendar or an app with a panel. */
   pick(section: string): void
   /** Where the rail item for `href` goes: the page's tab as it was left when it is open, else `href`. */
   addressOf(href: string): string
+}
+
+/** A custom app with a panel is a section too, named by its navigation id: `app:<id>`. */
+export function isAppSection(section: string): boolean {
+  return section.startsWith('app:') && section.length > 'app:'.length
 }
 
 const ShellSectionContext = createContext<ShellSection | null>(null)
@@ -47,10 +55,11 @@ export function sectionSidebarShowing(shell: ShellSection, section: string, chat
   if (shell.section !== section) return false
   if (section === CONSOLES_SECTION) return shell.consolesOpen !== false
   if (section === CALENDAR_SECTION) return shell.calendarOpen !== false
+  if (isAppSection(section)) return shell.appPanelOpen !== false
   return chatsOpen
 }
 
-/** A press on a rail item that owns a sidebar (Chats, Consoles, Calendar). It folds the sidebar when that item's is
+/** A press on a rail item that owns a sidebar (Chats, Consoles, Calendar, an app's panel). It folds the sidebar when that item's is
  *  already showing, through `toggleSidebar` (the workspace's one toggle, the shortcut's too); otherwise it picks the
  *  section, which opens its sidebar, so a folded one unfolds and another item's is switched to and kept open. */
 export function activateRailSection(shell: ShellSection, section: string, chatsOpen: boolean, toggleSidebar: (() => void) | undefined): void {
@@ -62,7 +71,7 @@ export function activateRailSection(shell: ShellSection, section: string, chatsO
  *  a page outside the workspace (or More's Consoles row). */
 export function sectionAsked(state: unknown): string | null {
   const section = (state as { section?: unknown } | null)?.section
-  return section === CONSOLES_SECTION || section === CALENDAR_SECTION ? section : null
+  return section === CONSOLES_SECTION || section === CALENDAR_SECTION || (typeof section === 'string' && isAppSection(section)) ? section : null
 }
 
 const LAST_SIDEBAR_KEY = 'hundredfold-shell-sidebar'
@@ -72,7 +81,7 @@ const LAST_SIDEBAR_KEY = 'hundredfold-shell-sidebar'
 export function lastSidebarSection(): string {
   try {
     const kept = localStorage.getItem(LAST_SIDEBAR_KEY)
-    return kept === CONSOLES_SECTION || kept === CALENDAR_SECTION ? kept : CHATS_SECTION
+    return kept === CONSOLES_SECTION || kept === CALENDAR_SECTION || (kept !== null && isAppSection(kept)) ? kept : CHATS_SECTION
   } catch { return CHATS_SECTION }
 }
 

@@ -322,6 +322,8 @@ function useShared<T>(handle: SharedMap<T>): Record<string, T>
 - The same handle works in the page and the server. Reads are synchronous everywhere (the page holds a live copy). Writes are
   promises: in the page they are sent as ops to `POST /api/apps/<id>/shared/<key>` and come back over the socket to every
   tab, including the writer's; the promise settles when the gateway has applied the op.
+  A read straight after an awaited write returns the new value, in the page as in the server: the page settles the promise
+  once its live copy has the change (after 5 seconds without it, anyway, since the write has been applied).
 - Writes are applied in arrival order; `update` patches only the fields given, so two people changing different fields of one
   item both win, and the same field goes to the later write.
 - A cap per app on stored size (5 MB, and 256 KB for one `shared.value`, list item or map entry) makes an oversize write
@@ -545,9 +547,14 @@ exports: default, Panel, server(6), search, commands(1), webhooks(1), background
 ```
 <instance home>/apps/meal-prep/
   app.tsx
-  icon.svg        optional: 24x24 viewBox, drawn in currentColor so it follows the theme; cleaned and capped at 16 KB
+  icon.svg        optional: 24x24 viewBox, drawn in currentColor so it follows the theme; capped at 16 KB
   SKILL.md        optional: instead of the skill export
 ```
+
+The icon is drawn as an image, so nothing in it runs or loads. One that uses `currentColor`, or names no colour, is drawn
+as one solid shape in the theme's colour: make cut-outs transparent, not white. One with its own colours keeps them. One
+with a DOCTYPE or entity, more than 8 `<use>` elements or more than 16 `url()` references is not served, and the app's
+row says so. An app that is off shows its named icon.
 
 Placement is the operator's, never the app's: an app cannot put itself on the bottom bar or reorder the sidebar. It lives
 in `config.yaml`, and Settings edits the same keys:
@@ -580,7 +587,7 @@ department-scoped sessions are refused all app routes, because `ctx.host` is uns
 | `POST /api/apps/<id>/enabled` | any | `{ enabled: boolean }` | `200 AppRow` |
 | `GET /api/apps/<id>/client.js?build=<hash>` | any | | the browser half, `text/javascript`, cacheable by `build` |
 | `GET /api/apps/<id>/assets/<path>` | any, and a caller with no identity (the login gate still applies) | | a file under the app's `assets/`, of an allowed type and never a dotfile, with `Cross-Origin-Resource-Policy: same-origin`; not private |
-| `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard cleans it before drawing it; 404 when absent or oversize |
+| `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard draws it as an image; 404 when absent, oversize or past the limits of section 8a |
 | `GET /api/apps/<id>/shared` (WebSocket) | any | | `{ type: 'snapshot', version, data: { [key]: { kind, value } } }`, then one `SharedChange` per change |
 | `GET /api/apps/<id>/shared/<key>` | any | | `{ key, kind, value, version }` |
 | `POST /api/apps/<id>/shared/<key>` | any | one op: `{ op: 'set', value }`, `{ op: 'push', item }`, `{ op: 'update', id, patch }`, `{ op: 'remove', id }`, `{ op: 'move', id, toIndex }`, `{ op: 'clear' }`, `{ op: 'mapSet', mapKey, value }`, `{ op: 'mapDelete', mapKey }` | `200 { version, item? }` (`item` for `push` and `update`); `409` kind mismatch; `413` past the size cap |

@@ -79,7 +79,7 @@ call work; `client.js` contains no server function body; a `while(true)` functio
       timeouts in 10 minutes mark the app unstable, and 10 rebuilds in a minute do not.
 - [x] T010 [A] `G/gateway/apps-api.ts` (contracts §9, research R10): list, describe, call (caller kind and session id from
       headers; internal and unknown 404 alike), enabled, `client.js?build=`, `assets/`, `icon.svg` (bytes, 16 KB cap and the headers
-      of research R14; cleaning is the dashboard's, T023),
+      of research R14; drawing it safely is the dashboard's, T023),
       settings GET/PUT (research R12: validation by declared type, secrets never returned, kept when left out), delete
       data, reveal; dispatched beside `G/gateway/api.ts:5217`. Operator-only routes through one `appAdminAction` in
       `G/gateway/control-plane-routes.ts`; every route literal in `G/gateway/private-read-rules.ts`. `GET /api/config`
@@ -131,30 +131,30 @@ reload on edit, Settings › Apps.
 
 **Independent test**: Playwright on a sandbox drives quickstart steps 7–9 on desktop and phone.
 
-- [ ] T021 [B] `W/apps/sdk/`: **move** (`git mv`) the plugin SDK (`W/plugins/sdk/`) here as the `@hundredfold/app` module,
+- [x] T021 [B] `W/apps/sdk/`: **move** (`git mv`) the plugin SDK (`W/plugins/sdk/`) here as the `@hundredfold/app` module,
       leaving re-exports in `W/plugins/sdk/` for plugins until phase 9; add `shared` handles (browser side: reads from the
       T017 socket's copy, writes as `POST` ops), `useShared`, `internal` (a marker), `AppLink`, `openTab`, `useAppPath`,
       conforming to the published types of T047.
-- [ ] T022 [B] `W/apps/loader.ts`: **move** the import rewrite of `W/plugins/runtime-loader.ts:52` here (re-export left
+- [x] T022 [B] `W/apps/loader.ts`: **move** the import rewrite of `W/plugins/runtime-loader.ts:52` here (re-export left
       behind), with the new specifier set; fetch `client.js?build=` on first open only (FR-037); error boundary per app
       view.
-- [ ] T023 [B] `W/apps/nav-items.ts`: app items from `AppRow` (name, icon, `hasPanel`, `hasPage`, commands) without
-      loading code; `icon.svg` fetched, cleaned with `DOMParser` and an element and attribute allowlist (research R14),
-      and drawn inline in `currentColor`, fallback to `lookupIcon`
+- [x] T023 [B] `W/apps/nav-items.ts`: app items from `AppRow` (name, icon, `hasPanel`, `hasPage`, commands) without
+      loading code; `icon.svg` fetched and drawn as an image, never inline (research R14): a theme-coloured mask when it
+      uses `currentColor` or names no colour, else an `img`; fallback to `lookupIcon`
       (`W/components/ui/icon.tsx:94`).
-- [ ] T024 [B] Rail behaviour: an app with a panel is a section (`W/components/shell/shell-section.tsx:56`,
+- [x] T024 [B] Rail behaviour: an app with a panel is a section (`W/components/shell/shell-section.tsx:56`,
       `W/components/pill-nav.tsx:236`); without one, pressing opens or focuses its tab; drag into the tabs via
       `openTabDragProps` (`W/routes/chat/layout/pane-tab-dnd.ts:81`).
-- [ ] T025 [B] An `apps:<id>` tab kind in the shell tab registry (`W/components/shell/tabs/registry.ts`, `app-tabs.ts`,
+- [x] T025 [B] An `apps:<id>` tab kind in the shell tab registry (`W/components/shell/tabs/registry.ts`, `app-tabs.ts`,
       `app-tab-view.tsx`), routed at `/apps/<id>/*`, icon and name on the tab; phone: the app's entry opens the full view,
       or the panel full screen when there is none.
-- [ ] T026 [B] Reload on edit (research R13, SC-002): on `apps:changed`, refetch the list; an open view or panel whose
+- [x] T026 [B] Reload on edit (research R13, SC-002): on `apps:changed`, refetch the list; an open view or panel whose
       `build` changed re-imports `client.js?build=<new>` and remounts; an app that went to `error` shows its error in the
       boundary.
-- [ ] T027 [B] `W/routes/settings/apps/`: list (status, errors, warnings, background state), enable toggle, open folder,
+- [x] T027 [B] `W/routes/settings/apps/`: list (status, errors, warnings, background state), enable toggle, open folder,
       the settings form from the schema (FR-036; secrets shown as set or not, never filled), delete data.
-- [ ] T028 [P] [B] Tests: SVG cleaning (`<script>`, `onload`, `foreignObject`, external and `javascript:` `href`, `<style>`,
-      oversize, malformed XML draws the fallback); rail press open/fold/tab; lazy load (no `client.js` request before first open); an `apps:<id>`
+- [x] T028 [P] [B] Tests: the icon (which way it is drawn; malformed, oversize and missing files draw the fallback;
+      nothing from the file in the document; in a browser a hostile file makes no request and runs nothing); rail press open/fold/tab; lazy load (no `client.js` request before first open); an `apps:<id>`
       tab beside `app:settings` for an app named `settings`; reload on a changed `build` keeps shared data; settings form
       refusal shown with its key.
 

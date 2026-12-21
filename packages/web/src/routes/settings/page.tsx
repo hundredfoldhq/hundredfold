@@ -28,6 +28,7 @@ import { OperatorEmojiRow, PortalEmojiRow } from "./emoji-rows"
 import { ConfigConflictNotice } from "./config-conflict-notice"
 import { ConfigSaveStatus } from "./config-save-status"
 import PluginsSettingsPage from "./plugins/page"
+import AppsSettingsPage from "./apps/page"
 import { DEFAULT_SETTINGS_SECTION, SettingsFrame, settingsSectionOf } from "./settings-frame"
 import { EnginesSection } from "./engines/entry"
 import type { Config } from "./config-shape"
@@ -1351,6 +1352,8 @@ export default function SettingsPage() {
           ))}
 
           {/* The plugins list is a page of its own, framed here as the section. */}
+          {/* So is the apps list. */}
+          {shown("apps") && <InTab><AppsSettingsPage /></InTab>}
           {shown("plugins") && <InTab><PluginsSettingsPage /></InTab>}
           {shown("reset") && <ResetSection resetAll={resetAll} />}
       </SettingsFrame>

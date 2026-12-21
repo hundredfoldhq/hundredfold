@@ -37,6 +37,7 @@ export const APP_ROUTES = [
   { id: "settings-section", path: "/settings/:section", availability: "always", surface: "settings" },
   { id: "skills-list", path: "/skills", availability: "always", surface: "skills" },
   { id: "skill-detail", path: "/skills/:name", availability: "always", surface: "skill" },
+  { id: "apps", path: "/apps/*", availability: "always", surface: "app" },
   { id: "file", path: "/file", availability: "always", surface: "file" },
   { id: "view", path: "/view", availability: "always", surface: "view" },
   { id: "more", path: "/more", availability: "always", surface: "more" },
