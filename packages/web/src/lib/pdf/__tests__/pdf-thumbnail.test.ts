@@ -268,13 +268,15 @@ describe('the time limit', () => {
     await expect(second).resolves.toBe('blob:thumb')
   })
 
-  it('revokes a picture that an aborted job still finishes, as nobody is left to hold it', async () => {
+  it('makes no picture for a job that finishes drawing after its limit: the page is done only once nobody holds the job', async () => {
     vi.useFakeTimers()
-    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
     let release: () => void = () => {}
-    loader.loadPdf.mockImplementationOnce(async () => {
+    let drawn: () => void = () => {}
+    loader.loadPdf.mockImplementationOnce(async (_source: unknown, signal: AbortSignal) => {
       await new Promise<void>((resolve) => { release = resolve })
-      return { doc: { numPages: 1, getPage: async () => ({ getViewport: () => ({ width: 100, height: 100 }), render: () => ({ promise: Promise.resolve(), cancel() {} }) }) }, destroy() {} }
+      const render = vi.fn(() => ({ promise: new Promise<void>((resolve) => { drawn = resolve }), cancel() {} }))
+      expect(signal.aborted).toBe(true)
+      return { doc: { numPages: 1, getPage: async () => ({ getViewport: ({ scale }: { scale: number }) => ({ width: 612 * scale, height: 792 * scale }), render }) }, destroy: vi.fn() }
     })
     const slow = pdfThumbnail(source('a'), 208, new AbortController().signal)
     slow.catch(() => {})
@@ -282,6 +284,9 @@ describe('the time limit', () => {
     await expect(slow).rejects.toMatchObject({ kind: 'network' })
     release()
     await vi.advanceTimersByTimeAsync(0)
-    expect(vi.mocked(URL.createObjectURL).mock.calls.length === 0 || revoke.mock.calls.length > 0).toBe(true)
+    drawn()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(made.every((canvas) => canvas.width === 0)).toBe(true)
   })
 })

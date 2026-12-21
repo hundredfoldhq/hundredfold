@@ -38,6 +38,8 @@ class FakeWorker extends EventTarget {
   closed = false
   /** A worker busy with a long decode answers a ping only when it is done: how long, in ms. */
   pongDelay = 0
+  terminated = false
+  terminate() { this.terminated = true }
   postMessage(message: { hundredfoldPing?: number }) {
     if (this.closed || message.hundredfoldPing === undefined) return
     const pong = () => this.dispatchEvent(Object.assign(new Event('message'), { data: { hundredfoldPong: message.hundredfoldPing } }))
@@ -177,12 +179,26 @@ describe('opening a document with pdf.js', () => {
     const before = lib.workers.length
     ;(dying.port as FakeWorker).dispatchEvent(Object.assign(new Event('error'), { message: 'out of memory' }))
     expect(dying.destroyed).toBe(true)
+    // pdf.js does not end a worker it was handed as a port: the thread is ended here.
+    expect((dying.port as FakeWorker).terminated).toBe(true)
     lib.getDocument.mockClear()
     const next = await loadPdf(source, new AbortController().signal, () => {})
     expect(next.doc.numPages).toBe(1)
     expect(lib.workers).toHaveLength(before + 1)
     expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
     expect(lib.getDocument.mock.calls[0][0].worker).not.toBe(dying)
+  })
+
+  it('does not take a messageerror for the worker dying: one message that could not be read is not the worker gone', async () => {
+    lib.workers.at(-1)!.destroy()
+    await loadPdf(source, new AbortController().signal, () => {})
+    const shared = lib.workers.at(-1)!
+    ;(shared.port as FakeWorker).dispatchEvent(new Event('messageerror'))
+    expect(shared.destroyed).toBe(false)
+    expect((shared.port as FakeWorker).terminated).toBe(false)
+    lib.getDocument.mockClear()
+    await loadPdf(source, new AbortController().signal, () => {})
+    expect(lib.getDocument.mock.calls[0][0].worker).toBe(shared)
   })
 
   it('ends a load that is waiting on a worker that dies, as a network failure that Retry can mend, and the next open renders', async () => {
@@ -277,9 +293,11 @@ describe('opening a document with pdf.js', () => {
       const openedA = await loadA
       expect(openedA.doc.numPages).toBe(4)
       expect(busy.destroyed).toBe(false)
+      expect((busy.port as FakeWorker).terminated).toBe(false)
       // Only when nothing is open on it any more.
       openedA.destroy()
       expect(busy.destroyed).toBe(true)
+      expect((busy.port as FakeWorker).terminated).toBe(true)
       expect(lib.workers.at(-1)!.destroyed).toBe(false)
     } finally {
       vi.useRealTimers()

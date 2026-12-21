@@ -192,6 +192,7 @@ export function buildCjkPdf(): Buffer {
 export function buildDamagedPdf(noiseBytes: number): Buffer {
   const head = buildPdf({ pages: 1 })
   const cut = head.indexOf('xref\n0')
+  if (cut < 0) throw new Error('The fixture has no cross-reference table to cut')
   return Buffer.concat([
     head.subarray(0, cut),
     Buffer.from(`90 0 obj\n<< /Length ${noiseBytes} >>\nstream\n`, 'latin1'),
@@ -205,6 +206,13 @@ export interface PdfFixture {
   bytes: Buffer
 }
 
+const made = new Map<string, PdfFixture>()
+/** A large fixture is made the first time a test asks for it, not by every file that imports this one. */
+function lazy(key: string, { name, make }: { name: string; make: () => Buffer }): PdfFixture {
+  if (!made.has(key)) made.set(key, { name, bytes: make() })
+  return made.get(key)!
+}
+
 /** Every fixture the viewer's tests open. The 1,000-page and the over-32 MB ones are the costly ones to make. */
 export function pdfFixtures(): Record<string, PdfFixture> {
   const multi = buildPdf({ pages: 5 })
@@ -216,8 +224,8 @@ export function pdfFixtures(): Record<string, PdfFixture> {
     truncated: { name: 'truncated.pdf', bytes: multi.subarray(0, Math.floor(multi.length / 2)) },
     thousand: { name: 'thousand.pdf', bytes: buildPdf({ pages: 1000, size: () => [300, 400] }) },
     cjk: { name: 'cjk.pdf', bytes: buildCjkPdf() },
-    damagedBig: { name: 'damaged-big.pdf', bytes: buildDamagedPdf(60 * 1024 * 1024) },
-    big: { name: 'big.pdf', bytes: buildPdf({ pages: 3, padBytes: 33 * 1024 * 1024 }) },
+    get damagedBig() { return lazy('damagedBig', { name: 'damaged-big.pdf', make: () => buildDamagedPdf(60 * 1024 * 1024) }) },
+    get big() { return lazy('big', { name: 'big.pdf', make: () => buildPdf({ pages: 3, padBytes: 33 * 1024 * 1024 }) }) },
   }
   return out
 }

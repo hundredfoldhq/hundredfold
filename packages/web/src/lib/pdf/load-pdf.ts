@@ -68,7 +68,6 @@ function workerOf(lib: PdfJs): PDFWorker {
     workerKills.set(worker, die)
     const gone = () => retireWorker(worker)
     port.addEventListener("error", gone)
-    port.addEventListener("messageerror", gone)
   }
   return sharedWorker
 }
@@ -92,6 +91,8 @@ function whenAborted(signal: AbortSignal): { aborted: Promise<never>; stop: () =
  */
 function dropWorker(worker: PDFWorker): void {
   worker.destroy()
+  // pdf.js ends only a worker it made itself; this one was handed over as a port, so the thread is ended here.
+  workerPorts.get(worker)?.terminate()
   if (sharedWorker === worker) sharedWorker = null
 }
 

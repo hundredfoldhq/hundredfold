@@ -35,7 +35,7 @@ let running = false
 /**
  * Runs `job` under its time limit. Past the limit the job is aborted and fails as a network failure (a transient one:
  * the file is not known to be at fault), and the queue moves on at once, without waiting for the aborted work to
- * unwind. A picture the aborted work still finishes is revoked, as nobody is left to hold it.
+ * unwind.
  */
 function runJob(job: Job, done: () => void): void {
   const own = new AbortController()
@@ -55,9 +55,9 @@ function runJob(job: Job, done: () => void): void {
     end(() => job.reject(new PdfSourceError("network", "The thumbnail took too long")))
   }, THUMBNAIL_JOB_LIMIT_MS)
   job.run(own.signal).then(
+    // Past the limit the job's signal is aborted, so `draw` makes no picture after it: nothing is left to revoke.
     (url) => {
-      if (ended) URL.revokeObjectURL(url)
-      else end(() => job.resolve(url))
+      if (!ended) end(() => job.resolve(url))
     },
     (error: unknown) => end(() => job.reject(error)),
   )
