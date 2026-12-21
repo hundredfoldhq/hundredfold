@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 
-/* Pointer reorder for one fallback chain, in the board's hand-rolled idiom
+/* Pointer reorder for one short list (a fallback chain, a navigation list), in the board's hand-rolled idiom
  * (`routes/todos/board/use-board-drag.ts`): window listeners, a travel
- * threshold so a click on a row's own controls still lands, and Escape to cancel. A chain is a list rather than a board, so the geometry is
+ * threshold so a click on a row's own controls still lands, and Escape to cancel. A list is not a board, so the geometry is
  * one dimension and is measured once on lift: the rows move by transform, which
  * leaves the slots the pointer is tested against exactly where they were.
  *
@@ -15,7 +15,7 @@ import { useCallback, useMemo, useRef, useState } from "react"
 
 const LIFT_THRESHOLD_PX = 5
 
-export interface ChainDragState {
+export interface ListDragState {
   from: number
   /** Slot the lifted row would land in, counted with itself taken out. */
   to: number
@@ -26,7 +26,7 @@ export interface ChainDragState {
 }
 
 /** How far row `index` shifts to open the gap the lifted row is heading for. */
-export function rowShift(drag: ChainDragState | null, index: number): number {
+export function rowShift(drag: ListDragState | null, index: number): number {
   if (!drag || index === drag.from) return 0
   if (drag.to > drag.from && index > drag.from && index <= drag.to) return -drag.step
   if (drag.to < drag.from && index >= drag.to && index < drag.from) return drag.step
@@ -62,7 +62,7 @@ function beginDrag(
   event: React.PointerEvent,
   from: number,
   rects: DOMRect[],
-  update: (state: ChainDragState) => void,
+  update: (state: ListDragState) => void,
   finish: (commit: boolean) => void,
 ): void {
   const step = rects[1].top - rects[0].top
@@ -88,9 +88,11 @@ function beginDrag(
   listenForSession(session, onMove, end)
 }
 
-export function useChainDrag(onReorder: (from: number, to: number) => void) {
-  const [drag, setDrag] = useState<ChainDragState | null>(null)
-  const dragRef = useRef<ChainDragState | null>(null)
+/** `selectors` name a row of the list and the grip within it. */
+export function useListDrag(onReorder: (from: number, to: number) => void, selectors: { row: string; grip: string }) {
+  const { row: rowSelector, grip: gripSelector } = selectors
+  const [drag, setDrag] = useState<ListDragState | null>(null)
+  const dragRef = useRef<ListDragState | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const onReorderRef = useRef(onReorder)
   onReorderRef.current = onReorder
@@ -100,7 +102,7 @@ export function useChainDrag(onReorder: (from: number, to: number) => void) {
     [],
   )
 
-  const update = useCallback((state: ChainDragState) => {
+  const update = useCallback((state: ListDragState) => {
     dragRef.current = state
     setDrag(state)
   }, [])
@@ -117,11 +119,11 @@ export function useChainDrag(onReorder: (from: number, to: number) => void) {
     const target = event.target as HTMLElement
     // The row's buttons and selects own their own pointer, and a touch on the row is a scroll.
     if (target.closest("button, select, input")) return
-    if (event.pointerType === "touch" && !target.closest("[data-chain-grip]")) return
-    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>("[data-chain-row]") ?? [])
+    if (event.pointerType === "touch" && !target.closest(gripSelector)) return
+    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>(rowSelector) ?? [])
     if (rows.length < 2) return
     beginDrag(event, from, rows.map((row) => row.getBoundingClientRect()), update, finish)
-  }, [update, finish])
+  }, [update, finish, rowSelector, gripSelector])
 
   return { drag, listRef, liftPointerDown, reducedMotion }
 }

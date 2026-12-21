@@ -46,7 +46,7 @@ import { EmptyWorkspace } from '@/components/chat/empty-workspace'
 import { toggleWorkspaceSidebar, useWorkspaceSection } from './use-workspace-section'
 import { consoleParentChat } from './console-parent-chat'
 import { ConsolesSidebar } from '@/components/consoles/consoles-sidebar'
-import { consolesAsked, useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
+import { listAsked, useDeleteFromPhoneConsoles, usePhoneConsoles } from '@/components/consoles/use-phone-consoles'
 import { useIsConsole } from '@/components/consoles/use-is-console'
 import { focusedTab } from './layout/route-tab'
 import type { SplitLayout } from './layout/split-layout'
@@ -164,9 +164,9 @@ function ChatPage() {
   const { viewport, focusedSessionId, gridPaneKeys } = gridState
   // The window the last tab was closed in: no pane, no composer, a screen to start from (use-empty-workspace.ts).
   const emptyWorkspace = useEmptyWorkspace({ layoutEmpty: workingSet.split.layout.root === null, hydrated: workingSet.hydrated, selectedId, committedId, wide: !viewport.mobile })
-  // The list is in front from the commit that lands on an address asking for the consoles list (More's Consoles): the
+  // The list is in front from the commit that lands on an address asking for it (More's Consoles or Chat): the
   // request's own effect puts it there a commit later, and the bare address must not be moved to the page behind it meanwhile.
-  const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || consolesAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
+  const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || listAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
   const paneState = useChatPaneState(committedId, focusedSessionId)
   const sessionMeta = paneState.meta

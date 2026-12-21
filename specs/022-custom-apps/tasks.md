@@ -220,12 +220,12 @@ calls the app's callback.
 
 ## Phase 7: Navigation order (stream B; US7; FR-028, 029)
 
-- [ ] T043 [B] `navigation.sidebar/bottomBar/more` in config (research R7; `navigation?` in `G/shared/config-types.ts`);
+- [x] T043 [B] `navigation.sidebar/bottomBar/more` in config (research R7; `navigation?` in `G/shared/config-types.ts`);
       `W/lib/nav.ts:88` rewritten to merge the lists with existing items; with no lists, today's order exactly.
-- [ ] T044 [B] Phone bottom bar (`W/components/chat/mobile-tab-bar.tsx:46`): five places, More last; More screen
+- [x] T044 [B] Phone bottom bar (`W/components/chat/mobile-tab-bar.tsx:46`): five places, More last; More screen
       (`W/routes/more/page.tsx:145`) in its list's order.
-- [ ] T045 [B] Settings: a navigation editor with three reorderable lists (drag and keyboard), writing config.
-- [ ] T046 [P] [B] Tests: merge rules (unknown ids skipped, unlisted items appended, disabled app keeps its place), default
+- [x] T045 [B] Settings: a navigation editor with three reorderable lists (drag and keyboard), writing config.
+- [x] T046 [P] [B] Tests: merge rules (unknown ids skipped, unlisted items appended, disabled app keeps its place), default
       equals today's order; Playwright on desktop and phone. App items join once T023 has merged.
 
 ---

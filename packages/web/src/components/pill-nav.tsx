@@ -1,5 +1,5 @@
 import { pageTransitions } from "@/lib/page-transitions"
-import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
+import { type ComponentType, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { Calendar, PanelLeft, Search, SquareTerminal } from "@/components/ui/icon"
 import { useSettings } from "@/routes/settings-provider"
@@ -16,7 +16,7 @@ import { commandKeyLabel } from "@/lib/commands"
 import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
 import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
-import { CALENDAR_NAV_ITEM } from "@/lib/nav"
+import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM } from "@/lib/nav"
 import { AREAS } from "@/contrib/types"
 import { useContributions } from "@/contrib/use-contributions"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
@@ -220,7 +220,7 @@ function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggl
   return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
 }
 
-/** The Consoles item, after Chat. In the workspace it picks the Consoles section; a section has no address, so
+/** The Consoles item. In the workspace it picks the Consoles section; a section has no address, so
  *  picking it moves no tab and no URL, and it is a button. Outside the workspace it goes there and asks for it. */
 function ConsolesRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
   if (shell) {
@@ -229,7 +229,7 @@ function ConsolesRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
   return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
 }
 
-/** The Calendar item, after Consoles, and a section as that is: the workspace's sidebar changes, no tab or URL does. */
+/** The Calendar item, a section as Consoles is: the workspace's sidebar changes, no tab or URL does. */
 function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
   useCalendarWarmAfterLoad(true)
   if (shell) {
@@ -269,8 +269,7 @@ export function NavRibbon({
 }) {
   const { data: features } = useFeatures()
   const calendarEnabled = features?.calendarEnabled === true
-  // The calendar is left out of the page links: the rail draws it as a section, below.
-  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).items.filter((item) => item.href !== CALENDAR_NAV_ITEM.href)
+  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).sidebarItems
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()
@@ -382,13 +381,16 @@ export function NavRibbon({
           <div className="pointer-events-auto flex w-11 flex-col gap-0.5">
             <SearchRailRow listOpen={listOpen} />
 
-            {/* Nav icons — per-icon piano reveal. Consoles and Calendar follow Chat: sections, not pages (plan D10). */}
-            {navItems.map((item) => (
-              <Fragment key={item.href}>
-              {shell ? (
-                // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
-                // item stay as they are.
+            {/* Nav icons — per-icon piano reveal, in the operator's order. Consoles and Calendar are sections, not
+                pages (plan D10). */}
+            {navItems.map((item) => {
+              if (item.id === CONSOLES_NAV_ITEM.id) return <ConsolesRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
+              if (item.id === CALENDAR_NAV_ITEM.id) return <CalendarRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
+              // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
+              // item stay as they are.
+              return shell ? (
                 <RibbonRow
+                  key={item.id}
                   Icon={item.icon}
                   label={item.label}
                   href={item.href}
@@ -399,6 +401,7 @@ export function NavRibbon({
                 />
               ) : (
                 <RibbonRow
+                  key={item.id}
                   Icon={item.icon}
                   label={item.label}
                   href={item.href}
@@ -406,11 +409,8 @@ export function NavRibbon({
                   isActive={isNavLinkActive(item.href, pathname, surface)}
                   onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTabFromLink(event, openTodosTab) : undefined}
                 />
-              )}
-              {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} chatsOpen={listOpen} onToggle={onToggleList} /> : null}
-              {item.href === CHATS_SECTION && calendarEnabled ? <CalendarRailRow shell={shell} chatsOpen={listOpen} onToggle={onToggleList} /> : null}
-              </Fragment>
-            ))}
+              )
+            })}
           </div>
         </div>
       </nav>
