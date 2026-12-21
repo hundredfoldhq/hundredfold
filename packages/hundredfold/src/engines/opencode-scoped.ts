@@ -103,7 +103,7 @@ export function scopedOpencodeEnv(base: Readonly<Record<string, string>>, dirs: 
  * The folder a scoped server's configuration home is linked from: `XDG_CONFIG_HOME` as `env` has it, else `~/.config`
  * (what opencode itself reads). An empty or relative value counts as unset, as it does for opencode.
  */
-export function realConfigHome(env: Readonly<Record<string, string | undefined>> = process.env): string {
+export function realConfigHome(env: NodeJS.ProcessEnv = process.env): string {
   const set = env.XDG_CONFIG_HOME;
   if (set && path.isAbsolute(set)) return set;
   return path.join(env.HOME || os.homedir(), ".config");
