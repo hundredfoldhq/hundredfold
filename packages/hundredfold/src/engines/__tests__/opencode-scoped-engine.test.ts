@@ -72,7 +72,7 @@ afterEach(async () => {
   for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("a department-scoped opencode turn", () => {
+describe.skipIf(process.platform === "win32")("a department-scoped opencode turn", () => {
   it("runs on its server, in the stage directory", async () => {
     const { bin } = fakeBin();
     const { engine, pool } = engineOn();
@@ -177,7 +177,7 @@ describe("a department-scoped opencode turn", () => {
   });
 });
 
-describe("a department-scoped session's terminal view", () => {
+describe.skipIf(process.platform === "win32")("a department-scoped session's terminal view", () => {
   it("attaches from the same folders its server started from, with discovery off and no inherited provider key", async () => {
     vi.stubEnv("OPENAI_API_KEY", "gateway-provider-key");
     vi.stubEnv("OPENCODE_CONFIG_DIR", "/operator/opencode");

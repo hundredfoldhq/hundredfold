@@ -23,10 +23,11 @@ export function substituteScoped(session: Session, remoteTarget: { remoteDepartm
 /** The structural half of "can this engine stand in": a scoped session takes claude, or opencode in server mode,
  *  and a remote one an engine that can also run on its host. A session that is both takes either, with
  *  the same conditions (a scoped opencode session on a host is staged and read back there, engines/opencode-server.ts).
+ *  A Windows gateway's own opencode is no stand-in either; one on a host is.
  *  Opencode in `run` mode is no stand-in for a scoped session: every turn on it is refused, so the chain would stop
  *  there instead of reaching the links after it. Availability is the caller's. */
 export function engineAllowedAsSubstitute(scope: { scoped: boolean; remote: boolean }, candidate: EngineName, config: ScopedEngineConfig): boolean {
-  return (!scope.scoped || scopedEngineUsable(candidate, config)) && (!scope.remote || engineSupportsRemote(candidate));
+  return (!scope.scoped || scopedEngineUsable(candidate, config, { remote: scope.remote })) && (!scope.remote || engineSupportsRemote(candidate));
 }
 
 /** An account's `fallbackModelMap`: the default account's lives under `engines.claude`. */

@@ -6,7 +6,7 @@ import { isLinkExhausted, isLinkSignedOut } from "../shared/fallback-chain-healt
 import {
   sessionFallbackTargetShapeError, parseStoredFallbackTarget, type StoredFallbackTarget,
 } from "../shared/session-fallback-config.js";
-import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed, scopedEngineUnusableReason } from "../shared/scoped-engines.js";
+import { SCOPED_ENGINES_PHRASE, SCOPED_OPENCODE_PLATFORM_PROBLEM, scopedEngineAllowed, scopedEngineUnusableReason, scopedUnusableWhile } from "../shared/scoped-engines.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { scopedDepartmentOf } from "../work-items/department-scope.js";
@@ -74,8 +74,8 @@ function targetName(target: StoredFallbackTarget): string {
 /** Why a stored fallback engine is no stand-in for a session of this scope. */
 function notAllowedWhy(scope: { scoped: boolean; remote: boolean }, engine: string, config: HundredfoldConfig): string {
   if (scope.scoped && !scopedEngineAllowed(engine)) return `this session is confined to a department, so its fallback must stay on ${SCOPED_ENGINES_PHRASE} (not "${engine}")`;
-  const mode = scope.scoped && !scope.remote ? scopedEngineUnusableReason(engine, config) : undefined;
-  return mode ? `this session is confined to a department, and ${mode}` : `this session runs on a remote host, and "${engine}" cannot run there`;
+  const reason = scope.scoped ? scopedEngineUnusableReason(engine, config, { remote: scope.remote }) : undefined;
+  return reason ? `this session is confined to a department, and ${reason}` : `this session runs on a remote host, and "${engine}" cannot run there`;
 }
 
 /** Why `target` is not one this session may have as its fallback, or null. Used when the choice is stored. */
@@ -115,7 +115,8 @@ export type TargetDecision = { choice: SubstituteChoice } | { reason: string };
 /** Why an engine is no stand-in for a scoped and/or remote session, as the chosen-target refusal says it. */
 function scopedOrRemoteWhy(scoped: boolean, remote: boolean, engine: string, config: HundredfoldConfig): string {
   if (scoped && !scopedEngineAllowed(engine)) return "is not allowed for a department-scoped session";
-  if (scoped && !remote && scopedEngineUnusableReason(engine, config)) return "is not usable by a department-scoped session while `engines.opencode.mode` is not `server`";
+  const reason = scoped ? scopedEngineUnusableReason(engine, config, { remote }) : undefined;
+  if (reason) return `is not usable by a department-scoped session${reason === SCOPED_OPENCODE_PLATFORM_PROBLEM ? " on a Windows gateway" : scopedUnusableWhile(reason)}`;
   return "cannot run on this session's remote host";
 }
 

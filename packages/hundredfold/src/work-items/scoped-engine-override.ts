@@ -1,5 +1,5 @@
-import { scopedEngineRefusal } from '../sessions/scoped-engine.js';
-import { SCOPED_ENGINES_PHRASE, scopedEngineUnusableReason, scopedEngineUsable, type ScopedEngineConfig } from '../shared/scoped-engines.js';
+import { departmentHasRemoteAgent, scopedEngineRefusal } from '../sessions/scoped-engine.js';
+import { SCOPED_ENGINES_PHRASE, scopedEngineUnusableReason, scopedEngineUsable, scopedUnusableWhile, type ScopedEngineConfig } from '../shared/scoped-engines.js';
 import { OPERATOR_ASSIGNEE } from './operator-assignee.js';
 import { departmentScope, scopeDepartmentOfItem } from './department-scope.js';
 import { getWorkItem } from './store.js';
@@ -16,7 +16,8 @@ import { getWorkItem } from './store.js';
  * `scopedEngineRefusal`, word for word: an open employee may hold a scoped
  * department's Todo and its sessions are not confined to those engines, so its override runs.
  * Only a Todo with no runner at all (unassigned, or the operator's) is judged by
- * its department, since whoever picks it up from there may be a scoped member.
+ * its department, since whoever picks it up from there may be a scoped member. On a Windows gateway such a Todo
+ * may still name opencode when a member runs on a remote host; whoever is then named to run it is judged again.
  */
 export function scopedOverrideRefusal(workItemId: string, engine: string | null | undefined, config: ScopedEngineConfig, employee?: string | null): string | null {
   if (!engine) return null;
@@ -26,9 +27,10 @@ export function scopedOverrideRefusal(workItemId: string, engine: string | null 
   if (runner && runner !== OPERATOR_ASSIGNEE) return scopedEngineRefusal(runner, engine, config);
   const department = scopeDepartmentOfItem(item, getWorkItem);
   if (!department || departmentScope(department) === 'open') return null;
-  if (scopedEngineUsable(engine, config)) return null;
-  const mode = scopedEngineUnusableReason(engine, config);
-  if (mode) return `Todo ${item.id} is in department "${department}", and ${mode}, so its engine override cannot be "${engine}" while \`engines.opencode.mode\` is not \`server\`. Name "claude" or no engine.`;
+  const where = { remote: departmentHasRemoteAgent(department) };
+  if (scopedEngineUsable(engine, config, where)) return null;
+  const reason = scopedEngineUnusableReason(engine, config, where);
+  if (reason) return `Todo ${item.id} is in department "${department}", and ${reason}, so its engine override cannot be "${engine}"${scopedUnusableWhile(reason)}. Name "claude" or no engine.`;
   return `Todo ${item.id} is in department "${department}", whose sessions run only on ${SCOPED_ENGINES_PHRASE}, `
     + `so its engine override cannot be "${engine}". Name "claude", "opencode" or no engine.`;
 }

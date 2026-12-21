@@ -32,6 +32,11 @@ describe("scopedOpencodeVersionProblem", () => {
     expect(scopedOpencodeVersionProblem(undefined)).toMatch(/did not report its version/);
     for (const version of ["1.19.0", "2.0.31", undefined]) expect(scopedOpencodeVersionProblem(version)).toContain("OpenCode 2 2.0.32 or newer");
   });
+
+  it("refuses a pre-release of the floor itself, which comes before the verified release, and keeps build metadata and later pre-releases", () => {
+    for (const version of ["2.0.32-beta.1", "2.0.32-0", "2.0.32-rc.1+build.5"]) expect(scopedOpencodeVersionProblem(version), version).toContain("is older than 2.0.32");
+    for (const version of ["2.0.32+build", "2.0.32+build-7", "2.0.33-beta.1", "2.1.0-dev"]) expect(scopedOpencodeVersionProblem(version), version).toBeUndefined();
+  });
 });
 
 describe("scopedOpencodeConfig", () => {
@@ -106,7 +111,8 @@ describe("scopedOpencodeEnv", () => {
   });
 });
 
-describe("the config farm", () => {
+// Folders, links, mode bits and uids are POSIX's; a Windows gateway runs no scoped opencode session of its own.
+describe.skipIf(process.platform === "win32")("the config farm", () => {
   const made: string[] = [];
   const tmp = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scoped-farm-"));

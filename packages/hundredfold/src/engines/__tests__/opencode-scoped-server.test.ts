@@ -94,7 +94,7 @@ afterEach(async () => {
   ids.length = 0;
 });
 
-describe("a scoped server's staging", () => {
+describe.skipIf(process.platform === "win32")("a scoped server's staging", () => {
   it("is given the stage directory's files by path, the MCP set it was handed, and an environment with discovery off", async () => {
     vi.stubEnv("OPENCODE_CONFIG_DIR", "/operator/opencode");
     vi.stubEnv("OPENCODE_PERMISSION", '{"*":"allow"}');
@@ -153,7 +153,7 @@ describe("a scoped server's staging", () => {
   });
 });
 
-describe("the read-back before a scoped server is used", () => {
+describe.skipIf(process.platform === "win32")("the read-back before a scoped server is used", () => {
   const refused = async (knobs: Record<string, string>): Promise<{ error: unknown; pool: OpencodeServerPool }> => {
     const stage = stageDir();
     const pool = newPool();
@@ -194,7 +194,7 @@ describe("the read-back before a scoped server is used", () => {
   });
 });
 
-describe("what a scoped server may run on", () => {
+describe.skipIf(process.platform === "win32")("what a scoped server may run on", () => {
   it("refuses an OpenCode 2 release below the verified one, and a 1.x one, with the reason", async () => {
     const stage = stageDir();
     const pool = newPool();
