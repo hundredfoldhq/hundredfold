@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HundredfoldConfig } from "../types.js";
 import type { ClaudeCredentialStatus } from "../claude-auth.js";
 
@@ -17,12 +17,13 @@ import type { ClaudeCredentialStatus } from "../claude-auth.js";
 const hoisted = vi.hoisted(() => ({
   discovered: { models: [] as { id: string; label: string; supportsEffort: boolean; effortLevels: string[] }[] } as { models: { id: string; label: string; supportsEffort: boolean; effortLevels: string[] }[]; authenticated?: boolean },
   status: { state: "access-expired" } as ClaudeCredentialStatus,
+  windows: new Map<string, number>(),
 }));
 
 vi.mock("../logger.js", () => ({ logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock("../resolve-bin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../resolve-bin.js")>()),
-  resolveBin: vi.fn(() => "claude"),
+  resolveBin: vi.fn((name: string, override?: string) => override?.trim() || name),
   isInstalled: vi.fn(() => true),
 }));
 vi.mock("../claude-models.js", async (importOriginal) => ({
@@ -30,6 +31,7 @@ vi.mock("../claude-models.js", async (importOriginal) => ({
   discoverClaudeEffortLevels: vi.fn(async () => []),
   discoverClaudeModels: vi.fn(async () => hoisted.discovered),
 }));
+vi.mock("../claude-context-windows.js", () => ({ learnedClaudeContextWindows: vi.fn(() => new Map(hoisted.windows)) }));
 vi.mock("../claude-auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../claude-auth.js")>()),
   readClaudeCredentialStatus: vi.fn(() => hoisted.status),
@@ -53,6 +55,7 @@ beforeEach(() => {
   setDiscoveredClaudeModelsForTest(null);
   hoisted.discovered = { models: [] };
   hoisted.status = { state: "access-expired" };
+  hoisted.windows = new Map();
   vi.mocked(logger.info).mockClear();
   vi.mocked(logger.warn).mockClear();
 });
@@ -67,10 +70,10 @@ describe("refreshClaudeModels", () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("asks the CLI at the configured binary, for the windows sessions have reported, never anything else", async () => {
+  it("asks the CLI at the configured binary, never anything else", async () => {
     hoisted.discovered = { models: [sonnet5], authenticated: true };
     await refreshClaudeModels(config);
-    expect(vi.mocked(discoverClaudeModels).mock.calls.at(-1)?.[0]).toMatchObject({ bin: "claude", contextWindows: expect.any(Map) });
+    expect(vi.mocked(discoverClaudeModels).mock.calls.at(-1)?.[0]).toEqual({ bin: "claude" });
   });
 
   it("serves a first catalog from a CLI that reports no account, and says so", async () => {
@@ -137,6 +140,80 @@ describe("refreshClaudeModels", () => {
     expect(discoverClaudeModels).toHaveBeenCalledTimes(1);
     await refreshClaudeModels(config);
     expect(discoverClaudeModels).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a reload that changes the binary", () => {
+  const withBin = (bin: string) => ({ ...config, engines: { ...config.engines, claude: { bin, model: "opus" } } }) as unknown as HundredfoldConfig;
+  const served = () => getModelRegistry(config).claude.models.map((m) => m.id);
+  const fromA = { id: "claude-from-a", label: "From A", supportsEffort: true, effortLevels: ["low"] };
+  const fromB = { id: "claude-from-b", label: "From B", supportsEffort: true, effortLevels: ["low"] };
+
+  it("asks the new binary even while the old one's read is running, and the old answer never lands over it", async () => {
+    let answerA!: (value: typeof hoisted.discovered) => void;
+    vi.mocked(discoverClaudeModels).mockClear();
+    vi.mocked(discoverClaudeModels)
+      .mockImplementationOnce(() => new Promise((resolve) => { answerA = resolve; }))
+      .mockImplementationOnce(async () => ({ models: [fromB], authenticated: true }));
+
+    const readA = refreshClaudeModels(withBin("/opt/a/claude"));
+    await vi.waitFor(() => expect(discoverClaudeModels).toHaveBeenCalledTimes(1));
+    const readB = refreshClaudeModels(withBin("/opt/b/claude"));
+    await readB;
+    expect(vi.mocked(discoverClaudeModels).mock.calls.map(([options]) => options.bin)).toEqual(["/opt/a/claude", "/opt/b/claude"]);
+    expect(served()).toContain("claude-from-b");
+
+    answerA({ models: [fromA], authenticated: true });
+    await readA;
+    expect(served()).toContain("claude-from-b");
+    expect(served()).not.toContain("claude-from-a");
+  });
+
+  it("still shares a read of the same binary", async () => {
+    hoisted.discovered = { models: [fromA], authenticated: true };
+    vi.mocked(discoverClaudeModels).mockClear();
+    await Promise.all([refreshClaudeModels(withBin("/opt/a/claude")), refreshClaudeModels(withBin("/opt/a/claude"))]);
+    expect(discoverClaudeModels).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("context windows sessions report", () => {
+  const windowOf = (id: string) => getModelRegistry(config).claude.models.find((m) => m.id === id)?.contextWindow;
+  const catalog = {
+    models: [
+      { id: "opus", label: "Opus 5.5", supportsEffort: true, effortLevels: ["low"] },
+      { id: "claude-opus-5-5", label: "Opus 5.5", supportsEffort: true, effortLevels: ["low"] },
+    ],
+    authenticated: true,
+    aliasTargets: { opus: "claude-opus-5-5" },
+  };
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("reach the registry without another catalogue discovery, an alias taking its target's", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    setDiscoveredClaudeModelsForTest(catalog);
+    expect(windowOf("opus")).toBeUndefined();
+
+    // A first session on the model reports its window; nothing rediscovers the catalogue.
+    hoisted.windows = new Map([["claude-opus-5-5", 1_000_000]]);
+    vi.advanceTimersByTime(31_000);
+    expect(windowOf("claude-opus-5-5")).toBe(1_000_000);
+    expect(windowOf("opus")).toBe(1_000_000);
+    expect(discoverClaudeModels).not.toHaveBeenCalledWith(expect.objectContaining({ contextWindows: expect.anything() }));
+  });
+
+  it("are read again at most every half minute, not on every registry read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { learnedClaudeContextWindows } = await import("../claude-context-windows.js");
+    setDiscoveredClaudeModelsForTest(catalog);
+    windowOf("opus");
+    vi.mocked(learnedClaudeContextWindows).mockClear();
+    for (let i = 0; i < 20; i++) windowOf("opus");
+    expect(learnedClaudeContextWindows).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(31_000);
+    windowOf("opus");
+    expect(learnedClaudeContextWindows).toHaveBeenCalledTimes(1);
   });
 });
 

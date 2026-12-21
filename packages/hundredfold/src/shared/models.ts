@@ -21,6 +21,7 @@ import { MUSECODE_EFFORT_LEVELS } from "./musecode-effort.js";
 import { buildMusecodeEntry } from "./musecode-registry.js";
 export { musecodeEngineOptions, musecodeModelCost, refreshMusecodeModels } from "./musecode-registry.js";
 import {
+  applyClaudeContextWindows,
   CLAUDE_FEATURED_ALIAS_IDS,
   discoverClaudeEffortLevels,
   discoverClaudeModels,
@@ -255,35 +256,45 @@ let discoveredHermesModels: HermesModelDiscovery | null = null;
 /**
  * Discover Claude's catalog by asking the Claude Code CLI. This is best-effort
  * and read-only: the CLI answers from its own login, the gateway never reads or
- * sends that token, and no Claude turn is started. Reads that overlap share one
- * CLI start. A CLI that cannot list its models, or answers signed out with
- * nothing but the aliases, leaves the catalog already in hand where it is: the
- * models did not stop existing because this read failed.
+ * sends that token, and no Claude turn is started. Reads of the same binary that
+ * overlap share one CLI start; a read of another binary (a reload that changed
+ * `engines.claude.bin`) starts its own, and the older read's answer is dropped
+ * rather than landing over it. A CLI that cannot list its models, or answers
+ * signed out with nothing but the aliases, leaves the catalog already in hand
+ * where it is: the models did not stop existing because this read failed.
  */
 export function refreshClaudeModels(config: HundredfoldConfig): Promise<void> {
-  claudeRefresh ??= readClaudeModels(config).finally(() => { claudeRefresh = null; });
-  return claudeRefresh;
+  const bin = engineAvailable(config, "claude") ? resolveBin("claude", engineBinOverride(config, "claude")) : "";
+  if (claudeRefresh?.bin === bin) return claudeRefresh.promise;
+  const read: ClaudeRead = { bin, promise: Promise.resolve() };
+  read.promise = readClaudeModels(bin, () => claudeRefresh === read)
+    .finally(() => { if (claudeRefresh === read) claudeRefresh = null; })
+    // Overtaken by a read of another binary: the caller waits for the catalog that read leaves, not this dropped one.
+    .then(() => (claudeRefresh && claudeRefresh !== read ? claudeRefresh.promise : undefined));
+  claudeRefresh = read;
+  return read.promise;
 }
 
-let claudeRefresh: Promise<void> | null = null;
+interface ClaudeRead { bin: string; promise: Promise<void> }
 
-async function readClaudeModels(config: HundredfoldConfig): Promise<void> {
-  if (!engineAvailable(config, "claude")) {
+/** The newest catalogue read, and the binary it asked. Only it may change the catalog. */
+let claudeRefresh: ClaudeRead | null = null;
+
+async function readClaudeModels(bin: string, current: () => boolean): Promise<void> {
+  if (!bin) {
     discoveredClaudeModels = null;
     discoveredClaudeEffortLevels = null;
     invalidateModelRegistry();
     return;
   }
   try {
-    const bin = resolveBin("claude", engineBinOverride(config, "claude"));
-    discoveredClaudeEffortLevels = await discoverClaudeEffortLevels(bin);
-    const discovered = await discoverClaudeModels({
-      bin,
-      effortLevels: discoveredClaudeEffortLevels.length > 0 ? discoveredClaudeEffortLevels : undefined,
-      contextWindows: learnedClaudeContextWindows(),
-    });
+    const effortLevels = await discoverClaudeEffortLevels(bin);
+    const discovered = await discoverClaudeModels({ bin, effortLevels: effortLevels.length > 0 ? effortLevels : undefined });
+    if (!current()) return;
+    discoveredClaudeEffortLevels = effortLevels;
     keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
+    if (!current()) return;
     logger.warn(`Claude model discovery failed: ${err instanceof Error ? err.message : err}; ${discoveredClaudeModels ? "keeping the last discovered catalog" : "using the offline alias catalog"}.`);
   } finally {
     invalidateModelRegistry();
@@ -308,6 +319,7 @@ function keepOrReplaceClaudeCatalog(discovered: ClaudeModelDiscovery): void {
 export function setDiscoveredClaudeModelsForTest(models: ClaudeModelDiscovery | null): void {
   discoveredClaudeModels = models;
   discoveredClaudeEffortLevels = null;
+  learnedWindows = null;
   invalidateModelRegistry();
 }
 
@@ -448,6 +460,25 @@ export async function refreshHermesModels(config: HundredfoldConfig): Promise<vo
 
 let cached: ModelRegistry | null = null;
 
+/** How often the context windows sessions have reported are read again. */
+const LEARNED_WINDOWS_TTL_MS = 30_000;
+let learnedWindows: { readAtMs: number; key: string; windows: Map<string, number> } | null = null;
+
+/**
+ * The context window of each Claude model as a session on it reported it, read at most every
+ * {@link LEARNED_WINDOWS_TTL_MS}. A change drops the cached registry, so a window a session reports for the first
+ * time reaches the context meter within that interval rather than at the next catalogue discovery.
+ */
+function syncLearnedClaudeWindows(): Map<string, number> {
+  const now = Date.now();
+  if (learnedWindows && now - learnedWindows.readAtMs < LEARNED_WINDOWS_TTL_MS) return learnedWindows.windows;
+  const windows = learnedClaudeContextWindows();
+  const key = JSON.stringify([...windows].sort(([a], [b]) => a.localeCompare(b)));
+  if (learnedWindows && learnedWindows.key !== key) cached = null;
+  learnedWindows = { readAtMs: now, key, windows };
+  return windows;
+}
+
 /** Clear the cached registry. Call on config reload / PUT /api/config. */
 export function invalidateModelRegistry(): void {
   cached = null;
@@ -479,6 +510,7 @@ export function syncInstalledEngines(config: HundredfoldConfig): void {
 /** Resolve the registry (cached). Pass the current config; cache is keyed by
  *  invalidation, not by config identity — call invalidateModelRegistry() to refresh. */
 export function getModelRegistry(config: HundredfoldConfig): ModelRegistry {
+  syncLearnedClaudeWindows();
   if (!cached) cached = buildRegistry(config);
   return cached;
 }
@@ -617,7 +649,8 @@ function buildClaudeEntry(
   const pinned = config.engines.claude?.model;
   const discovered = discoveredClaudeModels?.models.length ? discoveredClaudeModels : null;
   const base = discovered ?? knownClaudeModels(pinned, discoveredClaudeEffortLevels ?? undefined);
-  const merged = mergeDiscoveredModels(base.models, claudeBlock, { configuredOverridesDiscovered: false });
+  const windowed = applyClaudeContextWindows(base, learnedWindows?.windows ?? new Map());
+  const merged = mergeDiscoveredModels(windowed, claudeBlock, { configuredOverridesDiscovered: false });
   const models = resolveClaudeFeatured(merged, config.engines.claude?.featuredModels);
   const valid = (id?: string) => (id && models.some((m) => m.id === id) ? id : undefined);
   const defaultModel = valid(pinned) ?? valid(claudeBlock?.default) ?? valid(base.defaultModel) ?? models[0]?.id ?? synthEntry.defaultModel;

@@ -315,6 +315,8 @@ describe("a limit that lifted before its stated reset", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     mod.recordEngineUnavailable("claude", "usage limit", Math.floor(Date.now() / 1000) + 4 * 24 * 3600);
     mod.registerAccountRoster(() => [operator]);
+    // The clear needs a reading strictly newer than the record: asked in the same millisecond, it would not be.
+    await new Promise((resolve) => setTimeout(resolve, 10));
 
     await mod.collectEngineLimits(cfg(), { engine: "claude", fresh: true });
 

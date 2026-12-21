@@ -6,6 +6,7 @@ import {
   claudeFallbackCandidates,
   discoverClaudeModels,
   knownClaudeModels,
+  applyClaudeContextWindows,
   parseClaudeCliModels,
   parseClaudeEffortLevels,
 } from "../claude-models.js";
@@ -99,6 +100,14 @@ describe("parseClaudeCliModels", () => {
     expect(windowOf("haiku")).toBe(64_000);
     expect(windowOf("sonnet")).toBeUndefined();
     expect(windowOf("claude-opus-4-8")).toBeUndefined();
+  });
+
+  it("records what each alias resolved to, so a window learned later can be applied to it", () => {
+    const parsed = parseClaudeCliModels(CLI_REPLY);
+    const windowOf = (id: string) => applyClaudeContextWindows(parsed, new Map([["claude-opus-5-5", 1_000_000]])).find((m) => m.id === id)?.contextWindow;
+    expect(parsed.aliasTargets?.opus).toBe("claude-opus-5-5");
+    expect(windowOf("opus")).toBe(1_000_000);
+    expect(windowOf("sonnet")).toBeUndefined();
   });
 
   it("keeps the offline entry for a family the CLI does not list", () => {
