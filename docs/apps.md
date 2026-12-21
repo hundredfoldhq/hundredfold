@@ -334,7 +334,7 @@ export const commands = [{ id: 'start-next', title: 'Start next step', run: () =
 
 ### Icon and placement
 
-Draw `icon.svg` with a 24x24 `viewBox` in `currentColor`, so it follows the theme. It is cleaned before it is drawn, and one over 16 KB is not used. Without it, `meta.icon` names a glyph from the dashboard's icon set.
+Draw `icon.svg` with a 24x24 `viewBox` in `currentColor`, so it follows the theme. It is drawn as an image, so nothing in it runs or loads. An icon that uses `currentColor`, or names no colour, is drawn as one solid shape in the theme's colour: make cut-outs transparent, not white. One with its own colours keeps them. One over 16 KB, or that the browser cannot draw, is not used. Without it, `meta.icon` names a glyph from the dashboard's icon set.
 
 Where an app sits is the operator's choice, never the app's. It is set in Settings, or in `config.yaml`, where an app is `app:<id>`:
 

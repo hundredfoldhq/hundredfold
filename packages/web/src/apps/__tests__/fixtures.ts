@@ -20,3 +20,15 @@ export function appRow(id: string, over: Partial<AppRow> = {}): AppRow {
     ...over,
   }
 }
+
+/** jsdom loads no images: this one draws whatever ends as an SVG document does, and errors on the rest. */
+export class FakeImage {
+  onload: (() => void) | null = null
+  onerror: (() => void) | null = null
+  naturalWidth = 24
+  naturalHeight = 24
+  set src(url: string) {
+    const drawable = decodeURIComponent(url).trimEnd().endsWith('</svg>')
+    queueMicrotask(() => (drawable ? this.onload : this.onerror)?.())
+  }
+}

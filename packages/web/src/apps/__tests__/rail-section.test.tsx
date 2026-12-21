@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useCallback, useState } from 'react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { appRow } from './fixtures'
+import { appRow, FakeImage } from './fixtures'
 import type { AppRow } from '../types'
 
 // An app with a panel is a rail section, as Calendar is: pressing it opens the panel in the sidebar and pressing it
@@ -213,24 +213,24 @@ describe('lazy loading (FR-037)', () => {
 })
 
 describe('the app\'s icon', () => {
-  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor" data-mine="1"/><script>alert(1)</script></svg>'
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="currentColor"/></svg>'
 
-  it('draws the cleaned icon.svg on the rail in place of a named icon', async () => {
+  it('draws the app\'s icon.svg on the rail in place of a named icon', async () => {
+    vi.stubGlobal('Image', FakeImage)
     state.svg = SVG
     renderWorkspace([appRow('meal-prep', { name: 'Meal prep', hasPanel: true, icon: { svg: true } })])
     const item = await rail('Meal prep')
-    await waitFor(() => expect(item.querySelector('svg[data-app-icon="meal-prep"]')).not.toBeNull())
-    expect(item.querySelector('svg circle')).not.toBeNull()
-    expect(item.querySelector('script')).toBeNull()
+    await waitFor(() => expect(item.querySelector('span[data-app-icon="meal-prep"]')).not.toBeNull())
     expect(state.fetched).toContain('/api/apps/meal-prep/icon.svg')
   })
 
-  it('draws the named icon, or a puzzle piece, when there is no file or it is refused', async () => {
+  it('draws the named icon, or a puzzle piece, when there is no file or it cannot be drawn', async () => {
+    vi.stubGlobal('Image', FakeImage)
     state.svg = '<svg><not xml'
     renderWorkspace([appRow('meal-prep', { name: 'Meal prep', hasPanel: true, icon: { svg: true, name: 'clock' } })])
     const item = await rail('Meal prep')
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
-    expect(item.querySelector('svg[data-app-icon]')).toBeNull()
+    expect(item.querySelector('[data-app-icon]')).toBeNull()
     expect(item.querySelector('svg')).not.toBeNull()
   })
 })

@@ -1,14 +1,15 @@
-import { createElement, useEffect, useId, useSyncExternalStore, type ComponentType } from 'react'
+import { createElement, useEffect, useSyncExternalStore, type ComponentType, type CSSProperties } from 'react'
 import { lookupIcon, Puzzle, type IconComponent } from '@/components/ui/icon'
 import { authFetch } from '@/lib/auth'
-import { cleanSvgIcon, ICON_MAX_BYTES, renderIcon, type IconNode } from './svg-clean'
+import { cn } from '@/lib/utils'
+import { iconImage, type IconImage } from './icon-image'
 import type { AppRow } from './types'
 
 /**
- * An app's icon (FR-027): its own `icon.svg`, cleaned and drawn inline in `currentColor`, else the named icon from the
- * dashboard's set, else a puzzle piece. The file is fetched once per app and kept; a change to the app fetches it again.
+ * An app's icon (FR-027): its own `icon.svg`, drawn as a picture, else the named icon from the dashboard's set, else a
+ * puzzle piece. The file is fetched once per app and kept; a change to the app fetches it again.
  */
-type Entry = { state: 'loading' } | { state: 'ready'; icon: IconNode | null }
+type Entry = { state: 'loading' } | { state: 'ready'; image: IconImage | null }
 
 const entries = new Map<string, Entry>()
 const listeners = new Set<() => void>()
@@ -21,29 +22,25 @@ function settle(id: string, entry: Entry): void {
   for (const listener of [...listeners]) listener()
 }
 
-async function load(id: string): Promise<void> {
-  settle(id, { state: 'loading' })
-  try {
-    const response = await authFetch(`/api/apps/${encodeURIComponent(id)}/icon.svg`)
-    if (!response.ok) return settle(id, { state: 'ready', icon: null })
-    const source = await response.text()
-    settle(id, { state: 'ready', icon: source.length > ICON_MAX_BYTES * 4 ? null : cleanSvgIcon(source) })
-  } catch {
-    settle(id, { state: 'ready', icon: null })
-  }
+async function fetchIcon(id: string): Promise<IconImage | null> {
+  const response = await authFetch(`/api/apps/${encodeURIComponent(id)}/icon.svg`)
+  return response.ok ? iconImage(await response.text()) : null
+}
+
+async function read(id: string): Promise<void> {
+  settle(id, { state: 'ready', image: await fetchIcon(id) })
 }
 
 /** Asks for the icon once; a second ask while it is loading or kept does nothing. */
 export function ensureAppIcon(id: string): void {
-  if (!entries.has(id)) void load(id)
+  if (entries.has(id)) return
+  settle(id, { state: 'loading' })
+  void read(id).catch(() => settle(id, { state: 'ready', image: null }))
 }
 
 /** Reads the icon again, for an app that changed. The old drawing stays until the new one is there. */
 export function refreshAppIcon(id: string): void {
-  if (!entries.has(id)) return
-  void authFetch(`/api/apps/${encodeURIComponent(id)}/icon.svg`)
-    .then(async (response) => settle(id, { state: 'ready', icon: response.ok ? cleanSvgIcon(await response.text()) : null }))
-    .catch(() => undefined)
+  if (entries.has(id)) void read(id).catch(() => undefined)
 }
 
 /** For a change that names no app: every icon that has been asked for may be the one. */
@@ -60,15 +57,15 @@ function subscribe(listener: () => void): () => void {
   return () => void listeners.delete(listener)
 }
 
-/** The cleaned icon, or null while there is none (loading, absent, or refused). */
-export function useAppSvgIcon(id: string, wanted: boolean): IconNode | null {
+/** The app's picture, or null while there is none (loading, absent, or not drawable). */
+export function useAppIconImage(id: string, wanted: boolean): IconImage | null {
   useSyncExternalStore(subscribe, () => revision, () => 0)
   useEffect(() => {
     if (wanted) ensureAppIcon(id)
   }, [id, wanted])
   if (!wanted) return null
   const entry = entries.get(id)
-  return entry?.state === 'ready' ? entry.icon : null
+  return entry?.state === 'ready' ? entry.image : null
 }
 
 /** Test-only. */
@@ -78,7 +75,22 @@ export function clearAppIcons(): void {
   for (const listener of [...listeners]) listener()
 }
 
-interface GlyphProps { size?: number | string; className?: string }
+interface GlyphProps { size?: number | string; className?: string; style?: CSSProperties }
+
+/** Sized through a variable, so a caller's `size-*` class wins over it, as it does over a built-in icon's attributes. */
+const BOX = 'block shrink-0 w-[var(--app-icon-size)] h-[var(--app-icon-size)] pointer-events-none select-none'
+
+/** A themed picture masks a block of the current colour; any other is an image with its own colours. */
+function drawImage(id: string, image: IconImage, { size = 16, className, style, ...rest }: GlyphProps) {
+  const shared = { ...rest, className: cn(BOX, className), 'aria-hidden': true, 'data-slot': 'icon', 'data-app-icon': id }
+  const sized = { ...style, '--app-icon-size': typeof size === 'number' ? `${size}px` : size }
+  if (!image.themed) {
+    return createElement('img', { ...shared, src: image.url, alt: '', draggable: false, style: { ...sized, objectFit: 'contain' } })
+  }
+  const mask = `url("${image.url}") center / contain no-repeat`
+  // Kept out of forced-colour mode, which would repaint the background that is the drawing.
+  return createElement('span', { ...shared, style: { ...sized, backgroundColor: 'currentColor', forcedColorAdjust: 'none', mask, WebkitMask: mask } })
+}
 
 const components = new Map<string, IconComponent>()
 
@@ -91,11 +103,10 @@ export function appIconComponent(row: Pick<AppRow, 'id' | 'icon'>): IconComponen
   const kept = components.get(key)
   if (kept) return kept
   const fallback: IconComponent = (row.icon.name ? lookupIcon(row.icon.name) : undefined) ?? Puzzle
-  const component = function AppIconGlyph({ size = 16, className, ...rest }: GlyphProps) {
-    const prefix = `app-icon-${useId().replace(/[^A-Za-z0-9_-]/g, '')}-`
-    const icon = useAppSvgIcon(row.id, row.icon.svg)
-    if (!icon) return createElement(fallback as ComponentType<GlyphProps>, { size, className, ...rest })
-    return renderIcon(icon, size, prefix, { className, 'data-slot': 'icon', 'data-app-icon': row.id, ...rest })
+  const component = function AppIconGlyph(props: GlyphProps) {
+    const image = useAppIconImage(row.id, row.icon.svg)
+    if (image) return drawImage(row.id, image, props)
+    return createElement(fallback as ComponentType<GlyphProps>, { ...props, size: props.size ?? 16 })
   } as IconComponent
   components.set(key, component)
   return component

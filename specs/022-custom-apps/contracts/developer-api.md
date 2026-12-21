@@ -532,9 +532,12 @@ exports: default, Panel, server(6), search, commands(1), webhooks(1), background
 ```
 <instance home>/apps/meal-prep/
   app.tsx
-  icon.svg        optional: 24x24 viewBox, drawn in currentColor so it follows the theme; cleaned and capped at 16 KB
+  icon.svg        optional: 24x24 viewBox, drawn in currentColor so it follows the theme; capped at 16 KB
   SKILL.md        optional: instead of the skill export
 ```
+
+The icon is drawn as an image, so nothing in it runs or loads. One that uses `currentColor`, or names no colour, is drawn
+as one solid shape in the theme's colour: make cut-outs transparent, not white. One with its own colours keeps them.
 
 Placement is the operator's, never the app's: an app cannot put itself on the bottom bar or reorder the sidebar. It lives
 in `config.yaml`, and Settings edits the same keys:
@@ -566,7 +569,7 @@ disabled apps answer 404 alike wherever the app's code would run (call, shared, 
 | `POST /api/apps/<id>/enabled` | any | `{ enabled: boolean }` | `200 AppRow` |
 | `GET /api/apps/<id>/client.js?build=<hash>` | any | | the browser half, `text/javascript`, cacheable by `build` |
 | `GET /api/apps/<id>/assets/<path>` | any | | a file under the app's `assets/` |
-| `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard cleans it before drawing it; 404 when absent or oversize |
+| `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard draws it as an image; 404 when absent or oversize |
 | `GET /api/apps/<id>/shared` (WebSocket) | any | | `{ type: 'snapshot', version, data: { [key]: { kind, value } } }`, then one `SharedChange` per change |
 | `GET /api/apps/<id>/shared/<key>` | any | | `{ key, kind, value, version }` |
 | `POST /api/apps/<id>/shared/<key>` | any | one op: `{ op: 'set', value }`, `{ op: 'push', item }`, `{ op: 'update', id, patch }`, `{ op: 'remove', id }`, `{ op: 'move', id, toIndex }`, `{ op: 'clear' }`, `{ op: 'mapSet', mapKey, value }`, `{ op: 'mapDelete', mapKey }` | `200 { version, item? }` (`item` for `push` and `update`); `409` kind mismatch; `413` past the size cap |
