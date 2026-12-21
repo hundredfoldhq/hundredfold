@@ -8,7 +8,7 @@ const executablePath = process.env.HUNDREDFOLD_VERIFY_CHROMIUM
 
 export default defineConfig({
   testDir: './e2e/pdf-viewer',
-  testMatch: ['pdf-viewer.spec.ts'],
+  testMatch: ['pdf-viewer.spec.ts', 'files-tab-thumbnails.spec.ts'],
   fullyParallel: false,
   workers: 1,
   retries: 0,

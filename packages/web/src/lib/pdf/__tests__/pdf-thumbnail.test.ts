@@ -56,32 +56,32 @@ afterEach(() => {
 })
 
 describe('drawing the first page', () => {
-  it('draws page 1 at the tile\'s width at the device ratio capped at 2, ends the document, and returns an object URL', async () => {
+  it('draws page 1 at the card\'s width at the device ratio capped at 2, ends the document, and returns an object URL', async () => {
     const result = pdfThumbnail(source('a'), 208, new AbortController().signal)
     await flush()
     expect(opened).toHaveLength(1)
     expect(opened[0].source).toEqual(source('a'))
     const [{ viewport }] = opened[0].render.mock.calls[0] as unknown as [{ viewport: { width: number } }]
     expect(viewport.width).toBeCloseTo(416, 0)
-    // Cropped to the top of the page: no taller than it is wide.
-    expect(canvases).toEqual([{ width: 416, height: 416 }])
+    // Cropped to the top of the page: no taller than a landscape card is.
+    expect(canvases).toEqual([{ width: 416, height: 270 }])
     opened[0].finish()
     await expect(result).resolves.toBe('blob:thumb')
     expect(made[0].width).toBe(0)
     expect(opened[0].destroy).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the whole of a wide page, and crops a very tall one to a square', async () => {
-    documentWith(792, 612)
+  it('keeps the whole of a short page, and crops a tall one to a card\'s height', async () => {
+    documentWith(792, 400)
     const wide = pdfThumbnail(source('w'), 200, new AbortController().signal)
     await flush()
-    expect(canvases.at(-1)).toEqual({ width: 400, height: 309 })
+    expect(canvases.at(-1)).toEqual({ width: 400, height: 202 })
     opened[0].finish()
     await wide
     documentWith(100, 5000)
     const tall = pdfThumbnail(source('t'), 200, new AbortController().signal)
     await flush()
-    expect(canvases.at(-1)).toEqual({ width: 400, height: 400 })
+    expect(canvases.at(-1)).toEqual({ width: 400, height: 260 })
     opened[1].finish()
     await tall
   })

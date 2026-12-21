@@ -11,8 +11,8 @@ import type { PdfSource } from "@/lib/pdf/range-transport"
 
 const abortError = (): DOMException => new DOMException("The thumbnail was cancelled", "AbortError")
 
-/** A thumbnail is the top of the page and no more than this many times as tall as it is wide: a tile shows a landscape box's worth of it. */
-const MAX_HEIGHT_OVER_WIDTH = 1
+/** A thumbnail is the top of the page and no more than this many times as tall as it is wide: a card shows a landscape box's worth of it. */
+const MAX_HEIGHT_OVER_WIDTH = 0.65
 
 interface Job {
   run: () => Promise<string>

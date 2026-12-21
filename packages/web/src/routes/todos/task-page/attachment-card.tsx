@@ -1,14 +1,16 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react"
+import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react"
 import { Download } from "@/components/ui/icon"
 import { FileTypeIcon } from "@/lib/file-type-icon"
 import { api, type WorkItemAttachmentWire } from "@/lib/api"
 import { gatewayFileRef } from "@/lib/gateway-file"
+import { gatewayFileKind } from "@/lib/gateway-file-kind"
+import { usePdfThumbnail } from "@/lib/pdf/use-pdf-thumbnail"
 import { canSaveFiles, saveGatewayFile } from "@/lib/save-gateway-file"
 import { AttachmentTile, type AttachmentPreview } from "./attachment-preview"
 
 /* One file of the Files tab: a full-width rounded card that is the preview of the file itself. A picture or video
- * fills the card; any other file shows its type until a first-page preview exists for it (the PDF thumbnail slots
- * in here, as `previewable`). The title sits over the top edge, the size and where the file came from over the
+ * fills the card; a PDF shows its first page once drawn (its type until then, and for good if it cannot be); any other
+ * file shows its type. The title sits over the top edge, the size and where the file came from over the
  * bottom, and Save and Remove are buttons laid over the corner, always drawn (a hover-only control does not exist
  * on a phone). A plain tap anywhere else on the card opens the file in the app's viewer.
  *
@@ -57,14 +59,14 @@ interface CardProps {
   previewable: boolean
   /** A plain tap on a file without a picture: its link, opening the viewer. */
   open: (event: MouseEvent<HTMLAnchorElement>) => void
-  remove: ReactNode
+  /** The corner button, drawn for a picture or for the plain type surface behind it. */
+  remove: (onPicture: boolean) => ReactNode
   /** "From a comment", or nothing for a file on the Todo itself. */
-  source: ReactNode
+  source: (onPicture: boolean) => ReactNode
 }
 
-/** The card's face: the picture (a tile that opens the viewer), or the file's type as a link that does. */
-function CardFace({ attachment, preview, gallery, previewable, open }: Omit<CardProps, "remove" | "source">) {
-  if (previewable) return <AttachmentTile attachment={attachment} preview={preview} gallery={gallery} fill />
+/** The file's type as a link that opens it in the viewer: the face of any file with no picture, and of a PDF until its first page is drawn (or for good if it cannot be). */
+function TypeFace({ attachment, open }: Pick<CardProps, "attachment" | "open">) {
   return (
     <a
       href={api.workItemAttachmentUrl(attachment.workItemId, attachment.id)}
@@ -80,27 +82,71 @@ function CardFace({ attachment, preview, gallery, previewable, open }: Omit<Card
   )
 }
 
+/** A PDF is previewed by page 1, drawn here when the card is near the screen. Drawn, it is the picture of the card; until then, or if it cannot be drawn, the card keeps its type face. */
+function PdfCardFace({ attachment, open, page }: Pick<CardProps, "attachment" | "open"> & { page: PdfPage }) {
+  if (page.status !== "ready") return <TypeFace attachment={attachment} open={open} />
+  return (
+    <a
+      href={api.workItemAttachmentUrl(attachment.workItemId, attachment.id)}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={open}
+      data-testid={`attachment-chip-${attachment.id}`}
+      aria-label={`Open ${attachment.filename}`}
+      className="focus-outline block h-full w-full bg-white outline-none"
+    >
+      <img
+        src={page.src}
+        alt=""
+        data-testid={`attachment-pdf-thumb-${attachment.id}`}
+        decoding="async"
+        draggable={false}
+        className="block h-full w-full object-cover object-top"
+      />
+    </a>
+  )
+}
+
+type PdfPage = ReturnType<typeof usePdfThumbnail>
+
+/** The card's width on a desktop column, drawn at when the card cannot be measured. */
+const PDF_FALLBACK_WIDTH = 640
+
+/** The card's face: the picture (a tile that opens the viewer), a PDF's first page, or the file's type as a link that opens the viewer. */
+function CardFace({ attachment, preview, gallery, previewable, open, page }: Omit<CardProps, "remove" | "source"> & { page: PdfPage | null }) {
+  if (page) return <PdfCardFace attachment={attachment} open={open} page={page} />
+  if (previewable) return <AttachmentTile attachment={attachment} preview={preview} gallery={gallery} fill />
+  return <TypeFace attachment={attachment} open={open} />
+}
+
 export function AttachmentCard(props: CardProps) {
   const { attachment, previewable, remove, source } = props
+  const card = useRef<HTMLLIElement>(null)
+  const pdf = gatewayFileKind(attachment.mime, attachment.filename) === "pdf"
+  // The card is watched and measured, so the page is drawn at the card's own width and only once it is near the screen.
+  const page = usePdfThumbnail({ enabled: pdf, url: api.workItemAttachmentUrl(attachment.workItemId, attachment.id), size: attachment.bytes, target: card, fallbackWidth: PDF_FALLBACK_WIDTH })
+  const onPicture = previewable || (pdf && page.status === "ready")
   return (
     <li
+      ref={card}
       data-testid={`attachment-row-${attachment.id}`}
+      data-pdf-thumbnail={pdf ? page.status : undefined}
       className="relative aspect-[1.618/1] w-full min-w-0 overflow-hidden rounded-[16px] bg-[var(--fill-tertiary)] shadow-[var(--shadow-ambient)] min-[701px]:max-h-[380px]"
     >
-      <CardFace {...props} />
-      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 p-2 pl-3.5 ${previewable ? "bg-gradient-to-b from-[var(--scrim)] to-transparent" : ""}`}>
+      <CardFace {...props} page={pdf ? page : null} />
+      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 p-2 pl-3.5 ${onPicture ? "bg-gradient-to-b from-[var(--scrim)] to-transparent" : ""}`}>
         <span
           data-testid={`attachment-title-${attachment.id}`}
-          className={`min-w-0 flex-1 pt-1.5 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere] ${previewable ? "text-white" : "text-[var(--text-primary)]"}`}
+          className={`min-w-0 flex-1 pt-1.5 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere] ${onPicture ? "text-white" : "text-[var(--text-primary)]"}`}
         >
           {attachment.filename}
         </span>
-        <SaveControl attachment={attachment} onPicture={previewable} />
-        {remove}
+        <SaveControl attachment={attachment} onPicture={onPicture} />
+        {remove(onPicture)}
       </div>
-      <div className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end gap-3 px-3.5 pb-2.5 pt-8 text-[11.5px] ${previewable ? "bg-gradient-to-t from-[var(--scrim)] to-transparent text-white" : "text-[var(--text-tertiary)]"}`}>
+      <div className={`pointer-events-none absolute inset-x-0 bottom-0 flex items-end gap-3 px-3.5 pb-2.5 pt-8 text-[11.5px] ${onPicture ? "bg-gradient-to-t from-[var(--scrim)] to-transparent text-white" : "text-[var(--text-tertiary)]"}`}>
         <span data-testid={`attachment-size-${attachment.id}`}>{formatBytes(attachment.bytes)}</span>
-        <span className="pointer-events-auto">{source}</span>
+        <span className="pointer-events-auto">{source(onPicture)}</span>
       </div>
     </li>
   )

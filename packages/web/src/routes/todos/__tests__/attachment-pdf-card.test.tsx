@@ -7,11 +7,10 @@ import { ViewTabOpenContext, type OpenViewTab } from "@/components/chat/file-ope
 import { galleryOf } from "@/lib/gateway-gallery"
 import { clearThumbnailCache, thumbnailCacheSize } from "@/lib/pdf/pdf-thumbnail-cache"
 import { AttachmentsSection } from "../task-page/attachments"
-import { AttachmentChips } from "../task-page/comment-attachments"
 
-/* A PDF in the Files tab is previewed by its first page, drawn by the client: the tile shows the file-type icon in its
- * own box while the page loads, the page itself once drawn, and drops out of the strip (the row keeps its icon) when it
- * cannot be drawn. It starts only when the tile is on screen. The drawing itself is tested in lib/pdf. */
+/* A PDF in the Files tab is previewed by its first page, drawn by the client: its card shows the file-type face while the
+ * page loads, the page itself once drawn, and keeps the file-type face when it cannot be drawn. It starts only when the card
+ * is near the screen. The drawing itself is tested in lib/pdf. */
 
 vi.mock("@/hooks/use-todo-capabilities", () => ({ useTodoCapabilities: () => ({ attach: true, operatorControls: true }) }))
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -56,7 +55,7 @@ function sight(element: Element, isIntersecting: boolean) {
 
 const flush = () => act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, 0)) })
 
-function strip(attachments: WorkItemAttachmentWire[], layout: OpenViewTab | null = null) {
+function showFiles(attachments: WorkItemAttachmentWire[], layout: OpenViewTab | null = null) {
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   return render(
     <MemoryRouter>
@@ -80,106 +79,122 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("a PDF's preview tile", () => {
-  it("is in the strip with the file-type icon in the tile's own box, and draws nothing until the tile is on screen", () => {
-    strip([doc, shot])
-    const tile = screen.getByTestId(`attachment-tile-${doc.id}`)
-    expect(within(screen.getByTestId("attachment-previews")).getAllByRole("button", { name: /^Preview / })).toHaveLength(2)
-    expect(tile.dataset.pdfThumbnail).toBe("pending")
-    expect(tile.querySelector("img")).toBeNull()
-    const loading = tile.firstElementChild!
-    expect(loading.className).toContain("aspect-[1.618/1]")
-    expect(loading.querySelector("svg")).toBeTruthy()
+const card = (item: WorkItemAttachmentWire) => screen.getByTestId(`attachment-row-${item.id}`)
+const pageOf = (item: WorkItemAttachmentWire) => screen.queryByTestId(`attachment-pdf-thumb-${item.id}`)
+
+describe("a PDF's card", () => {
+  it("shows the file-type face and draws nothing until the card is near the screen", () => {
+    showFiles([doc, shot])
+    expect(within(card(doc)).getByTestId(`attachment-chip-${doc.id}`).querySelector("svg")).toBeTruthy()
+    expect(pageOf(doc)).toBeNull()
+    expect(screen.queryByTestId(`attachment-tile-${doc.id}`)).toBeNull()
     expect(renderer.pdfThumbnail).not.toHaveBeenCalled()
-    // The image does not ask the gateway for a thumbnail of its own.
-    expect(watching.map((entry) => entry.options)).toEqual([{ rootMargin: "200px" }])
+    // The PDF's card is watched, with a margin so the page is ready as it scrolls in; the picture's tile is not a PDF.
+    expect(watching.map((entry) => [entry.element, entry.options])).toEqual([[card(doc), { rootMargin: "200px" }]])
   })
 
-  it("asks for page 1 by the attachment's address and size, with no range support assumed, when it comes on screen", async () => {
+  it("asks for page 1 by the attachment's address and size, with no range support assumed, when the card comes near", async () => {
     renderer.pdfThumbnail.mockResolvedValue("blob:page-1")
-    strip([doc])
-    const tile = screen.getByTestId(`attachment-tile-${doc.id}`)
-    sight(tile, true)
+    showFiles([doc])
+    sight(card(doc), true)
     await flush()
     expect(renderer.pdfThumbnail).toHaveBeenCalledTimes(1)
     const [source, width, signal] = renderer.pdfThumbnail.mock.calls[0]
     expect(source).toEqual({ url: urlOf(doc), size: 123_456, ranges: null })
-    expect(width).toBe(208)
+    // A card that cannot be measured (jsdom) is drawn at a desktop column's width.
+    expect(width).toBe(640)
     expect(signal.aborted).toBe(false)
-    const image = tile.querySelector("img")!
+    const image = pageOf(doc)!
     expect(image.getAttribute("src")).toBe("blob:page-1")
-    // The top of page 1, the way a document thumbnail reads, in the same box the icon had.
+    // The top of page 1, filling the card the way a document thumbnail reads.
     expect(image.className).toContain("object-cover")
     expect(image.className).toContain("object-top")
-    expect(image.className).toContain("aspect-[1.618/1]")
-    expect(tile.dataset.pdfThumbnail).toBe("ready")
+    expect(image.className).toContain("h-full")
+    expect(image.getAttribute("alt")).toBe("")
   })
 
-  it("drops out of the strip, and keeps its row and the row's icon, when the page cannot be drawn", async () => {
+  it("draws at the card's measured width", async () => {
+    renderer.pdfThumbnail.mockResolvedValue("blob:page-1")
+    showFiles([doc])
+    vi.spyOn(card(doc), "getBoundingClientRect").mockReturnValue({ width: 347.5 } as DOMRect)
+    sight(card(doc), true)
+    await flush()
+    expect(renderer.pdfThumbnail.mock.calls[0][1]).toBe(347.5)
+  })
+
+  it("keeps its title, size, Save and Remove over the page, in the light-on-picture tone", async () => {
+    renderer.pdfThumbnail.mockResolvedValue("blob:page-1")
+    showFiles([doc])
+    const before = within(card(doc)).getByTestId(`attachment-title-${doc.id}`).className
+    expect(before).toContain("text-[var(--text-primary)]")
+    sight(card(doc), true)
+    await flush()
+    expect(within(card(doc)).getByTestId(`attachment-title-${doc.id}`).className).toContain("text-white")
+    expect(within(card(doc)).getByTestId(`attachment-title-${doc.id}`).textContent).toBe("plan.pdf")
+    expect(within(card(doc)).getByTestId(`attachment-size-${doc.id}`).textContent).toBe("121 KB")
+    expect(within(card(doc)).getByRole("button", { name: "Remove plan.pdf" }).className).toContain("text-white")
+  })
+
+  it("keeps its card, with the file-type face, title and Save, when the page cannot be drawn", async () => {
     renderer.pdfThumbnail.mockRejectedValueOnce(Object.assign(new Error("locked"), { name: "PasswordException" })).mockResolvedValue("blob:ok")
-    strip([doc, other])
-    sight(screen.getByTestId(`attachment-tile-${doc.id}`), true)
+    showFiles([doc, other])
+    sight(card(doc), true)
     await flush()
-    expect(screen.queryByTestId(`attachment-tile-${doc.id}`)).toBeNull()
-    expect(screen.getByTestId(`attachment-tile-${other.id}`)).toBeTruthy()
-    const row = screen.getByTestId(`attachment-row-${doc.id}`)
-    expect(row.querySelector("svg")).toBeTruthy()
-    expect(within(row).getByTestId(`attachment-chip-${doc.id}`).textContent).toBe("plan.pdf")
-  })
-
-  it("drops out of the strip, leaving no strip at all, when it was the only preview", async () => {
-    renderer.pdfThumbnail.mockRejectedValue(new Error("damaged"))
-    strip([doc])
-    sight(screen.getByTestId(`attachment-tile-${doc.id}`), true)
+    expect(pageOf(doc)).toBeNull()
+    const face = within(card(doc)).getByTestId(`attachment-chip-${doc.id}`)
+    expect(face.querySelector("svg")).toBeTruthy()
+    expect(within(card(doc)).getByTestId(`attachment-title-${doc.id}`).textContent).toBe("plan.pdf")
+    expect(within(card(doc)).getByRole("button", { name: "Download plan.pdf" })).toBeTruthy()
+    // The other PDF is unaffected.
+    sight(card(other), true)
     await flush()
-    expect(screen.queryByTestId("attachment-previews")).toBeNull()
-    expect(screen.getByTestId(`attachment-row-${doc.id}`)).toBeTruthy()
+    expect(pageOf(other)!.getAttribute("src")).toBe("blob:ok")
   })
 
   it("remembers a failure: showing the file again does not fetch it again", async () => {
     renderer.pdfThumbnail.mockRejectedValue(new Error("damaged"))
-    const first = strip([doc])
-    sight(screen.getByTestId(`attachment-tile-${doc.id}`), true)
+    const first = showFiles([doc])
+    sight(card(doc), true)
     await flush()
     first.unmount()
-    strip([doc])
+    showFiles([doc])
     await flush()
     expect(renderer.pdfThumbnail).toHaveBeenCalledTimes(1)
-    expect(screen.queryByTestId(`attachment-tile-${doc.id}`)).toBeNull()
+    expect(pageOf(doc)).toBeNull()
+    expect(screen.getByTestId(`attachment-chip-${doc.id}`)).toBeTruthy()
   })
 
-  it("shows a drawn page again from the cache, without drawing it, and keeps it while the tile is shown", async () => {
+  it("shows a drawn page again from the cache, without drawing it, and keeps it while the card is shown", async () => {
     renderer.pdfThumbnail.mockResolvedValue("blob:page-1")
-    const first = strip([doc])
-    sight(screen.getByTestId(`attachment-tile-${doc.id}`), true)
+    const first = showFiles([doc])
+    sight(card(doc), true)
     await flush()
     first.unmount()
-    strip([doc])
-    expect(screen.getByTestId(`attachment-tile-${doc.id}`).querySelector("img")!.getAttribute("src")).toBe("blob:page-1")
+    showFiles([doc])
+    expect(pageOf(doc)!.getAttribute("src")).toBe("blob:page-1")
     expect(renderer.pdfThumbnail).toHaveBeenCalledTimes(1)
     expect(thumbnailCacheSize()).toBe(1)
   })
 
-  it("is stopped when the tile leaves the screen before it starts, and tried again when it returns", async () => {
+  it("is stopped when the card leaves the screen before it starts, and tried again when it returns", async () => {
     renderer.pdfThumbnail.mockReturnValue(new Promise(() => {}))
-    strip([doc])
-    const tile = screen.getByTestId(`attachment-tile-${doc.id}`)
-    sight(tile, true)
+    showFiles([doc])
+    sight(card(doc), true)
     await flush()
     const signal = renderer.pdfThumbnail.mock.calls[0][2] as AbortSignal
-    sight(tile, false)
+    sight(card(doc), false)
     expect(signal.aborted).toBe(true)
-    sight(tile, true)
+    sight(card(doc), true)
     await flush()
     expect(renderer.pdfThumbnail).toHaveBeenCalledTimes(2)
     expect((renderer.pdfThumbnail.mock.calls[1][2] as AbortSignal).aborted).toBe(false)
   })
 
-  it("is stopped when the tile unmounts, and a result that arrives after is not kept", async () => {
+  it("is stopped when the card unmounts, and a result that arrives after is not kept", async () => {
     let finish: (url: string) => void = () => {}
     renderer.pdfThumbnail.mockReturnValue(new Promise<string>((resolve) => { finish = resolve }))
-    const view = strip([doc])
-    sight(screen.getByTestId(`attachment-tile-${doc.id}`), true)
+    const view = showFiles([doc])
+    sight(card(doc), true)
     await flush()
     const signal = renderer.pdfThumbnail.mock.calls[0][2] as AbortSignal
     view.unmount()
@@ -189,48 +204,37 @@ describe("a PDF's preview tile", () => {
     expect(thumbnailCacheSize()).toBe(0)
   })
 
-  it("does not draw where there is no IntersectionObserver, and keeps the icon", async () => {
+  it("does not draw where there is no IntersectionObserver, and keeps the file-type face", async () => {
     vi.stubGlobal("IntersectionObserver", undefined)
-    strip([doc])
+    showFiles([doc])
     await flush()
     expect(renderer.pdfThumbnail).not.toHaveBeenCalled()
-    expect(screen.getByTestId(`attachment-tile-${doc.id}`).dataset.pdfThumbnail).toBe("pending")
+    expect(pageOf(doc)).toBeNull()
+    expect(screen.getByTestId(`attachment-chip-${doc.id}`)).toBeTruthy()
   })
 
-  it("opens the viewer for that PDF alone: the tap files no gallery, and the pictures beside it keep theirs", () => {
+  it("opens the viewer for that PDF alone, before and after the page is drawn: the pictures beside it keep their gallery", async () => {
+    renderer.pdfThumbnail.mockResolvedValue("blob:page-1")
     const opened: string[] = []
     const layout = vi.fn<OpenViewTab>((file) => { opened.push(file.url); return true })
     const twin = wire("wia_000000000004", "twin.png", "image/png")
-    strip([shot, doc, twin], layout)
+    showFiles([shot, doc, twin], layout)
     fireEvent.click(screen.getByTestId(`attachment-tile-${shot.id}`))
-    fireEvent.click(screen.getByTestId(`attachment-tile-${doc.id}`))
-    expect(opened).toEqual([urlOf(shot), urlOf(doc)])
+    fireEvent.click(screen.getByTestId(`attachment-chip-${doc.id}`))
+    sight(card(doc), true)
+    await flush()
+    fireEvent.click(screen.getByTestId(`attachment-chip-${doc.id}`))
+    expect(opened).toEqual([urlOf(shot), urlOf(doc), urlOf(doc)])
     expect(galleryOf({ url: urlOf(shot), name: "shot.png" }).map((file) => file.url)).toEqual([urlOf(shot), urlOf(twin)])
     expect(galleryOf({ url: urlOf(doc), name: "plan.pdf" }).map((file) => file.url)).toEqual([urlOf(doc)])
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 
-  it("opens nothing in a modal where there is no viewer to open it in", () => {
-    strip([doc])
-    fireEvent.click(screen.getByTestId(`attachment-tile-${doc.id}`))
+  it("is a link to the file where there is no viewer to open it in, and opens no modal", () => {
+    showFiles([doc])
+    const link = screen.getByTestId(`attachment-chip-${doc.id}`)
+    expect(link.tagName).toBe("A")
+    expect(link.getAttribute("href")).toBe(urlOf(doc))
     expect(screen.queryByRole("dialog")).toBeNull()
-  })
-})
-
-describe("a PDF in a comment", () => {
-  it("is a dense tile of the same kind, a fixed 70 px high, and drops to its file chip when it cannot be drawn", async () => {
-    renderer.pdfThumbnail.mockRejectedValue(new Error("damaged"))
-    const inComment = wire("wia_000000000009", "plan.pdf", "application/pdf", { commentId: "wic_0a1b2c3d4e5f" })
-    render(<MemoryRouter><AttachmentChips attachments={[inComment]} workItemId="TSK-1" /></MemoryRouter>)
-    const tile = screen.getByTestId(`comment-attachment-${inComment.id}`)
-    expect(tile.tagName).toBe("BUTTON")
-    expect(tile.firstElementChild!.className).toContain("h-[70px]")
-    expect(tile.parentElement!.className).toContain("w-[118px]")
-    sight(tile, true)
-    await flush()
-    expect(renderer.pdfThumbnail.mock.calls[0][1]).toBe(118)
-    const chip = screen.getByTestId(`comment-attachment-${inComment.id}`)
-    expect(chip.tagName).toBe("A")
-    expect(chip.textContent).toContain("plan.pdf")
   })
 })

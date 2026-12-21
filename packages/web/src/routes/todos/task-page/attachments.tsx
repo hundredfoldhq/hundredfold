@@ -133,17 +133,16 @@ export function AttachmentsSection({
 
   // One file, one full-width card: the file's own preview with its whole name, size and source over it.
   const renderCard = (attachment: WorkItemAttachmentWire) => {
-    const hasPicture = preview.canPreview(attachment)
     return (
       <AttachmentCard
         key={attachment.id}
         attachment={attachment}
         preview={preview}
         gallery={previewable}
-        previewable={hasPicture}
+        previewable={preview.canPreview(attachment)}
         open={(event) => openAttachment(attachment, event)}
-        remove={removeButton(attachment, hasPicture ? "picture" : "surface")}
-        source={commentLink(attachment, hasPicture)}
+        remove={(onPicture) => removeButton(attachment, onPicture ? "picture" : "surface")}
+        source={(onPicture) => commentLink(attachment, onPicture)}
       />
     )
   }
