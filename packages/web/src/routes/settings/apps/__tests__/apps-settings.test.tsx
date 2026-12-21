@@ -140,6 +140,19 @@ describe('an app\'s settings form', () => {
     expect(await within(form).findByRole('status')).toHaveProperty('textContent', 'Saved')
   })
 
+  it('still says it saved once the stored values have changed, and takes up the new ones', async () => {
+    const next = { ...SETTINGS, values: { ...SETTINGS.values, batch: 12 } }
+    api.saveSettings.mockResolvedValue(next)
+    const form = await openForm()
+    fireEvent.change(within(form).getByLabelText(/Batch size/), { target: { value: '12' } })
+    fireEvent.change(within(form).getByLabelText(/API token/), { target: { value: 'new-token' } })
+    fireEvent.click(within(form).getByRole('button', { name: 'Save settings' }))
+    expect(await within(form).findByRole('status')).toHaveProperty('textContent', 'Saved')
+    expect((within(form).getByLabelText(/Batch size/) as HTMLInputElement).value).toBe('12')
+    expect((within(form).getByLabelText(/API token/) as HTMLInputElement).value).toBe('')
+    expect(screen.getByTestId('app-settings-meal-prep')).toBe(form)
+  })
+
   it('sends a secret only when one is typed', async () => {
     api.saveSettings.mockResolvedValue(SETTINGS)
     const form = await openForm()

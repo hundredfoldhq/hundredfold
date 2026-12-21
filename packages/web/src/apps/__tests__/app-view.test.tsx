@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { forwardRef, lazy, memo } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppView } from '../app-view'
@@ -103,6 +104,16 @@ describe('AppView', () => {
     expect(await screen.findByText('panel')).toBeTruthy()
   })
 
+  it.each([
+    ['memo', () => memo(() => <p>wrapped view</p>)],
+    ['forwardRef', () => forwardRef<HTMLParagraphElement>((_props, ref) => <p ref={ref}>wrapped view</p>)],
+    ['lazy', () => lazy(async () => ({ default: () => <p>wrapped view</p> }))],
+  ])('draws a view wrapped in %s', async (_name, wrap) => {
+    loads.modules.set('meal-prep@b1', { default: wrap() })
+    await mountAndRead(<AppView appId="meal-prep" part="page" />)
+    expect(await screen.findByText('wrapped view')).toBeTruthy()
+  })
+
   it('tells the full view the path below the app', async () => {
     loads.modules.set('meal-prep@b1', { default: function Page() { return <p>at {useAppPath()}</p> } })
     await mountAndRead(<AppView appId="meal-prep" part="page" path="/session/today" />)
@@ -187,7 +198,7 @@ describe('AppView in the installed app', () => {
     shell.native = true
     await mountAndRead(<AppView appId="meal-prep" part="page" path="/session/today" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open in the browser' }))
-    expect(shell.opened).toEqual(['https://gateway.example/apps/meal-prep'])
+    expect(shell.opened).toEqual(['https://gateway.example/apps/meal-prep/session/today'])
   })
 
   it('still says an app is off or failed, as it does anywhere', async () => {

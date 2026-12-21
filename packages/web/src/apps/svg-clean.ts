@@ -173,16 +173,20 @@ function cleanChildren(source: Element, tag: string, depth: number, budget: Budg
   return { children, text }
 }
 
-function cleanElement(source: Element, depth: number, budget: Budget, inMask = false): IconNode | null {
-  if (source.namespaceURI !== SVG_NS || !ELEMENTS.has(source.localName)) return null
+/** Counts an element against the caps, which refuse the file. */
+function spend(tag: string, depth: number, budget: Budget): void {
   if (depth > MAX_DEPTH) throw new Refused('too deep')
   if (++budget.elements > MAX_ELEMENTS) throw new Refused('too many elements')
-  const tag = source.localName
   if (tag === 'use' && ++budget.uses > MAX_USES) throw new Refused('too many use elements')
+}
+
+function cleanElement(source: Element, depth: number, budget: Budget, inMask = false): IconNode | null {
+  if (source.namespaceURI !== SVG_NS || !ELEMENTS.has(source.localName)) return null
+  const tag = source.localName
+  spend(tag, depth, budget)
 
   const masked = inMask || MASKING.has(tag)
-  if (masked && tag === 'use') return null
-  const attrs = cleanAttributes(source, tag)
+  const attrs = masked && tag === 'use' ? null : cleanAttributes(source, tag)
   if (!attrs) return null
   if (masked) for (const name of REFERRING) delete attrs[name]
   return { tag, attrs, ...cleanChildren(source, tag, depth, budget, masked) }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ContribBoundary } from '@/contrib/boundary'
 import { Button } from '@/components/ui/button'
@@ -58,8 +58,13 @@ function useAppModule(appId: string, build: string | undefined, runnable: boolea
   return loaded
 }
 
+/** A function or class, or what `memo`, `forwardRef` and `lazy` return: an object React knows by its `$$typeof`. */
+function isComponent(value: unknown): value is ComponentType {
+  return typeof value === 'function' || (typeof value === 'object' && value !== null && '$$typeof' in value)
+}
+
 function componentOf(module: AppModule, part: AppPart): ComponentType | null {
-  const pick = (name: string) => (typeof module[name] === 'function' ? (module[name] as ComponentType) : null)
+  const pick = (name: string) => (isComponent(module[name]) ? (module[name] as ComponentType) : null)
   // An app with a panel and no full view has the panel in a tab, and on a phone.
   return part === 'panel' ? pick('Panel') : pick('default') ?? pick('Panel')
 }
@@ -97,10 +102,10 @@ function blockedHere(): boolean {
   return NATIVE_SHELL_BLOCKS_APPS && isNativeShell()
 }
 
-function NativeShellNotice({ appId }: { appId: string }) {
+function NativeShellNotice({ appId, path }: { appId: string; path: string }) {
   return (
     <Notice testId="app-native-shell" title="Apps don't run in the installed app yet.">
-      <Button variant="secondary" onClick={() => void openExternal(gatewayTransport().httpUrl(appPath(appId)))}>Open in the browser</Button>
+      <Button variant="secondary" onClick={() => void openExternal(gatewayTransport().httpUrl(appPath(appId, path)))}>Open in the browser</Button>
     </Notice>
   )
 }
@@ -122,7 +127,9 @@ function AppBody({ appId, part, path, loaded, name }: { appId: string; part: App
     <AppViewProvider value={{ appId, path }}>
       {/* Keyed by the build, so an edit remounts the app's component rather than patching a tree built by old code. */}
       <ContribBoundary key={`${appId}@${loaded.build ?? ''}`} id={appId} variant="pane">
-        <View />
+        <Suspense fallback={<Notice testId="app-loading" title="Loading…" />}>
+          <View />
+        </Suspense>
       </ContribBoundary>
     </AppViewProvider>
   )
@@ -134,7 +141,7 @@ export function AppView({ appId, part, path = '/' }: { appId: string; part: AppP
   const name = row?.name || appId
   const notice = standIn(appId, row, isLoading && !appDirectoryLoaded())
   if (notice) return notice
-  if (blockedHere()) return <NativeShellNotice appId={appId} />
+  if (blockedHere()) return <NativeShellNotice appId={appId} path={path} />
   const pending = loadedStandIn(name, loaded)
   if (pending || !loaded) return pending
   return <AppBody appId={appId} part={part} path={path} loaded={loaded} name={name} />

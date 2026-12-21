@@ -33,7 +33,7 @@ export function useWorkspaceSection(location: Location, layout: SplitLayout, sho
   const { data: features } = useFeatures()
   const { apps } = useApps()
   // An app section, kept or asked for, whose app is gone, off, or has no panel, reads as Chats; before the list is read it stays.
-  const appGone = isAppSection(picked) && !!apps && !apps.some((row) => row.id === appIdOfNavId(picked) && row.enabled && row.status === 'ok' && row.hasPanel)
+  const appGone = isAppSection(picked) && !!apps && !apps.some((row) => row.id === appIdOfNavId(picked) && row.enabled && row.hasPanel)
   const section = (picked === CALENDAR_SECTION && features?.calendarEnabled === false) || appGone ? CHATS_SECTION : picked
   const contributed = useContributions(AREAS.routes)
   const pick = useCallback((next: string) => {

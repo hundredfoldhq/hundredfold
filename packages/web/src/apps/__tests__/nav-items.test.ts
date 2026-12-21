@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOTTOM_BAR_PLACES, navigationFor } from '@/lib/nav'
+import { keepViews } from '../directory'
 import { appIdOfNavId, appNavId, appNavItems } from '../nav-items'
 import { appRow } from './fixtures'
 
@@ -13,14 +14,25 @@ describe('appNavItems', () => {
     expect(typeof item!.icon).toBe('function')
   })
 
-  it('leaves out an app that is off, failing, or has nothing to show', () => {
+  it('leaves out an app that is off or has nothing to show', () => {
     const items = appNavItems([
       appRow('off', { enabled: false, status: 'disabled' }),
-      appRow('broken', { status: 'error', error: 'x' }),
       appRow('headless', { hasPage: false, hasPanel: false }),
       appRow('panel-only', { hasPage: false, hasPanel: true }),
     ])
     expect(ids(items)).toEqual(['app:panel-only'])
+  })
+
+  it('keeps the item of an app that went to error, so there is a place to read why', () => {
+    const before = [appRow('meal-prep', { name: 'Meal prep', hasPanel: true, icon: { svg: false, name: 'clock' } })]
+    // As the gateway lists a build that failed: it cannot say what the app has, and goes by its id.
+    const after = [appRow('meal-prep', { status: 'error', error: 'x', name: 'meal-prep', hasPage: false, hasPanel: false, build: undefined })]
+    const kept = keepViews(before, after)
+    expect(kept[0]).toMatchObject({ name: 'Meal prep', hasPage: true, hasPanel: true, status: 'error', icon: { name: 'clock' } })
+    expect(ids(appNavItems(kept))).toEqual(['app:meal-prep'])
+    // Nothing to keep for one that never loaded, and nothing is carried onto a working app that dropped its views.
+    expect(appNavItems(keepViews([], after))).toEqual([])
+    expect(keepViews(before, [appRow('meal-prep', { hasPage: false, hasPanel: false })])[0]!.hasPanel).toBe(false)
   })
 
   it('gives the same icon component for the same app, so a row is not remounted when the list is read again', () => {

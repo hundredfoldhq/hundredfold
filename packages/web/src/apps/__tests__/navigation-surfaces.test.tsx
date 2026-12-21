@@ -75,6 +75,15 @@ describe("apps in the navigation", () => {
     expect(screen.getByRole("link", { name: "More" }).getAttribute("aria-current")).toBeNull()
   })
 
+  it("do not light an app whose id is the start of another's", async () => {
+    state.rows = [appRow("meal", { name: "Meal" }), MEAL]
+    state.navigation = { bottomBar: ["app:meal", "app:meal-prep"] }
+    renderWith(<MobileTabBar />, "/apps/meal-prep")
+    const current = await screen.findByRole("link", { name: "Meal prep" })
+    expect(current.getAttribute("aria-current")).toBe("page")
+    expect(screen.getByRole("link", { name: "Meal" }).getAttribute("aria-current")).toBeNull()
+  })
+
   it("are on More, before Settings, and a pinned one is not", async () => {
     state.navigation = { bottomBar: ["chat", "app:meal-prep"] }
     renderWith(<MorePage />, "/more")

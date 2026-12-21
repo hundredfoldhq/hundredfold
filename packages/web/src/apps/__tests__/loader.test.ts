@@ -78,16 +78,21 @@ describe('loadAppModule', () => {
   })
 
   it('shares one fetch between the panel and the full view of a build', async () => {
-    fetched.answer = { status: 200, body: `import x from 'lodash'` }
+    fetched.answer = { status: 200, body: `export default () => null` }
     const first = loadAppModule('meal-prep', 'b1')
     const second = loadAppModule('meal-prep', 'b1')
     expect(first).toBe(second)
-    await expect(first).rejects.toThrow(/lodash/)
+    await expect(first).rejects.toThrow()
     expect(fetched.urls).toHaveLength(1)
   })
 
-  it('refuses a half that imports what the page cannot, and says which', async () => {
-    fetched.answer = { status: 200, body: `import { a } from 'fs'\nexport default () => null` }
-    await expect(importAppModule('meal-prep', 'b1')).rejects.toThrow(/imports fs/)
+  // The gateway judges an app's imports from its build. A string that reads like one must not get the app refused.
+  it.each([
+    `const parts = ["Copied from ", source, "."]`,
+    `const value = formData.get('from') ?? ''`,
+  ])('does not refuse a half for text that reads like an import: %s', async (body) => {
+    fetched.answer = { status: 200, body }
+    // The blob cannot be imported under jsdom, so the load still rejects; it must be the import that did, not a refusal.
+    await expect(importAppModule('meal-prep', 'b1')).rejects.toThrow(/failed to load(?!.*cannot import)/)
   })
 })

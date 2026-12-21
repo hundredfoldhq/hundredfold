@@ -15,6 +15,19 @@ export function setAppDirectory(next: readonly AppRow[]): void {
   for (const listener of [...listeners]) listener()
 }
 
+/**
+ * The gateway cannot describe an app that fails to build, so its row says it has neither a page nor a panel and goes by
+ * its id. What the app had when it last loaded is kept, in this tab, so its rail item stays and its open view can show
+ * the error (research R13).
+ */
+export function keepViews(previous: readonly AppRow[], next: readonly AppRow[]): AppRow[] {
+  return next.map((row) => {
+    const before = row.status === 'error' && !row.hasPage && !row.hasPanel ? previous.find((old) => old.id === row.id) : undefined
+    if (!before) return row
+    return { ...row, name: before.name, hasPage: before.hasPage, hasPanel: before.hasPanel, icon: { ...row.icon, name: row.icon.name ?? before.icon.name } }
+  })
+}
+
 export function appDirectory(): readonly AppRow[] {
   return rows
 }

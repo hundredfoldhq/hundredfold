@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { GatewayEvent } from '@hundredfold/gateway-events'
 import { useGateway } from '@/hooks/use-gateway'
 import { hostNotificationSink } from './sdk/host-bridge'
-import { refreshAppIcon } from './app-icon'
+import { refreshAllAppIcons, refreshAppIcon } from './app-icon'
 import { APPS_KEY } from './use-apps'
 
 /**
@@ -54,6 +54,7 @@ export function AppsBridge() {
         if (event === APPS_CHANGED) {
           const id = (payload as { id?: unknown } | undefined)?.id
           if (typeof id === 'string') refreshAppIcon(id)
+          else refreshAllAppIcons()
           void queryClient.invalidateQueries({ queryKey: APPS_KEY })
         } else if (event === APP_NOTICE) {
           deliverAppNotice(payload)

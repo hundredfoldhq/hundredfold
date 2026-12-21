@@ -1,4 +1,4 @@
-import { createElement, useId, useSyncExternalStore, type ComponentType } from 'react'
+import { createElement, useEffect, useId, useSyncExternalStore, type ComponentType } from 'react'
 import { lookupIcon, Puzzle, type IconComponent } from '@/components/ui/icon'
 import { authFetch } from '@/lib/auth'
 import { cleanSvgIcon, ICON_MAX_BYTES, renderIcon, type IconNode } from './svg-clean'
@@ -46,6 +46,11 @@ export function refreshAppIcon(id: string): void {
     .catch(() => undefined)
 }
 
+/** For a change that names no app: every icon that has been asked for may be the one. */
+export function refreshAllAppIcons(): void {
+  for (const id of [...entries.keys()]) refreshAppIcon(id)
+}
+
 export function forgetAppIcon(id: string): void {
   if (entries.delete(id)) revision += 1
 }
@@ -58,8 +63,10 @@ function subscribe(listener: () => void): () => void {
 /** The cleaned icon, or null while there is none (loading, absent, or refused). */
 export function useAppSvgIcon(id: string, wanted: boolean): IconNode | null {
   useSyncExternalStore(subscribe, () => revision, () => 0)
+  useEffect(() => {
+    if (wanted) ensureAppIcon(id)
+  }, [id, wanted])
   if (!wanted) return null
-  ensureAppIcon(id)
   const entry = entries.get(id)
   return entry?.state === 'ready' ? entry.icon : null
 }

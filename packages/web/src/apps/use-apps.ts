@@ -1,7 +1,7 @@
 import { useContext, useEffect } from 'react'
 import { QueryClient, QueryClientContext, useQuery } from '@tanstack/react-query'
 import { appsApi } from './api'
-import { setAppDirectory } from './directory'
+import { appDirectory, keepViews, setAppDirectory } from './directory'
 import type { AppRow } from './types'
 
 export const APPS_KEY = ['apps'] as const
@@ -21,7 +21,7 @@ export function useApps(): { apps: AppRow[] | undefined; isLoading: boolean; err
     {
       queryKey: APPS_LIST_KEY,
       queryFn: async () => {
-        const rows = await appsApi.list()
+        const rows = keepViews(appDirectory(), await appsApi.list())
         setAppDirectory(rows)
         return rows
       },

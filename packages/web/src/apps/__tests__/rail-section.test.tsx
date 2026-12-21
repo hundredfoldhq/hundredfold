@@ -83,14 +83,16 @@ function Workspace() {
 function renderWorkspace(rows: AppRow[], address = '/?session=chat-a', historyState?: unknown) {
   state.rows = rows
   const [pathname, query] = address.split('?')
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[{ pathname, search: query ? `?${query}` : '', state: historyState }]}>
         <Workspace />
         <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 const nav = () => screen.getByRole('navigation', { name: 'Primary' })
@@ -155,6 +157,28 @@ describe('an app with a panel in the rail', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
     expect(panel()).toBeNull()
     expect(screen.getByTestId('chat-list').closest('[hidden]')).toBeNull()
+  })
+})
+
+describe('an app that goes to error while its panel is open', () => {
+  it('keeps its rail item and its panel, which says why', async () => {
+    const client = renderWorkspace([MEAL])
+    fireEvent.click(await rail('Meal prep'))
+    await screen.findByText('meal-prep panel')
+    state.rows = [appRow('meal-prep', { status: 'error', error: 'app.tsx:3: unexpected token', hasPage: false, hasPanel: false, build: undefined })]
+    await act(async () => { await client.invalidateQueries() })
+    expect((await screen.findByTestId('app-error')).textContent).toContain('unexpected token')
+    expect(panel()).toBeTruthy()
+    expect((await rail('Meal prep')).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('names the panel on the rail\'s fold button', async () => {
+    renderWorkspace([MEAL])
+    fireEvent.click(await rail('Meal prep'))
+    const toggle = within(nav()).getByRole('button', { name: 'Hide app panel' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(toggle)
+    expect(within(nav()).getByRole('button', { name: 'Show app panel' }).getAttribute('aria-expanded')).toBe('false')
   })
 })
 

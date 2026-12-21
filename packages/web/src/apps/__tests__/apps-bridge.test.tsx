@@ -9,7 +9,7 @@ vi.mock('@/hooks/use-gateway', () => ({
   useGateway: () => ({ connected: gateway.connected, subscribe: (fn: (frame: unknown) => void) => { gateway.listeners.add(fn); return () => gateway.listeners.delete(fn) } }),
 }))
 const refreshed = vi.hoisted(() => [] as string[])
-vi.mock('../app-icon', () => ({ refreshAppIcon: (id: string) => refreshed.push(id) }))
+vi.mock('../app-icon', () => ({ refreshAppIcon: (id: string) => refreshed.push(id), refreshAllAppIcons: () => refreshed.push('*') }))
 
 import { AppsBridge, deliverAppNotice } from '../apps-bridge'
 import { APPS_KEY } from '../use-apps'
@@ -37,9 +37,10 @@ describe('AppsBridge', () => {
     emit('apps:changed', { id: 'meal-prep' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: APPS_KEY })
     expect(refreshed).toEqual(['meal-prep'])
+    // A change that names no app may be any app's icon.
     emit('apps:changed', {})
     expect(invalidate).toHaveBeenCalledTimes(2)
-    expect(refreshed).toEqual(['meal-prep'])
+    expect(refreshed).toEqual(['meal-prep', '*'])
   })
 
   it('reads them again on connect, for what changed while the socket was down', () => {

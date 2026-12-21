@@ -15,7 +15,7 @@ import { PRODUCT_NAME } from "@/lib/brand"
 import { commandKeyLabel } from "@/lib/commands"
 import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
-import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
+import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, isAppSection, useShellSection, type ShellSection } from "@/components/shell/shell-section"
 import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, type NavItem } from "@/lib/nav"
 import { customAppTabId } from "@/apps/app-tabs"
 import { AREAS } from "@/contrib/types"
@@ -218,6 +218,7 @@ function RibbonRow({
 function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
   if (shell?.section === CONSOLES_SECTION) return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
   if (shell?.section === CALENDAR_SECTION) return { sidebarOpen: shell.calendarOpen !== false, toggleSidebar: onToggleList, sidebarName: "calendar" }
+  if (shell && isAppSection(shell.section)) return { sidebarOpen: shell.appPanelOpen !== false, toggleSidebar: onToggleList, sidebarName: "app panel" }
   return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
 }
 

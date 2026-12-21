@@ -4,9 +4,9 @@
  * A browser half is ESM that writes `import ... from '@hundredfold/app'`, `'react'` and `'react/jsx-runtime'`. None of
  * those resolve from a blob, so each specifier is rewritten to a shim module that reads the dashboard's own instance off
  * `globalThis`: one React, one SDK. An app's `@hundredfold/app` shim is its own, built over the same SDK with the names
- * that depend on the app (`shared`, `openTab`) bound to it. Any other bare specifier is refused up front with its name,
- * where the browser would give a bare "failed to resolve". The gateway has already checked the same thing against the
- * build's metafile; this is the second lock, not the first.
+ * that depend on the app (`shared`, `openTab`) bound to it. Which specifiers a page may import is the gateway's to check,
+ * against the build's metafile: a scan of the text here would read an import out of a string and refuse a valid app.
+ * Anything it let through fails at the import with the browser's own message.
  *
  * SECURITY: this is error isolation, not a capability boundary. A loaded app runs in the dashboard's realm with the
  * dashboard's authority, as a plugin did; the operator installed it.
@@ -198,10 +198,6 @@ export async function importAppModule(appId: string, build: string | undefined):
   const source = await response.text()
 
   const map = await importMapFor(appId)
-  const unsupported = unsupportedImports(source, map)
-  if (unsupported.length > 0) {
-    throw new AppLoadError(`${appId} imports ${unsupported.join(', ')}, which an app's page cannot import. It may import only ${Object.keys(map).join(', ')} and its own files.`, 'refused')
-  }
   try {
     return await evaluate(source, map)
   } catch (error) {

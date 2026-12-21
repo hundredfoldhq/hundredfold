@@ -109,7 +109,7 @@ function refusalOf(error: unknown): Refusal {
 }
 
 /** Saving one app's settings: what the form shows of it, and the save itself. */
-function useSettingsSave(appId: string, settings: AppSettings, draft: Draft, onSaved: (next: AppSettings, saved: Draft) => void) {
+function useSettingsSave(appId: string, settings: AppSettings, draft: Draft, onSaved: (next: AppSettings) => void) {
   const [busy, setBusy] = useState(false)
   // The gateway refuses a whole save for one key; it is named, beside its field and above the form.
   const [refusal, setRefusal] = useState<Refusal | null>(null)
@@ -120,7 +120,7 @@ function useSettingsSave(appId: string, settings: AppSettings, draft: Draft, onS
     setSaved(false)
     try {
       const next = await appsApi.saveSettings(appId, valuesOf(settings.schema, draft))
-      onSaved(next, draftOf(next))
+      onSaved(next)
       setSaved(true)
     } catch (error) {
       setRefusal(refusalOf(error))
@@ -142,9 +142,17 @@ function RefusalBanner({ appId, refusal }: { appId: string; refusal: Refusal }) 
 
 export function AppSettingsForm({ appId, settings, onSaved }: { appId: string; settings: AppSettings; onSaved: (next: AppSettings) => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(settings))
-  const { busy, refusal, saved, save, clearSaved } = useSettingsSave(appId, settings, draft, (next, fresh) => {
+  // When the stored values change the fields start again from them; the form itself stays, and so does what it says.
+  const stored = JSON.stringify(settings.values)
+  const [drawnFrom, setDrawnFrom] = useState(stored)
+  if (stored !== drawnFrom) {
+    setDrawnFrom(stored)
+    setDraft(draftOf(settings))
+  }
+  const { busy, refusal, saved, save, clearSaved } = useSettingsSave(appId, settings, draft, (next) => {
     onSaved(next)
-    setDraft(fresh)
+    // Also when nothing stored changed (a replaced secret reads the same), so what was typed does not linger.
+    setDraft(draftOf(next))
   })
 
   return (

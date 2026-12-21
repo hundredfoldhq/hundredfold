@@ -68,8 +68,6 @@ function Settings({ app }: { app: Row }) {
   return (
     <div className="px-4">
       <AppSettingsForm
-        // Remounted when the stored values change, so the form starts from what the gateway holds.
-        key={JSON.stringify(query.data.values)}
         appId={app.id}
         settings={query.data}
         onSaved={(next: AppSettings) => queryClient.setQueryData(key, next)}

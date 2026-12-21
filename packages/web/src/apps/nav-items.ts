@@ -16,12 +16,13 @@ export function appIdOfNavId(navId: string): string | null {
 
 /**
  * An app's place in the rail, the bottom bar and More, from its row alone: no app code is loaded to draw it (FR-037).
- * Only an app that is on and has something to show gets one: a page, a panel, or both. The icon is the app's own,
+ * Only an app that is on and has something to show gets one: a page, a panel, or both. One that went to error keeps it,
+ * so there is a place to read why. The icon is the app's own,
  * cleaned, or the named one, drawn by `appIconComponent`.
  */
 export function appNavItems(rows: readonly AppRow[] | undefined): NavItem[] {
   return (rows ?? [])
-    .filter((row) => row.enabled && row.status === 'ok' && (row.hasPage || row.hasPanel))
+    .filter((row) => row.enabled && (row.hasPage || row.hasPanel))
     .map((row) => ({
       id: appNavId(row.id),
       href: appPath(row.id),
