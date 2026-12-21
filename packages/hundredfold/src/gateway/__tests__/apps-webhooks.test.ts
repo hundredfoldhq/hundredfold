@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -137,6 +138,23 @@ describe("a webhook call", () => {
     expect(reply.headers["content-type"]).toBe("application/json");
     expect(reply.headers["x-got"]).toBe("2");
     expect(JSON.parse(reply.body.toString())).toMatchObject({ body: "not json", query: { q: "2" }, headers: { "x-sender": "printer" } });
+  });
+
+  // Masking is for what is kept and shown: a signature is checked over what the caller sent.
+  it("gives the handler the body and headers exactly as sent, credentials and its own address included", async () => {
+    const id = await app();
+    const hook = await address(id, "echo");
+    const sent = `\uFEFF{ "url": "https://gateway.example${hook}",\r\n  "name": "crème ☕", "n": 1.50 }  \n`;
+    const sign = (text: string) => createHmac("sha256", "signing-key").update(text).digest("hex");
+    const headers = { authorization: "Bearer hunter2", cookie: "a=hunter2", "x-signature": sign(sent), "x-callback": hook };
+    const got = JSON.parse((await send(hook, { headers, chunks: [sent] })).body.toString()) as { body: string; headers: Record<string, string> };
+    expect(Buffer.from(got.body).equals(Buffer.from(sent))).toBe(true);
+    expect(sign(got.body)).toBe(got.headers["x-signature"]);
+    expect(got.headers).toMatchObject(headers);
+    const [summary] = await history(id, "echo");
+    const kept = await wholeCall(id, "echo", summary!.id);
+    expect(kept.headers).toMatchObject({ authorization: "[masked]", cookie: "[masked]", "x-callback": `/hooks/${id}/echo/***` });
+    expect(kept.body).toContain(`/hooks/${id}/echo/***`);
   });
 
   it("sends back a string, bytes or nothing as given", async () => {

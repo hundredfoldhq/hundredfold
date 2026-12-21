@@ -123,8 +123,8 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 }
 
 /**
- * The gateway's HTTP request handler: the remote MCP connector paths (their own
- * auth), then apps' webhooks (their secret address), then CORS, then the `OPTIONS` short-circuit, then the member branch,
+ * The gateway's HTTP request handler: apps' webhooks (their secret address),
+ * then the remote MCP connector paths (their own auth), then CORS, then the `OPTIONS` short-circuit, then the member branch,
  * then the auth gate, then the connector status read, then the `/api/` dispatch,
  * then static files.
  *
@@ -140,6 +140,9 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependencies) {
   const remoteMcp = deps.remoteMcp ?? createRemoteMcpHandler({ getConfig: deps.apiContext.getConfig, gatewayAuthToken: deps.gatewayAuthToken });
   return (req: http.IncomingMessage, res: http.ServerResponse): void | Promise<void> => {
+    // Webhooks answer before anything reads or rewrites the request: a handler checks signatures over what its caller
+    // sent. No login and no CORS; the secret in the address is the credential.
+    if (req.url?.startsWith(HOOKS_PREFIX)) return handleHook(req, res);
     // A peer from before a codename change names its headers the old way; every reader below reads the current name.
     adoptLegacyHeaders(req.headers);
     const url = req.url || "/";
@@ -147,8 +150,6 @@ export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependenc
     // browser may reach it (FR-007) and its credential is the Access assertion, never the token.
     const remote = remoteMcp.handle(req, res);
     if (remote !== false) return remote;
-    // Webhooks likewise: no login and no CORS, the secret in the address is the credential.
-    if (url.startsWith(HOOKS_PREFIX)) return handleHook(req, res);
     const corsAllowed = setCorsHeaders(req, res);
 
     if (url.startsWith("/api/") && !corsAllowed) {

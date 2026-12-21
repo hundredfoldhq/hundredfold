@@ -430,9 +430,9 @@ useAppPath(): string                             // in the full view: the path b
 ```ts
 type WebhookRequest = {
   method: string
-  headers: Record<string, string>
-  query: Record<string, string>
-  body: string                     // raw text, capped (proposed 1 MB)
+  headers: Record<string, string>  // names in lower case, values as sent
+  query: Record<string, string>    // a repeated name keeps its last value
+  body: string                     // the bytes sent, read as UTF-8; 1 MB at most
   json?: unknown                   // parsed when the body is JSON
 }
 type WebhookReply = { status?: number; headers?: Record<string, string>; body?: string | Uint8Array | object }
@@ -450,14 +450,56 @@ export const webhooks = {
 ```
 
 - Address (spec FR-038): `POST|GET|PUT|... <gateway>/hooks/<app id>/<webhook name>/<secret>`. Hundredfold
-  makes the secret; Settings and `hundredfold app <id> webhooks` show the full address and rotate it. A wrong secret, an
-  unknown app or a disabled one all answer 404.
+  makes the secret; Settings and `hundredfold app <id> webhooks` show the full address and rotate it. It is answered
+  before the login gate and CORS, with any method, `OPTIONS` included.
 - `ctx.caller` is `{ kind: 'webhook', name }`. The handler has everything a server function has: shared data, storage,
-  timers, sessions, host verbs. A thrown error answers 500 with no detail; the detail goes to the log.
-- Returning nothing answers 204. An object body is sent as JSON; a string or bytes as given, with the headers returned.
-- Per-app rate cap (proposed 60 calls a minute, 429 past it) and the 30 second call cap.
-- Every call is kept in the webhook's history (spec FR-039): Settings › Apps › the app › Webhooks, or
-  `hundredfold app <id> webhooks --history <name> [--json]`.
+  timers, sessions, host verbs.
+- **What the handler gets** is what the caller sent: `body` and `headers` are not masked or altered, credentials
+  included, so a signature over the payload can be checked. A body that is UTF-8 reads back byte for byte; other bytes
+  are replaced, as `body` is text.
+
+**The handler's reply.** Returning nothing answers 204. `status` is 200 to 599, default 200. An object `body` is sent as
+JSON (`application/json`), a string or bytes as given (`text/plain; charset=utf-8` and `application/octet-stream` unless
+the reply names a type). A 204 or 304 has no body. A reply of any other shape answers 500.
+
+The address is on the gateway's own origin, so a reply cannot set a cookie there or run as a page of the dashboard.
+Every `/hooks/` answer, the gateway's own too, carries:
+
+- `Content-Security-Policy: sandbox`
+- `X-Content-Type-Options: nosniff`
+- `Referrer-Policy: no-referrer` (the address holds the secret)
+
+A handler cannot change these, and no CORS header is ever sent. `Cache-Control` is `no-store` unless the handler
+returns one. Of the headers a handler returns, only these are passed on:
+
+- `Content-Type`, `Content-Disposition`, `Content-Language`
+- `Cache-Control`, `Expires`, `ETag`, `Last-Modified`
+- `Location`, `Retry-After`, `Allow`
+- any `X-` header, except `X-Accel-*`, `X-Sendfile`, `X-Lighttpd-*`, `X-Reproxy-*`, `X-Frame-Options` and
+  `X-Content-Type-Options`
+
+Every other header is left out (`Set-Cookie`, `Clear-Site-Data`, `Content-Security-Policy`, `Service-Worker-Allowed`,
+`Access-Control-*` and the hop-by-hop headers among them), as is a name or value that is not valid in HTTP. The names of
+the headers left out, not their values, are logged.
+
+**The gateway's own answers**, each `{ "error": string }`:
+
+| Status | When |
+| --- | --- |
+| 404 | a wrong secret, an unknown or disabled app, an unknown webhook, an app that does not load or is unstable: all the same answer, and none starts a worker or a build |
+| 413 | a body over 1 MB, counted as it arrives |
+| 429 | past 60 calls a minute for the app, with `Retry-After: 60`; a wrong secret does not count |
+| 500 | the handler threw; the detail goes to the log |
+| 503 | the app's worker stopped, including a module that throws as the worker loads it |
+| 504 | the handler passed the 30 second call cap |
+
+**History** (spec FR-039): Settings › Apps › the app › Webhooks, or
+`hundredfold app <id> webhooks --history <name> [--json]`. A call with a right secret that reaches the app is kept,
+`Authorization`, `Proxy-Authorization` and `Cookie` masked, the body cut at 64 KB. Of the calls refused by the rate cap,
+one a minute for each webhook is kept, without its body, so a flood cannot push out the real calls.
+
+**The secret** is written to no log, notice or history row: where a caller sends it back, it is stored and shown as
+`***`. This applies only to what is kept or shown, never to what the handler gets.
 
 ---
 
