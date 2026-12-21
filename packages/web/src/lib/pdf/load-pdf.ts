@@ -1,0 +1,100 @@
+import type { PDFDocumentProxy, PDFWorker } from "pdfjs-dist"
+import { createRangeTransport, openPdfBytes, RANGE_CHUNK_BYTES, type PdfSource, type RangeTransportClass } from "@/lib/pdf/range-transport"
+import { PdfSourceError } from "@/lib/pdf/pdf-failure"
+
+/**
+ * Opens a PDF with pdf.js, which is a chunk of its own: nothing here is imported until a PDF is shown, and it is in
+ * neither a `vendor-*` chunk nor the service worker's precache. The legacy build is the one used: it carries the
+ * polyfills the modern one leaves out (`Promise.withResolvers` and the like), which the iOS 15 web view the native
+ * shell targets does not have, and its worker is the one file loaded the first time.
+ */
+type PdfJs = typeof import("pdfjs-dist")
+
+let library: Promise<PdfJs> | null = null
+
+function loadLibrary(): Promise<PdfJs> {
+  library ??= import("pdfjs-dist/legacy/build/pdf.mjs").catch((error: unknown) => {
+    // A chunk that failed to load (offline, a deploy replaced it) is tried again on the next open, not remembered.
+    library = null
+    throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)
+  })
+  return library
+}
+
+let sharedWorker: PDFWorker | null = null
+
+/** The one worker every document shares: a module worker of the app's own origin, so the shell's CSP (`worker-src 'self'`) allows it. */
+function workerOf(lib: PdfJs): PDFWorker {
+  if (!sharedWorker || sharedWorker.destroyed) {
+    const port = new Worker(new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url), { type: "module" })
+    // The typings declare `port` as null; the library takes the Worker.
+    sharedWorker = new lib.PDFWorker({ port: port as unknown as null })
+  }
+  return sharedWorker
+}
+
+/** Forgets the shared worker, so the next document starts a new one: for a worker that failed to start. */
+function dropWorker(): void {
+  sharedWorker?.destroy()
+  sharedWorker = null
+}
+
+/**
+ * Where pdf.js finds its data files: character maps (CJK text in a font the file does not carry), the standard
+ * fonts (the 14 a file may name without embedding), the colour profile and the image decoders (JPEG 2000, JBIG2, ICC).
+ * `vite.config.ts` copies them under `assets/pdfjs-<version>/`; the pdf.js version is in the path so a cached copy
+ * is never one of another version. They are fetched only when a file needs one, are not precached, and are the
+ * app's own files: nothing is ever fetched from another origin.
+ */
+function dataBase(version: string): string {
+  return new URL(`/assets/pdfjs-${version}/`, document.baseURI).href
+}
+
+export interface PdfLoad {
+  doc: PDFDocumentProxy
+  /** Ends the document and everything it holds in the worker. */
+  destroy: () => void
+}
+
+/**
+ * Opens `source`. Canvas only: no script runs (PDF scripting is off by default, and pdf.js 6 compiles nothing with
+ * `eval`; its `isEvalSupported` switch is gone), no XFA form,
+ * and pdf.js is given bytes and the transport to ask for more, never an address (`useWorkerFetch` and `disableStream`
+ * keep it from fetching anything itself, and `disableAutoFetch` keeps it from reading the whole file behind the pages
+ * on screen). `onTransportError` hears a range read that failed after the document opened. A document that needs a
+ * password fails with a `PasswordException`: there is no password prompt. Rejects with an error `pdfFailureOf` names.
+ */
+export async function loadPdf(source: PdfSource, signal: AbortSignal, onTransportError: (error: unknown) => void): Promise<PdfLoad> {
+  const [lib, bytes] = await Promise.all([loadLibrary(), openPdfBytes(source, signal)])
+  const base = dataBase(lib.version)
+  const input = bytes.whole
+    ? { data: bytes.initial }
+    : { range: createRangeTransport(lib.PDFDataRangeTransport as unknown as RangeTransportClass, bytes, signal, onTransportError) as InstanceType<typeof lib.PDFDataRangeTransport>, length: bytes.length }
+  const task = lib.getDocument({
+    ...input,
+    worker: workerOf(lib),
+    enableXfa: false,
+    disableAutoFetch: true,
+    disableStream: true,
+    useWorkerFetch: false,
+    rangeChunkSize: RANGE_CHUNK_BYTES,
+    // A picture bigger than this is skipped rather than decoded: a hostile file could ask for gigabytes.
+    maxImageSize: 33_554_432,
+    cMapUrl: `${base}cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${base}standard_fonts/`,
+    iccUrl: `${base}iccs/`,
+    wasmUrl: `${base}wasm/`,
+  })
+  const destroy = () => { void task.destroy().catch(() => {}) }
+  signal.addEventListener("abort", destroy, { once: true })
+  try {
+    return { doc: await task.promise, destroy }
+  } catch (error) {
+    signal.removeEventListener("abort", destroy)
+    destroy()
+    // A failure of the file leaves the worker as it was; one that is not the file's (the worker did not start) does not.
+    if (!signal.aborted && !(error instanceof Error && ["PasswordException", "InvalidPDFException"].includes(error.name))) dropWorker()
+    throw error
+  }
+}

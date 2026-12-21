@@ -22,6 +22,41 @@ function shellWarmScript(): Plugin {
 }
 
 /**
+ * pdf.js's data files, served from the app's own origin: the character maps (CJK text in a font a PDF does not carry),
+ * the 14 standard fonts, the colour profile and the image decoders (JPEG 2000, JBIG2, ICC). The library asks for one
+ * only when a file needs it, so none is in the entry, a chunk or the service worker's precache; they are emitted as
+ * plain assets under a path that carries pdf.js's version, which the gateway serves as immutable (see
+ * `lib/pdf/load-pdf.ts`, which builds the same path from the library's own version). The scripting engine
+ * (quickjs) is left out: scripts in a PDF never run.
+ */
+function pdfjsData(): Plugin {
+  const root = path.resolve(__dirname, 'node_modules/pdfjs-dist')
+  const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }
+  const prefix = `assets/pdfjs-${version}/`
+  const skip = /^wasm\/quickjs/
+  const files = (): string[] =>
+    ['cmaps', 'standard_fonts', 'iccs', 'wasm']
+      .flatMap((dir) => fs.readdirSync(path.join(root, dir)).map((name) => `${dir}/${name}`))
+      .filter((file) => !skip.test(file))
+  return {
+    name: 'hundredfold-pdfjs-data',
+    generateBundle() {
+      for (const file of files()) {
+        this.emitFile({ type: 'asset', fileName: prefix + file, source: fs.readFileSync(path.join(root, file)) })
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use(`/${prefix}`, (req, res, next) => {
+        const file = decodeURIComponent((req.url ?? '').split('?')[0]).replace(/^\//, '')
+        if (!files().includes(file)) return next()
+        res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream')
+        res.end(fs.readFileSync(path.join(root, file)))
+      })
+    },
+  }
+}
+
+/**
  * The UI face is only discoverable once the stylesheet has downloaded and
  * parsed, which puts the one font every screen draws a full round trip behind
  * the HTML. Only the latin variable file is preloaded: latin-ext and the mono
@@ -81,6 +116,7 @@ export default defineConfig(() => {
       react(),
       preloadUiFont(),
       shellWarmScript(),
+      pdfjsData(),
       VitePWA({
         // Registered from main.tsx instead, so the one call site is greppable.
         injectRegister: null,

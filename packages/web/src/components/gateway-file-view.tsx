@@ -3,6 +3,8 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "@/components/ui/
 import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle, type Swipe } from "@/components/ui/image-viewer"
 import { MarkdownView, SyntaxHighlighter, oneDark, oneLight } from "@/components/markdown-view"
 import { VideoPlayer } from "@/components/ui/video-player"
+import { PdfBody } from "@/components/pdf/pdf-body"
+import type { PdfFailure } from "@/lib/pdf/pdf-failure"
 import { FileTypeIcon } from "@/lib/file-type-icon"
 import { formatSize } from "@/components/chat/file-view-notices"
 import type { GatewayFileRef } from "@/lib/gateway-file"
@@ -22,7 +24,8 @@ import { useTheme } from "@/routes/providers"
  * The one framed thing is an HTML file's preview (`HtmlPreview`), and only as a `sandbox=""` `srcdoc` frame: an opaque
  * origin with no script, no parent access and no storage, of a document cleaned of everything that fetches without a
  * click and put under a policy of its own (see `htmlPreviewDocument`).
- * A file that is none of those kinds is a card with Save/Share.
+ * A PDF is drawn page by page onto canvases by pdf.js (components/pdf): bytes read by range through the app's transport,
+ * and no document, frame or blob URL ever holds them. A file that is none of those kinds is a card with Save/Share.
  */
 
 /** The probe of `file`, loading until it lands (and again when `file` changes). */
@@ -263,7 +266,8 @@ function HtmlBody({ file, text, mode }: { file: GatewayFileRef; text: string; mo
   )
 }
 
-function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean }) {
+/** A file shown as a card: its type and size, and Save/Share. `reason` says why a file the viewer could have shown is a card; `onRetry` offers another try where one could help. */
+function FileCard({ file, mime, size, bytes, embedded, reason, onRetry }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean; reason?: string; onRetry?: () => void }) {
   const type = mime.split(";")[0].trim() || "Unknown type"
   const [saveable] = useState(() => canSaveFiles())
   return (
@@ -278,12 +282,13 @@ function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef;
           {[type, size !== null ? formatSize(size) : null].filter(Boolean).join(" · ")}
         </p>
       </div>
-      <p className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-        {saveable ? "This kind of file can't be previewed here." : "This kind of file can't be previewed or saved from here."}
+      <p data-testid={reason ? "gateway-file-card-reason" : undefined} role={reason ? "alert" : undefined} className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+        {reason ?? (saveable ? "This kind of file can't be previewed here." : "This kind of file can't be previewed or saved from here.")}
       </p>
-      {saveable && (
+      {(saveable || onRetry) && (
         <div className="flex items-center gap-2">
-          <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} labelled />
+          {onRetry && <button type="button" data-testid="gateway-file-retry" onClick={onRetry} className={LABELLED_BUTTON}>Retry</button>}
+          {saveable && <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} labelled />}
         </div>
       )}
     </div>
@@ -309,6 +314,7 @@ function Body({ file, probe, embedded, htmlMode, onZoom, onSwipe }: { file: Gate
   if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} onZoom={onZoom} onSwipe={onSwipe} />
   if (probe.kind === "video") return <VideoBody file={file} embedded={embedded} />
   if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
+  if (probe.kind === "pdf") return <PdfBody file={file} size={probe.size} ranges={probe.ranges ?? null} renderFailure={(failure: PdfFailure, retry) => <FileCard file={file} mime={probe.mime} size={probe.size} embedded={embedded} reason={failure.reason} onRetry={retry} />} />
   const text = readableText(file, probe, htmlMode)
   if (text) return text
   return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} embedded={embedded} />
