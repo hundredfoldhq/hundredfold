@@ -11,8 +11,9 @@ file can still export `register(ctx)` for anything the named exports below do no
 
 ## 1. A whole app, in one file
 
-`~/.hundredfold/plugins/meal-prep/app.tsx`, a cut-down example (the shipped one, FR-024, adds a home widget, a shared
-value, a "suggest a swap" side session and search over steps too):
+`~/.hundredfold/plugins/meal-prep/app.tsx`, cut down. The full example, with its data contract written out (every shared
+key's shape, every function's input and output, and what the host derives: the describe response, CLI output and live
+messages), is [example-meal-prep.md](example-meal-prep.md).
 
 ```tsx
 import { Button, Card, CardContent, CardHeader, CardTitle, internal, shared, useShared } from '@hundredfold/app'
@@ -273,10 +274,14 @@ interface AppSessions {
     preset?: 'quick' | 'agent'       // quick: short system prompt, no tools, cheap fast model. agent: a normal session.
     employee?: string
     model?: string
-    callback?: keyof typeof server   // called with { sessionId, ok, answer?, error?, payload }
+    callback?: keyof typeof server   // called with a SideSessionResult
     payload?: unknown
   }): Promise<{ sessionId: string }>
 }
+```
+
+```ts
+type SideSessionResult<P = unknown> = { sessionId: string; ok: boolean; answer?: string; error?: string; payload: P }
 ```
 
 `host.sessions.spawn` (existing verb) keeps working; `start` is the same with a preset and a callback.
@@ -342,8 +347,22 @@ the gateway's existing auth.
 | `GET /api/apps/<id>` | | the row above plus `skill`, `shared: [{ key, kind }]`, `exports: [...]` |
 | `POST /api/apps/<id>/call/<fn>` | the function's input as JSON | `200 { result }`; `4xx/5xx { error: { app, fn, code, message } }` |
 | `GET /api/apps/<id>/shared/<key>` | | `{ key, kind, value, version }` |
-| `GET /api/apps/<id>/shared` (WebSocket) | | snapshot of every key, then `{ key, op, ... , version }` per change |
+| `GET /api/apps/<id>/shared` (WebSocket) | | snapshot of every key, then one message per change (below) |
 | `GET /api/apps/<id>/timers` | | `TimerInfo[]` |
+
+Live change messages carry the app-wide `version`, one higher per change, so a client that misses one reloads the snapshot:
+
+```ts
+type SharedChange =
+  | { key: string; op: 'set'; value: unknown; version: number }                          // value
+  | { key: string; op: 'push'; item: Item<unknown>; index: number; version: number }     // list
+  | { key: string; op: 'update'; id: string; patch: object; updatedAt: number; version: number }
+  | { key: string; op: 'remove'; id: string; version: number }
+  | { key: string; op: 'move'; id: string; toIndex: number; version: number }
+  | { key: string; op: 'clear'; version: number }
+  | { key: string; op: 'set'; mapKey: string; value: unknown; version: number }          // map
+  | { key: string; op: 'delete'; mapKey: string; version: number }
+```
 
 Who is calling travels in headers, never in the body, which is only the function's input. `X-Hundredfold-Caller-Kind` is
 `page` (the browser stub sends it) or `cli` (the `hundredfold app` command sends it); anything else, or none, is `http`.
