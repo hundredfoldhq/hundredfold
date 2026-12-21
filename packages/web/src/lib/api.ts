@@ -672,6 +672,15 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   dispatch?: TodoDispatchWire
   /** Client-side: when the request that brought `dispatch` started (ms). Local cache writes keep it, so it dates the verdict, not the cache entry. */
   dispatchAsOf?: number
+  /** A board member's read only: the work their own employees did on the Todo, newest first. `chat` opens it in the member's chat view and is never shown as text. */
+  employeeWork?: EmployeeWorkWire[]
+}
+
+export interface EmployeeWorkWire {
+  chat: string
+  employeeName: string
+  status: string
+  lastActivity: string
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */
@@ -896,8 +905,8 @@ export const api = {
     /** Where a day begins for `start` and `due` (IANA); the browser's when a date is asked for and this is left out. */
     zone?: string
     kept?: boolean
-    /** `closed`: newest-closed first (done and cancelled lists). */
-    order?: "closed"
+    /** `closed`: newest-closed first (done and cancelled lists). `kept`: manual order with pinned Todos in front. */
+    order?: "closed" | "kept"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))

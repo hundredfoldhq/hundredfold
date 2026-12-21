@@ -18,7 +18,8 @@ import { calendarFixture, SETTINGS } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), deferDayLoad: vi.fn(),
-  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC", operatorAccount: vi.fn(),
+  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC", operatorAccount: vi.fn(), scheduleId: null as string | null,
+  minChunkMin: null as number | null, noChunks: false,
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
@@ -34,7 +35,7 @@ vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   replanFromNow: calls.replanFromNow,
 }))
 vi.mock("@/lib/todo-schedule-api", () => ({
-  getTodoSchedule: async () => ({ todoId: "TSK-1", estimateMin: 180, estimateKind: "suggested", progressMin: 60, remainingMin: 120, autoSchedule: true, scheduleId: null, noChunks: false, minChunkMin: null, deadlineKind: "soft", version: 3 }),
+  getTodoSchedule: async () => ({ todoId: "TSK-1", estimateMin: 180, estimateKind: "suggested", progressMin: 60, remainingMin: 120, autoSchedule: true, scheduleId: calls.scheduleId, noChunks: calls.noChunks, minChunkMin: calls.minChunkMin, deadlineKind: "soft", version: 3 }),
   patchTodoSchedule: vi.fn(),
 }))
 vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem: { parentId: "TSK-9", dueAt: null } } }) }))
@@ -75,6 +76,9 @@ beforeEach(() => {
   resetCalendarUi()
   calls.principal = null
   calls.zone = "UTC"
+  calls.scheduleId = null
+  calls.minChunkMin = null
+  calls.noChunks = false
   calls.operatorAccount.mockResolvedValue(UNSET)
 })
 
@@ -217,6 +221,57 @@ describe("the calendar tab", () => {
     expect(await within(detail).findByText("~3h")).toBeTruthy()
     fireEvent.click(within(detail).getByRole("button", { name: "Mark done" }))
     await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { doneMin: 60 }))
+  })
+
+  it("offers no partial done on a block whose Todo sets no minimum chunk", async () => {
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    expect(await within(detail).findByText("~3h")).toBeTruthy()
+    expect(within(detail).getByRole("button", { name: "Mark done" })).toBeTruthy()
+    expect(within(detail).queryByRole("button", { name: /^Mark .* done$/ })).toBeNull()
+  })
+
+  it("offers no partial done on a Todo kept in one block", async () => {
+    calls.noChunks = true
+    calls.minChunkMin = 20
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    expect(await within(detail).findByText("Kept in one block")).toBeTruthy()
+    expect(within(detail).queryByRole("button", { name: /^Mark .* done$/ })).toBeNull()
+  })
+
+  it("offers exactly the Todo's minimum chunk as the part to mark done, and no other", async () => {
+    calls.patchBlock.mockResolvedValue({})
+    calls.minChunkMin = 20
+    show(<DesktopCalendar withLists={false} />, { blocks: [block({ doneMin: 10 })] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    const part = await within(detail).findByRole("button", { name: "Mark 20m done" })
+    expect(within(detail).queryByRole("button", { name: "Mark 30m done" })).toBeNull()
+    fireEvent.click(part)
+    await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { doneMin: 30 }))
+  })
+
+  it("offers no partial done once no more than one minimum chunk is left", async () => {
+    calls.minChunkMin = 60
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    expect(await within(detail).findByText("In pieces of 1h or more")).toBeTruthy()
+    expect(within(detail).queryByRole("button", { name: /^Mark .* done$/ })).toBeNull()
+  })
+
+  it("names the hours schedule a block's Todo follows as Hours, not Schedule", async () => {
+    calls.scheduleId = "work"
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    const label = await within(detail).findByText("Hours")
+    expect(label.tagName).toBe("DT")
+    expect(label.nextElementSibling?.textContent).toBe("Work hours")
+    expect(within(detail).queryByText("Schedule")).toBeNull()
   })
 
   it("says an estimate is a guess until somebody confirms it, and nothing of one it was not given", async () => {

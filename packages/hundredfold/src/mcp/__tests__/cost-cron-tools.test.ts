@@ -80,7 +80,7 @@ describe("cost + cron tools — schemas and belt registration", () => {
   });
 });
 
-describe("list_cron_jobs — the repeating Todos that start an employee (T111)", () => {
+describe("list_cron_jobs — the repeating Todos that start an agent (T111)", () => {
   const row = { id: "ser_1", title: "Standup", owner: "@operator", employee: "alice", board: "ops", rule: { freq: "daily", interval: 1 }, fixedTime: "09:30", paused: false, nextAt: "2027-01-05T09:30:00.000Z", secret: "left out" };
 
   it("carries what the gateway lists for this caller beside the jobs, and shapes it", async () => {
@@ -278,7 +278,7 @@ describe("cost + cron tools — integration through real gateway routes", () => 
     sessionCapability: ensureSessionCapability(integrationCallerId),
   });
 
-  it("reports deterministic employee cost from existing session accounting", async () => {
+  it("reports deterministic agent cost from existing session accounting", async () => {
     const report = (await costTool().handler({ groupBy: "employee", since: "2026-07-01T00:00:00.000Z", until: "2026-07-03T00:00:00.000Z" }, ctx())) as {
       rows: Array<{ key: string; cost: number; turns: number; unpricedTurns: number; sessions: number }>;
       total: { cost: number; turns: number; unpricedTurns: number; sessions: number };

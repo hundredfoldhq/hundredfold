@@ -95,7 +95,7 @@ async function stillMarked(name: string): Promise<void> {
   }
 }
 
-describe("a removed member's employee is marked, and a marked name is never ordinary again", () => {
+describe("a removed member's agent is marked, and a marked name is never ordinary again", () => {
   it("leaves the mark in the same step that deletes the row, with a department and a time and nothing else", async () => {
     const one = await made();
     expect((await mine("DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
@@ -187,7 +187,7 @@ describe("a removed member's employee is marked, and a marked name is never ordi
     await reload();
   });
 
-  it("is never a name a new employee is given, and does not mark an employee made for a failed write", async () => {
+  it("is never a name a new agent is given, and does not mark an agent made for a failed write", async () => {
     const one = await made();
     expect((await mine("DELETE", `/api/member/employees/${one.name}`)).status).toBe(200);
     const personal = await import("../../calendar/privacy/personal-employees.js");
@@ -200,7 +200,7 @@ describe("a removed member's employee is marked, and a marked name is never ordi
     expect(h.db.prepare("SELECT COUNT(*) FROM removed_member_employees").pluck().get()).toBe(before);
   });
 
-  it("is not left by an owner's removal: an owner may turn their own file into a company employee on purpose", async () => {
+  it("is not left by an owner's removal: an owner may turn their own file into a company agent on purpose", async () => {
     const made = await world.asOwner(h, s.op, "POST", "/api/personal-employees", { displayName: "Owners", persona: "p", engine: "claude", model: "sonnet" });
     expect(made.status, made.text).toBe(201);
     const name = made.body.name as string;

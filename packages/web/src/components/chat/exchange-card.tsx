@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { EmployeeAvatar } from '@/components/ui/employee-avatar'
 import { AlertTriangle, ArrowUpRight, ChevronDown, Clock, ExternalLink, MessageSquare, Redo2 } from '@/components/ui/icon'
@@ -261,16 +261,38 @@ function CardBody({ halves, open, name, failed, onOpen }: { halves: Exchange['ha
   )
 }
 
-/** A card that arrived live grows into the thread once. */
+/** The entrance's own length, with slack: `exchange-arrival` is 220ms and `exchange-arrival-inner` 35ms + 180ms (routes/globals.css). */
+const ARRIVAL_PLAY_MS = 600
+
+/**
+ * A card that arrived live grows into the thread once.
+ *
+ * The wrapper is a grid whose row grows from 0fr to 1fr, and a grid left standing keeps the row height it last
+ * resolved in some engines (WebKit's, which the Linux desktop app runs on): narrow the pane after the card
+ * arrived and its header wraps, but the row, and the card clipped to it, stay as tall as before. A card made of messages keeps its arrival in the
+ * transcript for good (a card from a block has it cleared by the live session after about 420ms), so the entrance has to end itself: once it has played the wrapper drops its
+ * classes, in place, and is two plain blocks. Nothing remounts, so the card keeps its focus and state.
+ */
 function Arriving({ arrival, children }: { arrival: ExchangeCardProps['arrival']; children: ReactNode }) {
+  const [played, setPlayed] = useState(false)
+  const arrived = Boolean(arrival)
+  const delayMs = arrival ? Math.min(180, Math.max(0, arrival.delayMs)) : 0
+  const nonce = arrival && 'nonce' in arrival ? arrival.nonce : undefined
+  useEffect(() => {
+    if (!arrived) return undefined
+    setPlayed(false)
+    const timer = window.setTimeout(() => setPlayed(true), delayMs + ARRIVAL_PLAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [arrived, delayMs, nonce])
   if (!arrival) return children
   return (
     <div
-      className="exchange-arrival"
+      className={played ? undefined : 'exchange-arrival'}
       data-exchange-arrival={arrival.nonce ?? ''}
-      style={{ '--exchange-arrival-delay': `${Math.min(180, Math.max(0, arrival.delayMs))}ms` } as CSSProperties}
+      data-exchange-arrival-played={played || undefined}
+      style={played ? undefined : { '--exchange-arrival-delay': `${delayMs}ms` } as CSSProperties}
     >
-      <div className="exchange-arrival-inner">{children}</div>
+      <div className={played ? undefined : 'exchange-arrival-inner'}>{children}</div>
     </div>
   )
 }

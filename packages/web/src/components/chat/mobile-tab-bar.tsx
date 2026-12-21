@@ -1,10 +1,11 @@
 import { Link, useLocation } from "react-router-dom"
 import { isNavItemActive, isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
-import { MORE_NAV_ITEM } from "@/lib/nav"
+import { CALENDAR_NAV_ITEM, MORE_NAV_ITEM } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
+import { useCalendarWarmAfterLoad } from "@/hooks/use-calendar-warm"
 
 // ---------------------------------------------------------------------------
 // MobileTabBar — GRS-022. The SOLE mobile nav: an icon-only bottom tab bar
@@ -48,6 +49,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
   const showChatFromLink = useShowChatFromLink()
   const { data: features } = useFeatures()
   const navigation = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
+  useCalendarWarmAfterLoad(navigation.mobileItems.some((item) => item.href === CALENDAR_NAV_ITEM.href))
 
   return (
     <nav

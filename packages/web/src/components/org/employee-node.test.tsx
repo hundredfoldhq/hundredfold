@@ -28,7 +28,7 @@ describe("EmployeeNode", () => {
     expect(name.getAttribute("title")).toBe("Senior Developer Reviewer")
   })
 
-  it("falls back to the employee's name without a display name", () => {
+  it("falls back to the agent's name without a display name", () => {
     renderNode({ displayName: undefined })
     expect(screen.getByTestId("employee-node-name").textContent).toBe("senior-developer")
   })
@@ -40,7 +40,7 @@ describe("EmployeeNode", () => {
     expect(screen.getByTestId("employee-node-model").getAttribute("title")).toBe("deepseek-v4.1-flash")
   })
 
-  it("leaves out the model line for an employee with no model and no profile", () => {
+  it("leaves out the model line for an agent with no model and no profile", () => {
     renderNode({ model: undefined })
     expect(screen.queryByTestId("employee-node-model")).toBeNull()
   })

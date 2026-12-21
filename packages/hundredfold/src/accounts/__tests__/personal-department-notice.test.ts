@@ -50,14 +50,14 @@ async function chat(employee: string | null): Promise<string> {
 }
 const noticeOf = (reply: { body: Record<string, unknown> }): string => String(reply.body.privateNotice ?? "");
 const EVERYONES = "messages to anyone who is not a member";
-const WHAT_IT_MAY = "you are their own employee";
+const WHAT_IT_MAY = "you are their own agent";
 
-describe("what a personal employee is told when it starts", () => {
-  it("says whose employee it is, to pass on only what the other needs, and never from a board shared with others", async () => {
+describe("what a personal agent is told when it starts", () => {
+  it("says whose agent it is, to pass on only what the other needs, and never from a board shared with others", async () => {
     const { personalEmployeeBrief } = await import("../../calendar/privacy/notice.js");
     const brief = personalEmployeeBrief(h.db, s.planner)!;
-    expect(brief).toContain("## Whose employee you are");
-    expect(brief).toMatch(/own employee, and you work for them alone/);
+    expect(brief).toContain("## Whose agent you are");
+    expect(brief).toMatch(/own agent, and you work for them alone/);
     expect(brief).toMatch(/say only what the other needs to do their part, nothing more/);
     expect(brief).toMatch(/Never pass on anything you read from a private board that is shared with others/);
     expect(personalEmployeeBrief(h.db, "alice")).toBeUndefined();
@@ -65,8 +65,8 @@ describe("what a personal employee is told when it starts", () => {
     const { buildContext } = await import("../../sessions/context.js");
     const employee = (await import("../../gateway/org-registry.js")).orgRegistry(h.context.getConfig()).get(s.planner)!;
     const ordinary = (await import("../../gateway/org-registry.js")).orgRegistry(h.context.getConfig()).get("alice")!;
-    expect(buildContext({ source: "web", channel: "web", user: "u", employee })).toContain("## Whose employee you are");
-    expect(buildContext({ source: "web", channel: "web", user: "u", employee: ordinary })).not.toContain("Whose employee you are");
+    expect(buildContext({ source: "web", channel: "web", user: "u", employee })).toContain("## Whose agent you are");
+    expect(buildContext({ source: "web", channel: "web", user: "u", employee: ordinary })).not.toContain("Whose agent you are");
   });
 });
 
@@ -128,7 +128,7 @@ describe("the boards the words of a session carry", () => {
     return privateBoardsCarried(h.db, { speaking: [sessionId] });
   };
 
-  it("are none for a person's own employee that has read its own board alone, linked to a Todo on it or not", async () => {
+  it("are none for a person's own agent that has read its own board alone, linked to a Todo on it or not", async () => {
     expect(await carried(await chat(s.planner), null, [s.opBoard])).toEqual([]);
     expect(await carried(await chat(s.planner), s.opTodo, [s.opBoard])).toEqual([]);
     expect(await carried(await chat(s.planner), s.opTodo)).toEqual([]);
@@ -141,7 +141,7 @@ describe("the boards the words of a session carry", () => {
     expect(await carried(await chat(s.planner), null, [s.hiringBoard])).toEqual(both);
   });
 
-  it("are all it holds, and the board of its Todo, for any session that is not one of a person's own employees", async () => {
+  it("are all it holds, and the board of its Todo, for any session that is not one of a person's own agents", async () => {
     expect(await carried(await chat("alice"), s.opTodo)).toEqual([s.opBoard]);
     expect(await carried(await chat("alice"), null, [s.opBoard])).toEqual([s.opBoard]);
     expect(await carried(await chat(null), s.hiringTodo, [s.opBoard])).toEqual([s.opBoard, s.hiringBoard].sort());
@@ -153,7 +153,7 @@ describe("the boards the words of a session carry", () => {
     expect(privateBoardsCarried(h.db, { speaking: ["no-such-session", ""] })).toEqual([]);
   });
 
-  it("are not those of an employee that was a person's own and no longer is", async () => {
+  it("are not those of an agent that was a person's own and no longer is", async () => {
     const strayed = await chat(s.planner);
     expect(await carried(strayed, s.opTodo, [s.opBoard])).toEqual([]);
     const { removePersonalEmployee, recordPersonalEmployee } = await import("../../calendar/privacy/personal-employees.js");

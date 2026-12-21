@@ -247,7 +247,7 @@ export const CHAT_SCREENS = [
   {
     // A new chat's employee picker. Needs the seeded org, or there is only the COO to pick.
     name: 'chat-new',
-    title: 'New chat, employee picker',
+    title: 'New chat, agent picker',
     url: () => '/',
     ready: 'Delegation flow',
     prepare: async (page) => {
@@ -260,7 +260,7 @@ export const CHAT_SCREENS = [
     // A phone's new chat with an employee picked: the header names who the chat will run as.
     name: 'chat-new-picked',
     viewports: ['narrow'],
-    title: 'New chat, employee picked, phone',
+    title: 'New chat, agent picked, phone',
     url: () => '/',
     ready: 'Delegation flow',
     prepare: async (page) => {
@@ -275,7 +275,7 @@ export const CHAT_SCREENS = [
     // The same on a short viewport (a phone with its keyboard up, or turned on its side): the first rows
     // have to stay reachable by scrolling.
     name: 'chat-new-short',
-    title: 'New chat, employee picker, short viewport',
+    title: 'New chat, agent picker, short viewport',
     heights: { desktop: 420, narrow: 420 },
     url: () => '/',
     ready: 'Delegation flow',

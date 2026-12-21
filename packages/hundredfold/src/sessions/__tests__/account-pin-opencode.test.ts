@@ -88,13 +88,13 @@ describe("pinAccountAtCreation for opencode: when it balances", () => {
     expect(result).not.toHaveProperty("model");
   });
 
-  it("balances a session of no employee over the engine's own model", () => {
+  it("balances a session of no agent over the engine's own model", () => {
     const result = pin({ employee: undefined, model: undefined });
     expect(result.accountPick).toMatchObject({ picked: B });
     expect(result.model).toBe("opencode-go-b/glm-5");
   });
 
-  it("uses the employee's own chain and names it as the pick's source", () => {
+  it("uses the agent's own chain and names it as the pick's source", () => {
     const result = pin({ employee: employee({ fallback: [PAIR] as never }) });
     expect(result.accountPick).toMatchObject({ source: "employee", picked: B });
     expect(result.accountPick!.candidates.map((candidate) => candidate.account).sort()).toEqual([A, B].sort());
@@ -187,7 +187,7 @@ describe("pinAccountAtCreation for opencode: the rotation", () => {
   });
 });
 
-describe("pinAccountAtCreation for opencode: a remote employee", () => {
+describe("pinAccountAtCreation for opencode: a remote agent", () => {
   const remote = employee({ remoteHost: "build-host", remoteUser: "me" } as Partial<Employee>);
 
   it("is balanced like a gateway session, and judged by the records of its own host", () => {

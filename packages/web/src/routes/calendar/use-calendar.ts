@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api"
 import { getCalendar, getCalendarSettings, getOperatorAccount, type OperatorAccountWire } from "@/lib/calendar-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
@@ -56,28 +56,29 @@ function useOwnerOptions(account: { id: string; displayName: string } | undefine
 /** The calendar from `first`, the first day shown, read again when the gateway says it changed. */
 export const useCalendar = (owner: string | undefined, first: string, enabled = true) => useCalendarBetween(owner, readBounds(first), enabled)
 
-/** One read of the calendar between two days, both included. Whoever asks for the same days shares it (the Agenda's first page is Day's and Week's). */
-export const calendarRead = (owner: string | undefined, { from, to }: { from: string; to: string }, refetchInterval: number | false = 5 * 60_000) => ({
+/** The read of a calendar between two days. `warm.ts` makes it before anything is drawn, so it is described once. */
+export const calendarRead = (owner: string | undefined, { from, to }: { from: string; to: string }) => queryOptions({
   queryKey: [...CALENDAR_KEY, owner ?? null, from, to],
   queryFn: () => getCalendar({ owner, from, to }),
   ...TODO_QUERY_FRESHNESS,
-  placeholderData: keepPreviousData,
-  // A deadline's state also changes as time passes, with nothing written to say so.
-  refetchInterval,
 })
+
+export const calendarSettingsRead = (owner: string | undefined) => queryOptions({
+  queryKey: [...CALENDAR_KEY, owner ?? null, "settings"],
+  queryFn: () => getCalendarSettings(owner),
+  ...TODO_QUERY_FRESHNESS,
+})
+
+/** How a view on the screen reads the calendar, over how it is described above: it keeps what it shows while it reads other days, and reads again as time passes (a deadline's state changes with nothing written to say so). */
+export const ON_SCREEN = { placeholderData: keepPreviousData, refetchInterval: 5 * 60_000 } as const
 
 /** The calendar between two days, both included: the Month view asks for its own weeks. */
 export function useCalendarBetween(owner: string | undefined, bounds: { from: string; to: string }, enabled = true) {
-  return useQuery({ ...calendarRead(owner, bounds), enabled })
+  return useQuery({ ...calendarRead(owner, bounds), ...ON_SCREEN, enabled })
 }
 
 export function useCalendarSettings(owner: string | undefined, enabled = true) {
-  return useQuery({
-    queryKey: [...CALENDAR_KEY, owner ?? null, "settings"],
-    queryFn: () => getCalendarSettings(owner),
-    ...TODO_QUERY_FRESHNESS,
-    enabled,
-  })
+  return useQuery({ ...calendarSettingsRead(owner), enabled })
 }
 
 /** The time, a minute at a time, for the now line. */

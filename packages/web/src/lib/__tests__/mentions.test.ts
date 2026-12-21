@@ -57,7 +57,7 @@ describe("the picker's lookups", () => {
     emp("qa", "Quality"),
   ])
 
-  it("leaves system employees off the roster", () => {
+  it("leaves system agents off the roster", () => {
     expect(roster.map((e) => e.name)).not.toContain("ops-bot")
   })
 
@@ -96,7 +96,7 @@ describe("withMentionRoot", () => {
     expect(filterMentionCandidates(mentionRoster(roster), "portal").map((e) => e.name)).toEqual(["portal-coo"])
   })
 
-  it("leaves the roster alone with no root, or when an employee answers to the mention", () => {
+  it("leaves the roster alone with no root, or when an agent answers to the mention", () => {
     expect(withMentionRoot(staff, null)).toBe(staff)
     expect(withMentionRoot(staff, { name: "Build-Lead", mention: "build-lead" })).toBe(staff)
   })
@@ -111,7 +111,7 @@ describe("withMentionRootByName", () => {
     expect(merged.get("build-lead")?.displayName).toBe("Build Lead")
   })
 
-  it("leaves the map alone with no root, or when an employee answers to the mention", () => {
+  it("leaves the map alone with no root, or when an agent answers to the mention", () => {
     expect(withMentionRootByName(byName, null)).toBe(byName)
     expect(withMentionRootByName(byName, { name: "Build-Lead", mention: "build-lead" })).toBe(byName)
   })
@@ -143,7 +143,7 @@ describe("withPersonNames", () => {
     expect(withPersonNames("Need @USR_0123456789ab and @Operator.", humans)).toBe("Need @Ada Lovelace and @Operator.")
   })
 
-  it("leaves an unknown member id, an employee and an email address as written", () => {
+  it("leaves an unknown member id, an agent and an email address as written", () => {
     const text = "@usr_ffffffffffff @build-lead ops@operator.example"
     expect(withPersonNames(text, humans)).toBe(text)
   })

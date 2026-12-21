@@ -198,7 +198,20 @@ export function reportsTurnProgress(engine: Engine): engine is TurnProgressEngin
 }
 
 /** What became of an input handed to a running turn with {@link SteerableEngine.steer}. */
-export type SteerOutcome = "steered" | "withdrawn";
+export type SteerOutcome =
+  /** The running turn took it in. */
+  | "steered"
+  /** The turn ended first and the input could not be taken back: the engine runs it by itself, right after that turn. */
+  | "next-turn"
+  /** Taken back out, or never given to a turn: the caller runs it as a turn of its own. */
+  | "withdrawn";
+
+export interface SteerOptions {
+  /** Hand the input over only while no tool call of the turn is running, so that no call is moved to the background for it. The wait lasts as long as the call. */
+  betweenCalls?: boolean;
+  /** Asked right before an input that waited is handed over; false takes it back (`"withdrawn"`). */
+  stillWanted?: () => boolean;
+}
 
 /**
  * An engine that can hand a new input to a turn already running, so the model
@@ -209,16 +222,16 @@ export type SteerOutcome = "steered" | "withdrawn";
  */
 export interface SteerableEngine extends Engine {
   /** Whether a turn that can take a steered input is running in this session now. */
-  canSteer(sessionId: string): boolean;
+  canSteer(sessionId: string, opts?: SteerOptions): boolean;
   /**
    * Hand `prompt` to the turn running in this session. Resolves `"steered"`
-   * once the turn has taken the input in, or when the turn ended and the input
-   * could no longer be taken back (the engine has it either way, so running it
-   * again would deliver it twice). Resolves `"withdrawn"` when the turn ended
-   * without taking it and it was taken back out, or when no turn could take it:
-   * the caller then runs it as a turn of its own. Never rejects.
+   * once the turn has taken the input in, and `"next-turn"` when the turn ended
+   * first and the input could no longer be taken back. The engine has it in both
+   * cases, so running it again would deliver it twice. Resolves `"withdrawn"`
+   * when the turn ended without taking it and it was taken back out, or when no
+   * turn could take it: the caller then runs it as a turn of its own. Never rejects.
    */
-  steer(sessionId: string, prompt: string): Promise<SteerOutcome>;
+  steer(sessionId: string, prompt: string, opts?: SteerOptions): Promise<SteerOutcome>;
 }
 
 export function isSteerableEngine(engine: Engine): engine is SteerableEngine {
@@ -419,6 +432,9 @@ export interface EngineResult {
   numTurns?: number;
   /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
   unpricedTurns?: number;
+  /** opencode only: the model produced something (an answer, a tool call or reasoning) and the engine reported no tokens and no cost. On a
+   *  model priced above 0 that is a turn nobody could cost, not one that reached no model. */
+  producedWithoutUsage?: true;
   /** What counting this cost leaves counted of the conversation. Recorded with the cost, so a later turn starts from it. */
   costMark?: import("./cost-mark.js").CostMarkUpdate;
   /** What this turn's own requests cost, when `cost` can also cover what the session spent before it. */
@@ -792,7 +808,7 @@ export interface Employee extends RemoteTarget {
   /** Services this employee provides to the org */
   provides?: ServiceDeclaration[];
   fallback?: import("./fallback-chain-wire.js").FallbackWrittenEntry[]; // chain override; absent inherits, [] is none
-  fallbackProblems?: string[]; // why a written chain was ignored at load (the employee then inherits)
+  fallbackProblems?: string[]; // problems of the written chain: why it was ignored at load (the employee then inherits), a repeated target, and links naming a model their engine does not serve (always skipped)
 }
 
 /** A service that an employee can provide to other employees/departments. */
@@ -991,6 +1007,9 @@ export interface ModelInfo {
   effortLevels: string[];
   /** Context window size in tokens (for the UI context meter). Omit if unknown. */
   contextWindow?: number;
+  /** opencode only: what the model costs, in USD per million tokens, as opencode's own record states it (the first tier of a tiered one).
+   *  Absent when the record states none (a plain `opencode models` list has none): the price is then not known. A price of 0 is known: the model is free. */
+  cost?: { input: number; output: number };
   /** Model is in the engine's featured set — shown by default in the picker
    *  before the "More models…" expansion. Config-driven (engines.<name>.featuredModels). */
   featured?: boolean;

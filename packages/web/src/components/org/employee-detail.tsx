@@ -33,7 +33,7 @@ function RankBadge({ rank }: { rank: string }) {
     <span
       className={`rounded-full px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 font-[var(--weight-semibold)] capitalize ${RANK_TONE[rank] ?? RANK_TONE.employee}`}
     >
-      {rank}
+      {rank === "employee" ? "agent" : rank}
     </span>
   );
 }
@@ -117,7 +117,7 @@ export function EmployeeDetail({
   if (error) {
     return (
       <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-subheadline)] text-danger-soft-foreground">
-        Failed to load employee: {error}
+        Failed to load agent: {error}
       </div>
     );
   }
@@ -183,7 +183,7 @@ export function EmployeeDetail({
             <CloseTodosBadge closeTodos={employee.closeTodos} />
             <RankBadge rank={rank} />
             {!unwritten && (
-              <Button type="button" variant="outline" size="xs" onClick={() => setEditing("all")} aria-label="Edit employee">
+              <Button type="button" variant="outline" size="xs" onClick={() => setEditing("all")} aria-label="Edit agent">
                 Edit
               </Button>
             )}
@@ -238,7 +238,7 @@ export function EmployeeDetail({
         </h3>
         {sessions.length === 0 ? (
           <p className="rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-6)] text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] m-0">
-            No sessions found for this employee.
+            No sessions found for this agent.
           </p>
         ) : (
           <div className="rounded-[var(--radius-lg)] bg-surface-secondary overflow-hidden">

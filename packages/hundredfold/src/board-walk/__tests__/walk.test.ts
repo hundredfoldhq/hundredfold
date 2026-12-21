@@ -587,6 +587,18 @@ describe("board walk switches and the tick log", () => {
     expect(tick.sessionId).toBe("s2");
   });
 
+  it("a turn the engine stopped because its tools never came is retried once, and one that failed otherwise is not", async () => {
+    const { TOOLS_NOT_ATTACHED } = await import("../../sessions/held/handover.js");
+    blocked("Renew the cert", { body: "not before 2026-09-30" });
+    const failing = (error: string) => open({ reply: async () => ({ sessionId: "s1", error }) });
+    const missing = failing(TOOLS_NOT_ATTACHED);
+    expect((await missing.walk.tick()).outcome).toBe("failed");
+    expect(missing.turns).toHaveLength(2);
+    const other = failing("the engine fell over");
+    expect((await other.walk.tick()).outcome).toBe("failed");
+    expect(other.turns).toHaveLength(1);
+  });
+
   it("a turn that only talks fails the tick, and is retried exactly once before it gives up", async () => {
     const past = blocked("Renew the cert", { body: "not before 2026-09-30" });
     let attempts = 0;

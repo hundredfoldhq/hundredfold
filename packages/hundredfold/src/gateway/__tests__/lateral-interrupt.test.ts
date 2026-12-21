@@ -23,7 +23,7 @@ import {
 import { USER_MESSAGE_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import * as completion from "../../sessions/turn/completion.js";
 import { noticeTargetSessionId } from "../../sessions/turn-requester.js";
-import type { BoundaryInterruptibleEngine, EngineRunOpts, InterruptibleEngine, ToolBoundaryOutcome } from "../../shared/types.js";
+import type { BoundaryInterruptibleEngine, EngineRunOpts, InterruptibleEngine, SteerableEngine, SteerOutcome, ToolBoundaryOutcome } from "../../shared/types.js";
 
 /**
  * A `send_to_session` that asks to interrupt cuts the target's running turn
@@ -457,5 +457,226 @@ describe("an engine that cannot stop at a boundary", () => {
     expect(urgent.body).toMatchObject({ status: "queued", targetRunning: true, interrupt: "unsupported" });
     expect(prompts).toHaveLength(1);
     endTurn();
+  });
+});
+
+/** A target mid-turn on an engine that can also take a message into the running turn. `settle` says how the hand-over ended. */
+async function joinableTarget(suffix: string, cut: ToolBoundaryOutcome = "interrupted") {
+  const stub = boundaryEngine(cut);
+  const steered: string[] = [];
+  const settles: Array<(outcome: SteerOutcome) => void> = [];
+  const state = { canSteer: true };
+  const engine: BoundaryInterruptibleEngine & SteerableEngine = {
+    ...stub.engine,
+    canSteer: () => state.canSteer && stub.prompts.length === 1,
+    steer: async (_id, prompt) => {
+      steered.push(prompt);
+      return await new Promise<SteerOutcome>((resolve) => { settles.push(resolve); });
+    },
+  };
+  const notices: Array<{ outcome: string; notifies: boolean; noticeTo: string | null }> = [];
+  const settle = completion.settleTurn;
+  vi.spyOn(completion, "settleTurn").mockImplementation(async (input) => {
+    notices.push({ outcome: input.outcome, notifies: input.notifyParent !== false, noticeTo: noticeTargetSessionId(registry.getSession(input.sessionId)!) });
+    return await settle(input);
+  });
+  const events: Array<{ event: string; data: unknown }> = [];
+  const queue = new queueModule.SessionQueue();
+  const context = makeContext(engine, queue, events);
+  const waiter = createParent(`join-${suffix}-waiter`);
+  const target = createChild(waiter.id, `join-${suffix}-target`);
+  const stranger = createParent(`join-${suffix}-stranger`);
+  await post(context, target.id, { message: "start a long turn" }, toolHeaders(waiter.id));
+  await eventually(() => expect(stub.prompts).toHaveLength(1));
+  const idle = async () => await eventually(() => expect(queue.isRunning(target.sessionKey)).toBe(false));
+  /** Send as `from`, and settle the hand-over once the engine has it. */
+  const sendAndSettle = async (from: { id: string }, message: string, outcome: SteerOutcome) => {
+    const sent = post(context, target.id, { message, interrupt: true }, toolHeaders(from.id));
+    await eventually(() => expect(steered).toHaveLength(settles.length));
+    await eventually(() => expect(steered.at(-1)).toContain(message));
+    settles.at(-1)!(outcome);
+    return await sent;
+  };
+  return { ...stub, engine, state, steered, settles, notices, events, queue, context, waiter, target, stranger, idle, sendAndSettle };
+}
+
+describe("a send from a session the turn does not report to", () => {
+  it("joins the running turn: nothing is cut, it is read once, and the turn's notice still goes to whoever waits on it", async () => {
+    const t = await joinableTarget("stranger");
+
+    const sent = await t.sendAndSettle(t.stranger, "the plan changed", "steered");
+
+    expect(sent.body).toMatchObject({ status: "queued", targetRunning: true, interrupt: "joined" });
+    expect(t.steered[0]).toContain("carry on with that turn");
+    expect(t.aborts).toHaveLength(0);
+    expect(t.events.filter((e) => e.event === "session:interrupted")).toHaveLength(0);
+    expect(t.queue.isRunning(t.target.sessionKey)).toBe(true);
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(1);
+    expect(t.notices).toEqual([{ outcome: "succeeded", notifies: true, noticeTo: t.waiter.id }]);
+  });
+
+  it("takes the sender's earlier parked messages in with it, in send order, and nobody else's", async () => {
+    const t = await joinableTarget("fold");
+    const other = createParent("join-fold-other");
+    await post(t.context, t.target.id, { message: "A: use plan one" }, toolHeaders(t.stranger.id));
+    await post(t.context, t.target.id, { message: "B: unrelated" }, toolHeaders(other.id));
+
+    await t.sendAndSettle(t.stranger, "A: use plan two", "steered");
+
+    expect(t.steered[0].indexOf("A: use plan one")).toBeGreaterThan(-1);
+    expect(t.steered[0].indexOf("A: use plan one")).toBeLessThan(t.steered[0].indexOf("A: use plan two"));
+    expect(t.steered[0]).not.toContain("B: unrelated");
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(2);
+    expect(t.prompts[1]).toContain("B: unrelated");
+    expect(t.prompts[1]).not.toContain("A: use plan");
+  });
+
+  it("runs as a turn of its own, once, when the running turn gave it back", async () => {
+    const t = await joinableTarget("withdrawn");
+
+    const sent = await t.sendAndSettle(t.stranger, "too late for this turn", "withdrawn");
+
+    expect(sent.body).toMatchObject({ status: "queued", interrupt: "refused" });
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(2);
+    expect(t.prompts[1]).toContain("too late for this turn");
+  });
+
+  it("is told it was not read during the turn when that ended first, and it is not run again: the engine reads it next", async () => {
+    const t = await joinableTarget("next-turn");
+
+    const sent = await t.sendAndSettle(t.stranger, "just too late", "next-turn");
+
+    expect(sent.body).toMatchObject({ status: "queued", interrupt: "next-turn" });
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(1);
+  });
+
+  it("is told `joining` while a call is still running; until then it can be neither replaced, folded nor handed over twice", async () => {
+    const t = await joinableTarget("joining");
+    const first = await post(t.context, t.target.id, { message: "first word", interrupt: true }, toolHeaders(t.stranger.id));
+    expect(first.body).toMatchObject({ status: "queued", interrupt: "joining" });
+
+    const repeat = post(t.context, t.target.id, { message: "first word", interrupt: true }, toolHeaders(t.stranger.id));
+    const replacing = await post(t.context, t.target.id, { message: "second word", supersedes: (first.body as { queueItemId: string }).queueItemId }, toolHeaders(t.stranger.id));
+    expect(replacing.body).toMatchObject({ superseded: "too-late" });
+    expect(t.steered).toHaveLength(1);
+
+    t.settles[0]("steered");
+    expect((await repeat).body).toMatchObject({ status: "duplicate", interrupt: "joined" });
+    await t.sendAndSettle(t.stranger, "third word", "steered");
+    expect(t.steered).toHaveLength(2);
+    expect(t.steered[1]).toContain("second word");
+    expect(t.steered[1]).not.toContain("first word");
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(1);
+  }, 15_000);
+
+  it("is not told a retried message was read during the turn when the engine read it after", async () => {
+    const t = await joinableTarget("retry-next");
+    const body = { message: "just too late", interrupt: true, idempotencyKey: "k1" };
+    const sent = post(t.context, t.target.id, body, toolHeaders(t.stranger.id));
+    await eventually(() => expect(t.steered).toHaveLength(1));
+    t.settles[0]("next-turn");
+    expect((await sent).body).toMatchObject({ interrupt: "next-turn" });
+
+    expect((await post(t.context, t.target.id, body, toolHeaders(t.stranger.id))).body).toMatchObject({ status: "duplicate", interrupt: "already-read" });
+    expect(t.steered).toHaveLength(1);
+    t.finish();
+    await t.idle();
+  });
+
+  it("is told a retried message was read when it went in with a later one", async () => {
+    const t = await joinableTarget("retry-folded");
+    const earlier = { message: "use plan one", idempotencyKey: "k1" };
+    await post(t.context, t.target.id, earlier, toolHeaders(t.stranger.id));
+    const later = post(t.context, t.target.id, { message: "use plan two", interrupt: true }, toolHeaders(t.stranger.id));
+    await eventually(() => expect(t.steered).toHaveLength(1));
+    const retry = () => post(t.context, t.target.id, { ...earlier, interrupt: true }, toolHeaders(t.stranger.id));
+    expect((await retry()).body).toMatchObject({ status: "duplicate", interrupt: "joining" });
+    t.settles[0]("steered");
+    await later;
+
+    expect((await retry()).body).toMatchObject({ status: "duplicate", interrupt: "already-read" });
+    expect(t.steered).toHaveLength(1);
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(1);
+  }, 15_000);
+
+  it("does not reach a turn the operator started", async () => {
+    const t = await joinableTarget("operator");
+    registry.updateSession(t.target.id, { attemptOperatorTurn: true });
+
+    const sent = await post(t.context, t.target.id, { message: "stop", interrupt: true }, toolHeaders(t.stranger.id));
+
+    expect(sent.body).toMatchObject({ interrupt: "refused" });
+    expect(t.steered).toHaveLength(0);
+    expect(t.aborts).toHaveLength(0);
+    t.finish();
+    await t.idle();
+    expect(t.prompts[1]).toContain("stop");
+  });
+
+  it("waits for the turn to end, unfolded, when the turn cannot take a message", async () => {
+    const t = await joinableTarget("cannot");
+    t.state.canSteer = false;
+    await post(t.context, t.target.id, { message: "one" }, toolHeaders(t.stranger.id));
+
+    const sent = await post(t.context, t.target.id, { message: "two", interrupt: true }, toolHeaders(t.stranger.id));
+
+    expect(sent.body).toMatchObject({ interrupt: "refused" });
+    t.finish();
+    await t.idle();
+    expect(t.prompts).toHaveLength(3);
+  });
+
+  it("queues without `interrupt`, whatever the engine could take", async () => {
+    const t = await joinableTarget("plain");
+
+    const sent = await post(t.context, t.target.id, { message: "no hurry" }, toolHeaders(t.stranger.id));
+
+    expect(sent.body).not.toHaveProperty("interrupt");
+    expect(t.steered).toHaveLength(0);
+    t.finish();
+    await t.idle();
+    expect(t.prompts[1]).toContain("no hurry");
+  });
+});
+
+describe("a send from the session the turn reports to", () => {
+  it("still cuts the turn where the engine can", async () => {
+    const t = await joinableTarget("waiter-cut");
+
+    const sent = await post(t.context, t.target.id, { message: "do X instead", interrupt: true }, toolHeaders(t.waiter.id));
+
+    expect(sent.body).toMatchObject({ interrupt: "interrupted" });
+    expect(t.steered).toHaveLength(0);
+    await t.idle();
+  });
+
+  it("joins the turn where the engine cannot cut it, and is not to be answered ahead of the turn's own notice", async () => {
+    const t = await joinableTarget("waiter-join", "unsupported");
+
+    const body = { message: "do X as well", interrupt: true, idempotencyKey: "k1" };
+    const pending = post(t.context, t.target.id, body, toolHeaders(t.waiter.id));
+    await eventually(() => expect(t.steered).toHaveLength(1));
+    t.settles[0]("steered");
+    const sent = await pending;
+
+    expect(sent.body).toMatchObject({ interrupt: "joined" });
+    // A retry has nothing left to cut or join.
+    expect((await post(t.context, t.target.id, body, toolHeaders(t.waiter.id))).body).toMatchObject({ status: "duplicate", interrupt: "already-read" });
+    expect(t.steered[0]).toContain("do not message it separately");
+    t.finish();
+    await t.idle();
+    expect(t.notices).toEqual([{ outcome: "succeeded", notifies: true, noticeTo: t.waiter.id }]);
   });
 });

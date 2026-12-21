@@ -53,7 +53,7 @@ describe("knownClaudeModels", () => {
     const known = knownClaudeModels();
     expect(known.defaultModel).toBe("opus");
     expect(known.models.map((m) => m.id)).toEqual([...CLAUDE_ALIAS_IDS]);
-    expect(known.models.map((m) => m.label)).toEqual(["Opus (Latest)", "Sonnet (Latest)", "Fable (Latest)"]);
+    expect(known.models.map((m) => m.label)).toEqual(["Opus (Latest)", "Sonnet (Latest)", "Fable (Latest)", "Haiku (Latest)"]);
     expect(known.models[0].effortLevels).toEqual(CLAUDE_EFFORT_LEVELS);
   });
 });
@@ -104,6 +104,29 @@ describe("parseClaudeEffortLevels", () => {
                                             (low, medium, high, xhigh, max)
       --model <model>                       Model for the current session.
     `)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+  });
+});
+
+describe("the haiku alias", () => {
+  const HAIKU_RESPONSE = { data: [
+    { type: "model", id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5", created_at: "2026-09-05T00:00:00Z" },
+    { type: "model", id: "claude-haiku-4-5", display_name: "Claude Haiku 4.5", created_at: "2026-02-05T00:00:00Z" },
+  ] };
+
+  it("resolves to the latest Haiku, like the other family aliases", () => {
+    const parsed = parseAnthropicModels(HAIKU_RESPONSE);
+    expect(parsed.models.find((m) => m.id === "haiku")).toMatchObject({ id: "haiku", label: "Haiku 5.5" });
+    expect(parsed.models.map((m) => m.id)).toContain("claude-haiku-5-5");
+  });
+
+  it("is a no-refresh alias too, so a link naming it is served before discovery lands", () => {
+    expect(knownClaudeModels().models.map((m) => m.id)).toContain("haiku");
+  });
+
+  it("falls back from a concrete Haiku to the older one, then the alias", () => {
+    const parsed = parseAnthropicModels(HAIKU_RESPONSE);
+    expect(claudeFallbackCandidates(parsed.models, "claude-haiku-5-5")).toEqual(["claude-haiku-4-5", "haiku"]);
+    expect(claudeFallbackCandidates(parsed.models, "haiku")).toEqual([]);
   });
 });
 

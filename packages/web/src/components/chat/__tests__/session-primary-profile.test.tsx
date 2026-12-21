@@ -214,7 +214,7 @@ describe('ModelSelectorRow primary profile picker', () => {
     expect(screen.getByRole('button', { name: /model and effort/i }).getAttribute('aria-label')).not.toContain('work')
   })
 
-  it('shows no remembered profile for a remote employee, and leaves the choice alone', () => {
+  it('shows no remembered profile for a remote agent, and leaves the choice alone', () => {
     const onChange = vi.fn()
     renderRow(
       <ModelSelectorRow mode="new" allowProfiles employeeRemote value={{ engine: 'claude', model: 'opus', profile: 'work' }} onChange={onChange} />,
@@ -240,7 +240,7 @@ describe('ModelSelectorRow primary profile picker', () => {
     expect(trigger.querySelector('.truncate')).toBeTruthy()
   })
 
-  it('hides the profile rows for a remote employee', async () => {
+  it('hides the profile rows for a remote agent', async () => {
     renderRow(
       <ModelSelectorRow mode="new" allowProfiles employeeRemote value={{ engine: 'claude', model: 'opus' }} onChange={() => {}} />,
     )
@@ -304,7 +304,7 @@ describe('ModelSelectorRow primary profile picker', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ engine: 'claude', profile: 'work' }))
   })
 
-  it('hides the profile rows in an existing chat whose employee is remote', async () => {
+  it('hides the profile rows in an existing chat whose agent is remote', async () => {
     renderRow(<ModelSelectorRow mode="existing" allowProfiles employeeRemote value={{ engine: 'claude', model: 'opus' }} onChange={() => {}} />)
     openMenu()
     fireEvent.click(await screen.findByRole('button', { name: /switch engine/i }))
@@ -314,7 +314,7 @@ describe('ModelSelectorRow primary profile picker', () => {
 })
 
 describe('effectivePrimaryProfile', () => {
-  it('only passes a profile confirmed declared for a local employee', () => {
+  it('only passes a profile confirmed declared for a local agent', () => {
     expect(effectivePrimaryProfile({ profile: 'work', declared: ['work'] })).toBe('work')
     expect(effectivePrimaryProfile({ profile: 'work', declared: undefined })).toBeUndefined()
     expect(effectivePrimaryProfile({ profile: 'work', declared: [] })).toBeUndefined()
@@ -323,7 +323,7 @@ describe('effectivePrimaryProfile', () => {
     expect(effectivePrimaryProfile({ declared: ['work'] })).toBeUndefined()
   })
 
-  it('passes the own-login choice only beside a balanced split, for a local employee', () => {
+  it('passes the own-login choice only beside a balanced split, for a local agent', () => {
     expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'], balanced: true })).toBe('@own')
     expect(effectivePrimaryProfile({ profile: '@own', declared: undefined, balanced: true })).toBe('@own')
     expect(effectivePrimaryProfile({ profile: '@own', declared: ['work'] })).toBeUndefined()
@@ -341,7 +341,7 @@ describe('a fresh continuation chat', () => {
     expect(buildFreshChatParams({ message: 'go', previous })).toMatchObject({ employee: 'lead', engine: 'claude:work', model: 'opus', effortLevel: 'high' })
   })
 
-  it('does not send the profile for a remote employee, or when there was none', () => {
+  it('does not send the profile for a remote agent, or when there was none', () => {
     expect(buildFreshChatParams({ message: 'go', previous, employeeRemote: true }).engine).toBe('claude')
     expect(buildFreshChatParams({ message: 'go', previous: { ...previous, profile: undefined } }).engine).toBe('claude')
   })
@@ -394,7 +394,7 @@ describe('a continuation of a session started on Main login', () => {
     expect(continuedEngine(record({ claudeProfile: { name: 'gone', key: 'claude:gone' } }))).toBe('claude')
   })
 
-  it('is not sent for a remote employee: the picker hides the row there', () => {
+  it('is not sent for a remote agent: the picker hides the row there', () => {
     const previous = toFreshChatSource('s1', record({ transportMeta: { ownLogin: true } }))
     expect(buildFreshChatParams({ message: 'go', previous: { ...previous, profile: OWN }, employeeRemote: true }).engine).toBe('claude')
   })

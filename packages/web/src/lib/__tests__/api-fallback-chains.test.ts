@@ -15,7 +15,7 @@ describe("fetchFallbackChains", () => {
     expect(get).toHaveBeenCalledWith("/api/fallback-chains")
   })
 
-  it("adds an employee's chain by name, encoded", async () => {
+  it("adds an agent's chain by name, encoded", async () => {
     await fetchFallbackChains("a worker/1")
     expect(get).toHaveBeenCalledWith("/api/fallback-chains?employee=a%20worker%2F1")
   })

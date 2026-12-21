@@ -286,7 +286,7 @@ describe("the refusal when the caller's own Todo waits on the subtree", () => {
     expect((await detach(p, { childSessionId: fine })).status).toBe(200);
   });
 
-  it("refuses for a Todo its employee holds blocked, whose owner session is the caller", async () => {
+  it("refuses for a Todo its agent holds blocked, whose owner session is the caller", async () => {
     const p = session(undefined, { employee: "boss" });
     const c = session(p, { employee: "worker" });
     const { childTodo, parentTodo } = waiting("blocked", p, c);
@@ -308,7 +308,7 @@ describe("the refusal when the caller's own Todo waits on the subtree", () => {
     expect((await detach(p, { childSessionId: c2 })).status).toBe(200);
   });
 
-  it("does not refuse for a blocked Todo that its employee holds through a different session", async () => {
+  it("does not refuse for a blocked Todo that its agent holds through a different session", async () => {
     const caller = session(undefined, { employee: "boss" });
     const owner = session(undefined, { employee: "boss" });
     const c = session(caller, { employee: "worker" });

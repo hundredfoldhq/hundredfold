@@ -144,11 +144,19 @@ describe('COMMAND_CATALOG', () => {
       'new-tab', 'reopen-tab', 'next-tab-ctrl', 'prev-tab-ctrl',
       'go-tab-1', 'go-tab-2', 'go-tab-3', 'go-tab-4', 'go-tab-5', 'go-tab-6', 'go-tab-7', 'go-tab-8', 'go-last-tab',
     ]))
-    expect(byId('new-tab').keybindings?.map(sequenceKey)).toEqual(['meta+t'])
+    expect(byId('new-tab').keybindings?.map(sequenceKey)).toEqual(['meta+n'])
     expect(byId('reopen-tab').keybindings?.map(sequenceKey)).toEqual(['meta+shift+t'])
     expect(byId('next-tab-ctrl').keybindings?.map(sequenceKey)).toEqual(['ctrl+tab'])
     expect(byId('prev-tab-ctrl').keybindings?.map(sequenceKey)).toEqual(['ctrl+shift+tab'])
     expect(byId('go-last-tab').keybindings?.map(sequenceKey)).toEqual(['meta+9'])
+  })
+
+  it('binds New Chat in New Tab to Mod+N and leaves Mod+T unbound', () => {
+    for (const host of ['desktop', 'web'] as const) {
+      const sequences = catalogFor(host).flatMap(meta => keybindingsFor(meta, host).map(sequenceKey))
+      expect(sequences, host).not.toContain('meta+t')
+    }
+    expect(keybindingsFor(byId('new-tab'), 'desktop').map(sequenceKey)).toEqual(['meta+n'])
   })
 
   it('offers the desktop-only commands in the desktop app only', () => {

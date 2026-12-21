@@ -140,13 +140,13 @@ export function setEmployeeOn(host: BoardHost, actor: BoardActor, department: st
   if (refused) return refused;
   if (granted) {
     const known = orgRegistry(host.getConfig()).get(employee);
-    if (!known) return { status: 404, body: { error: `There is no employee "${employee}"` } };
+    if (!known) return { status: 404, body: { error: `There is no agent "${employee}"` } };
     if (known.system) {
-      return { status: 409, body: { error: `"${employee}" is one of the gateway's own employees and cannot be added to a board`, code: "system_employee" } };
+      return { status: 409, body: { error: `"${employee}" is one of the gateway's own agents and cannot be added to a board`, code: "system_employee" } };
     }
     // A person's own employee works for that person and is lent to no board: it would be listed there and read nothing.
     if (employeeStanding(db, employee).kind !== "ordinary") {
-      return { status: 409, body: { error: `"${employee}" is one of a person's own employees and cannot be added to a board`, code: "personal_employee" } };
+      return { status: 409, body: { error: `"${employee}" is one of a person's own agents and cannot be added to a board`, code: "personal_employee" } };
     }
     grantEmployeeOn(db, actor, department, employee);
   } else {

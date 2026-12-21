@@ -79,7 +79,7 @@ describe("PATCH /api/departments/:slug", () => {
     expect(refreshOrg).not.toHaveBeenCalled();
   });
 
-  it("refuses a working directory an employee's Claude profile lives in, and writes nothing", async () => {
+  it("refuses a working directory an agent's Claude profile lives in, and writes nothing", async () => {
     // Beside the instance home: the test temp directory sits inside it, which is a protected tree.
     const repo = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(resolveHundredfoldHome()), "hundredfold-department-profile-")));
     try {
@@ -110,7 +110,7 @@ describe("PATCH /api/departments/:slug", () => {
     expect(fs.readdirSync(path.dirname(fileOf("side-project"))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
-  it("sets a non-open scope now that scoped employees are enforced", async () => {
+  it("sets a non-open scope now that scoped agents are enforced", async () => {
     writeDepartmentFile("side-project", "name: side-project\n");
     for (const scope of ["scoped", "dedicated"] as const) {
       const { status, body } = await call("PATCH", "/api/departments/side-project", { scope });

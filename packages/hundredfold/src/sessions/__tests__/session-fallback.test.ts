@@ -183,7 +183,7 @@ describe("resolveSessionFallbackTarget: scoped and remote sessions", () => {
     expect(resolveSessionFallbackTarget(cfg({ codex: { fallback: ["pi"] } }), registry, scoped)).toBeNull();
   });
 
-  it("a remote employee's target is an engine that can run on its host", () => {
+  it("a remote agent's target is an engine that can run on its host", () => {
     const remote = { name: "r", engine: "claude", remoteHost: "host.example" } as Employee;
     const config = cfg({ claude: { fallback: ["codex", "antigravity", "pi"] } });
     expect(resolveSessionFallbackTarget(config, registry, makeSession({ employee: "r" }), remote)?.engine).toBe("pi");

@@ -160,7 +160,7 @@ describe("a board a person makes", () => {
   });
 });
 
-describe("employees on a private board", () => {
+describe("agents on a private board", () => {
   it("are granted and removed by its owner, and only on a private board", async () => {
     const slug = (await h.operator("POST", "/api/boards", { name: "Granting" })).body.department as string;
     expect((await h.operator("PUT", `/api/boards/${slug}/employees/nobody`)).status).toBe(404);
@@ -206,7 +206,7 @@ describe("employees on a private board", () => {
     expect((await h.as(member, "DELETE", `/api/member/boards/${slug}/employees/todo-dispatcher`)).body).toEqual({ employees: [] });
   });
 
-  it("are held to the same rules however the path writes the board and the employee", async () => {
+  it("are held to the same rules however the path writes the board and the agent", async () => {
     const slug = (await h.as(member, "POST", "/api/member/boards", { name: "Mel encodes" })).body.department as string;
     const mine = (await h.operator("POST", "/api/boards", { name: "Encoding" })).body.department as string;
     const grant = (board: string, employee: string) => `boards/${encodedId(board)}/employees/${encodedId(employee)}`;

@@ -16,7 +16,7 @@ describe("buildMuseViewArgs", () => {
     expect(buildMuseViewArgs({}).args).toEqual(["--disable-sandbox", "--trust-workspace", ...RULES_OFF]);
   });
 
-  it("puts the model before, and the employee's own flags after, everything the gateway adds", () => {
+  it("puts the model before, and the agent's own flags after, everything the gateway adds", () => {
     const { args } = buildMuseViewArgs({ engineSessionId: ID, model: "muse-spark-1.2", cliFlags: ["--provider", "echo"] });
     expect(args).toEqual(["resume", ID, "--disable-sandbox", "--trust-workspace", ...RULES_OFF, "--model", "muse-spark-1.2", "--provider", "echo"]);
   });

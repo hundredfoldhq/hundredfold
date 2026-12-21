@@ -102,16 +102,16 @@ Reactions provide visual feedback during processing:
 3. On success → remove :eyes:, add :white_check_mark:
 4. On error → remove :eyes:, add :x:
 
-### Employee Routing
+### Agent Routing
 
-- Default: messages route to the default employee ({{portalName}})
-- `@mention`: messages mentioning a specific employee name route to that employee
-- Thread continuity: replies in a thread continue with the same employee
+- Default: messages route to the default agent ({{portalName}})
+- `@mention`: messages mentioning a specific agent name route to that agent
+- Thread continuity: replies in a thread continue with the same agent
 
 ## Named Instances
 
 `connectors.instances[]` declares connectors explicitly, so you can run several of the
-same type — each with its own credentials and its own employee.
+same type — each with its own credentials and its own agent.
 
 ```yaml
 connectors:

@@ -193,7 +193,7 @@ async function resolveSpawnEmployee(
   // A transient org-registry/file-watcher miss must not silently turn an
   // employee spawn into a gateway-default session. Resolve the employee
   // first or fail closed, matching the delegation route.
-  if (!emp) return { ok: false, error: `unknown employee "${employeeName}" — GET /api/org lists valid employees` };
+  if (!emp) return { ok: false, error: `unknown agent "${employeeName}" — GET /api/org lists valid agents` };
   // A person's own employee is started only by that person and their other personal employees (call C83).
   const unreached = reachRefusalFor(initDb(), employeeName, by);
   if (unreached) return { ok: false, error: unreached.message, status: 403 };

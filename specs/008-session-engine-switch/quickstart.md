@@ -23,7 +23,7 @@ it at a real instance.
 4. Switch back to own login: the parked conversation resumes; prompt carries a pointer from
    the time it last answered.
 5. While a turn runs, try to switch: refused with the existing wording.
-6. Remote employee's chat: no profile rows.
+6. Remote agent's chat: no profile rows.
 
 ## Tool path (US2, US3)
 
@@ -54,7 +54,7 @@ it at a real instance.
    model. An operator engine or profile switch clears `pendingSwitch` (the operator's target
    stands) only while the resume delivery is `retrying`, the one state where no turn is
    queued and the selector is open; to drive that, make the resume delivery fail once.
-9. Department-scoped employee's session: switch `alpha` ↔ `beta` on an ordinary turn works;
+9. Department-scoped agent's session: switch `alpha` ↔ `beta` on an ordinary turn works;
    to opencode refused (403).
 10. Remove `alpha` from config between the call and the resume: resume on the old target with
    "did not happen".

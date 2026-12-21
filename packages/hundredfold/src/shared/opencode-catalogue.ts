@@ -20,6 +20,13 @@ import { newCloneSink, type CloneSink, type OpencodeClones } from "./opencode-cl
  */
 
 let snapshot: ModelInfo[] | null = null;
+/**
+ * The last answer that stated prices. A refresh that brings none (the plain list stands in for a slow `--verbose`, discovery fails)
+ * replaces `snapshot` but not this, so what a model costs, and whether it is free, does not vanish until the next good answer: a
+ * member's free turn would otherwise be recorded as a cost nobody knows. Only an answer with prices replaces it, and opencode being
+ * absent from the host clears it.
+ */
+let priced: ModelInfo[] | null = null;
 /** The clone records of the providers accounts name as their base, from the
  *  same discovery as `snapshot` (opencode-clone.ts). */
 let clones: OpencodeClones = new Map();
@@ -69,6 +76,28 @@ export function opencodeCatalogue(): ModelInfo[] | null {
   return snapshot;
 }
 
+/** Remember `models` as the priced answer when it states any price. */
+function keepPrices(models: ModelInfo[] | null): void {
+  if (models?.some((model) => model.cost !== undefined)) priced = models;
+}
+
+/**
+ * The models of the last answer that stated prices, or null when none has (opencode's list never came with prices, or opencode
+ * is not on this host). What an owner may tick is read from this, not from the list the registry serves now.
+ */
+export function opencodePricedCatalogue(): ModelInfo[] | null {
+  return priced;
+}
+
+/**
+ * What opencode's own catalogue last said `id` (`provider/model`) costs, in USD per million tokens, or undefined when no answer
+ * with prices has been read, it does not list the model, or its record states no price. A price of 0 is known: the model is free.
+ * Exact ids only.
+ */
+export function opencodeModelCost(id: string): { input: number; output: number } | undefined {
+  return priced?.find((model) => model.id === id)?.cost;
+}
+
 /** What the last detailed discovery recorded of the base providers' models, for
  *  the accounts that clone them. Empty until a detailed discovery lands, and
  *  only for the providers the refresh was asked about (`cloneProviders`). */
@@ -115,7 +144,10 @@ export async function refreshOpencodeCatalogue(
   generation += 1;
   const end = beginOpencodeRefresh(bin);
   const at = newLanding({ refresh: generation, bin: bin ?? "", changed, secondLook, env, cloneProviders });
-  if (bin === null) return land(at, null, false);
+  if (bin === null) {
+    priced = null;
+    return land(at, null, false);
+  }
   try {
     const discovery = await discoverOpencodeModels(bin, { env, clones: at.clones });
     logger.info(`opencode model discovery: ${discovery.models.length} model(s)`);
@@ -139,6 +171,7 @@ export async function refreshOpencodeCatalogue(
 function standIn(at: Landing, models: ModelInfo[]): void {
   if (detailed || at.refresh !== generation) return;
   snapshot = models;
+  keepPrices(models);
   at.changed();
 }
 
@@ -181,6 +214,7 @@ function land(at: Landing, models: ModelInfo[] | null, isDetailed: boolean): voi
   if (!current && !(isDetailed && !detailed)) return;
   const firstDetails = isDetailed && !detailed;
   snapshot = models;
+  keepPrices(models);
   detailed = isDetailed;
   if (isDetailed) detailedBy = at.refresh;
   keepClones(at, models, isDetailed);
@@ -202,6 +236,7 @@ async function confirm(at: Landing): Promise<void> {
   // none (a reload whose --verbose failed) does not.
   if (models && detailedBy <= at.refresh) {
     snapshot = models;
+    keepPrices(models);
     detailed = true;
     detailedBy = at.refresh;
     setClones(second.models);

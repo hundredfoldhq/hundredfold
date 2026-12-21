@@ -116,7 +116,7 @@ right — record the finding and leave the line. See `AGENTS.md` §1.
 ### IV. Climb the Footprint Ladder from the bottom
 
 Every core MCP tool ships its name, description, and full input schema to the model on every
-call, for every employee, forever. That budget is enforced by
+call, for every agent, forever. That budget is enforced by
 `packages/hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts` (`MAX_MANIFEST_TOKENS`, and a
 pinned tool count), and the manifest sits close enough to the ceiling that a verbose
 description turns the suite red rather than warning.

@@ -18,6 +18,7 @@ import { SideDay, SIDEBAR_PX_PER_HOUR, SideTop } from "./sidebar-frame"
 import { dayFull } from "./time"
 import { TurnOn } from "./turn-on"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
+import { useSeries } from "./use-series"
 
 /** The day's name, which opens the app's own month to choose another. */
 function PickDay({ day, today, onSelect }: { day: string; today: string; onSelect: (day: string) => void }) {
@@ -53,7 +54,10 @@ function useSideWeek(owner: string | undefined) {
   const [stepped, setStepped] = useState<string>()
   const day = stepped ?? today
   const week = weekOf(day, today)
-  const read = useCalendar(owner, week[0]!, settings?.enabled !== false)
+  const on = settings?.enabled !== false
+  const read = useCalendar(owner, week[0]!, on)
+  // The lists count these, and are only drawn once the calendar is read: asked for there, they would wait for it.
+  useSeries(owner, on)
   const data = read.data ?? unreadCalendar(zone)
   const days = week.map((date) => dayModel(data, date, zone, today, settings?.defaultScheduleId))
   const select = (next: string) => setStepped(next === today ? undefined : next)

@@ -20,7 +20,7 @@ import { MUSECODE_EFFORT_LEVELS } from "./musecode-effort.js";
 import { buildMusecodeEntry } from "./musecode-registry.js";
 export { musecodeEngineOptions, musecodeModelCost, refreshMusecodeModels } from "./musecode-registry.js";
 import {
-  CLAUDE_ALIAS_IDS,
+  CLAUDE_FEATURED_ALIAS_IDS,
   discoverClaudeEffortLevels,
   discoverClaudeModels,
   knownClaudeModels,
@@ -434,6 +434,23 @@ export function invalidateModelRegistry(): void {
   cached = null;
 }
 
+/**
+ * Whether the engine's registry entry is a discovered catalog rather than the built-in list shown until discovery
+ * lands (or after it failed), so that a model missing from it is known not to be served. Only the engines whose
+ * catalog is discovered into a snapshot here answer true; the others' lists are not authoritative at load.
+ */
+export function engineCatalogDiscovered(engine: string): boolean {
+  switch (engine) {
+    case "claude": return (discoveredClaudeModels?.models.length ?? 0) > 0;
+    case "codex": return (discoveredCodexModels?.models.length ?? 0) > 0;
+    case "antigravity": return (discoveredAntigravityModels?.models.length ?? 0) > 0;
+    case "grok": return (discoveredGrokModels?.models.length ?? 0) > 0;
+    case "hermes": return (discoveredHermesModels?.models.length ?? 0) > 0;
+    case "pi": return (discoveredPiModels?.length ?? 0) > 0;
+    default: return false;
+  }
+}
+
 /** Drop the cached registry when a CLI has appeared or gone since it was built, so `available` is what is installed now. */
 export function syncInstalledEngines(config: HundredfoldConfig): void {
   const registry = getModelRegistry(config);
@@ -553,7 +570,7 @@ function applyFeatured(
  *                   regress the picker to the full 10+ model list.
  */
 function resolveClaudeFeatured(merged: ModelInfo[], configured: string[] | undefined): ModelInfo[] {
-  const defaults = [...CLAUDE_ALIAS_IDS];
+  const defaults = [...CLAUDE_FEATURED_ALIAS_IDS];
   if (configured === undefined) return applyFeatured(merged, defaults).models;
   if (configured.length === 0) return merged;
 

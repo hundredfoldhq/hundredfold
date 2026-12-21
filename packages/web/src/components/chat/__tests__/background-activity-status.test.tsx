@@ -165,7 +165,7 @@ describe('BackgroundActivityStatus', () => {
     expect(short.textContent).toBe('1 agent')
   })
 
-  it('names the one delegated employee still working', () => {
+  it('names the one delegated agent still working', () => {
     render(
       <BackgroundActivityStatus
         activity={null}
@@ -180,7 +180,7 @@ describe('BackgroundActivityStatus', () => {
     expect(status.getAttribute('title')).toBe('1 delegated task still running')
   })
 
-  it('summarizes multiple delegated employees with stable numerals', () => {
+  it('summarizes multiple delegated agents with stable numerals', () => {
     render(
       <BackgroundActivityStatus
         activity={null}
@@ -189,12 +189,12 @@ describe('BackgroundActivityStatus', () => {
       />,
     )
     const status = screen.getByRole('status')
-    expect(status.textContent).toContain('2 employees working')
+    expect(status.textContent).toContain('2 agents working')
     expect(status.querySelector('[data-activity-count]')?.className).toContain('tabular-nums')
     expect(status.getAttribute('title')).toBe('3 delegated tasks still running')
   })
 
-  it('uses a generic delegated label when no employee identity is available', () => {
+  it('uses a generic delegated label when no agent identity is available', () => {
     render(
       <BackgroundActivityStatus
         activity={null}

@@ -192,7 +192,7 @@ describe("PATCH /api/sessions/:id with a profile", () => {
     expect(res.body.error).toMatch(/profile must be a string/);
   });
 
-  it("refuses a remote employee's session a local profile: 400, with the reason", async () => {
+  it("refuses a remote agent's session a local profile: 400, with the reason", async () => {
     const s = makeSession({ employee: "far-dev" });
     const res = await patch(s.id, { profile: "friend" });
     expect(res.status).toBe(400);
@@ -305,7 +305,7 @@ describe("the left conversation's transcript path", () => {
     expect(leftOf(s.id)).toBeUndefined();
   });
 
-  it("is left out for a remote employee's session, whose conversation is not on this machine", async () => {
+  it("is left out for a remote agent's session, whose conversation is not on this machine", async () => {
     const s = makeSession({ employee: "far-dev" });
     registry.recordEngineSessionId(s.id, "claude", "remote-thread");
     writeTranscript(OWN_CONFIG, "remote-thread");

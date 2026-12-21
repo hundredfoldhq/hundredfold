@@ -543,7 +543,7 @@ export function ChatPane({
         '**Session Info**',
         `ID: \`${session.id}\``,
         `Status: ${session.status || 'unknown'}`,
-        session.employee ? `Employee: ${session.employee}` : null,
+        session.employee ? `Agent: ${session.employee}` : null,
         session.engine ? `Engine: ${session.engine}` : null,
         session.model ? `Model: ${session.model}` : null,
         servedByInfoLine(session.fallback),

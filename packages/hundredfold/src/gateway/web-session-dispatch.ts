@@ -182,12 +182,13 @@ function requestForTurn(
 }
 
 /**
- * Whether the turn that ran ahead of this row already took its input in. An
- * input handed to a running turn (a steered mention) was read by it; running the
- * row as well would answer it twice. Taken back out, the row runs as usual.
+ * Whether the engine already has this row's input: handed to the turn that ran
+ * ahead of it, it was read by that turn, or run by the engine right after it.
+ * Running the row as well would answer it twice. Taken back out, the row runs as usual.
  */
 async function wasSteeredIn(session: Session, queueItemId: string | undefined): Promise<boolean> {
-  if (await settleSteeredDelivery(queueItemId) !== "steered") return false;
+  const outcome = await settleSteeredDelivery(queueItemId);
+  if (outcome === undefined || outcome === "withdrawn") return false;
   logger.info(`Session ${session.id} turn ${queueItemId} was steered into the running turn; no turn of its own`);
   return true;
 }

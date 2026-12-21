@@ -33,7 +33,7 @@ async function useRemoteGroup(h) {
   const group = { group: [{ engine: "claude", profile: NAMES.A }, { engine: "claude", profile: NAMES.B }] };
   await h.putConfig({ engines: { claude: { accounts: { [NAMES.A]: declared(remote.profiles.A), [NAMES.B]: declared(remote.profiles.B) } } } });
   const patched = await h.api("PATCH", `/api/org/employees/${h.layout.employees.remote}`, { fallback: [group] });
-  expectEqual("PATCH the remote employee's chain: status", patched.status, 200);
+  expectEqual("PATCH the remote agent's chain: status", patched.status, 200);
   const employee = h.layout.employees.remote;
   const view = (await h.api("GET", `/api/fallback-chains?employee=${employee}`)).body;
   const subject = view?.subjects?.find((entry) => entry.kind === "employee" && entry.id === employee);
@@ -41,7 +41,7 @@ async function useRemoteGroup(h) {
   const keyOf = (name) => view?.profiles?.find((profile) => profile.name === name)?.account;
   const keys = { A: keyOf(NAMES.A), B: keyOf(NAMES.B) };
   expectTrue("the chains API names both remote accounts", keys.A && keys.B && keys.A !== keys.B, JSON.stringify(view?.profiles));
-  expectEqual("the employee's own account is remote account A", subject?.primary?.account, keys.A);
+  expectEqual("the agent's own account is remote account A", subject?.primary?.account, keys.A);
   return { keys, dirs: { A: remote.profiles.A, B: remote.profiles.B } };
 }
 
@@ -193,7 +193,7 @@ async function returnToPinned(h) {
 }
 
 export const REMOTE_GROUP_SCENARIOS = [
-  { id: "rp", title: "remote distribution: a remote employee's new sessions split by headroom across two accounts on its host (60/40 gives 6/4 of 10, an exhausted account none), the pin and the host's CLAUDE_CONFIG_DIR agreeing", run: distribution },
+  { id: "rp", title: "remote distribution: a remote agent's new sessions split by headroom across two accounts on its host (60/40 gives 6/4 of 10, an exhausted account none), the pin and the host's CLAUDE_CONFIG_DIR agreeing", run: distribution },
   { id: "rr", title: "remote group hop: a limit on the own login moves the turn to the other account's directory on the host, and a limit on a pinned account moves it to the own login", run: groupHop },
   { id: "rt", title: "remote stickiness: a session pinned to the second account keeps its directory over five turns and a gateway restart while the other account's usage drops below it", run: stickiness },
   { id: "ru", title: "remote return: pinned to the second account and moved by a limit, the next turn after it is cleared runs with the pinned account's directory again", run: returnToPinned },

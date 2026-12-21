@@ -13,7 +13,7 @@ import { agendaPlan, dayModels, indexOfDay, spanOf, type AgendaEntry, type Agend
 import { DaySection, OverdueSection, QuietLine, type AgendaContext } from "./rows"
 import { useAgendaPages } from "./use-agenda-pages"
 
-/* The Agenda (call C99): one list from today on, a day at a time. Each day is one thing the list draws or leaves out, so a day's date
+/* The Agenda (call C100): one list from today on, a day at a time. Each day is one thing the list draws or leaves out, so a day's date
  * stays in view while it is on screen with nothing but CSS (`position: sticky`), and only the days near the screen are in the page.
  * Days are placed by `top` and not by `transform`: Firefox sticks nothing inside a transformed box to the edge of its scroller. */
 

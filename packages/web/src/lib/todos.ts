@@ -98,6 +98,39 @@ export function compareRank(a: WorkItemCompactWire, b: WorkItemCompactWire): num
   return (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)
 }
 
+/** A column's order: the Todos the operator pinned (kept) lead, each group in manual rank order.
+ *  Rank alone never decides across the boundary — a pinned Todo with a low-priority rank still sits above
+ *  every unpinned one — so a rank is only ever compared with the rank of a card in the same group. */
+export function compareBoardOrder(a: WorkItemCompactWire, b: WorkItemCompactWire): number {
+  const ak = a.kept === true
+  const bk = b.kept === true
+  if (ak !== bk) return ak ? -1 : 1
+  return compareRank(a, b)
+}
+
+/** Where a dragged card may land among `siblings` (the column in board order, the dragged card left out):
+ *  a pinned card stays inside the pinned group, an unpinned one at or after its end. A drop on the wrong side
+ *  of the boundary lands on the boundary itself — after the last pinned card. */
+export function clampDropIndex(siblings: readonly WorkItemCompactWire[], kept: boolean, index: number): number {
+  const pinned = siblings.filter((it) => it.kept === true).length
+  const clamped = Math.min(Math.max(index, 0), siblings.length)
+  return kept ? Math.min(clamped, pinned) : Math.max(clamped, pinned)
+}
+
+/** The ranks of the cards either side of a drop at `index`, read inside the dropped card's own group so the
+ *  midpoint is never taken across the pinned/unpinned boundary (where the ranks need not be in order). */
+export function dropRankNeighbours(
+  siblings: readonly WorkItemCompactWire[],
+  kept: boolean,
+  index: number,
+): { before: number | null; after: number | null } {
+  const at = clampDropIndex(siblings, kept, index)
+  const pinned = siblings.filter((it) => it.kept === true).length
+  const group = kept ? siblings.slice(0, pinned) : siblings.slice(pinned)
+  const i = at - (kept ? 0 : pinned)
+  return { before: group[i - 1]?.rank ?? null, after: group[i]?.rank ?? null }
+}
+
 /** The rank value that lands an item between its new neighbours (midpoint;
  *  open-ended steps of 1024 at either edge). Neighbours without a rank fall
  *  back to their list position so a drop into an unranked list still resolves. */

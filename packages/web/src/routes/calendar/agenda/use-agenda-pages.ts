@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react"
 import { useQueries } from "@tanstack/react-query"
 import type { CalendarWire } from "@/lib/calendar-api"
-import { calendarRead } from "../use-calendar"
+import { calendarRead, ON_SCREEN } from "../use-calendar"
 import { joinPages } from "./join-pages"
 import { pageBounds, pageCount, pagesFor } from "./pages"
 
@@ -15,7 +15,9 @@ export function useAgendaPages(owner: string | undefined, today: string) {
   const total = pageCount(today)
   const count = Math.min(wanted, total)
   const reads = useQueries({
-    queries: Array.from({ length: count }, (_, index) => calendarRead(owner, pageBounds(today, index)!, index === 0 ? undefined : false)),
+    queries: Array.from({ length: count }, (_, index) => ({
+      ...calendarRead(owner, pageBounds(today, index)!), ...ON_SCREEN, ...(index === 0 ? {} : { refetchInterval: false as const }),
+    })),
   })
   const loaded: CalendarWire[] = []
   for (const read of reads) {

@@ -138,7 +138,7 @@ describe("decodeGatewayEvent", () => {
       expect(decodeGatewayEvent({ event: "chat:changed", payload: { id: "c-1", action: "completed" } })).toBeNull()
     })
 
-    it("accepts the words an employee writes, placed or not, and no other kind of delta", () => {
+    it("accepts the words an agent writes, placed or not, and no other kind of delta", () => {
       for (const payload of [
         { id: "c-1", type: "text", content: "Hel" },
         { id: "c-1", type: "text", content: "lo", streamBlock: 2, offset: 3 },

@@ -1,7 +1,8 @@
+import { LateSkeleton } from "./late-skeleton"
 import { TASK_TABS } from "./task-tabs"
 
-/* The task page's two non-document states, kept out of `task-page.tsx` so the
- * page file holds the page. Both are presentational: they take what to show and
+/* The task page's states other than the document, kept out of `task-page.tsx` so the
+ * page file holds the page. All are presentational: they take what to show and
  * a way back, and own no state of their own. */
 
 export function TaskPageSkeleton({ mobile }: { mobile: boolean }) {
@@ -34,6 +35,16 @@ export function TaskPageSkeleton({ mobile }: { mobile: boolean }) {
           <span key={tab.id} className={`h-3.5 rounded-md ${pulse}`} style={{ width: tab.label.length * 7 + 8 }} />
         ))}
       </div>
+    </div>
+  )
+}
+
+/** The Sessions tab before its sessions have come: not yet a Todo nobody has worked on. */
+export function SessionsPending() {
+  return (
+    <div data-testid="task-sessions-pending" role="status" aria-label="Loading sessions" className="flex flex-col gap-3 py-4">
+      <LateSkeleton className="h-3.5 w-[62%]" />
+      <LateSkeleton className="h-3.5 w-[48%]" />
     </div>
   )
 }

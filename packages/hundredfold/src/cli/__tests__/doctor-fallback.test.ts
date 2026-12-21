@@ -58,7 +58,7 @@ describe("doctor: opencode account groups", () => {
     expect(problems().join("\n")).toContain("engines.opencode.fallback[0].group: a group's members all run on one engine. A config with this problem does not load");
     expect(problems().join("\n")).toContain("engines.opencode.fallback[1].group[1]: an opencode group member names its account with profile");
     writeOpencode({}, [{ group: [GO("go-a"), GO("go-b")] }]);
-    expect(problems().join("\n")).toContain("engines.claude.fallback[0].group: an opencode group balances an opencode session's own model; put it in an opencode employee's chain or engines.opencode.fallback");
+    expect(problems().join("\n")).toContain("engines.claude.fallback[0].group: an opencode group balances an opencode session's own model; put it in an opencode agent's chain or engines.opencode.fallback");
   });
 });
 

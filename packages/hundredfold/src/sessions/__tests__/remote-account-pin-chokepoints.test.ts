@@ -80,7 +80,7 @@ describe("the pin record", () => {
     expect(metaWithRemoteAccountPin(undefined, null)).toBeUndefined();
   });
 
-  it("is on the host of an employee whose login is on the same user@host, with or without a profile of its own, and on no other", () => {
+  it("is on the host of an agent whose login is on the same user@host, with or without a profile of its own, and on no other", () => {
     expect(pinIsOnHostOf(PIN, OWN_KEY)).toBe(true);
     expect(pinIsOnHostOf(PIN, remoteClaudeAccountKey(HOST, undefined))).toBe(true);
     expect(pinIsOnHostOf(PIN, remoteClaudeAccountKey({ remoteHost: "build-host", remoteUser: "someone" }, HOME_DIR))).toBe(false);
@@ -93,12 +93,12 @@ describe("the pin record", () => {
 describe("the directory every launch is given", () => {
   const who = employee();
 
-  it("is the pin's for a pinned session and the employee's for any other", () => {
+  it("is the pin's for a pinned session and the agent's for any other", () => {
     expect(target(who, pinned())).toMatchObject({ remoteHost: "build-host", remoteClaudeConfigDir: SPARE_DIR });
     expect(target(who, makeSession({ employee: "dev" }))).toMatchObject({ remoteClaudeConfigDir: HOME_DIR });
   });
 
-  it("is a standing override's before the pin's, and the employee's while an override stands on its own login", () => {
+  it("is a standing override's before the pin's, and the agent's while an override stands on its own login", () => {
     const onOther = pinned(PIN, { transportMeta: { remoteAccountPin: PIN, engineOverride: { substituteAccount: OTHER_KEY, substituteConfigDir: OTHER_DIR, originalAccount: SPARE_KEY } } as never });
     expect(target(who, onOther)).toMatchObject({ remoteClaudeConfigDir: OTHER_DIR });
     const onOwn = pinned(PIN, { transportMeta: { remoteAccountPin: PIN, engineOverride: { substituteAccount: OWN_KEY, substituteConfigDir: HOME_DIR, originalAccount: SPARE_KEY } } as never });
@@ -126,7 +126,7 @@ describe("the directory every launch is given", () => {
 describe("the session's own account", () => {
   const who = employee();
 
-  it("is the pinned account for its thread slot, its limit and its signed-in scope, and the employee's login otherwise", () => {
+  it("is the pinned account for its thread slot, its limit and its signed-in scope, and the agent's login otherwise", () => {
     const session = pinned();
     expect(threadSlot(session, "claude")).toBe(SPARE_KEY);
     expect(ownClaudeAccountOf(session, who)).toBe(SPARE_KEY);
@@ -138,7 +138,7 @@ describe("the session's own account", () => {
     expect(claudeAuthScope(who, plain)).toBe(`me@build-host:${HOME_DIR}`);
   });
 
-  it("is the employee's when the pin was made on another host", () => {
+  it("is the agent's when the pin was made on another host", () => {
     registerEmployeeAccountResolver(() => remoteClaudeAccountKey({ remoteHost: "moved-host", remoteUser: "me" }, "/home/me/.claude-moved"));
     const moved = employee({ remoteHost: "moved-host", remoteClaudeConfigDir: "/home/me/.claude-moved" });
     expect(threadSlot(pinned(), "claude")).toBe(remoteClaudeAccountKey({ remoteHost: "moved-host", remoteUser: "me" }, "/home/me/.claude-moved"));
@@ -160,7 +160,7 @@ describe("the walk off a pinned session", () => {
     config, engines: new Set(["claude", "opencode"]), session, employee: who, account, remote, remoteTarget: remote, ...(run ? { run } : {}),
   } as unknown as ChooseSubstituteInput);
 
-  it("takes the group's other member on the host by its directory, and the employee's login on the employee's, whichever the session is pinned to", () => {
+  it("takes the group's other member on the host by its directory, and the agent's login on the agent's, whichever the session is pinned to", () => {
     const fromSpare = decide(pinned(), SPARE_KEY);
     // The employee's login ranks first (written order) and runs on the employee's directory, not the pinned one.
     expect(fromSpare.choice).toMatchObject({ engine: "claude", accounts: { original: SPARE_KEY, substitute: OWN_KEY, substituteConfigDir: HOME_DIR } });
@@ -168,14 +168,14 @@ describe("the walk off a pinned session", () => {
     expect(decide(pinned(), SPARE_KEY).choice).toMatchObject({ accounts: { original: SPARE_KEY, substitute: OTHER_KEY, substituteConfigDir: OTHER_DIR } });
   });
 
-  it("is chained on the employee's login as one of its links, not dropped as the session's own", () => {
+  it("is chained on the agent's login as one of its links, not dropped as the session's own", () => {
     const { chain } = decide(pinned(), SPARE_KEY);
     expect(chain!.links[0]!.account).toBe(SPARE_KEY);
     expect(chain!.links.filter((link) => link.engine === "claude").map((link) => link.account)).toEqual(expect.arrayContaining([SPARE_KEY, OWN_KEY, OTHER_KEY]));
     expect(chain!.links.filter((link) => link.account === SPARE_KEY)).toHaveLength(1);
   });
 
-  it("keeps a swap onto the employee's login on the host's default profile through a model change, though it has no directory", () => {
+  it("keeps a swap onto the agent's login on the host's default profile through a model change, though it has no directory", () => {
     const plain = employee({ remoteClaudeConfigDir: undefined });
     const defaultKey = remoteClaudeAccountKey(HOST, undefined);
     const standing = pinned(PIN, {
@@ -208,7 +208,7 @@ describe("a creation reroute off a pinned account", () => {
   }) as unknown as Parameters<typeof rerouteAtCreation>[0];
   const spent = (hours: number) => ({ state: "exhausted", until: new Date(Date.now() + hours * 3600_000).toISOString(), recheckAt: new Date(Date.now() + hours * 3600_000).toISOString() });
 
-  it("moves onto the employee's own login on the employee's directory, with the pinned account as the one it returns to", () => {
+  it("moves onto the agent's own login on the agent's directory, with the pinned account as the one it returns to", () => {
     const choice = rerouteAtCreation(args({ [SPARE_KEY]: spent(2) }))!;
     expect(choice).toMatchObject({ engine: "claude", reroute: { account: { original: SPARE_KEY, substitute: OWN_KEY, configDir: HOME_DIR } } });
   });
@@ -230,7 +230,7 @@ describe("a pinned session's chain and launches", () => {
   const engineChain = { ...config, engines: { ...config.engines, claude: { ...(config.engines.claude as object), fallback: [GROUP, { engine: "opencode", model: "x/m" }] } } } as unknown as HundredfoldConfig;
   const pick = (source: string) => ({ source, groupIndex: 0, picked: SPARE_KEY, trigger: "start", reason: "weighted", at: new Date().toISOString(), candidates: [] });
 
-  it("keeps the chain the pick came from after its employee is given a chain of its own", () => {
+  it("keeps the chain the pick came from after its agent is given a chain of its own", () => {
     const edited = employee({ fallback: [{ engine: "opencode", model: "x/m" }] });
     const session = makeSession({ employee: "dev", transportMeta: { remoteAccountPin: PIN, accountPick: pick("engine") } as never });
     const { source, links } = sessionFallbackChain({ config: engineChain, employee: edited, session, registry, health: {}, scope: { scoped: false, remote: true, host: "me@build-host" } });
@@ -241,7 +241,7 @@ describe("a pinned session's chain and launches", () => {
     expect(unpicked.source).toBe("employee");
   });
 
-  it("launches a link that is the session's own pinned account on the pinned directory, and its employee's login on the employee's", () => {
+  it("launches a link that is the session's own pinned account on the pinned directory, and its agent's login on the agent's", () => {
     const input = (session: ReturnType<typeof makeSession>, account: string) => ({ config, session, employee: employee(), account, remote, remoteTarget: remote }) as unknown as ChooseSubstituteInput;
     const link = (account: string) => ({ engine: "claude", account, key: account, label: account, origin: "config" }) as never;
     // The session stands on its employee's login (an override), so a link naming the pinned account is a swap back onto the pin's directory.

@@ -31,7 +31,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return { ...actual, api: { ...actual.api, ...todos } }
 })
-vi.mock("@/lib/todo-schedule-api", () => ({ getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn() }))
+vi.mock("@/lib/todo-schedule-api", () => ({ getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), getCalendarSchedules: async () => [] }))
 vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem: { parentId: null, dueAt: null } } }) }))
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => null }))
@@ -108,8 +108,10 @@ describe("the editor's Sub-Todo of field", () => {
     expect(await screen.findByRole("dialog", { name: "New repeating Todo" })).toBeTruthy()
     expect(dialog.getByRole("button", { name: "Sub-Todo of TSK-5 Q1 reporting" })).toBeTruthy()
     // The board is its parent's, and not for the form to change.
-    expect(dialog.getByRole("combobox", { name: "Board (its parent's)" }).hasAttribute("disabled") || dialog.getByRole("combobox", { name: "Board (its parent's)" }).getAttribute("aria-disabled") === "true").toBe(true)
+    expect(dialog.getByTestId("rail-schedule-board").textContent).toBe("Board (its parent's)home")
+    expect(dialog.queryByRole("button", { name: /^Board/ })).toBeNull()
     fireEvent.change(dialog.getByLabelText("Title"), { target: { value: "Weekly report" } })
+    fireEvent.click(dialog.getByRole("button", { name: /^Repeats/ }))
     fireEvent.click(dialog.getByRole("button", { name: "Fri" }))
     fireEvent.click(dialog.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))

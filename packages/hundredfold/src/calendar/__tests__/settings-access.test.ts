@@ -65,7 +65,7 @@ const CALLERS: Array<[
   ["a session acting for another owner account", async () => asSession(await session(started(owner2))), true, true, true],
   ["a remote connector, which acts for the operator", async () => asSession(await session({ person: "@operator", source: "connector", scopeBoard: null })), true, true, true],
   ["a session acting for a member", async () => asSession(await session(started(member))), true, false, false],
-  ["an employee that acts for nobody", async () => asSession(await session()), true, false, false],
+  ["an agent that acts for nobody", async () => asSession(await session()), true, false, false],
   ["a session that acts for the operator on one board only", async () => asSession(await session({ person: "@operator", source: "dispatch", scopeBoard: "ops" })), true, false, false],
   ["a scheduler run, by what the gateway recorded for it", async () => asSession(await session({ person: "@operator", source: "calendar_run", scopeBoard: null })), true, false, false],
   ["a scheduler run, by the key its session was given", async () => asSession(await session(started("@operator"), { key: "calendar-run:run_x" })), true, false, false],

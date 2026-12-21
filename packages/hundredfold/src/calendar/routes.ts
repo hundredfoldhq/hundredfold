@@ -150,7 +150,7 @@ function settingsBody(owner: string, deps: CalendarApiDeps) {
     configPath: configPathOf(owner),
     configProblems: checkConfig(config, owner).problems,
     // The scheduler's employee, and whether the app offers to make one (call C86).
-    planner: plannerState(db, owner),
+    planner: plannerState(db, owner, config),
     // Why runs are held though the file is not at fault (call C37).
     runsHeld: deps.runs().heldProblem(owner),
   };

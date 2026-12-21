@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { agentOf } from "../assignee-circles"
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
 import { operatorSafeTodoError } from "@/lib/todos"
@@ -13,7 +13,7 @@ import { useDepartments } from "@/hooks/use-departments"
 import { restrictRows, TodoCapabilitiesProvider, useTodoCapabilitiesFor } from "@/hooks/use-todo-capabilities"
 import { useMember, useMemberGrants } from "@/hooks/use-principal"
 import { NOT_SHARED } from "@/routes/member/board-not-shared"
-import { useTheme } from "@/routes/providers"
+import { useIsDark } from "@/hooks/use-is-dark"
 import { useEmployeesByName, useOrg, useTodoById } from "../use-todos"
 import { useDispatchWorkItem, useKeepWorkItem, useScheduleDispatchWorkItem } from "../board/use-board"
 import { parseBoardParam, boardPath, boardKey, subBoardRootOf } from "../board/board-route"
@@ -30,6 +30,7 @@ import { useTodoSessions, hasOnlyWaitingWorkers } from "./use-todo-sessions"
 import { freshestDispatch } from "./dispatch-verdict"
 import { ChipCluster } from "./chip-cluster"
 import { MemberCloseControl } from "./member-close-control"
+import { EmployeeWork } from "./employee-work"
 import { MovedLabel } from "../moved-label"
 import { isOwnEmployee, mayGive } from "../own-employees"
 import { MemberCreatorProvider } from "../pickers/picker-contents"
@@ -55,7 +56,7 @@ import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
 import { onComposerFocusRequest } from "./composer-focus"
-import { TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
+import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 
 /* Todo detail (spec 014 US3): the title, the description in full, then one tab row
@@ -88,14 +89,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   // The layout follows the view's own width, so it fits a narrow pane. A phone lays out by its own
   // classes and keeps no query container above its fixed comment bar.
   const scrollClass = `${mobile ? "" : "@container "}min-h-0 flex-1 overflow-y-auto`
-  const { theme } = useTheme()
-  const isDark = useMemo(() => {
-    if (typeof document !== "undefined") {
-      const attr = document.documentElement.getAttribute("data-theme")
-      if (attr) return attr !== "light"
-    }
-    return theme !== "light"
-  }, [theme])
+  const isDark = useIsDark()
 
   // The sub-board pop-up: a query parameter at the route (`?view=board`, so it can be linked and Back closes it), state in a layout tab.
   const subBoard = useSubBoardView(embedded)
@@ -135,7 +129,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const departments = useDepartments()
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
-  const { tree: sessionTree, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
+  const { tree: sessionTree, treePending, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── The tab row: Comments for each Todo, and again when a move into Blocked asks for the composer ──
   const [tab, setTab] = useState<TaskTabId>("comments")
@@ -225,6 +219,11 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const cancelScheduledDispatch = useCallback(() => {
     void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
   }, [pickers, announce])
+  // A member takes the start date off a Todo of their own personal board (a repeating Todo's next one is made with its day): the same write, and the
+  // gateway drops any arm with it. Setting a date stays the operator's.
+  const clearStartDate = useCallback(() => {
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Start date cleared") })
+  }, [pickers, announce])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`), onRefused: announce })
 
@@ -274,6 +273,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       dispatchPending={dispatchTodo.isPending}
       onDispatch={caps.operatorControls || caps.employee ? () => dispatchTodo.mutate() : undefined}
       onCancelScheduledDispatch={caps.operatorControls ? cancelScheduledDispatch : undefined}
+      onClearStartDate={caps.memberMode && item?.personalBoard && item.status === "backlog" ? clearStartDate : undefined}
       working={hasLiveSession ? working : null}
       waiting={onlyWaiting}
     />
@@ -488,10 +488,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         repeating={repeating}
                       />
                     ),
-                    sessions: () => (sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
+                    sessions: () => (treePending ? <SessionsPending /> : sessionTree && (sessionTree.roots.length > 0 || (sessionTree.detached?.length ?? 0) > 0)
                       ? <div className="pt-3"><SessionTreePanel tree={sessionTree} byName={byName} todoId={item.id} /></div>
-                      : (member && agentOf(item.assignee) !== null && isOwn(item.assignee!)
-                        ? <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">Nothing shows here for an employee of your own. Its work, and the reason if it could not start, is in its chats under <Link to="/employees" className="underline">Employees</Link>.</p>
+                      : (member && ((detail?.employeeWork?.length ?? 0) > 0 || (agentOf(item.assignee) !== null && isOwn(item.assignee!)))
+                        ? <EmployeeWork work={detail?.employeeWork ?? []} />
                         : <p className="py-4 text-[13px] text-[var(--text-tertiary)]" data-testid="task-sessions-empty">No session has worked on this yet.</p>)),
                     files: () => (
                       <div className="pt-2">

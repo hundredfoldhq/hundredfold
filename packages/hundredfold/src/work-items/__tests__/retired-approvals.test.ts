@@ -97,7 +97,7 @@ describe("carrying pending approvals over", () => {
     expect(store.getWorkItem(item.id)!.status).toBe("blocked");
   });
 
-  it("names the routed employee as who it waits on, and keeps a blocked Todo's own hint but not its park", () => {
+  it("names the routed agent as who it waits on, and keeps a blocked Todo's own hint but not its park", () => {
     const routed = store.createWorkItem({ title: "for the manager" });
     legacyApproval(routed.id, { target: "eng-manager" });
     const blocked = store.createWorkItem({ title: "already blocked", status: "blocked" });
