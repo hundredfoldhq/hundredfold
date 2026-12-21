@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from "react"
-import { isCancellation } from "@/lib/pdf/pdf-failure"
+import { PdfSourceError, isCancellation, pdfFailureOf } from "@/lib/pdf/pdf-failure"
 import { acquireThumbnail, storeThumbnail, type Pinned } from "@/lib/pdf/pdf-thumbnail-cache"
 
 /**
@@ -16,9 +16,18 @@ const FAILED: PdfThumbnailState = { status: "failed" }
 
 export const THUMBNAIL_ROOT_MARGIN = "200px"
 
+/**
+ * What came of a draw: a picture, a failure the file itself causes (kept, so the file is not fetched again each time its
+ * tile appears), or a failure of the network or the app's own chunk (shown, but not kept: the next time the tile
+ * appears it tries again).
+ */
+type Drawn = { url: string } | { failed: true; keep: boolean }
+
 /** Draws page 1 of `url` (the drawing code is fetched now, not before) and hands what came of it to `done`, unless `signal` aborted. */
-function draw(url: string, size: number | null, width: number, signal: AbortSignal, done: (result: { url: string } | { failed: true }) => void): void {
+function draw(url: string, size: number | null, width: number, signal: AbortSignal, done: (result: Drawn) => void): void {
+  // A chunk that will not load is the network's doing, not the file's.
   import("@/lib/pdf/pdf-thumbnail")
+    .catch(() => { throw new PdfSourceError("network") })
     .then((module) => module.pdfThumbnail({ url, size, ranges: null }, width, signal))
     .then(
       (made) => {
@@ -27,7 +36,7 @@ function draw(url: string, size: number | null, width: number, signal: AbortSign
         else done({ url: made })
       },
       (error: unknown) => {
-        if (!signal.aborted && !isCancellation(error)) done({ failed: true })
+        if (!signal.aborted && !isCancellation(error)) done({ failed: true, keep: pdfFailureOf(error).kind !== "network" })
       },
     )
 }
@@ -97,7 +106,11 @@ export function usePdfThumbnail({ enabled, url, size, target, fallbackWidth }: P
       const own = new AbortController()
       const width = target.current?.getBoundingClientRect().width || fallbackWidth
       draw(url, size, width, own.signal, (result) => {
-        show(storeThumbnail(url, result))
+        if ("failed" in result && !result.keep) {
+          // Shown for now and forgotten: the tile asks again the next time it appears.
+          settled = true
+          setState(FAILED)
+        } else show(storeThumbnail(url, "failed" in result ? { failed: true } : result))
         stopWatching?.()
       })
       return own

@@ -1,6 +1,7 @@
 import type { PDFPageProxy } from "pdfjs-dist"
 import { loadPdf } from "@/lib/pdf/load-pdf"
 import { MAX_DEVICE_PIXEL_RATIO, MAX_CANVAS_PIXELS } from "@/lib/pdf/page-geometry"
+import { PdfSourceError } from "@/lib/pdf/pdf-failure"
 import type { PdfSource } from "@/lib/pdf/range-transport"
 
 /**
@@ -15,8 +16,13 @@ const abortError = (): DOMException => new DOMException("The thumbnail was cance
 /** A thumbnail is the top of the page and no more than this many times as tall as it is wide: a card shows a landscape box's worth of it. */
 const MAX_HEIGHT_OVER_WIDTH = 0.65
 
+/** How long a thumbnail may take from the moment it starts: a slow gateway must not hold the one place in the queue for the rest of the session. */
+export const THUMBNAIL_JOB_LIMIT_MS = 20_000
+
 interface Job {
-  run: () => Promise<string>
+  run: (signal: AbortSignal) => Promise<string>
+  /** The caller's: its abort stops the job whether it waits or runs. */
+  signal: AbortSignal
   resolve: (url: string) => void
   reject: (error: unknown) => void
   /** Stops listening for the abort that would take the job off the queue. */
@@ -26,23 +32,55 @@ interface Job {
 const waiting: Job[] = []
 let running = false
 
+/**
+ * Runs `job` under its time limit. Past the limit the job is aborted and fails as a network failure (a transient one:
+ * the file is not known to be at fault), and the queue moves on at once, without waiting for the aborted work to
+ * unwind. A picture the aborted work still finishes is revoked, as nobody is left to hold it.
+ */
+function runJob(job: Job, done: () => void): void {
+  const own = new AbortController()
+  const stop = () => own.abort()
+  job.signal.addEventListener("abort", stop, { once: true })
+  let ended = false
+  const end = (settle: () => void) => {
+    if (ended) return
+    ended = true
+    clearTimeout(timer)
+    job.signal.removeEventListener("abort", stop)
+    settle()
+    done()
+  }
+  const timer = setTimeout(() => {
+    own.abort()
+    end(() => job.reject(new PdfSourceError("network", "The thumbnail took too long")))
+  }, THUMBNAIL_JOB_LIMIT_MS)
+  job.run(own.signal).then(
+    (url) => {
+      if (ended) URL.revokeObjectURL(url)
+      else end(() => job.resolve(url))
+    },
+    (error: unknown) => end(() => job.reject(error)),
+  )
+}
+
 function pump(): void {
   if (running) return
   const job = waiting.shift()
   if (!job) return
   job.leave()
   running = true
-  job.run().then(job.resolve, job.reject).finally(() => {
+  runJob(job, () => {
     running = false
     pump()
   })
 }
 
-function enqueue(signal: AbortSignal, run: () => Promise<string>): Promise<string> {
+function enqueue(signal: AbortSignal, run: (signal: AbortSignal) => Promise<string>): Promise<string> {
   if (signal.aborted) return Promise.reject(abortError())
   return new Promise<string>((resolve, reject) => {
     const job: Job = {
       run,
+      signal,
       resolve,
       reject,
       leave: () => signal.removeEventListener("abort", onAbort),
@@ -142,5 +180,5 @@ async function draw(source: PdfSource, cssWidth: number, signal: AbortSignal): P
  * `AbortError`.
  */
 export function pdfThumbnail(source: PdfSource, cssWidth: number, signal: AbortSignal): Promise<string> {
-  return enqueue(signal, () => draw(source, cssWidth, signal))
+  return enqueue(signal, (limited) => draw(source, cssWidth, limited))
 }

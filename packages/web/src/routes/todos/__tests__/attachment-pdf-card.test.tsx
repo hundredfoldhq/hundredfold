@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire } from "@/lib/api"
 import { ViewTabOpenContext, type OpenViewTab } from "@/components/chat/file-open-context"
 import { galleryOf } from "@/lib/gateway-gallery"
+import { PdfSourceError } from "@/lib/pdf/pdf-failure"
 import { clearThumbnailCache, thumbnailCacheSize } from "@/lib/pdf/pdf-thumbnail-cache"
 import { AttachmentsSection } from "../task-page/attachments"
 
@@ -176,6 +177,40 @@ describe("a PDF's card", () => {
     expect(renderer.pdfThumbnail).toHaveBeenCalledTimes(1)
     expect(pageOf(doc)).toBeNull()
     expect(screen.getByTestId(`attachment-chip-${doc.id}`)).toBeTruthy()
+  })
+
+  it.each([
+    ["unreadable", new PdfSourceError("unreadable")],
+    ["password", Object.assign(new Error("locked"), { name: "PasswordException" })],
+    ["too-large", new PdfSourceError("too-large")],
+  ])("remembers a %s failure, which the file itself causes: showing it again draws nothing", async (_kind, error) => {
+    renderer.pdfThumbnail.mockRejectedValue(error)
+    const first = showFiles([doc])
+    sight(card(doc), true)
+    await flush()
+    expect(thumbnailCacheSize()).toBe(1)
+    first.unmount()
+    showFiles([doc])
+    // The entry is there at once: the card is not even watched.
+    await flush()
+    expect(renderer.pdfThumbnail).toHaveBeenCalledTimes(1)
+    expect(pageOf(doc)).toBeNull()
+  })
+
+  it("does not remember a network failure: the card keeps its face now and draws the page when it is shown again", async () => {
+    renderer.pdfThumbnail.mockRejectedValueOnce(new PdfSourceError("network")).mockResolvedValue("blob:later")
+    const first = showFiles([doc])
+    sight(card(doc), true)
+    await flush()
+    expect(pageOf(doc)).toBeNull()
+    expect(screen.getByTestId(`attachment-chip-${doc.id}`)).toBeTruthy()
+    expect(thumbnailCacheSize()).toBe(0)
+    first.unmount()
+    showFiles([doc])
+    sight(card(doc), true)
+    await flush()
+    expect(renderer.pdfThumbnail).toHaveBeenCalledTimes(2)
+    expect(pageOf(doc)!.getAttribute("src")).toBe("blob:later")
   })
 
   it("shows a drawn page again from the cache, without drawing it, and keeps it while the card is shown", async () => {

@@ -142,6 +142,64 @@ export function buildPdf(options: PdfOptions): Buffer {
   return out.finish(next + 1, ` /Encrypt ${next} 0 R /ID [${hex(crypto.id)} ${hex(crypto.id)}]`)
 }
 
+/** Where each line of the CJK PDF sits on its 612 x 792 page: the baseline, and the size the line is set in. */
+export const CJK_LINES = [
+  { key: 'chinese', baseline: 650, size: 40 },
+  { key: 'japanese', baseline: 550, size: 40 },
+  { key: 'latin', baseline: 450, size: 24 },
+] as const
+
+const utf16Hex = (text: string): string => `<${Buffer.from(text, 'utf16le').swap16().toString('hex')}>`
+
+/**
+ * One page of three lines: Chinese, Japanese and Latin. The Chinese and Japanese are set in CID fonts that are not
+ * embedded (Adobe's GB1 and Japan1 collections, with their predefined UCS-2 encodings), so a reader can only place
+ * a glyph by loading that collection's CMap and a font for it; with no data files the line is blank. The Latin line
+ * is the standard Helvetica, which needs its own font data.
+ */
+export function buildCjkPdf(): Buffer {
+  const out = new PdfWriter(null)
+  out.push('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')
+  out.object(1, '<< /Type /Catalog /Pages 2 0 R >>')
+  out.object(2, '<< /Type /Pages /Count 1 /Kids [3 0 R] >>')
+  out.object(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R /F2 8 0 R /F3 11 0 R >> >> /Contents 4 0 R >>')
+  const [chinese, japanese, latin] = CJK_LINES
+  out.stream(
+    4,
+    '',
+    Buffer.from(
+      `BT /F1 ${chinese.size} Tf 60 ${chinese.baseline} Td ${utf16Hex('\u4f60\u597d\u4e16\u754c \u6d4b\u8bd5\u6587\u6863')} Tj ET ` +
+        `BT /F2 ${japanese.size} Tf 60 ${japanese.baseline} Td ${utf16Hex('\u65e5\u672c\u8a9e\u306e\u6587\u66f8')} Tj ET ` +
+        `BT /F3 ${latin.size} Tf 60 ${latin.baseline} Td (Latin line Helvetica) Tj ET`,
+      'latin1',
+    ),
+  )
+  out.object(5, '<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light-UniGB-UCS2-H /Encoding /UniGB-UCS2-H /DescendantFonts [6 0 R] >>')
+  out.object(6, '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /FontDescriptor 7 0 R /DW 1000 >>')
+  out.object(7, '<< /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 93 >>')
+  out.object(8, '<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiMin-W3-UniJIS-UCS2-H /Encoding /UniJIS-UCS2-H /DescendantFonts [9 0 R] >>')
+  out.object(9, '<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HeiseiMin-W3 /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /FontDescriptor 10 0 R /DW 1000 >>')
+  out.object(10, '<< /Type /FontDescriptor /FontName /HeiseiMin-W3 /Flags 6 /FontBBox [-123 -257 1001 910] /ItalicAngle 0 /Ascent 709 /Descent -241 /CapHeight 709 /StemV 69 >>')
+  out.object(11, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+  return out.finish(12, '')
+}
+
+/**
+ * A PDF whose cross-reference table is gone and whose `startxref` points into the middle of the file, with `noiseBytes`
+ * of stream data after the first page. A reader that cannot find the table scans the whole file for objects, so it asks
+ * for every byte of it in one range.
+ */
+export function buildDamagedPdf(noiseBytes: number): Buffer {
+  const head = buildPdf({ pages: 1 })
+  const cut = head.indexOf('xref\n0')
+  return Buffer.concat([
+    head.subarray(0, cut),
+    Buffer.from(`90 0 obj\n<< /Length ${noiseBytes} >>\nstream\n`, 'latin1'),
+    Buffer.alloc(noiseBytes, 0x41),
+    Buffer.from('\nendstream\nendobj\ntrailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n9\n%%EOF\n', 'latin1'),
+  ])
+}
+
 export interface PdfFixture {
   name: string
   bytes: Buffer
@@ -157,6 +215,8 @@ export function pdfFixtures(): Record<string, PdfFixture> {
     corrupt: { name: 'garbage.pdf', bytes: Buffer.from(`%PDF-1.4\n${'not a pdf body '.repeat(200)}`, 'latin1') },
     truncated: { name: 'truncated.pdf', bytes: multi.subarray(0, Math.floor(multi.length / 2)) },
     thousand: { name: 'thousand.pdf', bytes: buildPdf({ pages: 1000, size: () => [300, 400] }) },
+    cjk: { name: 'cjk.pdf', bytes: buildCjkPdf() },
+    damagedBig: { name: 'damaged-big.pdf', bytes: buildDamagedPdf(60 * 1024 * 1024) },
     big: { name: 'big.pdf', bytes: buildPdf({ pages: 3, padBytes: 33 * 1024 * 1024 }) },
   }
   return out

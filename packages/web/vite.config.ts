@@ -23,19 +23,20 @@ function shellWarmScript(): Plugin {
 
 /**
  * pdf.js's data files, served from the app's own origin: the character maps (CJK text in a font a PDF does not carry),
- * the 14 standard fonts, the colour profile and the image decoders (JPEG 2000, JBIG2, ICC). The library asks for one
+ * the 14 standard fonts and the image decoders (JPEG 2000, JBIG2). The library asks for one
  * only when a file needs it, so none is in the entry, a chunk or the service worker's precache; they are emitted as
  * plain assets under a path that carries pdf.js's version, which the gateway serves as immutable (see
  * `lib/pdf/load-pdf.ts`, which builds the same path from the library's own version). The scripting engine
- * (quickjs) is left out: scripts in a PDF never run.
+ * (quickjs) is left out: scripts in a PDF never run. So are the colour profiles (`iccs/`) and the wasm that applies
+ * them (`qcms_bg.wasm`): with `useWorkerFetch` off the library turns ICC handling off and never asks for them.
  */
 function pdfjsData(): Plugin {
   const root = path.resolve(__dirname, 'node_modules/pdfjs-dist')
   const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string }
   const prefix = `assets/pdfjs-${version}/`
-  const skip = /^wasm\/quickjs/
+  const skip = /^(wasm\/quickjs|wasm\/qcms)/
   const files = (): string[] =>
-    ['cmaps', 'standard_fonts', 'iccs', 'wasm']
+    ['cmaps', 'standard_fonts', 'wasm']
       .flatMap((dir) => fs.readdirSync(path.join(root, dir)).map((name) => `${dir}/${name}`))
       .filter((file) => !skip.test(file))
   return {

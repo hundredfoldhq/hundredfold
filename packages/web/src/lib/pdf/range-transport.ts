@@ -95,6 +95,9 @@ function startOf(res: Response): number | null {
 
 /** One range read. A server that answers a range with the whole file (a 200) still serves it, if the file fits the hold limit. */
 async function readRange(url: string, begin: number, end: number, signal: AbortSignal): Promise<Uint8Array> {
+  // A read bigger than the hold limit could only be refused after it was made (the file is the same size however it is
+  // asked for), and asking again never helps: the request is not made, and the file is too large to open.
+  if (end - begin > holdLimit()) throw new PdfSourceError("too-large")
   const res = await get(url, signal, `bytes=${begin}-${end - 1}`)
   if (res.status === 200) return (await readLimited(res, holdLimit())).subarray(begin, end)
   if (res.status !== 206) throw refusal(res.status)

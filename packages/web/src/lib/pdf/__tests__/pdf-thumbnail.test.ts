@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const loader = vi.hoisted(() => ({ loadPdf: vi.fn() }))
 vi.mock('@/lib/pdf/load-pdf', () => ({ loadPdf: loader.loadPdf }))
 
-import { pdfThumbnail, thumbnailQueueState } from '@/lib/pdf/pdf-thumbnail'
+import { THUMBNAIL_JOB_LIMIT_MS, pdfThumbnail, thumbnailQueueState } from '@/lib/pdf/pdf-thumbnail'
 
 interface Open {
   source: { url: string }
@@ -225,5 +225,63 @@ describe('the queue', () => {
     expect(opened).toHaveLength(3)
     opened[2].finish()
     await expect(third).resolves.toBe('blob:thumb')
+  })
+})
+
+describe('the time limit', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('aborts a job that has run past its limit, fails it as a network failure, and lets the next file draw', async () => {
+    vi.useFakeTimers()
+    // The document never opens: nothing settles on its own.
+    loader.loadPdf.mockImplementationOnce((_source: unknown, signal: AbortSignal) => { opening = signal; return new Promise(() => {}) })
+    let opening: AbortSignal | undefined
+    const stuck = pdfThumbnail(source('a'), 208, new AbortController().signal)
+    stuck.catch(() => {})
+    const next = pdfThumbnail(source('b'), 208, new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(opening!.aborted).toBe(false)
+    expect(thumbnailQueueState()).toEqual({ waiting: 1, running: true })
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_JOB_LIMIT_MS - 1)
+    expect(thumbnailQueueState()).toEqual({ waiting: 1, running: true })
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(stuck).rejects.toMatchObject({ kind: 'network' })
+    expect(opening!.aborted).toBe(true)
+    expect(opened).toHaveLength(1)
+    opened[0].finish()
+    await expect(next).resolves.toBe('blob:thumb')
+    expect(thumbnailQueueState()).toEqual({ waiting: 0, running: false })
+  })
+
+  it('counts the limit from the moment the job starts, not from when it was asked for, and not past a finished job', async () => {
+    vi.useFakeTimers()
+    const first = pdfThumbnail(source('a'), 208, new AbortController().signal)
+    const second = pdfThumbnail(source('b'), 208, new AbortController().signal)
+    second.catch(() => {})
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_JOB_LIMIT_MS - 1_000)
+    opened[0].finish()
+    await expect(first).resolves.toBe('blob:thumb')
+    // The second waited most of a limit and has only now begun.
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_JOB_LIMIT_MS - 1_000)
+    expect(opened).toHaveLength(2)
+    opened[1].finish()
+    await expect(second).resolves.toBe('blob:thumb')
+  })
+
+  it('revokes a picture that an aborted job still finishes, as nobody is left to hold it', async () => {
+    vi.useFakeTimers()
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    let release: () => void = () => {}
+    loader.loadPdf.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { release = resolve })
+      return { doc: { numPages: 1, getPage: async () => ({ getViewport: () => ({ width: 100, height: 100 }), render: () => ({ promise: Promise.resolve(), cancel() {} }) }) }, destroy() {} }
+    })
+    const slow = pdfThumbnail(source('a'), 208, new AbortController().signal)
+    slow.catch(() => {})
+    await vi.advanceTimersByTimeAsync(THUMBNAIL_JOB_LIMIT_MS)
+    await expect(slow).rejects.toMatchObject({ kind: 'network' })
+    release()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.mocked(URL.createObjectURL).mock.calls.length === 0 || revoke.mock.calls.length > 0).toBe(true)
   })
 })

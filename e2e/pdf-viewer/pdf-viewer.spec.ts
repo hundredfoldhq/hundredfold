@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { pdfFixtures, type PdfFixture } from './fixtures'
+import { CJK_LINES, pdfFixtures, type PdfFixture } from './fixtures'
 
 /**
  * A PDF opens in the in-app viewer, at a phone's width and a desktop's. The PDFs are made when the run starts (see
@@ -69,6 +69,34 @@ for (const size of SIZES) {
       })
     }
 
+    test('draws the Chinese, Japanese and Latin lines of a PDF whose fonts are not embedded', async ({ page }, testInfo) => {
+      await serve(page, 'pdf-cjk', fixtures.cjk)
+      await open(page, 'pdf-cjk', fixtures.cjk.name)
+      await expect.poll(() => liveCanvases(page)).toBeGreaterThan(0)
+      await expect(page.getByTestId('gateway-file-pdf-loading')).toHaveCount(0)
+      // A CID font that is not embedded is placed from a CMap and drawn from a font the reader loads, so a reader
+      // that cannot read its data files leaves the line blank. Each line is checked in its own band of the page.
+      const inked = () =>
+        page.evaluate((lines) => {
+          const canvas = [...document.querySelectorAll('canvas')].find((candidate) => candidate.width > 0)
+          if (!canvas) return null
+          const context = canvas.getContext('2d')!
+          const toBand = (y: number) => Math.round((y / 792) * canvas.height)
+          const counts: Record<string, number> = {}
+          for (const line of lines) {
+            const top = toBand(792 - line.baseline - line.size)
+            const bottom = toBand(792 - line.baseline + line.size * 0.25)
+            const { data } = context.getImageData(0, top, canvas.width, Math.max(1, bottom - top))
+            let dark = 0
+            for (let at = 0; at < data.length; at += 4) if (data[at + 3] > 0 && data[at] + data[at + 1] + data[at + 2] < 300) dark += 1
+            counts[line.key] = dark
+          }
+          return counts
+        }, CJK_LINES)
+      for (const line of CJK_LINES) await expect.poll(async () => (await inked())?.[line.key] ?? 0, { message: `the ${line.key} line is drawn` }).toBeGreaterThan(40)
+      await page.screenshot({ path: testInfo.outputPath(`cjk-${size.name}.png`) })
+    })
+
     test('draws a rotated page in the shape it is rotated to', async ({ page }) => {
       await serve(page, 'pdf-rotated', fixtures.rotated)
       await open(page, 'pdf-rotated', 'rotated.pdf')
@@ -117,6 +145,17 @@ for (const size of SIZES) {
       expect(fetched).toBeLessThan(4 * 1024 * 1024)
       expect(served.ranges.length).toBeGreaterThan(0)
       await testInfo.attach('byte-ranges', { body: served.ranges.map((range) => `bytes=${range.begin}-${range.end}`).join('\n'), contentType: 'text/plain' })
+    })
+
+    test('says a PDF of over 50 MB with a damaged cross-reference is too large, with no Retry, instead of asking for all of it', async ({ page }, testInfo) => {
+      const served = await serve(page, 'pdf-damaged-big', fixtures.damagedBig)
+      await open(page, 'pdf-damaged-big', 'damaged-big.pdf')
+      await expect(page.getByTestId('gateway-file-card-reason')).toHaveText('This PDF is too large to open here.', { timeout: 30_000 })
+      await expect(page.getByTestId('gateway-file-retry')).toHaveCount(0)
+      await expect(page.getByTestId('gateway-file-pdf-viewer')).toHaveCount(0)
+      // No request asked for more than the hold limit.
+      for (const range of served.ranges) expect(range.end - range.begin + 1).toBeLessThanOrEqual(50 * 1024 * 1024)
+      await page.screenshot({ path: testInfo.outputPath(`damaged-big-${size.name}.png`) })
     })
 
     test('has no frame, no popup, no blob, and asks for nothing off the app\'s origin or with a token in an address', async ({ page, baseURL }) => {

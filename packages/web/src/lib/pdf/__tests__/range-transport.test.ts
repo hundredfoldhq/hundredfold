@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RANGE_CHUNK_BYTES, createRangeTransport, openPdfBytes, type PdfBytes, type RangeTransportLike } from '@/lib/pdf/range-transport'
+import { holdLimit } from '@/lib/gateway-file-probe'
 import { NATIVE_MAX_RESPONSE_BYTES } from '@/platform/native-bridge'
 
 const fetched = vi.hoisted(() => ({ calls: [] as { url: string; range: string | null; signal: AbortSignal | undefined }[], answer: null as null | ((range: string | null) => Response | Promise<Response>) }))
@@ -177,6 +178,29 @@ describe('when a read goes wrong', () => {
     fetched.answer = () => new Response(new ReadableStream({ cancel: () => { cancelled = true } }), { status: 200, headers: { 'content-length': String(NATIVE_MAX_RESPONSE_BYTES + 5) } })
     await expect(opened.read(RANGE_CHUNK_BYTES, RANGE_CHUNK_BYTES + 100, live())).rejects.toMatchObject({ kind: 'too-large' })
     expect(cancelled).toBe(true)
+  })
+})
+
+describe('a read bigger than the hold limit', () => {
+  it('is too large to open, and makes no request: a file damaged so that the reader asks for all of it never gets a Retry', async () => {
+    const file = bytesOf(RANGE_CHUNK_BYTES * 3)
+    server(file)
+    const opened = await openPdfBytes(source(file.length), live())
+    const asked = fetched.calls.length
+    await expect(opened.read(0, holdLimit() + 1, live())).rejects.toMatchObject({ kind: 'too-large' })
+    expect(fetched.calls).toHaveLength(asked)
+  })
+
+  it('is too large in the native shell once it passes what the bridge returns, and a read at the limit is still made', async () => {
+    native()
+    const file = bytesOf(RANGE_CHUNK_BYTES * 3)
+    server(file)
+    const opened = await openPdfBytes(source(file.length), live())
+    const asked = fetched.calls.length
+    await expect(opened.read(0, NATIVE_MAX_RESPONSE_BYTES + 1, live())).rejects.toMatchObject({ kind: 'too-large' })
+    expect(fetched.calls).toHaveLength(asked)
+    expect(await opened.read(RANGE_CHUNK_BYTES, RANGE_CHUNK_BYTES + 100, live())).toEqual(file.subarray(RANGE_CHUNK_BYTES, RANGE_CHUNK_BYTES + 100))
+    expect(fetched.calls).toHaveLength(asked + 1)
   })
 })
 

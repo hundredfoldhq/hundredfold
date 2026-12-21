@@ -84,7 +84,9 @@ describe('opening a document with pdf.js', () => {
   it('finds its data files on the app\'s own origin, under a path with the library version, and nowhere else', async () => {
     await loadPdf(source, new AbortController().signal, () => {})
     const options = lib.getDocument.mock.calls[0][0] as Record<string, string>
-    for (const key of ['cMapUrl', 'standardFontDataUrl', 'iccUrl', 'wasmUrl']) {
+    // The colour profiles are not bundled, and pdf.js does not ask for them while `useWorkerFetch` is off.
+    expect(options).not.toHaveProperty('iccUrl')
+    for (const key of ['cMapUrl', 'standardFontDataUrl', 'wasmUrl']) {
       const url = new URL(options[key])
       expect(url.origin).toBe(window.location.origin)
       expect(url.pathname).toMatch(/^\/assets\/pdfjs-9\.9\.9\/[a-z_]+\/$/)
@@ -156,6 +158,50 @@ describe('opening a document with pdf.js', () => {
     await loadPdf(source, new AbortController().signal, () => {})
     expect(lib.workers).toHaveLength(before + 2)
     expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
+  })
+
+  it('drops a worker that fires error after it started, so the next PDF starts a fresh one and opens', async () => {
+    await loadPdf(source, new AbortController().signal, () => {})
+    const dying = lib.workers.at(-1)!
+    const before = lib.workers.length
+    ;(dying.port as FakeWorker).dispatchEvent(Object.assign(new Event('error'), { message: 'out of memory' }))
+    expect(dying.destroyed).toBe(true)
+    lib.getDocument.mockClear()
+    const next = await loadPdf(source, new AbortController().signal, () => {})
+    expect(next.doc.numPages).toBe(1)
+    expect(lib.workers).toHaveLength(before + 1)
+    expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
+    expect(lib.getDocument.mock.calls[0][0].worker).not.toBe(dying)
+  })
+
+  it('ends a load that is waiting on a worker that dies, as a network failure that Retry can mend, and the next open renders', async () => {
+    await loadPdf(source, new AbortController().signal, () => {})
+    const dying = lib.workers.at(-1)!
+    lib.getDocument.mockImplementationOnce(() => ({ promise: new Promise(() => {}), destroy: lib.destroyTask }))
+    const load = loadPdf(source, new AbortController().signal, () => {})
+    await vi.waitFor(() => expect(lib.getDocument).toHaveBeenCalledTimes(2))
+    ;(dying.port as FakeWorker).dispatchEvent(Object.assign(new Event('error'), { message: 'The worker closed' }))
+    await expect(load).rejects.toMatchObject({ name: 'PdfSourceError', kind: 'network' })
+    expect(lib.destroyTask).toHaveBeenCalled()
+    const next = await loadPdf(source, new AbortController().signal, () => {})
+    expect(next.doc.numPages).toBe(1)
+    expect(lib.workers.at(-1)).not.toBe(dying)
+  })
+
+  it('drops the worker when a document fails in the words pdf.js uses for a worker that is gone, and not for any other failure', async () => {
+    await loadPdf(source, new AbortController().signal, () => {})
+    const shared = lib.workers.at(-1)!
+    lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.reject(new Error('Unexpected server response (404)')), destroy: lib.destroyTask }))
+    await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toThrow('Unexpected server response')
+    expect(shared.destroyed).toBe(false)
+    for (const words of ['Worker was terminated.', 'Worker was destroyed']) {
+      const current = lib.workers.at(-1)!
+      lib.getDocument.mockImplementationOnce(() => ({ promise: Promise.reject(new Error(words)), destroy: lib.destroyTask }))
+      await expect(loadPdf(source, new AbortController().signal, () => {})).rejects.toMatchObject({ kind: 'network' })
+      expect(current.destroyed).toBe(true)
+      await loadPdf(source, new AbortController().signal, () => {})
+      expect(lib.workers.at(-1)).not.toBe(current)
+    }
   })
 
   it('does not wait for ever on a worker that has neither started nor failed: an abort ends the load', async () => {
