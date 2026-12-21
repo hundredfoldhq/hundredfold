@@ -51,7 +51,11 @@ describe("switching a scoped session's engine", () => {
 });
 
 describe("a stand-in for a scoped session", () => {
-  it("is a claude or opencode engine; a remote scoped session still takes only what runs on its host", () => {
+  it("is a claude or opencode engine, on a host too: a remote scoped session takes what runs on its host", () => {
+    expect(engineAllowedAsSubstitute({ scoped: true, remote: true }, "opencode", SERVER)).toBe(true);
+    expect(engineAllowedAsSubstitute({ scoped: true, remote: true }, "claude", SERVER)).toBe(true);
+    expect(engineAllowedAsSubstitute({ scoped: true, remote: true }, "codex", SERVER)).toBe(false);
+    expect(engineAllowedAsSubstitute({ scoped: true, remote: true }, "opencode", RUN)).toBe(false);
     expect(engineAllowedAsSubstitute({ scoped: true, remote: false }, "opencode", SERVER)).toBe(true);
     expect(engineAllowedAsSubstitute({ scoped: true, remote: false }, "claude", SERVER)).toBe(true);
     expect(engineAllowedAsSubstitute({ scoped: true, remote: false }, "codex", SERVER)).toBe(false);

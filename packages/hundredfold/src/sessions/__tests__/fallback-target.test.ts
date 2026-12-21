@@ -182,10 +182,10 @@ describe("the fallback view", () => {
     const entry = (available: boolean) => ({ available, models: [], defaultModel: "", supportsEffort: false });
     const reg = { claude: entry(true), codex: entry(true), opencode: entry(true), pi: entry(false) } as never;
     expect(sessionFallbackView(config, reg, makeSession()).allowedEngines).toEqual(["claude", "codex", "opencode"]);
-    // A department-scoped session stays on claude or opencode; a remote one takes the engines that run on a host, and a scoped one on a host only claude.
+    // A department-scoped session stays on claude or opencode; a remote one takes the engines that run on a host, and a scoped one on a host both of them.
     expect(sessionFallbackView(config, reg, makeSession({ scopeDepartment: "ops" })).allowedEngines).toEqual(["claude", "opencode"]);
     const remote = { name: "w", remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/work" } as never;
-    expect(sessionFallbackView(config, reg, makeSession({ scopeDepartment: "ops" }), remote).allowedEngines).toEqual(["claude"]);
+    expect(sessionFallbackView(config, reg, makeSession({ scopeDepartment: "ops" }), remote).allowedEngines).toEqual(["claude", "opencode"]);
     const remoteEmployee = { name: "w", remoteHost: "build-box", remoteUser: "ci", remoteCwd: "/work" } as never;
     expect(sessionFallbackView(config, reg, makeSession(), remoteEmployee).allowedEngines).toEqual(["claude", "opencode"]);
   });

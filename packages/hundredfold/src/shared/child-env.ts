@@ -184,6 +184,15 @@ export function isScopedSessionEnvName(key: string): boolean {
   return SCOPED_SESSION_ENV_EXACT.has(name) || SCOPED_SESSION_ENV_PREFIX.some((prefix) => name.startsWith(prefix));
 }
 
+/**
+ * The scoped allow-list as names a POSIX shell can match: the exact names that are valid shell names, and the prefixes
+ * (upper case). The remote form of {@link isScopedSessionEnvName}, so a scoped session's remote login environment is cut
+ * down by the very list its local environment is.
+ */
+export function scopedSessionEnvShellNames(): { exact: string[]; prefixes: string[] } {
+  return { exact: [...SCOPED_SESSION_ENV_EXACT].filter((name) => /^[A-Z_][A-Z0-9_]*$/.test(name)), prefixes: [...SCOPED_SESSION_ENV_PREFIX] };
+}
+
 export function buildEngineChildEnv(
   baseEnv: NodeJS.ProcessEnv = process.env,
   options: EngineChildEnvOptions = {},

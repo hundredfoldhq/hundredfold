@@ -76,8 +76,8 @@ export interface ScopedOpencodeDirs {
   home: string;
 }
 
-/** The environment variables a scoped session must not inherit: the operator's other ways of giving opencode configuration. */
-const DROPPED_CONFIG_ENV = [
+/** The environment variables a scoped session must not inherit: the operator's other ways of giving opencode configuration. A remote one names them again to be sure: its login environment is cut to the scoped allow-list first, which none of them is on. */
+export const SCOPED_DROPPED_CONFIG_ENV = [
   "OPENCODE_CONFIG",
   "OPENCODE_CONFIG_DIR",
   "OPENCODE_CONFIG_CONTENT",
@@ -95,7 +95,7 @@ const DROPPED_CONFIG_ENV = [
  */
 export function scopedOpencodeEnv(base: Readonly<Record<string, string>>, dirs: ScopedOpencodeDirs): Record<string, string> {
   const env: Record<string, string> = { ...base };
-  for (const name of DROPPED_CONFIG_ENV) delete env[name];
+  for (const name of SCOPED_DROPPED_CONFIG_ENV) delete env[name];
   return {
     ...env,
     // OpenCode 2.0.32 reads `OPENCODE_CONFIG_PROJECT_DISABLE ?? OPENCODE_DISABLE_PROJECT_CONFIG`: whichever is set first wins,

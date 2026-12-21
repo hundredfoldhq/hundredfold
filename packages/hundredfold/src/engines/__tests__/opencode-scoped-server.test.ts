@@ -208,10 +208,12 @@ describe("what a scoped server may run on", () => {
     expect((one as Error).message).toMatch(/1\.x release/);
   });
 
-  it("refuses a remote target: its remote staging is not this one", async () => {
+  it("refuses a remote target that does not name the session's department: it would be staged as an unscoped remote session", async () => {
     const stage = stageDir();
-    const refusal = await start(newPool(), "scoped-1", specFor(fakeBin(), stage, { remoteHost: "build-box", remoteCwd: "/work" })).catch((err: unknown) => err);
-    expect(refusal).toBeInstanceOf(ScopedServerRefusal);
-    expect((refusal as Error).message).toMatch(/remote host/);
+    for (const over of [{}, { remoteDepartment: "elsewhere" }]) {
+      const refusal = await start(newPool(), "scoped-1", specFor(fakeBin(), stage, { remoteHost: "build-box", remoteCwd: "/work", ...over })).catch((err: unknown) => err);
+      expect(refusal).toBeInstanceOf(ScopedServerRefusal);
+      expect((refusal as Error).message).toMatch(/remote target does not name the session's department/);
+    }
   });
 });

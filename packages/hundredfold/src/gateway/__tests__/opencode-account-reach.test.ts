@@ -98,10 +98,13 @@ describe("reachableOpencodeProviders", () => {
     expect([...await reach(configWith(), { session, employee: employee([link("go-a/alpha")]) })]).toEqual(["go-a"]);
   });
 
-  it("keeps the opencode links a department-scoped session walks, and leaves out ones it can never walk (a scoped session on a remote host)", async () => {
+  it("keeps the opencode links a department-scoped session walks, on the gateway's machine or on a host, and leaves out ones it can never walk", async () => {
     const chain = employee([link("go-a/alpha")]);
     expect([...await reach(configWith(), { session: {}, employee: chain, scope: { scoped: true, remote: false } })]).toEqual(["go-a"]);
-    expect([...await reach(configWith(), { session: {}, employee: chain, scope: { scoped: true, remote: true } })]).toEqual([]);
+    expect([...await reach(configWith(), { session: {}, employee: chain, scope: { scoped: true, remote: true } })]).toEqual(["go-a"]);
+    // A link on an engine a scoped session may not use is never walked, wherever it runs.
+    const codex = employee([{ engine: "codex" } as never, link("go-a/alpha")]);
+    expect([...await reach(configWith(), { session: {}, employee: codex, scope: { scoped: true, remote: true } })]).toEqual(["go-a"]);
   });
 });
 
