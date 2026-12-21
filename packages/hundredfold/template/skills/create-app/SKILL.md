@@ -11,11 +11,11 @@ This skill activates when someone asks {{portalName}} to build, change or fix an
 
 ## Where apps live
 
-One folder per app: `$HUNDREDFOLD_HOME/apps/<id>/`; `$HUNDREDFOLD_HOME` defaults to `~/.hundredfold`. The id is 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit.
+One folder per app: `$HUNDREDFOLD_HOME/apps/<id>/`; `$HUNDREDFOLD_HOME` defaults to `~/.hundredfold`. The id is 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit, and not `list`, `check`, `enable`, `disable` or `help`.
 
 | File | What it is |
 |---|---|
-| `app.tsx` | The entry (`.ts`, `.jsx`, `.js` also work). Its named exports are the app. |
+| `app.tsx` | The entry (`app.ts`, `app.jsx`, `app.js` also work). Its named exports are the app. |
 | other files | Imported by relative path. |
 | `*.server.ts` | Gateway only: may use `node:` modules. The page must never reach it, directly or through another file. |
 | `icon.svg` | Optional, 16 KB at most: a 24x24 view box drawn in `currentColor`. |
@@ -23,15 +23,110 @@ One folder per app: `$HUNDREDFOLD_HOME/apps/<id>/`; `$HUNDREDFOLD_HOME` defaults
 
 The page may import only `@hundredfold/app`, `react`, `react/jsx-runtime` and the app's own files. There is one SDK, `@hundredfold/app`; gateway code may also import packages from the app's own `node_modules/`.
 
-## Exports
+## An app
 
-All optional:
+Every export is optional. Keep the annotations: `check` is strict, and an unannotated `ctx` fails it. In `.js` and `.jsx`, write them as JSDoc.
 
-- `default`: the full view at `/apps/<id>`. `Panel`: the sidebar view.
-- `meta`: `{ name, version, icon }`.
-- `server`: functions `(input, ctx)`, one JSON value in and one out. The page and the CLI call them; wrap one in `internal(...)` when only timers, callbacks and other server functions may. `ctx` has `storage`, `timers`, `sessions`, `host`, `settings`, `caller` and `server`.
-- Shared data: `shared.list('key')`, `shared.map('key')`, `shared.value('key', initial)`. Read it with `useShared(handle)` in components.
-- `webhooks`, `background` (`{ start(ctx), stop() }`), `search`, `commands`, `settings`, `skill`.
+```tsx
+import {
+  AppLink, Button, Input, React, internal, openTab, shared, useAppPath, useShared,
+  type AppBackgroundContext, type AppServerContext, type SideSessionResult, type WebhookRequest,
+} from '@hundredfold/app'
+
+export const meta = { name: 'Reminders', version: '0.1.0', icon: 'bell' }
+
+export const settings = {
+  sourceUrl: { type: 'url', label: 'Feed address', help: 'Checked every minute' },
+}
+
+type Note = { text: string; done: boolean; hint: string }
+export const notes = shared.list<Note>('notes')
+export const tags = shared.map<number>('tags')
+export const state = shared.value<{ online: boolean }>('state', { online: false })
+
+export const server = {
+  /** Add a note. The first line of this comment is the command-line help. */
+  async add(input: { text: string; minutes?: number }, ctx: AppServerContext) {
+    const note = await notes.push({ text: input.text, done: false, hint: '' })
+    if (input.minutes) await ctx.timers.after(input.minutes * 60_000, 'ring', { id: note.id }, { key: note.id })
+    return note
+  },
+  /** Ask an agent for a hint. The answer arrives on the note. */
+  async hint({ id }: { id: string }, ctx: AppServerContext) {
+    const prompt = `One line of advice for: ${notes.get(id)?.text}`
+    return ctx.sessions.start({ preset: 'quick', prompt, callback: 'hinted', payload: { id } })
+  },
+  ring: internal(async ({ id }: { id: string }, ctx: AppServerContext) => {
+    const note = await notes.update(id, { done: true })
+    await ctx.host.notify(note.text, 'info')
+    const asker = ctx.caller.kind === 'timer' ? ctx.caller.origin?.sessionId : undefined
+    if (asker) await ctx.sessions.message(asker, `Reminder: ${note.text}`)
+  }),
+  hinted: internal(async (result: SideSessionResult<{ id: string }>) => {
+    await notes.update(result.payload.id, { hint: result.answer ?? result.error ?? '' })
+  }),
+}
+
+export const webhooks = {
+  /** Add the note another service posts. */
+  async incoming(req: WebhookRequest, ctx: AppServerContext) {
+    const { text } = req.json as { text: string }
+    await server.add({ text }, ctx)
+    return { status: 204 }
+  },
+}
+
+export const background = {
+  async start(ctx: AppBackgroundContext) {
+    while (!ctx.signal.aborted) {
+      const url = ctx.settings.sourceUrl as string | undefined
+      if (url) await state.set({ online: await fetch(url).then(r => r.ok, () => false) })
+      await ctx.sleep(60_000)
+    }
+  },
+}
+
+export async function search(query: string) {
+  return notes.all()
+    .filter(n => n.text.includes(query))
+    .map(n => ({ id: n.id, title: n.text, subtitle: n.done ? 'done' : 'open', path: '/' }))
+}
+
+export const commands = [{ id: 'add', title: 'Add a reminder', run: () => openTab('/new') }]
+
+export default function Page() {
+  const list = useShared(notes)
+  const path = useAppPath()
+  const [text, setText] = React.useState('')
+  return (
+    <div>
+      {path === '/new' && <Input value={text} onChange={e => setText(e.target.value)} />}
+      <Button onClick={() => server.add({ text, minutes: 10 }).then(() => setText(''))}>Add</Button>
+      {list.map(n => <Button key={n.id} variant="ghost" onClick={() => server.hint({ id: n.id })}>{n.text} {n.hint}</Button>)}
+    </div>
+  )
+}
+
+export function Panel() {
+  const open = useShared(notes).filter(n => !n.done)
+  return <div>{open.length} open <AppLink to="/">Open full view</AppLink></div>
+}
+
+export const skill = `Keeps reminders. Add one with: add --text "..." --minutes 10.`
+```
+
+`default` is the full view at `/apps/<id>`; `Panel` is the sidebar view.
+
+## Signatures
+
+- Server function: `(input, ctx)`, one JSON value in and one out, sync or async. The page calls `server.name(input)` and gets a promise. `internal(...)` keeps it from the page and the CLI. Don't name one `help`, `state`, `timers`, `webhooks` or `purge`.
+- `ctx`: `app.id`, `app.dataDir`, `caller`, `settings`, `log`, `storage.get/set/delete(key)`, `server` (the other functions, input only), `host`, `timers`, `sessions`.
+- Shared value: `get()`, `set(value)`. List: `all()`, `get(id)`, `push(item)`, `update(id, patch)`, `remove(id)`, `move(id, index)`, `clear()`. Map: `get(key)`, `set(key, value)`, `delete(key)`, `entries()`. Writes are promises. A component reads any of them with `useShared(handle)`.
+- Timers: `ctx.timers.at(time, fn, payload, { key })`, `after(ms, fn, payload, { key })`, `cancel(key)`, `list()`. `fn` is a server function's name.
+- Sessions: `ctx.sessions.message(sessionId, text)`; `start({ prompt, preset: 'quick' | 'agent', employee?, model?, callback?, payload? })`.
+- Host: `todos.list/create/comment`, `sessions.spawn`, `employees.list`, `notes.list/read/create`, `connectors.send`, `cron.jobs/runs`, `knowledge.search`, `notify(message, level)`.
+- Settings types: `text`, `url`, `number` (`min`, `max`), `boolean`, `secret`; each with `label`, optional `help` and, except `secret`, `default`.
+- Page: `<AppLink to="/path">`, `openTab(path?)`, `useAppPath()`, `host`, `React` and the dashboard's UI components.
 
 ## Two rules that break loads
 
@@ -40,10 +135,10 @@ All optional:
 
 ## Also
 
-- A call is cut off after 30 seconds. Longer work goes in a timer or a side session (`ctx.sessions.start`).
+- A call is cut off after 30 seconds. Longer work goes in a timer or a side session.
 - A timer can fire twice after a crash, with the same `fireId`: make its effects safe to repeat.
 - `ctx.caller` is a hint for routing replies, not proof of who is calling.
-- Give every server function a doc comment: its first line is the CLI help.
+- A function that uses the value it gets from `ctx.server` needs a return type.
 
 ## Steps
 

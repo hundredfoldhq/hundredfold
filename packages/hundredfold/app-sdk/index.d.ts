@@ -32,21 +32,31 @@ export declare function internal<I, O>(
  */
 export interface __AppServer {}
 
-/**
- * @internal Not part of the SDK. `export const server` as its callers see it: each function also takes its input alone,
- * the way the page's stubs and `ctx.server` call it. `hundredfold app check` applies it to a copy of the entry file.
- */
-export type __BrowserCalls<T> = T & {
-  [K in keyof T]: T[K] extends (input: infer I, ...rest: never[]) => infer O ? (input: I) => Promise<Awaited<O>> : never
+/** A function's parameters as a caller of its stub passes them: the input, without `ctx`. */
+type __PageArgs<A extends unknown[]> = A extends [] ? [] : A extends [infer I, ...unknown[]] ? [input: I] : [input?: A[0]]
+
+/** @internal Not part of the SDK. Each function as a stub: the input alone, and always a promise. */
+export type __ServerCalls<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => infer O ? (...args: __PageArgs<A>) => Promise<Awaited<O>> : never
 }
+
+/**
+ * @internal Not part of the SDK. `export const server` as the entry file sees it: the page's stubs, then the functions
+ * themselves for gateway code that passes `ctx`. The stubs come first, so a call with the input alone is always a
+ * promise. `hundredfold app check` applies it to a copy of the entry file.
+ */
+export type __BrowserCalls<T> = __ServerCalls<T> & T
 
 /**
  * `ctx.server`: this app's own functions, called with the input alone and the same caller. `hundredfold app check` types
  * it from the app's `server`; a plain editor does not.
  */
 export type AppServerCalls = __AppServer extends { server: infer S }
-  ? __BrowserCalls<S>
+  ? __ServerCalls<S>
   : Record<string, (input?: any) => Promise<any>>
+
+/** The name of one of the app's server functions; any string in a plain editor. */
+export type ServerName = __AppServer extends { server: infer S } ? keyof S & string : string
 
 export interface AppServerContext {
   /** `dataDir` is outside the watched app folder: write files there. */
@@ -147,8 +157,8 @@ export interface TimerInfo {
 
 /** `fn` names a member of `export const server`. A key replaces any armed timer with the same key. */
 export interface AppTimers {
-  at(when: number | Date, fn: string, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>
-  after(ms: number, fn: string, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>
+  at(when: number | Date, fn: ServerName, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>
+  after(ms: number, fn: ServerName, payload?: unknown, opts?: { key?: string }): Promise<TimerInfo>
   cancel(key: string): Promise<boolean>
   list(): Promise<TimerInfo[]>
 }
@@ -162,7 +172,7 @@ export interface SideSessionRequest {
   employee?: string
   model?: string
   /** The server function called with a `SideSessionResult`. */
-  callback?: string
+  callback?: ServerName
   payload?: unknown
 }
 

@@ -30,7 +30,7 @@ import { AppLink, Button, Card, CardContent, CardHeader, CardTitle, internal, sh
 
 export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'utensils' }
 
-type Step = { title: string; minutes: number; status: 'waiting' | 'running' | 'done' }
+type Step = { title: string; minutes: number; status: 'waiting' | 'running' | 'done'; labelled: boolean }
 
 // Shared data: live in every open tab, in the server functions and from the command line.
 export const steps = shared.list<Step>('steps')
@@ -39,7 +39,7 @@ export const steps = shared.list<Step>('steps')
 export const server = {
   /** Add a prep step. */
   async addStep(input: { title: string; minutes: number }, ctx: AppServerContext) {
-    return steps.push({ title: input.title, minutes: input.minutes, status: 'waiting' })
+    return steps.push({ title: input.title, minutes: input.minutes, status: 'waiting', labelled: false })
   },
 
   /** Start a step's timer. */
@@ -120,7 +120,9 @@ A new app starts off, so a folder you copied in never runs by itself. Turn it on
   node_modules/         optional: packages the gateway half imports; not watched
 ```
 
-The folder name is the app's id: 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. The entry may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative.
+The folder name is the app's id: 2 to 39 lowercase letters, digits and hyphens, starting with a letter or digit. The entry may be `app.tsx`, `app.ts`, `app.jsx` or `app.js`. Imports between the app's files are relative. The ids `list`, `check`, `enable`, `disable` and `help` are taken by the command line.
+
+`check` is strict in every kind of file. In TypeScript, annotate `ctx` as `AppServerContext`; in `.js` and `.jsx`, say the same in JSDoc: `/** @param {import('@hundredfold/app').AppServerContext} ctx */`.
 
 The gateway compiles the app twice: one half for the page, one for the gateway. Code the page loads may import only `@hundredfold/app`, `react`, `react/jsx-runtime` and the app's own files. A file named `*.server.ts` or `*.server.tsx` is gateway only: if the page would reach it, directly or through other files, the app fails to load and the error names the chain of imports. The same goes for `node:` modules.
 
@@ -179,7 +181,8 @@ export const server = {
 ```
 
 - The first line of the doc comment is the function's command-line help. The input type you wrote is printed as its input shape.
-- The page calls `server.freeze({ meal, portions })` and gets a promise. A thrown error rejects with an `AppCallError` carrying `app`, `fn` and `message`; the stack stays in the gateway log.
+- Don't name a function `help`, `state`, `timers`, `webhooks` or `purge`: the command line uses those words.
+- The page calls `server.freeze({ meal, portions })` and gets a promise, whether or not the function is `async`. A thrown error rejects with an `AppCallError` carrying `app`, `fn` and `message`; the stack stays in the gateway log.
 - A call times out after 30 seconds (`code: 'timeout'`). Put long work in a timer or a side session.
 - `internal(fn)` marks a function that only timers, callbacks and other server functions can call. The page gets no stub for it, and the call route refuses it.
 
@@ -362,6 +365,13 @@ Each webhook has a secret address, `<gateway>/hooks/<app id>/<name>/<secret>`, t
 ## Background task
 
 ```ts
+const printer = shared.value<{ online: boolean; checkedAt: number }>('printer', { online: false, checkedAt: 0 })
+
+/** Whether the label printer answers. */
+async function reachable(url: string) {
+  return fetch(url, { method: 'HEAD' }).then(reply => reply.ok, () => false)
+}
+
 export const background = {
   async start(ctx: AppBackgroundContext) {
     while (!ctx.signal.aborted) {
