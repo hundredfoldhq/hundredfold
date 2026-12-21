@@ -130,6 +130,23 @@ const KEEPER = {
   `,
 };
 
+describe("shutting down", () => {
+  it("gives running calls 2 s in total, inside the 5 s after which the gateway forces its exit", async () => {
+    const h = harness();
+    h.put("keeper", { "app.ts": LINGER });
+    h.put("other", { "app.ts": LINGER });
+    const running = ["keeper", "other"].map((id) => failure(h.call(id, "linger")));
+    await pause(800);
+    const from = Date.now();
+    await h.runtime.stop();
+    const took = Date.now() - from;
+    expect([took >= 1_900, took < 3_500]).toEqual([true, true]);
+    for (const call of running) expect((await call).code).toBe("worker-stopped");
+  });
+});
+
+const LINGER = `export const server = { async linger() { await new Promise((resolve) => setTimeout(resolve, 20_000)) } }`;
+
 describe("deleting an app's data", () => {
   it("leaves a call made meanwhile with a data folder, and later ones too", async () => {
     const h = harness();

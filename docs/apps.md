@@ -167,6 +167,8 @@ A variable, a spread or a re-export fails the load, naming the export.
 
 A `server` member is a function, `internal(fn)`, or the name of one (`server = { done }`). A named function must be declared in the entry or imported from a `.server` file; from any other file the load fails, because the page could import that file and carry the body. The page calls it as `server.done(...)`: a page that calls `done` itself fails the load.
 
+Write every function inside the literal. Writing to `server` anywhere else fails the load, and a function added through another name (`const s = server; s.extra = ...`) can't be called, while its code reaches the browser.
+
 ### Top-level code runs in both halves
 
 Put gateway-only setup, such as reading a file or opening a client, in a `.server` file or inside a `server`, `search`, `webhooks` or `background` function. `check` flags top-level calls in files the page can reach.
@@ -393,7 +395,7 @@ export const background = {
 }
 ```
 
-It starts when the app is turned on and when the gateway starts, and stops when the app is turned off or edited (then starts again on the new code) and when the gateway stops. The promise `start` returns is the task's lifetime. On stop, `ctx.signal` aborts and the gateway waits 5 seconds. If `start` throws, or settles while the app is still on, the task restarts with a delay from 1 second, doubling; after 5 restarts it stays down and Settings says so.
+It starts when the app is turned on and when the gateway starts, and stops when the app is turned off or edited (then starts again on the new code) and when the gateway stops. The promise `start` returns is the task's lifetime. On stop, `ctx.signal` aborts and the gateway waits 5 seconds, or 2 when the gateway itself is stopping. If `start` throws, or settles while the app is still on, the task restarts with a delay from 1 second, doubling; after 5 restarts it stays down and Settings says so.
 
 ---
 

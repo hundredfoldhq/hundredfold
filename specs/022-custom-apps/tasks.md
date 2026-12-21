@@ -66,7 +66,7 @@ call work; `client.js` contains no server function body; a `while(true)` functio
       deadline on the main thread, the termination table (other calls `worker-stopped`; collateral timer and background
       hooks for phases 4 and 5 as callbacks), unstable after 5 timeouts or crashes in 10 minutes (rebuild, disable and
       shutdown do not count), overlapping old and new workers on a
-      rebuild, stop on disable and shutdown (5 s). Back-pressure: 256 unacknowledged `ctx` requests, 10,000 waiting,
+      rebuild, stop on disable and data deletion (5 s) and on shutdown (2 s for all apps together). Back-pressure: 256 unacknowledged `ctx` requests, 10,000 waiting,
       then `backpressure`; on the main thread a per-app request queue served round robin for at most 4 ms a loop turn,
       then `setImmediate` (research R5). The `ctx` for this phase: `app`, `caller`, `settings` (resolved), `log`, `storage`, `host`
       (verbs moved from `G/plugins/host/` into `G/apps/host/`, plugins importing them from there until phase 9, `notify`
@@ -196,7 +196,7 @@ calls the app's callback.
       calls, call). Principal review.
 - [ ] T035 [A] CLI `hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]`.
 - [ ] T036 [A] `G/apps/background.ts`: supervisor carried over from `G/plugins/watcher-supervisor.ts` (backoff from 1 s, cap
-      5, 5 s stop), `ctx.signal`, `ctx.sleep`; start on enable and boot, restart on rebuild, collateral restart from T008's
+      5, 5 s stop, 2 s at gateway shutdown), `ctx.signal`, `ctx.sleep`; start on enable and boot, restart on rebuild, collateral restart from T008's
       hook without counting; state on the inventory row.
 - [ ] T037 [P] [A] Tests: wrong secret, rotation, chunked body over the cap, rate cap, history masking and pruning, a
       background task that crashes six times, one that ignores stop, a collateral restart that does not count.

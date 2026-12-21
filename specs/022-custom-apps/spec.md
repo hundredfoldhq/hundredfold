@@ -326,7 +326,8 @@ give an app an SVG with a script in it and see the script removed.
   not.
 - **A webhook flood.** Calls past a per-app rate (proposed 60 a minute) answer 429; a slow handler is cut off at the same
   30 seconds as a server function.
-- **A background task that ignores stop.** The gateway stops waiting after 5 seconds, logs it, and carries on.
+- **A background task that ignores stop.** The gateway stops waiting after 5 seconds (2 at its own
+  shutdown), logs it, and carries on.
 - **A hostile or broken icon.** An SVG with scripts, event handlers, external links or embedded pages has them removed
   before it is drawn; one that will not parse, or is over the size cap (proposed 16 KB), is not used.
 - **An order naming things that do not exist.** Unknown or removed entries in the sidebar or bottom-bar order are skipped,

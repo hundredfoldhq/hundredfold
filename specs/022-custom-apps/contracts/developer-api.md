@@ -473,7 +473,8 @@ export const background = {
 ```
 
 - Started when the app is enabled and when the gateway starts; stopped when it is disabled or edited (then started again
-  on the new code) and when the gateway stops. `ctx.signal` aborts on stop; the gateway waits 5 seconds, then moves on.
+  on the new code) and when the gateway stops. `ctx.signal` aborts on stop; the gateway waits 5 seconds (2 when the
+  gateway itself is stopping), then moves on.
 - A crash (a throw, or `start` settling while the app is still on) restarts it with backoff from 1 second, doubling; after
   5 restarts it stays down and Settings says so.
 - `ctx.caller` is `{ kind: 'background' }`; the context also has `signal` and `sleep(ms)`. `printer` above is the full

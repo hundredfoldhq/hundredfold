@@ -124,6 +124,9 @@ worker finishes its in-flight calls, bounded by their deadlines, then is termina
 the old worker (signal, then at most 5 s) and started on the new one, so the two may overlap for up to 5 s. Shared data
 stays consistent because every write is applied on the main thread.
 
+**Stopping**: a disable or a data deletion gives what is running 5 s. A gateway shutdown gives it 2 s, all apps at once,
+so 2 s is the total: the gateway forces its own exit 5 s after the signal.
+
 **Back-pressure**: the `ctx` proxy in the worker allows 256 unacknowledged requests per worker; further requests wait in
 the worker, up to 10,000, after which they reject with `code: 'backpressure'`. The main thread's queue from one app is
 therefore at most 256 messages, and a flood of un-awaited writes costs the worker its own memory (capped by

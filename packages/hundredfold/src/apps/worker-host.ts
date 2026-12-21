@@ -9,6 +9,8 @@ import { WorkerInstance, type CallRequest, type InterruptedCall } from "./worker
 
 export const CALL_TIMEOUT_MS = 30_000;
 export const STOP_TIMEOUT_MS = 5_000;
+/** Shorter at shutdown, where the gateway forces its exit 5 s after the signal. */
+export const SHUTDOWN_TIMEOUT_MS = 2_000;
 const UNSTABLE_AFTER = 5;
 const UNSTABLE_WINDOW_MS = 10 * 60_000;
 
@@ -98,7 +100,7 @@ export class WorkerHost {
     const slot = this.slots.get(id);
     if (!slot) return;
     if (reason !== "data-delete") this.slots.delete(id);
-    const within = this.options.stopTimeoutMs ?? STOP_TIMEOUT_MS;
+    const within = this.options.stopTimeoutMs ?? (reason === "shutdown" ? SHUTDOWN_TIMEOUT_MS : STOP_TIMEOUT_MS);
     const current = slot.current;
     slot.current = null;
     if (current) void this.retire(slot, current, within);
