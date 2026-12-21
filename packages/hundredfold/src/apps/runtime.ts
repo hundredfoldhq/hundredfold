@@ -21,7 +21,7 @@ import { SharedStore } from "./shared-store.js";
 import { setSideSessionHandler } from "./side-session-hook.js";
 import { SideSessions } from "./side-sessions.js";
 import { timerRequests } from "./timer-requests.js";
-import { listTimers, timerWarnings, type TimerInfo } from "./timer-store.js";
+import { listTimers, pendingResults, timerWarnings, type TimerInfo } from "./timer-store.js";
 import { AppTimers, type Clock, type AppRunner } from "./timers.js";
 import type { SharedFeed } from "./worker-instance.js";
 import { WorkerHost, type WorkerApp, type WorkerFailure } from "./worker-host.js";
@@ -206,8 +206,11 @@ export class AppRuntime {
     const deletion = (async () => {
       await before;
       await this.host.stop(id, "data-delete");
+      const unsent = pendingResults(id);
       // Dropped even if the folder cannot be removed: the rows are gone, and sockets reopen on what is there now.
       await deleteAppData(id, this.dataDir).finally(() => this.shared.drop(id));
+      // Their rows went with the data, so nothing more comes of them.
+      for (const sessionId of unsent) this.sideSessions.delivered(sessionId);
     })();
     const hold = deletion
       .catch(() => {})

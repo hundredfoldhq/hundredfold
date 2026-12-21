@@ -69,6 +69,9 @@ describe("hundredfold app", () => {
   it("lists the timers still to fire, of an app that is off too", async () => {
     expect((await run(["shelf", "timers"])).out).toBe("no timers waiting");
     await run(["shelf", "remind", "--note", "rice"]);
+    // A side session's result waiting for its callback is no timer: neither the route nor the command line shows it.
+    const { insertCallback } = await import("../../apps/timer-store.js");
+    insertCallback("shelf", { fn: "addStep", sessionId: "s-waiting", result: {} }, Date.now());
     const line = '2999-01-01T00:00:00.000Z  restock  addStep  {"note":"rice"}';
     expect((await run(["shelf", "timers"])).out).toBe(line);
     await run(["disable", "shelf"]);

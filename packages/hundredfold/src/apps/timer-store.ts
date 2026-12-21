@@ -97,6 +97,12 @@ export function insertCallback(appId: string, callback: { fn: string; sessionId:
   initDb().prepare(sql).run(randomUUID(), appId, callback.fn, JSON.stringify(callback.result), now, origin, callback.sessionId);
 }
 
+/** The side sessions whose results the app has still to be handed. */
+export function pendingResults(appId: string): string[] {
+  const sql = "SELECT session_id FROM app_timers WHERE app_id = ? AND session_id IS NOT NULL AND status IN ('armed', 'firing')";
+  return initDb().prepare(sql).pluck().all(appId) as string[];
+}
+
 /** Give up on a row that has not finished. */
 export function dropRow(id: string, now: number): void {
   initDb().prepare("UPDATE app_timers SET status = 'cancelled', fired_at = ? WHERE id = ? AND status IN ('armed', 'firing')").run(now, id);

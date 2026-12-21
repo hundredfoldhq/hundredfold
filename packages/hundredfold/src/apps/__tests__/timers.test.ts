@@ -31,7 +31,7 @@ export const server = {
   async after({ ms, fn, payload, key }, ctx) { return ctx.timers.after(ms, fn, payload, { key }) },
   async cancel({ key }, ctx) { return ctx.timers.cancel(key) },
   async list(_input, ctx) { return ctx.timers.list() },
-  async stuck() { await never() },
+  async stuck(_input, ctx) { await ctx.storage.set("stuck", true); await never() },
   ring: internal(async (input, ctx) => { await note(ctx, input) }),
   boom: internal(async (input, ctx) => { await note(ctx, input); throw new Error("no such step") }),
   hang: internal(async (input, ctx) => { await note(ctx, input); await never() }),
@@ -351,10 +351,11 @@ describe("a restart", () => {
 
 describe("a worker that stops under a firing", () => {
   it("for another call's timeout runs it again with the same fire id", async () => {
-    const h = await harness({ callTimeoutMs: 1500 });
+    const h = await harness({ callTimeoutMs: 3000 });
     await h.arm({ ms: 30_000, fn: "once" });
     const stuck = h.call("pot", "stuck").catch((err: unknown) => err);
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    // The stuck call is in the worker first, so its deadline is the one that ends it.
+    await until(() => appStorage("pot").get("stuck") === true);
     h.clock.advance(30_000);
     await until(() => runs("pot").length === 1);
     await stuck;

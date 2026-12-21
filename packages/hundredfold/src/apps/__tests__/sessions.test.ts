@@ -11,6 +11,7 @@ import type { EngineResult, EngineRunOpts, HundredfoldConfig } from "../../share
 import { decidedAppLists } from "../config.js";
 import { hostGatewayFor } from "../host/context-gateway.js";
 import { appStorage } from "../storage.js";
+import { cancelTimer, insertCallback, insertTimer, listTimers, MAX_ARMED_TIMERS } from "../timer-store.js";
 import { runtimeHarness, until } from "./runtime-harness.js";
 
 /** `ctx.sessions`: side sessions through the gateway's own spawn and turn path, on an engine that is made up. */
@@ -194,7 +195,7 @@ describe("a result on its way to the callback", () => {
     await until(() => appStorage("pot").get("tries") === 1);
     await h.restart();
     await until(() => resultFor(sessionId) !== undefined);
-    expect(resultFor(sessionId)!.result).toMatchObject({ sessionId, ok: true, answer: "done" });
+    expect(resultFor(sessionId)).toMatchObject({ result: { sessionId, ok: true, answer: "done" }, caller: { kind: "session-callback", sessionId } });
     expect(appStorage("pot").get("tries")).toBe(2);
     await until(() => getSession(sessionId)!.archivedAt !== null);
   });
@@ -266,6 +267,47 @@ describe("a callback that fails", () => {
     expect(h.runtime.listTimers("pot")).toEqual([]);
     await h.restart();
     await until(() => resultFor(sessionId) !== undefined);
+  });
+});
+
+describe("results waiting for a callback, beside the app's timers", () => {
+  const later = () => Date.now() + 3_600_000;
+  const fill = (count: number) => {
+    for (let i = 0; i < count; i++) insertTimer("pot", { key: `k${i}`, fn: "answered", dueAt: later() }, Date.now());
+  };
+  const unfinished = () => initDb().prepare("SELECT COUNT(*) FROM app_timers WHERE session_id IS NOT NULL AND status IN ('armed', 'firing')").pluck().get();
+
+  it("do not count towards the cap on armed timers", () => {
+    fill(MAX_ARMED_TIMERS - 1);
+    insertCallback("pot", { fn: "answered", sessionId: "s-waiting", result: {} }, later());
+    expect(() => insertTimer("pot", { key: "last", fn: "answered", dueAt: later() }, Date.now())).not.toThrow();
+    expect(() => insertTimer("pot", { key: "over", fn: "answered", dueAt: later() }, Date.now())).toThrow("armed timers");
+    expect(listTimers("pot")).toHaveLength(MAX_ARMED_TIMERS);
+    // Nor can a key reach one: it has none.
+    expect(cancelTimer("pot", "", Date.now())).toBe(false);
+    expect(unfinished()).toBe(1);
+  });
+
+  it("still reach an app that is at the cap", async () => {
+    fill(MAX_ARMED_TIMERS);
+    answer = async () => ({ result: "done" });
+    const { sessionId } = await ask({ preset: "quick", prompt: "q" });
+    await until(() => resultFor(sessionId) !== undefined);
+  });
+
+  it("are removed when the app's data is, and the quick session is put away", async () => {
+    const side = await running();
+    h.put("pot", { "app.ts": "export const server = {" });
+    await h.runtime.refresh(["pot"]);
+    await side.finish();
+    expect(unfinished()).toBe(1);
+    await h.runtime.deleteData("pot");
+    expect(initDb().prepare("SELECT COUNT(*) FROM app_timers").pluck().get()).toBe(0);
+    expect(getSession(side.sessionId)!.archivedAt).not.toBeNull();
+    h.put("pot", { "app.ts": APP });
+    await h.runtime.refresh(["pot"]);
+    await quiet();
+    expect(resultFor(side.sessionId)).toBeUndefined();
   });
 });
 
