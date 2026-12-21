@@ -75,6 +75,19 @@ export interface NativeWindowControls {
   onState(onChange: () => void): Promise<() => void>
 }
 
+/** What `saveToDownloads` asks for: a gateway file by its root-relative address, and the name to save it under. */
+export interface NativeSaveInput {
+  target: NativeGatewayTarget
+  path: string
+  fileName: string
+}
+
+/** Where the desktop shell put the file: the name it took (a taken name gets ` (1)` before its extension) and the folder. */
+export interface NativeSavedFile {
+  fileName: string
+  directory: string
+}
+
 /** The phone's answer to "may this app show notifications". */
 export type NativeNoticePermission = "granted" | "denied" | "prompt"
 
@@ -131,6 +144,15 @@ export interface HundredfoldNativeBridge {
    */
   readWorkspaceState?(): Promise<string | null>
   writeWorkspaceState?(input: { document: string }): Promise<void>
+  /**
+   * Save a gateway file to the person's Downloads folder (the desktop shell only; absent on the phone shells, which
+   * share instead, and on a shell that predates it). The shell fetches the file itself with the pairing's credential and
+   * streams it to disk, so the page sends an address and a name, no bytes, and there is no size limit. It never
+   * overwrites: a taken name is saved as `name (1).ext`. Rejects with `{ code, message }`; `downloads-unavailable`
+   * (no Downloads folder), `download-refused` (the gateway did not serve the file), `download-failed` (the disk) and
+   * `transport-failed` (the connection broke) are the ones a save raises.
+   */
+  saveToDownloads?(input: NativeSaveInput): Promise<NativeSavedFile>
   /**
    * Native voice mode (the mobile shell only; absent elsewhere, where the web
    * client handles audio itself). Capture and playback run in native code, so

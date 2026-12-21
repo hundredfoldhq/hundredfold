@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { SaveLink } from "../save-link"
 
 const save = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/save-gateway-file", () => ({ canSaveFiles: () => true, saveGatewayFile: save }))
+vi.mock("@/lib/save-gateway-file", () => ({ canSaveFiles: () => true, saveGatewayFileReport: save }))
 
 const file = { url: "/api/files/doc-1", name: "spec.pdf" }
 
@@ -11,7 +11,11 @@ function standalone(on: boolean) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: on && query.includes("standalone"), media: query, addEventListener() {}, removeEventListener() {} }))
 }
 
-afterEach(() => { vi.unstubAllGlobals(); save.mockReset() })
+afterEach(() => {
+  vi.unstubAllGlobals()
+  save.mockReset()
+  delete (window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__
+})
 
 describe("SaveLink", () => {
   it("is a plain download link in a browser tab, named after the file or the name it is given", () => {
@@ -24,7 +28,7 @@ describe("SaveLink", () => {
 
   it("is a Save button in an installed app, and says so when the platform wants a second tap", async () => {
     standalone(true)
-    save.mockResolvedValue("retry")
+    save.mockResolvedValue({ outcome: "retry" })
     render(<SaveLink href="/x" file={file} label="Save spec.pdf">x</SaveLink>)
     expect(screen.queryByRole("link")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf" }))
@@ -34,7 +38,7 @@ describe("SaveLink", () => {
 
   it("stays silent when the file was shared", async () => {
     standalone(true)
-    save.mockResolvedValue("shared")
+    save.mockResolvedValue({ outcome: "shared" })
     render(<SaveLink href="/x" file={file} label="Save spec.pdf">x</SaveLink>)
     fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf" }))
     await waitFor(() => expect(save).toHaveBeenCalled())
@@ -45,5 +49,39 @@ describe("SaveLink", () => {
     standalone(true)
     const { container } = render(<SaveLink href="https://other.example/a.png" file={null} label="Save a.png">x</SaveLink>)
     expect(container.firstChild).toBeNull()
+  })
+
+  describe("in the desktop shell", () => {
+    const desktop = (platform: "macos" | "windows" | "linux") => {
+      standalone(false)
+      ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = { runtime: "tauri", platform, saveToDownloads: vi.fn() }
+    }
+
+    it.each(["macos", "windows", "linux"] as const)("is a Save to Downloads button on %s, never a link or a share", async (platform) => {
+      desktop(platform)
+      save.mockResolvedValue({ outcome: "saved", message: "Saved spec.pdf to Downloads" })
+      render(<SaveLink href="/api/files/doc-1" file={file} label="Download spec.pdf">x</SaveLink>)
+      expect(screen.queryByRole("link")).toBeNull()
+      const button = screen.getByRole("button", { name: "Save spec.pdf to Downloads" })
+      expect(button.getAttribute("title")).toBe("Save to Downloads")
+      fireEvent.click(button)
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved spec.pdf to Downloads"))
+      expect(save).toHaveBeenCalledWith(file)
+    })
+
+    it("says why a save failed", async () => {
+      desktop("macos")
+      save.mockResolvedValue({ outcome: "failed", message: "Couldn't find your Downloads folder" })
+      render(<SaveLink href="/x" file={file} label="Download spec.pdf">x</SaveLink>)
+      fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf to Downloads" }))
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Couldn't find your Downloads folder"))
+    })
+
+    it("keeps a phone shell's label and says nothing of Downloads", () => {
+      standalone(false)
+      ;(window as { __HUNDREDFOLD_NATIVE__?: unknown }).__HUNDREDFOLD_NATIVE__ = { runtime: "tauri", platform: "ios" }
+      render(<SaveLink href="/x" file={file} label="Download spec.pdf">x</SaveLink>)
+      expect(screen.getByRole("button", { name: "Download spec.pdf" }).getAttribute("title")).toBeNull()
+    })
   })
 })
