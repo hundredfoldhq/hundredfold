@@ -45,6 +45,7 @@ const BRIDGE_SCRIPT: &str = r#"
   const internals = window.__TAURI_INTERNALS__;
   if (!internals || window.__HUNDREDFOLD_NATIVE__) return;
   /*corners*/
+  /*drops*/
   // A Tauri channel numbers what it sends, and a message over 8 KB (a terminal snapshot) reaches the page by
   // a fetch that finishes after the small messages sent behind it. Tauri's own JS channel puts them back in
   // order by that number; this one has to, or a console's `ready` and first output would arrive ahead of the
@@ -176,6 +177,23 @@ const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
 #[cfg(not(desktop))]
 const WINDOW_METHODS: &str = "";
 
+/// Cancels a drag that no drop zone of the page took. The page does its own drag and drop, so the native handler is off
+/// (`disable_drag_drop_handler`, below), and WebKit's default for a drop nothing took is to open what was dropped:
+/// a link dragged in from another app would navigate the window, which `navigation::decide` turns into opening it in
+/// the browser. A drop zone cancels the event itself before it reaches the window, and a text field keeps its own drop.
+#[cfg(desktop)]
+const DROP_GUARD: &str = r#"
+  for (const type of ['dragover', 'drop']) {
+    window.addEventListener(type, (event) => {
+      if (event.defaultPrevented) return;
+      if (event.target?.closest?.('input, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    });
+  }"#;
+#[cfg(not(desktop))]
+const DROP_GUARD: &str = "";
+
 /// Marks the document rounded before its first paint: WebKitGTK keeps a corner that was once painted on screen, so the
 /// page cannot add the clip later (window-chrome-state.ts follows the window from there).
 const ROUND_FROM_THE_START: &str = "document.documentElement?.setAttribute('data-window-corners', 'rounded');";
@@ -198,6 +216,7 @@ fn bridge_script(page_rounds_corners: bool) -> String {
         .replace("/*window*/", WINDOW_METHODS)
         .replace("/*rounded*/", if page_rounds_corners { "true" } else { "false" })
         .replace("/*corners*/", if page_rounds_corners { ROUND_FROM_THE_START } else { "" })
+        .replace("/*drops*/", DROP_GUARD)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -367,6 +386,13 @@ mod tests {
         assert_eq!(script.contains("voiceResume"), cfg!(mobile));
         assert_eq!(script.contains("phoneNotices"), cfg!(mobile));
         assert!(!script.contains("/*voice*/"));
+    }
+
+    #[test]
+    fn the_bridge_guards_drops_on_desktop_only() {
+        let script = bridge_script(false);
+        assert_eq!(script.contains("'dragover', 'drop'"), cfg!(desktop));
+        assert!(!script.contains("/*drops*/"));
     }
 
     #[test]
