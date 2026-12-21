@@ -91,7 +91,7 @@ describe("runAppCheck", { timeout: 60_000 }, () => {
       "app.tsx": `import { internal, shared } from "@hundredfold/app"
 import { Row } from "./ui/Row"
 export const steps = shared.list("steps")
-export const again = shared.map("steps")
+export const again = shared.map("freezer")
 export const server = {
   async start(input: { id: string }, ctx: any) { await ctx.timers.after(1, "stepDon", input) },
   done: internal(async () => 1),
@@ -103,13 +103,20 @@ export default function Page() { return <Row count={server.start({ id: "a" })} /
     const result = await runAppCheck(dir);
     expect(result.exitCode).toBe(1);
     const lines = result.output.split("\n");
-    expect(lines.slice(0, 3)).toEqual([
-      `app.tsx:4:33  error  hundredfold-app/shared-key-unique  shared data key "steps" is already used on line 3`,
+    expect(lines.slice(0, 2)).toEqual([
       `app.tsx:6:76  error  hundredfold-app/timer-function-exists  timer names "stepDon", which is not a server function`,
       expect.stringMatching(/^app\.tsx:9:46  error  TS2322  Type 'Promise<void>' is not assignable to type 'number'\.$/),
     ]);
-    expect(lines[3]).toMatch(/^exports: default, server\(1\), again, steps$/);
-    expect(lines[lines.length - 1]).toBe("3 errors");
+    expect(lines[2]).toMatch(/^exports: default, server\(1\), again, steps$/);
+    expect(lines[lines.length - 1]).toBe("2 errors");
+  });
+
+  it("reports two handles with one key as the load error it is", async () => {
+    const result = await runAppCheck(folder({ "app.tsx": `import { shared } from "@hundredfold/app"
+export const steps = shared.list("steps")
+export const again = shared.map("steps")
+` }));
+    expect(result.output.split("\n")).toEqual([`app.tsx:3:21  error  hundredfold-app/load  the shared data key "steps" is declared twice, as \`steps\` and \`again\``, "1 error"]);
   });
 
   it("reports a type error in another file of the app, at that file's own line", async () => {

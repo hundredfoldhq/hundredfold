@@ -1,4 +1,5 @@
 import { format } from "node:util";
+import { storageText } from "../limits.js";
 import type { Caller } from "../protocol.js";
 import type { RequestChannel } from "./channel.js";
 import { ownError } from "./own-error.js";
@@ -49,7 +50,11 @@ export function createContext(input: ContextInput): Record<string, unknown> {
     log: (...args: unknown[]) => void channel.send("log", [format(...args).slice(0, LOG_LIMIT)]).catch(ignore),
     storage: {
       get: (key: string) => channel.send("storage.get", [key]),
-      set: (key: string, value: unknown) => channel.send("storage.set", [key, value]),
+      // Measured here too, so an oversize value is never copied to the gateway's thread.
+      set: async (key: string, value: unknown) => {
+        storageText(key, value);
+        return channel.send("storage.set", [key, value]);
+      },
       delete: (key: string) => channel.send("storage.delete", [key]),
     },
     host: hostOf(channel),

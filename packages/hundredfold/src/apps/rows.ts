@@ -41,15 +41,18 @@ export interface AppState {
   /** `icon.svg` as found: none, one that is served, or one past the cap. */
   icon: "none" | "ok" | "oversize";
   unstable: boolean;
+  /** A shared key stored as one kind and declared as another: the app does not load until that is settled. */
+  conflict?: string | null;
 }
 
 export function builtOf(state: AppState): BuiltApp | null {
-  return state.outcome?.ok ? state.outcome.app : null;
+  return state.outcome?.ok && !state.conflict ? state.outcome.app : null;
 }
 
 export function errorOf(state: AppState): string | null {
   if (state.app.status === "error") return state.app.error ?? "does not load";
   if (state.outcome && !state.outcome.ok) return state.outcome.error;
+  if (state.conflict) return state.conflict;
   return state.unstable ? "unstable" : null;
 }
 

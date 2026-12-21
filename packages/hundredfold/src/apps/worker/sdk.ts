@@ -1,3 +1,5 @@
+import { shared } from "./shared.js";
+
 /**
  * What `@hundredfold/app`, `react` and `react/jsx-runtime` are inside a worker. The page's side is gone from the gateway
  * half, so only shared data and `internal` mean anything here. Top-level code runs in both halves, though: what an app
@@ -15,21 +17,12 @@ function unavailable(message: string): () => never {
 
 const pageOnly = (name: string) => unavailable(`${name} runs in the page, not in the gateway`);
 
-const SHARED_METHODS = {
-  value: ["get", "set"],
-  list: ["all", "get", "push", "update", "remove", "move", "clear"],
-  map: ["get", "set", "delete", "entries"],
-} as const;
-
-/** A handle that loads, so an app declaring shared data still runs its other functions; using it says why it cannot. */
-function handle(kind: keyof typeof SHARED_METHODS, key: string): Record<string, () => never> {
-  const refuse = unavailable(`shared data is not available yet: "${key}" cannot be read or written`);
-  return Object.fromEntries(SHARED_METHODS[kind].map((method) => [method, refuse]));
-}
-
 const element = (type: unknown, props: unknown, key?: unknown) => ({ type, props, key });
 const nothing = () => null;
 const same = <T>(value: T): T => value;
+
+/** Inert, like `element`: the props laid over the element's own. */
+const cloneElement = (from: ReturnType<typeof element>, props?: object) => ({ ...from, props: { ...(from?.props as object), ...props } });
 
 const HOOKS = ["useCallback", "useContext", "useDeferredValue", "useEffect", "useId", "useImperativeHandle", "useLayoutEffect", "useMemo", "useReducer", "useRef", "useState", "useSyncExternalStore", "useTransition"];
 
@@ -39,6 +32,7 @@ const REACT: Record<string, unknown> = {
   lazy: () => nothing,
   createContext: (defaultValue: unknown) => ({ defaultValue, Provider: nothing, Consumer: nothing }),
   createElement: element,
+  cloneElement,
   createRef: () => ({ current: null }),
   Component: class {},
   PureComponent: class {},
@@ -53,11 +47,7 @@ const JSX = { jsx: element, jsxs: element, Fragment: "Fragment" };
 const MODULES: Record<string, Record<string, unknown>> = {
   "@hundredfold/app": {
     internal: <F>(fn: F): F => fn,
-    shared: {
-      value: (key: string) => handle("value", key),
-      list: (key: string) => handle("list", key),
-      map: (key: string) => handle("map", key),
-    },
+    shared,
     useShared: pageOnly("useShared"),
     React: REACT,
     ...JSX,

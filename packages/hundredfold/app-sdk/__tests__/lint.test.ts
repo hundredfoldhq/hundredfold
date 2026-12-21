@@ -353,24 +353,6 @@ describe("hundredfold-app lint rules", { timeout: 60_000 }, () => {
     expect(await problemsOf("shared-key-literal", { "app.tsx": `import { Badge } from '@hundredfold/app'\nexport const B = Badge\n${snippet}` })).toEqual([]);
   });
 
-  it("reports a shared data key used in two files of the app, once, in the later file", async () => {
-    const files = {
-      "app.tsx": "import { shared } from '@hundredfold/app'\nexport const a = shared.list('steps')\nexport const b = shared.value('own', 0)\n",
-      "data.ts": "import { shared } from '@hundredfold/app'\nexport const c = shared.map('steps')\n",
-      "z-late.ts": "import * as sdk from '@hundredfold/app'\nexport const d = sdk.shared.value('steps', 0)\nexport const e = sdk.shared.list('only-here')\n",
-      "ui/View.tsx": "import { shared as data } from '@hundredfold/app'\nconst unexported = data.list('only-here')\nexport const View = () => <i />\n",
-    };
-    const entry = (dir: string) => ({ entry: path.join(dir, "app.tsx") });
-    const found = await problemsOf("shared-key-unique", files, entry);
-    expect(found.map((problem) => `${problem.file}:${problem.line} ${problem.message}`).sort()).toEqual([
-      'data.ts:2 shared data key "steps" is already used in app.tsx',
-      'z-late.ts:2 shared data key "steps" is already used in app.tsx',
-      'z-late.ts:3 shared data key "only-here" is already used in ui/View.tsx',
-    ]);
-    // Without the entry, one file is all it can see.
-    expect(await problemsOf("shared-key-unique", files)).toEqual([]);
-  });
-
   it("takes the entry from its option, so a nested app.tsx is a browser file", async () => {
     const files = { "app.tsx": "export const server = {}\n", "ui/app.tsx": "import { x } from '../a.server'\nexport const y = x\n", "a.server.ts": "export const x = 1\n" };
     // Told by the basename alone, the nested file is a second entry, where only the page's own exports count.
