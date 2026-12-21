@@ -1,6 +1,6 @@
 import "@/test/preload-menus"
 import { cellOf } from './pane-tab-cell'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { paneTabHandlers, paneTabItems } from '../pane-tab-ops'
 import { PaneTabStrip, type PaneTabItem, type PaneTabStripProps } from '../pane-tab-strip'
@@ -112,20 +112,37 @@ describe('useInlineRename', () => {
 })
 
 describe('focusAfterKeyboardEdit', () => {
-  it('focuses the element with its focus ring held off, and lifts that when focus leaves it', () => {
-    const element = document.createElement('div')
+  let element: HTMLDivElement
+  let elsewhere: HTMLButtonElement
+  beforeEach(() => {
+    element = document.createElement('div')
     element.setAttribute('role', 'tab')
     element.tabIndex = -1
-    document.body.append(element)
-    const elsewhere = document.createElement('button')
-    document.body.append(elsewhere)
+    elsewhere = document.createElement('button')
+    document.body.append(element, elsewhere)
+  })
+  afterEach(() => { element.remove(); elsewhere.remove() })
+
+  it('focuses the element with its focus ring held off, until the next key pressed on it', () => {
     focusAfterKeyboardEdit(element)
     expect(document.activeElement).toBe(element)
     expect(element.hasAttribute('data-focus-quiet')).toBe(true)
+    fireEvent.keyDown(element, { key: 'Shift' })
+    expect(element.hasAttribute('data-focus-quiet')).toBe(false)
+  })
+
+  it('lifts the hold when focus leaves the element', () => {
+    focusAfterKeyboardEdit(element)
     elsewhere.focus()
     expect(element.hasAttribute('data-focus-quiet')).toBe(false)
-    element.remove()
-    elsewhere.remove()
+  })
+
+  it('does not hold the ring off when the element could not take focus', () => {
+    const plain = document.createElement('div')
+    document.body.append(plain)
+    focusAfterKeyboardEdit(plain)
+    expect(plain.hasAttribute('data-focus-quiet')).toBe(false)
+    plain.remove()
   })
 
   it('does nothing without an element to focus', () => {
