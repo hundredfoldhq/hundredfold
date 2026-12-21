@@ -1,0 +1,380 @@
+# Feature Specification: Custom Apps
+
+**Feature Branch**: `spec/custom-apps`
+
+**Created**: 2026-12-21
+
+**Status**: Draft, waiting at the spec gate (see Questions for the gate)
+
+**Input**: Let the operator, or an agent working for them, add custom apps that run and appear inside Hundredfold. An app is
+one file, close to what models already write (React, plus server functions in the style of `use server`). From that file the
+app gets a page, server code, shared live data, a command line and a skill, and it can appear in the sidebar, global search
+and the command palette next to the built-in views. Adding apps must not grow the agent's tool list or prompt. The app works
+with a tap; the agent is another way in, not the only one. The first version is for one user, so permissions and sandboxing
+wait. The first app is a meal prep assistant that runs parallel cooking steps with timers and takes voice commands.
+
+The developer API proposed for this feature is in [contracts/developer-api.md](contracts/developer-api.md). It is a draft for
+the gate, not a plan: `/speckit-plan` settles it.
+
+## Terms
+
+- **App**: a folder in the instance's apps directory holding one app file and, optionally, a skill file and assets. Its id is
+  the folder name.
+- **App file**: the single source file of an app. Its named exports say what the app provides (a page, server functions,
+  shared data, a sidebar entry, search, commands, a skill).
+- **Server function**: a function defined in the app file that runs in the gateway. The app's page, the command line, timers
+  and other server functions all call the same definition.
+- **Shared data**: a named value, list or map owned by the gateway and scoped to one app. Every open page, server function and
+  command-line call sees the same data, and open pages update live when it changes.
+- **Timer**: a durable instruction held by the gateway to call one of an app's server functions at a stated time.
+- **Side session**: an agent session an app starts with a prompt, whose result comes back to the app.
+- **Plugin**: what Hundredfold already has (see What exists today). An app is built on it; see Decisions.
+
+## What exists today
+
+Hundredfold already ships a plugin host that covers about half of this. The spec builds on it and does not add a second
+mechanism.
+
+| `path:line` | What it is | Used by this feature |
+| --- | --- | --- |
+| `docs/plugins.md:11` | Plugin anatomy: a folder under the instance home with `plugin.json`, `client.js`, optional `server.js` | The folder, discovery, enable policy and hot reload are reused; the three files become one |
+| `packages/hundredfold/src/plugins/runtime.ts:17` | `startPluginRuntime`, started from `packages/hundredfold/src/gateway/server.ts:1306` | Hosts apps |
+| `packages/hundredfold/src/plugins/client-transform.ts:61` | The gateway already compiles JSX with esbuild when it serves a plugin's page | Extended to TypeScript and to splitting server code out of the page |
+| `packages/hundredfold/src/plugins/storage.ts:19` | `pluginStorage`, a per-plugin key/value store in the company database | Shared data persists beside it |
+| `packages/hundredfold/src/plugins/event-log.ts:14` | A per-plugin event stream, 200 events kept in memory, replay by cursor | Not enough for shared data (lost on restart, no state); see FR-012 |
+| `packages/hundredfold/src/plugins/watcher-supervisor.ts:26` | Supervised background task per plugin, capped at 5 restarts | Kept as is for apps that need a long-running task |
+| `packages/hundredfold/src/plugins/enablement.ts:18` | `isPluginEnabled`: only `config.yaml` turns a plugin on; absence is off | The enable policy for apps (gate question 1) |
+| `packages/hundredfold/src/plugins/host/permissions.ts:14` | `PLUGIN_HOST_VERBS`, the typed host verbs (Todos, sessions, notes, connectors, cron, knowledge, notify) | Available to apps unchanged; this feature adds verbs |
+| `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | An app's page, sidebar entry and widget map onto these |
+| `packages/web/src/lib/commands/registry.ts:62` | `useRegisterCommands`, the command palette's registry | Apps' commands join it |
+| `packages/web/src/components/global-search/use-global-search.ts:37` | Global search | Apps' search results join it |
+| `packages/hundredfold/src/heartbeats/store.ts:117` | `armHeartbeat`: durable timers owned by a session, at least 60 seconds apart, at most 5 per session | Rejected as the app timer: wrong owner and too coarse (a cooking timer is app-owned and to the second) |
+| `packages/hundredfold/bin/hundredfold.ts:241` | The `hundredfold` command line already has subcommands (`skills`, `backup`, ...) | The app command line is one more subcommand |
+
+The plugin docs state the trust posture this feature keeps: a plugin runs with the app's full authority, and the boundaries
+are error isolation, not a sandbox (`docs/plugins.md:7`, `docs/plugins.md:321`).
+
+## Decisions
+
+These are the hard calls, made here so the plan does not reopen them. Each can be overruled at the gate.
+
+1. **One mechanism.** An app is a plugin written in the one-file format. Discovery, enable and disable, hot reload, storage,
+   host verbs and the contribution areas are the plugin host's. Existing three-file plugins keep working unchanged. The
+   built-in views (calendar, Todos, sessions) do not become apps in this feature; that is a later question once apps exist.
+2. **Agents reach apps through the command line and skills, not new tools.** No app adds a tool to any agent. One shared skill
+   explains the convention; each app documents itself and is read only when an agent works with it. Adding ten apps adds
+   nothing to an agent's prompt or tool list.
+3. **The gateway owns shared data.** Pages and the command line are clients. Changes are applied in arrival order, last write
+   wins per item. No conflict-free merging (CRDT) in this feature: one person on a few devices does not need it.
+4. **Shared data keys are written out.** `shared.list("steps")`, not a key inferred from the variable name. Inference silently
+   orphans data on a rename, and can be added later without breaking anything.
+5. **Side sessions call back; apps do not wait on them.** A session takes minutes, a page request must not.
+6. **Timers belong to the app, live in the gateway, and survive restarts.** They call a server function when due, with no
+   agent involved. They are separate from session heartbeats (see the table).
+7. **No new build tool.** The gateway already compiles plugin pages with esbuild on demand; it compiles apps the same way. No
+   Vite, no Next.js, no per-app React: every app shares the dashboard's one copy.
+8. **One user, full trust, unchanged.** Server functions run in the gateway with full access, as `server.js` does today.
+   Permissions and isolation wait until Hundredfold is shared; keeping each app in its own folder and namespace keeps that
+   door open.
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - An agent writes one file and it becomes an app (Priority: P1)
+
+The operator asks an agent for a meal prep app. The agent writes one file into a new app folder. The app appears in Settings,
+the operator turns it on, and it shows in the sidebar. Its page lists prep steps; tapping "Start" on a step calls a server
+function, which records the start in the gateway, and the page shows it.
+
+**Why this priority**: this is the core promise. Without it nothing else has a place to live.
+
+**Independent Test**: write the example app file into a fresh instance's apps folder, enable it, open its page, press a
+button that calls a server function, and see the server's result on the page. Read the page's source as served to the
+browser and confirm it does not contain the server function's body.
+
+**Acceptance Scenarios**:
+
+1. **Given** a new folder with one app file and no other files, **When** the gateway scans, **Then** the app appears in
+   Settings with its name, off.
+2. **Given** the app is turned on, **Then** its page opens at its own address and its sidebar entry appears on desktop and
+   phone.
+3. **Given** the page, **When** it calls a server function, **Then** the function runs in the gateway and its return value
+   reaches the page; a thrown error reaches the page as an error naming the function, and the gateway keeps running.
+4. **Given** the agent saves an edit to the app file, **Then** an open page shows the change within 2 seconds without a full
+   reload.
+5. **Given** an app file that does not compile, **Then** the app's row in Settings shows the file, line and reason, and the
+   rest of Hundredfold is unaffected.
+
+---
+
+### User Story 2 - An agent operates an app from the command line (Priority: P1)
+
+A session working on meal prep runs the apps command to list apps, reads the meal prep app's help (its skill text and its
+functions with their inputs), and adds five steps with one command each. The open page shows the steps appear as they are
+added.
+
+**Why this priority**: the operator's thin slice is "one app, one server function, one command, one synced value". Without
+this the agent can only build apps, not use them.
+
+**Independent Test**: from a shell inside an agent session, list apps, read one app's help, call a function with arguments,
+and get its result as JSON with exit code 0; call it with bad input and get a readable error with a non-zero exit code.
+
+**Acceptance Scenarios**:
+
+1. **Given** an enabled app, **When** an agent asks for its help, **Then** it gets the app's own skill text and every server
+   function with its description and inputs.
+2. **Given** a server function, **When** it is called from the command line, **Then** it runs the same definition the page
+   calls, and the function can see that a command line in session S called it.
+3. **Given** a disabled or unknown app, **Then** the command says so and exits non-zero, with the same message for both.
+4. **Given** any number of apps installed, **Then** no agent's tool list or system prompt grows.
+
+---
+
+### User Story 3 - Shared data stays live across tabs, devices and the command line (Priority: P1)
+
+The phone in the kitchen and the laptop both have the meal prep page open. A step started on the phone shows as running on
+the laptop within a second. An agent adds a step from the command line and both pages show it. The gateway restarts; the
+steps and their state are still there.
+
+**Why this priority**: the meal prep app is mostly a list of steps with a status; without live shared data it is a page that
+needs refreshing.
+
+**Independent Test**: open the page in two browsers, change an item in one, time its arrival in the other; change it from the
+command line; restart the gateway and read it back.
+
+**Acceptance Scenarios**:
+
+1. **Given** two open pages, **When** one changes a list item, **Then** the other shows the change within 1 second and other
+   items are untouched.
+2. **Given** a server function or command changes shared data, **Then** open pages update with no refresh.
+3. **Given** the gateway restarts or the app file is edited, **Then** shared data is unchanged.
+4. **Given** two apps both define a list called `steps`, **Then** neither sees the other's.
+
+---
+
+### User Story 4 - Timers fire without an agent and can tell the session (Priority: P2)
+
+"The chicken's in, start the timer." The agent starts the step through the command line. Forty minutes later the gateway
+calls the app's "step done" function. The step flips to done on every open page, a notice appears, and the session that
+started it gets a message saying so; in voice mode the agent says it aloud.
+
+**Why this priority**: timers are what make meal prep more than a list, and they must not depend on a session staying alive.
+
+**Independent Test**: start a timer due in 5 seconds, stop the gateway before it is due, start it after, and see the function
+called once, marked late. Start one from a session and see the message arrive in that session.
+
+**Acceptance Scenarios**:
+
+1. **Given** a timer due at T, **Then** its server function is called once, within 1 second of T.
+2. **Given** the gateway was down at T, **Then** the function is called once soon after start, and it can tell it is late and
+   by how much.
+3. **Given** a timer with a key, **When** another timer is set with the same key, **Then** it replaces the first; a timer can
+   be cancelled by key.
+4. **Given** the timer was started from a session's command line, **When** it fires, **Then** the app can send that session a
+   message; if the session has ended, the app is told and can notify the operator instead.
+5. **Given** the app is disabled, **Then** its timers do not fire; on re-enable, overdue ones fire once, marked late.
+
+---
+
+### User Story 5 - Apps join global search and the command palette (Priority: P2)
+
+Typing "curry" in global search shows "Chicken curry, 4 portions, freezer" from the meal prep app beside Todos and sessions.
+The palette offers "Meal prep: start next step".
+
+**Why this priority**: it makes apps feel built in rather than bolted on, but the app works without it.
+
+**Independent Test**: install an app that exports search and commands; search for a term it matches and run its command from
+the palette; install a second app whose search throws or hangs and see the first app's results and the built-in results
+still arrive on time.
+
+**Acceptance Scenarios**:
+
+1. **Given** an app exporting search, **When** the operator searches, **Then** its results appear under the app's name and
+   open the app's page at the result.
+2. **Given** an app's search is slow or throws, **Then** global search is not delayed by more than 300 ms by it and shows the
+   other results.
+3. **Given** an app exporting commands, **Then** they appear in the palette, prefixed with the app's name, and run.
+
+---
+
+### User Story 6 - An app asks an agent for help (Priority: P3)
+
+The meal prep page has "Suggest a swap" on an ingredient. Pressing it starts a lean side session with a short prompt. When it
+finishes, the app's callback stores the answer and the page shows it.
+
+**Why this priority**: useful, and the host already lets plugins start sessions; this adds the result coming back and lean
+presets.
+
+**Independent Test**: start a side session from a server function with the quick preset, see it run with no tools and a
+short prompt, and see the callback called with its final answer; start one that fails and see the callback called with the
+failure.
+
+**Acceptance Scenarios**:
+
+1. **Given** an app starts a side session with a callback, **When** the session finishes, **Then** the callback runs with
+   its final answer, or with its failure.
+2. **Given** the quick preset, **Then** the session starts with a small system prompt, no tools and a cheaper, faster
+   default model, which the operator can change in config.
+3. **Given** the app is disabled before the session finishes, **Then** the callback is not called and the result is logged.
+
+---
+
+### Edge Cases
+
+- **Both formats in one folder.** A folder with `plugin.json` and an app file is a load error naming both, not a silent
+  choice.
+- **Server code in the page.** The page as served must never contain a server function's body, its imports, or anything only
+  the server uses. A file where the split cannot be made safely is a load error, not a leak.
+- **Input and output must be JSON.** A server function returning something that is not JSON (a function, a cycle) fails at
+  the call with a message naming the function.
+- **Long-running server function.** Calls are capped (default 30 seconds) and the caller gets a timeout; long work belongs in
+  a timer or a side session.
+- **Hot reload mid-call.** A call already running finishes on the old code; the next call uses the new code.
+- **Renamed key.** Data under the old key stays, is visible through the command line, and can be deleted; it is never
+  silently moved.
+- **Large shared data.** Each app has a stated cap on shared data size; a write past it fails with the cap in the message.
+- **App data folder.** App data written to disk lives outside the watched apps directory, so writing it never triggers a
+  reload (the loop warned of at `docs/plugins.md:340`).
+- **App removed.** Its timers are cancelled and its contributions go; its shared data and storage stay until explicitly
+  purged, so removing and restoring a folder loses nothing.
+- **Command line outside a session.** It works; the app sees no calling session.
+- **Many timers.** Each app has a cap on armed timers; arming past it fails with the cap in the message.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**The app file and its lifecycle**
+
+- **FR-001**: A folder in the apps directory with one app file and no manifest MUST be discovered as an app, its id the
+  folder name, its name and version taken from the file when it states them.
+- **FR-002**: The app file MUST accept JSX and TypeScript, and MUST NOT need a build step, install or manifest from its
+  author.
+- **FR-003**: What an app provides MUST follow from its named exports: page, server functions, shared data, sidebar entry,
+  home widget, search, commands, skill. An app that does not export one simply does not have it.
+- **FR-004**: Apps MUST follow the plugin host's enable policy, inventory rows, error reporting and hot reload. The existing
+  plugin format MUST keep working unchanged.
+- **FR-005**: An app's page MUST be reachable at an address under the app's id that cannot collide with the app's own pages
+  or another app's.
+
+**Server functions**
+
+- **FR-006**: Server functions MUST run in the gateway and be callable, by the same definition, from the app's page, the
+  command line, the HTTP API, timers, side-session callbacks and other server functions.
+- **FR-007**: A server function MUST receive who called it: the page, the command line (with the calling session when there
+  is one), a timer, or a callback.
+- **FR-008**: The code served to the browser MUST NOT contain any server function's body or server-only imports (see Edge
+  Cases).
+- **FR-009**: A throwing server function MUST fail only that call, with an error naming the app and function; its stack stays
+  in the gateway log, as plugin handler errors do today.
+
+**Shared data**
+
+- **FR-010**: Apps MUST be able to declare a shared value, list and map under a written key, scoped to the app.
+- **FR-011**: List items MUST carry a short generated id so one item can be changed without rewriting the list.
+- **FR-012**: Shared data MUST persist across gateway restarts and app edits, and MUST reach every open page within 1 second
+  of a change, whoever made it.
+- **FR-013**: The command line MUST be able to read an app's shared data by key.
+
+**Agents**
+
+- **FR-014**: The `hundredfold` command line MUST list apps, show an app's help (its skill and functions with their inputs),
+  call a server function with arguments and print the result as JSON, read shared data, and check an app file for errors
+  without enabling it.
+- **FR-015**: Hundredfold MUST ship one skill explaining how to write and use apps, and MUST NOT add any tool to agents for
+  apps.
+- **FR-016**: Calls from a session's command line MUST carry that session's identity to the server function, without the
+  agent passing it.
+
+**Timers and side sessions**
+
+- **FR-017**: Apps MUST be able to set a timer at a time or after a delay, with an optional key that replaces an earlier timer
+  of the same key, cancel by key, and list their timers.
+- **FR-018**: Timers MUST survive gateway restarts and fire once each, overdue ones on start, telling the function how late
+  it is.
+- **FR-019**: Apps MUST be able to send a message to a session, and be told when that session no longer exists.
+- **FR-020**: Apps MUST be able to start a side session with a preset (quick or full agent) and a callback that receives the
+  result or the failure.
+
+**Host hooks**
+
+- **FR-021**: Apps MUST be able to contribute global search results, answered within a stated time budget or dropped for
+  that query.
+- **FR-022**: Apps MUST be able to contribute command palette entries.
+- **FR-023**: The plugin host's contribution areas (status bar, Todo detail, chat composer, home widgets) MUST stay available
+  to apps.
+
+**Example and docs**
+
+- **FR-024**: The repository MUST ship a minimal meal prep example app that exercises one page, two server functions, one
+  shared list, one timer, one command line call and a skill, and the plugin docs MUST describe the one-file format.
+
+### Out of scope
+
+- The label printer: ESP32 firmware, the Niimbot protocol and label rendering. The example app can post to a printer from a
+  server function once one exists; that is the app's code, not Hundredfold's.
+- Permissions, sandboxing, installing apps from anywhere but the instance's own folder, and any app store.
+- Built-in views rebuilt as apps.
+- npm packages in the page (the server side has full Node access already).
+- Conflict-free merging of simultaneous edits; key inference from variable names; timers on "until a command finishes" or
+  "until a value changes"; a notifications export.
+
+### Key Entities
+
+- **App**: id, name, version, folder, enabled, status and load error, what it exports.
+- **Server function**: app, name, description, inputs.
+- **Shared item**: app, key, kind (value, list or map), contents, list item ids, updated time.
+- **Timer**: app, key, due time, function, payload, the session that set it, state (armed, fired, cancelled, held while
+  disabled).
+- **Side session request**: app, preset, prompt, callback function, payload, the session it started, outcome.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: An agent given only the shipped apps skill and a one-paragraph request produces a working app with a page, a
+  server function, a shared list and a command it can run, as one file, in one session, with no help from the operator beyond
+  turning it on.
+- **SC-002**: An edit to an app file shows on an open page within 2 seconds, with shared data and running timers intact.
+- **SC-003**: A change to shared data shows on every other open page within 1 second.
+- **SC-004**: Timers fire within 1 second of their due time, and none is lost or doubled across a gateway restart.
+- **SC-005**: Installing any number of apps adds zero tokens to an agent's tool list and system prompt.
+- **SC-006**: A slow or broken app delays global search by no more than 300 ms and never breaks a page outside its own slot.
+- **SC-007**: The meal prep example runs end to end: add steps from the command line, start one from the phone, see it count
+  down on the laptop, and have the session told when it is done.
+
+## Assumptions
+
+- One operator, a few devices. Apps are written by the operator or by agents working for them, on the operator's own
+  instance, under the trust posture plugins already have.
+- The dashboard stays a single-page app on one shared React, and the gateway keeps esbuild.
+- Agent sessions can already run the `hundredfold` command line on the gateway's host; remote session hosts reach apps the way
+  they reach the rest of the gateway.
+- The example meal prep app is the named consumer of every new capability (constitution Principle V); anything it does not
+  use is out of scope.
+
+## Questions for the gate
+
+**Q1. Does an app an agent writes need the operator to turn it on?** Today a plugin runs only once `config.yaml` names it;
+an agent cannot switch one on.
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | Yes, the operator turns it on once; edits after that reload with no further approval. A notice says a new app is waiting. | Keeps the existing fail-closed rule; one tap per new app. |
+| B | Apps an agent creates turn themselves on. | Zero friction; any session can run code in the gateway by writing a file (it already can by other means on a one-user box). |
+| C | A setting decides, default A. | Both, at the cost of one more setting. |
+
+**Q2. What are they called, and where do they live?**
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | "Apps" everywhere a person sees it (sidebar, Settings › Apps, docs, the `hundredfold app` command). The folder stays the existing plugins directory, and three-file plugins are "advanced apps". | One mechanism and one folder; no migration. The folder name and SDK name say "plugin". |
+| B | Rename fully to apps: a new `apps/` folder, old plugins moved by a migration, the SDK renamed with an alias. | Cleanest naming, one migration, and docs change everywhere. |
+| C | Keep both names: apps are a separate feature from plugins. | Two mechanisms to maintain; contradicts Decision 1. |
+
+**Q3. How are server functions written?**
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | One exported object: `export const server = { addStep(input, ctx) {...} }`. | Plain JavaScript; the split is a simple, checkable rule; the command line lists functions from one place. Slightly less like Next.js. |
+| B | Next.js style: any exported function whose body starts with `"use server"`. | What models already write; the compiler has to find and lift each one, and a mistake leaks server code into the page more easily. |
+| C | Both. | Two ways to do one thing, and both must be documented and tested. |
