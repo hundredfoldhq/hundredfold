@@ -18,3 +18,11 @@ export function writeApp(id: string, files: Record<string, string>): { id: strin
 export function removeApp(app: { root: string }): void {
   fs.rmSync(app.root, { recursive: true, force: true });
 }
+
+/** Write one more file under the temp root, beside the app folder rather than inside it. */
+export function writeBeside(app: { root: string }, relative: string, text: string): string {
+  const file = path.join(app.root, relative);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+  return file;
+}

@@ -1,6 +1,6 @@
-import { asNode, nameOf, type Node } from "./ast.js";
+import { asNode, nameOf, walk, type Node } from "./ast.js";
 import { AppLoadError } from "./load-error.js";
-import type { ModuleTable } from "./module-table.js";
+import type { Binding, ModuleTable } from "./module-table.js";
 import { locate, type Stripped } from "./strip.js";
 
 /** CLI words that come after an app id: a server function of the same name could never be reached from the command line. */
@@ -12,6 +12,10 @@ export interface ServerMember {
   /** Declared with `internal(...)`: timers, callbacks and other server functions may call it, no request may. */
   internal: boolean;
   property: Node;
+  /** The top-level declaration the member names (`server = { done }`), which the browser half must cut as well: a
+   *  declaration the entry exports, or the page reads, would carry its body into the page. Null for an inline function
+   *  and for an import. */
+  binding: string | null;
 }
 
 /** The gateway-only names an entry file must declare itself, so the browser build can cut them by offset. */
@@ -33,23 +37,30 @@ export function isMarkerCall(table: ModuleTable, node: Node | null): boolean {
   return object !== null && table.sdk.namespaces.has(object) && nameOf(callee.property) === "internal";
 }
 
-/** Whether a member that names a binding is marked internal, or null when the binding is not a function we can read. */
-function internalByBinding(table: ModuleTable, identifier: Node): boolean | null {
-  const binding = table.bindings.get(identifier.name as string);
-  if (binding?.kind === "function" || binding?.kind === "import") return false;
+/** Whether a top-level binding is an internal function (true), a public one (false), or not a function we can read (null). */
+export function localFunctionKind(table: ModuleTable, local: string): boolean | null {
+  const binding = table.bindings.get(local);
+  if (binding?.kind === "function") return false;
   if (binding?.kind !== "var") return null;
   if (isFunction(binding.init)) return false;
   return isMarkerCall(table, binding.init) ? true : null;
 }
 
+/** Whether a member that names a binding is marked internal, or null when the binding is not a function we can read. */
+function internalByBinding(table: ModuleTable, local: string): boolean | null {
+  if (table.bindings.get(local)?.kind === "import") return table.importedMembers.get(local)?.internal ?? null;
+  return localFunctionKind(table, local);
+}
+
 /** Whether a member's value is a function, and whether it is marked internal. Refuses what it cannot tell. */
-function classify(stripped: Stripped, table: ModuleTable, property: Node, name: string): boolean {
+function classify(stripped: Stripped, table: ModuleTable, property: Node, name: string): { internal: boolean; binding: string | null } {
   const value = asNode(property.value);
-  if (isFunction(value)) return false;
-  if (isMarkerCall(table, value)) return true;
-  const byBinding = value?.type === "Identifier" ? internalByBinding(table, value) : null;
-  if (byBinding !== null) return byBinding;
-  return refuse(stripped, property, `\`server.${name}\` must be a function or internal(function), written as a literal`);
+  if (isFunction(value)) return { internal: false, binding: null };
+  if (isMarkerCall(table, value)) return { internal: true, binding: null };
+  const local = value?.type === "Identifier" ? (value.name as string) : null;
+  const internal = local === null ? null : internalByBinding(table, local);
+  if (local === null || internal === null) return refuse(stripped, property, `\`server.${name}\` must be a function or internal(function), written as a literal, or the name of one declared in the entry file or a function imported from a relative file`);
+  return { internal, binding: table.bindings.get(local)?.kind === "import" ? null : local };
 }
 
 function readMember(stripped: Stripped, table: ModuleTable, property: Node): ServerMember {
@@ -58,7 +69,7 @@ function readMember(stripped: Stripped, table: ModuleTable, property: Node): Ser
   const name = nameOf(property.key);
   if (!name || !FUNCTION_NAME.test(name)) return refuse(stripped, property, `\`server\` has a function name that is not an identifier: ${String(name)}`);
   if (RESERVED_FUNCTION_NAMES.has(name)) return refuse(stripped, property, `\`server\` has a function called "${name}", which the command line reserves`);
-  return { name, internal: classify(stripped, table, property, name), property };
+  return { name, ...classify(stripped, table, property, name), property };
 }
 
 /** The entry's gateway-only export `name` must be written in the entry file under its own name. */
@@ -72,13 +83,61 @@ export function requireDeclaredHere(stripped: Stripped, table: ModuleTable, name
   if (binding?.kind === "class") refuse(stripped, entry.statement, `\`${name}\` must be a const or a function`);
 }
 
-/** The members of `export const server = { ... }`, or null when the entry exports no `server`. */
-export function readServer(stripped: Stripped, table: ModuleTable): ServerMember[] | null {
+function requireConst(stripped: Stripped, binding: Binding | undefined): void {
+  if (binding?.kind === "var" && binding.declaration.kind !== "const") refuse(stripped, binding.declarator, "`server` must be a `const`: a later assignment could add a function the browser build cannot cut");
+}
+
+/** The properties of `export const server = { ... }`, or null when the entry exports no `server`. */
+export function serverProperties(stripped: Stripped, table: ModuleTable): Node[] | null {
   if (!table.exports.some((entry) => entry.name === "server")) return null;
   requireDeclaredHere(stripped, table, "server");
   const binding = table.bindings.get("server");
   const declarator = binding?.kind === "var" ? binding.declarator : null;
   const init = binding?.kind === "var" ? binding.init : null;
   if (init?.type !== "ObjectExpression") return refuse(stripped, declarator, "`server` must be an object literal written in the entry file, so its functions can be listed");
-  return (init.properties as Node[]).map((property) => readMember(stripped, table, property));
+  requireConst(stripped, binding);
+  refuseWrites(stripped);
+  return init.properties as Node[];
+}
+
+/** The members of `export const server = { ... }`, or null when the entry exports no `server`. */
+export function readServer(stripped: Stripped, table: ModuleTable): ServerMember[] | null {
+  return serverProperties(stripped, table)?.map((property) => readMember(stripped, table, property)) ?? null;
+}
+
+/** The identifier a member chain starts from: `server.a.b` and `server["a"]` are rooted at `server`. */
+function rootName(node: unknown): string | null {
+  let current = asNode(node);
+  while (current?.type === "MemberExpression") current = asNode(current.object);
+  return current?.type === "Identifier" ? (current.name as string) : null;
+}
+
+const MUTATORS = new Set(["assign", "defineProperty", "defineProperties", "setPrototypeOf"]);
+
+/** The expression a node writes to, or null for a node that writes nothing. */
+function writtenBy(node: Node): unknown {
+  if (node.type === "AssignmentExpression") return node.left;
+  if (node.type === "UpdateExpression") return node.argument;
+  if (node.type === "UnaryExpression" && node.operator === "delete") return node.argument;
+  return null;
+}
+
+/** `Object.assign(server, ...)` and the other calls that add members to their first argument. */
+function isMutatingCall(node: Node): boolean {
+  if (node.type !== "CallExpression") return false;
+  const callee = asNode(node.callee);
+  const first = asNode((node.arguments as unknown[])[0]);
+  return callee?.type === "MemberExpression" && nameOf(callee.object) === "Object" && MUTATORS.has(nameOf(callee.property) ?? "") && nameOf(first) === "server";
+}
+
+/** A write to `server` outside its literal: `server.x = ...`, `delete server.x`, `Object.assign(server, ...)`. The page's
+ *  copy keeps every statement that is not a member of the literal, so a function written this way would ship whole. */
+function isServerWrite(node: Node): boolean {
+  return rootName(writtenBy(node)) === "server" || isMutatingCall(node);
+}
+
+function refuseWrites(stripped: Stripped): void {
+  walk(stripped.program, (node) => {
+    if (isServerWrite(node)) refuse(stripped, node, "`server` is written to outside its object literal. List every function in the literal, so the browser build can replace it.");
+  });
 }

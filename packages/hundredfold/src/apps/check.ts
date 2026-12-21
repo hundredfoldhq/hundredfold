@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { buildApp, type BuildOutcome, type BuiltApp } from "./build.js";
+import { buildApp, type BuildProblem, type BuiltApp } from "./build.js";
 import type { AppDescription } from "./describe.js";
-import { APP_ID_PATTERN, ENTRY_FILES } from "./discovery.js";
+import { APP_ID_PATTERN, ENTRY_FILES, validateAppId } from "./discovery.js";
 import { APPS_DIR } from "./paths.js";
 
 /**
@@ -67,8 +67,8 @@ function descriptionLines(app: BuiltApp): string[] {
   ];
 }
 
-function failure(outcome: Extract<BuildOutcome, { ok: false }>, json: boolean): CheckResult {
-  const { file, line, column, reason } = outcome.problem;
+function failure(problem: BuildProblem, json: boolean): CheckResult {
+  const { file, line, column, reason } = problem;
   if (json) return { exitCode: 1, output: JSON.stringify({ ok: false, errors: [{ file, line, column, rule: LOAD_RULE, message: reason }], exports: [] }, null, 2) };
   const at = line === undefined ? file : `${file}:${line}:${column ?? 0}`;
   return { exitCode: 1, output: `${at}  error  ${LOAD_RULE}  ${reason}\n1 error` };
@@ -87,6 +87,10 @@ export async function runAppCheck(pathOrId: string, options: CheckOptions = {}):
   const entryName = ENTRY_FILES.find((name) => fs.existsSync(path.join(dir, name)));
   if (!entryName) return { exitCode: 2, output: `${pathOrId}: no entry file (${ENTRY_FILES.join(", ")})` };
 
+  // The folder name is the id once installed, so a name the id rules refuse is a load error here as it is there.
+  const idProblem = validateAppId(path.basename(dir));
+  if (idProblem) return failure({ file: path.basename(dir), reason: idProblem }, json);
+
   const outcome = await buildApp({ id: path.basename(dir), dir, entry: path.join(dir, entryName) });
-  return outcome.ok ? success(outcome.app, json) : failure(outcome, json);
+  return outcome.ok ? success(outcome.app, json) : failure(outcome.problem, json);
 }

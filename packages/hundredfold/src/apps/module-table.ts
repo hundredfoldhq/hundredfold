@@ -14,7 +14,7 @@ export type Binding =
   | { kind: "var"; statement: Node; declaration: Node; declarator: Node; init: Node | null }
   | { kind: "function"; statement: Node }
   | { kind: "class"; statement: Node }
-  | { kind: "import" };
+  | { kind: "import"; source: string; /** The name it has in the other file; "default" for a default import, null for a namespace. */ imported: string | null };
 
 export interface ExportEntry {
   name: string;
@@ -42,16 +42,24 @@ export interface ModuleTable {
   stars: string[];
   bindings: Map<string, Binding>;
   sdk: SdkNames;
+  /** For `server` members bound to an import: whether the function is marked internal where it is declared. Filled by the
+   *  build, which can read the other file; a member bound to an import that is not listed is refused. */
+  importedMembers: Map<string, { internal: boolean }>;
 }
 
 const SDK = "@hundredfold/app";
+
+function importedName(spec: Node): string | null {
+  if (spec.type === "ImportDefaultSpecifier") return "default";
+  return spec.type === "ImportSpecifier" ? nameOf(spec.imported) : null;
+}
 
 function readImport(statement: Node, table: ModuleTable): void {
   const fromSdk = (statement.source as Node).value === SDK;
   for (const spec of statement.specifiers as Node[]) {
     const local = nameOf(spec.local);
     if (!local) continue;
-    table.bindings.set(local, { kind: "import" });
+    table.bindings.set(local, { kind: "import", source: (statement.source as Node).value as string, imported: importedName(spec) });
     if (!fromSdk) continue;
     if (spec.type === "ImportNamespaceSpecifier") table.sdk.namespaces.add(local);
     if (spec.type !== "ImportSpecifier") continue;
@@ -121,7 +129,7 @@ function readStatement(statement: Node, table: ModuleTable): void {
 }
 
 export function readModule(program: acorn.Program): ModuleTable {
-  const table: ModuleTable = { exports: [], stars: [], bindings: new Map(), sdk: { internal: new Set(), shared: new Set(), namespaces: new Set() } };
+  const table: ModuleTable = { exports: [], stars: [], bindings: new Map(), sdk: { internal: new Set(), shared: new Set(), namespaces: new Set() }, importedMembers: new Map() };
   for (const statement of bodyOf(program)) readStatement(statement, table);
   return table;
 }

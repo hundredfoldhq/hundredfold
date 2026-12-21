@@ -1,6 +1,7 @@
 import { wireHeader } from "../shared/wire-names.js";
-import { walk, type Node } from "./ast.js";
-import type { ExportEntry, ModuleTable } from "./module-table.js";
+import { walk } from "./ast.js";
+import { applyEdits, cutDeclarations, cutExportStatements, unexportDeclarations, type Edit } from "./cut.js";
+import type { ModuleTable } from "./module-table.js";
 import { isMarkerCall, readServer, refuse, requireDeclaredHere } from "./server-members.js";
 import type { Stripped } from "./strip.js";
 
@@ -19,58 +20,6 @@ const REMOVED_FROM_GATEWAY = ["default", "Panel", "commands"];
 export const BROWSER_RUNTIME = "hundredfold-app-browser-runtime";
 export const REMOVED_PREFIX = "removed:";
 
-interface Edit {
-  start: number;
-  end: number;
-  text: string;
-}
-
-function applyEdits(code: string, edits: Edit[]): string {
-  let out = code;
-  for (const edit of [...edits].sort((a, b) => b.start - a.start)) out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
-  return out;
-}
-
-/** Take `entries` out of the export lists. A clause that loses only some specifiers is rewritten from the ones it keeps,
- *  once, so several removals from one clause cannot overlap. An inline `export const x` is the whole statement, or with
- *  `keepDeclaration` only its `export` keyword. */
-function removeExports(code: string, entries: ExportEntry[], keepDeclaration: boolean): Edit[] {
-  const edits: Edit[] = [];
-  const clauses = new Map<Node, Set<Node>>();
-  for (const entry of entries) {
-    const declaration = entry.statement.declaration as Node | null | undefined;
-    if (entry.specifier) clauses.set(entry.statement, (clauses.get(entry.statement) ?? new Set()).add(entry.specifier));
-    else if (keepDeclaration && declaration && entry.statement.type === "ExportNamedDeclaration") edits.push({ start: entry.statement.start, end: declaration.start, text: "" });
-    else edits.push({ start: entry.statement.start, end: entry.statement.end, text: "" });
-  }
-  for (const [statement, removed] of clauses) {
-    const kept = (statement.specifiers as Node[]).filter((specifier) => !removed.has(specifier));
-    const text = kept.length === 0 ? "" : `export { ${kept.map((specifier) => code.slice(specifier.start, specifier.end)).join(", ")} };`;
-    edits.push({ start: statement.start, end: statement.end, text });
-  }
-  return edits;
-}
-
-/** A declarator's range inside a multi-declarator `const a = 1, b = 2`, taking one comma. */
-function declaratorRange(declaration: Node, declarator: Node): { start: number; end: number } {
-  const all = declaration.declarations as Node[];
-  const at = all.indexOf(declarator);
-  return at < all.length - 1 ? { start: declarator.start, end: all[at + 1]!.start } : { start: all[at - 1]!.end, end: declarator.end };
-}
-
-/** The declaration behind a removed export. `export function f` and `export const f` are covered by `removeExport`; a
- *  clause-exported name leaves its declaration behind, and it goes too, so no body of it reaches esbuild. */
-function removeDeclaration(table: ModuleTable, name: string): Edit[] {
-  const binding = table.bindings.get(name);
-  if (!binding || binding.kind === "import" || binding.kind === "class") return [];
-  const entry = table.exports.find((candidate) => candidate.name === name);
-  if (entry && !entry.specifier && entry.statement.declaration) return [];
-  if (binding.kind === "function") return [{ start: binding.statement.start, end: binding.statement.end, text: "" }];
-  const siblings = binding.declaration.declarations as Node[];
-  if (siblings.length === 1) return [{ start: binding.statement.start, end: binding.statement.end, text: "" }];
-  return [{ ...declaratorRange(binding.declaration, binding.declarator), text: "" }];
-}
-
 function browserRuntimeImport(): string {
   return `import { serverStubs as __hundredfoldServerStubs } from ${JSON.stringify(BROWSER_RUNTIME)};\n`;
 }
@@ -79,23 +28,29 @@ function stubObject(names: string[]): string {
   return `__hundredfoldServerStubs(${JSON.stringify(names)})`;
 }
 
-/** The browser half's text. `removed:<name>` stands in for each removed export, so a page that still reads one keeps an
- *  import that survives bundling and fails the load, while a page that never reads it, or shadows it, loses the import. */
-export function spliceBrowser(stripped: Stripped, table: ModuleTable): string {
-  const edits: Edit[] = [];
-  const imports: string[] = [];
-  const removed: ExportEntry[] = [];
+/** The names whose declarations the browser half loses, in the order the page would meet them: the removed exports, then
+ *  every binding a `server` member names. A page that reads one fails the load, as it does for a removed export. */
+function namesToCut(stripped: Stripped, table: ModuleTable): string[] {
+  const names = new Set<string>();
   for (const name of REMOVED_FROM_BROWSER) {
-    const entry = table.exports.find((candidate) => candidate.name === name);
-    if (!entry) continue;
+    if (!table.exports.some((entry) => entry.name === name)) continue;
     requireDeclaredHere(stripped, table, name);
-    removed.push(entry);
-    edits.push(...removeDeclaration(table, name));
-    imports.push(`import { ${name} } from ${JSON.stringify(REMOVED_PREFIX + name)};\n`);
+    names.add(name);
   }
-  const stubs = serverStubEdits(stripped, table);
-  edits.push(...removeExports(stripped.code, removed, false), ...stubs, ...pureMarkerEdits(stripped, table, stubs));
+  for (const member of readServer(stripped, table) ?? []) if (member.binding) names.add(member.binding);
+  return [...names];
+}
+
+/** The browser half's text. `removed:<name>` stands in for each cut name, so a page that still reads one keeps an import
+ *  that survives bundling and fails the load, while a page that never reads it, or shadows it, loses the import. */
+export function spliceBrowser(stripped: Stripped, table: ModuleTable): string {
+  const names = namesToCut(stripped, table);
+  const cut = new Set(names);
+  const exported = table.exports.filter((entry) => !entry.from && entry.local !== null && cut.has(entry.local));
+  const cuts = [...cutDeclarations(stripped, table, names), ...cutExportStatements(stripped.code, exported), ...serverStubEdits(stripped, table)];
+  const edits = [...cuts, ...pureMarkerEdits(stripped, table, cuts)];
   refuseReexportedPage(stripped, table);
+  const imports = names.map((name) => `import { ${name} } from ${JSON.stringify(REMOVED_PREFIX + name)};\n`);
   return browserRuntimeImport() + imports.join("") + applyEdits(stripped.code, edits);
 }
 
@@ -132,7 +87,7 @@ function serverStubEdits(stripped: Stripped, table: ModuleTable): Edit[] {
 export function spliceGateway(stripped: Stripped, table: ModuleTable): string {
   readServer(stripped, table);
   const page = table.exports.filter((entry) => REMOVED_FROM_GATEWAY.includes(entry.name) && !entry.from);
-  return applyEdits(stripped.code, removeExports(stripped.code, page, true));
+  return applyEdits(stripped.code, [...cutExportStatements(stripped.code, page), ...unexportDeclarations(table, page)]);
 }
 
 /** The header the page's stubs send, so a call says it came from the page. */

@@ -118,4 +118,24 @@ describe("runAppCheck", () => {
     expect(result.exitCode).toBe(0);
     expect((globalThis as Record<string, unknown>).__appCheckRan).toBeUndefined();
   });
+
+  it("refuses a folder whose name the id rules refuse, as installing it would", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-apps-check-name-"));
+    roots.push(root);
+    const dir = path.join(root, "Bad_Name");
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "app.ts"), `export const server = { async a() { return 1 } }`);
+    const result = await runAppCheck(dir);
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("Bad_Name");
+    expect(result.output).toContain("hundredfold-app/load");
+    expect(JSON.parse((await runAppCheck(dir, { json: true })).output).ok).toBe(false);
+  });
+
+  it("reports a bigint default as a load error in json, and does not throw", async () => {
+    const dir = folder({ "app.ts": `export const settings = { a: { type: "text", label: "A", default: 10n } }` });
+    const result = await runAppCheck(dir, { json: true });
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.output).errors[0].message).toContain("literal");
+  });
 });

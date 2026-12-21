@@ -177,9 +177,10 @@ export async function watchApps(
     ignoreInitial: true,
     ignored: (target) => isUnwatchedAppPath(root, target),
   });
-  watcher.on("all", (_event, target) => {
+  watcher.on("all", (event, target) => {
     const id = appIdOfPath(root, target);
-    if (!id) return;
+    // A file directly under the root (a README) is not an app; a folder appearing or going is.
+    if (!id || (path.dirname(target) === root && event !== "addDir" && event !== "unlinkDir")) return;
     pending.add(id);
     if (timer) clearTimeout(timer);
     timer = setTimeout(flush, debounceMs);

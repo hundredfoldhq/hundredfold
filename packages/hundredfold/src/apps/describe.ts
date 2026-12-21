@@ -54,9 +54,16 @@ function isSignedNumber(node: Node): boolean {
   return node.type === "UnaryExpression" && (node.operator === "-" || node.operator === "+") && argument?.type === "Literal" && typeof argument.value === "number";
 }
 
+/** A string, number, boolean or null. A `10n` or a `/re/` has a value that JSON cannot carry, so it is not a literal here. */
+function plainLiteral(stripped: Stripped, node: Node, what: string): Literal {
+  const value = node.value;
+  if (node.regex || node.bigint || (value !== null && typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean")) return notLiteral(stripped, node, what);
+  return value as Literal;
+}
+
 function literalOf(stripped: Stripped, node: Node | null, what: string): Literal {
   if (!node) return notLiteral(stripped, node, what);
-  if (node.type === "Literal") return node.value as Literal;
+  if (node.type === "Literal") return plainLiteral(stripped, node, what);
   if (isSignedNumber(node)) return (node.operator === "-" ? -1 : 1) * ((asNode(node.argument)!.value as number) ?? 0);
   if (node.type === "TemplateLiteral" && (node.expressions as unknown[]).length === 0) return ((node.quasis as Node[])[0]!.value as { cooked: string }).cooked;
   if (node.type === "ArrayExpression") return (node.elements as Array<Node | null>).map((element) => literalOf(stripped, element, what));

@@ -139,6 +139,21 @@ describe("what is watched", () => {
     }
   });
 
+  it("does not take a file directly under the root for an app, but does take a folder appearing", async () => {
+    const seen: string[][] = [];
+    const watcher = await watchApps((ids) => seen.push(ids), { root, debounceMs: 50 });
+    try {
+      fs.writeFileSync(path.join(root, "README.md"), "x");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(seen).toEqual([]);
+      fs.mkdirSync(path.join(root, "fresh"));
+      await waitFor(() => seen.length > 0);
+      expect(seen).toEqual([["fresh"]]);
+    } finally {
+      await watcher.close();
+    }
+  });
+
   it("starts nothing after it is closed", async () => {
     put("one", { "app.ts": "1" });
     const seen: string[][] = [];
