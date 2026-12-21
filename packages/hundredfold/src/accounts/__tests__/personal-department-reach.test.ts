@@ -191,6 +191,7 @@ describe("every place that makes a delivery", () => {
     "sessions/callbacks.ts": { claims: 4, note: "a child's reply or state to the parent named where the child was made (mayNameSession with reach, the caller of a delegation), a nudge to the child itself, and a manager's skip-level notice; judged live by the standing and, for the notice, the Todo it names" },
     "sessions/restart-resume.ts": { claims: 2, note: "the gateway's own nudge into the session it interrupted; judged live by the chat's standing" },
     "sessions/lost-background-tasks.ts": { claims: 1, note: "the gateway's own nudge into the session that lost them; judged live by the chat's standing" },
+    "apps/app-message.ts": { claims: 1, note: "what an app says into a session: an app is nobody the gateway can name, so it is judged as anybody; judged live by the chat's standing" },
     "decisions/service.ts": { claims: 1, note: "an answer to the asker or the Todo's owner: answerReaches at the route, starterOfRecordedAnswer at the boot retry, deliveryRefused; judged live again" },
   };
   /** What puts a person's words into a chat without a ledger row, and how it is judged. */
@@ -230,7 +231,7 @@ describe("every place that makes a delivery", () => {
   const SAYS_WHO: Record<string, string> = {
     "work-items/quiet-watch.ts": "nobody", "work-items/child-settle-wake.ts": "nobody", "heartbeats/delivery.ts": "nobody",
     "gateway/delegation-handoff.ts": "the delegator", "gateway/todo-employee-session.ts": "the comment, the press or the answer",
-    "decisions/service.ts": "whoever answered",
+    "decisions/service.ts": "whoever answered", "apps/app-message.ts": "unknown: an app is nobody the gateway can name",
     "gateway/self-compaction-api.ts": "a session's own, as its source", "gateway/lateral-send-watch.ts": "a session's own, as its source",
     "sessions/callbacks.ts": "a session's own, as its source", "sessions/restart-resume.ts": "a session's own, as its source",
     "sessions/lost-background-tasks.ts": "a session's own, as its source",

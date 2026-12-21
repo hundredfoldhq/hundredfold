@@ -341,13 +341,18 @@ interface AppTimers {
   list(): Promise<TimerInfo[]>
 }
 
-interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; origin?: Origin }
+interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; origin?: Origin; interrupted?: true }
 ```
 
 - When due, the gateway calls `fn(payload, ctx)` with `ctx.caller.kind === 'timer'`. Delivery is at least once: once while
   the gateway stays up; if it stops while the function runs, the function is called again after start with the same
   `fireId`, so it can skip work it already did. Overdue at start or on re-enable: called with `lateMs` set.
 - A key replaces any armed timer with the same key. With no key, the gateway makes one up and returns it.
+- `cancel(key)` cancels the armed timer of that key, and one that was interrupted and waits to fire again; `at` and
+  `after` replace the same ones. A call that is running is left to finish.
+- `list()`, the timers route and `hundredfold app <id> timers` give what `cancel` can cancel: armed timers, and ones
+  waiting to fire again, marked `interrupted: true`. Such a one can share its key with an armed one, and one
+  `cancel(key)` removes both.
 - `origin` is whoever's call set the timer, so the timer's function can message the session that asked.
 - A function that throws is not retried: the firing counts as done, and the error goes to the gateway log and the app's
   row in Settings. Retries are only for a firing a crash interrupted.
@@ -359,7 +364,8 @@ interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; 
 
 ```ts
 interface AppSessions {
-  /** Send a message into a session, as if a person had typed it. Voice sessions speak it. */
+  /** Send a message into a session. It starts a turn as a person's message would, and voice sessions speak the answer.
+   *  The session and the chat show it came from the app, by name; it is never taken for the operator's own words. */
   message(sessionId: string, text: string): Promise<{ delivered: boolean; reason?: 'ended' | 'not-found' }>
 
   /** Start a side session. Its result comes back by callback; this returns as soon as it has started. */
@@ -379,6 +385,11 @@ interface AppSessions {
 ```ts
 type SideSessionResult<P = unknown> = { sessionId: string; ok: boolean; answer?: string; error?: string; payload: P }
 ```
+
+- The callback follows the timers' rule: at least once. A result waits while the app can't run, and a callback that a
+  restart or a worker stop interrupted is called again with the same `sessionId`. A function that throws is not retried,
+  and the error goes to the log and the app's row. A disabled app gets none, then or later.
+- A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed: `ok: false`.
 
 `host.sessions.spawn` (existing verb) keeps working; `start` is the same with a preset and a callback.
 
@@ -493,7 +504,7 @@ hundredfold app <id> help                          the app's skill, then each fu
 hundredfold app <id> <fn> [--flag value ...]       call a function; prints its result as JSON
 hundredfold app <id> <fn> --json '{"id":"a1b2"}'   the same, with the input given whole
 hundredfold app <id> state [key]                   print shared data, all keys or one
-hundredfold app <id> timers                        list armed timers
+hundredfold app <id> timers                        list timers still to fire
 hundredfold app check <path-or-id> [--json]       compile both halves, type-check (strict, against @hundredfold/app's
                                                    types) and lint (Hundredfold's app rules on oxlint); list exports;
                                                    exit non-zero on any error. Does not enable the app.

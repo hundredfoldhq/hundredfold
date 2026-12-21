@@ -23,7 +23,7 @@ export function runtimeHarness(options: Partial<AppRuntimeOptions> = {}) {
     emitNotice: (appId, message, level) => void notices.push({ appId, message, level }),
     sendConnectorMessage: async () => ({ ok: true }),
   };
-  const runtime = new AppRuntime({
+  const make = (more: Partial<AppRuntimeOptions>) => new AppRuntime({
     getConfig: () => config,
     emit: (event, payload) => void events.push({ event, payload }),
     hostGateway,
@@ -33,10 +33,20 @@ export function runtimeHarness(options: Partial<AppRuntimeOptions> = {}) {
     moduleDir: path.join(root, "modules"),
     watch: false,
     ...options,
+    ...more,
   });
+  let runtime = make({});
 
   return {
-    runtime,
+    get runtime() {
+      return runtime;
+    },
+    /** Stop the runtime and start a new one over the same folders, as a gateway restart does. */
+    async restart(more: Partial<AppRuntimeOptions> = {}): Promise<void> {
+      await runtime.stop();
+      runtime = make(more);
+      await runtime.start();
+    },
     root,
     appsDir,
     events,

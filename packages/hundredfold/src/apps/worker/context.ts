@@ -3,6 +3,7 @@ import { storageText } from "../limits.js";
 import type { Caller } from "../protocol.js";
 import type { RequestChannel } from "./channel.js";
 import { ownError } from "./own-error.js";
+import { sessionsOf, timersOf } from "./timers-sessions.js";
 
 /** `ctx` as a server function sees it (contract §3). Every verb is a request to the gateway, so every one is a promise. */
 
@@ -55,6 +56,8 @@ export function createContext(input: ContextInput): Record<string, unknown> {
       delete: (key: string) => channel.send("storage.delete", [key]),
     },
     host: hostOf(channel),
+    timers: timersOf(channel, caller),
+    sessions: sessionsOf(channel, caller),
   };
   // This app's own functions, internal ones too, called with the input alone and the same caller.
   ctx.server = Object.fromEntries(Object.keys(server).map((name) => [name, async (value: unknown) => runFunction(server, name, value, ctx)]));

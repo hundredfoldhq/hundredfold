@@ -67,7 +67,7 @@ rows (spec Edge Cases, renamed key) and are listed by `hundredfold app <id> stat
 |---|---|---|
 | id | TEXT | PRIMARY KEY |
 | app_id | TEXT | |
-| key | TEXT | UNIQUE (app_id, key) among `armed` and `firing` rows; a new timer with the same key replaces the armed one |
+| key | TEXT | UNIQUE (app_id, key) among `armed` rows; a new timer with the same key replaces the armed one, and `cancel` cancels it. Both also take a `firing` row that was interrupted and waits to run again. A `firing` row whose function is running is left to finish, so a function may arm its successor under its own key |
 | fn | TEXT | a server function name, checked at arm time |
 | payload | TEXT | JSON |
 | due_at | INTEGER | epoch ms |
@@ -76,8 +76,9 @@ rows (spec Edge Cases, renamed key) and are listed by `hundredfold app <id> stat
 | fire_id | TEXT | set on entering `firing`; kept on re-fire after a crash |
 | error | TEXT | the last error, nullable |
 | fired_at | INTEGER | nullable |
+| session_id | TEXT | nullable. Set when the row is a side session's result waiting to be handed to its callback `fn`, not a timer: `payload` is the `SideSessionResult`. It moves through the same statuses, and is cancelled if the app is turned off. `list`, `cancel`, the key's uniqueness and the cap leave such rows out |
 
-Index on `(status, due_at)`. Cap: 100 `armed` rows per app. `fired` and `cancelled` rows older than 7 days are pruned.
+Indexes on `(status, due_at)`, and on `(app_id, fn, fired_at)` for `fired` rows. Cap: 100 `armed` rows per app. `fired` and `cancelled` rows older than 7 days are pruned, at start and then hourly while the gateway runs.
 
 ## `app_webhook_secrets`
 
