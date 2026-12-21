@@ -1,13 +1,13 @@
 # Example app with its data contract: meal prep
 
-The whole example app (FR-024) as one file, `<instance home>/plugins/meal-prep/app.tsx`. Section 1 is the data contract:
+The whole example app (FR-024) as one file, `<instance home>/apps/meal-prep/app.tsx`. Section 1 is the data contract:
 every shared key and its shape, and every server function's input and output. The comment block at the end shows what the
 host derives from it: the describe response, command-line output and live change messages. Kept as Markdown so the
 repository's linter does not try to resolve `@hundredfold/app`, which does not exist yet.
 
 ```tsx
 // Example app for the custom apps spec (FR-024): the whole meal prep app, as one file.
-// Lives at <instance home>/plugins/meal-prep/app.tsx. Draft for the spec gate; names follow developer-api.md.
+// Lives at <instance home>/apps/meal-prep/app.tsx. Draft for the spec gate; names follow developer-api.md.
 //
 // The data contract is the first section: every shared key, its shape, and every server function's input and output.
 // The host derives the app's CLI help, the HTTP API's description and the page's typed stubs from it.

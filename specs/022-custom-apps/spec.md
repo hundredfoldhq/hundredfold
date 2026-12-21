@@ -28,28 +28,29 @@ the gate, not a plan: `/speckit-plan` settles it.
   command-line call sees the same data, and open pages update live when it changes.
 - **Timer**: a durable instruction held by the gateway to call one of an app's server functions at a stated time.
 - **Side session**: an agent session an app starts with a prompt, whose result comes back to the app.
-- **Plugin**: what Hundredfold already has (see What exists today). An app is built on it; see Decisions.
+- **Plugin**: the extension system Hundredfold has today (see What exists today). Apps replace it and it is removed
+  (Decision 1).
 
 ## What exists today
 
-Hundredfold already ships a plugin host that covers about half of this. The spec builds on it and does not add a second
-mechanism.
+Hundredfold already ships a plugin host that covers about half of this. Apps replace it (Decision 1): the parts that work
+carry over into apps, and the rest is removed with it. The last column says which.
 
 | `path:line` | What it is | Used by this feature |
 | --- | --- | --- |
-| `docs/plugins.md:11` | Plugin anatomy: a folder under the instance home with `plugin.json`, `client.js`, optional `server.js` | The folder, discovery, enable policy and hot reload are reused; the three files become one |
-| `packages/hundredfold/src/plugins/runtime.ts:17` | `startPluginRuntime`, started from `packages/hundredfold/src/gateway/server.ts:1306` | Hosts apps |
-| `packages/hundredfold/src/plugins/client-transform.ts:61` | The gateway already compiles JSX with esbuild when it serves a plugin's page | Extended to TypeScript and to splitting server code out of the page |
-| `packages/hundredfold/src/plugins/storage.ts:19` | `pluginStorage`, a per-plugin key/value store in the company database | Shared data persists beside it |
-| `packages/hundredfold/src/plugins/event-log.ts:14` | A per-plugin event stream, 200 events kept in memory, replay by cursor | Not enough for shared data (lost on restart, no state); see FR-012 |
-| `packages/hundredfold/src/plugins/watcher-supervisor.ts:26` | Supervised background task per plugin, capped at 5 restarts | Kept as is for apps that need a long-running task |
-| `packages/hundredfold/src/plugins/enablement.ts:18` | `isPluginEnabled`: only `config.yaml` turns a plugin on; absence is off | The enable policy for apps (gate question 1) |
-| `packages/hundredfold/src/plugins/host/permissions.ts:14` | `PLUGIN_HOST_VERBS`, the typed host verbs (Todos, sessions, notes, connectors, cron, knowledge, notify) | Available to apps unchanged; this feature adds verbs |
-| `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | An app's page, sidebar entry and widget map onto these |
+| `docs/plugins.md:11` | Plugin anatomy: a folder under the instance home with `plugin.json`, `client.js`, optional `server.js` | Replaced. A folder per app, discovery, the enable policy and hot reload carry over; three files become one; this doc is removed |
+| `packages/hundredfold/src/plugins/runtime.ts:17` | `startPluginRuntime`, started from `packages/hundredfold/src/gateway/server.ts:1306` | Replaced by the apps runtime, then removed |
+| `packages/hundredfold/src/plugins/client-transform.ts:61` | The gateway already compiles JSX with esbuild when it serves a plugin's page | Carried over, extended to TypeScript and to splitting server code out of the page |
+| `packages/hundredfold/src/plugins/storage.ts:19` | `pluginStorage`, a per-plugin key/value store in the company database | Carried over as the app's key/value store; shared data persists beside it |
+| `packages/hundredfold/src/plugins/event-log.ts:14` | A per-plugin event stream, 200 events kept in memory, replay by cursor | Removed: shared data replaces it (this stream is lost on restart and holds no state); see FR-012 |
+| `packages/hundredfold/src/plugins/watcher-supervisor.ts:26` | Supervised background task per plugin, capped at 5 restarts | Removed unless gate question 5 keeps background tasks |
+| `packages/hundredfold/src/plugins/enablement.ts:18` | `isPluginEnabled`: only `config.yaml` turns a plugin on; absence is off | Carried over as the apps enable policy (gate question 1) |
+| `packages/hundredfold/src/plugins/host/permissions.ts:14` | `PLUGIN_HOST_VERBS`, the typed host verbs (Todos, sessions, notes, connectors, cron, knowledge, notify) | Carried over as the app's host verbs; this feature adds verbs |
+| `packages/web/src/plugins/sdk/areas.ts:10` | `AREAS`: routes, sidebar nav, status bar, Todo detail, chat composer, home widgets | Page, sidebar entry and home widget carry over; the rest per gate question 5 |
 | `packages/web/src/lib/commands/registry.ts:62` | `useRegisterCommands`, the command palette's registry | Apps' commands join it |
 | `packages/web/src/components/global-search/use-global-search.ts:37` | Global search | Apps' search results join it |
-| `packages/web/src/plugins/sdk/sdk-ui.d.ts:33` | The plugin SDK already exports UI primitives: Button, Card, Input, Dialog, Select, Tabs, Textarea and more | The app's UI primitives (FR-025) |
-| `packages/web/src/plugins/sdk/runtime.ts:22` | The page loader allows exactly three import specifiers: the plugin SDK, `react`, `react/jsx-runtime` | One more, `@hundredfold/app`, is added (FR-025) |
+| `packages/web/src/plugins/sdk/sdk-ui.d.ts:33` | The plugin SDK already exports UI primitives: Button, Card, Input, Dialog, Select, Tabs, Textarea and more | Carried over: `@hundredfold/app` exports them (FR-025) |
+| `packages/web/src/plugins/sdk/runtime.ts:22` | The page loader allows exactly three import specifiers: the plugin SDK, `react`, `react/jsx-runtime` | Carried over, with `@hundredfold/app` in place of the plugin SDK (FR-025) |
 | `packages/hundredfold/src/plugins/backend.ts:148` | A plugin's `server.js` is imported into the gateway as written, with no compile step | The server half of an app needs compiling for the gateway (Decision 7) |
 | `packages/hundredfold/src/heartbeats/store.ts:117` | `armHeartbeat`: durable timers owned by a session, at least 60 seconds apart, at most 5 per session, swept every 15 seconds (`packages/hundredfold/src/heartbeats/scheduler.ts:9`) | Rejected as the app timer: wrong owner, and a 15 second sweep cannot fire within 1 second. Its delivery outbox, which keys each tick so a retry is not doubled (`packages/hundredfold/src/heartbeats/delivery.ts:33`), is the model for timer fire ids (FR-018) |
 | `packages/hundredfold/src/cron/scheduler.ts:40` | `startScheduler`: operator-defined cron jobs that start agent prompts on a wall-clock schedule | Rejected as the app timer: jobs are config, not app state, and fire prompts rather than functions |
@@ -63,9 +64,12 @@ are error isolation, not a sandbox (`docs/plugins.md:7`, `docs/plugins.md:321`).
 
 These are the hard calls, made here so the plan does not reopen them. Each can be overruled at the gate.
 
-1. **One mechanism.** An app is a plugin written in the one-file format. Discovery, enable and disable, hot reload, storage,
-   host verbs and the contribution areas are the plugin host's. Existing three-file plugins keep working unchanged. The
-   built-in views (calendar, Todos, sessions) do not become apps in this feature; that is a later question once apps exist.
+1. **Apps replace plugins** (operator, 2026-12-21). The plugin host is removed: its gateway and dashboard code,
+   `@hundredfold/plugin-sdk`, `/api/plugins/*`, Settings › Plugins, the `plugins:` config section, its docs and its example.
+   What works in it is carried into apps rather than rewritten: the enable policy, discovery, hot reload, compiling on
+   serve, an error boundary per contribution, the UI primitives and the host verbs. Apps ship first and plugins are removed
+   after, so no release has neither. Apps live in `<instance home>/apps/<id>/`. The built-in views (calendar, Todos,
+   sessions) do not become apps in this feature; that is a later question once apps exist.
 2. **Agents reach apps through the command line and skills, not new tools.** No app adds a tool to any agent. One shared skill
    explains the convention; each app documents itself and is read only when an agent works with it. Adding ten apps adds
    nothing to an agent's prompt or tool list.
@@ -246,8 +250,8 @@ failure.
 
 ### Edge Cases
 
-- **Both formats in one folder.** A folder with `plugin.json` and an app file is a load error naming both, not a silent
-  choice.
+- **Old plugins after the upgrade.** An instance that still has plugin folders or a `plugins:` config section is told
+  once that plugins are no longer loaded (FR-026); nothing in them runs.
 - **Server code in the page.** The page as served must never contain a server function's body, its imports, or anything only
   the server uses. A file where the split cannot be made safely is a load error, not a leak.
 - **Input and output must be JSON.** A server function returning something that is not JSON (a function, a cycle) fails at
@@ -277,8 +281,8 @@ failure.
   author.
 - **FR-003**: What an app provides MUST follow from its named exports: page, server functions, shared data, sidebar entry,
   home widget, search, commands, skill. An app that does not export one simply does not have it.
-- **FR-004**: Apps MUST follow the plugin host's enable policy, inventory rows, error reporting and hot reload. The existing
-  plugin format MUST keep working unchanged.
+- **FR-004**: Apps MUST be off until enabled (gate question 1), MUST each have a row in Settings › Apps whether enabled,
+  disabled or broken (with the load error), and MUST hot reload on save, as plugins do today.
 - **FR-005**: An app's page MUST be reachable at an address under the app's id that cannot collide with the dashboard's own
   pages or another app's.
 
@@ -330,8 +334,9 @@ failure.
 - **FR-021**: Apps MUST be able to contribute global search results, answered within a stated time budget or dropped for
   that query.
 - **FR-022**: Apps MUST be able to contribute command palette entries.
-- **FR-023**: The plugin host's contribution areas (status bar, Todo detail, chat composer, home widgets) MUST stay available
-  to apps.
+- **FR-023**: Which of the plugin host's other extension points apps keep (status bar chip, Todo detail actions and
+  sections, chat composer chip, a supervised background task, raw HTTP routes) is gate question 5. Whatever is kept MUST
+  have a consumer in the example app.
 
 **Example and docs**
 
@@ -339,18 +344,22 @@ failure.
   (constitution Principle V): a page and a home widget showing running timers; a shared list of steps, a shared value for the
   cooking session and a shared map of what is in the freezer; server functions to add, start and finish steps; a timer per
   running step that messages the session that started it; search over the freezer and the steps; a "start next step"
-  palette command; a "suggest a swap" button that starts a quick side session; command-line calls; and a skill. The plugin
-  docs MUST describe the one-file format.
-- **FR-025**: Apps MUST use the plugin SDK's existing UI primitives, so they match the built-in views. `@hundredfold/app`
-  MUST re-export the plugin SDK and add the app helpers (shared data, `useShared`, `internal`), and is the one import
-  specifier added to the loader. New primitives are added only when the example app needs one.
+  palette command; a "suggest a swap" button that starts a quick side session; command-line calls; and a skill. Apps docs
+  MUST replace the plugin docs.
+- **FR-025**: Apps MUST use the UI primitives the plugin SDK exports today, so they match the built-in views.
+  `@hundredfold/app` MUST export them, React and the app helpers (shared data, `useShared`, `internal`), and is the one SDK
+  specifier the page loader allows. New primitives are added only when the example app needs one.
+- **FR-026**: Once apps ship, the plugin host MUST be removed (Decision 1). An instance that still has plugin folders or a
+  `plugins:` section MUST be told once, in the startup log and in Settings, that plugins are no longer loaded and where the
+  apps docs are. What happens to the old folders and their stored data is gate question 4.
 
 ### Out of scope
 
 - Hardware integrations, such as a network printer. An app can reach one from a server function; that is the app's code,
   not Hundredfold's.
-- Extra named pages per app (`pages`): an app has one page in this feature, and can still add routes through the plugin
-  `register` hook. A starter-file command (`hundredfold app new`).
+- Extra named pages per app (`pages`): an app has one page in this feature.
+- Converting old plugins into apps automatically: the formats differ too much to convert safely.
+- A starter-file command (`hundredfold app new`).
 - Permissions, sandboxing, installing apps from anywhere but the instance's own folder, and any app store.
 - Built-in views rebuilt as apps.
 - npm packages in the page (the server side has full Node access already).
@@ -385,7 +394,7 @@ failure.
 ## Assumptions
 
 - One operator, a few devices. Apps are written by the operator or by agents working for them, on the operator's own
-  instance, under the trust posture plugins already have.
+  instance, under the trust posture plugins have today.
 - The dashboard stays a single-page app on one shared React, and the gateway keeps esbuild.
 - Agent sessions can already run the `hundredfold` command line on the gateway's host; remote session hosts reach apps the way
   they reach the rest of the gateway.
@@ -405,13 +414,8 @@ an agent cannot switch one on.
 | B | Apps an agent creates turn themselves on. | Zero friction; any session can run code in the gateway by writing a file (it already can by other means on a one-user box). |
 | C | A setting decides, default A. | Both, at the cost of one more setting. |
 
-**Q2. What are they called, and where do they live?**
-
-| Option | Answer | Implications |
-| --- | --- | --- |
-| A (recommended) | "Apps" everywhere a person sees it (sidebar, Settings › Apps, docs, the `hundredfold app` command). The folder stays the existing plugins directory, and three-file plugins are "advanced apps". | One mechanism and one folder; no migration. The folder name and SDK name say "plugin". |
-| B | Rename fully to apps: a new `apps/` folder, old plugins moved by a migration, the SDK renamed with an alias. | Cleanest naming, one migration, and docs change everywhere. |
-| C | Keep both names: apps are a separate feature from plugins. | Two mechanisms to maintain; contradicts Decision 1. |
+**Q2. What are they called, and where do they live?** Answered 2026-12-21: apps, replacing plugins entirely (Decision 1).
+They live in `<instance home>/apps/<id>/`.
 
 **Q3. How are server functions written?**
 
@@ -420,3 +424,20 @@ an agent cannot switch one on.
 | A (recommended) | One exported object: `export const server = { addStep(input, ctx) {...} }`. | Plain JavaScript; the split is a simple, checkable rule; the command line lists functions from one place. Slightly less like Next.js. |
 | B | Next.js style: any exported function whose body starts with `"use server"`. | What models already write; the compiler has to find and lift each one, and a mistake leaks server code into the page more easily. |
 | C | Both. | Two ways to do one thing, and both must be documented and tested. |
+
+**Q4. What happens to an instance's existing plugins and their data when plugins are removed?**
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | Stop loading them and say so once (FR-026). Leave their folders and stored data where they are; nothing is deleted. | Nothing irreversible; an owner can rewrite a plugin as an app by hand from its files. The old data sits unused. |
+| B | As A, and a later release deletes the old plugin data table. | Tidy; deleting data cannot be undone. |
+| C | Keep loading old plugins for one release with a warning, then remove. | Gentler for anyone outside this instance who wrote plugins; keeps two systems alive for a release. |
+
+**Q5. Which plugin extension points do apps keep, beyond page, sidebar, home widget, search and commands?** The example app
+uses none of them, and the constitution's Principle V says not to keep an extension point with no consumer.
+
+| Option | Answer | Implications |
+| --- | --- | --- |
+| A (recommended) | None now. Status bar chip, Todo detail actions and sections, chat composer chip, supervised background task and raw HTTP routes are removed, and come back when an app needs one. | Smallest system; each is small to add back with its first consumer. |
+| B | Keep raw HTTP routes too (`export const routes`), for webhooks and devices on the network that need a fixed URL. | Covers the case where something outside Hundredfold calls the app. No consumer in the example. |
+| C | Keep all of them. | Nothing lost; several extension points nothing uses. |

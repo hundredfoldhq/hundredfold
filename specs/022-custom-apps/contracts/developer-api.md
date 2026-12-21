@@ -1,17 +1,17 @@
 # Developer API: Custom Apps (draft for the spec gate)
 
 **Status**: proposal. This is the surface an app author, human or agent, writes against. Names and shapes are for review at
-the gate; `/speckit-plan` settles them and records what changed. Where it assumes a gate answer, it uses the recommended
-option (Q2 A: "Apps", same folder; Q3 A: one `server` object).
+the gate; `/speckit-plan` settles them and records what changed. Where it assumes an open gate answer, it uses the
+recommended option (Q3 A: one `server` object; Q5 A: no other extension points).
 
-Everything a plugin can do today stays available: `@hundredfold/plugin-sdk`, `AREAS`, `host` verbs, `register(ctx)`. An app
-file can still export `register(ctx)` for anything the named exports below do not cover.
+Apps replace plugins (spec Decision 1). `@hundredfold/app` is the only SDK; `@hundredfold/plugin-sdk`, `AREAS` and
+`register(ctx)` are removed with the plugin host.
 
 ---
 
 ## 1. A whole app, in one file
 
-`~/.hundredfold/plugins/meal-prep/app.tsx`, cut down. The full example, with its data contract written out (every shared
+`~/.hundredfold/apps/meal-prep/app.tsx`, cut down. The full example, with its data contract written out (every shared
 key's shape, every function's input and output, and what the host derives: the describe response, CLI output and live
 messages), is [example-meal-prep.md](example-meal-prep.md).
 
@@ -114,7 +114,7 @@ Plan across all recipes first, then add steps in order with addStep (minutes, me
 `internal` is exported by `@hundredfold/app`. It marks a server function that only timers, callbacks and other server
 functions can call: the browser gets no stub for it, and the call route refuses it whoever the request says it is from.
 
-`@hundredfold/app` is the plugin SDK (React, the UI primitives `Button`, `Card`, `Input`, `Dialog`, `Select`, `Tabs`, ...,
+`@hundredfold/app` carries over what the plugin SDK exported (React, the UI primitives `Button`, `Card`, `Input`, `Dialog`, `Select`, `Tabs`, ...,
 `Icon`, `host`) plus the app helpers in this document. It is the one import specifier added to the page loader.
 
 A longer skill can live in `SKILL.md` beside the file instead of the `skill` export; having both is a load error.
@@ -134,7 +134,6 @@ A longer skill can live in `SKILL.md` beside the file instead of the `skill` exp
 | `search` | `(query, ctx) => Promise<SearchResult[]>` | Global search (section 7); runs in the gateway |
 | `commands` | `Command[]` | Command palette entries (section 7) |
 | `skill` | `string` | The app's skill (or `SKILL.md`) |
-| `register` | `(ctx) => void` | The existing plugin hook, for anything else (status bar chip, Todo detail section, ...) |
 
 The gateway compiles the file twice. Two exports run in the gateway: `server` and `search`. The browser build replaces each
 non-internal `server` function with a stub that calls the gateway, removes internal ones and `search`, and drops whatever
@@ -153,10 +152,10 @@ type ServerFn<I = unknown, O = unknown> = (input: I, ctx: AppServerContext) => P
 interface AppServerContext {
   app: { id: string; dataDir: string }     // dataDir is outside the watched folder: write files there
   caller: Caller
-  settings: Record<string, unknown>         // plugins.settings.<id> in config.yaml, read live
+  settings: Record<string, unknown>         // apps.settings.<id> in config.yaml, read live
   log(...args: unknown[]): void
-  storage: PluginStorage                    // existing per-app key/value store
-  host: PluginHost                          // existing typed verbs: todos, sessions, notes, connectors, cron, knowledge, notify
+  storage: AppStorage                       // per-app key/value store (the plugin store, carried over)
+  host: AppHost                             // the plugin host verbs, carried over: todos, sessions, notes, connectors, cron, knowledge, notify
   timers: AppTimers                         // section 5
   sessions: AppSessions                     // section 6
   server: typeof server                     // call another of this app's functions with the same caller
@@ -324,13 +323,13 @@ hundredfold app check <path-or-id>                 compile the file and list exp
 ```
 
 - Exit code 0 with the result on stdout; non-zero with one line on stderr naming the app, the function and the reason.
-- An unknown app and a disabled app get the same message, as plugin routes do today.
+- An unknown app and a disabled app get the same message, as plugin routes did.
 - Run inside a session, the command reads `HUNDREDFOLD_SESSION_ID` and the gateway token, which every session's shell already
   has, and sends the id as `X-Hundredfold-Session-Id`, the header sessions already send
   (`packages/hundredfold/src/sessions/context.ts:929`). `ctx.caller.sessionId` is then set without the agent passing
   anything. It is a hint, not proof: shells do not hold the session capability (spec Decision 9).
 
-The one shared skill shipped with Hundredfold, `hundredfold-apps`, says: apps live in the plugins folder, each is one file in
+The one shared skill shipped with Hundredfold, `hundredfold-apps`, says: apps live in `<instance home>/apps/`, each is one file in
 the shape of section 1; run `hundredfold app list` to see them and `hundredfold app <id> help` before using one; use
 `hundredfold app check` after writing one; ask the operator to turn on a new app.
 
@@ -369,4 +368,4 @@ Who is calling travels in headers, never in the body, which is only the function
 `X-Hundredfold-Session-Id`, when sent, becomes `ctx.caller.sessionId`. Both are hints, not proof (spec Decision 9).
 `POST .../call/<fn>` refuses an internal function with the same 404 as an unknown one.
 
-The existing `/api/plugins/<id>/...` routes are unchanged; one-file apps serve their page through them.
+The page's compiled code and the app's static files are served under `/api/apps/<id>/` too; `/api/plugins/*` is removed.
