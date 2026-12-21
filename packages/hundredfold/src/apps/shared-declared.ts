@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { asNode, nameOf, walk, type Node } from "./ast.js";
-import { readModule, type ModuleTable } from "./module-table.js";
+import { asNode, childrenOf, nameOf, type Node } from "./ast.js";
+import { patternNames, readModule, type ModuleTable } from "./module-table.js";
 import { refuse } from "./server-members.js";
 import { strip, type Stripped } from "./strip.js";
 
@@ -32,27 +32,62 @@ interface SharedCall {
   key: string;
 }
 
-/** The first argument as written, for the message. */
+/** The names a declaration binds: `const a = 1, { b } = x`, `function c() {}`, `class D {}`. */
+function declaredBy(statement: Node | null): string[] {
+  if (statement?.type === "VariableDeclaration") return (statement.declarations as Node[]).flatMap((declarator) => patternNames(declarator.id));
+  const name = statement?.type === "FunctionDeclaration" || statement?.type === "ClassDeclaration" ? nameOf(statement.id) : null;
+  return name === null ? [] : [name];
+}
+
+/** The names a node binds for what is inside it. */
+function boundBy(node: Node): string[] {
+  if (node.type === "BlockStatement") return (node.body as Node[]).flatMap(declaredBy);
+  if (node.type === "CatchClause") return patternNames(node.param);
+  if (node.type.startsWith("For")) return declaredBy(asNode(node.init) ?? asNode(node.left));
+  if (!node.type.includes("Function")) return [];
+  return [...(node.params as unknown[]).flatMap(patternNames), ...(node.type === "FunctionExpression" ? [nameOf(node.id) ?? ""] : [])];
+}
+
+/** The SDK's names as they stand inside `node`: a parameter or a variable called `shared` is not the SDK's. */
+function within(table: ModuleTable, node: Node): ModuleTable {
+  const bound = new Set(boundBy(node));
+  const { shared, namespaces } = table.sdk;
+  if (![...shared, ...namespaces].some((name) => bound.has(name))) return table;
+  const left = (names: Set<string>) => new Set([...names].filter((name) => !bound.has(name)));
+  return { ...table, sdk: { ...table.sdk, shared: left(shared), namespaces: left(namespaces) } };
+}
+
+/** The key as written, for the message: the string, or the name it is read from. */
 function writtenKey(node: Node | null): string {
-  if (node?.type === "TemplateLiteral" && (node.expressions as unknown[]).length === 0) return ((node.quasis as Node[])[0]!.value as { cooked: string }).cooked;
-  return node?.type === "Literal" && typeof node.value === "string" ? node.value : "";
+  if (node?.type === "TemplateLiteral" && (node.expressions as unknown[]).length === 0) return JSON.stringify(((node.quasis as Node[])[0]!.value as { cooked: string }).cooked);
+  if (node?.type === "Literal") return JSON.stringify(node.value);
+  return nameOf(node) ?? "...";
+}
+
+function sharedCall(table: ModuleTable, node: Node): SharedCall | null {
+  const kind = node.type === "CallExpression" ? sharedKind(table, node) : null;
+  if (!kind) return null;
+  const first = asNode((node.arguments as unknown[])[0]);
+  // A key is never a function: that is `map` over some array.
+  if (kind === "map" && first?.type.includes("Function")) return null;
+  return { node, kind, key: writtenKey(first) };
 }
 
 function sharedCalls(stripped: Stripped, table: ModuleTable): SharedCall[] {
   const calls: SharedCall[] = [];
-  walk(stripped.program, (node) => {
-    const kind = node.type === "CallExpression" ? sharedKind(table, node) : null;
-    if (!kind) return;
-    const first = asNode((node.arguments as unknown[])[0]);
-    const key = writtenKey(first);
-    // A component may have a variable of its own called `shared`, and arrays have a `map`; that one takes a function.
-    if (kind === "map" && !key) return;
-    calls.push({ node, kind, key });
-  });
+  const visit = (value: unknown, outer: ModuleTable) => {
+    const node = asNode(value);
+    if (!node) return;
+    const inner = within(outer, node);
+    const call = sharedCall(inner, node);
+    if (call) calls.push(call);
+    for (const child of childrenOf(node)) visit(child, inner);
+  };
+  visit(stripped.program, table);
   return calls;
 }
 
-const quoted = ({ kind, key }: SharedCall) => `shared.${kind}(${key ? JSON.stringify(key) : "..."})`;
+const quoted = ({ kind, key }: SharedCall) => `shared.${kind}(${key})`;
 
 /** Every call in the entry has to be what an export is initialised with. */
 export function checkEntryHandles(stripped: Stripped, table: ModuleTable, exported: ReadonlySet<Node>): void {

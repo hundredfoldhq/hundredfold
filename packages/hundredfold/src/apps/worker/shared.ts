@@ -43,12 +43,15 @@ function payloadOf(op: SharedOp): unknown[] {
   return op.op === "mapSet" ? [op.mapKey, op.value] : [];
 }
 
-/** Refused before it is posted: copying a huge value to the gateway's thread would stall every request there. */
+/** Refused before it is posted: copying a huge value to the gateway's thread would stall every request there. What is
+ *  posted is the JSON that was measured, never the object itself, which may hold far more than its JSON does (a `Map`,
+ *  a class with `toJSON`) and may not be copyable at all. */
 async function write(key: string, op: SharedOp): Promise<SharedReply> {
+  const sent = JSON.parse(JSON.stringify(op)) as SharedOp;
   let bytes = 0;
-  for (const part of payloadOf(op)) bytes += bytesOf(encodeJson(part) ?? "");
+  for (const part of payloadOf(sent)) bytes += bytesOf(encodeJson(part) ?? "");
   if (overValueCap(bytes)) throw new RangeError(`one value, list item or map entry is capped at ${VALUE_CAP}; this one is ${sizeInKb(bytes)}`);
-  return send(key, op);
+  return send(key, sent);
 }
 
 const done = () => {};

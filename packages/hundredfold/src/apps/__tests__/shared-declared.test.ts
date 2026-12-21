@@ -33,7 +33,7 @@ describe("two handles with one key", () => {
 
   it("are not one handle exported under two names", async () => {
     const outcome = await build({ "app.ts": `${SDK}const list = shared.list("steps")\nexport { list as steps, list as again }\n` });
-    expect(outcome.ok).toBe(true);
+    expect(outcome.ok && outcome.app.description.shared).toEqual([{ export: "again", key: "steps", kind: "list" }]);
   });
 });
 
@@ -69,10 +69,26 @@ describe("a handle the description would leave out", () => {
       .resolves.toContain('common.ts:2:');
   });
 
+  it.each(["value", "list", "map"])("is a load error for a %s whose key is a name, in the entry or another file", async (kind) => {
+    const made = `const KEY = "k"\nconst x = shared.${kind}(KEY, 1)\n`;
+    const inEntry = await errorOf({ "app.ts": `${SDK}${made}export const server = { async a() { return typeof x } }\n` });
+    expect(inEntry).toMatch(/^app\.ts:3:\d+: /);
+    expect(inEntry).toContain(`shared.${kind}(KEY) is not exported`);
+    const elsewhere = await errorOf({ "app.ts": `import { x } from "./other"\nexport const server = { async a() { return typeof x } }\n`, "other.ts": `${SDK}export ${made.replace("\n", "\nexport ")}` });
+    expect(elsewhere).toContain("other.ts:3:");
+    expect(elsewhere).toContain(`shared.${kind}(KEY) is declared outside the entry file`);
+  });
+
   it("leaves alone what only looks like one", async () => {
     const outcome = await build({
       "app.tsx": `${SDK}import { Rows } from "./rows"\nexport const steps = shared.list("steps")\nexport default function Page() { return <Rows shared={[1]} /> }\n`,
-      "rows.tsx": `import { useShared } from "@hundredfold/app"\nexport function Rows({ shared }: { shared: number[] }) { return <div>{shared.map((n) => n)}{typeof useShared}</div> }\n`,
+      "rows.tsx": `${SDK}const row = (n: number) => n
+export function Rows({ shared }: { shared: number[] }) { return <div>{shared.map(row)}{shared.map((n) => n)}</div> }
+export function local() { const shared = [1]; return shared.map(row) }
+export function each(all: number[][]) { for (const shared of all) shared.map(row) }
+export function caught() { try { return 1 } catch (shared) { return (shared as number[]).map(row) } }
+export const uses = typeof shared
+`,
     });
     expect(outcome.ok ? "" : outcome.error).toBe("");
   });

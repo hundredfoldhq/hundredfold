@@ -18,7 +18,7 @@ export function nameOf(node: unknown): string | null {
 
 const NOT_CHILDREN = new Set(["type", "start", "end", "loc"]);
 
-function childrenOf(node: Node): unknown[] {
+export function childrenOf(node: Node): unknown[] {
   const children: unknown[] = [];
   for (const [key, value] of Object.entries(node)) {
     if (NOT_CHILDREN.has(key)) continue;

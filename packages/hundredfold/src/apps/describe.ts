@@ -198,17 +198,17 @@ function readShared(stripped: Stripped, table: ModuleTable): SharedDescription[]
     const handle = readHandle(stripped, table, name);
     return handle ? [{ handle, call: initOf(table, name)! }] : [];
   });
-  const calls = new Set<Node>();
+  const handles = new Map<Node, SharedDescription>();
   const byKey = new Map<string, string>();
   for (const { handle, call } of [...found].sort((a, b) => a.call.start - b.call.start)) {
-    if (calls.has(call)) continue;
-    calls.add(call);
+    if (handles.has(call)) continue;
     const first = byKey.get(handle.key);
     if (first !== undefined) return refuse(stripped, call, `the shared data key "${handle.key}" is declared twice, as \`${first}\` and \`${handle.export}\``);
+    handles.set(call, handle);
     byKey.set(handle.key, handle.export);
   }
-  checkEntryHandles(stripped, table, calls);
-  return found.map(({ handle }) => handle);
+  checkEntryHandles(stripped, table, new Set(handles.keys()));
+  return [...handles.values()];
 }
 
 export function describeApp(stripped: Stripped, table: ModuleTable, skillFile: string | null): AppDescription {

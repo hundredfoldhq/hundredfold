@@ -50,11 +50,8 @@ export function createContext(input: ContextInput): Record<string, unknown> {
     log: (...args: unknown[]) => void channel.send("log", [format(...args).slice(0, LOG_LIMIT)]).catch(ignore),
     storage: {
       get: (key: string) => channel.send("storage.get", [key]),
-      // Measured here too, so an oversize value is never copied to the gateway's thread.
-      set: async (key: string, value: unknown) => {
-        storageText(key, value);
-        return channel.send("storage.set", [key, value]);
-      },
+      // What is measured is what is posted, so an oversize value is never copied to the gateway's thread.
+      set: async (key: string, value: unknown) => channel.send("storage.set", [key, JSON.parse(storageText(key, value))]),
       delete: (key: string) => channel.send("storage.delete", [key]),
     },
     host: hostOf(channel),

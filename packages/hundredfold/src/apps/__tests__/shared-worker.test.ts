@@ -69,6 +69,18 @@ export const server = {
     return ctx.storage.set("big", value).then(() => "stored", failed)
   },
   async fits({ size }, ctx) { await ctx.storage.set("fits", "x".repeat(size)); return (await ctx.storage.get("fits")).length },
+  async asJson(_input, ctx) {
+    // Neither can be copied to another thread as it is; both have a JSON form, which is what a page would send.
+    class Money { n = 5; method = () => 1; toJSON() { return "money:" + this.n } }
+    const values = { money: new Money(), url: new URL("http://example.com/a"), map: new Map([["k", "x".repeat(400 * 1024)]]) }
+    const kept = {}
+    for (const [name, value] of Object.entries(values)) {
+      await ctx.storage.set(name, value)
+      await freezer.set(name, value)
+      kept[name] = [await ctx.storage.get(name), freezer.get(name)]
+    }
+    return kept
+  },
 }
 `;
 
@@ -123,6 +135,16 @@ describe("an app's shared data in its worker", () => {
       set: capped,
       entry: capped,
       update: { name: "SharedError", code: "no-item", message: '"steps" has no item "nosuchid"' },
+    });
+  });
+
+  it("posts the JSON it measured, so a value is stored as a page's would be", async () => {
+    const { h } = await kitchen("kitchen-json");
+    await expect(h.call("kitchen-json", "asJson")).resolves.toEqual({
+      money: ["money:5", "money:5"],
+      url: ["http://example.com/a", "http://example.com/a"],
+      // A Map's JSON is empty, however much it holds: none of it crosses to the gateway.
+      map: [{}, {}],
     });
   });
 
