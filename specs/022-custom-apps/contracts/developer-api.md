@@ -18,7 +18,7 @@ messages), is [example-meal-prep.md](example-meal-prep.md).
 ```tsx
 import { AppLink, Button, Card, CardContent, CardHeader, CardTitle, internal, shared, useShared } from '@hundredfold/app'
 
-export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'utensils' }
+export const meta = { name: 'Meal prep', version: '0.1.0', icon: 'clock' }
 
 type Step = {
   title: string
@@ -202,7 +202,7 @@ interface AppServerContext {
   host: AppHost                             // the plugin host verbs, carried over: todos, sessions, notes, connectors, cron, knowledge, notify
   timers: AppTimers                         // section 5
   sessions: AppSessions                     // section 6
-  server: typeof server                     // call another of this app's functions with the same caller
+  server: AppServerCalls                    // this app's other functions as stubs: input only, Promise<Awaited<O>>; same caller
 }
 
 interface AppStorage {                       // per-app key/value store over app_kv; values are JSON
@@ -273,7 +273,7 @@ type SettingSpec =
 export const settings = {
   printerUrl: { type: 'url', label: 'Label printer address', help: 'Where the background task checks the printer' },
 }
-// In gateway code: ctx.settings.printerUrl, typed from the declaration, read live.
+// In gateway code: ctx.settings.printerUrl, read live; settings are Record<string, unknown>, so narrow before use.
 ```
 
 ---
@@ -462,7 +462,7 @@ export const webhooks = {
 
 ```ts
 export const background = {
-  async start(ctx: AppServerContext) {       // the promise is the task's lifetime: settling or throwing ends it
+  async start(ctx: AppBackgroundContext) {   // the promise is the task's lifetime: settling or throwing ends it
     while (!ctx.signal.aborted) {
       await printer.set({ online: await reachable(ctx.settings.printerUrl as string), checkedAt: Date.now() })
       await ctx.sleep(30_000)                // resolves early when the task is stopped
@@ -500,6 +500,8 @@ hundredfold app <id> purge --yes                   delete the app's data (shared
                                                    secrets and history, its data folder); not its files or settings
 ```
 
+- App ids `list`, `check`, `enable`, `disable` and `help`, and server function names `help`, `state`, `timers`, `webhooks`
+  and `purge`, are reserved: the grammar above would shadow them. Either is a load error naming the reserved name.
 - Exit code 0 with the result on stdout; non-zero with one line on stderr naming the app, the function and the reason.
 - An unknown app and a disabled app get the same message, as plugin routes did.
 - Run inside a session, the command reads `HUNDREDFOLD_SESSION_ID` and the gateway token, which every session's shell already

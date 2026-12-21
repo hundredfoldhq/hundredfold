@@ -1,3 +1,4 @@
+import type { NavigationOrder } from "@/lib/nav-order"
 import type { EnginesConfig } from "./engines/chain-model"
 
 /**
@@ -11,6 +12,7 @@ import type { EnginesConfig } from "./engines/chain-model"
 export interface Config {
   gateway?: { port?: number; host?: string }
   engines?: EnginesConfig
+  navigation?: NavigationOrder
   sessions?: {
     interruptOnNewMessage?: boolean
     archiveOnDone?: boolean

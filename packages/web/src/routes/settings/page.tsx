@@ -33,6 +33,7 @@ import { EnginesSection } from "./engines/entry"
 import type { Config } from "./config-shape"
 import { configSaveBlocker } from "./engines/model-map-model"
 import { refreshFallbackChains } from "@/hooks/use-fallback-chains"
+import { NavigationSection } from "./navigation-section"
 import { VoiceSection } from "./voice-section"
 import { VoiceModeSection } from "./voice-mode-section"
 import { VoiceStyleSection } from "./voice-style-section"
@@ -70,7 +71,7 @@ const LANGUAGES = [
 // ---------------------------------------------------------------------------
 
 /** The sections drawn from the gateway's config, which wait for it to load. */
-const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
+const CONFIG_SECTIONS: readonly SettingsSectionId[] = ["navigation", "calendar", "gateway", "engines", "sessions", "connectors", "cron", "logging", "voice"]
 
 export default function SettingsPage() {
   // The section is the address's (and so the tab's): /settings/<section>.
@@ -531,6 +532,9 @@ export default function SettingsPage() {
                   The calendar is switched off on this gateway.
                 </p>
               ))}
+
+              {/* -- Navigation: the order of the rail, the phone's bar and More -- */}
+              {shown("navigation") && <NavigationSection navigation={config.navigation} onChange={updateConfig} />}
 
               {/* -- Section 3: Gateway Configuration -- */}
               {shown("gateway") && <Section title="Gateway Configuration">

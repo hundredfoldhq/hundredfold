@@ -269,6 +269,10 @@ export interface HundredfoldConfig {
     settings?: Record<string, Record<string, unknown>>;
     sessions?: { quickModel?: string };
   };
+  /** The operator's order for the dashboard's navigation, as lists of item ids (`chat`, `todos`, ..., `app:<id>`):
+   *  the desktop rail, the phone's bottom bar and its More screen. Listed items come first and an id nothing has is
+   *  skipped; with no list, the order is the default. Read by the dashboard only. */
+  navigation?: { sidebar?: string[]; bottomBar?: string[]; more?: string[] };
   /** Spend caps keyed by employee name: a USD cap on that employee's total spend across the
    *  current calendar month — NOT a per-session cap. At or above it, their turns are blocked. */
   budgets?: { employees?: Record<string, number> };

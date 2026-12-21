@@ -89,7 +89,7 @@ call work; `client.js` contains no server function body; a `while(true)` functio
       guards), emitted on scan, build, enable, disable, error and `notify`.
 - [ ] T012 [A] `G/cli/app.ts` and the `app` group in `packages/hundredfold/bin/hundredfold.ts` (research R9): `list`,
       `<id> help`, `<id> <fn>` with flags and `--json`, `enable`, `disable`, `purge --yes`, `check` (through
-      `runAppCheck`). Exit codes and messages per contracts §8.
+      `runAppCheck`). Exit codes and messages per contracts §8. Refuses reserved app ids and function names at load (§8).
 - [ ] T013 [P] [A] Tests for T010–T012: unknown and disabled apps answer alike; the authority table row by row (a
       capability-bound session may enable and call, is refused settings save, rotate, delete data and reveal; an
       unidentified tool is refused all); `private-read-rules.test.ts` passes; a secret setting is absent from the settings
@@ -220,31 +220,33 @@ calls the app's callback.
 
 ## Phase 7: Navigation order (stream B; US7; FR-028, 029)
 
-- [ ] T043 [B] `navigation.sidebar/bottomBar/more` in config (research R7; `navigation?` in `G/shared/config-types.ts`);
+- [x] T043 [B] `navigation.sidebar/bottomBar/more` in config (research R7; `navigation?` in `G/shared/config-types.ts`);
       `W/lib/nav.ts:88` rewritten to merge the lists with existing items; with no lists, today's order exactly.
-- [ ] T044 [B] Phone bottom bar (`W/components/chat/mobile-tab-bar.tsx:46`): five places, More last; More screen
+- [x] T044 [B] Phone bottom bar (`W/components/chat/mobile-tab-bar.tsx:46`): five places, More last; More screen
       (`W/routes/more/page.tsx:145`) in its list's order.
-- [ ] T045 [B] Settings: a navigation editor with three reorderable lists (drag and keyboard), writing config.
-- [ ] T046 [P] [B] Tests: merge rules (unknown ids skipped, unlisted items appended, disabled app keeps its place), default
+- [x] T045 [B] Settings: a navigation editor with three reorderable lists (drag and keyboard), writing config.
+- [x] T046 [P] [B] Tests: merge rules (unknown ids skipped, unlisted items appended, disabled app keeps its place), default
       equals today's order; Playwright on desktop and phone. App items join once T023 has merged.
 
 ---
 
 ## Phase 8: Check, skill, docs, example (stream C; FR-015, 024, 041, 042; SC-001, SC-007)
 
-- [ ] T047 [C] `packages/hundredfold/app-sdk/index.d.ts`: the published types of `@hundredfold/app`, from
+- [x] T047 [C] `packages/hundredfold/app-sdk/index.d.ts`: the published types of `@hundredfold/app`, from
       contracts/developer-api.md (including `AppStorage`, `AppHost` and the record types it names), first in stream C.
       A type-level test compiles the example of contracts/example-meal-prep.md against it.
 - [ ] T048 [C] `check` type-checks (temporary tsconfig outside the app, research R4) and lints with
       `packages/hundredfold/app-sdk/lint/` (an oxlint JS plugin, rules in FR-041 plus `no-top-level-effects`, research
-      R1), extending `runAppCheck` (T007); output per contracts §8; a missing optional tool reported as skipped.
+      R1), extending `runAppCheck` (T007); output per contracts §8; a missing optional tool reported as skipped. Also
+      `hundredfold-app/server-call-needs-ctx` (gateway code calling `server.x(input)` without `ctx`) and reserved app
+      ids and function names (§8).
 - [ ] T049 [P] [C] Tests: each lint rule fires on a bad fixture and not on a good one (fixtures of its own, not the
       example); a type error is reported with file and line.
-- [ ] T050 [C] `T/skills/create-app/SKILL.md` (FR-015), saying where gateway-only setup goes and that described exports
+- [x] T050 [C] `T/skills/create-app/SKILL.md` (FR-015), saying where gateway-only setup goes and that described exports
       are literals; `T/CLAUDE.md`: one line and one owner-table row (FR-042, `:35`, `:47`).
 - [ ] T051 [C] `examples/apps/meal-prep/` from contracts/example-meal-prep.md, split into `app.tsx`, `steps.ts`,
       `printer.server.ts`, `ui/StepRow.tsx`, `icon.svg`; passes `check` with types and lint.
-- [ ] T052 [C] `docs/apps.md` from contracts/developer-api.md.
+- [x] T052 [C] `docs/apps.md` from contracts/developer-api.md.
 - [ ] T053 [C] Run [quickstart.md](quickstart.md) end to end on a sandbox once phases 1–7 have merged; screenshots on the
       integration PR. SC-001: a fresh agent session given only the skill and one paragraph builds a working app that
       passes `check`.

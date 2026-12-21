@@ -150,6 +150,8 @@ Hundredfold exposes a small set of building blocks and handles the machinery und
 
 **Plugins** extend the app itself: an enabled directory under `~/.hundredfold/plugins/` adds dashboard pages, sidebar rows, and status chips, and may also mount gateway HTTP routes and a supervised background task, with no build step. See [`docs/plugins.md`](docs/plugins.md) for the manifest, the SDK surface, and the security posture.
 
+**Apps** replace plugins: one folder under `~/.hundredfold/apps/` gives a dashboard page, server functions, live shared data, timers, and webhooks, with no manifest and no build step. See [`docs/apps.md`](docs/apps.md).
+
 **Skills and Cron** provide reusable playbooks and scheduled work. A built-in **MCP server** (`hundredfold`) gives engines typed tools for company operations; shell access remains available for local implementation.
 
 ---
@@ -311,6 +313,7 @@ logging:
 - **MCP servers** are optional; enable `mcp.gateway` for the built-in company tools.
 - **Cron, agents, and skills** live in `~/.hundredfold/cron/jobs.json`, `~/.hundredfold/org/`, and `~/.hundredfold/skills/`.
 - **Plugins** live in `~/.hundredfold/plugins/` and only run when `plugins.enabled` names them; see [`docs/plugins.md`](docs/plugins.md) for the anatomy, lifecycle, and security posture.
+- **Apps** live in `~/.hundredfold/apps/`; a new one is off until you or an agent enables it. See [`docs/apps.md`](docs/apps.md).
 - **Behind a reverse proxy or tunnel**, the proxy must preserve `Host`, or pass the host the browser dialled in `X-Forwarded-Host`. The gateway's WebSockets (the live event stream `/ws`, plugin event sockets and terminals) refuse a browser whose `Origin` is not the gateway's own host, so a proxy that rewrites `Host` and forwards neither leaves the dashboard without live updates. A Cloudflare tunnel's default ingress preserves `Host`; don't set `httpHostHeader` on it. Sign-in rate limiting also needs to know the real client behind a proxy: set `gateway.trustedProxies` (and, for some tunnels, `gateway.clientIpHeader`); see [`docs/behind-a-proxy.md`](docs/behind-a-proxy.md).
 
 Everything is human-readable and yours to edit. After upgrading, the gateway re-syncs the skills Hundredfold ships on boot (see the upgrade note under Quickstart). An edit to a shipped skill is replaced then, with the previous copy kept in a backup, so customize by writing a skill of your own. Skills you wrote, `CLAUDE.md`, `docs/`, `knowledge/` and `org/` are left as they are.
