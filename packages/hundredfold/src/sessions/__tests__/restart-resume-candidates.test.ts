@@ -258,6 +258,42 @@ describe("resumeRestartInterruptedSessions", () => {
     expect(registry.listPendingSessionDeliveries().map((d) => d.targetSessionId)).toEqual([marked.id]);
   });
 
+  it("tells the app waiting on a side session that nothing resumes it", async () => {
+    const { setSideSessionHandler } = await import("../../apps/side-session-hook.js");
+    const settled = vi.fn();
+    setSideSessionHandler({ settled, ranPlain: vi.fn() });
+    vi.useFakeTimers();
+    const running = session("running", {});
+    db.prepare("UPDATE sessions SET source = 'app' WHERE id = ?").run(running.id);
+    restartResume.interruptRunningSessionsForShutdown(GATEWAY);
+    gatewayConfig.resumeInterruptedSessions = false;
+
+    restartResume.resumeRestartInterruptedSessions(GATEWAY);
+    setSideSessionHandler(null);
+
+    expect(settled).toHaveBeenCalledWith(expect.objectContaining({ id: running.id }), { error: "the gateway restarted and did not resume the session" });
+  });
+
+  it("does not fail a side session that already has the nudge", async () => {
+    const { setSideSessionHandler } = await import("../../apps/side-session-hook.js");
+    const settled = vi.fn();
+    setSideSessionHandler({ settled, ranPlain: vi.fn() });
+    vi.useFakeTimers();
+    const marked = interruptedByRestart();
+    db.prepare("UPDATE sessions SET source = 'app' WHERE id = ?").run(marked.id);
+    const first = restartResume.notifyGatewayRestartResume(registry.getSession(marked.id)!, GATEWAY.gatewayVersion);
+    if (!first.claimed) throw new Error("the nudge was not claimed");
+    registry.acceptSessionDelivery(first.deliveryId, marked.id, marked.sessionKey);
+    // Its queue item has been taken, so nothing is left to replay.
+    db.prepare("UPDATE queue_items SET status = 'completed'").run();
+
+    restartResume.resumeRestartInterruptedSessions(GATEWAY);
+    vi.advanceTimersByTime(10 * 60_000);
+    setSideSessionHandler(null);
+
+    expect(settled).not.toHaveBeenCalled();
+  });
+
   it("claims nothing for any candidate when resumeInterruptedSessions is off", () => {
     vi.useFakeTimers();
     interruptedByRestart();

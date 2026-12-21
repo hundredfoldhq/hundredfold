@@ -15,9 +15,14 @@ import { setHostGateway, type HostGateway } from "./host/gateway-link.js";
 import { APP_DATA_DIR, APP_MODULES_DIR, APPS_DIR } from "./paths.js";
 import type { Caller } from "./protocol.js";
 import { builtOf, detailOf, errorOf, MAX_ICON_BYTES, MAX_ICON_REFERENCES, MAX_ICON_USES, rowOf, settingsSchema, type AppDetail, type AppRow, type AppState } from "./rows.js";
-import { handleRequest } from "./services.js";
+import { requestHandler } from "./services.js";
 import { resolveSettings } from "./settings.js";
 import { SharedStore } from "./shared-store.js";
+import { setSideSessionHandler } from "./side-session-hook.js";
+import { SideSessions } from "./side-sessions.js";
+import { timerRequests } from "./timer-requests.js";
+import { listTimers, pendingResults, timerWarnings, type TimerInfo } from "./timer-store.js";
+import { AppTimers, type Clock, type AppRunner } from "./timers.js";
 import type { SharedFeed } from "./worker-instance.js";
 import { WorkerHost, type WorkerApp, type WorkerFailure } from "./worker-host.js";
 
@@ -40,6 +45,8 @@ export interface AppRuntimeOptions {
   stopTimeoutMs?: number;
   /** Off for a caller that drives rescans itself. */
   watch?: boolean;
+  /** The timers' clock. */
+  clock?: Clock;
 }
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
@@ -71,6 +78,8 @@ export class AppRuntime {
   private readonly dataDir: string;
   private readonly moduleDir: string;
   private readonly host: WorkerHost;
+  private readonly timers: AppTimers;
+  private readonly sideSessions: SideSessions;
   private readonly states = new Map<string, AppState>();
   /** Reads of one app are numbered, so a slow older one cannot record over a newer one. */
   private reads = 0;
@@ -84,11 +93,23 @@ export class AppRuntime {
     this.appsDir = options.appsDir ?? APPS_DIR;
     this.dataDir = options.dataDir ?? APP_DATA_DIR;
     this.moduleDir = options.moduleDir ?? APP_MODULES_DIR;
+    this.timers = new AppTimers({
+      ready: (id) => this.runner(id),
+      onFailed: (id) => this.rowChanged(id),
+      isOff: (id) => !isAppEnabled(id, options.getConfig()),
+      onCallbackDone: (sessionId) => this.sideSessions.delivered(sessionId),
+      clock: options.clock,
+    });
+    this.sideSessions = new SideSessions({ emit: options.emit, timers: this.timers, functions: (id) => this.functionsOf(id), nameOf: (id) => this.nameOf(id), onWarning: (id) => this.rowChanged(id) });
+    const requests = requestHandler({ timers: timerRequests(this.timers, (id) => this.functionsOf(id)), sessions: this.sideSessions });
     this.host = new WorkerHost({
       entry: options.workerEntry ?? new URL("./worker/entry.js", import.meta.url),
-      handle: (appId, op, args) => (op === "shared.write" ? this.shared.apply(appId, String(args[0]), args[1]) : handleRequest(appId, op, args)),
+      handle: (appId, op, args) => (op === "shared.write" ? this.shared.apply(appId, String(args[0]), args[1]) : requests(appId, op, args)),
       onUnstable: (id) => this.markUnstable(id),
-      onFailure: (failure) => this.logFailure(failure),
+      onFailure: (failure) => {
+        this.timers.interrupted(failure);
+        this.logFailure(failure);
+      },
       callTimeoutMs: options.callTimeoutMs,
       stopTimeoutMs: options.stopTimeoutMs,
     });
@@ -96,6 +117,7 @@ export class AppRuntime {
 
   async start(): Promise<void> {
     if (this.options.hostGateway) setHostGateway("app", this.options.hostGateway);
+    setSideSessionHandler(this.sideSessions);
     // Before anything is awaited: a call arriving while the gateway starts writes its worker's modules here.
     rmSync(this.moduleDir, { recursive: true, force: true });
     if (this.options.watch !== false) {
@@ -106,13 +128,17 @@ export class AppRuntime {
     const rows = await this.list();
     logger.info(`Apps scanned (${rows.length} installed)`);
     this.options.emit("apps:changed", {});
+    if (!this.stopped) this.timers.start();
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.timers.stop();
+    // The side session handler stays: a result that arrives while stopping is kept for the next start.
     await this.watcher?.close();
     this.watcher = null;
     await this.host.stopAll();
+    await this.timers.drain();
     if (this.options.hostGateway) setHostGateway("app", null);
   }
 
@@ -142,9 +168,10 @@ export class AppRuntime {
     const { state, built } = await this.running(id);
     // Only what the description lists: a member added to `server` by other code is not callable.
     if (!built.description.functions.some((entry) => entry.name === fn && !entry.internal)) throw new AppCallFailure("not-found", `"${id}" has no function "${fn}"`);
-    const settings = resolveSettings(settingsSchema(state), appSettings(id, this.options.getConfig()));
     try {
-      return await this.host.call(this.workerApp(state), { fn, input, caller, settings });
+      const result = await this.run(state, fn, input, caller);
+      this.timers.release(id);
+      return result;
     } catch (err) {
       if (err instanceof AppCallFailure) logger.warn(`App "${id}" function "${fn}" failed (${err.code}): ${err.message}${err.trace ? `\n${err.trace}` : ""}`);
       throw err;
@@ -163,6 +190,11 @@ export class AppRuntime {
   async search(id: string, query: string, signal: AbortSignal): Promise<string | null> {
     const { state } = await this.running(id);
     return signal.aborted ? null : this.host.search(this.workerApp(state), query, signal);
+  }
+
+  /** The app's timers still to fire, whether or not it is on. */
+  listTimers(id: string): TimerInfo[] {
+    return listTimers(id, this.timers.calling);
   }
 
   /** The store, for a route or socket of an app that is on and loads: its keys are declared by the time this returns. */
@@ -191,6 +223,8 @@ export class AppRuntime {
     const state = this.states.get(id);
     if (state) this.states.set(id, { ...state, enabled, unstable: false });
     this.options.emit("apps:changed", { id });
+    if (enabled) this.timers.release(id);
+    else this.timers.pump();
   }
 
   async deleteData(id: string): Promise<void> {
@@ -198,8 +232,12 @@ export class AppRuntime {
     const deletion = (async () => {
       await before;
       await this.host.stop(id, "data-delete");
+      const unsent = pendingResults(id);
+      this.sideSessions.forget(id);
       // Dropped even if the folder cannot be removed: the rows are gone, and sockets reopen on what is there now.
       await deleteAppData(id, this.dataDir).finally(() => this.shared.drop(id));
+      // Their rows went with the data, so nothing more comes of them.
+      for (const sessionId of unsent) this.sideSessions.delivered(sessionId);
     })();
     const hold = deletion
       .catch(() => {})
@@ -208,6 +246,47 @@ export class AppRuntime {
       });
     this.holds.set(id, hold);
     await deletion;
+  }
+
+  private run(state: AppState, fn: string, input: unknown, caller: Caller, onSent?: () => void): Promise<string> {
+    const id = state.app.id;
+    const settings = resolveSettings(settingsSchema(state), appSettings(id, this.options.getConfig()));
+    return this.host.call(this.workerApp(state), { fn, input, caller, settings, onSent });
+  }
+
+  /** How the gateway's own callers (timers, side sessions) call an app, internal functions too; null while it cannot run. */
+  private async runner(id: string): Promise<AppRunner | null> {
+    const state = await this.stateToCall(id);
+    if (this.stopped || !state || !this.runnableBuild(state)) return null;
+    return { build: this.keyOf(state), call: (fn, input, caller, onSent) => this.run(state, fn, input, caller, onSent) };
+  }
+
+  private runnableBuild(state: AppState): string | null {
+    return state.enabled && builtOf(state) && errorOf(state) === null ? this.keyOf(state) : null;
+  }
+
+  /** Every function the app's build declares, or null when it has none. */
+  private functionsOf(id: string): ReadonlySet<string> | null {
+    const state = this.states.get(id);
+    const built = state ? builtOf(state) : null;
+    return built ? new Set(built.description.functions.map((entry) => entry.name)) : null;
+  }
+
+  private nameOf(id: string): string {
+    const state = this.states.get(id);
+    return (state && builtOf(state)?.description.meta.name) || id;
+  }
+
+  /** What the gateway has to say on an app's row beyond what reading its folder says. */
+  private notesOf(id: string): string[] {
+    return [...timerWarnings(id), ...this.sideSessions.warnings(id)];
+  }
+
+  /** Something the gateway says on the row changed. */
+  private rowChanged(id: string): void {
+    const state = this.states.get(id);
+    if (state) this.states.set(id, { ...state, notes: this.notesOf(id) });
+    this.options.emit("apps:changed", { id });
   }
 
   private async running(id: string) {
@@ -243,6 +322,7 @@ export class AppRuntime {
 
   private async forget(id: string): Promise<void> {
     this.states.delete(id);
+    this.timers.seen(id, null);
     dropBuild(id);
     await this.host.stop(id, "disable");
     if (!this.states.has(id)) this.shared.drop(id);
@@ -255,7 +335,7 @@ export class AppRuntime {
     const outcome = app.entry ? await getBuild({ id: app.id, dir: app.dir, entry: app.entry }) : null;
     const icon = await iconOf(app.dir);
     const newer = (this.recorded.get(app.id) ?? 0) > ticket ? this.states.get(app.id) : undefined;
-    return newer ?? this.record(ticket, { app, outcome, icon, enabled: isAppEnabled(app.id, this.options.getConfig()), unstable: false });
+    return newer ?? this.record(ticket, { app, outcome, icon, enabled: isAppEnabled(app.id, this.options.getConfig()), unstable: false, notes: this.notesOf(app.id) });
   }
 
   private record(ticket: number, state: AppState): AppState {
@@ -267,6 +347,7 @@ export class AppRuntime {
     state.unstable = this.host.isUnstable(id);
     this.recorded.set(id, ticket);
     this.states.set(id, state);
+    this.timers.seen(id, this.runnableBuild(state));
     if (previous && JSON.stringify(rowOf(previous)) !== JSON.stringify(rowOf(state))) this.options.emit("apps:changed", { id });
     return state;
   }
@@ -293,6 +374,7 @@ export class AppRuntime {
   private markUnstable(id: string): void {
     const state = this.states.get(id);
     if (state) this.states.set(id, { ...state, unstable: true });
+    this.timers.seen(id, null);
     logger.warn(`App "${id}" is unstable and will not be started until it is edited or enabled again`);
     this.options.emit("apps:changed", { id });
   }

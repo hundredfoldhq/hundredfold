@@ -166,22 +166,22 @@ reload on edit, Settings › Apps.
 after a crash mid-call and after a collateral worker stop, never while the app is disabled or failing to load; a side session's completion
 calls the app's callback.
 
-- [ ] T029 [A] `app_timers` and `G/apps/timers.ts` (research R6), clock injected; `ctx.timers.at/after/cancel/list`;
+- [x] T029 [A] `app_timers` and `G/apps/timers.ts` (research R6), clock injected; `ctx.timers.at/after/cancel/list`;
       100-armed cap; key replacement; prune; timers due while the app cannot run (disabled, failing to load, unstable,
       not yet built) stay `armed` and fire late once it can; the collateral re-fire from T008's hook (at most 3, then `fired` with
       `worker-stopped`).
-- [ ] T030 [P] [A] Tests for T029 covering every case in the independent test, plus two timers due at once, a timer
+- [x] T030 [P] [A] Tests for T029 covering every case in the independent test, plus two timers due at once, a timer
       whose own call times out (`fired`, `timeout`, not retried), and a broken `app.tsx` saved while a timer is due (held,
       then fired late with the same payload once the file is fixed).
-- [ ] T031 [A] `ctx.sessions.message` through `claimSessionDelivery` (`G/sessions/registry.ts:3180`), returning
+- [x] T031 [A] `ctx.sessions.message` through `claimSessionDelivery` (`G/sessions/registry.ts:3180`), returning
       `{ delivered, reason }` for ended or unknown sessions.
-- [ ] T032 [A] `ctx.sessions.start` (research R11) through `spawnSession` (`G/gateway/spawn-session.ts:318`): a `quick`
+- [x] T032 [A] `ctx.sessions.start` (research R11) through `spawnSession` (`G/gateway/spawn-session.ts:318`): a `quick`
       option on `SpawnSessionInput` carried to the engine adapter, which runs with no tools and a short system prompt
       through its CLI's flags where it can (Claude first; flags taken from the installed CLI's `--help`, argv tested), else
       a plain session plus a warning on the app's row; model `apps.sessions.quickModel`, low effort, archived after its
       callback; `agent` with the given employee and model; app provenance and callback metadata; the completion branch in `G/sessions/callbacks.ts:120`
       calls the callback with `SideSessionResult`, not when the app is disabled.
-- [ ] T033 [P] [A] Tests for T031–T032, and CLI `hundredfold app <id> timers`.
+- [x] T033 [P] [A] Tests for T031–T032, and CLI `hundredfold app <id> timers`.
 
 ---
 

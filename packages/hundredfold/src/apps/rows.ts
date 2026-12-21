@@ -43,6 +43,8 @@ export interface AppState {
   /** `icon.svg` as found: none, one that is served, one past the size cap, or one that could be slow to draw. */
   icon: "none" | "ok" | "oversize" | "too-complex";
   unstable: boolean;
+  /** Warnings from running it: a timer that failed, a preset its engine cannot do. */
+  notes: string[];
   /** A shared key stored as one kind and declared as another: the app does not load until that is settled. */
   conflict?: string | null;
 }
@@ -74,7 +76,7 @@ const ICON_WARNINGS: Partial<Record<AppState["icon"], string>> = {
 
 function warningsOf(state: AppState): string[] {
   const warning = ICON_WARNINGS[state.icon];
-  return warning ? [warning] : [];
+  return [...(warning ? [warning] : []), ...state.notes];
 }
 
 const optional = <K extends string>(key: K, value: string | undefined) => (value ? ({ [key]: value } as Record<K, string>) : {});

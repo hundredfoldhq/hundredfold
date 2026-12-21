@@ -6,11 +6,17 @@
 import type { SearchFromWorker, SearchToWorker } from "./search-protocol.js";
 import type { SharedChange, SharedSnapshot } from "./shared-types.js";
 
-/** Who is calling. `page`, `cli` and `http` are declared by the caller and not proven (spec Decision 9). */
+/** The caller that set a timer or started a side session, carried through so the app can answer it. */
+export type Origin = { kind: "page" | "cli" | "http"; sessionId?: string };
+
+/** Who is calling. `page`, `cli` and `http` are declared by the caller and not proven (spec Decision 9); the gateway
+ *  sets `timer` and `session-callback` itself. */
 export type Caller =
   | { kind: "page" }
   | { kind: "cli"; sessionId?: string }
-  | { kind: "http"; sessionId?: string };
+  | { kind: "http"; sessionId?: string }
+  | { kind: "timer"; timerKey: string; fireId: string; dueAt: number; lateMs: number; origin?: Origin }
+  | { kind: "session-callback"; sessionId: string; origin?: Origin };
 
 export type CallErrorCode = "not-found" | "failed" | "timeout" | "worker-stopped" | "backpressure" | "unstable" | "load-error";
 

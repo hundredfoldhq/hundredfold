@@ -1,6 +1,7 @@
 // Cutting a session's turn short. A leaf module: the stop route, the board walk
 // and the stop's own bookkeeping (`session-stop.ts`) all reach it, and none of
 // them may pull `api.ts` in behind it.
+import { appSessionFailed } from "../apps/side-session-hook.js";
 import type { Engine, Session } from "../shared/types.js";
 import { isInterruptibleEngine, mayHaveTypedTurn } from "../shared/types.js";
 import { isBackgroundTasksSource, type BackgroundTaskWait } from "../shared/session-waits.js";
@@ -41,6 +42,8 @@ export function killSessionEngines(context: ApiContext, session: Session, reason
   }
   // Reached for a terminal only on delete: /stop and /reset refuse terminals.
   context.terminalEngine?.forget(session.id);
+  // Every caller ends the session's work on purpose: a stop, a reset, a deletion. An app waiting on it hears so.
+  appSessionFailed(session, reason);
 }
 
 /** Stop a session's turn the way `POST /api/sessions/:id/stop` does: kill its

@@ -280,16 +280,18 @@ The function named is called with the payload and `ctx.caller.kind === 'timer'`.
 - **Delivery is at least once.** If the gateway stops while the function runs, it is called again after start with the same `ctx.caller.fireId`. Make its effects safe to repeat.
 - A timer overdue at start, or when the app is turned back on, fires with `ctx.caller.lateMs` set.
 - A key replaces any armed timer with the same key. Without one, the gateway makes one up and returns it.
+- `list()` gives the timers still to fire. One that was interrupted and waits to fire again is marked `interrupted: true`, and can share its key with an armed one: one `cancel(key)` removes both, and `at` or `after` with that key replaces both. A call that is running is not listed, and finishes whatever you cancel.
 - `ctx.caller.origin` is whoever's call set the timer, so the function can message the session that asked.
 - A function that throws is not retried: the firing is done, and the error goes to the log and the app's row in Settings.
 - An app may have 100 armed timers.
+- A payload is capped at 256 KB of JSON: `at` and `after` reject past it.
 
 ---
 
 ## Sessions
 
 ```ts
-// Say something into a session, as if a person had typed it. Voice sessions speak it.
+// Say something into a session. It starts a turn as a person's message would, and voice sessions speak the answer.
 const sent = await ctx.sessions.message(sessionId, 'Timer finished.')
 if (!sent.delivered) ctx.log(sent.reason)          // 'ended' or 'not-found'
 
@@ -298,6 +300,12 @@ await ctx.sessions.start({ preset: 'quick', prompt, callback: 'swapReady', paylo
 ```
 
 `preset: 'quick'` uses a short system prompt, no tools and a small fast model (`apps.sessions.quickModel`), and is archived after its callback; on an engine that cannot drop tools it is a plain session. `preset: 'agent'` is a normal session, with `employee` and `model` if you give them. The callback receives a `SideSessionResult`: `{ sessionId, ok, answer?, error?, payload }`.
+
+A side session's `prompt` and `payload` are each capped at 256 KB, and `start` rejects past it. An answer or error longer than that is cut, and ends with a line saying so.
+
+A message is never taken for the operator's own words: the agent and the chat are told which app sent it.
+
+**The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later. A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed, and the callback gets `ok: false`.
 
 ---
 
@@ -413,7 +421,7 @@ hundredfold app <id> help                          the app's skill, then each fu
 hundredfold app <id> <fn> [--flag value ...]       call a function; prints its result as JSON
 hundredfold app <id> <fn> --json '{"id":"a1b2"}'   the same, with the input given whole
 hundredfold app <id> state [key]                   print shared data
-hundredfold app <id> timers                        list armed timers
+hundredfold app <id> timers                        list timers still to fire
 hundredfold app check <path-or-id> [--json]        compile, type-check and lint; does not enable the app
 hundredfold app enable <id> | disable <id>         turn an app on or off
 hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]
