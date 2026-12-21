@@ -438,7 +438,7 @@ The lint rules, all under `hundredfold-app/`:
 | `server-shape` | a `server` that is not an object of functions, or a member taking more than an input and `ctx` |
 | `timer-function-exists` | `ctx.timers.at`, `ctx.timers.after` or a side session's `callback` naming a function `server` does not have |
 | `no-server-import` | browser code importing a `.server` file |
-| `no-gateway-fetch` | `fetch`, `WebSocket` or `EventSource` to the gateway's own `/api/` |
+| `no-gateway-fetch` | `fetch`, `WebSocket` or `EventSource` to the gateway's own `/api/`: a relative `/api/` path, `location.origin`, or a loopback address on the gateway's port |
 | `no-internal-in-browser` | the page calling `server.fn` where `fn` is `internal(...)` |
 | `server-call-needs-ctx` | gateway code calling `server.fn(input)` without `ctx` |
 | `no-top-level-effects` | a call at the top level of the entry or any file the page can load, other than `shared.*(...)` and `internal(...)` |

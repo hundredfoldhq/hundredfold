@@ -4,7 +4,7 @@ import { buildApp, type BuildProblem, type BuiltApp } from "./build.js";
 import type { AppDescription } from "./describe.js";
 import { APP_ID_PATTERN, ENTRY_FILES, validateAppId } from "./discovery.js";
 import { APPS_DIR } from "./paths.js";
-import { LINT, TYPE_CHECK, findTool, lintApp, typeCheckApp, type PartResult, type Problem, type ToolFinder } from "./check-tools.js";
+import { LINT, TYPE_CHECK, findTool, guarded, lintApp, typeCheckApp, type PartResult, type Problem, type ToolFinder } from "./check-tools.js";
 
 /**
  * `hundredfold app check <path-or-id>`: compile both halves, type-check and lint, and say what the app is, without enabling
@@ -139,7 +139,7 @@ export async function runAppCheck(pathOrId: string, options: CheckOptions = {}):
   if (!outcome.ok) return failure(outcome.problem, json);
   // One after the other: both tools use every core they are given, and the host is shared.
   const find = options.findTool ?? findTool;
-  const types = await typeCheckApp(dir, entryName, find);
-  const lint = await lintApp(dir, entryName, outcome.app.description, find);
+  const types = await guarded("tsc", () => typeCheckApp(dir, entryName, find));
+  const lint = await guarded("oxlint", () => lintApp(dir, entryName, outcome.app.description, find));
   return report(outcome.app, gather([[LINT, lint], [TYPE_CHECK, types]]), json);
 }

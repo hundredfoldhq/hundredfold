@@ -171,6 +171,31 @@ export default function Page() { return <Row count={server.start({ id: "a" })} /
     }
   });
 
+  it("does not hold a .server file's node: code against the app when @types/node is not installed", async () => {
+    const files = {
+      "app.ts": `export const server = { async a() { return 1 } }\n`,
+      "web.server.ts": `import { createServer } from 'node:http'
+const listener = createServer((req, res) => res.end(req.url))
+listener.on('error', (err) => console.log(err.message))
+export const port = process.env.APP_PORT
+`,
+      "ui/f.ts": `export const f = (a) => a\n`,
+    };
+    const hidden = (name: string) => (name === "@types/node" ? null : findTool(name));
+    const found = JSON.parse((await runAppCheck(folder(files), { json: true, findTool: hidden })).output) as { errors: Array<{ file: string; rule: string }> };
+    // The browser file's own mistake is still found; the gateway file's Node code is not the app's fault.
+    expect(found.errors.map(({ file, rule }) => `${file} ${rule}`)).toEqual(["ui/f.ts TS7006"]);
+    const withTypes = JSON.parse((await runAppCheck(folder(files), { json: true })).output) as { errors: Array<{ file: string; rule: string }> };
+    expect(withTypes.errors.map(({ file, rule }) => `${file} ${rule}`)).toEqual(["ui/f.ts TS7006"]);
+  });
+
+  it("passes the meal prep example without @types/node too", async () => {
+    const hidden = (name: string) => (name === "@types/node" ? null : findTool(name));
+    const result = await runAppCheck(EXAMPLE, { findTool: hidden });
+    expect(result.output.split("\n").pop()).toBe("0 errors");
+    expect(result.exitCode).toBe(0);
+  });
+
   it("reports a page that reaches a gateway-only file as an error with the chain, and --json parses", async () => {
     const dir = folder({
       "app.tsx": `import { print } from "./printer.server"\nexport default function Page() { return <div>{print()}</div> }`,

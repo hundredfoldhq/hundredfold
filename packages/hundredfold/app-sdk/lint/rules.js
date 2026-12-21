@@ -6,7 +6,7 @@
  * arrives as the rule's options from `hundredfold app check`; without them a rule judges what the file itself says.
  */
 import {
-  OPTIONS_SCHEMA, isEntry, isServerFile, keyName, regionFinder, sdkNames, serverDeclarator, serverFunctions, stringValue, unwrap,
+  OPTIONS_SCHEMA, isEntry, isServerFile, isLocallyBound, keyName, optionsOf, regionFinder, sdkNames, serverDeclarator, serverFunctions, stringValue, unwrap,
 } from "./helpers.js";
 
 const rule = (create) => ({ meta: { schema: OPTIONS_SCHEMA }, create });
@@ -27,6 +27,7 @@ function onSharedCall(context, visit) {
       const { callee } = node;
       if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier") return;
       if (!names.has(callee.object.name) || !SHARED_KINDS.has(callee.property.name)) return;
+      if (isLocallyBound(context, node, callee.object.name)) return;
       visit(node, callee.property.name);
     },
   };
@@ -118,14 +119,18 @@ const timerFunctionExists = rule((context) => {
 /** A `server` function's own `server.x(input)` is the page's stub; gateway code has to pass `ctx`, or use `ctx.server.x`. */
 const serverCallNeedsCtx = rule((context) => {
   let region;
+  let names;
   return {
     Program(program) {
       region = regionFinder(context, program);
+      names = serverFunctions(context, program).names;
     },
     CallExpression(node) {
       const { callee } = node;
       if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier" || callee.object.name !== "server") return;
-      if (node.arguments.length >= 2 || region(node) !== "gateway") return;
+      // Only the app's own functions: `server` is also what a Node HTTP server is called. Without the names, no judgment.
+      if (node.arguments.length >= 2 || !names?.has(callee.property.name) || region(node) !== "gateway") return;
+      if (isLocallyBound(context, node, "server")) return;
       context.report({ node, message: `gateway code calls server.${callee.property.name}(input) without ctx; pass ctx as the second argument, or call ctx.server.${callee.property.name}(input)` });
     },
   };
@@ -141,7 +146,7 @@ const noInternalInBrowser = rule((context) => {
     },
     MemberExpression(node) {
       if (node.computed || node.object.type !== "Identifier" || node.object.name !== "server" || !internal.has(node.property.name)) return;
-      if (region(node) !== "browser") return;
+      if (region(node) !== "browser" || isLocallyBound(context, node, "server")) return;
       context.report({ node: node.property, message: `server.${node.property.name} is internal: the page has no stub for it, and the call route refuses it` });
     },
   };
@@ -174,6 +179,7 @@ const noServerImport = rule((context) => {
     },
     ImportDeclaration(node) {
       if (node.importKind === "type" || !isServerSpecifier(node.source)) return;
+      if (node.specifiers.length > 0 && node.specifiers.every((specifier) => specifier.importKind === "type")) return;
       if (!entry) return tell(node, node.source.value);
       for (const specifier of node.specifiers) if (specifier.importKind !== "type") bound.set(specifier.local.name, node);
     },
@@ -205,7 +211,8 @@ function leadingText(node) {
   return node.type === "BinaryExpression" && node.operator === "+" ? leadingText(node.left) : null;
 }
 
-const GATEWAY_API = /^(?:(?:https?|wss?):\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?)?\/api\//;
+const GATEWAY_API = /^\/api\//;
+const LOOPBACK_API = /^(?:https?|wss?):\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)\/api\//;
 const ORIGIN = /^(?:(?:window|globalThis|self)\.)?location\.(?:origin|host)$/;
 const REQUESTERS = new Set(["fetch", "WebSocket", "EventSource", "Request"]);
 
@@ -214,6 +221,9 @@ const noGatewayFetch = rule((context) => {
   const addressesGateway = (argument) => {
     const text = leadingText(argument);
     if (text !== null && GATEWAY_API.test(text)) return true;
+    // Another local service's `/api/` is the app's business; only the gateway's own port is the gateway.
+    const port = LOOPBACK_API.exec(text ?? "")?.[1];
+    if (port !== undefined && Number(port) === optionsOf(context).gatewayPort) return true;
     const template = unwrap(argument);
     if (template?.type !== "TemplateLiteral" || template.quasis[0].value.cooked !== "") return false;
     const first = template.expressions[0];

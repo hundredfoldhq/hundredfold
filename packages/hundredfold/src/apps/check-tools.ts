@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { loadConfig } from "../shared/config.js";
 import type { AppDescription } from "./describe.js";
 import type { WrappedEntry } from "../../app-sdk/wrap-server.js";
 
@@ -31,9 +32,21 @@ export type PartResult = { problems: Problem[] } | { skipped: string };
 export const TYPE_CHECK = "type-check";
 export const LINT = "lint";
 const TOOL_RULE = "hundredfold-app/tool";
+const SERVER_FILE = /\.server\.[cm]?[jt]sx?$/;
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const COPIED_FILE = /\.(?:[cm]?[jt]sx?|json)$/;
 const MAX_OUTPUT = 64 * 1024 * 1024;
+/** A tool that has not answered by now is stuck; it is killed and reported, not waited for. */
+const TOOL_TIMEOUT_MS = 120_000;
+
+/** A part that threw while setting up (a missing SDK folder, a full disk) is a failed check, never an escaping rejection. */
+export async function guarded(tool: string, part: () => Promise<PartResult>): Promise<PartResult> {
+  try {
+    return await part();
+  } catch (error) {
+    return toolFailure(tool, (error as Error).message);
+  }
+}
 
 // --- Where things are ------------------------------------------------------------------------------------------------
 
@@ -99,8 +112,17 @@ function toolFailure(what: string, detail: string): PartResult {
 
 // --- Type-check ------------------------------------------------------------------------------------------------------
 
-/** Without `@types/node` a `.server` file's `node:` imports cannot resolve; those are the tool's gap, not the app's. */
-const NODE_TYPES_GAP = /^TS(?:2307: Cannot find module 'node:|2580|2591|2503): ?/;
+/** Without `@types/node` a `node:` import and the Node globals cannot resolve; those are the tool's gap, not the app's. */
+const NODE_TYPES_GAP = /^TS(?:2307: Cannot find module 'node:|2580|2591|2503)/;
+/** What an `any` from an unresolved module causes in a callback written against it: not the app's mistake either. */
+const IMPLICIT_ANY = /^TS(?:7005|7006|7031|7034)$/;
+const NODE_FALLBACK = "node-fallback.d.ts";
+/** With no Node types, every `node:` module is `any`, so a `.server` file still compiles. */
+const NODE_FALLBACK_SOURCE = 'declare module "node:*"\n';
+
+function isNodeTypesGap(problem: Problem & { code: string }): boolean {
+  return NODE_TYPES_GAP.test(`${problem.code}: ${problem.message}`) || (IMPLICIT_ANY.test(problem.code) && SERVER_FILE.test(problem.file));
+}
 
 function parseTsc(output: string): Array<Problem & { code: string }> {
   return [...output.matchAll(/^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/gm)].map((match) => ({
@@ -157,7 +179,7 @@ function tsconfigFor({ sdk, reactTypes, nodeTypes }: TypeTools): object {
         "react/jsx-runtime": [path.join(reactTypes, "jsx-runtime.d.ts")],
       },
     },
-    include: ["app"],
+    include: ["app", ...(nodeTypes ? [] : [NODE_FALLBACK])],
     exclude: ["app/node_modules"],
   };
 }
@@ -165,7 +187,7 @@ function tsconfigFor({ sdk, reactTypes, nodeTypes }: TypeTools): object {
 /** `tsc`'s own output, or what it said when it failed to run. */
 async function runTsc(typescript: string, cwd: string): Promise<{ stdout: string; failed: string }> {
   try {
-    const { stdout } = await run(process.execPath, [path.join(typescript, "bin", "tsc"), "-p", "tsconfig.json", "--pretty", "false"], { cwd, maxBuffer: MAX_OUTPUT });
+    const { stdout } = await run(process.execPath, [path.join(typescript, "bin", "tsc"), "-p", "tsconfig.json", "--pretty", "false"], { cwd, maxBuffer: MAX_OUTPUT, timeout: TOOL_TIMEOUT_MS });
     return { stdout, failed: "" };
   } catch (error) {
     // Exit 2 is "found problems" and still prints them; a failure to run prints nothing located.
@@ -192,13 +214,14 @@ export async function typeCheckApp(dir: string, entryName: string, find: ToolFin
     const wrapped = wrapServerForCheck(fs.readFileSync(path.join(dir, entryName), "utf8"), entryName);
     stageCopy(dir, entryName, path.join(scratch, "app"), wrapped);
     fs.writeFileSync(path.join(scratch, "tsconfig.json"), JSON.stringify(tsconfigFor({ sdk: sdkDir(), reactTypes, nodeTypes })));
+    if (!nodeTypes) fs.writeFileSync(path.join(scratch, NODE_FALLBACK), NODE_FALLBACK_SOURCE);
 
     const { stdout, failed } = await runTsc(typescript, scratch);
     const reported = parseTsc(stdout);
     // A launch or configuration failure prints nothing located, and must not read as a clean check.
     if (failed && reported.length === 0) return toolFailure("tsc", stdout || failed);
     const problems = reported
-      .filter((problem) => nodeTypes || !NODE_TYPES_GAP.test(`${problem.code}: ${problem.message}`))
+      .filter((problem) => nodeTypes || !isNodeTypesGap(problem))
       .map((problem): Problem => {
         const inApp = { ...problem, file: problem.file.replace(/^app\//, "") };
         const local = wrapped ? unwrapDiagnostic(inApp, wrapped) : inApp;
@@ -219,6 +242,17 @@ export interface LintOptions {
   /** Every server function's name, and the internal ones. Without them a rule reads the file's own `server`. */
   functions?: string[];
   internal?: string[];
+  /** The gateway's own port: a loopback address on it is the gateway, on any other port it is some other service. */
+  gatewayPort?: number;
+}
+
+/** The port this instance's gateway listens on, or undefined when there is no readable config. */
+function gatewayPort(): number | undefined {
+  try {
+    return loadConfig().gateway.port;
+  } catch {
+    return undefined;
+  }
 }
 
 export function lintApp(dir: string, entryName: string, description: AppDescription, find: ToolFinder = findTool): Promise<PartResult> {
@@ -228,6 +262,7 @@ export function lintApp(dir: string, entryName: string, description: AppDescript
       entry: path.join(dir, entryName),
       functions: description.functions.map((fn) => fn.name),
       internal: description.functions.filter((fn) => fn.internal).map((fn) => fn.name),
+      gatewayPort: gatewayPort(),
     },
     find,
   );
@@ -257,7 +292,7 @@ export async function lintFiles(dir: string, options: LintOptions, find: ToolFin
     let stdout = "";
     let failed = "";
     try {
-      stdout = (await run(process.execPath, [path.join(oxlint, "bin", "oxlint"), "-c", config, "--format", "json", "--threads", "2", ...files], { cwd: dir, maxBuffer: MAX_OUTPUT })).stdout;
+      stdout = (await run(process.execPath, [path.join(oxlint, "bin", "oxlint"), "-c", config, "--format", "json", "--threads", "2", ...files], { cwd: dir, maxBuffer: MAX_OUTPUT, timeout: TOOL_TIMEOUT_MS })).stdout;
     } catch (error) {
       // Exit 1 is "found problems" and still prints the report; anything else without one is a failure to run.
       const result = error as { stdout?: string; stderr?: string; message: string };

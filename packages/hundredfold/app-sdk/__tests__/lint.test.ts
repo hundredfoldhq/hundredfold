@@ -32,6 +32,13 @@ export const c = shared.value() ${BAD}
 export const b = shared.map(\`freezer\`)
 export const c = shared.value('session', { startedAt: null })
 `,
+      // Another file's own variable, called `shared`, is not the SDK's.
+      "ui/Badges.tsx": `import { Badge } from '@hundredfold/app'
+export function Badges({ items }: { items: string[] }) {
+  const shared = items.filter(Boolean)
+  return <>{shared.map((item) => <Badge key={item}>{item}</Badge>)}</>
+}
+`,
     },
   },
   "shared-key-unique": {
@@ -128,6 +135,8 @@ export const background = { async start() { return reachable() } }
 export default function Page(props: { state: State }) { return <div>{label(props.state)}</div> }
 `,
       "ui/label.ts": `import type { State } from '../printer.server'
+import { type State as Again } from '../printer.server'
+export const again = (state: Again) => state
 export const label = (state: State) => String(state)
 `,
       "printer.server.ts": `import { other } from './other.server'
@@ -138,12 +147,13 @@ export const reachable = () => other
     },
   },
   "no-gateway-fetch": {
+    options: { gatewayPort: 4321 },
     bad: {
       "app.tsx": `export async function load(id: string) {
   await fetch('/api/apps') ${BAD}
   await fetch(\`/api/apps/\${id}/call/x\`) ${BAD}
   await fetch('/api/' + id) ${BAD}
-  await fetch('http://localhost:7777/api/sessions') ${BAD}
+  await fetch('http://localhost:4321/api/sessions') ${BAD}
   await window.fetch('/api/config') ${BAD}
   await fetch(\`\${location.origin}/api/todos\`) ${BAD}
   new WebSocket('/api/apps/x/shared') ${BAD}
@@ -156,6 +166,8 @@ export const reachable = () => other
   await fetch(printer)
   await fetch(\`\${printer}/api/status\`)
   await fetch('https://example.com/api/v1/recipes')
+  await fetch('http://localhost:8123/api/states')
+  await fetch('http://127.0.0.1:9000/api/x')
   await fetch('/assets/list.json')
   await fetch(\`/files/\${id}\`)
   new WebSocket('wss://example.com/api/feed')
@@ -194,6 +206,7 @@ export default function Page() { return <button onClick={() => server.start({ id
     options: { functions: ["run", "start", "stepDone"], internal: ["stepDone"] },
   },
   "server-call-needs-ctx": {
+    options: { functions: ["one", "two", "three"] },
     bad: {
       "app.tsx": `export const server = {
   async one(input: { id: string }) { return input.id },
@@ -215,6 +228,17 @@ export const again = () => server.one({ id: 'a' }) ${BAD}
 }
 export const commands = [{ id: 'x', title: 'X', run: () => server.one({ id: 'a' }) }]
 export default function Page() { return <button onClick={() => server.one({ id: 'a' })}>x</button> }
+`,
+      // A Node server is called `server` too, and so is a variable of a server function's own.
+      "printer.server.ts": `import { createServer } from 'node:http'
+const server = createServer()
+server.listen(8080)
+export const stop = () => server.close()
+`,
+      "local.server.ts": `export async function again(input: { id: string }) {
+  const server = { one: (value: { id: string }) => value }
+  return server.one(input)
+}
 `,
     },
   },
@@ -288,6 +312,12 @@ describe("hundredfold-app lint rules", { timeout: 60_000 }, () => {
     const source = "export async function arm(ctx: any) { await ctx.timers.after(1, 'stepDone') }\n";
     expect(await problemsOf("timer-function-exists", { "helper.ts": source })).toEqual([]);
     expect(await problemsOf("timer-function-exists", { "helper.ts": source }, { functions: ["other"] })).toHaveLength(1);
+  });
+
+  it("judges a snippet with no SDK import by the SDK's own names, and a file that imports others by what it imports", async () => {
+    const snippet = "const key = 'a'\nexport const a = shared.list(key)\n";
+    expect(await problemsOf("shared-key-literal", { "app.tsx": snippet })).toHaveLength(1);
+    expect(await problemsOf("shared-key-literal", { "app.tsx": `import { Badge } from '@hundredfold/app'\nexport const B = Badge\n${snippet}` })).toEqual([]);
   });
 
   it("takes the entry from its option, so a nested app.tsx is a browser file", async () => {

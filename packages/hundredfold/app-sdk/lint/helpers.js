@@ -57,17 +57,29 @@ export function keyName(property) {
   return key.type === "Literal" ? String(key.value) : null;
 }
 
-/** The local names a program imports `imported` from the SDK as. With no such import, the SDK's own name stands, so that
- *  a snippet without its imports is still judged. */
+/** The local names a program imports `imported` from the SDK as. A file that imports nothing from the SDK is a snippet
+ *  without its imports, and is judged by the SDK's own names; a file that imports from it and not this name has none. */
 export function sdkNames(program, imported) {
   const names = new Set();
+  let imports = false;
   for (const statement of program.body) {
     if (statement.type !== "ImportDeclaration" || statement.source.value !== SDK) continue;
+    imports = true;
     for (const specifier of statement.specifiers) {
       if (specifier.type === "ImportSpecifier" && (specifier.imported.name ?? specifier.imported.value) === imported) names.add(specifier.local.name);
     }
   }
-  return names.size > 0 ? names : new Set([imported]);
+  return imports || names.size > 0 ? names : new Set([imported]);
+}
+
+/** Whether `name` at `node` is bound by a function or block around it, not at the top of the file: such a name is the
+ *  author's own variable, whatever it is called. */
+export function isLocallyBound(context, node, name) {
+  for (let scope = context.sourceCode.getScope(node); scope; scope = scope.upper) {
+    if (scope.type === "module" || scope.type === "global") return false;
+    if (scope.set?.has(name)) return true;
+  }
+  return false;
 }
 
 /** `export const server = { ... }` in the entry: the declarator, or null. */
