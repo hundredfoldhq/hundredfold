@@ -55,16 +55,21 @@ function resultText(detail: ToolDetail): string {
   return `${clipToBytes(output, max / 2)} ${end}`;
 }
 
-export function toolTranscriptLine(message: SessionMessage): string {
-  const detail = message.meta?.["tool"] as ToolDetail | undefined;
-  const about = [
-    message.toolCall,
-    message.meta?.["sidechain"] === true ? "by a sub-agent" : "",
-    detail?.isError ? "failed" : "",
+/** The tool's name, with what a reader has to know of the call before its input. */
+function callLabel(message: SessionMessage, failed: boolean): string {
+  const notes = [
+    message.meta?.["sidechain"] === true && "by a sub-agent",
+    failed && "failed",
     // The writer settles a call whose result arrived to "Used <tool>".
-    message.content.startsWith("Using ") ? "no result recorded" : "",
-  ].filter(Boolean).join(", ");
-  const input = detail?.input ? ` ${inputText(detail.input)}` : "";
-  const result = detail ? resultText(detail) : "";
-  return clipToBytes(`TOOL CALL (${about}):${input}${result ? ` RESULT: ${JSON.stringify(result)}` : ""}`, LINE_MAX_BYTES);
+    message.content.startsWith("Using ") && "no result recorded",
+  ];
+  return [message.toolCall, ...notes.filter(Boolean)].join(", ");
+}
+
+export function toolTranscriptLine(message: SessionMessage): string {
+  const detail = (message.meta?.["tool"] ?? {}) as ToolDetail;
+  const input = detail.input ? ` ${inputText(detail.input)}` : "";
+  const output = resultText(detail);
+  const result = output ? ` RESULT: ${JSON.stringify(output)}` : "";
+  return clipToBytes(`TOOL CALL (${callLabel(message, detail.isError === true)}):${input}${result}`, LINE_MAX_BYTES);
 }
