@@ -96,10 +96,10 @@ describe("the gateway's side of the reading", () => {
     expect(snapshot.windows?.[0]?.usedPercent).toBe(64);
 
     const commands = d.ran.map((call) => call.command);
-    expect(commands).toContain(`CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' auth status`);
+    expect(commands).toContain(`env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' auth status`);
     const usageCall = d.ran.find((call) => call.stdin)!;
     expect(usageCall.destination).toBe("ops@studio");
-    expect(usageCall.command).toContain(`CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' '-p' '--input-format' 'stream-json' '--output-format' 'stream-json' '--verbose' '--no-session-persistence'`);
+    expect(usageCall.command).toContain(`env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' '-p' '--input-format' 'stream-json' '--output-format' 'stream-json' '--verbose' '--no-session-persistence' '--strict-mcp-config' '--settings' '{"disableAllHooks":true}'`);
     expect(usageCall.command).not.toContain("--bare");
     expect(JSON.parse(usageCall.stdin!)).toMatchObject({ type: "control_request", request: { subtype: "get_usage" } });
     // Nothing the gateway runs on the host reads, prints or handles a credential.
@@ -111,11 +111,22 @@ describe("the gateway's side of the reading", () => {
     expect(d.ran.every((call) => !call.stdin || !/token|credential/i.test(call.stdin))).toBe(true);
   });
 
-  it("runs the host's CLI in a scratch directory it removes, so no session is created in the host's own", async () => {
+  it("runs the host's CLI in a scratch directory it removes, and ends it on the host after 25 seconds, whatever the ssh client does", async () => {
     const d = deps();
     await readRemoteAccountUsage(ACCOUNT, d);
     const command = d.ran.find((call) => call.stdin)!.command;
-    expect(command).toMatch(/^d=\$\(mktemp -d\) \|\| exit 1; cd "\$d" \|\| exit 1; .*; rc=\$\?; cd \/; rm -rf "\$d"; exit \$rc$/);
+    const parts = command.split("; ");
+    expect(parts.slice(0, 3)).toEqual(['d=$(mktemp -d) || exit 1', 'cd "$d" || exit 1', 'exec 3<&0']);
+    // The request stays on fd 3 for the background CLI, which would otherwise read /dev/null.
+    expect(parts[3]).toMatch(/^env .* <&3 3<&- & p=\$!$/);
+    expect(parts.slice(4)).toEqual(['exec 3<&-', '(sleep 25', 'kill $p', 'sleep 1', 'kill -9 $p) >/dev/null 2>&1 & w=$!', 'wait $p', 'rc=$?', 'kill $w 2>/dev/null', 'cd /', 'rm -rf "$d"', 'exit $rc']);
+  });
+
+  it("starts the CLI as the host's default login with the host's own config dir unset when none is configured", async () => {
+    const d = deps();
+    await readRemoteAccountUsage({ ...ACCOUNT, remote: { destination: "ops@studio", configDir: undefined } } as never, d);
+    const command = d.ran.find((call) => call.stdin)!.command;
+    expect(command).toContain("env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u CLAUDE_CONFIG_DIR '/usr/local/bin/claude'");
   });
 
   it("clears the account's health record when the reading shows headroom, as the board-walk tick reads it", async () => {
@@ -196,7 +207,7 @@ describe("the gateway's side of the reading", () => {
       ["7d Fable", 2, "2026-12-21T20:00:00.000Z"],
     ]);
     const text = d.ran.find((call) => call.command.includes("/usage"))!;
-    expect(text.command).toContain(`CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' '-p' '/usage' '--output-format' 'json' '--no-session-persistence'`);
+    expect(text.command).toContain(`env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL CLAUDE_CONFIG_DIR='/home/ops/.claude-work' '/usr/local/bin/claude' '-p' '/usage' '--output-format' 'json' '--no-session-persistence' '--strict-mcp-config' '--settings' '{"disableAllHooks":true}'`);
   });
 
   it("answers a remote account's backoff reset from its last reading", async () => {
@@ -206,34 +217,54 @@ describe("the gateway's side of the reading", () => {
   });
 
   describe.skipIf(process.platform === "win32")("the real command line, run through sh against a stand-in CLI", () => {
-    it("starts the CLI under the account's config dir in a scratch directory, and removes the directory", async () => {
+    /** The host's login shell exports another account's token, an API key and a config dir of its own. */
+    const hostEnv = { PATH: process.env.PATH, CLAUDE_CODE_OAUTH_TOKEN: "other-accounts-token", ANTHROPIC_API_KEY: "key", ANTHROPIC_BASE_URL: "http://elsewhere.test", CLAUDE_CONFIG_DIR: "/the/hosts/own/dir" };
+
+    function ssh(env: NodeJS.ProcessEnv) {
+      return (_destination: string, args: string[], opts?: { stdin?: string }) => new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+        const child = spawn("sh", ["-c", args.join(" ")], { env, stdio: ["pipe", "pipe", "pipe"] });
+        let stdout = "";
+        child.stdout.on("data", (d) => { stdout += String(d); });
+        child.on("close", (code) => resolve({ code, stdout, stderr: "" }));
+        child.stdin.end(opts?.stdin ?? "");
+      });
+    }
+
+    async function readThroughSh(account: typeof ACCOUNT, fake: ReturnType<typeof installFakeClaude>) {
+      return readRemoteAccountUsage(account, { probe: async () => true, facts: async () => ({ ...facts, claudeBin: fake.bin }), run: ssh(hostEnv), now: () => Date.now() });
+    }
+
+    it("starts the CLI under the account's config dir, as no other login, in a scratch directory it removes", async () => {
       const fake = installFakeClaude({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } }, authStatus: { subscriptionType: "max" } });
       const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-remote-config-"));
       try {
-        const account = { ...ACCOUNT, remote: { destination: "ops@studio", configDir } };
-        const run = (_destination: string, args: string[], opts?: { stdin?: string }) => new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-          const child = spawn("sh", ["-c", args.join(" ")], { env: { PATH: process.env.PATH }, stdio: ["pipe", "pipe", "pipe"] });
-          let stdout = "";
-          child.stdout.on("data", (d) => { stdout += String(d); });
-          child.on("close", (code) => resolve({ code, stdout, stderr: "" }));
-          child.stdin.end(opts?.stdin ?? "");
-        });
-
-        const { snapshot } = await readRemoteAccountUsage(account, {
-          probe: async () => true,
-          facts: async () => ({ ...facts, claudeBin: fake.bin }),
-          run,
-          now: () => Date.now(),
-        });
+        const { snapshot } = await readThroughSh({ ...ACCOUNT, remote: { destination: "ops@studio", configDir } }, fake);
 
         expect(snapshot.windows?.map((window) => [window.name, window.usedPercent])).toEqual([["5h", 29], ["7d", 90], ["7d Fable", 2]]);
-        const [usageLaunch] = fake.launches().filter((launch) => launch.request);
-        expect(usageLaunch!.configDir).toBe(configDir);
-        expect(usageLaunch!.cwd).not.toBe(process.cwd());
-        expect(fs.existsSync(usageLaunch!.cwd)).toBe(false);
+        const launches = fake.launches();
+        const usageLaunch = launches.find((launch) => launch.request)!;
+        expect(usageLaunch.configDir).toBe(configDir);
+        expect(usageLaunch.oauthEnv).toBeNull();
+        expect(usageLaunch.anthropicEnv).toEqual([]);
+        // The plan is read as that login too.
+        expect(launches.filter((launch) => launch.argv[0] === "auth").every((launch) => launch.configDir === configDir && launch.oauthEnv === null)).toBe(true);
+        expect(usageLaunch.cwd).not.toBe(process.cwd());
+        expect(fs.existsSync(usageLaunch.cwd)).toBe(false);
       } finally {
         removeFakeClaude(fake);
         fs.rmSync(configDir, { recursive: true, force: true });
+      }
+    });
+
+    it("reads the host's default login, not whichever config dir its shell exports, when none is configured", async () => {
+      const fake = installFakeClaude({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } }, authStatus: { subscriptionType: "max" } });
+      try {
+        await readThroughSh({ ...ACCOUNT, remote: { destination: "ops@studio", configDir: undefined } } as never, fake);
+        const usageLaunch = fake.launches().find((launch) => launch.request)!;
+        expect(usageLaunch.configDir).toBeNull();
+        expect(usageLaunch.oauthEnv).toBeNull();
+      } finally {
+        removeFakeClaude(fake);
       }
     });
   });

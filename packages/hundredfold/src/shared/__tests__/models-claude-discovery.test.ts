@@ -58,24 +58,40 @@ beforeEach(() => {
 });
 
 describe("refreshClaudeModels", () => {
-  it("reports a catalog the signed-in CLI listed as authenticated, and serves it", async () => {
+  const served = () => getModelRegistry(config).claude.models.map((m) => m.id);
+
+  it("serves a catalog the signed-in CLI listed", async () => {
     hoisted.discovered = { models: [sonnet5], authenticated: true };
-    await expect(refreshClaudeModels(config)).resolves.toBe(true);
-    expect(getModelRegistry(config).claude.models.some((m) => m.id === "claude-sonnet-5")).toBe(true);
+    await refreshClaudeModels(config);
+    expect(served()).toContain("claude-sonnet-5");
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
-  it("serves a catalog from a CLI that reports no account, without calling the login valid", async () => {
-    hoisted.discovered = { models: [sonnet5], authenticated: false };
-    await expect(refreshClaudeModels(config)).resolves.toBe(false);
-    expect(getModelRegistry(config).claude.models.some((m) => m.id === "claude-sonnet-5")).toBe(true);
-    expect(vi.mocked(logger.info).mock.calls.at(-1)?.[0]).toBe("Claude model discovery: the CLI reported no signed-in account");
-  });
-
-  it("asks the CLI at the configured binary, never anything else", async () => {
+  it("asks the CLI at the configured binary, for the windows sessions have reported, never anything else", async () => {
     hoisted.discovered = { models: [sonnet5], authenticated: true };
     await refreshClaudeModels(config);
-    expect(vi.mocked(discoverClaudeModels).mock.calls.at(-1)?.[0]).toMatchObject({ bin: "claude" });
+    expect(vi.mocked(discoverClaudeModels).mock.calls.at(-1)?.[0]).toMatchObject({ bin: "claude", contextWindows: expect.any(Map) });
+  });
+
+  it("serves a first catalog from a CLI that reports no account, and says so", async () => {
+    hoisted.discovered = { models: [sonnet5], authenticated: false };
+    hoisted.status = { state: "refresh-expired" };
+    await refreshClaudeModels(config);
+    expect(served()).toContain("claude-sonnet-5");
+    expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0]).toContain("Claude model discovery reported no signed-in account");
+  });
+
+  it("keeps the fuller catalog it holds when the CLI is then signed out and lists only the aliases", async () => {
+    hoisted.discovered = { models: [sonnet5], authenticated: true };
+    await refreshClaudeModels(config);
+
+    hoisted.discovered = { models: [{ id: "opus", label: "Opus", supportsEffort: true, effortLevels: [] }], authenticated: false };
+    hoisted.status = { state: "missing", path: "/home/h/.claude/.credentials.json" };
+    await refreshClaudeModels(config);
+
+    expect(served()).toContain("claude-sonnet-5");
+    expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0])
+      .toBe("Claude model discovery reported no signed-in account — no Claude credentials at /home/h/.claude/.credentials.json. Run `claude auth login` on this host; keeping the last discovered catalog.");
   });
 
   it("keeps the last catalog and says the CLI will refresh when only the access token has lapsed", async () => {
@@ -83,9 +99,9 @@ describe("refreshClaudeModels", () => {
     await refreshClaudeModels(config);
 
     hoisted.discovered = { models: [] };
-    await expect(refreshClaudeModels(config)).resolves.toBe(false);
+    await refreshClaudeModels(config);
 
-    expect(getModelRegistry(config).claude.models.some((m) => m.id === "claude-sonnet-5")).toBe(true);
+    expect(served()).toContain("claude-sonnet-5");
     expect(logger.warn).not.toHaveBeenCalled();
     expect(vi.mocked(logger.info).mock.calls.at(-1)?.[0])
       .toBe("Claude model discovery returned 0 models — the access token on disk has expired; Claude Code refreshes it on its next launch; keeping the last discovered catalog.");
@@ -93,23 +109,34 @@ describe("refreshClaudeModels", () => {
 
   it("warns, with the fix, when the login is actually gone", async () => {
     hoisted.status = { state: "missing", path: "/home/h/.claude/.credentials.json" };
-    await expect(refreshClaudeModels(config)).resolves.toBe(false);
+    await refreshClaudeModels(config);
     expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0])
       .toBe("Claude model discovery returned 0 models — no Claude credentials at /home/h/.claude/.credentials.json. Run `claude auth login` on this host; falling back to the offline alias catalog.");
   });
 
-  it("serves the offline aliases and says why when the CLI cannot list its models", async () => {
+  it("keeps the last catalog, and says why, when the CLI cannot list its models; serves the aliases when it never had one", async () => {
+    vi.mocked(discoverClaudeModels).mockRejectedValueOnce(new ClaudeCatalogReadError("timeout"));
+    await refreshClaudeModels(config);
+    expect(served()).not.toContain("claude-sonnet-5");
+    expect(served()).toEqual(expect.arrayContaining(["opus", "sonnet", "fable", "haiku"]));
+    expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0]).toBe("Claude model discovery failed: the Claude CLI did not list its models (timeout); using the offline alias catalog.");
+
     hoisted.discovered = { models: [sonnet5], authenticated: true };
     await refreshClaudeModels(config);
-    expect(getModelRegistry(config).claude.models.some((m) => m.id === "claude-sonnet-5")).toBe(true);
+    vi.mocked(discoverClaudeModels).mockRejectedValueOnce(new ClaudeCatalogReadError("exited"));
+    await refreshClaudeModels(config);
 
-    vi.mocked(discoverClaudeModels).mockRejectedValueOnce(new ClaudeCatalogReadError("timeout"));
-    await expect(refreshClaudeModels(config)).resolves.toBe(false);
+    expect(served()).toContain("claude-sonnet-5");
+    expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0]).toBe("Claude model discovery failed: the Claude CLI did not list its models (exited); keeping the last discovered catalog.");
+  });
 
-    const ids = getModelRegistry(config).claude.models.map((m) => m.id);
-    expect(ids).toEqual(expect.arrayContaining(["opus", "sonnet", "fable", "haiku"]));
-    expect(ids).not.toContain("claude-sonnet-5");
-    expect(vi.mocked(logger.warn).mock.calls.at(-1)?.[0]).toBe("Claude model discovery failed: the Claude CLI did not list its models (timeout)");
+  it("shares one CLI start between reads that overlap", async () => {
+    hoisted.discovered = { models: [sonnet5], authenticated: true };
+    vi.mocked(discoverClaudeModels).mockClear();
+    await Promise.all(Array.from({ length: 10 }, () => refreshClaudeModels(config)));
+    expect(discoverClaudeModels).toHaveBeenCalledTimes(1);
+    await refreshClaudeModels(config);
+    expect(discoverClaudeModels).toHaveBeenCalledTimes(2);
   });
 });
 

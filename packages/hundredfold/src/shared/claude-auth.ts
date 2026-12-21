@@ -186,10 +186,11 @@ export function describeZeroModels(status: ClaudeCredentialStatus): { level: "in
 export function logClaudeCatalogShortfall(
   status: ClaudeCredentialStatus,
   keepingCatalog: boolean,
+  headline = "returned 0 models",
 ): void {
   const reading = describeZeroModels(status);
   logger[reading.level](
-    `Claude model discovery returned 0 models — ${reading.text}`
+    `Claude model discovery ${headline} — ${reading.text}`
       + (keepingCatalog ? "; keeping the last discovered catalog." : "; falling back to the offline alias catalog."),
   );
 }

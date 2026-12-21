@@ -49,6 +49,18 @@ describe("a haiku link", () => {
   });
 });
 
+describe("a Claude link naming a model the CLI does not offer but the gateway knows", () => {
+  it("is served: the CLI's picker list is not every id it accepts", () => {
+    setDiscoveredClaudeModelsForTest(CATALOGUE);
+    // claude-sonnet-4-5 and claude-opus-4-5 are priced, so known to be real; an unknown id still is not served.
+    const chain: FallbackChainEntry[] = [{ engine: "claude", model: "claude-sonnet-4-5" }, { engine: "claude", model: "claude-opus-4-5" }, { engine: "claude", model: "claude-opus-9" }];
+    expect(unservedLinkProblems("fallback", chain, registry())).toEqual([
+      'fallback[2]: model "claude-opus-9" is not served by claude, so this link is always skipped (model-not-served)',
+    ]);
+    expect(skipsOf([{ engine: "claude", model: "claude-sonnet-4-5" }, { engine: "claude", model: "claude-opus-9" }])).toEqual([undefined, "model-not-served"]);
+  });
+});
+
 describe("a link naming a model its engine does not serve", () => {
   const chain: FallbackChainEntry[] = [{ engine: "claude", model: "haiku" }, { engine: "claude", model: "claude-haiku-9" }, { engine: "opencode", model: "any/thing" }];
 

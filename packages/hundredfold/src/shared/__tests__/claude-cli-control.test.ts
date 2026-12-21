@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { CLAUDE_CONTROL_ARGS, claudeControlRequest, controlResponseInOutput } from "../claude-cli-control.js";
+import { CLAUDE_CONTROL_ARGS, claudeControlEnv, claudeControlRequest, controlResponseInOutput } from "../claude-cli-control.js";
 import { claudeProfileFromDir } from "../claude-profile.js";
 import { installFakeClaude, processAlive, removeFakeClaude, type FakeClaude } from "./helpers/fake-claude-cli.js";
 
@@ -32,6 +32,11 @@ describe.skipIf(process.platform === "win32")("a one-shot control request to the
     expect(result).toEqual({ ok: true, response: { models: [{ value: "opus" }], marker: 1 } });
     const [launch] = fake.launches();
     expect(launch!.argv).toEqual([...CLAUDE_CONTROL_ARGS]);
+    // Pinned: the read starts no MCP server and runs no hook of the operator's, whatever the config dir holds.
+    expect(launch!.argv).toEqual([
+      "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+      "--strict-mcp-config", "--settings", '{"disableAllHooks":true}',
+    ]);
     expect(launch!.argv).toEqual(expect.arrayContaining(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]));
     // The CLI refuses an OAuth login under --bare, so it is never passed.
     expect(launch!.argv).not.toContain("--bare");
@@ -104,6 +109,19 @@ describe.skipIf(process.platform === "win32")("a one-shot control request to the
       const [inherited, bare] = fake.launches();
       expect(inherited).toMatchObject({ configDir: scratch, oauthEnv: "default-account-token" });
       expect(bare!.configDir).toBeNull();
+    });
+
+    it("never starts the CLI as an API key or a gateway the environment names, for either account", async () => {
+      fake.set({ control: { initialize: {} } });
+      const env = { PATH: process.env.PATH, ANTHROPIC_API_KEY: "key", ANTHROPIC_AUTH_TOKEN: "token", ANTHROPIC_BASE_URL: "http://elsewhere.test" };
+      await claudeControlRequest({ bin: fake.bin, subtype: "initialize", env });
+      await claudeControlRequest({ bin: fake.bin, subtype: "initialize", env, profile: claudeProfileFromDir(scratch) });
+      expect(fake.launches().map((launch) => launch.anthropicEnv)).toEqual([[], []]);
+      for (const name of ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"]) {
+        expect(claudeControlEnv(null, env), name).not.toHaveProperty(name);
+        expect(claudeControlEnv(claudeProfileFromDir(scratch), env), name).not.toHaveProperty(name);
+      }
+      expect(claudeControlEnv(null, env).PATH).toBe(process.env.PATH);
     });
 
     it("runs a named profile under its own CLAUDE_CONFIG_DIR, without the default account's inherited token", async () => {

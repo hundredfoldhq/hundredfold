@@ -34,6 +34,8 @@ export interface FakeClaudeLaunch {
   cwd: string;
   configDir: string | null;
   oauthEnv: string | null;
+  /** The names of the ANTHROPIC_* variables it was given. */
+  anthropicEnv: string[];
   pid: number;
   /** The `control_request` line the CLI was sent on stdin, when it was sent one. */
   request?: Record<string, unknown>;
@@ -57,6 +59,7 @@ const launch = {
   argv, cwd: process.cwd(), pid: process.pid,
   configDir: process.env.CLAUDE_CONFIG_DIR === undefined ? null : process.env.CLAUDE_CONFIG_DIR,
   oauthEnv: process.env.CLAUDE_CODE_OAUTH_TOKEN === undefined ? null : process.env.CLAUDE_CODE_OAUTH_TOKEN,
+  anthropicEnv: Object.keys(process.env).filter((name) => name.startsWith("ANTHROPIC_")),
 };
 const record = (extra) => fs.appendFileSync(path.join(dir, "ledger.jsonl"), JSON.stringify({ ...launch, ...extra }) + "\n");
 const behaviour = scenario.behaviour || "normal";

@@ -1,3 +1,4 @@
+import { isKnownClaudeModelId } from "./model-pricing.js";
 import { readAccountPick } from "../sessions/account-pick-meta.js";
 import { ownClaudeAccountOf, ownClaudeProfile } from "../sessions/session-account.js";
 import { engineAllowedAsSubstitute, sessionSubstituteScope } from "../sessions/substitute-filters.js";
@@ -95,7 +96,9 @@ function scopeSkip(config: HundredfoldConfig, scope: FallbackChainSpec["scope"],
 
 /** A model the link names that the registry, which lists models for the engine, does not serve. */
 function modelNotServed(entry: ModelRegistry[string], link: FallbackLink): boolean {
-  return link.model !== undefined && entry.models.length > 0 && !entry.models.some((model) => model.id === link.model);
+  if (link.model === undefined || entry.models.length === 0 || entry.models.some((model) => model.id === link.model)) return false;
+  // The Claude CLI's list is the models it offers to choose from, not every id it accepts: a model the gateway prices is one it knows to be real.
+  return !(link.engine === "claude" && isKnownClaudeModelId(link.model));
 }
 
 /** Why a link cannot be used by this subject at all, if it cannot; `exhausted` and `tried` are the walk's to say, not this. */

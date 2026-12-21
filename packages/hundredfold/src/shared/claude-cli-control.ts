@@ -52,6 +52,13 @@ export interface ClaudeControlOptions {
   timeoutMs?: number;
 }
 
+/**
+ * What keeps a read from doing the operator's work for them: no MCP server is started and no hook runs, whatever the
+ * config dir under it holds (an unattended read that ran a SessionStart hook, or booted a stdio server, every minute
+ * would be a side effect nobody asked for).
+ */
+const QUIET_ARGS: readonly string[] = ["--strict-mcp-config", "--settings", JSON.stringify({ disableAllHooks: true })];
+
 /** The arguments of the one-shot session. `--no-session-persistence` keeps the read from leaving a transcript behind. */
 export const CLAUDE_CONTROL_ARGS: readonly string[] = [
   "-p",
@@ -59,14 +66,23 @@ export const CLAUDE_CONTROL_ARGS: readonly string[] = [
   "--output-format", "stream-json",
   "--verbose",
   "--no-session-persistence",
+  ...QUIET_ARGS,
 ];
 
-/** The child's environment: the gateway's, with a named profile's own config dir. A profile's read scrubs the inherited
- *  `CLAUDE_CODE_*` (an OAuth token among them), which is the default account's and would read as every account's. */
+/** `claude -p "/usage"`, for a release that does not know the `get_usage` request: a local command, no turn. */
+export const CLAUDE_USAGE_TEXT_ARGS: readonly string[] = ["-p", "/usage", "--output-format", "json", "--no-session-persistence", ...QUIET_ARGS];
+
+/** Variables that make the CLI run as something other than the stored login: sessions strip them too (engines/claude-interactive.ts). */
+export const CLAUDE_ALTERNATE_AUTH_ENV: readonly string[] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"];
+
+/** The child's environment: the gateway's, with a named profile's own config dir, and without the variables that would
+ *  make the CLI report on some other account than the login the read is about. A profile's read also scrubs the
+ *  inherited `CLAUDE_CODE_*` (an OAuth token among them), which is the default account's and would read as every account's. */
 export function claudeControlEnv(profile: ClaudeProfile | undefined, base: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const denyExact = CLAUDE_ALTERNATE_AUTH_ENV;
   return profile
-    ? buildEngineChildEnv(base, { scrubClaudeCode: true, claudeProfile: profile })
-    : buildEngineChildEnv(base);
+    ? buildEngineChildEnv(base, { scrubClaudeCode: true, claudeProfile: profile, denyExact })
+    : buildEngineChildEnv(base, { denyExact });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

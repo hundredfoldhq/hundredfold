@@ -104,6 +104,24 @@ describe("claudeResetsAtSeconds", () => {
     await expect(claudeResetsAtSeconds(NOW_MS)).resolves.toBeUndefined();
   });
 
+  it("waits no longer than the old request did for a CLI that hangs, then answers from the snapshot", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      controlRequest.mockReturnValue(new Promise<ClaudeControlResult>(() => undefined));
+      writeSnapshot(FUTURE);
+      const answer = claudeResetsAtSeconds(NOW_MS);
+      await vi.advanceTimersByTimeAsync(3_499);
+      let settled = false;
+      void answer.then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await answer).toBe(FUTURE);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("still reaches the snapshot after the CLI exchange throws", async () => {
     controlRequest.mockRejectedValue(new Error("spawn failed"));
     writeSnapshot(FUTURE);

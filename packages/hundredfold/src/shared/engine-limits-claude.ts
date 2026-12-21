@@ -19,7 +19,7 @@ import { clearContradictedHealth } from "./engine-health-clear.js";
 import { claudeAccountKey, isAccountSession } from "./engine-account.js";
 import { claudeProfileDirExists, type ClaudeProfile } from "./claude-profile.js";
 import { buildEngineChildEnv } from "./child-env.js";
-import { readClaudeCliUsage } from "./claude-cli-usage.js";
+import { readClaudeCliUsageAt } from "./claude-cli-usage.js";
 import { resolveBin } from "./resolve-bin.js";
 import { statuslineShowsNoFiveHour, windowsFromClaudeUsage } from "./engine-limits-claude-usage.js";
 export { windowsFromClaudeUsage } from "./engine-limits-claude-usage.js";
@@ -223,9 +223,41 @@ export function claudePlanHasNoFiveHour(account: string): boolean {
   return file ? readClaudeStatusline(file)?.noFiveHour === true : false;
 }
 
+interface LiveReading {
+  snap: EngineLimitEngineSnapshot;
+  account: string;
+  accountPlan: string | undefined;
+  windows: EngineLimitWindow[];
+  statusline: ClaudeStatuslineSnapshot | null;
+  readStartedMs: number;
+}
+
+/** The live snapshot of a usage reading, written through to the usage history and to engine health. */
+function recordLiveReading({ snap, account, accountPlan, windows, statusline, readStartedMs }: LiveReading): EngineLimitEngineSnapshot {
+  const live: EngineLimitEngineSnapshot = {
+    ...snap,
+    status: "live",
+    source: "claude cli usage",
+    refreshedAt: new Date(readStartedMs).toISOString(),
+    accountPlan,
+    windows,
+    // Context/cost only ever come from the statusline snapshot (best effort).
+    context: statusline?.context,
+    costUsd: statusline?.costUsd,
+  };
+  // Every caller's reading — the loop's tick, the health refresh, the Limits
+  // page, the CLI — passes through here, so this is where the usage history
+  // the dashboard graphs is kept.
+  recordClaudeUsageSample(live, readStartedMs, usageHistoryPath(account));
+  // The loop's tick reads this account without going through the limits readout,
+  // so a limit that lifted early is cleared here too.
+  clearContradictedHealth(account, live.windows, readStartedMs);
+  return live;
+}
+
 /** One local Claude account's reading: the default profile when `profile` is
  *  null (exactly as before accounts), or a named one (FR-071). */
-export async function collectClaudeLimits(config: HundredfoldConfig, profile: ClaudeProfile = null): Promise<EngineLimitEngineSnapshot> {
+export async function collectClaudeLimits(config: HundredfoldConfig, profile: ClaudeProfile = null, opts: { fresh?: boolean } = {}): Promise<EngineLimitEngineSnapshot> {
   const snap = baseSnapshot(config, "claude");
   if (!snap.available) {
     return { ...snap, status: "unavailable", unsupportedReason: "Claude CLI is not installed." };
@@ -233,40 +265,20 @@ export async function collectClaudeLimits(config: HundredfoldConfig, profile: Cl
 
   const account = claudeAccountKey(profile);
   const latest = claudeSnapshotFile(CLAUDE_LIMITS_DIR, account);
-  // A reading is as old as the moment it was asked for: a limit recorded while the
-  // request was out is newer than what came back, and the reading must not clear it.
-  const readStartedMs = Date.now();
-  const [accountPlan, cliUsage] = await Promise.all([
+  const [accountPlan, reading] = await Promise.all([
     claudeAuthPlan(config, profile),
-    readClaudeCliUsage({ bin: claudeBinOf(config), profile }),
+    readClaudeCliUsageAt({ bin: claudeBinOf(config), profile, fresh: opts.fresh }),
   ]);
+  // A reading is as old as the moment the CLI was asked, which may be a kept one's: a limit recorded
+  // after that is newer than what came back, and the reading must not clear it.
+  const readStartedMs = reading.askedAtMs;
   const statusline = latest ? readClaudeStatusline(latest) : null;
-  const liveWindows = cliUsage
-    ? windowsFromClaudeUsage(cliUsage, { planHasNoFiveHour: statusline?.noFiveHour === true })
-    : [];
+  const liveWindows = reading.value ? windowsFromClaudeUsage(reading.value, { planHasNoFiveHour: statusline?.noFiveHour === true }) : [];
 
   // Live path: the CLI's usage reading carries every bucket (including per-model
   // ones like the Fable weekly bucket) that the statusline payload never sees.
   if (liveWindows.length > 0 && !usageApiIsBlind(liveWindows, statusline)) {
-    const live: EngineLimitEngineSnapshot = {
-      ...snap,
-      status: "live",
-      source: "claude cli usage",
-      refreshedAt: new Date(readStartedMs).toISOString(),
-      accountPlan,
-      windows: liveWindows,
-      // Context/cost only ever come from the statusline snapshot (best effort).
-      context: statusline?.context,
-      costUsd: statusline?.costUsd,
-    };
-    // Every caller's reading — the loop's tick, the health refresh, the Limits
-    // page, the CLI — passes through here, so this is where the usage history
-    // the dashboard graphs is kept.
-    recordClaudeUsageSample(live, Date.now(), usageHistoryPath(account));
-    // The loop's tick reads this account without going through the limits readout,
-    // so a limit that lifted early is cleared here too.
-    clearContradictedHealth(account, live.windows, readStartedMs);
-    return live;
+    return recordLiveReading({ snap, account, accountPlan, windows: liveWindows, statusline, readStartedMs });
   }
 
   return claudeFromStatusline(snap, accountPlan, !!latest, statusline);

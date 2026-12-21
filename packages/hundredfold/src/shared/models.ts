@@ -8,6 +8,7 @@ import type {
 } from "./types.js";
 import { logger } from "./logger.js";
 import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
+import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
 import { discoverPiModels } from "./pi-models.js";
 import { withConfiguredOverrides } from "./opencode-models.js";
@@ -254,14 +255,24 @@ let discoveredHermesModels: HermesModelDiscovery | null = null;
 /**
  * Discover Claude's catalog by asking the Claude Code CLI. This is best-effort
  * and read-only: the CLI answers from its own login, the gateway never reads or
- * sends that token, and no Claude turn is started.
+ * sends that token, and no Claude turn is started. Reads that overlap share one
+ * CLI start. A CLI that cannot list its models, or answers signed out with
+ * nothing but the aliases, leaves the catalog already in hand where it is: the
+ * models did not stop existing because this read failed.
  */
-export async function refreshClaudeModels(config: HundredfoldConfig): Promise<boolean> {
+export function refreshClaudeModels(config: HundredfoldConfig): Promise<void> {
+  claudeRefresh ??= readClaudeModels(config).finally(() => { claudeRefresh = null; });
+  return claudeRefresh;
+}
+
+let claudeRefresh: Promise<void> | null = null;
+
+async function readClaudeModels(config: HundredfoldConfig): Promise<void> {
   if (!engineAvailable(config, "claude")) {
     discoveredClaudeModels = null;
     discoveredClaudeEffortLevels = null;
     invalidateModelRegistry();
-    return false;
+    return;
   }
   try {
     const bin = resolveBin("claude", engineBinOverride(config, "claude"));
@@ -269,27 +280,29 @@ export async function refreshClaudeModels(config: HundredfoldConfig): Promise<bo
     const discovered = await discoverClaudeModels({
       bin,
       effortLevels: discoveredClaudeEffortLevels.length > 0 ? discoveredClaudeEffortLevels : undefined,
+      contextWindows: learnedClaudeContextWindows(),
     });
-    // `true` = the CLI reported a signed-in account; the caller tells the auth
-    // watch, which this module must not import. On zero models the last good
-    // catalog is kept: the models did not stop existing because the CLI could
-    // not list them this time, and the credential reader says whether a login
-    // is the fix.
-    if (discovered.models.length > 0) {
-      discoveredClaudeModels = discovered;
-      logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
-      if (discovered.authenticated !== true) logger.info("Claude model discovery: the CLI reported no signed-in account");
-      return discovered.authenticated === true;
-    }
-    logClaudeCatalogShortfall(readClaudeCredentialStatus(), discoveredClaudeModels !== null);
+    keepOrReplaceClaudeCatalog(discovered);
   } catch (err) {
-    // A CLI that cannot list its models says nothing about the models; the offline aliases serve until the next read.
-    logger.warn(`Claude model discovery failed: ${err instanceof Error ? err.message : err}`);
-    discoveredClaudeModels = null;
+    logger.warn(`Claude model discovery failed: ${err instanceof Error ? err.message : err}; ${discoveredClaudeModels ? "keeping the last discovered catalog" : "using the offline alias catalog"}.`);
   } finally {
     invalidateModelRegistry();
   }
-  return false;
+}
+
+function keepOrReplaceClaudeCatalog(discovered: ClaudeModelDiscovery): void {
+  if (discovered.models.length === 0) {
+    logClaudeCatalogShortfall(readClaudeCredentialStatus(), discoveredClaudeModels !== null);
+    return;
+  }
+  // A signed-out CLI lists the family aliases and nothing else: no catalog to replace a fuller one with.
+  if (discovered.authenticated !== true && discoveredClaudeModels !== null) {
+    logClaudeCatalogShortfall(readClaudeCredentialStatus(), true, "reported no signed-in account");
+    return;
+  }
+  discoveredClaudeModels = discovered;
+  logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
+  if (discovered.authenticated !== true) logClaudeCatalogShortfall(readClaudeCredentialStatus(), false, "reported no signed-in account");
 }
 
 export function setDiscoveredClaudeModelsForTest(models: ClaudeModelDiscovery | null): void {

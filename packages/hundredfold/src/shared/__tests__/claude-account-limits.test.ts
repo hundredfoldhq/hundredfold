@@ -62,7 +62,7 @@ let ROOT: string;
 let PROFILE_DIR: string;
 let friendKey: string;
 let mod: {
-  collectEngineLimits: (c: HundredfoldConfig, o?: { engine?: string }) => Promise<EngineLimitsResponse>;
+  collectEngineLimits: (c: HundredfoldConfig, o?: { engine?: string; fresh?: boolean }) => Promise<EngineLimitsResponse>;
   registerAccountRoster: (source: () => Iterable<Employee>) => void;
   invalidateModelRegistry: () => void;
   recordEngineUnavailable: (engine: string, reason: string, resetsAt?: number, now?: Date, about?: { window?: string }) => void;
@@ -296,6 +296,30 @@ describe("a limit that lifted before its stated reset", () => {
 
       expect(mod.readEngineHealth().claude?.state).toBe("exhausted");
     });
+  });
+
+  it("is not cleared by a kept reading the CLI gave before the limit was recorded", async () => {
+    await mod.collectClaudeLimits(cfg(), null);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    mod.recordEngineUnavailable("claude", "usage limit", Math.floor(Date.now() / 1000) + 4 * 24 * 3600);
+
+    // Served from the minute's cache: the CLI is not asked again, and what it said is as old as when it was asked.
+    await mod.collectClaudeLimits(cfg(), null);
+
+    expect(controlCalls).toHaveLength(1);
+    expect(mod.readEngineHealth().claude?.state).toBe("exhausted");
+  });
+
+  it("asks the CLI again for a deliberate refresh, and that newer reading may clear it", async () => {
+    await mod.collectClaudeLimits(cfg(), null);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    mod.recordEngineUnavailable("claude", "usage limit", Math.floor(Date.now() / 1000) + 4 * 24 * 3600);
+    mod.registerAccountRoster(() => [operator]);
+
+    await mod.collectEngineLimits(cfg(), { engine: "claude", fresh: true });
+
+    expect(controlCalls).toHaveLength(2);
+    expect(mod.readEngineHealth().claude?.state).toBe("ok");
   });
 
   it("is not cleared by a reading older than the limit", async () => {

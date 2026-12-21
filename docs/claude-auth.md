@@ -79,8 +79,8 @@ Two consequences shape everything below:
    profile (never `$CLAUDE_CODE_OAUTH_TOKEN`), and over SSH on the host for a
    remote login. Neither starts a model turn or costs anything. The CLI holds
    the login and talks to Anthropic; the gateway never reads an access token,
-   never has one in memory, and sends none anywhere, so nothing in it can
-   refresh one either. A CLI that is missing, signed out or answers in an
+   never has one in memory, and sends none anywhere, and never refreshes one
+   itself (the CLI it starts refreshes its own login when it needs to). A CLI that is missing, signed out or answers in an
    unrecognised form means no live reading, not a guessed one. A reading is
    kept for a minute. The signed-in check before a turn stays existence-only.
 7. **Read the catalog honestly.** The model catalogue is the CLI's own: a

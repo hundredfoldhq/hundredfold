@@ -99,6 +99,11 @@ function compareVersionsDescending(a: string, b: string): number {
   return 0;
 }
 
+function withWindow(model: ModelInfo, windows: ReadonlyMap<string, number> | undefined, ...ids: string[]): ModelInfo {
+  const window = ids.map((id) => windows?.get(id)).find((size) => size !== undefined);
+  return window === undefined ? model : { ...model, contextWindow: window };
+}
+
 function modelFromCliEntry(id: string, label: string, entry: Record<string, unknown>, fallbackEffortLevels: readonly string[] | undefined): ModelInfo {
   const reported = cleanEffortLevels(Array.isArray(entry.supportedEffortLevels)
     ? entry.supportedEffortLevels.filter((level): level is string => typeof level === "string")
@@ -114,9 +119,10 @@ function modelFromCliEntry(id: string, label: string, entry: Record<string, unkn
  * aliases first (in the order the picker has always had, labelled with the
  * CLI's own name for what each resolves to), then every concrete model id,
  * newest first. A family the CLI does not list keeps its offline entry.
- * The CLI states no context window, and none is made up here.
+ * The CLI states no context window, and none is made up here: a model has one only if `options.contextWindows`
+ * (what the CLI reported to a session on that model) names it.
  */
-export function parseClaudeCliModels(response: unknown, options: { effortLevels?: readonly string[] } = {}): ClaudeModelDiscovery {
+export function parseClaudeCliModels(response: unknown, options: { effortLevels?: readonly string[]; contextWindows?: ReadonlyMap<string, number> } = {}): ClaudeModelDiscovery {
   const entries = isRecord(response) && Array.isArray(response.models) ? response.models.filter(isRecord) : [];
 
   const aliases = new Map<string, ModelInfo>();
@@ -126,13 +132,13 @@ export function parseClaudeCliModels(response: unknown, options: { effortLevels?
     const resolved = text(entry.resolvedModel);
     const label = labelClaudeModel(text(entry.displayName), resolved || value);
     if (isAliasId(value)) {
-      if (!aliases.has(value)) aliases.set(value, modelFromCliEntry(value, label, entry, options.effortLevels));
+      if (!aliases.has(value)) aliases.set(value, withWindow(modelFromCliEntry(value, label, entry, options.effortLevels), options.contextWindows, resolved, value));
       // An alias is also the concrete model it resolves to, which a session can be pinned to.
       if (resolved.startsWith("claude-") && !concrete.has(resolved)) {
-        concrete.set(resolved, modelFromCliEntry(resolved, label, entry, options.effortLevels));
+        concrete.set(resolved, withWindow(modelFromCliEntry(resolved, label, entry, options.effortLevels), options.contextWindows, resolved));
       }
     } else if (value.startsWith("claude-") && !concrete.has(value)) {
-      concrete.set(value, modelFromCliEntry(value, label, entry, options.effortLevels));
+      concrete.set(value, withWindow(modelFromCliEntry(value, label, entry, options.effortLevels), options.contextWindows, value));
     }
   }
 
@@ -240,6 +246,7 @@ export async function discoverClaudeModels(options: {
   profile?: ClaudeProfile;
   env?: NodeJS.ProcessEnv;
   effortLevels?: readonly string[];
+  contextWindows?: ReadonlyMap<string, number>;
   timeoutMs?: number;
 }): Promise<ClaudeModelDiscovery> {
   const read = await claudeControlRequest({
@@ -252,5 +259,5 @@ export async function discoverClaudeModels(options: {
   if (!read.ok) throw new ClaudeCatalogReadError(read.reason);
   // A reply with no model list is no catalogue, not an offline one: the caller keeps what it has.
   if (!Array.isArray(read.response.models) || read.response.models.length === 0) return { models: [] };
-  return { ...parseClaudeCliModels(read.response, { effortLevels: options.effortLevels }), authenticated: cliReportsLogin(read.response) };
+  return { ...parseClaudeCliModels(read.response, { effortLevels: options.effortLevels, contextWindows: options.contextWindows }), authenticated: cliReportsLogin(read.response) };
 }

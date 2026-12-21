@@ -7,6 +7,7 @@ import {
   parseClaudeResetText,
   parseClaudeUsageText,
   readClaudeCliUsage,
+  readClaudeCliUsageAt,
   usageFromTextOutput,
 } from "../claude-cli-usage.js";
 import { claudeProfileFromDir } from "../claude-profile.js";
@@ -172,7 +173,7 @@ describe.skipIf(process.platform === "win32")("readClaudeCliUsage, against a sta
       ["7d Fable", 2, "2026-12-21T20:00:00.000Z"],
     ]);
     const [, text] = fake.launches();
-    expect(text!.argv).toEqual(["-p", "/usage", "--output-format", "json", "--no-session-persistence"]);
+    expect(text!.argv).toEqual(["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}']);
     expect(text!.argv).not.toContain("--bare");
   });
 
@@ -260,6 +261,34 @@ describe.skipIf(process.platform === "win32")("readClaudeCliUsage, against a sta
       const all = await Promise.all([read(), read(), read()]);
       expect(all.every((usage) => usage !== undefined)).toBe(true);
       expect(fake.launches()).toHaveLength(1);
+    });
+
+    it("says when the CLI was asked, however old the reading it hands out", async () => {
+      fake.set({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } } });
+      const t0 = 2_000_000;
+      const first = await readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: t0 });
+      const later = await readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: t0 + 50_000 });
+      expect(first.askedAtMs).toBe(t0);
+      expect(later).toEqual(first);
+      expect(fake.launches()).toHaveLength(1);
+    });
+
+    it("shares the asked-at of a read already out with the requests that join it", async () => {
+      fake.set({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } } });
+      const [a, b] = await Promise.all([
+        readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 7_000_000 }),
+        readClaudeCliUsageAt({ bin: fake.bin, env: { PATH: process.env.PATH }, nowMs: 7_000_900 }),
+      ]);
+      expect(b.askedAtMs).toBe(a.askedAtMs);
+    });
+
+    it("asks again for a deliberate refresh, whatever is kept, so a login made since is seen", async () => {
+      fake.set({ control: { get_usage: { rate_limits: null } } });
+      expect(await read({ nowMs: 9_000_000 })).toBeUndefined();
+      fake.set({ control: { get_usage: { rate_limits: CLI_RATE_LIMITS } } });
+      expect(await read({ nowMs: 9_005_000 })).toBeUndefined();
+      expect(await read({ nowMs: 9_006_000, fresh: true })).toEqual(CLI_RATE_LIMITS);
+      expect(fake.launches()).toHaveLength(2);
     });
 
     it("does not retry a failed read on every request, and does after half a minute", async () => {

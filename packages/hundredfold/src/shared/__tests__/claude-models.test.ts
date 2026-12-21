@@ -89,6 +89,18 @@ describe("parseClaudeCliModels", () => {
     expect(parsed.models.every((m) => m.contextWindow === undefined)).toBe(true);
   });
 
+  it("takes a window only from what a session on that model reported, an alias taking its target's", () => {
+    const windows = new Map([["claude-opus-5-5", 1_000_000], ["claude-sonnet-4-6", 200_000], ["haiku", 64_000]]);
+    const out = parseClaudeCliModels(CLI_REPLY, { contextWindows: windows });
+    const windowOf = (id: string) => out.models.find((m) => m.id === id)?.contextWindow;
+    expect(windowOf("opus")).toBe(1_000_000);
+    expect(windowOf("claude-opus-5-5")).toBe(1_000_000);
+    expect(windowOf("claude-sonnet-4-6")).toBe(200_000);
+    expect(windowOf("haiku")).toBe(64_000);
+    expect(windowOf("sonnet")).toBeUndefined();
+    expect(windowOf("claude-opus-4-8")).toBeUndefined();
+  });
+
   it("keeps the offline entry for a family the CLI does not list", () => {
     const out = parseClaudeCliModels({ models: CLI_INITIALIZE_MODELS.filter((m) => m.value !== "fable") });
     expect(out.models.find((m) => m.id === "fable")).toEqual(knownClaudeModels().models.find((m) => m.id === "fable"));

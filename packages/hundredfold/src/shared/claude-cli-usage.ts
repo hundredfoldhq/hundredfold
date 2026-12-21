@@ -16,10 +16,10 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { claudeControlEnv, claudeControlRequest, CLAUDE_CONTROL_TIMEOUT_MS } from "./claude-cli-control.js";
+import { claudeControlEnv, claudeControlRequest, CLAUDE_CONTROL_TIMEOUT_MS, CLAUDE_USAGE_TEXT_ARGS } from "./claude-cli-control.js";
 import { claudeProfileDirExists, type ClaudeProfile } from "./claude-profile.js";
 import { isRecord, type JsonRecord } from "./engine-limits-util.js";
-import { spawnableCommand } from "./windows-spawn.js";
+import { killProcessTree, spawnableCommand } from "./windows-spawn.js";
 
 /** A reading this fresh is served without asking the CLI again. */
 export const CLAUDE_USAGE_TTL_MS = 60_000;
@@ -140,15 +140,24 @@ function runUsageText(bin: string, profile: ClaudeProfile, baseEnv: NodeJS.Proce
   } catch {
     return Promise.resolve(undefined);
   }
-  const plan = spawnableCommand(bin, ["-p", "/usage", "--output-format", "json", "--no-session-persistence"]);
+  const plan = spawnableCommand(bin, [...CLAUDE_USAGE_TEXT_ARGS]);
   return new Promise<string | undefined>((resolve) => {
     try {
+      let timer: NodeJS.Timeout | undefined;
       const child = execFile(
         plan.command,
         plan.args,
-        { cwd, env: claudeControlEnv(profile, baseEnv), timeout: CLAUDE_CONTROL_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024, windowsHide: true, ...plan.options },
-        (err, stdout) => resolve(err ? undefined : stdout),
+        { cwd, env: claudeControlEnv(profile, baseEnv), maxBuffer: 16 * 1024 * 1024, windowsHide: true, ...plan.options },
+        (err, stdout) => {
+          if (timer) clearTimeout(timer);
+          resolve(err ? undefined : stdout);
+        },
       );
+      // execFile's own timeout signals the shell a Windows .cmd shim runs under, not the CLI beneath it.
+      timer = setTimeout(() => {
+        killProcessTree(child);
+        setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* already gone */ } }, 1_000).unref();
+      }, CLAUDE_CONTROL_TIMEOUT_MS);
       child.stdin?.on("error", () => undefined);
       child.stdin?.end();
     } catch {
@@ -187,6 +196,8 @@ export interface ClaudeUsageReadOptions {
   profile?: ClaudeProfile;
   env?: NodeJS.ProcessEnv;
   nowMs?: number;
+  /** A deliberate refresh: read again whatever is kept or already out. */
+  fresh?: boolean;
 }
 
 async function readUsage(options: ClaudeUsageReadOptions): Promise<JsonRecord | undefined> {
@@ -197,14 +208,20 @@ async function readUsage(options: ClaudeUsageReadOptions): Promise<JsonRecord | 
   return readUsageFromText(options.bin, profile, options.env, options.nowMs ?? Date.now());
 }
 
-const readings = new Map<string, { at: number; value: JsonRecord | undefined }>();
-const inFlight = new Map<string, Promise<JsonRecord | undefined>>();
+interface UsageReading {
+  value: JsonRecord | undefined;
+  /** When the CLI was asked: a reading is as old as that, whenever it is handed out. */
+  askedAtMs: number;
+}
+
+const readings = new Map<string, UsageReading>();
+const inFlight = new Map<string, Promise<UsageReading>>();
 
 /** The kept reading for `key` if it is still within its time to live: a minute, or half of that for a failed read. */
-function freshReading(key: string, now: number): { value: JsonRecord | undefined } | undefined {
+function freshReading(key: string, now: number): UsageReading | undefined {
   const cached = readings.get(key);
   if (!cached) return undefined;
-  return now - cached.at < (cached.value ? CLAUDE_USAGE_TTL_MS : CLAUDE_USAGE_FAILURE_TTL_MS) ? cached : undefined;
+  return now - cached.askedAtMs < (cached.value ? CLAUDE_USAGE_TTL_MS : CLAUDE_USAGE_FAILURE_TTL_MS) ? cached : undefined;
 }
 
 /** Test seam. */
@@ -214,27 +231,40 @@ export function clearClaudeCliUsageCache(): void {
 }
 
 /**
- * The account's `rate_limits` as the CLI reports them, or undefined when the CLI
- * is missing, cannot be read, is not signed in, or answers with something
- * unrecognised. One CLI start per account per minute however often it is asked;
- * `HUNDREDFOLD_CLAUDE_USAGE_API=off` reads nothing at all.
+ * The account's `rate_limits` as the CLI reports them, with the moment the CLI
+ * was asked for them, or undefined when the CLI is missing, cannot be read, is
+ * not signed in, or answers with something unrecognised. One CLI start per
+ * account per minute however often it is asked, and a start already out is
+ * shared; `fresh` asks again whatever is kept. `HUNDREDFOLD_CLAUDE_USAGE_API=off`
+ * reads nothing at all.
+ *
+ * The moment matters to a caller that compares the reading with something it
+ * learned since: a limit recorded after the CLI was asked is newer than what
+ * the CLI said, however recently the caller was handed it.
  */
-export async function readClaudeCliUsage(options: ClaudeUsageReadOptions, env: NodeJS.ProcessEnv = process.env): Promise<JsonRecord | undefined> {
+export async function readClaudeCliUsageAt(options: ClaudeUsageReadOptions, env: NodeJS.ProcessEnv = process.env): Promise<UsageReading> {
   const childEnv = options.env ?? env;
-  if (childEnv.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
-  const key = `${options.bin}\n${options.profile?.key ?? ""}`;
   const now = options.nowMs ?? Date.now();
-  const cached = freshReading(key, now);
-  if (cached) return cached.value;
-  const running = inFlight.get(key);
-  if (running) return running;
+  if (childEnv.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return { value: undefined, askedAtMs: now };
+  const key = `${options.bin}\n${options.profile?.key ?? ""}`;
+  if (!options.fresh) {
+    const cached = freshReading(key, now);
+    if (cached) return cached;
+    const running = inFlight.get(key);
+    if (running) return running;
+  }
   const next = readUsage({ ...options, env: childEnv })
     .catch(() => undefined)
-    .then((value) => {
-      readings.set(key, { at: now, value });
-      return value;
+    .then((value): UsageReading => {
+      const reading = { value, askedAtMs: now };
+      readings.set(key, reading);
+      return reading;
     })
-    .finally(() => inFlight.delete(key));
+    .finally(() => { if (inFlight.get(key) === next) inFlight.delete(key); });
   inFlight.set(key, next);
   return next;
+}
+
+export async function readClaudeCliUsage(options: ClaudeUsageReadOptions, env: NodeJS.ProcessEnv = process.env): Promise<JsonRecord | undefined> {
+  return (await readClaudeCliUsageAt(options, env)).value;
 }

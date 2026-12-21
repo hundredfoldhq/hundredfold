@@ -79,6 +79,16 @@ export async function claudeResetsAtSeconds(nowMs: number = Date.now(), source: 
   }
 }
 
+/** How long a turn that has just failed waits for the CLI's reading before it falls back to the snapshot on disk. */
+const LIVE_RESET_BUDGET_MS = 3_500;
+
+/** `read`'s answer, or undefined once `ms` have passed (the read carries on for whoever else shares it). */
+function withinBudget<T>(read: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
 /** The Claude binary the gateway is configured with, or the one on the PATH when the config cannot be read. */
 function claudeBin(): string {
   let configured: string | undefined;
@@ -95,7 +105,7 @@ function claudeBin(): string {
  *  leaves it out, and so does the backoff. */
 async function liveSessionResetsAt(profile: ClaudeProfile): Promise<number | undefined> {
   try {
-    const usage = await readClaudeCliUsage({ bin: claudeBin(), profile });
+    const usage = await withinBudget(readClaudeCliUsage({ bin: claudeBin(), profile }), LIVE_RESET_BUDGET_MS);
     const planHasNoFiveHour = claudePlanHasNoFiveHour(claudeAccountKey(profile));
     return (usage ? windowsFromClaudeUsage(usage, { planHasNoFiveHour }) : []).find((window) => window.name === "5h")?.resetsAt;
   } catch {

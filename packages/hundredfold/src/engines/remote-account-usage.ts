@@ -1,7 +1,7 @@
 import { lastAccountReading, rememberAccountReading } from "../shared/account-readings.js";
 import { recordClaudeUsageSample, usageHistoryPath } from "../shared/claude-usage-history.js";
 import { clearContradictedHealth } from "../shared/engine-health-clear.js";
-import { CLAUDE_CONTROL_ARGS, claudeControlRequestLine, controlResponseInOutput } from "../shared/claude-cli-control.js";
+import { CLAUDE_ALTERNATE_AUTH_ENV, CLAUDE_CONTROL_ARGS, CLAUDE_USAGE_TEXT_ARGS, claudeControlRequestLine, controlResponseInOutput } from "../shared/claude-cli-control.js";
 import { rateLimitsFromControlResponse, usageFromTextOutput } from "../shared/claude-cli-usage.js";
 import { windowsFromClaudeUsage } from "../shared/engine-limits-claude-usage.js";
 import type { ClaudeAccountInfo, RemoteAccountReader } from "../shared/engine-limits-accounts.js";
@@ -39,9 +39,16 @@ const defaultDeps: RemoteAccountUsageDeps = {
   now: Date.now,
 };
 
+/** Starts the host's CLI as the account's own login and as nothing else: the host's login shell may export another
+ *  account's token, an API key or a config dir, any of which would make the CLI report on that instead. */
 function envPrefix(configDir: string | undefined): string {
-  return configDir ? `CLAUDE_CONFIG_DIR=${shq(configDir)} ` : "";
+  const unset = ["CLAUDE_CODE_OAUTH_TOKEN", ...CLAUDE_ALTERNATE_AUTH_ENV, ...(configDir ? [] : ["CLAUDE_CONFIG_DIR"])];
+  return `env ${unset.map((name) => `-u ${name}`).join(" ")} ${configDir ? `CLAUDE_CONFIG_DIR=${shq(configDir)} ` : ""}`;
 }
+
+/** How long the host's CLI may run before the host itself ends it; the ssh client's own timeout is longer, and ending
+ *  that client does not signal a process on the far side. */
+const HOST_WATCHDOG_SECONDS = 25;
 
 async function remotePlan(deps: RemoteAccountUsageDeps, destination: string, facts: RemoteFacts, configDir: string | undefined): Promise<string | undefined> {
   if (!facts.claudeBin) return undefined;
@@ -76,10 +83,20 @@ async function isAwake(deps: RemoteAccountUsageDeps, destination: string): Promi
   }
 }
 
-/** The command that runs the host's Claude CLI in a scratch directory under the account's config dir, and removes the directory after. */
+/**
+ * The command that runs the host's Claude CLI under the account's login in a scratch directory, ends it after
+ * {@link HOST_WATCHDOG_SECONDS} whatever it is doing, and removes the directory. Its stdin (the request) is passed on.
+ */
 function remoteCliCommand(facts: RemoteFacts, configDir: string | undefined, args: readonly string[]): string {
   const run = `${envPrefix(configDir)}${shq(facts.claudeBin ?? "claude")} ${args.map(shq).join(" ")}`;
-  return `sh -c ${shq(`d=$(mktemp -d) || exit 1; cd "$d" || exit 1; ${run}; rc=$?; cd /; rm -rf "$d"; exit $rc`)}`;
+  const script = [
+    'd=$(mktemp -d) || exit 1; cd "$d" || exit 1',
+    // A background command's stdin is /dev/null unless it is given one it already holds: keep the request on fd 3.
+    `exec 3<&0; ${run} <&3 3<&- & p=$!; exec 3<&-`,
+    `(sleep ${HOST_WATCHDOG_SECONDS}; kill $p; sleep 1; kill -9 $p) >/dev/null 2>&1 & w=$!`,
+    'wait $p; rc=$?; kill $w 2>/dev/null; cd /; rm -rf "$d"; exit $rc',
+  ].join("; ");
+  return `sh -c ${shq(script)}`;
 }
 
 /** The account's `rate_limits` from the host's CLI, or undefined: the CLI is missing, not signed in, or answers with something unrecognised. */
@@ -94,7 +111,7 @@ async function remoteUsage(deps: RemoteAccountUsageDeps, host: { destination: st
   if (answer?.ok) return rateLimitsFromControlResponse(answer.response);
   if (answer?.reason !== "unsupported") return undefined;
   // A release that does not know the request still prints the usage screen as text.
-  const text = await deps.run(destination, [remoteCliCommand(facts, configDir, ["-p", "/usage", "--output-format", "json", "--no-session-persistence"])], { timeoutMs: 30_000 });
+  const text = await deps.run(destination, [remoteCliCommand(facts, configDir, CLAUDE_USAGE_TEXT_ARGS)], { timeoutMs: 30_000 });
   return text.code === 0 ? usageFromTextOutput(text.stdout, nowMs) : undefined;
 }
 
