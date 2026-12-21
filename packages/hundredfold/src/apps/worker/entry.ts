@@ -9,6 +9,7 @@ import { createContext, runFunction, type ServerObject } from "./context.js";
 import { writeAppModules } from "./modules.js";
 import { codeOf } from "./own-error.js";
 import { encodeResult } from "./result.js";
+import { createSearches } from "./search.js";
 import { readSdk, SDK_SYMBOL } from "./sdk.js";
 import { applyShared, startShared } from "./shared.js";
 
@@ -22,6 +23,7 @@ const port = parentPort!;
 const post = (message: FromWorker) => port.postMessage(message);
 
 let server: ServerObject = {};
+let search: unknown;
 let running = 0;
 let draining = false;
 
@@ -33,6 +35,8 @@ const channel: RequestChannel = new RequestChannel(post, reportDrained);
 
 // Before the app's module is imported, so its top level can read.
 startShared(init.shared, (key, op) => channel.send("shared.write", [key, op]) as Promise<SharedReply>);
+
+const searches = createSearches(() => search, post, (line) => void channel.send("log", [line]).catch(() => {}));
 
 /** The stack, for the gateway's log. Reading it must not throw, whatever was thrown. */
 function stackOf(thrown: unknown): { stack?: string } {
@@ -72,14 +76,16 @@ process.on("unhandledRejection", (reason) => {
 async function load(): Promise<void> {
   (globalThis as Record<symbol, unknown>)[Symbol.for(SDK_SYMBOL)] = { read: readSdk };
   fs.mkdirSync(init.dataDir, { recursive: true });
-  const module = (await import(pathToFileURL(writeAppModules(init.code, init.moduleDir, init.moduleName)).href)) as { server?: ServerObject };
+  const module = (await import(pathToFileURL(writeAppModules(init.code, init.moduleDir, init.moduleName)).href)) as { server?: ServerObject; search?: unknown };
   server = module.server ?? {};
+  search = module.search;
 }
 
 port.on("message", (message: ToWorker) => {
   if (message.type === "call") void runCall(message);
   else if (message.type === "reply") channel.settle(message);
   else if (message.type === "shared") applyShared(message.change);
+  else if (message.type === "search" || message.type === "search-abort") searches(message);
   else {
     draining = true;
     reportDrained();

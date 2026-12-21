@@ -151,6 +151,20 @@ export class AppRuntime {
     }
   }
 
+  /** The apps a global search asks, from what was last read, so naming them reads no files. */
+  searchable(): Array<{ id: string; name: string }> {
+    const config = this.options.getConfig();
+    return [...this.states.values()]
+      .filter((state) => isAppEnabled(state.app.id, config) && builtOf(state)?.description.has.search && !state.unstable && !this.holds.has(state.app.id))
+      .map((state) => ({ id: state.app.id, name: rowOf(state).name }));
+  }
+
+  /** One app's `search` as JSON text, or null; rejects for an app that is off or does not load. */
+  async search(id: string, query: string, signal: AbortSignal): Promise<string | null> {
+    const { state } = await this.running(id);
+    return signal.aborted ? null : this.host.search(this.workerApp(state), query, signal);
+  }
+
   /** The store, for a route or socket of an app that is on and loads: its keys are declared by the time this returns. */
   async sharedFor(id: string): Promise<SharedStore> {
     await this.running(id);

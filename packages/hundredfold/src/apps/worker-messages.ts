@@ -11,7 +11,7 @@ const CODES: ReadonlySet<unknown> = new Set<CallErrorCode>(["not-found", "failed
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
-type Fields = Partial<Record<"type" | "callId" | "ok" | "json" | "code" | "message" | "stack" | "reqId" | "op" | "args", unknown>>;
+type Fields = Partial<Record<"type" | "callId" | "searchId" | "ok" | "json" | "code" | "message" | "stack" | "reqId" | "op" | "args", unknown>>;
 
 /** The message, or null for anything that is not one the worker sends. */
 export function readMessage(message: unknown): FromWorker | null {
@@ -20,6 +20,7 @@ export function readMessage(message: unknown): FromWorker | null {
   if (fields.type === "ready" || fields.type === "drained") return { type: fields.type };
   if (fields.type === "request") return readRequest(fields);
   if (fields.type === "result") return readResult(fields);
+  if (fields.type === "search-result") return typeof fields.searchId === "number" ? { type: fields.type, searchId: fields.searchId, json: text(fields.json) } : null;
   if (fields.type !== "load-error") return null;
   return { type: "load-error", message: text(fields.message) ?? "an unreadable error", stack: text(fields.stack) };
 }
