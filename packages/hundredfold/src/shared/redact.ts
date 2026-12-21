@@ -73,37 +73,87 @@ function quotedValueEnd(text: string, from: number, quote: string): number {
   return text.length;
 }
 
+/** What may follow a quote that closes a string: whitespace, the text's end, or shell and code punctuation. */
+const AFTER_CLOSING_QUOTE = /^[\s),;\]}|&<>]?$/;
+
 /**
- * End of the shell word that starts at `from`. Whitespace outside quotes ends it, and a quoted run is
- * taken whole, so `"ab"cd` and `'a'\''b'` are each one word. A quote left open runs to its line's end.
+ * Which quote is open at `at`, reading its line as a shell would: `'`, `"`, or "" for none. `at` only
+ * grows from one call to the next, so the text is read once.
  */
-function shellWordEnd(text: string, from: number): number {
+function quoteTracker(text: string): (at: number) => string {
+  let i = 0;
+  let open = "";
+  return (at) => {
+    for (; i < at; i += 1) {
+      const c = text[i];
+      if (c === "\n") open = "";
+      else if (c === "\\" && open !== "'") i += 1;
+      else if (c === open) open = "";
+      else if (!open && (c === '"' || c === "'")) open = c;
+    }
+    return open;
+  };
+}
+
+/**
+ * Whether the quote at `i` closes a string opened before the value (`echo "TOKEN=abc" >> file`),
+ * rather than opening a quoted run of its own. A value already redacted counts too: a chunk seam
+ * reads it again without the string's opening quote.
+ */
+function closesOuterString(text: string, i: number, quoteAt: (at: number) => string): boolean {
+  if (!AFTER_CLOSING_QUOTE.test(text.charAt(i + 1))) return false;
+  return quoteAt(i) === text[i] || /\[REDACTED\]["']?$/.test(text.slice(Math.max(0, i - 11), i));
+}
+
+/**
+ * End of the shell word that starts at `from`. Whitespace outside quotes ends it, and so does the
+ * quote that closes a string around it. A quoted run is taken whole, so `"ab"cd` and `'a'\''b'` are
+ * each one word. A quote left open runs to its line's end.
+ */
+function shellWordEnd(text: string, from: number, quoteAt: (at: number) => string): number {
   let i = from;
   while (i < text.length && !/\s/.test(text[i])) {
     const c = text[i];
-    if (c === '"' || c === "'") {
-      const close = quotedValueEnd(text, i + 1, c);
-      i = close < text.length && text[close] === c ? close + 1 : close;
-    } else {
+    if (c !== '"' && c !== "'") {
       i += 1;
+      continue;
     }
+    if (i > from && closesOuterString(text, i, quoteAt)) break;
+    const close = quotedValueEnd(text, i + 1, c);
+    i = close < text.length && text[close] === c ? close + 1 : close;
   }
   return i;
 }
 
 /**
- * The part of an assignment's value to replace, as `[from, to)`, or undefined when there is nothing
- * to replace. A value that is exactly one quoted string keeps its quotes; an empty pair stays as it is,
- * and so does a quote just before the name, which closes a string (`grep "TOKEN=" file`).
+ * Where the word holding an assignment's value is read from, or undefined when there is no value.
+ * A quote after `=` that matches one just before the name may close a string: with nothing running
+ * on from it there is no value (`grep "TOKEN=" file`), else the value is what runs on.
  */
-function secretSpan(text: string, nameStart: number, valueStart: number): [number, number] | undefined {
+function valueWordStart(text: string, nameStart: number, valueStart: number, quoteAt: (at: number) => string): number | undefined {
   const quote = text[valueStart];
-  const quoted = quote === '"' || quote === "'";
-  if (quoted && text[nameStart - 1] === quote) return undefined;
-  const end = shellWordEnd(text, valueStart);
+  if ((quote !== '"' && quote !== "'") || text[nameStart - 1] !== quote) return valueStart;
+  if (AFTER_CLOSING_QUOTE.test(text.charAt(valueStart + 1))) return undefined;
+  return quoteAt(valueStart) === quote ? valueStart + 1 : valueStart;
+}
+
+/** Whether `[from, end)` is exactly one quoted string. */
+function isOneQuotedString(text: string, from: number, end: number): boolean {
+  const quote = text[from];
+  if (quote !== '"' && quote !== "'") return false;
+  return end - from >= 2 && text[end - 1] === quote && quotedValueEnd(text, from + 1, quote) === end - 1;
+}
+
+/**
+ * The part of an assignment's value to replace, as `[from, to)`, or undefined when there is nothing
+ * to replace. A value that is exactly one quoted string keeps its quotes; an empty pair stays as it is.
+ */
+function secretSpan(text: string, nameStart: number, valueStart: number, quoteAt: (at: number) => string): [number, number] | undefined {
+  const wordStart = valueWordStart(text, nameStart, valueStart, quoteAt);
+  if (wordStart === undefined) return undefined;
+  const end = shellWordEnd(text, wordStart, quoteAt);
   if (end === valueStart) return undefined;
-  const single = quoted && end - valueStart >= 2 && text[end - 1] === quote && quotedValueEnd(text, valueStart + 1, quote) === end - 1;
-  if (!single) return [valueStart, end];
+  if (wordStart !== valueStart || !isOneQuotedString(text, valueStart, end)) return [valueStart, end];
   return end - valueStart === 2 ? undefined : [valueStart + 1, end - 1];
 }
 
@@ -117,10 +167,11 @@ function secretSpan(text: string, nameStart: number, valueStart: number): [numbe
 function redactAssignments(text: string): string {
   let out = "";
   let last = 0;
+  const quoteAt = quoteTracker(text);
   for (const m of text.matchAll(/\b([A-Z0-9_]+)(\s*=\s*)/gi)) {
     const valueStart = m.index + m[0].length;
     if (valueStart < last || !ENV_SECRET_NAME.test(m[1])) continue;
-    const span = secretSpan(text, m.index, valueStart);
+    const span = secretSpan(text, m.index, valueStart, quoteAt);
     if (!span) continue;
     out += `${text.slice(last, span[0])}[REDACTED]`;
     last = span[1];

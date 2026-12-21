@@ -262,6 +262,66 @@ describe("a quote that closes an outer string is not a value's opening quote", (
   });
 });
 
+describe("a value that follows a quote closing an outer string", () => {
+  // The quote after `=` ends the string opened before the name; what runs on from it is the value.
+  const leaks: Array<[string, string]> = [
+    ['run-image -e "API_TOKEN="fixture-leak image', 'run-image -e "API_TOKEN=[REDACTED] image'],
+    ['run-image --build-arg "NPM_TOKEN="fixture-leak""', 'run-image --build-arg "NPM_TOKEN=[REDACTED]'],
+    ["env 'PASSWORD='fixture-leak ./run", "env 'PASSWORD=[REDACTED] ./run"],
+    ['echo "x";"SECRET_KEY="fixture-leak', 'echo "x";"SECRET_KEY=[REDACTED]'],
+    // Here the quote before the name closes an earlier string, so the one after `=` opens the value.
+    ['echo "x"PASSWORD="two words fixture-leak" next', 'echo "x"PASSWORD="[REDACTED]" next'],
+  ];
+
+  for (const [input, expected] of leaks) {
+    it(`redacts the value of ${JSON.stringify(input)}`, () => {
+      expect(redactText(input)).toBe(expected);
+      expect(redactLargeText(input)).toBe(expected);
+    });
+  }
+});
+
+describe("a quote that closes an outer string after a value", () => {
+  // Plain text after the value, exactly as it was.
+  const cases: Array<[string, string]> = [
+    ['echo "API_TOKEN=abc123" >> settings.txt && remove-dir ./build', 'echo "API_TOKEN=[REDACTED]" >> settings.txt && remove-dir ./build'],
+    ["run-image -e 'DB_PASSWORD=abc123' image serve --port 8080", "run-image -e 'DB_PASSWORD=[REDACTED]' image serve --port 8080"],
+    ["shell -c 'export TOKEN=\"abc\"' && remove-dir ./build", "shell -c 'export TOKEN=\"[REDACTED]\"' && remove-dir ./build"],
+    ['shell -c "export TOKEN=\'abc\'" && remove-dir ./build', 'shell -c "export TOKEN=\'[REDACTED]\'" && remove-dir ./build'],
+    ['fetch "https://host/v1?access_token=abc123" --header "Accept: application/json"', 'fetch "https://host/v1?access_token=[REDACTED]" --header "Accept: application/json"'],
+    ['run("API_TOKEN=abc123"); next()', 'run("API_TOKEN=[REDACTED]"); next()'],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`keeps the text after the value of ${JSON.stringify(input)}`, () => {
+      expect(redactText(input)).toBe(expected);
+      expect(redactLargeText(input)).toBe(expected);
+    });
+  }
+
+  it("reads the same when redacted a second time, as a chunk seam does", () => {
+    for (const [, once] of cases) {
+      expect(redactText(once)).toBe(once);
+      // The seam may start after the outer string's opening quote.
+      expect(redactText(once.slice(once.indexOf("=") - 5))).toBe(once.slice(once.indexOf("=") - 5));
+    }
+  });
+
+  it("keeps a quote inside a value when no outer string is open", () => {
+    expect(redactText('PASSWORD=ab",fixture-leak cd')).not.toContain("fixture-leak");
+    expect(redactText('echo "x" && PASSWORD=ab",fixture-leak cd')).not.toContain("fixture-leak");
+  });
+
+  it("stays linear on many such strings on one line", () => {
+    const started = Date.now();
+    for (const unit of ['"TOKEN=abc" ', '"TOKEN="abc ', "'TOKEN=' ", 'TOKEN=a", ']) {
+      redactText(unit.repeat(Math.ceil(200_000 / unit.length)));
+      redactLargeText(unit.repeat(Math.ceil(1_000_000 / unit.length)));
+    }
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
 describe("a long JSON string value", () => {
   it("is redacted without overflowing the regex stack, and a plain one is left alone", () => {
     const long = "a".repeat(16_000_000);

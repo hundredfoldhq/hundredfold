@@ -331,3 +331,19 @@ describe("a value word that runs past its quotes, in the stored detail", () => {
     }
   });
 });
+
+describe("a quoted word around an assignment, in the stored detail", () => {
+  it("redacts the value after a quote that closes an outer string", () => {
+    const leak = 'run-image -e "API_TOKEN="fixture-leak image';
+    expect(JSON.stringify(toolStartParts({ command: leak }))).not.toContain("fixture-leak");
+    const end = toolEndParts({ input: { command: leak }, output: leak });
+    expect(JSON.stringify(end)).not.toContain("fixture-leak");
+  });
+
+  it("keeps the command after the string that holds the value", () => {
+    const command = 'echo "API_TOKEN=abc123" >> settings.txt && remove-dir ./build';
+    const redacted = 'echo "API_TOKEN=[REDACTED]" >> settings.txt && remove-dir ./build';
+    expect(toolStartParts({ command })).toEqual({ toolDetail: { input: { command: redacted } } });
+    expect(toolEndParts({ input: { command }, output: command }).toolDetail?.output).toBe(redacted);
+  });
+});
