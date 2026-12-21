@@ -8,7 +8,7 @@ import { AttachmentTile, type AttachmentPreview } from "./attachment-preview"
 
 /* One file of the Files tab: a full-width rounded card that is the preview of the file itself. A picture or video
  * fills the card; any other file shows its type until a first-page preview exists for it (the PDF thumbnail slots
- * in here, as `previewable`). The title sits over the top edge, the size and where the file came from over the
+ * in here, as `previewable`). The title sits over the top edge (three lines at most, the full name in its tooltip and the card's label), the size and where the file came from over the
  * bottom, and Save and Remove are buttons laid over the corner, always drawn (a hover-only control does not exist
  * on a phone). A plain tap anywhere else on the card opens the file in the app's viewer.
  *
@@ -73,7 +73,7 @@ function CardFace({ attachment, preview, gallery, previewable, open }: Omit<Card
       onClick={open}
       data-testid={`attachment-chip-${attachment.id}`}
       aria-label={`Open ${attachment.filename}`}
-      className="focus-outline grid h-full w-full place-items-center text-[var(--text-quaternary)] outline-none transition-colors hover:bg-[var(--fill-secondary)]"
+      className="focus-outline grid h-full w-full place-items-center pb-6 pt-[72px] text-[var(--text-quaternary)] outline-none transition-colors hover:bg-[var(--fill-secondary)]"
     >
       <FileTypeIcon mime={attachment.mime} name={attachment.filename} size={56} aria-hidden />
     </a>
@@ -88,10 +88,11 @@ export function AttachmentCard(props: CardProps) {
       className="relative aspect-[1.618/1] w-full min-w-0 overflow-hidden rounded-[16px] bg-[var(--fill-tertiary)] shadow-[var(--shadow-ambient)] min-[701px]:max-h-[380px]"
     >
       <CardFace {...props} />
-      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 p-2 pl-3.5 ${previewable ? "bg-gradient-to-b from-[var(--scrim)] to-transparent" : ""}`}>
+      <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-start gap-2 p-2 pl-3.5 ${previewable ? "bg-gradient-to-b from-[var(--scrim)] via-[var(--scrim)] to-transparent pb-7" : ""}`}>
         <span
           data-testid={`attachment-title-${attachment.id}`}
-          className={`min-w-0 flex-1 pt-1.5 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere] ${previewable ? "text-white" : "text-[var(--text-primary)]"}`}
+          title={attachment.filename}
+          className={`line-clamp-3 min-w-0 flex-1 pt-1.5 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere] ${previewable ? "text-white" : "text-[var(--text-primary)]"}`}
         >
           {attachment.filename}
         </span>
