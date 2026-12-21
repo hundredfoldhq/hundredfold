@@ -214,7 +214,7 @@ type SettingSpec =
   | { type: 'text' | 'url'; label: string; default?: string; help?: string }
   | { type: 'number'; label: string; default?: number; min?: number; max?: number; help?: string }
   | { type: 'boolean'; label: string; default?: boolean; help?: string }
-  | { type: 'secret'; label: string; help?: string }        // kept in the gateway's secret store, never in config.yaml
+  | { type: 'secret'; label: string; help?: string }        // may be a ${ENV_VAR} reference; never sent back to the browser
 
 export const settings = {
   printerUrl: { type: 'url', label: 'Label printer address', help: 'Where the background task checks the printer' },

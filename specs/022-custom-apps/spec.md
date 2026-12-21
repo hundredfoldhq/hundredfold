@@ -450,8 +450,9 @@ give an app an SVG with a script in it and see the script removed.
   webhook that passes its time limit MUST be ended by stopping that worker, and the app's other work restarts on a fresh
   one; the gateway's own work MUST NOT be delayed by an app's code.
 - **FR-036**: An app MAY declare its settings (name, type such as text, number, URL, on/off or secret, label, default).
-  Settings › Apps MUST show them as a form, store them under the app in `config.yaml` (secrets in the gateway's existing
-  secret store, never in the file), and hand them to the app's code; values that fail their declared type MUST be refused
+  Settings › Apps MUST show them as a form, store them under the app in `config.yaml`, and hand them to the app's code.
+  A secret setting MAY be written as an environment reference (`${VAR}`), as other secrets in `config.yaml` are
+  (`packages/hundredfold/src/shared/env-ref.ts:19`); the form never sends a secret's value back to the browser; values that fail their declared type MUST be refused
   with the reason.
 - **FR-037**: An app's page and panel code MUST be fetched by the dashboard only when the app is first opened, not when the
   dashboard starts; its rail icon, name and palette commands MUST still show from the gateway's description of the app
