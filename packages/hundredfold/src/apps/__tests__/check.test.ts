@@ -182,16 +182,23 @@ export const port = process.env.APP_PORT
       "ui/f.ts": `export const f = (a) => a\n`,
     };
     const hidden = (name: string) => (name === "@types/node" ? null : findTool(name));
-    const found = JSON.parse((await runAppCheck(folder(files), { json: true, findTool: hidden })).output) as { errors: Array<{ file: string; rule: string }> };
+    const NOTE = "@types/node is not installed: Node modules are not type-checked";
+    const text = await runAppCheck(folder(files), { findTool: hidden });
+    expect(text.output.split("\n")).toContain(`note: ${NOTE}`);
+    const found = JSON.parse((await runAppCheck(folder(files), { json: true, findTool: hidden })).output) as { errors: Array<{ file: string; rule: string }>; notes: string[] };
+    expect(found.notes).toEqual([NOTE]);
     // The browser file's own mistake is still found; the gateway file's Node code is not the app's fault.
     expect(found.errors.map(({ file, rule }) => `${file} ${rule}`)).toEqual(["ui/f.ts TS7006"]);
-    const withTypes = JSON.parse((await runAppCheck(folder(files), { json: true })).output) as { errors: Array<{ file: string; rule: string }> };
+    const withTypes = JSON.parse((await runAppCheck(folder(files), { json: true })).output) as { errors: Array<{ file: string; rule: string }>; notes: string[] };
     expect(withTypes.errors.map(({ file, rule }) => `${file} ${rule}`)).toEqual(["ui/f.ts TS7006"]);
+    expect(withTypes.notes).toEqual([]);
   });
 
   it("passes the meal prep example without @types/node too", async () => {
     const hidden = (name: string) => (name === "@types/node" ? null : findTool(name));
     const result = await runAppCheck(EXAMPLE, { findTool: hidden });
+    // A weaker check says so, and still passes when nothing else is wrong.
+    expect(result.output.split("\n")).toContain("note: @types/node is not installed: Node modules are not type-checked");
     expect(result.output.split("\n").pop()).toBe("0 errors");
     expect(result.exitCode).toBe(0);
   });

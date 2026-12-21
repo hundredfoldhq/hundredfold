@@ -93,21 +93,25 @@ function failure(problem: BuildProblem, json: boolean): CheckResult {
 
 /** The parts that ran, as the problems they found, part by part in the order given (the contract lists lint before types),
  *  and the parts they skipped, with why. */
-function gather(parts: Array<[string, PartResult]>): { problems: Problem[]; skipped: Array<{ check: string; reason: string }> } {
+function gather(parts: Array<[string, PartResult]>): { problems: Problem[]; skipped: Array<{ check: string; reason: string }>; notes: string[] } {
   const problems: Problem[] = [];
+  const notes: string[] = [];
   const skipped: Array<{ check: string; reason: string }> = [];
   for (const [check, result] of parts) {
     if ("skipped" in result) skipped.push({ check, reason: result.skipped });
-    else problems.push(...sorted(result.problems));
+    else {
+      problems.push(...sorted(result.problems));
+      notes.push(...(result.notes ?? []));
+    }
   }
-  return { problems, skipped };
+  return { problems, skipped, notes };
 }
 
 function report(app: BuiltApp, found: ReturnType<typeof gather>, json: boolean): CheckResult {
-  const { problems, skipped } = found;
+  const { problems, skipped, notes } = found;
   const exitCode = problems.length === 0 ? 0 : 1;
   if (json) {
-    return { exitCode, output: JSON.stringify({ ok: exitCode === 0, errors: problems, exports: exportsLine(app).split(", "), description: app.description, skipped }, null, 2) };
+    return { exitCode, output: JSON.stringify({ ok: exitCode === 0, errors: problems, exports: exportsLine(app).split(", "), description: app.description, skipped, notes }, null, 2) };
   }
   return {
     exitCode,
@@ -116,6 +120,7 @@ function report(app: BuiltApp, found: ReturnType<typeof gather>, json: boolean):
       `exports: ${exportsLine(app)}`,
       ...descriptionLines(app),
       ...skipped.map(({ check, reason }) => `skipped: ${check}, ${reason}`),
+      ...notes.map((note) => `note: ${note}`),
       countLine(problems.length),
     ].join("\n"),
   };

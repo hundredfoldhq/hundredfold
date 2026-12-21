@@ -27,7 +27,7 @@ export interface Problem {
 }
 
 /** What one part came to: the problems it found, or why it did not run. */
-export type PartResult = { problems: Problem[] } | { skipped: string };
+export type PartResult = { problems: Problem[]; /** A part that ran with less than it should have: said in one line, never silently. */ notes?: string[] } | { skipped: string };
 
 export const TYPE_CHECK = "type-check";
 export const LINT = "lint";
@@ -227,7 +227,7 @@ export async function typeCheckApp(dir: string, entryName: string, find: ToolFin
         const local = wrapped ? unwrapDiagnostic(inApp, wrapped) : inApp;
         return { file: local.file ?? entryName, line: local.line, column: local.column, rule: problem.code, message: local.message };
       });
-    return { problems };
+    return { problems, ...(nodeTypes ? {} : { notes: ["@types/node is not installed: Node modules are not type-checked"] }) };
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

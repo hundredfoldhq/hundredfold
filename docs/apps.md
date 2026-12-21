@@ -427,7 +427,7 @@ exports: default, Panel, server(6), search, commands(1), webhooks(1), background
 
 A compile failure (the app cannot be split, or the page reaches a gateway-only file) stops `check` at that one error, as it stops the app loading. `--json` prints the same as `{ ok, errors, exports, description, skipped }`.
 
-`typescript`, `@types/react` and `oxlint` are optional dependencies. If one is not installed, `check` prints `skipped: type-check, typescript is not installed` (or `skipped: lint, oxlint is not installed`) in place of that part's problems: a skipped part is not a passed one.
+`typescript`, `@types/react`, `@types/node` and `oxlint` are optional dependencies. If `@types/node` is missing the type-check still runs, with every `node:` module typed `any`, and `check` adds `note: @types/node is not installed: Node modules are not type-checked`. If another is not installed, `check` prints `skipped: type-check, typescript is not installed` (or `skipped: lint, oxlint is not installed`) in place of that part's problems: a skipped part is not a passed one.
 
 The lint rules, all under `hundredfold-app/`:
 

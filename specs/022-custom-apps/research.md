@@ -150,7 +150,10 @@ worker (repeats side effects).
 versions. `check` writes a temporary `tsconfig.json` outside the app folder (strict, `jsx: react-jsx`, `paths` mapping
 `@hundredfold/app` to the shipped `app-sdk/index.d.ts`) and runs the compiler with no emit; it runs oxlint with a shipped
 JS plugin `hundredfold-app` holding the app rules (FR-041). If either is missing, `check` reports that part as skipped,
-not passed.
+not passed. `@types/react` and `@types/node` are optional dependencies too: without `@types/react` the type-check is skipped
+the same way; without `@types/node` it still runs, with every `node:` module typed `any` and no implicit-any errors reported
+in `.server` files, and `check` says so in one line (`note: @types/node is not installed: Node modules are not type-checked`)
+and still exits 0 if nothing else is wrong.
 
 **Rationale**: the operator wants TypeScript and lint feedback in the agent's loop; both are native and fast; optional keeps
 an install working on a platform without their binaries.
