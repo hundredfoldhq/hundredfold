@@ -31,6 +31,8 @@ export interface AppDetail extends AppRow {
 }
 
 export const MAX_ICON_BYTES = 16 * 1024;
+export const MAX_ICON_USES = 8;
+export const MAX_ICON_REFERENCES = 16;
 
 /** One app as the runtime last read it. */
 export interface AppState {
@@ -38,8 +40,8 @@ export interface AppState {
   /** Null for a folder discovery already refused. */
   outcome: BuildOutcome | null;
   enabled: boolean;
-  /** `icon.svg` as found: none, one that is served, or one past the cap. */
-  icon: "none" | "ok" | "oversize";
+  /** `icon.svg` as found: none, one that is served, one past the size cap, or one that could be slow to draw. */
+  icon: "none" | "ok" | "oversize" | "too-complex";
   unstable: boolean;
   /** A shared key stored as one kind and declared as another: the app does not load until that is settled. */
   conflict?: string | null;
@@ -65,8 +67,14 @@ export function settingsSchema(state: AppState): SettingsSchema | null {
   return builtOf(state)?.description.settings ?? null;
 }
 
+const ICON_WARNINGS: Partial<Record<AppState["icon"], string>> = {
+  oversize: `icon.svg is larger than ${MAX_ICON_BYTES / 1024} KB and is not shown`,
+  "too-complex": `icon.svg is not shown: it has a DOCTYPE or entity, more than ${MAX_ICON_USES} <use> elements or more than ${MAX_ICON_REFERENCES} url() references`,
+};
+
 function warningsOf(state: AppState): string[] {
-  return state.icon === "oversize" ? [`icon.svg is larger than ${MAX_ICON_BYTES / 1024} KB and is not shown`] : [];
+  const warning = ICON_WARNINGS[state.icon];
+  return warning ? [warning] : [];
 }
 
 const optional = <K extends string>(key: K, value: string | undefined) => (value ? ({ [key]: value } as Record<K, string>) : {});

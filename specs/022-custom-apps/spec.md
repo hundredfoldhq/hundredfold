@@ -282,7 +282,7 @@ the bottom of the list does not.
 
 **Independent Test**: give an app an `icon.svg`, check it appears in every place listed; move the app in Settings and in
 `config.yaml` and see the sidebar follow; pin more apps than the bottom bar holds and see the extra ones on the More screen;
-give an app an SVG with a script in it and see the script removed.
+give an app an SVG with a script in it and see the icon drawn and the script not run.
 
 **Acceptance Scenarios**:
 
@@ -328,8 +328,8 @@ give an app an SVG with a script in it and see the script removed.
   30 seconds as a server function.
 - **A background task that ignores stop.** The gateway stops waiting after 5 seconds (2 at its own
   shutdown), logs it, and carries on.
-- **A hostile or broken icon.** An SVG with scripts, event handlers, external links or embedded pages has them removed
-  before it is drawn; one that will not parse, or is over the size cap (proposed 16 KB), is not used.
+- **A hostile or broken icon.** Scripts, event handlers, external links and embedded pages in an SVG neither run nor
+  load where it is drawn; one that will not parse, or is over the size cap (proposed 16 KB), is not used.
 - **An order naming things that do not exist.** Unknown or removed entries in the sidebar or bottom-bar order are skipped,
   and new apps not in the order go to the end of the sidebar.
 - **Many timers.** Each app has a cap on armed timers; arming past it fails with the cap in the message.
@@ -448,8 +448,8 @@ give an app an SVG with a script in it and see the script removed.
 
 **Icons and placement**
 
-- **FR-027**: An app MAY ship an SVG icon as `icon.svg` in its folder. Hundredfold MUST clean it (no scripts, event
-  handlers, external references or embedded content), cap its size, and draw it wherever the app appears: sidebar, phone
+- **FR-027**: An app MAY ship an SVG icon as `icon.svg` in its folder. Nothing in the file may run or load anything
+  where it is drawn. Hundredfold MUST cap its size, and draw it wherever the app appears: sidebar, phone
   bottom bar and More screen, tab strip, Settings, search results and the palette. Without a usable SVG, the app's named
   icon (`meta.icon`) or the default glyph is used. The shipped apps skill MUST tell agents to draw one.
 - **FR-028**: The operator MUST be able to set the order of every item, built-in and app alike, in three places: the

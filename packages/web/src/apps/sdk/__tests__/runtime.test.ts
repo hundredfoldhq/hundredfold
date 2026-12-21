@@ -51,7 +51,7 @@ describe('sdkImportMap before installPluginSdk', () => {
 
 describe('installPluginSdk', () => {
   it('names the @hundredfold/plugin-sdk alias dynamically so a broken mapping fails this build', () => {
-    const source = readFileSync('src/plugins/sdk/runtime.ts', 'utf8')
+    const source = readFileSync('src/apps/sdk/runtime.ts', 'utf8')
     expect(source).toMatch(/import\(['"]@hundredfold\/plugin-sdk['"]\)/)
     expect(source).not.toMatch(/\bimport\s+['"]@hundredfold\/plugin-sdk['"]/)
   })

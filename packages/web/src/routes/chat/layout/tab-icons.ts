@@ -1,5 +1,8 @@
 import { Activity, Bot, Calendar, ChartBar, Clock, FileText, Gauge, Image, Layers, ListChecks, ListTodo, MessageSquare, NotebookPen, Puzzle, Rocket, Settings, SquarePen, Terminal, Users, Workflow, Zap, type IconComponent } from '@/components/ui/icon'
 import { tabIcon, type TabIconName } from '@/components/shell/tabs/registry'
+import { appIconComponent } from '@/apps/app-icon'
+import { parseCustomAppTabId } from '@/apps/app-tabs'
+import { appRow } from '@/apps/directory'
 import { fileTypeHint } from '@/lib/file-type-hints'
 import { fileTypeIcon } from '@/lib/file-type-icon'
 import { fileTabTitle, parseFileTabId } from './file-tab'
@@ -9,7 +12,7 @@ import { parseViewTabId } from './view-tab'
 const TAB_ICONS: Record<TabIconName, IconComponent> = {
   chat: MessageSquare, console: Terminal, 'new-chat': SquarePen, file: FileText, view: Image, todo: ListTodo,
   'todo-board': Layers, todos: ListChecks, calendar: Calendar, subagent: Bot, settings: Settings, org: Users, cron: Clock, limits: Gauge, statistics: ChartBar,
-  notes: NotebookPen, 'auto-dispatch': Rocket, hooks: Workflow, logs: Activity, skills: Zap, plugin: Puzzle,
+  notes: NotebookPen, 'auto-dispatch': Rocket, hooks: Workflow, logs: Activity, skills: Zap, plugin: Puzzle, 'custom-app': Puzzle,
 }
 
 /**
@@ -27,5 +30,11 @@ export function fileTabIconComponent(tabId: string | undefined, title: string): 
 /** A tab's glyph, by the icon the registry gives its kind; a file or view tab's is its file's type. */
 export function tabIconComponent(tabId: string): IconComponent {
   const icon = tabIcon(tabId)
+  if (icon === 'custom-app') {
+    // The app's own icon: its row decides between its file and a named one, so before the list is read it is a puzzle piece.
+    const ref = parseCustomAppTabId(tabId)
+    const row = ref ? appRow(ref.appId) : undefined
+    return ref && row ? appIconComponent(row) : TAB_ICONS['custom-app']
+  }
   return icon === 'file' || icon === 'view' ? fileTabIconComponent(tabId, '') : TAB_ICONS[icon]
 }

@@ -14,7 +14,7 @@ import { APP_ID_PATTERN, loadApp, rescanApps, scanApps, watchApps, type AppsWatc
 import { setHostGateway, type HostGateway } from "./host/gateway-link.js";
 import { APP_DATA_DIR, APP_MODULES_DIR, APPS_DIR } from "./paths.js";
 import type { Caller } from "./protocol.js";
-import { builtOf, detailOf, errorOf, MAX_ICON_BYTES, rowOf, settingsSchema, type AppDetail, type AppRow, type AppState } from "./rows.js";
+import { builtOf, detailOf, errorOf, MAX_ICON_BYTES, MAX_ICON_REFERENCES, MAX_ICON_USES, rowOf, settingsSchema, type AppDetail, type AppRow, type AppState } from "./rows.js";
 import { handleRequest } from "./services.js";
 import { resolveSettings } from "./settings.js";
 import { SharedStore } from "./shared-store.js";
@@ -44,12 +44,24 @@ export interface AppRuntimeOptions {
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
+/**
+ * Nested references multiply what a browser draws, and a small file of them freezes the tab that draws the icon. This
+ * count of the text is a guard against such a file made by accident, not a security boundary (research R14).
+ */
+function tooComplex(svg: string): boolean {
+  const count = (pattern: RegExp) => svg.match(pattern)?.length ?? 0;
+  return /<!(?:DOCTYPE|ENTITY)/i.test(svg) || count(/<(?:[\w.-]+:)?use[\s/>]/g) > MAX_ICON_USES || count(/url\s*\(/gi) > MAX_ICON_REFERENCES;
+}
+
 async function iconOf(dir: string): Promise<AppState["icon"]> {
   const file = await resolveContainedPath(dir, path.join(dir, "icon.svg"));
   if (!file) return "none";
   const stat = await fs.stat(file).catch(() => null);
   if (!stat?.isFile()) return "none";
-  return stat.size <= MAX_ICON_BYTES ? "ok" : "oversize";
+  if (stat.size > MAX_ICON_BYTES) return "oversize";
+  const svg = await fs.readFile(file, "utf8").catch(() => null);
+  if (svg === null) return "none";
+  return tooComplex(svg) ? "too-complex" : "ok";
 }
 
 export class AppRuntime {

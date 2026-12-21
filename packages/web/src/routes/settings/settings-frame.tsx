@@ -21,6 +21,7 @@ export const SETTINGS_SECTION_TITLES: Record<SettingsSectionId, string> = {
   cron: "Cron",
   logging: "Logging",
   voice: "Voice",
+  apps: "Apps",
   plugins: "Plugins",
   reset: "Reset",
 }
@@ -60,7 +61,7 @@ export function SettingsFrame({ section, hidden, status, children }: {
           <ChevronLeft size={16} aria-hidden />
           Settings
         </Link>
-        {shown === "plugins" ? children : (
+        {shown === "plugins" || shown === "apps" ? children : (
           // Forms read best narrow, so the column is 640px.
           <PageScaffold contentWidth="640px" scrollLabel={SETTINGS_SECTION_TITLES[shown]}>
             <div>
