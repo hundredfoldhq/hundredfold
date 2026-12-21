@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react"
+import { appNavItems } from "@/apps/nav-items"
+import { useApps } from "@/apps/use-apps"
 import { Button } from "@/components/ui/button"
 import { ChevronDown, ChevronUp, GripVertical, X } from "@/components/ui/icon"
 import { useFeatures } from "@/hooks/use-features"
@@ -188,11 +190,12 @@ export function NavigationSection({ navigation, onChange }: {
   onChange: (path: string[], value: unknown) => void
 }) {
   const { data: features } = useFeatures()
+  const { apps } = useApps()
   // Which pages there are depends on the gateway's switches, so there is nothing to order until they are read.
   if (!features) return null
 
   const order = navigationOrderOf(navigation)
-  const { sidebarItems, pinnedItems, moreItems, items } = navigationFor(features.notesEnabled, features.calendarEnabled, order)
+  const { sidebarItems, pinnedItems, moreItems, items } = navigationFor(features.notesEnabled, features.calendarEnabled, order, appNavItems(apps))
   const write = (list: NavigationList, ids: string[] | null) => onChange(["navigation", list], ids)
   const pinned = orderable(pinnedItems)
 

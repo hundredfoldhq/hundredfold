@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } fr
 // installed on disk were written against `@<old>/plugin-sdk`.
 vi.mock('@hundredfold/codename', () => ({ CODENAME: 'acme' }))
 
-import * as sdk from '@/plugins/sdk'
+import * as sdk from '@/apps/sdk'
 import { contributions } from '@/contrib/registry'
 import { loadRuntimePlugin, unloadRuntimePlugin } from '../runtime-loader'
 import { useDataUrlModules } from './data-url-modules'

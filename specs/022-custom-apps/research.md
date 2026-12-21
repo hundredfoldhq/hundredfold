@@ -286,16 +286,31 @@ for `ctx.host.notify`. The list response carries each app's `build` (a hash of i
 the dashboard refetches the list; an open view whose `build` changed re-imports `client.js?build=<hash>` and remounts
 inside its error boundary. Shared data lives in the gateway, so the view comes back with its state (SC-002).
 
-## R14. Cleaning an app's SVG icon
+## R14. Drawing an app's SVG icon
 
-Neither package has an SVG or HTML sanitizer, and regexes are not one.
+An app's `icon.svg` is a file the app's author wrote, so it is not trusted as markup.
 
-**Decision**: the gateway serves `icon.svg` as bytes only: at most 16 KB (else 404 and a warning on the app's row),
-`Content-Type: image/svg+xml`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and
-`X-Content-Type-Options: nosniff`, so opening it directly runs nothing. The dashboard cleans it before drawing it inline:
-`DOMParser` (`image/svg+xml`), then a walk that keeps only allowlisted elements (`svg`, `g`, `path`, `circle`, `ellipse`,
-`line`, `polyline`, `polygon`, `rect`, `title`, `desc`, `defs`, `clipPath`, `mask`, `linearGradient`, `radialGradient`,
-`stop`, `use`) and allowlisted presentation and geometry attributes; every `on*` attribute, `style` and `class`, and any
-`href`/`xlink:href` that is not a local `#id`, are dropped; a parse error draws the fallback icon. The cleaned tree is
-re-serialised and drawn in `currentColor`. Tests (T028): `<script>`, `onload`, `foreignObject`, an external and a
-`javascript:` `href`, a `<style>` element, oversize, malformed XML.
+**Decision**: the file never enters the dashboard's document; it is drawn as an image. A browser runs no script in an
+SVG used as an image and loads nothing external from it, which leaves nothing for the dashboard to clean.
+
+- The gateway serves `icon.svg` as bytes only: at most 16 KB (else 404 and a warning on the app's row),
+  `Content-Type: image/svg+xml`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and
+  `X-Content-Type-Options: nosniff`, so opening it directly runs nothing.
+- A small file of nested references can freeze the tab that draws it. So the gateway also refuses one with a DOCTYPE or
+  entity, more than 8 `<use>` elements or more than 16 `url()` references: the row carries a warning naming the limit and
+  the route answers 404. This count of the text is a guard against accidents, not a security boundary (CSS rules get
+  round it). The dashboard asks for the file only of an app that is on, so `hundredfold app disable <id>` from a shell
+  always recovers a dashboard that such a file has frozen.
+- The dashboard fetches it, makes a `data:` URL of it and loads that in an `Image`. An error there (a file that is not
+  well-formed SVG), a response that is not OK, or a file over 16 KB draws the fallback icon.
+- A file that uses `currentColor`, or names no colour at all, follows the theme: it is the CSS mask of a block in
+  `currentColor`, so it is one solid shape and its cut-outs must be transparent. A file with its own colours is drawn
+  with an `img` element and keeps them.
+
+Rejected: rebuilding the SVG from an allowlist of elements, attributes and value grammars and drawing it inline. It is a
+security boundary the dashboard would have to keep up to date with every engine, and it refused ordinary icons.
+
+Tests (T028): which way each file is drawn, the fallback for an image error, an oversize file and a 404, and nothing from
+the file in the document. In a browser, a hostile file (`onload`, `<script>`, CSS `@import` and external fill, external
+image, `foreignObject` with an `iframe`) drawn both ways makes no request and sets no global.
+

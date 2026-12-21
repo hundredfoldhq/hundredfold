@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
 import { ExternalLink } from '@/components/ui/icon'
+import { isCustomAppTabId } from '@/apps/app-tabs'
 import { isInstalledApp } from '@/lib/app-shell'
 import { browserHref, type GatewayFileRef } from '@/lib/gateway-file'
 import { CalendarView } from '@/routes/calendar/chunks'
@@ -17,6 +18,8 @@ const TodosTabView = lazy(() => import('@/routes/todos/board/todos-tab-view'))
 const SubBoardTabView = lazy(() => import('@/routes/todos/board/sub-board-tab-view'))
 // A page shown as a tab (Settings, Cron, a plugin's page): its own chunk, and each page's chunk behind it.
 const AppTabView = lazy(() => import('@/components/shell/tabs/app-tab-view'))
+// A custom app's full view: its own chunk, and the app's code behind it is fetched only once the tab is open.
+const AppDocView = lazy(() => import('@/apps/app-doc-view'))
 
 /** A document tab's body, wherever it is shown: over its group's chat, or in a pane of its own. A Todo
  *  is the full Todo, as its page shows it, and a page tab the page its address shows. */
@@ -32,7 +35,7 @@ export function DocView({ doc }: { doc: DocTabRef }) {
         {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
         {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
         {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
-        {doc.kind === 'app' ? <AppTabView tabId={doc.tabId} /> : null}
+        {doc.kind === 'app' ? (isCustomAppTabId(doc.tabId) ? <AppDocView tabId={doc.tabId} /> : <AppTabView tabId={doc.tabId} />) : null}
         {doc.kind === 'subagent' ? <SubagentChatView sessionId={doc.subagent.sessionId} agent={{ id: doc.subagent.agentId, description: doc.subagent.description, agentType: doc.subagent.agentType }} /> : null}
       </Suspense>
     </DocErrorBoundary>
