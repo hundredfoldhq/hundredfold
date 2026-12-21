@@ -1,6 +1,6 @@
 import type { SessionMessage } from "../message-row.js";
 import { clipToBytes } from "./clip-to-bytes.js";
-import { isToolCallRow, toolTranscriptLine } from "./tool-transcript-line.js";
+import { isSubAgentCall, isToolCallRow, toolTranscriptLine } from "./tool-transcript-line.js";
 
 /**
  * The prompt that brings an engine conversation up to date: a transcript of
@@ -26,6 +26,7 @@ export const TRANSCRIPT_MESSAGE_MAX_BYTES = 4_000;
  * Tool calls are counted apart from messages, so a turn of many calls does not
  * push out what was said. They take the room the messages leave, and at least
  * `TOOL_CALLS_RESERVED_BYTES`: without it a few long messages would leave none.
+ * A sub-agent's calls get what the session's own leave.
  */
 const TRANSCRIPT_TOOL_CALLS = 20;
 const TOOL_CALLS_RESERVED_BYTES = 4_000;
@@ -44,6 +45,11 @@ function isFromAnotherSession(message: Pick<SessionMessage, "role" | "meta">): b
   return message.role === "notification" && typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind);
 }
 
+/** Whether the transcript keeps a row. */
+export function isTranscriptRow(message: SessionMessage): boolean {
+  return message.role === "user" || message.role === "assistant" || isFromAnotherSession(message);
+}
+
 /**
  * One message as a catch-up transcript line, or nothing for a row the
  * transcript leaves out. A message from another session is kept: an agent's
@@ -52,11 +58,11 @@ function isFromAnotherSession(message: Pick<SessionMessage, "role" | "meta">): b
  * thinking is left out: Claude can refuse a prompt that quotes it, as an attempt
  * to extract its reasoning, and the hop would fail with it.
  */
-export function syncTranscriptLine(message: SessionMessage): string | undefined {
-  if (isToolCallRow(message)) return toolTranscriptLine(message);
-  if (message.role === "user" || message.role === "assistant") return `${message.role.toUpperCase()}: ${clipToBytes(message.content, TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
+function syncTranscriptLine(message: SessionMessage, sessionId: string): string | undefined {
+  if (!isTranscriptRow(message)) return undefined;
+  if (isToolCallRow(message)) return toolTranscriptLine(message, sessionId);
   if (isFromAnotherSession(message)) return `MESSAGE FROM ANOTHER SESSION: ${clipToBytes(engineText(message), TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
-  return undefined;
+  return `${message.role.toUpperCase()}: ${clipToBytes(message.content, TRANSCRIPT_MESSAGE_MAX_BYTES)}`;
 }
 
 /** How much of a long message from another session is looked for in a prompt that clipped it. */
@@ -97,40 +103,49 @@ export function withoutCurrentMessage(messages: readonly SessionMessage[], promp
   return [...messages];
 }
 
-interface PickedLines {
-  lines: Array<{ at: number; line: string }>;
-  bytes: number;
+interface TranscriptLine { at: number; line: string }
+
+/** The transcript lines of the newest `max` rows that `wanted` picks and the transcript keeps, newest first. */
+function newestLines(messages: readonly SessionMessage[], sessionId: string, max: number, wanted: (message: SessionMessage) => boolean): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  for (let at = messages.length - 1; at >= 0 && lines.length < max; at--) {
+    const line = wanted(messages[at]!) ? syncTranscriptLine(messages[at]!, sessionId) : undefined;
+    if (line !== undefined) lines.push({ at, line });
+  }
+  return lines;
 }
 
-/** The newest transcript lines of the rows `wanted` picks, at most `maxLines` and `maxBytes` of them. */
-function newestLines(messages: readonly SessionMessage[], wanted: (message: SessionMessage) => boolean, maxLines: number, maxBytes: number): PickedLines {
-  const picked: PickedLines = { lines: [], bytes: 0 };
-  for (let at = messages.length - 1; at >= 0 && picked.lines.length < maxLines; at--) {
-    const line = wanted(messages[at]!) ? syncTranscriptLine(messages[at]!) : undefined;
-    if (line === undefined) continue;
+/** The leading `lines` that fit in `maxBytes`, and what they take. */
+function leadingWithin(lines: readonly TranscriptLine[], maxBytes: number): { lines: TranscriptLine[]; bytes: number } {
+  let bytes = 0;
+  let kept = 0;
+  for (const { line } of lines) {
     const size = Buffer.byteLength(line) + 2;
-    if (picked.bytes + size > maxBytes) break;
-    picked.bytes += size;
-    picked.lines.push({ at, line });
+    if (bytes + size > maxBytes) break;
+    bytes += size;
+    kept++;
   }
-  return picked;
+  return { lines: lines.slice(0, kept), bytes };
 }
 
 /**
- * The newest transcript lines of `messages`, oldest first: at most `maxLines`
- * messages and `TRANSCRIPT_TOOL_CALLS` tool calls, `TRANSCRIPT_MAX_BYTES`
- * together, the oldest of each dropped first.
+ * The newest transcript lines of a session's `messages`, oldest first: at most
+ * `maxLines` messages and `TRANSCRIPT_TOOL_CALLS` tool calls,
+ * `TRANSCRIPT_MAX_BYTES` together, the oldest of each dropped first.
  */
-export function syncTranscriptLines(messages: readonly SessionMessage[], maxLines = SYNC_TRANSCRIPT_MESSAGES): string[] {
-  const reserved = newestLines(messages, isToolCallRow, TRANSCRIPT_TOOL_CALLS, TOOL_CALLS_RESERVED_BYTES).bytes;
-  const said = newestLines(messages, (message) => !isToolCallRow(message), maxLines, TRANSCRIPT_MAX_BYTES - reserved);
-  const done = newestLines(messages, isToolCallRow, TRANSCRIPT_TOOL_CALLS, TRANSCRIPT_MAX_BYTES - said.bytes);
+export function syncTranscriptLines(messages: readonly SessionMessage[], sessionId: string, maxLines = SYNC_TRANSCRIPT_MESSAGES): string[] {
+  const own = newestLines(messages, sessionId, TRANSCRIPT_TOOL_CALLS, (message) => isToolCallRow(message) && !isSubAgentCall(message));
+  const subAgents = newestLines(messages, sessionId, TRANSCRIPT_TOOL_CALLS - own.length, (message) => isToolCallRow(message) && isSubAgentCall(message));
+  const calls = [...own, ...subAgents];
+  const reserved = leadingWithin(calls, TOOL_CALLS_RESERVED_BYTES).bytes;
+  const said = leadingWithin(newestLines(messages, sessionId, maxLines, (message) => !isToolCallRow(message)), TRANSCRIPT_MAX_BYTES - reserved);
+  const done = leadingWithin(calls, TRANSCRIPT_MAX_BYTES - said.bytes);
   return [...said.lines, ...done.lines].sort((a, b) => a.at - b.at).map(({ line }) => line);
 }
 
-/** The transcript of `messages`, within the budget of `syncTranscriptLines`. */
-export function syncTranscript(messages: readonly SessionMessage[], maxLines = SYNC_TRANSCRIPT_MESSAGES): string {
-  return syncTranscriptLines(messages, maxLines).join("\n\n");
+/** The transcript of a session's `messages`, within the budget of `syncTranscriptLines`. */
+export function syncTranscript(messages: readonly SessionMessage[], sessionId: string, maxLines = SYNC_TRANSCRIPT_MESSAGES): string {
+  return syncTranscriptLines(messages, sessionId, maxLines).join("\n\n");
 }
 
 /** The current message as the prompt's last section; nothing for a blank prompt. */
@@ -139,8 +154,8 @@ export function currentMessageSection(prompt: string): string {
 }
 
 /** The intro, the transcript of `earlier` and the current message, in that order. `earlier` leaves out the message `prompt` answers. */
-export function catchUpPrompt(opts: { earlier: readonly SessionMessage[]; prompt: string; intro: string }): string {
-  return [opts.intro, syncTranscript(opts.earlier), currentMessageSection(opts.prompt)].filter(Boolean).join("\n\n");
+export function catchUpPrompt(opts: { sessionId: string; earlier: readonly SessionMessage[]; prompt: string; intro: string }): string {
+  return [opts.intro, syncTranscript(opts.earlier, opts.sessionId), currentMessageSection(opts.prompt)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -148,11 +163,11 @@ export function catchUpPrompt(opts: { earlier: readonly SessionMessage[]; prompt
  * is the message to answer. The prompt is not repeated when the newest message
  * already is it.
  */
-export function syncTranscriptPrompt(opts: { recentMessages: readonly SessionMessage[]; prompt: string; intro: string }): string {
-  const { recentMessages, prompt, intro } = opts;
+export function syncTranscriptPrompt(opts: { sessionId: string; recentMessages: readonly SessionMessage[]; prompt: string; intro: string }): string {
+  const { sessionId, recentMessages, prompt, intro } = opts;
   const latest = recentMessages.at(-1);
   const promptAlreadyInTranscript = latest?.content === prompt
     && (latest.role === "user" || latest.role === "assistant");
-  if (promptAlreadyInTranscript) return [intro, syncTranscript(recentMessages)].filter(Boolean).join("\n\n");
-  return catchUpPrompt({ earlier: withoutCurrentMessage(recentMessages, prompt), prompt, intro });
+  if (promptAlreadyInTranscript) return [intro, syncTranscript(recentMessages, sessionId)].filter(Boolean).join("\n\n");
+  return catchUpPrompt({ sessionId, earlier: withoutCurrentMessage(recentMessages, prompt), prompt, intro });
 }
