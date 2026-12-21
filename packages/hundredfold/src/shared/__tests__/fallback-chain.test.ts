@@ -246,9 +246,9 @@ describe("links passed over", () => {
     expect(skips(resolve({ employee: remote }).links)).toEqual(["remote", "remote", undefined, undefined]);
   });
 
-  it("scoped on a remote host: opencode is passed over there until a scoped opencode session can run on a host", () => {
+  it("scoped on a remote host: claude and opencode are walked there, any other engine is passed over as scoped", () => {
     const remote = employee({ remoteHost: "build.example", fallback: [{ engine: "opencode", model: "openrouter/x" }, { engine: "claude", model: "sonnet" }, { engine: "codex" }] });
-    expect(skips(resolve({ employee: remote, session: { scopeDepartment: "ops" } }).links)).toEqual(["remote", undefined, "scoped"]);
+    expect(skips(resolve({ employee: remote, session: { scopeDepartment: "ops" } }).links)).toEqual([undefined, undefined, "scoped"]);
     expect(skips(resolve({ employee: remote }).links)).toEqual([undefined, undefined, "remote"]);
   });
 

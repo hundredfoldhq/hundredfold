@@ -61,9 +61,8 @@ export function departmentChangeRefusal(
 /**
  * FR-026: a department-scoped employee runs on the claude or the opencode engine: the department's
  * stage directory uses Claude's layout, and opencode is given that directory's instructions and skills
- * by path. A claude employee may run on a remote host, where its work area (its `remoteCwd`) must stay clear of the
- * department stage directories and of the mounted gateway home (FR-061); an opencode employee runs on
- * the gateway's own machine until its remote staging exists. Returns why the employee is refused, or null.
+ * by path. Either may run on a remote host, where its work area (its `remoteCwd`) must stay clear of the
+ * department stage directories and of the mounted gateway home (FR-061). Returns why the employee is refused, or null.
  */
 export function scopedEmployeeRefusal(
   employee: { department: string; engine?: string; remoteHost?: string; remoteCwd?: string },
@@ -74,9 +73,6 @@ export function scopedEmployeeRefusal(
   const engine = employee.engine ?? "claude";
   if (!scopedEngineAllowed(engine)) {
     return `it is in non-open department "${employee.department}", whose agents must use ${SCOPED_ENGINES_PHRASE} (the department's working directory uses Claude's layout), not "${employee.engine}"`;
-  }
-  if (engine === "opencode" && employee.remoteHost) {
-    return `it is in non-open department "${employee.department}" and runs the opencode engine on remote host "${employee.remoteHost}", but a department-scoped opencode agent cannot run on a remote host yet: it runs on the gateway's own machine`;
   }
   const remoteProblem = employee.remoteHost ? scopedRemoteTargetProblem(employee.remoteCwd, remote) : null;
   return remoteProblem ? `it is in non-open department "${employee.department}" and runs on remote host "${employee.remoteHost}", but ${remoteProblem}` : null;

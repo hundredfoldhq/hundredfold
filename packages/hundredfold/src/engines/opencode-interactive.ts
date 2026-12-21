@@ -11,10 +11,10 @@ import { neutralizeForPaste } from "../shared/skill-commands.js";
 import { PtyStreamManager, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtySnapshotSubscription, PtyViewEngine } from "./pty-view-engine.js";
 import type { OpencodeEngine } from "./opencode.js";
-import type { OpencodeServer, OpencodeServerPool, OpencodeServerSpec } from "./opencode-server.js";
+import { remoteSpecFields, type OpencodeServer, type OpencodeServerPool, type OpencodeServerSpec } from "./opencode-server.js";
 import { buildOpencodeViewArgs } from "./opencode-protocol.js";
 import type { OpencodeProcessOptions } from "./opencode-launch.js";
-import { cleanEnv, opencodeProcessEnv, REMOTE_ENV_DENY } from "./opencode-launch.js";
+import { cleanEnv, remoteOpencodeProcessEnv, remoteScopedSshOptions } from "./opencode-launch.js";
 import { confinedScopedMcp, scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
 import { buildSshSpawnArgs, remoteNodeDir, remoteSessionBinDir } from "./remote-stage.js";
 
@@ -410,26 +410,29 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
         env: { ...cleanEnv(sessionId, processOptions), TERM: "xterm-256color", OPENCODE_SERVER_PASSWORD: server.password },
       });
     }
+    // A scoped session's view starts from the same environment its server did, with its folders on the host.
+    const viewOptions: OpencodeProcessOptions = { disableFff, disableSubagents: processOptions.disableSubagents, ...(where.staging.scoped ? { scoped: where.staging.scoped.dirs } : {}) };
     const sshArgs = buildSshSpawnArgs({
       destination: where.destination,
       tunnelPort: where.staging.tunnelPort,
       gatewayPort: 0,
       reverseTunnel: false,
       remoteCwd: where.remoteCwd,
-      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, HUNDREDFOLD_SESSION_ID: sessionId, ...opencodeProcessEnv({ disableFff, disableSubagents: processOptions.disableSubagents }) },
+      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, HUNDREDFOLD_SESSION_ID: sessionId, ...remoteOpencodeProcessEnv(viewOptions) },
       // Carries OPENCODE_SERVER_PASSWORD, staged when the server started.
       envFile: where.staging.envFilePath,
-      unsetRemoteEnv: REMOTE_ENV_DENY,
+      ...remoteScopedSshOptions(viewOptions),
       pathPrepend: [remoteNodeDir(where.facts), remoteSessionBinDir(where.staging.sessionHome)],
       bin: server.bin,
       args,
       allocateTty: true,
     });
+    // The local ssh client holds none of the host's folders: those are for the process it starts over there.
     return pty.spawn(resolveBin("ssh"), sshArgs, {
       name: "xterm-256color",
       ...size,
       cwd: HUNDREDFOLD_HOME,
-      env: { ...cleanEnv(sessionId, processOptions), TERM: "xterm-256color" },
+      env: { ...cleanEnv(sessionId, this.viewProcessOptions(sessionId, disableFff)), TERM: "xterm-256color" },
     });
   }
 
@@ -474,11 +477,6 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
 }
 
 /** The remote target a view's server is started on, when the session has one. */
-function remoteSpecPart(opts: PtyIdleSpawnOpts): Pick<OpencodeServerSpec, "remoteHost" | "remoteUser" | "remoteCwd"> {
-  if (!isRemoteTarget(opts)) return {};
-  return {
-    remoteHost: opts.remoteHost,
-    ...(opts.remoteUser ? { remoteUser: opts.remoteUser } : {}),
-    ...(opts.remoteCwd ? { remoteCwd: opts.remoteCwd } : {}),
-  };
+function remoteSpecPart(opts: PtyIdleSpawnOpts): ReturnType<typeof remoteSpecFields> {
+  return isRemoteTarget(opts) ? remoteSpecFields(opts) : {};
 }

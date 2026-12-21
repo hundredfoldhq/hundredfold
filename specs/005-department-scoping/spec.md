@@ -664,19 +664,18 @@ scoped agent; D is that session's binding)
   keeps the session's department binding and its stage dir (FR-020b); an opencode link is
   confined as FR-026 says. With none left, the session waits for its reset. This applies to remote
   scoped sessions too, and takes precedence over FR-056's remote inheritance; a scoped opencode
-  session does not run on a remote host until its remote staging exists, so a remote scoped session
-  still takes only what runs on its host.
+  session on a remote host is confined as FR-026 says, so a remote scoped session takes what runs
+  on its host: `claude`, and `opencode` in server mode.
 - **FR-026**: A scoped agent MUST use the `claude` or the `opencode` engine; validation refuses
   another and says why (the refusal names both). The stage dir uses Claude's layout
   (`CLAUDE.md`, `.claude/skills/`), which opencode is given by path. A scoped agent MAY run
-  locally or on a remote host (D5) when it is on claude. A scoped agent with a `remoteHost`
-  is refused until Phase 5 has merged, because before then its session would run in
-  `remoteCwd` with the company home linked in. The refusal names the reason.
+  locally or on a remote host (D5), on either engine; on a host its session runs in the
+  department's stage directory there (FR-060), never in `remoteCwd` with the company home linked
+  in, and an agent whose work area breaks FR-061 is refused at org load with the reason.
 
-  **A scoped opencode session** (Phase 6 note) runs on the gateway's own machine, on OpenCode 2
-  2.0.32 or newer (the release whose loader this was verified against) in server mode, and is
-  confined as follows. A scoped opencode agent with a `remoteHost` is refused at org load, with
-  the reason, until its remote staging exists.
+  **A scoped opencode session** (Phase 6 note) runs on the gateway's own machine or on a remote
+  host, on OpenCode 2 2.0.32 or newer (the release whose loader this was verified against) in
+  server mode, and is confined as follows (the host's differences are in the last-but-one bullet).
   - **Instructions and skills by path, never by discovery.** The server's staged config names the
     stage dir's `CLAUDE.md` (`instructions`) and `.claude/skills` (`skills`) by absolute path.
     No second instruction file is written.
@@ -719,6 +718,25 @@ scoped agent; D is that session's binding)
   - **Keys.** The server's environment comes from the scoped allow-list, so provider keys in the
     gateway's environment are not inherited. An account's key reaches it only through a declared
     `engines.opencode.accounts` entry its session may use, or a sign-in made through opencode.
+  - **On a remote host** the same confinement is staged there. The stage directory is the host's
+    copy (FR-060), and the config's `instructions` and `skills` name it by the path the host resolves
+    it to. The serve command carries the same environment (inlined: none of it is a secret; the
+    server password and an account's key stay in the 0600 files the command sources), and the config
+    farm and empty opencode home are built on the host in the session's home by a POSIX `sh` script
+    that refuses a base folder that is a link, is not the user's, or is open to others (mode 0700).
+    The serve starts from an empty environment (`env -i`) holding only those variables of the remote
+    user's login environment that the scoped allow-list names (the list a local scoped session's
+    environment is cut by, matched case-insensitively, plain shell names only, nothing unset, so a
+    readonly, dotted or function-valued entry cannot leak or stop it; the gateway's own instance,
+    address and token names are left out, since on a host they are the host's), then sources the 0600
+    files, so a provider key or a configuration variable in the host's profile reaches nothing and the
+    keys files add back the reach-allowed accounts' keys, and `HOME` and `XDG_DATA_HOME` stay the remote user's. The binary's
+    version is read from the host's facts before anything is written there, the Claude-only steps
+    (the folder-trust seed, `claudeMdExcludes`) are not taken, the read-back runs through the `-L`
+    forward before the first prompt, and the terminal view's `opencode attach` gets the same
+    environment. The hundredfold tools' file roots are the work area and the stage directory on the
+    host (FR-065). One check stays local: a skill folder that is a link out of the stage cannot be
+    resolved across hosts, which is safe because the stage sync writes no link.
   - **Tools.** The MCP set and the `hundredfold` tools are confined as for a Claude session
     (`resolveEngineRunMcp`: the built-in server and the department's allow-listed ones).
 - **FR-027**: A department MAY carry a skill allow-list. Of the company skills, a scoped

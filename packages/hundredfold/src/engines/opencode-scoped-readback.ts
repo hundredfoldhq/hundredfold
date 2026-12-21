@@ -37,6 +37,12 @@ export interface ScopedReadbackExpectation {
   configSources: readonly string[];
   /** The plugin entries Hundredfold staged (`file:<dir>`), whose installed copies may appear as plugins. */
   plugins: readonly string[];
+  /**
+   * How a skill's path is resolved to the place it really is, to hold a link inside the skills folder to the folder (default: this
+   * machine's filesystem). A server on another host reports paths this machine's filesystem knows nothing of, so its caller
+   * passes the identity: the host's copy is the stage sync's own, which writes no link.
+   */
+  resolvePath?: (file: string) => string;
 }
 
 /** The routes' answers, as parsed. */
@@ -77,8 +83,8 @@ function mcpViolations(body: unknown, expect: ScopedReadbackExpectation): string
  * the stage's skills folder that is a link to somewhere else reads as inside it, so the file's real location is held to the
  * folder too (a path that does not exist is judged as given).
  */
-function stagedSkillFolder(skillsDir: string, file: string): string | undefined {
-  if (!within(skillsDir, file) || !within(skillsDir, realpathOr(file))) return undefined;
+function stagedSkillFolder(skillsDir: string, file: string, resolve: (file: string) => string = realpathOr): string | undefined {
+  if (!within(skillsDir, file) || !within(skillsDir, resolve(file))) return undefined;
   return path.relative(skillsDir, file).split(path.sep)[0];
 }
 
@@ -88,7 +94,7 @@ function skillViolation(entry: Record<string, unknown>, expect: ScopedReadbackEx
   if (file.startsWith(BUILTIN_SKILL_PATH)) {
     return SCOPED_OPENCODE_BUILTIN_SKILLS.includes(id) ? undefined : `it loaded the built-in skill "${id}", which is not one of opencode's two`;
   }
-  const folder = stagedSkillFolder(expect.skillsDir, file);
+  const folder = stagedSkillFolder(expect.skillsDir, file, expect.resolvePath);
   return folder !== undefined && expect.skills.includes(folder) ? undefined : `it loaded the skill "${id}" from ${file || "an unknown place"}, which the department does not list`;
 }
 

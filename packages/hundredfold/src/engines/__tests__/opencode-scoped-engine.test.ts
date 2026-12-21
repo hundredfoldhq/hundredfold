@@ -94,6 +94,13 @@ describe("a department-scoped opencode turn", () => {
     expect(JSON.stringify(staged.config)).not.toContain("do-not-leak");
   });
 
+  it("is refused on a remote host in run mode too: the mode is read before the target", async () => {
+    const { bin, log } = fakeBin();
+    const result = await engineOn("run").engine.run(turn(bin, { remoteHost: "build-box", remoteCwd: "/work", remoteDepartment: "lab" }));
+    expect(result.error).toMatch(/^This department-scoped session cannot start a turn: .*engines\.opencode\.mode: server/);
+    expect(verbs(log)).toEqual([]);
+  });
+
   it("is refused in run mode, with the reason, and nothing is started", async () => {
     const { bin, log } = fakeBin();
     const result = await engineOn("run").engine.run(turn(bin));
@@ -135,10 +142,13 @@ describe("a department-scoped opencode turn", () => {
     }
   });
 
-  it("is refused on a remote host, and outside the stage directory", async () => {
-    const { bin } = fakeBin();
+  it("is refused on a remote host whose target does not name its department, and outside the stage directory", async () => {
+    const { bin, log } = fakeBin();
     const remote = await engineOn().engine.run(turn(bin, { remoteHost: "build-box", remoteCwd: "/work" }));
-    expect(remote.error).toMatch(/cannot start a turn: .*remote host/);
+    expect(remote.error).toMatch(/cannot start a turn: its remote target does not name the session's department/);
+    const other = await engineOn().engine.run(turn(bin, { remoteHost: "build-box", remoteCwd: "/work", remoteDepartment: "elsewhere" }));
+    expect(other.error).toMatch(/cannot start a turn: its remote target does not name the session's department/);
+    expect(verbs(log)).toEqual([]);
     const elsewhere = await engineOn().engine.run(turn(bin, { cwd: tmp() }));
     expect(elsewhere.error).toMatch(/cannot start a turn: it is not running in the department's stage directory/);
   });

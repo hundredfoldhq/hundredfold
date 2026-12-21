@@ -85,7 +85,7 @@ function profileHostProblem(config: HundredfoldConfig, scope: FallbackChainSpec[
   return remote.destination === scope.host ? undefined : `profile "${link.profile}" is on ${remote.destination}, not this session's host ${scope.host ?? "(unknown)"}`;
 }
 
-/** Why the subject's department or host rules the link out: a scoped session takes Claude or opencode only; a remote one an engine that runs on a host, and a profile only on its own host; a scoped one on a host Claude only; a local one no profile on another host. */
+/** Why the subject's department or host rules the link out: a scoped session takes Claude or opencode only; a remote one an engine that runs on a host, and a profile only on its own host; a scoped one on a host both at once; a local one no profile on another host. */
 function scopeSkip(config: HundredfoldConfig, scope: FallbackChainSpec["scope"], link: FallbackLink): "scoped" | "remote" | undefined {
   const engine = link.engine as EngineName;
   if (!engineAllowedAsSubstitute({ scoped: scope.scoped, remote: false }, engine, config)) return "scoped";

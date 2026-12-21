@@ -33,7 +33,7 @@ import {
 } from "./remote-stage.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { departmentSessionEnv } from "../gateway/department-scope/session-env.js";
-import { scopedOpencodeEnv, type ScopedOpencodeDirs } from "./opencode-scoped.js";
+import { SCOPED_DROPPED_CONFIG_ENV, scopedOpencodeEnv, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { envNamesFor } from "../shared/codename-env.js";
 
 /**
@@ -86,6 +86,22 @@ export interface OpencodeLaunchPlan {
  * opencode has no subscription to fall off.
  */
 export const REMOTE_ENV_DENY = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", ...envNamesFor(["HOME_IDENTITY", "TAKE_PORT"])];
+
+/**
+ * What a remote opencode process is started with beyond the staged files: the variables Hundredfold sets
+ * ({@link opencodeProcessEnv}) and, for a department-scoped session (`opts.scoped`: its folders on the host), the same
+ * scoped environment a local one has (`scopedOpencodeEnv`: discovery off, the session's own config home and opencode
+ * home). The base is empty: a remote process has no inherited value to keep or to drop, since its login environment is
+ * cut to the scoped allow-list before the command runs (`buildSshSpawnArgs` with `scopedLoginEnv`).
+ */
+export function remoteOpencodeProcessEnv(opts: OpencodeProcessOptions): Record<string, string> {
+  return opts.scoped ? { ...scopedOpencodeEnv({}, opts.scoped), ...opencodeProcessEnv(opts) } : opencodeProcessEnv(opts);
+}
+
+/** The ssh options a remote opencode process adds for a department-scoped session: the login environment cut down, and the configuration variables named once more. Nothing for any other. */
+export function remoteScopedSshOptions(opts: OpencodeProcessOptions): { scopedLoginEnv?: true; unsetRemoteEnv: string[] } {
+  return opts.scoped ? { scopedLoginEnv: true, unsetRemoteEnv: [...REMOTE_ENV_DENY, ...SCOPED_DROPPED_CONFIG_ENV] } : { unsetRemoteEnv: REMOTE_ENV_DENY };
+}
 
 /**
  * What Hundredfold itself sets on every opencode process, local or remote.
@@ -338,6 +354,9 @@ export async function remoteOpencodeLaunch(
   trackingId: string,
   ctx: OpencodeProcessOptions & { remote: RemoteExecutionConfig | undefined; gatewayPort: number; accounts?: OpencodeAccountStaging },
 ): Promise<OpencodeLaunchPlan> {
+  // A plain `run` cannot be read back, and this launch builds the unscoped environment: a target naming a department never gets here
+  // (the engine refuses a scoped turn before it), and if one does it stops rather than run unconfined.
+  if (opts.remoteDepartment) throw new Error("a department-scoped opencode session is never run as a plain remote run: only a server is read back before it is used");
   assertRemoteTarget(opts, ctx.remote);
   // Without a real gateway port the reverse forward would be built as
   // `-R <n>:127.0.0.1:0`, and the hundredfold toolset would answer every call into
