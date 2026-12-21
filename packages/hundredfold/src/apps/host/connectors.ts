@@ -1,8 +1,9 @@
-import { PluginHostError } from "./errors.js";
-import { requirePluginHostGateway } from "./gateway-link.js";
+import { HostVerbError } from "./errors.js";
+import { requireHostGateway } from "./gateway-link.js";
+import type { HostOwner } from "./owner.js";
 import { assertVerbAllowed } from "./permissions.js";
 
-export interface PluginConnectorMessage {
+export interface ConnectorMessage {
   /** The channel as that connector spells it — a Slack channel id, a chat id. */
   channel: string;
   text: string;
@@ -11,24 +12,25 @@ export interface PluginConnectorMessage {
   thread?: string;
 }
 
-export interface PluginHostConnectors {
+export interface HostConnectors {
   /** Send through a configured connector, named as `config.yaml` names it. */
-  send(connector: string, message: PluginConnectorMessage): Promise<void>;
+  send(connector: string, message: ConnectorMessage): Promise<void>;
 }
 
-export function connectorVerbs(pluginId: string): PluginHostConnectors {
+export function connectorVerbs(owner: HostOwner): HostConnectors {
   return {
     async send(connector, message) {
-      assertVerbAllowed(pluginId, "connectors.send");
-      const outcome = await requirePluginHostGateway("connectors.send").sendConnectorMessage(
+      assertVerbAllowed(owner.id, "connectors.send", owner.kind);
+      const outcome = await requireHostGateway(owner.kind, "connectors.send").sendConnectorMessage(
         connector,
         message,
       );
       if (!outcome.ok) {
-        throw new PluginHostError(
+        throw new HostVerbError(
           "connectors.send",
           "refused",
           `host.connectors.send refused: ${outcome.error}`,
+          owner.kind,
         );
       }
     },

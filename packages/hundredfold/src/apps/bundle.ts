@@ -3,7 +3,7 @@ import path from "node:path";
 import { build as esbuild, type Metafile, type Plugin } from "esbuild";
 import { isContainedIn } from "./contain.js";
 import { BROWSER_RUNTIME, browserRuntimeSource, REMOVED_PREFIX } from "./splice.js";
-import { isStamped } from "./stamp.js";
+import { isStamped, noteRead, type Reads } from "./stamp.js";
 
 /** The two esbuild runs of an app, and what each does with an import. */
 
@@ -96,23 +96,23 @@ function entryPlugin(entry: string, contents: string): Plugin {
 
 /** Notes every path the build reads or looks in that the folder stamp does not cover, as it happens: a build that fails
  *  has no metafile, and must still be tried again once a file outside the folder is fixed or appears. */
-function readsPlugin(dir: string, reads: Set<string>): Plugin {
-  const note = (absolute: string) => {
-    if (!isStamped(dir, absolute)) reads.add(absolute);
+function readsPlugin(dir: string, reads: Reads): Plugin {
+  const note = async (absolute: string) => {
+    if (!isStamped(dir, absolute)) await noteRead(reads, absolute);
   };
   return {
     name: "hundredfold-app-reads",
     setup(build) {
-      build.onResolve({ filter: /.*/ }, (args) => {
+      build.onResolve({ filter: /.*/ }, async (args) => {
         if (args.kind === "entry-point" || isBare(args.path)) return null;
         const wanted = path.resolve(args.resolveDir, args.path);
         // The folder too: a file added beside the one that was found can take its place.
-        note(wanted);
-        note(path.dirname(wanted));
+        await Promise.all([note(wanted), note(path.dirname(wanted))]);
         return null;
       });
-      build.onLoad({ filter: /.*/, namespace: "file" }, (args) => {
-        note(args.path);
+      // Awaited, so the stamp is taken before esbuild reads the file.
+      build.onLoad({ filter: /.*/, namespace: "file" }, async (args) => {
+        await note(args.path);
         return null;
       });
     },
@@ -132,7 +132,7 @@ const COMMON = {
 
 const GATEWAY = { ...COMMON, platform: "node", target: "node22" } as const;
 
-export async function bundleBrowser(target: BuildTarget, contents: string, reads: Set<string>): Promise<Bundle> {
+export async function bundleBrowser(target: BuildTarget, contents: string, reads: Reads): Promise<Bundle> {
   const result = await esbuild({
     ...COMMON,
     entryPoints: [target.entry],
@@ -151,7 +151,7 @@ function requireBanner(entry: string): string {
   return `import { createRequire as __hundredfoldCreateRequire } from "node:module";\nconst require = __hundredfoldCreateRequire(${JSON.stringify(entry)});`;
 }
 
-export async function bundleGateway(target: BuildTarget, contents: string, reads: Set<string>): Promise<Bundle> {
+export async function bundleGateway(target: BuildTarget, contents: string, reads: Reads): Promise<Bundle> {
   const result = await esbuild({
     ...GATEWAY,
     entryPoints: [target.entry],
@@ -166,7 +166,7 @@ export async function bundleGateway(target: BuildTarget, contents: string, reads
 /** The file each of the entry's specifiers names in the gateway half, asked of esbuild itself: its order of extensions,
  *  `index` files and package maps is its own, and a second implementation here would read a different file than the one
  *  that ships. A specifier it cannot resolve is absent. */
-export async function resolveAsBundled(target: BuildTarget, specifiers: string[], reads: Set<string>): Promise<Map<string, string>> {
+export async function resolveAsBundled(target: BuildTarget, specifiers: string[], reads: Reads): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   if (specifiers.length === 0) return found;
   const lookup: Plugin = {
@@ -177,7 +177,7 @@ export async function resolveAsBundled(target: BuildTarget, specifiers: string[]
           const resolved = await build.resolve(specifier, { importer: target.entry, resolveDir: path.dirname(target.entry), kind: "import-statement" });
           if (resolved.errors.length > 0 || resolved.external) continue;
           found.set(specifier, resolved.path);
-          if (!isStamped(target.dir, resolved.path)) reads.add(resolved.path);
+          if (!isStamped(target.dir, resolved.path)) await noteRead(reads, resolved.path);
         }
       });
     },

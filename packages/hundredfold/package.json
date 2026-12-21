@@ -67,6 +67,7 @@
     "zod": "^4.4.3"
   },
   "optionalDependencies": {
+    "@types/node": "^22.0.0",
     "@types/react": "^19.1.0",
     "oxlint": "1.98.0",
     "typescript": "7.1.1-rc"
@@ -76,7 +77,6 @@
     "@types/better-sqlite3": "^7.6.0",
     "@types/busboy": "^1.5.4",
     "@types/js-yaml": "^4.0.0",
-    "@types/node": "^22.0.0",
     "@types/node-cron": "^3.0.0",
     "@types/node-telegram-bot-api": "^0.64.14",
     "@types/qrcode": "^1.5.6",

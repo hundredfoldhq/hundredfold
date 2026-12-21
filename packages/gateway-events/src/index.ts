@@ -106,6 +106,10 @@ export interface GatewayEventMap {
    *  half of the same plugin can call `host.notify` directly; a backend has no
    *  DOM, so this frame is how the two halves reach one notification surface. */
   "plugin:notice": { pluginId: string; message: string; level: "info" | "warning" | "error" }
+  /** An app was scanned, built, enabled, disabled or broke; `id` names it when one did. */
+  "apps:changed": { id?: string }
+  /** `ctx.host.notify` of an app's gateway code. */
+  "app:notice": { appId: string; message: string; level: "info" | "warning" | "error" }
   "cron:reloaded": Record<string, never>
   "cron:run-finished": { jobId: string; status: "success" | "error" }
   "engines:updated": Record<string, never>
@@ -149,6 +153,8 @@ export const GATEWAY_EVENTS = {
   skillsChanged: "skills:changed",
   pluginsChanged: "plugins:changed",
   pluginNotice: "plugin:notice",
+  appsChanged: "apps:changed",
+  appNotice: "app:notice",
   cronReloaded: "cron:reloaded",
   cronRunFinished: "cron:run-finished",
   enginesUpdated: "engines:updated",

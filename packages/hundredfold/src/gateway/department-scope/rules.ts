@@ -150,6 +150,7 @@ export const REFUSED_ROUTES: Readonly<Record<string, string>> = {
   "/api/departments/:slug/unarchive": "department administration",
   "/api/org*": "org administration",
   "/api/plugins*": "plugins",
+  "/api/apps*": "apps",
   "/api/tts": "read-aloud speech",
   "/api/voice*": "voice control",
   "/api/terminals*": "terminals",

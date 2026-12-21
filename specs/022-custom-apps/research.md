@@ -124,6 +124,9 @@ worker finishes its in-flight calls, bounded by their deadlines, then is termina
 the old worker (signal, then at most 5 s) and started on the new one, so the two may overlap for up to 5 s. Shared data
 stays consistent because every write is applied on the main thread.
 
+**Stopping**: a disable or a data deletion gives what is running 5 s. A gateway shutdown gives it 2 s, all apps at once,
+so 2 s is the total: the gateway forces its own exit 5 s after the signal.
+
 **Back-pressure**: the `ctx` proxy in the worker allows 256 unacknowledged requests per worker; further requests wait in
 the worker, up to 10,000, after which they reject with `code: 'backpressure'`. The main thread's queue from one app is
 therefore at most 256 messages, and a flood of un-awaited writes costs the worker its own memory (capped by
@@ -150,7 +153,10 @@ worker (repeats side effects).
 versions. `check` writes a temporary `tsconfig.json` outside the app folder (strict, `jsx: react-jsx`, `paths` mapping
 `@hundredfold/app` to the shipped `app-sdk/index.d.ts`) and runs the compiler with no emit; it runs oxlint with a shipped
 JS plugin `hundredfold-app` holding the app rules (FR-041). If either is missing, `check` reports that part as skipped,
-not passed.
+not passed. `@types/react` and `@types/node` are optional dependencies too: without `@types/react` the type-check is skipped
+the same way; without `@types/node` it still runs, with every `node:` module typed `any` and no implicit-any errors reported
+in `.server` files, and `check` says so in one line (`note: @types/node is not installed: Node modules are not type-checked`)
+and still exits 0 if nothing else is wrong.
 
 **Rationale**: the operator wants TypeScript and lint feedback in the agent's loop; both are native and fast; optional keeps
 an install working on a platform without their binaries.
@@ -227,14 +233,20 @@ route, using the gateway's existing caller identity (`resolveScopedWriteCallerId
 
 | Route | Operator | Capability-bound session | Unidentified tool / unauthenticated |
 |---|---|---|---|
-| reads: list, describe, `client.js`, assets, icon, shared read, timers, webhook list and history | yes | yes | no |
+| reads: list, describe, `client.js`, icon, shared read, timers, webhook list and history | yes | yes | no |
+| files under `assets/` | yes | yes | unauthenticated: **yes**; an unidentified tool: no |
 | call a function, shared write (page) | yes | yes | no |
 | enable / disable | yes | yes (FR-004) | no |
 | settings save, webhook rotate, delete data, reveal folder | yes | **no** (403, as `control-plane-routes.ts:77`) | no |
 
+`assets/` needs no identity because a page shows its files with `<img>` and the like, which cannot pass the operator
+check on a gateway with no sign-in; where sign-in is on, the login gate still applies. So those files are not private. Every asset response carries
+`Cross-Origin-Resource-Policy: same-origin`, so another website cannot embed or run them.
+
 The operator-only ones go in `OPERATOR_ONLY_ROUTES` (`G/gateway/control-plane-routes.ts`) through one `appAdminAction`
 function, as plugins do (`plugins-admin-api.ts:38`). The `hundredfold app` CLI sends the gateway token, so from a shell it
-is the operator, as every `hundredfold` command is today. Every new route literal gets a rule in
+is the operator, as every `hundredfold` command is today. Department-scoped sessions are refused all app routes, as
+they are plugin routes, because `ctx.host` is unscoped. Every new route literal gets a rule in
 `G/gateway/private-read-rules.ts`: the reads are `not-enforced` (app data cannot be sorted by board, like plugin data),
 the writes `write-only`. `/hooks/*` is outside `/api/` and answered before the login gate (R8).
 

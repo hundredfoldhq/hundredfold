@@ -473,7 +473,8 @@ export const background = {
 ```
 
 - Started when the app is enabled and when the gateway starts; stopped when it is disabled or edited (then started again
-  on the new code) and when the gateway stops. `ctx.signal` aborts on stop; the gateway waits 5 seconds, then moves on.
+  on the new code) and when the gateway stops. `ctx.signal` aborts on stop; the gateway waits 5 seconds (2 when the
+  gateway itself is stopping), then moves on.
 - A crash (a throw, or `start` settling while the app is still on) restarts it with backoff from 1 second, doubling; after
   5 restarts it stays down and Settings says so.
 - `ctx.caller` is `{ kind: 'background' }`; the context also has `signal` and `sleep(ms)`. `printer` above is the full
@@ -559,7 +560,8 @@ Built-in items are named by a stable id (`chat`, `todos`, `calendar`, ...); apps
 What the app's page, Settings › Apps and the `hundredfold app` command call, and what any other client may call. All under
 `/api/apps/`, behind the gateway's existing auth, except `/hooks/` (section 7b). **Authority** (research R10): *any* =
 the operator or any capability-bound session; *operator* = refused to capability-bound sessions with 403. Unknown and
-disabled apps answer 404 alike wherever the app's code would run (call, shared, `client.js`, hooks).
+disabled apps answer 404 alike wherever the app's code would run (call, shared, `client.js`, hooks). On top of the table,
+department-scoped sessions are refused all app routes, because `ctx.host` is unscoped.
 
 | Method and path | Who | Body | Response |
 | --- | --- | --- | --- |
@@ -568,7 +570,7 @@ disabled apps answer 404 alike wherever the app's code would run (call, shared, 
 | `POST /api/apps/<id>/call/<fn>` | any | the function's input as JSON | `200 { result }`; `4xx/5xx { error: { app, fn, code, message } }`; internal and unknown functions 404 alike |
 | `POST /api/apps/<id>/enabled` | any | `{ enabled: boolean }` | `200 AppRow` |
 | `GET /api/apps/<id>/client.js?build=<hash>` | any | | the browser half, `text/javascript`, cacheable by `build` |
-| `GET /api/apps/<id>/assets/<path>` | any | | a file under the app's `assets/` |
+| `GET /api/apps/<id>/assets/<path>` | any, and a caller with no identity (the login gate still applies) | | a file under the app's `assets/`, of an allowed type and never a dotfile, with `Cross-Origin-Resource-Policy: same-origin`; not private |
 | `GET /api/apps/<id>/icon.svg` | any | | the icon's bytes, at most 16 KB, with a CSP that runs nothing (research R14); the dashboard draws it as an image; 404 when absent or oversize |
 | `GET /api/apps/<id>/shared` (WebSocket) | any | | `{ type: 'snapshot', version, data: { [key]: { kind, value } } }`, then one `SharedChange` per change |
 | `GET /api/apps/<id>/shared/<key>` | any | | `{ key, kind, value, version }` |

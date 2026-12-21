@@ -9,9 +9,9 @@ import { isContainedIn, resolveContainedPath } from "./contain.js";
 import { describeApp, type AppDescription } from "./describe.js";
 import { AppLoadError } from "./load-error.js";
 import { readModule, type ModuleTable } from "./module-table.js";
-import { followFunction, followLocal, refuse, serverProperties } from "./server-members.js";
+import { followFunction, followLocal, gatewayMembers, refuse, serverProperties, type GatewayMember } from "./server-members.js";
 import { REMOVED_FROM_BROWSER, REMOVED_PREFIX, spliceBrowser, spliceGateway } from "./splice.js";
-import { folderStamp, pathsStamp } from "./stamp.js";
+import { folderStamp, pathsStamp, recordedStamp, type Reads } from "./stamp.js";
 import { strip, type Stripped } from "./strip.js";
 
 export type { BuildTarget };
@@ -39,6 +39,8 @@ export interface BuiltApp {
   /** Paths the build read or looked in that the folder stamp does not cover (the app's own `node_modules`, and files
    *  outside the folder the gateway half imports), whose stamps join the cache key. */
   outsideInputs: string[];
+  /** Their stamps, each taken before the build read the path, so an edit made during the build reads as a change. */
+  outsideStamp: string;
 }
 
 /** Why a build failed: the one-line message, and its parts for a tool that prints them in its own format. */
@@ -49,7 +51,7 @@ export interface BuildProblem {
   reason: string;
 }
 
-export type BuildOutcome = { ok: true; app: BuiltApp } | { ok: false; error: string; problem: BuildProblem; /** As on a built app: what to watch for the fix. */ outsideInputs: string[] };
+export type BuildOutcome = { ok: true; app: BuiltApp } | { ok: false; error: string; problem: BuildProblem; /** As on a built app: what to watch for the fix. */ outsideInputs: string[]; outsideStamp: string };
 
 // --- The output check ----------------------------------------------------------------------------------------------
 
@@ -181,7 +183,7 @@ async function exportedFunction(target: BuildTarget, file: string, name: string)
 /** `import { sweep } from "./jobs.server"; server = { sweep }`: whether `sweep` is internal is a fact of the other file.
  *  That file must be a `.server` one. The page may import any other, and would then carry the body of a function its own
  *  `server` object only has a stub for. */
-async function readImportedMembers(target: BuildTarget, entry: Stripped, table: ModuleTable, reads: Set<string>): Promise<void> {
+async function readImportedMembers(target: BuildTarget, entry: Stripped, table: ModuleTable, reads: Reads): Promise<void> {
   const members = (serverProperties(entry, table) ?? []).map((property) => ({ property, from: importBehind(table, property) }));
   const files = await resolveAsBundled(target, members.flatMap(({ from }) => (from ? [from.source] : [])), reads);
   for (const { property, from } of members) {
@@ -193,6 +195,26 @@ async function readImportedMembers(target: BuildTarget, entry: Stripped, table: 
     const found = await exportedFunction(target, file, from.name);
     if (!found) refuse(entry, property, `${label}, where the build cannot read it as a function or internal(function)`);
     table.importedMembers.set(from.local, found);
+  }
+}
+
+/** Why a `webhooks`, `background` or `search` member will not do, or null. A function of another file of the app is
+ *  read there; a package's cannot be told. */
+async function memberProblem(target: BuildTarget, table: ModuleTable, member: GatewayMember, reads: Reads): Promise<string | null> {
+  const unreadable = `\`${member.label}\` must be a function, or the name of one declared with its body in the entry file or in a file of the app`;
+  if (!member.found?.readable) return unreadable;
+  if (member.found.imported === null) return null;
+  const binding = table.bindings.get(member.found.imported);
+  if (binding?.kind !== "import" || binding.imported === null || isBare(binding.source)) return unreadable;
+  const file = (await resolveAsBundled(target, [binding.source], reads)).get(binding.source);
+  return file && (await exportedFunction(target, file, binding.imported)) ? null : unreadable;
+}
+
+async function checkGatewayMembers(target: BuildTarget, entry: Stripped, table: ModuleTable, reads: Reads): Promise<void> {
+  const members = (["webhooks", "background", "search"] as const).flatMap((name) => gatewayMembers(entry, table, name));
+  for (const member of members) {
+    const problem = await memberProblem(target, table, member, reads);
+    if (problem) refuse(entry, member.node, problem);
   }
 }
 
@@ -232,13 +254,14 @@ async function realTarget(target: BuildTarget): Promise<BuildTarget> {
   return { id: target.id, dir, entry };
 }
 
-async function compile(given: BuildTarget, reads: Set<string>): Promise<Omit<BuiltApp, "outsideInputs">> {
+async function compile(given: BuildTarget, reads: Reads): Promise<Omit<BuiltApp, "outsideInputs" | "outsideStamp">> {
   const target = await realTarget(given);
   const entryName = path.relative(target.dir, target.entry);
   const stamp = await folderStamp(target.dir);
   const stripped = await strip(await fs.readFile(target.entry, "utf-8"), entryName);
   const table = readModule(stripped.program);
   await readImportedMembers(target, stripped, table, reads);
+  await checkGatewayMembers(target, stripped, table, reads);
   const skill = await skillFile(target.dir, table, stripped);
   const description = describeApp(stripped, table, skill);
 
@@ -253,33 +276,60 @@ async function compile(given: BuildTarget, reads: Set<string>): Promise<Omit<Bui
 
 /** Compile one app, uncached. Never throws: a broken app is an outcome the inventory shows. */
 export async function buildApp(target: BuildTarget): Promise<BuildOutcome> {
-  const reads = new Set<string>();
+  const reads: Reads = new Map();
+  const outside = async () => ({ outsideInputs: [...reads.keys()].sort(), outsideStamp: await recordedStamp(reads) });
   try {
     const app = await compile(target, reads);
-    return { ok: true, app: { ...app, outsideInputs: [...reads].sort() } };
+    return { ok: true, app: { ...app, ...(await outside()) } };
   } catch (err) {
     const problem = problemOf(err, path.basename(target.entry));
-    return { ok: false, error: messageOf(err, problem), problem, outsideInputs: [...reads].sort() };
+    return { ok: false, error: messageOf(err, problem), problem, ...(await outside()) };
   }
 }
 
 // --- The cache ----------------------------------------------------------------------------------------------------------
 
-const cache = new Map<string, { stamp: string; outside: string; outcome: BuildOutcome }>();
+/** How long a failed build stands before a request tries it again. A package installed in a `node_modules` above the app
+ *  changes nothing the stamps cover, so an error cannot be kept until a file of the app changes. */
+export const FAILED_BUILD_TTL_MS = 5_000;
 
-function outsideInputsOf(outcome: BuildOutcome): string[] {
-  return outcome.ok ? outcome.app.outsideInputs : outcome.outsideInputs;
+interface Cached {
+  stamp: string;
+  outcome: BuildOutcome;
+  at: number;
 }
 
-/** The build for an app, recompiled only when a file of it changed since the last answer. Errors are cached too: an app
- *  that will not compile must not be rebuilt on every request until its author fixes it. */
+const cache = new Map<string, Cached>();
+const building = new Map<string, Promise<BuildOutcome>>();
+
+async function isFresh(cached: Cached, stamp: string): Promise<boolean> {
+  if (cached.stamp !== stamp) return false;
+  const { outcome } = cached;
+  if (!outcome.ok && Date.now() - cached.at >= FAILED_BUILD_TTL_MS) return false;
+  const inputs = outcome.ok ? outcome.app : outcome;
+  return inputs.outsideStamp === (await pathsStamp(inputs.outsideInputs));
+}
+
+async function rebuild(target: BuildTarget, stamp: string): Promise<BuildOutcome> {
+  const outcome = await buildApp(target);
+  cache.set(target.id, { stamp, outcome, at: Date.now() });
+  return outcome;
+}
+
+/** The build for an app, recompiled only when a file of it changed since the last answer. Errors are cached too, for a
+ *  few seconds: an app that will not compile must not be rebuilt on every request. Callers that arrive while the same
+ *  files are compiling share that build. */
 export async function getBuild(target: BuildTarget): Promise<BuildOutcome> {
   const stamp = await folderStamp(target.dir);
   const cached = cache.get(target.id);
-  if (cached && cached.stamp === stamp && cached.outside === (await pathsStamp(outsideInputsOf(cached.outcome)))) return cached.outcome;
-  const outcome = await buildApp(target);
-  cache.set(target.id, { stamp, outside: await pathsStamp(outsideInputsOf(outcome)), outcome });
-  return outcome;
+  if (cached && (await isFresh(cached, stamp))) return cached.outcome;
+  const key = `${target.id}\n${stamp}`;
+  let running = building.get(key);
+  if (!running) {
+    running = rebuild(target, stamp).finally(() => building.delete(key));
+    building.set(key, running);
+  }
+  return running;
 }
 
 export function dropBuild(id: string): void {

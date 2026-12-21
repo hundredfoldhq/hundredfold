@@ -3,8 +3,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { EOL } from "node:os";
 import path from "node:path";
+import * as acorn from "acorn";
 import { buildApp, type BuiltApp } from "../build.js";
 import { applyEdits } from "../cut.js";
+import { readModule } from "../module-table.js";
 import { AppLoadError } from "../load-error.js";
 import { strip } from "../strip.js";
 import { removeApp, writeApp, writeBeside } from "./app-fixtures.js";
@@ -800,5 +802,35 @@ describe("the gateway half as a module", () => {
       "os.server.ts": `import { createRequire } from "node:module"\nconst require = createRequire(import.meta.url)\nexport const eol = () => require("os").EOL`,
     });
     expect(answer(app)).toBe(EOL);
+  });
+});
+
+describe("a name the other gateway exports cannot follow to a function", () => {
+  const assigned = `export var hit; hit = async () => "${SECRET}"`;
+
+  it.each([
+    ["webhooks", `${assigned}\nexport const webhooks = { hit }`],
+    ["background", `${assigned}\nexport const background = { start: hit }`],
+    ["search", `${assigned}\nexport const search = hit`],
+    ["webhooks through a second name", `let hit; hit = async () => "${SECRET}"\nconst hooks = { hit }\nexport const webhooks = hooks`],
+    ["webhooks from another file", `import { hit } from "./jobs"\nexport const webhooks = { hit }`],
+    ["webhooks made by a call", `const make = () => async () => "${SECRET}"\nexport const webhooks = { hit: make() }`],
+    ["webhooks from a spread", `const more = { async hit() { return "${SECRET}" } }\nexport const webhooks = { ...more }`],
+  ])("fails the load for %s", async (_name, code) => {
+    const outcome = await build({ "app.jsx": `${code}\n${PAGE}`, "jobs.js": assigned });
+    expect(outcome.ok).toBe(false);
+  });
+
+  it("loads a function of another file of the app", async () => {
+    const app = await builtOk({ "app.tsx": `import { hit } from "./jobs"\nexport const webhooks = { hit }\n${PAGE}`, "jobs.ts": `export async function hit() { return "${SECRET}" }` });
+    expect(app.browser).not.toContain(SECRET);
+    expect(app.gateway).toContain(SECRET);
+  });
+});
+
+describe("a rest element", () => {
+  it("declares the names it gathers, in an object and in an array pattern", () => {
+    const table = readModule(acorn.parse("const { a, ...b } = x; const [c, ...d] = y", { ecmaVersion: "latest", sourceType: "module" }));
+    expect([...table.bindings.keys()]).toEqual(["a", "b", "c", "d"]);
   });
 });

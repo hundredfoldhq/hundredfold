@@ -61,23 +61,23 @@ exports and the literal description.
 call work; `client.js` contains no server function body; a `while(true)` function times out while a second app's call and
 `GET /api/status` answer; a flood of un-awaited writes leaves the gateway responsive.
 
-- [ ] T008 [A] `G/apps/worker-host.ts` and `G/apps/worker/entry.ts` (research R3): a Worker per app with
+- [x] T008 [A] `G/apps/worker-host.ts` and `G/apps/worker/entry.ts` (research R3): a Worker per app with
       `resourceLimits`, lazy start, a message protocol for calls and `ctx` requests, concurrent calls with a 30 s
       deadline on the main thread, the termination table (other calls `worker-stopped`; collateral timer and background
       hooks for phases 4 and 5 as callbacks), unstable after 5 timeouts or crashes in 10 minutes (rebuild, disable and
       shutdown do not count), overlapping old and new workers on a
-      rebuild, stop on disable and shutdown (5 s). Back-pressure: 256 unacknowledged `ctx` requests, 10,000 waiting,
+      rebuild, stop on disable and data deletion (5 s) and on shutdown (2 s for all apps together). Back-pressure: 256 unacknowledged `ctx` requests, 10,000 waiting,
       then `backpressure`; on the main thread a per-app request queue served round robin for at most 4 ms a loop turn,
       then `setImmediate` (research R5). The `ctx` for this phase: `app`, `caller`, `settings` (resolved), `log`, `storage`, `host`
       (verbs moved from `G/plugins/host/` into `G/apps/host/`, plugins importing them from there until phase 9, `notify`
       as `notify(message, level)`), `server`. The worker entry is built by the package build; the host takes its path.
-- [ ] T009 [P] [A] Tests for T008 against real workers (entry built in a vitest `globalSetup`): a call returns; a throw fails
+- [x] T009 [P] [A] Tests for T008 against real workers (entry built in a vitest `globalSetup`): a call returns; a throw fails
       only that call with app and function named; a non-JSON return fails; a sync infinite loop times out while a second
       app's call completes, and a concurrent call on the same app fails `worker-stopped` and is not re-run; a rebuild
       mid-call finishes the old call on old code while a new call runs new code; 100,000 un-awaited writes keep the main
       thread's event-loop delay under 50 ms at p99 and end in `backpressure` or completion, not unbounded memory; 5
       timeouts in 10 minutes mark the app unstable, and 10 rebuilds in a minute do not.
-- [ ] T010 [A] `G/gateway/apps-api.ts` (contracts §9, research R10): list, describe, call (caller kind and session id from
+- [x] T010 [A] `G/gateway/apps-api.ts` (contracts §9, research R10): list, describe, call (caller kind and session id from
       headers; internal and unknown 404 alike), enabled, `client.js?build=`, `assets/`, `icon.svg` (bytes, 16 KB cap and the headers
       of research R14; drawing it safely is the dashboard's, T023),
       settings GET/PUT (research R12: validation by declared type, secrets never returned, kept when left out), delete
@@ -85,12 +85,12 @@ call work; `client.js` contains no server function body; a `while(true)` functio
       `G/gateway/control-plane-routes.ts`; every route literal in `G/gateway/private-read-rules.ts`. `GET /api/config`
       omits `apps.settings` from its document (`G/gateway/config-payload.ts`, research R12). Start the runtime beside
       `G/gateway/server.ts:1306`.
-- [ ] T011 [A] Events (research R13): `apps:changed` and `app:notice` in `packages/gateway-events` (types and payload
+- [x] T011 [A] Events (research R13): `apps:changed` and `app:notice` in `packages/gateway-events` (types and payload
       guards), emitted on scan, build, enable, disable, error and `notify`.
-- [ ] T012 [A] `G/cli/app.ts` and the `app` group in `packages/hundredfold/bin/hundredfold.ts` (research R9): `list`,
+- [x] T012 [A] `G/cli/app.ts` and the `app` group in `packages/hundredfold/bin/hundredfold.ts` (research R9): `list`,
       `<id> help`, `<id> <fn>` with flags and `--json`, `enable`, `disable`, `purge --yes`, `check` (through
       `runAppCheck`). Exit codes and messages per contracts §8. Refuses reserved app ids and function names at load (§8).
-- [ ] T013 [P] [A] Tests for T010–T012: unknown and disabled apps answer alike; the authority table row by row (a
+- [x] T013 [P] [A] Tests for T010–T012: unknown and disabled apps answer alike; the authority table row by row (a
       capability-bound session may enable and call, is refused settings save, rotate, delete data and reveal; an
       unidentified tool is refused all); `private-read-rules.test.ts` passes; a secret setting is absent from the settings
       GET and from `GET /api/config`; a `GET /api/config` then whole-document `PUT` leaves `apps.settings` (secret and
@@ -196,7 +196,7 @@ calls the app's callback.
       calls, call). Principal review.
 - [ ] T035 [A] CLI `hundredfold app <id> webhooks [--rotate <name>] [--history <name>] [--json]`.
 - [ ] T036 [A] `G/apps/background.ts`: supervisor carried over from `G/plugins/watcher-supervisor.ts` (backoff from 1 s, cap
-      5, 5 s stop), `ctx.signal`, `ctx.sleep`; start on enable and boot, restart on rebuild, collateral restart from T008's
+      5, 5 s stop, 2 s at gateway shutdown), `ctx.signal`, `ctx.sleep`; start on enable and boot, restart on rebuild, collateral restart from T008's
       hook without counting; state on the inventory row.
 - [ ] T037 [P] [A] Tests: wrong secret, rotation, chunked body over the cap, rate cap, history masking and pruning, a
       background task that crashes six times, one that ignores stop, a collateral restart that does not count.
@@ -235,16 +235,16 @@ calls the app's callback.
 - [x] T047 [C] `packages/hundredfold/app-sdk/index.d.ts`: the published types of `@hundredfold/app`, from
       contracts/developer-api.md (including `AppStorage`, `AppHost` and the record types it names), first in stream C.
       A type-level test compiles the example of contracts/example-meal-prep.md against it.
-- [ ] T048 [C] `check` type-checks (temporary tsconfig outside the app, research R4) and lints with
+- [x] T048 [C] `check` type-checks (temporary tsconfig outside the app, research R4) and lints with
       `packages/hundredfold/app-sdk/lint/` (an oxlint JS plugin, rules in FR-041 plus `no-top-level-effects`, research
       R1), extending `runAppCheck` (T007); output per contracts §8; a missing optional tool reported as skipped. Also
       `hundredfold-app/server-call-needs-ctx` (gateway code calling `server.x(input)` without `ctx`) and reserved app
       ids and function names (§8).
-- [ ] T049 [P] [C] Tests: each lint rule fires on a bad fixture and not on a good one (fixtures of its own, not the
+- [x] T049 [P] [C] Tests: each lint rule fires on a bad fixture and not on a good one (fixtures of its own, not the
       example); a type error is reported with file and line.
 - [x] T050 [C] `T/skills/create-app/SKILL.md` (FR-015), saying where gateway-only setup goes and that described exports
       are literals; `T/CLAUDE.md`: one line and one owner-table row (FR-042, `:35`, `:47`).
-- [ ] T051 [C] `examples/apps/meal-prep/` from contracts/example-meal-prep.md, split into `app.tsx`, `steps.ts`,
+- [x] T051 [C] `examples/apps/meal-prep/` from contracts/example-meal-prep.md, split into `app.tsx`, `steps.ts`,
       `printer.server.ts`, `ui/StepRow.tsx`, `icon.svg`; passes `check` with types and lint.
 - [x] T052 [C] `docs/apps.md` from contracts/developer-api.md.
 - [ ] T053 [C] Run [quickstart.md](quickstart.md) end to end on a sandbox once phases 1–7 have merged; screenshots on the
