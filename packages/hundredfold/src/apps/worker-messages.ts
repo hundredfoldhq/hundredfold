@@ -20,9 +20,13 @@ export function readMessage(message: unknown): FromWorker | null {
   if (fields.type === "ready" || fields.type === "drained") return { type: fields.type };
   if (fields.type === "request") return readRequest(fields);
   if (fields.type === "result") return readResult(fields);
-  if (fields.type === "search-result") return typeof fields.searchId === "number" ? { type: fields.type, searchId: fields.searchId, json: text(fields.json) } : null;
+  if (fields.type === "search-result") return readSearch(fields);
   if (fields.type !== "load-error") return null;
   return { type: "load-error", message: text(fields.message) ?? "an unreadable error", stack: text(fields.stack) };
+}
+
+function readSearch({ searchId, json }: Fields): FromWorker | null {
+  return typeof searchId === "number" ? { type: "search-result", searchId, json: text(json) } : null;
 }
 
 function readRequest({ reqId, op, args }: Fields): FromWorker | null {

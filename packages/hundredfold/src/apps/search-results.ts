@@ -50,11 +50,12 @@ function cleanOne(value: unknown): SearchResult | null {
   const key = typeof id === "string" && id.length <= MAX_ID ? id : "";
   const heading = clip(title, MAX_TITLE);
   if (!key || !heading) return null;
-  const below = clip(subtitle, MAX_SUBTITLE);
+  return { id: key, title: heading, ...extrasOf(clip(subtitle, MAX_SUBTITLE), path) };
+}
+
+function extrasOf(subtitle: string | undefined, path: unknown): Pick<SearchResult, "subtitle" | "path"> {
   return {
-    id: key,
-    title: heading,
-    ...(below ? { subtitle: below } : {}),
+    ...(subtitle ? { subtitle } : {}),
     ...(typeof path === "string" && path && isAppSubPath(path) ? { path } : {}),
   };
 }
