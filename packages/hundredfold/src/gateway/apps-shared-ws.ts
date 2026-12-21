@@ -12,7 +12,7 @@ import { resolveCallerIdentity } from "./session-comm-guards.js";
 import { trackHeartbeat } from "./ws-heartbeat.js";
 
 /**
- * The socket half of `/api/apps/<id>/shared` (contract §9): a snapshot, then every change in order.
+ * The socket half of an app's `shared` route (contract §9): a snapshot, then every change in order.
  *
  * The gateway's upgrade gate (server.ts) has refused a browser on a foreign origin, an unidentified tool and a
  * department-scoped session, and authenticated the caller where sign-in is on, before anything here runs. What is added
