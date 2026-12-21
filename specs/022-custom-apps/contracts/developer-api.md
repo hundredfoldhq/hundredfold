@@ -392,7 +392,7 @@ type SearchResult = { id: string; title: string; subtitle?: string; path?: strin
 export async function search(query: string, ctx: { signal: AbortSignal }): Promise<SearchResult[]>
 ```
 
-Runs in the gateway, so it can read shared data and storage. Answers after 300 ms are dropped for that query; at most 10
+Runs in the gateway, so it can read shared data (its `ctx` has only the signal, so no storage). Answers after 300 ms are dropped for that query; at most 10
 results per app are shown.
 
 ```ts
