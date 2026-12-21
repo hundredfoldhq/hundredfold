@@ -83,7 +83,8 @@ function remoteCliCommand(facts: RemoteFacts, configDir: string | undefined, arg
 }
 
 /** The account's `rate_limits` from the host's CLI, or undefined: the CLI is missing, not signed in, or answers with something unrecognised. */
-async function remoteUsage(deps: RemoteAccountUsageDeps, destination: string, facts: RemoteFacts, configDir: string | undefined, nowMs: number, env: NodeJS.ProcessEnv = process.env): Promise<Record<string, unknown> | undefined> {
+async function remoteUsage(deps: RemoteAccountUsageDeps, host: { destination: string; facts: RemoteFacts; configDir: string | undefined }, nowMs: number, env: NodeJS.ProcessEnv = process.env): Promise<Record<string, unknown> | undefined> {
+  const { destination, facts, configDir } = host;
   if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off" || !facts.claudeBin) return undefined;
   const control = await deps.run(destination, [remoteCliCommand(facts, configDir, CLAUDE_CONTROL_ARGS)], {
     stdin: claudeControlRequestLine(USAGE_REQUEST_ID, "get_usage"),
@@ -108,7 +109,7 @@ async function readAwake(deps: RemoteAccountUsageDeps, account: ClaudeAccountInf
     return { ...base(nowMs), unsupportedReason: "The host answered, but its toolchain could not be read." };
   }
   const [usage, accountPlan] = await Promise.all([
-    remoteUsage(deps, destination, facts, configDir, nowMs),
+    remoteUsage(deps, { destination, facts, configDir }, nowMs),
     remotePlan(deps, destination, facts, configDir),
   ]);
   const windows = usage ? windowsFromClaudeUsage(usage) : [];

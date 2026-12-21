@@ -200,6 +200,13 @@ async function readUsage(options: ClaudeUsageReadOptions): Promise<JsonRecord | 
 const readings = new Map<string, { at: number; value: JsonRecord | undefined }>();
 const inFlight = new Map<string, Promise<JsonRecord | undefined>>();
 
+/** The kept reading for `key` if it is still within its time to live: a minute, or half of that for a failed read. */
+function freshReading(key: string, now: number): { value: JsonRecord | undefined } | undefined {
+  const cached = readings.get(key);
+  if (!cached) return undefined;
+  return now - cached.at < (cached.value ? CLAUDE_USAGE_TTL_MS : CLAUDE_USAGE_FAILURE_TTL_MS) ? cached : undefined;
+}
+
 /** Test seam. */
 export function clearClaudeCliUsageCache(): void {
   readings.clear();
@@ -213,14 +220,15 @@ export function clearClaudeCliUsageCache(): void {
  * `HUNDREDFOLD_CLAUDE_USAGE_API=off` reads nothing at all.
  */
 export async function readClaudeCliUsage(options: ClaudeUsageReadOptions, env: NodeJS.ProcessEnv = process.env): Promise<JsonRecord | undefined> {
-  if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
+  const childEnv = options.env ?? env;
+  if (childEnv.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
   const key = `${options.bin}\n${options.profile?.key ?? ""}`;
   const now = options.nowMs ?? Date.now();
-  const cached = readings.get(key);
-  if (cached && now - cached.at < (cached.value ? CLAUDE_USAGE_TTL_MS : CLAUDE_USAGE_FAILURE_TTL_MS)) return cached.value;
+  const cached = freshReading(key, now);
+  if (cached) return cached.value;
   const running = inFlight.get(key);
   if (running) return running;
-  const next = readUsage({ ...options, env: options.env ?? env })
+  const next = readUsage({ ...options, env: childEnv })
     .catch(() => undefined)
     .then((value) => {
       readings.set(key, { at: now, value });
