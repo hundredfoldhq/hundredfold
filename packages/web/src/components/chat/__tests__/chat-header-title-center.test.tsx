@@ -144,7 +144,7 @@ describe('mobile chat header title centring', () => {
   })
 })
 
-describe('mobile chat header employee line', () => {
+describe('mobile chat header agent line', () => {
   it('shows who the chat runs as under the title, on the mobile bar only', () => {
     render(<ChatHeaderPills title="Standup" subtitle="A Lead" onBack={vi.fn()} onNew={vi.fn()} />)
     const bar = document.querySelector<HTMLElement>('[data-chat-mobile-header]')!

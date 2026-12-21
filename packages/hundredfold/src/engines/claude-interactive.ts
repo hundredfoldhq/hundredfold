@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import * as pty from "node-pty";
-import type { BackgroundedWork, BoundaryInterruptibleEngine, CompactionStats, InterruptibleEngine, EngineRunOpts, EngineResult, EngineRateLimitInfo, ForegroundWork, SoftInterruptibleEngine, SoftInterruptOutcome, SteerableEngine, SteerOutcome, StreamDelta, ToolBoundaryOutcome, TurnProgress } from "../shared/types.js";
+import type { BackgroundedWork, BoundaryInterruptibleEngine, CompactionStats, InterruptibleEngine, EngineRunOpts, EngineResult, EngineRateLimitInfo, ForegroundWork, SoftInterruptibleEngine, SoftInterruptOutcome, SteerableEngine, SteerOptions, SteerOutcome, StreamDelta, ToolBoundaryOutcome, TurnProgress } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { ENGINE_SWITCHED_REASON, type LostBackgroundCause } from "../shared/engine-switch.js";
 import { HUNDREDFOLD_HOME, CLAUDE_SETTINGS_DIR } from "../shared/paths.js";
@@ -27,7 +27,7 @@ import { BackgroundTaskStore, launchedBackgroundTask, launchedSubagentId } from 
 import { finishedTaskNotificationIds } from "./task-notifications.js";
 import {
   BACKGROUND_ACK_MS, BACKGROUND_KEY, BACKGROUND_RETRY_MS, INTERRUPT_KEY, INTERRUPT_SETTLE_MS, SOFT_INTERRUPT_POLL_MS,
-  ForegroundCalls, backgroundedByPostToolUse, composerClearKeys, viewportShowsTurnRunning,
+  ForegroundCalls, backgroundedByPostToolUse, composerClearKeys, viewportShowsQueued, viewportShowsTurnRunning,
 } from "./claude-soft-interrupt.js";
 import type { BackgroundTaskWait, BackgroundTasksReport, BackgroundTasksSource } from "../shared/session-waits.js";
 import { isCompactCommand, isNativeClaudeCommand, neutralizeForPaste } from "../shared/skill-commands.js";
@@ -60,10 +60,13 @@ import {
   type RemoteClaudeStaging,
 } from "./remote-stage.js";
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
+import { CallsInMessage } from "./claude-calls-in-message.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
-import { beginHandover, currentProcessToken, endHandover } from "../sessions/held/handover.js";
+import { beginHandover, currentProcessToken, endHandover, TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
+import { firstRequestHasTools } from "../sessions/held/claude-check.js";
+import { announcesTools } from "../mcp/held-handover.js";
 import { heldEvents } from "../sessions/held/events.js";
 import type { HeldViolation } from "../sessions/held/failure.js";
 import type { HeldTurn } from "../sessions/held/turn.js";
@@ -530,6 +533,11 @@ export function spawnPrompt(opts: Pick<EngineRunOpts, "prompt" | "typedText" | "
     buildPromptWithPlatformContext({ prompt: opts.prompt, resumeSessionId: opts.resumeSessionId, platformContextRefresh: opts.platformContextRefresh }),
     opts.typedText,
   );
+}
+
+/** A turn on this host, not a held one, whose message waits for the gateway's server to hand its tools over: they are all it has. */
+function waitsForTools(opts: EngineRunOpts): boolean {
+  return !opts.held && !isRemoteTarget(opts) && announcesTools(opts.resolvedMcp);
 }
 
 /** What an argument of {@link buildInteractiveArgs}'s output is, for an error
@@ -1573,6 +1581,12 @@ interface ActiveTurn {
   promptLines: number;
   /** Inputs handed to this turn with steer() whose fate is not yet known. */
   steers?: SteerInFlight[];
+  /** Inputs waiting for the turn to be between two tool calls (steer with `betweenCalls`). */
+  waitingInputs?: WaitingInput[];
+  /** Such an input is being typed in, with the hook of the call that just ended held until Claude Code has it. */
+  handingOver?: boolean;
+  /** The calls of the message the model wrote last. */
+  callsInMessage: CallsInMessage;
   /** Watches this turn's transcript for the entries that show it took a steered input in. */
   steerWatch?: { offset: number; taken: string[]; timer: NodeJS.Timeout };
   /** The model has written something of this turn that Esc would keep: streamed text, a tool call, or a tool result.
@@ -1584,10 +1598,23 @@ interface ActiveTurn {
   boundaryWatchers?: Set<() => void>;
 }
 
+/** An input that is typed in once no tool call of the turn is running. */
+interface WaitingInput {
+  prompt: string;
+  stillWanted: () => boolean;
+  finish: (outcome: SteerOutcome | Promise<SteerOutcome>) => void;
+}
+
+/** How long the hook of the call that just ended is held for an input to be typed in and accepted. Claude Code gives
+ *  a hook 60 s. Past this the turn goes on, and the input is settled like any other (settleSteers). */
+const HAND_OVER_HOLD_MS = 10_000;
+
 /** One input handed to a running turn (see InteractiveClaudeEngine.steer). */
 interface SteerInFlight {
   /** promptFingerprint of the pasted text: what its UserPromptSubmit and its transcript entry are matched by. */
   needle: string;
+  /** The text typed in. */
+  text: string;
   /** Lines the composer holds while the text is unsent, for clearing it. */
   lines: number;
   /** Claude Code accepted the message: its UserPromptSubmit fired. It fires when the message is sent
@@ -1597,6 +1624,8 @@ interface SteerInFlight {
   submitted: boolean;
   /** How many taken-in prompts the transcript watch had seen when this input was sent: only later ones are its. */
   takenFrom: number;
+  /** Typed in between two tool calls, with the ended call's hook held. */
+  betweenCalls: boolean;
   cancelSubmit: () => void;
   /** Ends the hand-over with its outcome, once. */
   finish: (outcome: SteerOutcome) => void;
@@ -2503,7 +2532,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         const late = this.lateSteers.get(hundredfoldSessionId)?.filter((s) => !s.acknowledged && sent.includes(s.needle));
         for (const steer of late ?? []) steer.acknowledged = true;
         this.terminalTurns.set(hundredfoldSessionId, Date.now());
-        for (const steer of late ?? []) steer.finish("steered");
+        for (const steer of late ?? []) steer.finish("next-turn");
       }
       else if (event === "Stop" || event === "StopFailure") {
         // A background re-run's Stop ends the re-run, not a typed turn queued
@@ -2526,6 +2555,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const steers = entry.steers?.filter((s) => !s.acknowledged && sent.includes(s.needle));
       if (steers?.length) {
         for (const steer of steers) steer.acknowledged = true;
+        for (const steer of steers.filter((s) => s.betweenCalls && entry.handingOver)) void this.finishOnceQueued(hundredfoldSessionId, entry, steer);
         return;
       }
       entry.promptSubmitsSeen = (entry.promptSubmitsSeen ?? 0) + 1;
@@ -2858,6 +2888,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       startedAt: turnStartedAt,
       lastHookAt: turnStartedAt,
       foreground: new ForegroundCalls(),
+      callsInMessage: new CallsInMessage(),
       movedToBackground: new Map(),
       promptLines: neutralizeForPaste(spawnPrompt(opts)).split("\n").length,
       gated: gateOnPromptSubmit,
@@ -2882,7 +2913,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     let accountDialogTimer: NodeJS.Timeout | undefined;
     /** Why the turn's process must not be kept warm once it settles, if it must not. */
     let releaseAfter: string | undefined = held ? "a held session runs one process for each message" : undefined;
-    /** The hold refused this turn (a request or the hook that waits for the gateway's tools): see sessions/held/failure.ts. */
+    /** A turn whose only tools are the gateway's: it is refused rather than run without them. */
+    const confined = waitsForTools(opts);
+    /** This turn was refused (a request, or the hook that waits for the gateway's tools): see sessions/held/failure.ts. */
     let heldViolation: Pick<HeldViolation, "kind" | "reason"> | undefined;
     let stopListening: (() => void) | undefined;
 
@@ -2932,6 +2965,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         // The turn's own tool calls only: a replayed hook predates it, a foreign or held one is another turn's.
         if (!replaying && !foreign && !held) {
           entry.foreground.onHook(h);
+          entry.callsInMessage.onHook(h);
           // A call of the turn's own (a sub-agent's hooks carry an agent_id) means the model has written something.
           if (typeof h.agent_id !== "string" && (h.hook_event_name === "PreToolUse" || h.hook_event_name === "PostToolUse" || h.hook_event_name === "PostToolUseFailure")) entry.producedOutput = true;
           const moved = backgroundedByPostToolUse(h);
@@ -2966,6 +3000,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           void this.answerPermissionPrompt(hundredfoldSessionId, entry);
         }
         this.notifyBoundaryWatchers(entry);
+        // The relay waits for the gateway's answer, and Claude Code for the relay: until this settles the turn stays between the two calls.
+        if (!replaying && !foreign && !held && endsToolCall(h.hook_event_name) && typeof h.agent_id !== "string") return this.handWaitingInputsOver(hundredfoldSessionId, entry);
       };
       const registerTurnHooks = () => {
         replaying = true;
@@ -2973,12 +3009,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         replaying = false;
       };
       registerTurnHooks();
-      if (held) {
-        beginHandover(hundredfoldSessionId);
+      if (held) beginHandover(hundredfoldSessionId);
+      if (held || confined) {
         stopListening = heldEvents.listen(hundredfoldSessionId, (violation) => {
           // A loose finding is not softened by a missing one found before it.
           if (!heldViolation || violation.kind === "loose") heldViolation = violation;
-          this.kill(hundredfoldSessionId, "Interrupted: the hold refused this turn");
+          this.kill(hundredfoldSessionId, held ? "Interrupted: the hold refused this turn" : TOOLS_NOT_ATTACHED);
         });
       }
 
@@ -3220,7 +3256,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (lostStopRecoveryTimer) clearInterval(lostStopRecoveryTimer);
       if (accountDialogTimer) clearInterval(accountDialogTimer);
       stopListening?.();
-      if (held) endHandover(hundredfoldSessionId);
+      if (held || confined) endHandover(hundredfoldSessionId);
       // MUST run before the PTY can be handed to another turn — see pasteAndSubmit.
       entry.cancelSubmitConfirm?.();
       this.settleSteers(hundredfoldSessionId, entry);
@@ -3341,6 +3377,12 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       const { error: _error, rateLimit: _limit, ...kept } = result;
       return { ...kept, result: "", held: { ...heldViolation, engine: "claude", version: held.version } };
     }
+    if (confined && heldViolation) {
+      logger.warn(`InteractiveClaudeEngine: ${hundredfoldSessionId}'s turn was stopped: ${heldViolation.reason}`);
+      const { rateLimit: _limit, ...kept } = result;
+      // Nothing is wrong with the conversation: the next turn resumes it.
+      return { ...kept, result: "", error: TOOLS_NOT_ATTACHED, conversationIntact: true };
+    }
     if (rl) result.rateLimit = rl;
     return result;
   }
@@ -3440,6 +3482,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // A background re-invocation running ahead of this turn's prompt is not
     // this turn's reply.
     if (entry.resolver.awaitingBackgroundRerun || entry.holdingPaste) return;
+    entry.callsInMessage.onEvent(e);
     if (!entry.producedOutput && sseEventToDeltas(e).some((d) => d.type === "text" || d.type === "tool_use")) {
       entry.producedOutput = true;
       this.notifyBoundaryWatchers(entry);
@@ -3473,10 +3516,11 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  or {port:0} if it failed to bind — in which case the PTY is spawned WITHOUT
    *  ANTHROPIC_BASE_URL (direct to Anthropic): the turn still works, only live
    *  word-by-word streaming degrades. */
-  private async startProxy(hundredfoldSessionId: string, held?: HeldTurn): Promise<{ proxy: SsePtyProxy; port: number }> {
+  private async startProxy(hundredfoldSessionId: string, held?: HeldTurn, confined = false): Promise<{ proxy: SsePtyProxy; port: number }> {
     const proxy = new SsePtyProxy(hundredfoldSessionId, (e) => this.handleSseEvent(hundredfoldSessionId, e), {
       // A held session's requests are checked on their way to the model, before anything can run.
       ...(held ? { heldCheck: heldRequestCheck(held), onHeldRefusal: (violation) => heldEvents.violation(hundredfoldSessionId, violation) } : {}),
+      ...(confined ? { heldCheck: firstRequestHasTools(), onHeldRefusal: (violation) => heldEvents.violation(hundredfoldSessionId, violation) } : {}),
       // ALL requests (main + subagent + background tasks) count here — this is
       // how the gateway knows the CLI is still working after the turn settled.
       onUpstreamActivity: (info) => this.handleUpstreamActivity(hundredfoldSessionId, info),
@@ -3772,7 +3816,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // turn here, with its size, instead of as a process that died at birth.
     if (argumentLimitApplies(false)) assertArgumentsFit("Claude Code", args, (index) => describeInteractiveArgument(args, index));
     assertClaudeProfileDirExists(opts.claudeProfile);
-    const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held);
+    const confined = waitsForTools(opts);
+    const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held, confined);
     // Where the gateway cannot see the requests, a held turn does not start.
     if (opts.held && !port) {
       proxy.stop();
@@ -3787,7 +3832,10 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     else ensureClaudeProfileTrust(opts.claudeProfile, opts.cwd || HUNDREDFOLD_HOME);
     const bin = resolveBin("claude", opts.bin);
     const geom = this.lastGeom.get(hundredfoldSessionId);
-    logger.info(`InteractiveClaudeEngine spawning ${bin} (resume: ${opts.resumeSessionId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"}, sseProxy: ${port || "off"})`);
+    // The prompt is in argv and Claude Code does not wait for an MCP server before it sends it. A session with other
+    // tools catches up (tool search); one confined to the gateway's is held at its UserPromptSubmit hook until it has them.
+    if (confined) beginHandover(hundredfoldSessionId);
+    logger.info(`InteractiveClaudeEngine spawning ${bin} (resume: ${opts.resumeSessionId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"}, sseProxy: ${port || "off"}, mcp: ${opts.mcpConfigPath ? "on" : "off"})`);
     const proc = pty.spawn(bin, args, {
       name: "xterm-256color",
       cols: geom?.cols ?? 120,
@@ -4070,11 +4118,13 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * Whether a turn that can take a message is running in this session now: its
    * own prompt is the one running (not one waiting behind a background re-run or
    * a turn typed into the terminal), the TUI is not blocked on a dialog, and the
-   * transcript that shows a message was taken in is readable here.
+   * transcript that shows a message was taken in is readable here. A message
+   * handed over between two calls needs no transcript (see steerBetweenCalls), so
+   * a session on another host takes that one too.
    */
-  canSteer(sessionId: string): boolean {
+  canSteer(sessionId: string, opts?: SteerOptions): boolean {
     const entry = this.active.get(sessionId);
-    if (!entry || entry.native || entry.remote || entry.held || entry.holdingPaste || !entry.transcriptPath) return false;
+    if (!entry || entry.native || (entry.remote && !opts?.betweenCalls) || entry.held || entry.holdingPaste || !entry.transcriptPath) return false;
     const { resolver } = entry;
     if (resolver.isSettled || resolver.stopFailure || resolver.promptSubmittedAt === undefined || resolver.awaitingBackgroundRerun) return false;
     // Somebody typed into the terminal during this turn: a second queued message
@@ -4099,25 +4149,83 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *   cut off, and it has no turn of its own.
    * - The turn ends first: Claude Code dequeues the message right after the
    *   Stop (about 40 ms, so it cannot be taken back) and runs it as a turn of
-   *   its own. That is "steered" too, as the contract says for an input that
-   *   could no longer be taken back: running it again would answer it twice. The
+   *   its own: "next-turn". Running it again would answer it twice. The
    *   engine then holds the session as a terminal turn until it is over, and its
    *   answer reaches chat through the external-turn sync, like any turn typed
    *   into the terminal.
    * - Claude Code never took the paste, or the process died with it queued:
    *   "withdrawn". Nothing was delivered, and a paste left in the composer is
    *   cleared so the next turn's paste does not land behind it.
+   *
+   * A message queued while a Bash runs does not leave that call alone: after
+   * about 7 s Claude Code moves the command to the background to deliver it
+   * (verified on 2.1.353), and the model may then end its turn with the work
+   * unfinished. `betweenCalls` waits for the call to end instead.
    */
-  async steer(sessionId: string, prompt: string): Promise<SteerOutcome> {
+  async steer(sessionId: string, prompt: string, opts?: SteerOptions): Promise<SteerOutcome> {
     // A message sent to a held session while its turn runs waits for a turn of its own.
     if (isHeldSession(sessionId)) return "withdrawn";
     const entry = this.active.get(sessionId);
-    if (!entry || !this.canSteer(sessionId)) return "withdrawn";
+    if (!entry || !this.canSteer(sessionId, opts)) return "withdrawn";
+    if (!opts?.betweenCalls) return await this.typeIntoTurn(sessionId, entry, prompt, opts);
+    return await new Promise<SteerOutcome>((resolve) => {
+      (entry.waitingInputs ??= []).push({ prompt, stillWanted: opts.stillWanted ?? (() => true), finish: resolve });
+    });
+  }
+
+  /**
+   * A tool call of the turn just ended: type in the inputs waiting for that, if
+   * no other call is running or about to. The returned promise holds the call's
+   * hook, so the turn cannot go on to its next call before Claude Code has
+   * queued them, and it takes in what is queued as it goes on. So each is read
+   * in this turn, no call runs while one waits, and none is cut or moved.
+   */
+  private handWaitingInputsOver(sessionId: string, entry: ActiveTurn): Promise<void> | undefined {
+    const between = !entry.handingOver && entry.foreground.oldest() === null && !entry.callsInMessage.moreToCome();
+    // A turn about to be cut here does not go on: the input then runs as a turn of its own.
+    const endsHere = !!entry.boundaryWatchers?.size || this.softInterrupts.has(sessionId);
+    if (!entry.waitingInputs?.length || !between || endsHere || !this.canSteer(sessionId, { betweenCalls: true })) return undefined;
+    entry.handingOver = true;
+    let limit: NodeJS.Timeout | undefined;
+    const held = new Promise<void>((resolve) => { limit = setTimeout(resolve, HAND_OVER_HOLD_MS); limit.unref?.(); });
+    const typed = (async () => {
+      while (entry.handingOver && entry.waitingInputs?.length) {
+        const input = entry.waitingInputs.shift()!;
+        if (!input.stillWanted()) { input.finish("withdrawn"); continue; }
+        const outcome = this.typeIntoTurn(sessionId, entry, input.prompt, { betweenCalls: true });
+        input.finish(outcome);
+        await outcome;
+      }
+    })().catch((err) => { logger.warn(`InteractiveClaudeEngine: handing an input to ${sessionId}'s turn failed: ${err instanceof Error ? err.message : String(err)}`); });
+    return Promise.race([typed, held]).finally(() => {
+      clearTimeout(limit);
+      entry.handingOver = false;
+      // A cut asked for meanwhile waited for this.
+      this.notifyBoundaryWatchers(entry);
+    });
+  }
+
+  /**
+   * The input's UserPromptSubmit fires just before Claude Code queues it, and only what is queued when the held hook is
+   * let go is read at this boundary: one queued a moment later would wait behind the next call. The screen says when it
+   * is. Never seen, the hold runs out, and the input is settled as one nobody saw taken in.
+   */
+  private async finishOnceQueued(sessionId: string, entry: ActiveTurn, steer: SteerInFlight): Promise<void> {
+    let queued = false;
+    await this.pollUntil(async () => {
+      queued = await this.screenMatches(sessionId, (viewport) => viewportShowsQueued(viewport, steer.text));
+      return queued || steer.done || !entry.handingOver;
+    }, HAND_OVER_HOLD_MS);
+    if (queued && entry.handingOver) steer.finish("steered");
+  }
+
+  /** Paste an input into the running turn's terminal, and settle it by what Claude Code does with it. */
+  private async typeIntoTurn(sessionId: string, entry: ActiveTurn, prompt: string, opts?: SteerOptions): Promise<SteerOutcome> {
     // The rewind menu takes a CR as "confirm rewind" and drops the paste; a
     // safety dialog is the operator's to answer.
     if (await this.screenShowsRewindMenu(sessionId) || await this.screenShowsSafetyPrompt(sessionId)) return "withdrawn";
     // The turn can end, or the terminal can change hands, during that read.
-    const proc = this.active.get(sessionId) === entry && this.canSteer(sessionId) ? this.steerTarget(sessionId, entry) : undefined;
+    const proc = this.active.get(sessionId) === entry && this.canSteer(sessionId, opts) ? this.steerTarget(sessionId, entry) : undefined;
     if (!proc || !entry.transcriptPath) return "withdrawn";
     // Never typed into this chat: a comment that mentions the employee, or a spoken message.
     const text = neutralizeImagePathsForPaste(plainPrompt(prompt));
@@ -4127,7 +4235,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     return new Promise<SteerOutcome>((resolve) => {
       const steer: SteerInFlight = {
         needle,
+        text,
         takenFrom: 0,
+        betweenCalls: opts?.betweenCalls === true,
         lines: Math.max(1, neutralizeForPaste(text).split("\n").length),
         acknowledged: false,
         submitted: false,
@@ -4174,7 +4284,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    * is now: the entry is written after the input was sent.
    */
   private watchSteerTranscript(entry: ActiveTurn): void {
-    if (entry.steerWatch || !entry.transcriptPath) return;
+    if (entry.steerWatch || entry.remote || !entry.transcriptPath) return;
     let offset = 0;
     try { offset = fs.statSync(entry.transcriptPath).size; } catch { /* not written yet: from the start */ }
     const timer = setInterval(() => this.lookForSteerFolds(entry), STEER_FOLD_POLL_MS);
@@ -4206,7 +4316,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   /**
    * Moving a running Bash to the background is what Ctrl+B does, so a soft interrupt keeps the command: Esc
    * alone SIGTERMs it. Claude Code 2.1.330 never backgrounds on Esc, and pasting a message into a turn that
-   * is running a command only queues it until the command ends (claude-soft-interrupt.ts has the findings).
+   * is running a command queues it, and moves the command to the background some seconds later (see steer).
    */
   readonly softInterruptPreservesForegroundWork = true;
 
@@ -4306,7 +4416,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
 
   /** Whether the turn is between two tool calls: the model has written something Esc keeps (see producedOutput), and no call of its own is running or waiting on a dialog. */
   private atToolBoundary(entry: ActiveTurn): boolean {
-    return entry.producedOutput === true && !entry.resolver.isSettled && !entry.holdingPaste
+    return entry.producedOutput === true && !entry.resolver.isSettled && !entry.holdingPaste && !entry.handingOver
       && entry.blockedOnPermissionAt === undefined && entry.foreground.oldest() === null;
   }
 
@@ -4413,6 +4523,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *   for it briefly rather than answer the input twice.
    */
   private settleSteers(sessionId: string, entry: ActiveTurn): void {
+    // Never typed in: they run as turns of their own.
+    for (const input of entry.waitingInputs?.splice(0) ?? []) input.finish("withdrawn");
     const pending = entry.steers?.filter((s) => !s.done);
     if (!pending?.length) return;
     this.lookForSteerFolds(entry);
@@ -4422,7 +4534,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       if (!proc) { steer.finish("withdrawn"); continue; }
       if (steer.acknowledged) {
         entry.terminalPromptQueued = true;
-        steer.finish("steered");
+        steer.finish("next-turn");
         continue;
       }
       if (!steer.submitted) {

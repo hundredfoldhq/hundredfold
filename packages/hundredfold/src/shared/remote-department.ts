@@ -94,7 +94,7 @@ export function scopedRemoteTargetProblem(workArea: string | undefined, remote: 
   if (!remote?.root || !remote.mount) return null; // validateRemoteTarget reports the missing config
   for (const departments of remoteDepartmentsRoots(remote.root)) {
     if (remotePathsOverlap(departments, remote.mount)) {
-      return `remote.mount "${remote.mount}" overlaps "${departments}", where department-scoped employees' stage directories are synced`;
+      return `remote.mount "${remote.mount}" overlaps "${departments}", where department-scoped agents' stage directories are synced`;
     }
     if (workArea && remotePathsOverlap(workArea, departments)) {
       return `its remoteCwd "${workArea}" overlaps "${departments}", where department stage directories are synced`;

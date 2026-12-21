@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { render } from './session-providers'
 import { ChatMessages } from '../chat-messages'
 import type { Message } from '@/lib/conversations'
@@ -241,5 +241,76 @@ describe('a delegation', () => {
     const wrapper = container.querySelector<HTMLElement>('[data-exchange-arrival="3"]')!
     expect(wrapper.style.getPropertyValue('--exchange-arrival-delay')).toBe('180ms')
     expect(wrapper.querySelector('[data-exchange]')).toBeTruthy()
+  })
+
+  describe('once it has arrived', () => {
+    // The arrival wrapper is a grid whose row grows from 0fr. A grid left standing keeps the row height it resolved
+    // at the width the card arrived at in some engines (WebKit, under the Linux desktop app): narrow the pane and the
+    // header wraps, but the card stays clipped to the old height. The transcript keeps the arrival for good, so the
+    // wrapper has to end the entrance itself, and without remounting the card.
+    it('stops being a grid, without remounting the card', () => {
+      vi.useFakeTimers()
+      try {
+        const arrivals = new Map([['dg-1', { nonce: 3, delayMs: 60 }]])
+        const { container } = render(<ChatMessages messages={[delegated('running')]} loading={false} blockArrivals={arrivals} />)
+        const wrapper = container.querySelector<HTMLElement>('[data-exchange-arrival="3"]')!
+        const before = card()
+        expect(wrapper.classList.contains('exchange-arrival')).toBe(true)
+        expect(wrapper.firstElementChild?.classList.contains('exchange-arrival-inner')).toBe(true)
+
+        act(() => { vi.advanceTimersByTime(60 + 599) })
+        expect(wrapper.classList.contains('exchange-arrival')).toBe(true)
+
+        act(() => { vi.advanceTimersByTime(1) })
+        expect(container.querySelector('.exchange-arrival, .exchange-arrival-inner')).toBeNull()
+        expect(wrapper.style.getPropertyValue('--exchange-arrival-delay')).toBe('')
+        expect(container.querySelector('[data-exchange-arrival="3"]')).toBe(wrapper)
+        expect(card()).toBe(before)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    // The path that has the bug: a card made of messages (no block id) takes its arrival from the transcript's
+    // arrival bookkeeping, which never lets go of it. The block path above is deleted by the live session at
+    // delayMs + 420ms, before this timer, so on its own it would pass without the fix.
+    it('ends the entrance of a card made of messages, whose arrival is never cleared', () => {
+      vi.useFakeTimers()
+      try {
+        const before: Message = { id: 'before', role: 'user', content: 'Ask the other chat.', timestamp: T0 - 60_000 }
+        const { container, rerender } = render(<ChatMessages messages={[before]} loading={false} />)
+        act(() => { vi.advanceTimersByTime(50) })
+        rerender(<ChatMessages messages={[before, asked]} loading={false} />)
+        rerender(<ChatMessages messages={[before, asked, answered]} loading={false} />)
+        const arrived = container.querySelector<HTMLElement>('.exchange-arrival')
+        expect(arrived).toBeTruthy()
+        const before2 = card()
+
+        act(() => { vi.advanceTimersByTime(2000) })
+        expect(container.querySelector('.exchange-arrival, .exchange-arrival-inner')).toBeNull()
+        expect(card()).toBe(before2)
+        expect(arrived!.isConnected).toBe(true)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('plays again for a card that arrives afterwards', () => {
+      vi.useFakeTimers()
+      try {
+        const first = new Map([['dg-1', { nonce: 3, delayMs: 0 }]])
+        const { container, rerender } = render(<ChatMessages messages={[delegated('running')]} loading={false} blockArrivals={first} />)
+        act(() => { vi.advanceTimersByTime(600) })
+        expect(container.querySelector('.exchange-arrival')).toBeNull()
+
+        const second = new Map([['dg-1', { nonce: 4, delayMs: 0 }]])
+        rerender(<ChatMessages messages={[delegated('running')]} loading={false} blockArrivals={second} />)
+        expect(container.querySelector('[data-exchange-arrival="4"]')?.classList.contains('exchange-arrival')).toBe(true)
+        act(() => { vi.advanceTimersByTime(600) })
+        expect(container.querySelector('.exchange-arrival')).toBeNull()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 })

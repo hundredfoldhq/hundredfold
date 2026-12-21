@@ -190,7 +190,7 @@ describe("quick assignee picker", () => {
   })
 
   it("rolls the name back and repeats the gateway's suggestion when the roster refuses", async () => {
-    const refusal = 'unknown employee "b-lead". Did you mean "b-leed"?'
+    const refusal = 'unknown agent "b-lead". Did you mean "b-leed"?'
     assignWorkItem.mockRejectedValue(new ApiError(400, refusal))
     renderSurface()
     await openPicker("assignee")

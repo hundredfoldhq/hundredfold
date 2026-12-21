@@ -25,7 +25,7 @@ export interface HeldForm {
   /** Puts the focus in it. */
   focus?: () => void
 }
-const HeldFormContext = createContext<HeldForm | null>(null)
+export const HeldFormContext = createContext<HeldForm | null>(null)
 export const HeldFormProvider = HeldFormContext.Provider
 
 interface DialogProps {
@@ -38,7 +38,7 @@ interface DialogProps {
 }
 
 /** Whether the form is changed, for what asks outside a render: a press elsewhere, or the days under it going. */
-function useHeld(changed: boolean): () => boolean {
+export function useHeld(changed: boolean): () => boolean {
   const [own] = useState<HeldForm>(() => ({ changed: false }))
   const form = useContext(HeldFormContext) ?? own
   useLayoutEffect(() => { form.changed = changed }, [form, changed])

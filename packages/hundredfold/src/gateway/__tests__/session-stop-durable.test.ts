@@ -174,7 +174,7 @@ describe("callback and Todo deliveries to a stopped session", () => {
     expect(h.registry.getSession(session.id)).toMatchObject({ status: "interrupted" });
   });
 
-  it("does not count a stopped session as the employee's live session on a Todo", async () => {
+  it("does not count a stopped session as the agent's live session on a Todo", async () => {
     const { isLiveEmployeeSession } = await import("../../work-items/employee-sessions.js");
     const { session } = runningWithParkedMessages();
     const onTodo = { ...session, employee: "dev", workItemId: "W-1" };

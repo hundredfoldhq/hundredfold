@@ -80,7 +80,7 @@ describe("the account filter", () => {
     const popover = await openAccountFilter()
     expect(within(popover).getByRole("searchbox").className).toContain("h-11") // the list is long enough to search
     for (const engine of ["Claude", "Codex", "opencode", "Not recorded"]) expect(within(popover).getByRole("group", { name: engine })).toBeTruthy()
-    expect(group("Claude").getAllByRole("checkbox").map((box) => box.parentElement?.textContent)).toEqual(["All Claude accounts", "CI runner on build-host.example", "Gateway's own login", "Work"])
+    expect(group("Claude").getAllByRole("checkbox").map((box) => box.closest("label")?.textContent)).toEqual(["All Claude accounts", "CI runner on build-host.example", "Gateway's own login", "Work"])
     expect(group("Codex").getByRole("checkbox", { name: "Gateway's own login" })).toBeTruthy()
     expect(group("Codex").getByRole("checkbox", { name: "Login on ann@build-host.example" })).toBeTruthy()
     expect(group("Not recorded").getByRole("checkbox", { name: "Login not recorded" })).toBeTruthy()

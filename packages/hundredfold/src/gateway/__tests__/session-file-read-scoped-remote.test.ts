@@ -41,7 +41,7 @@ describe("a chat file link in a remote session", () => {
     });
   });
 
-  it("is read against the employee's own remoteCwd when the session is not scoped", async () => {
+  it("is read against the agent's own remoteCwd when the session is not scoped", async () => {
     const call = await read(null);
     expect(call.target).toMatchObject({ remoteHost: "build-box", remoteCwd: "/srv/root/work" });
     expect(call.target.remoteDepartment).toBeUndefined();

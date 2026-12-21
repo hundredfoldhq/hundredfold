@@ -43,7 +43,7 @@ const rows = [
   searchResult({ kind: "session", id: "picked-chat", title: "The chat to pick", preview: { title: "The chat to pick", excerpt: "", url: "/" }, url: "/" }),
   searchResult({ kind: "todo", id: "AAA-1", title: "A todo", preview: { title: "A todo", excerpt: "", url: "/todos/AAA-1" }, url: "/todos/AAA-1" }),
   searchResult({ kind: "note", id: "n-1", title: "A note", preview: { title: "A note", excerpt: "", url: "/notes/n-1" }, url: "/notes/n-1" }),
-  searchResult({ kind: "employee", id: "some-employee", title: "An employee", preview: { title: "An employee", excerpt: "", url: "/org/some-employee" }, url: "/org/some-employee" }),
+  searchResult({ kind: "employee", id: "some-employee", title: "An agent", preview: { title: "An agent", excerpt: "", url: "/org/some-employee" }, url: "/org/some-employee" }),
 ]
 
 async function openFromTheComposer() {
@@ -94,7 +94,7 @@ describe("picking a quick open result when the dialog hands focus back to the ch
   it.each([
     ["a Todo", "search-row-todo:AAA-1", "/todos/AAA-1"],
     ["a Note", "search-row-note:n-1", "/notes/n-1"],
-    ["an employee", "search-row-employee:some-employee", "/org/some-employee"],
+    ["an agent", "search-row-employee:some-employee", "/org/some-employee"],
   ])("still opens %s", async (_name, testId, path) => {
     await openFromTheComposer()
     fireEvent.click(screen.getByTestId(testId))

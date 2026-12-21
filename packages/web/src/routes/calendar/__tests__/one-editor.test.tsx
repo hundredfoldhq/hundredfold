@@ -94,14 +94,22 @@ describe("an editor somebody has changed", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy()
   })
 
-  it("is a repeat's too: one changed outlives a press on another day", async () => {
+  it("is a repeat's too: one changed outlives a press outside it, and one that is not goes", async () => {
     show(<SidebarDay />)
     await userEvent.click(await screen.findByRole("button", { name: /^Repeating/ }))
-    await userEvent.click(await card(/Weekly review, repeating/))
-    const form = await screen.findByRole("dialog", { name: "Edit repeating Todo" })
-    await userEvent.click(within(form).getByRole("radio", { name: /^Skippable/ }))
-    await userEvent.click(within(screen.getByRole("group", { name: "Day" })).getAllByRole("button")[3]!)
-    expect(screen.getByRole("dialog", { name: "Edit repeating Todo" })).toBeTruthy()
+    const edit = async () => {
+      await userEvent.click(await card(/Weekly review, repeating/))
+      return screen.findByRole("dialog", { name: "Edit repeating Todo" })
+    }
+    const pressOutside = () => userEvent.click(document.querySelector<HTMLElement>("[data-slot=dialog-overlay]")!)
+    await userEvent.click(within(await edit()).getByRole("switch", { name: "Paused" }))
+    await pressOutside()
+    const form = screen.getByRole("dialog", { name: "Edit repeating Todo" })
+    await userEvent.click(within(form).getByRole("button", { name: "Cancel" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await edit()
+    await pressOutside()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 })
 

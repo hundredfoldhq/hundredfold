@@ -164,7 +164,7 @@ describe("fixed times (FR-012)", () => {
 describe("the past and the freeze window", () => {
   const tenOClock = "2027-01-04T10:00:00.000Z"
 
-  it.each(MODES)("%s leaves past and started blocks, and only done work counts as progress", (mode) => {
+  it.each(MODES)("%s leaves started blocks and closed Todos' history; only done work counts as progress, and a lapsed block gives way", (mode) => {
     const input = snapshot({
       todos: [todo("a", { estimateMin: 120 }), todo("done", { closed: true })],
       blocks: [
@@ -174,9 +174,9 @@ describe("the past and the freeze window", () => {
       ],
     })
     const { result, plan } = run(input, mode, tenOClock)
-    expect(touched(result)).toEqual([])
-    // The running block holds 60 of the 120 minutes; the unmarked past one holds none.
-    expect(timesOf(plan, "a")).toEqual(["1 09:00-10:00", "4 09:30-10:30", "4 10:30-11:30"])
+    // The running block holds 60 of the 120 minutes; the unmarked past one holds none, so its work is placed again in its place.
+    expect(touched(result)).toEqual(["past"])
+    expect(timesOf(plan, "a")).toEqual(["4 09:30-10:30", "4 10:30-11:30"])
   })
 
   it("replan leaves a block that starts within the window, and moves one that starts at its edge", () => {

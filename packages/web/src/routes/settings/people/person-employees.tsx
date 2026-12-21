@@ -2,6 +2,7 @@ import { useId, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { accountsErrorText, formatWhen } from "@/components/people/errors"
 import { accountsApi, type EmployeeAllowanceInput, type EmployeeAllowanceViewWire, type PersonWire } from "@/lib/accounts-api"
@@ -34,20 +35,52 @@ function limitOf(text: string): number | undefined {
 
 const toggled = (list: string[], value: string): string[] => (list.includes(value) ? list.filter((one) => one !== value) : [...list, value])
 
-function Ticks({ label, options, ticked, onToggle, name }: { label: string; options: { value: string; label: string }[]; ticked: string[]; onToggle: (value: string) => void; name: string }) {
+/** Past this many models in a group, a box to narrow the list shows above it: opencode's catalogue runs to hundreds. */
+const FILTER_FROM = 12
+
+function Ticks({ label, options, ticked, onToggle, name, note }: { label: string; options: { value: string; label: string }[]; ticked: string[]; onToggle: (value: string) => void; name: string; note?: string }) {
+  const [filter, setFilter] = useState("")
+  const filterId = useId()
+  const needle = filter.trim().toLowerCase()
+  // What is ticked stays on the list whatever the box says, so that nothing allowed is ever out of sight.
+  const shown = needle === "" ? options : options.filter((option) => ticked.includes(option.value) || option.label.toLowerCase().includes(needle))
   return (
     <fieldset className="flex flex-col gap-1.5" data-testid={`allowance-${name}`}>
       <legend className={SUBHEAD}>{label}</legend>
-      <div className="flex max-h-[168px] flex-col gap-0.5 overflow-y-auto">
-        {options.map((option) => (
+      {note && <p className={NOTE}>{note}</p>}
+      {options.length > FILTER_FROM && (
+        <>
+          <label htmlFor={filterId} className="sr-only">Filter {label.toLowerCase()}</label>
+          <Input id={filterId} type="search" value={filter} placeholder={`Filter ${options.length} models`} className="min-h-[40px] sm:w-[260px] md:min-h-0" onChange={(event) => setFilter(event.target.value)} />
+        </>
+      )}
+      <div className={`flex flex-col gap-0.5 overflow-y-auto ${options.length > FILTER_FROM ? "max-h-[260px]" : "max-h-[168px]"}`}>
+        {shown.map((option) => (
           <label key={option.value} className="flex min-h-9 items-center gap-2 rounded-[var(--radius-sm)] px-1 text-[length:var(--text-footnote)] text-[var(--text-primary)] max-md:min-h-11">
-            <input type="checkbox" checked={ticked.includes(option.value)} onChange={() => onToggle(option.value)} />
+            <Checkbox checked={ticked.includes(option.value)} onChange={() => onToggle(option.value)} />
             <span className="[overflow-wrap:anywhere]">{option.label}</span>
           </label>
         ))}
+        {options.length > 0 && shown.length === 0 && <p className={NOTE}>No model matches.</p>}
       </div>
     </fieldset>
   )
+}
+
+/**
+ * The models an owner may tick, under the engine each runs on. A model ticked earlier that the gateway no longer offers (opencode dropped
+ * it, or could not be asked) is listed too, so that it can be seen and unticked: saving it again is the gateway's to refuse, in words.
+ */
+function modelGroups(choices: EmployeeAllowanceViewWire["choices"], ticked: string[]): { engine: string; models: string[]; note?: string }[] {
+  const offered = choices.modelsByEngine ?? { claude: choices.models }
+  const kept = new Set(Object.values(offered).flat())
+  const unoffered = (engine: string) => ticked.filter((model) => !kept.has(model) && (model.includes("/") ? engine === "opencode" : engine === "claude"))
+  return choices.engines.flatMap((engine) => {
+    const models = [...(offered[engine] ?? []), ...unoffered(engine)]
+    const unread = engine === "opencode" && !choices.opencodeCatalogue
+    if (models.length === 0 && !unread) return []
+    return [{ engine, models, ...(unread ? { note: "opencode's list of models could not be read just now, so none can be offered. Try again once opencode is available." } : {}) }]
+  })
 }
 
 /** Saving and turning off, each followed by the allowance and the use read again. */
@@ -62,7 +95,7 @@ function useAllowanceWrites(person: PersonWire) {
 }
 
 /** What the button says: allow them, turn them on again, or save what changed. */
-const saveLabel = (view: EmployeeAllowanceViewWire): string => (view.allowance?.on ? "Save" : view.allowance ? "Turn on" : "Allow their employees")
+const saveLabel = (view: EmployeeAllowanceViewWire): string => (view.allowance?.on ? "Save" : view.allowance ? "Turn on" : "Allow their agents")
 
 function AllowanceForm({ person, view }: { person: PersonWire; view: EmployeeAllowanceViewWire }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(view))
@@ -87,11 +120,13 @@ function AllowanceForm({ person, view }: { person: PersonWire; view: EmployeeAll
       </div>
       <Ticks name="engines" label="Engines they may use" options={view.choices.engines.map((engine) => ({ value: engine, label: engineDisplayName(engine) }))}
         ticked={draft.engines} onToggle={(engine) => setDraft({ ...draft, engines: toggled(draft.engines, engine) })} />
-      <Ticks name="models" label="Models they may use" options={view.choices.models.map((model) => ({ value: model, label: model }))}
-        ticked={draft.models} onToggle={(model) => setDraft({ ...draft, models: toggled(draft.models, model) })} />
+      {modelGroups(view.choices, draft.models).map((group) => (
+        <Ticks key={group.engine} name={`models-${group.engine}`} label={`${engineDisplayName(group.engine)} models they may use`} options={group.models.map((model) => ({ value: model, label: model }))}
+          ticked={draft.models} onToggle={(model) => setDraft({ ...draft, models: toggled(draft.models, model) })} {...(group.note ? { note: group.note } : {})} />
+      ))}
       <div className="flex flex-col gap-1 sm:w-[260px]">
         <span className={SUBHEAD}>The account they run on</span>
-        <SettingsSelect ariaLabel={`Account for ${person.displayName}'s employees`} value={draft.account} onChange={(account) => setDraft({ ...draft, account })} options={accounts} />
+        <SettingsSelect ariaLabel={`Account for ${person.displayName}'s agents`} value={draft.account} onChange={(account) => setDraft({ ...draft, account })} options={accounts} />
       </div>
       {error && <p role="alert" data-testid={`allowance-error-${person.id}`} className={ERROR}>{accountsErrorText(error)}</p>}
       <div className="flex flex-wrap gap-2">
@@ -131,11 +166,11 @@ export function EmployeesPanel({ person }: { person: PersonWire }) {
     <div data-testid={`employees-${person.id}`} className="mt-3 flex flex-col gap-4">
       <section aria-label="Allowance" className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className={SUBHEAD}>Their employees</h3>
+          <h3 className={SUBHEAD}>Their agents</h3>
           {allowance.data && stateBadge(allowance.data)}
         </div>
         <p className={NOTE}>
-          {person.displayName} may have employees of their own once you allow them here. They run on the company&rsquo;s engine account and can only use the gateway&rsquo;s own tools.
+          {person.displayName} may have agents of their own once you allow them here. They run on the company&rsquo;s engine account and can only use the gateway&rsquo;s own tools.
         </p>
         {allowance.isPending && <p className={NOTE}>Loading…</p>}
         {allowance.isError && <p role="alert" className={ERROR}>{accountsErrorText(allowance.error, "Couldn't load what is allowed.")}</p>}

@@ -50,7 +50,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   },
 }))
 
-const REFUSED = { allowed: false, code: "personal_board", reason: "Todo TSK-12 is on a personal board: only its owner's own employees take it" }
+const REFUSED = { allowed: false, code: "personal_board", reason: "Todo TSK-12 is on a personal board: only its owner's own agents take it" }
 
 const detailOf = (over: Partial<WorkItemFullWire>): WorkItemDetailWire => ({
   workItem: {
@@ -67,8 +67,8 @@ const wrap = (view: React.ReactNode, at = "/todos/TSK-12") => render(
     <MemoryRouter initialEntries={[at]}>{view}</MemoryRouter>
   </QueryClientProvider>,
 )
-async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown) {
-  calls.getWorkItem.mockResolvedValue(detailOf(over))
+async function openPage(over: Partial<WorkItemFullWire>, dispatch: unknown, extra: Partial<WorkItemDetailWire> = {}) {
+  calls.getWorkItem.mockResolvedValue({ ...detailOf(over), ...extra })
   relations.root = { id: "TSK-12", createdBy: "user:u", assignee: over.assignee ?? null, status: over.status ?? "backlog", department: "mine", children: [] }
   tree.dispatch = dispatch
   wrap(<Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>)
@@ -84,15 +84,15 @@ beforeEach(() => {
 })
 
 describe("the page of a Todo on a personal board", () => {
-  it("says why it is not dispatched without an employee, and offers its own employee row instead", async () => {
+  it("says why it is not dispatched without an agent, and offers its own agent row instead", async () => {
     const rail = await openPage({ personalBoard: true }, REFUSED)
-    expect((await rail.findByTestId("rail-dispatch-held")).textContent).toContain("only its owner's own employees")
+    expect((await rail.findByTestId("rail-dispatch-held")).textContent).toContain("only its owner's own agents")
     for (const offer of ["rail-dispatch", "rail-dispatchLater", "rail-auto-start"]) expect(rail.queryByTestId(offer), offer).toBeNull()
     expect(rail.getByTestId("rail-assignee")).toBeTruthy()
     expect(rail.getByTestId("rail-person")).toBeTruthy()
   })
 
-  it("offers Dispatch once an employee of its own holds it, and starts it with the same call", async () => {
+  it("offers Dispatch once an agent of its own holds it, and starts it with the same call", async () => {
     const user = userEvent.setup()
     calls.dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", sessionId: "s1", status: "running", reused: false })
     const rail = await openPage({ personalBoard: true, assignee: "ada" }, { allowed: true })
@@ -100,7 +100,7 @@ describe("the page of a Todo on a personal board", () => {
     expect(calls.dispatchTodo).toHaveBeenCalledWith("TSK-12")
   })
 
-  it("lists the board's own employees to give it to, and nobody else's", async () => {
+  it("lists the board's own agents to give it to, and nobody else's", async () => {
     const rail = await openPage({ personalBoard: true, assignee: "mason" }, REFUSED)
     await userEvent.setup().click(rail.getByTestId("rail-assignee"))
     expect(await rail.findByTestId("assignee-option-ada")).toBeTruthy()
@@ -114,7 +114,7 @@ describe("the page of a Todo on a personal board", () => {
     wrap(<Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>)
     const rail = within(await screen.findByTestId("task-props-rail"))
     await userEvent.setup().click(rail.getByTestId("rail-assignee"))
-    expect(await rail.findByText(/You have no employees yet/)).toBeTruthy()
+    expect(await rail.findByText(/You have no agents yet/)).toBeTruthy()
     expect(rail.queryByTestId("assignee-search")).toBeNull()
   })
 
@@ -129,7 +129,7 @@ describe("the page of a Todo on a personal board", () => {
     expect(screen.getByTestId("chip-assignee-clear")).toBeTruthy()
   })
 
-  it("gives a board member no Agent row until an employee holds the Todo, on the page and as a chip", async () => {
+  it("gives a board member no Agent row until an agent holds the Todo, on the page and as a chip", async () => {
     who.member = true
     const none = await openPage({ personalBoard: true }, REFUSED)
     expect(none.getByTestId("rail-person")).toBeTruthy()
@@ -152,7 +152,7 @@ describe("the page of a Todo on a personal board", () => {
   describe("for a board member who owns that board", () => {
     beforeEach(() => { who.member = true; who.role = "owner" })
 
-    it("offers the Agent row with none held, lists their own employees only, and gives the Todo to the one chosen", async () => {
+    it("offers the Agent row with none held, lists their own agents only, and gives the Todo to the one chosen", async () => {
       const user = userEvent.setup()
       calls.assignWorkItem.mockResolvedValue({ workItem: { id: "TSK-12", version: 4 } })
       const rail = await openPage({ personalBoard: true }, REFUSED)
@@ -166,7 +166,7 @@ describe("the page of a Todo on a personal board", () => {
       for (const offer of ["rail-dispatchLater", "rail-auto-start"]) expect(rail.queryByTestId(offer), offer).toBeNull()
     })
 
-    it("offers Start, not Dispatch, once their own employee holds it, and starts it with the one call", async () => {
+    it("offers Start, not Dispatch, once their own agent holds it, and starts it with the one call", async () => {
       const user = userEvent.setup()
       calls.dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", status: "running", reused: false })
       const rail = await openPage({ personalBoard: true, assignee: "ada" }, { allowed: false, code: "x", reason: "x" })
@@ -177,7 +177,7 @@ describe("the page of a Todo on a personal board", () => {
       expect(calls.dispatchTodo).toHaveBeenCalledWith("TSK-12")
     })
 
-    it("offers no Start with no employee on it, and none while it is being worked", async () => {
+    it("offers no Start with no agent on it, and none while it is being worked", async () => {
       const none = await openPage({ personalBoard: true }, REFUSED)
       expect(none.queryByTestId("rail-dispatch")).toBeNull()
       cleanup()
@@ -198,7 +198,7 @@ describe("the page of a Todo on a personal board", () => {
       expect(open.getByTestId("rail-assignee-clear")).toBeTruthy()
     })
 
-    it("offers Mark done from in progress, in review and blocked, Back to To do from all but review, and says an employee's finished Todo is for them to look at", async () => {
+    it("offers Mark done from in progress, in review and blocked, Back to To do from all but review, and says an agent's finished Todo is for them to look at", async () => {
       const user = userEvent.setup()
       for (const status of ["executing", "in_review", "blocked"] as const) {
         await openPage({ personalBoard: true, assignee: "ada", status }, REFUSED)
@@ -224,13 +224,13 @@ describe("the page of a Todo on a personal board", () => {
 
     it("shows the gateway's plain words when a start is refused for a run that is live", async () => {
       const user = userEvent.setup()
-      calls.dispatchTodo.mockRejectedValue(new ApiError(409, "Your employee is already working on this Todo.", "TODO_ALREADY_EXECUTING"))
+      calls.dispatchTodo.mockRejectedValue(new ApiError(409, "Your agent is already working on this Todo.", "TODO_ALREADY_EXECUTING"))
       const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
       await user.click(await rail.findByTestId("rail-dispatch"))
-      expect((await screen.findByTestId("task-callout")).textContent).toBe("Your employee is already working on this Todo.")
+      expect((await screen.findByTestId("task-callout")).textContent).toBe("Your agent is already working on this Todo.")
     })
 
-    it("points the Sessions tab to the employee's chats only for one of their own", async () => {
+    it("points the Sessions tab to the agent's chats only for one of their own", async () => {
       const user = userEvent.setup()
       await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
       await user.click(await screen.findByRole("tab", { name: /Sessions/ }))
@@ -248,6 +248,15 @@ describe("the page of a Todo on a personal board", () => {
       expect(screen.queryByText(/in its chats under/)).toBeNull()
     })
 
+    it("still lists the employee's work once the Todo has been given back to the member", async () => {
+      const user = userEvent.setup()
+      const work = [{ chat: "chat-1", employeeName: "Ada", status: "idle", lastActivity: "2026-07-23T08:00:00.000Z" }]
+      await openPage({ personalBoard: true, assignee: null }, REFUSED, { employeeWork: work })
+      await user.click(await screen.findByRole("tab", { name: /Sessions/ }))
+      expect((await screen.findByTestId("employee-work-link")).getAttribute("href")).toBe("/employees/chat-1")
+      expect(screen.queryByText("No session has worked on this yet.")).toBeNull()
+    })
+
     it("heads the start row Start for a member, never Dispatch", async () => {
       const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
       await rail.findByTestId("rail-dispatch")
@@ -255,7 +264,23 @@ describe("the page of a Todo on a personal board", () => {
       expect(rail.getByText("Start", { selector: "span,div,h3,h4,p" })).toBeTruthy()
     })
 
-    it("shows the gateway's words when taking the employee off is refused", async () => {
+    it("offers to clear the start date a repeating Todo's next Todo was made with, and sends the one write", async () => {
+      const user = userEvent.setup()
+      calls.updateWorkItem.mockResolvedValue({ workItem: { id: "TSK-12", version: 4, startAt: null } })
+      const rail = await openPage({ personalBoard: true, assignee: "ada", startAt: "2999-01-01T00:00:00.000Z", startDateOnly: true }, { allowed: false, code: "x", reason: "x" })
+      await user.click(await rail.findByTestId("rail-start-clear"))
+      await waitFor(() => expect(calls.updateWorkItem).toHaveBeenCalledWith("TSK-12", expect.objectContaining({ expectedVersion: 3, patch: { startAt: null } })))
+    })
+
+    it("offers no clear without a start date, nor on a Todo that has left the To do column", async () => {
+      const bare = await openPage({ personalBoard: true, assignee: "ada" }, { allowed: false, code: "x", reason: "x" })
+      expect(bare.queryByTestId("rail-start-clear")).toBeNull()
+      cleanup()
+      const moving = await openPage({ personalBoard: true, assignee: "ada", status: "executing", startAt: "2999-01-01T00:00:00.000Z" }, { allowed: false, code: "x", reason: "x" })
+      expect(moving.queryByTestId("rail-start-clear")).toBeNull()
+    })
+
+    it("shows the gateway's words when taking the agent off is refused", async () => {
       const user = userEvent.setup()
       calls.updateWorkItem.mockRejectedValue(new ApiError(409, "cannot unassign it while it is executing"))
       const rail = await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
@@ -264,7 +289,7 @@ describe("the page of a Todo on a personal board", () => {
       expect((await screen.findByTestId("task-callout")).textContent).toMatch(/cannot unassign it while it is executing/)
     })
 
-    it("keeps the page editable while their employee works and after it finishes", async () => {
+    it("keeps the page editable while their agent works and after it finishes", async () => {
       // The title is editable (a button) rather than plain text once the tree is read as theirs.
       for (const status of ["executing", "in_review"] as const) {
         await openPage({ personalBoard: true, assignee: "ada", status }, REFUSED)
@@ -273,7 +298,7 @@ describe("the page of a Todo on a personal board", () => {
       }
     })
 
-    it("offers no giving or starting while a company employee elsewhere in the tree holds a Todo", async () => {
+    it("offers no giving or starting while a company agent elsewhere in the tree holds a Todo", async () => {
       const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
       relations.root = { ...relations.root, children: [{ id: "TSK-13", createdBy: "user:u", assignee: "mason", status: "backlog", children: [] }] }
       cleanup()
@@ -284,7 +309,7 @@ describe("the page of a Todo on a personal board", () => {
       expect(rail).toBeTruthy()
     })
 
-    it("offers neither giving, taking off nor starting while an employee added before holds it", async () => {
+    it("offers neither giving, taking off nor starting while an agent added before holds it", async () => {
       const rail = await openPage({ personalBoard: true, assignee: "mason" }, REFUSED)
       expect(rail.getByTestId("rail-assignee")).toBeTruthy()
       expect(rail.queryByTestId("rail-assignee-clear")).toBeNull()
@@ -350,8 +375,8 @@ describe("the person on a personal board is its owner, shown and never chosen", 
   })
 })
 
-describe("the other places that give a Todo to an employee", () => {
-  it("leaves Dispatch out of a card's menu until an employee of its own holds it", () => {
+describe("the other places that give a Todo to an agent", () => {
+  it("leaves Dispatch out of a card's menu until an agent of its own holds it", () => {
     const card = { ...detailOf({}).workItem } as WorkItemCompactWire
     expect(cardDispatchRow({ ...card, personalBoard: true }, false)).toBeNull()
     expect(cardDispatchRow({ ...card, personalBoard: true, assignee: "@operator" }, false)).toBeNull()
@@ -377,24 +402,24 @@ describe("the other places that give a Todo to an employee", () => {
     const detail = { workItem: workItemNode("TSK-13", { personalBoard: true }), spendUsd: 0, events: [] }
     render(<AssigneePickerContent detail={detail} employees={[MASON]} commit={vi.fn()} onDone={vi.fn()} offerOperator />)
     expect([...document.querySelectorAll<HTMLElement>("[data-picker-row]")].map((row) => row.dataset.testid)).toEqual(["assignee-option-@operator"])
-    expect(screen.getByText(/You have no employees yet/)).toBeTruthy()
+    expect(screen.getByText(/You have no agents yet/)).toBeTruthy()
     expect(screen.queryByTestId("assignee-search")).toBeNull()
   })
 })
 
 describe("whom a Todo may be given to", () => {
   const roster = [MASON, ADA, { ...ADA, name: "sys", system: true }]
-  it("is the employees of the board's own department on a personal board, and any but a system one elsewhere", () => {
+  it("is the agents of the board's own department on a personal board, and any but a system one elsewhere", () => {
     expect(offeredEmployees(roster, { department: "mine", personalBoard: true }).map((one) => one.name)).toEqual(["ada"])
     expect(offeredEmployees(roster, { department: "platform" }).map((one) => one.name)).toEqual(["mason", "ada"])
     expect(offeredEmployees(roster, { department: null, personalBoard: true })).toEqual([])
   })
 
-  it("is a member's own employees on their personal board and nobody else, and the same as ever elsewhere", () => {
+  it("is a member's own agents on their personal board and nobody else, and the same as ever elsewhere", () => {
     expect(offeredEmployees(roster, { department: "mine", personalBoard: true }).map((one) => one.name)).toEqual(["ada"])
     expect(offeredEmployees(roster, { department: "platform" })).toHaveLength(2)
-    expect(noneOfYourOwn("member")).toBe("You have no employees of your own yet. Add one under Employees.")
-    expect(noneOfYourOwn()).toMatch(/Add one under Employees/)
+    expect(noneOfYourOwn("member")).toBe("You have no agents of your own yet. Add one under Agents.")
+    expect(noneOfYourOwn()).toMatch(/Add one under Agents/)
   })
 
   it("lets a member give, take off and start a Todo only while none or one of their own holds it", () => {

@@ -23,7 +23,7 @@ describe("Todos v2 slice 2 — comment reads and writes", () => {
     const employeeSession = reg.createSession({ engine: "codex", source: "web", sourceRef: "comment-emp", employee: "platform-worker" });
     const employee = makeRes();
     await api.handleApiRequest(
-      makeReq("POST", `/api/work-items/${item.id}/comments`, { body: "employee says" }, toolHeaders(employeeSession.id)),
+      makeReq("POST", `/api/work-items/${item.id}/comments`, { body: "agent says" }, toolHeaders(employeeSession.id)),
       employee.res,
       ctx,
     );

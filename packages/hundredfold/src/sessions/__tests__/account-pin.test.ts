@@ -63,14 +63,14 @@ describe("pinAccountAtCreation: when it balances", () => {
     expect(result).not.toHaveProperty("claudeConfigDir");
   });
 
-  it("uses the employee's own chain, and names it as the pick's source", () => {
+  it("uses the agent's own chain, and names it as the pick's source", () => {
     const own = employee({ fallback: [{ group: [{ engine: "claude" }, { engine: "claude", profile: "A" }] }] as never });
     const result = pin({ employee: own });
     expect(result.accountPick).toMatchObject({ source: "employee", picked: KEY_A });
     expect(result.accountPick!.candidates.map((candidate) => candidate.account).sort()).toEqual(["claude", KEY_A].sort());
   });
 
-  it("uses the chain of the employee's own declared account, and names it as the source", () => {
+  it("uses the chain of the agent's own declared account, and names it as the source", () => {
     const named = config([TAIL]);
     (named.engines.claude as { accounts: Record<string, unknown> }).accounts.A = { configDir: DIR_A, fallback: [{ group: [{ engine: "claude", profile: "A" }, { engine: "claude", profile: "B" }] }] };
     const result = pin({ config: named, employee: employee({ claudeConfigDir: DIR_A }) });
@@ -78,7 +78,7 @@ describe("pinAccountAtCreation: when it balances", () => {
     expect(result.claudeConfigDir).toBe(DIR_B);
   });
 
-  it("does not take the default login for an employee whose own login is a named profile", () => {
+  it("does not take the default login for an agent whose own login is a named profile", () => {
     const result = pin({ employee: employee({ claudeConfigDir: DIR_A, fallback: [GROUP] as never }), inputs: { health: {}, limits: readings({ claude: 0, [KEY_A]: 90, [KEY_B]: 90 }) } });
     expect(result.accountPick!.candidates.map((candidate) => candidate.account).sort()).toEqual([KEY_A, KEY_B].sort());
     expect(result.accountPick!.picked).not.toBe("claude");
@@ -89,7 +89,7 @@ describe("pinAccountAtCreation: when it balances", () => {
     ["a caller that named a profile", { namedProfile: true }],
     ["a chain with no group", { config: config([TAIL]) }],
     ["a group that does not open the chain", { config: config([TAIL, GROUP]) }],
-    ["a group that does not hold the employee's own login", { employee: employee({ claudeConfigDir: "/srv/operator/.claude-other" }) }],
+    ["a group that does not hold the agent's own login", { employee: employee({ claudeConfigDir: "/srv/operator/.claude-other" }) }],
   ] as const)("balances nothing for %s", (_label, over) => {
     expect(pin(over as never)).toEqual({});
   });
@@ -205,7 +205,7 @@ describe("metaWithAccountPick", () => {
   });
 });
 
-describe("a session pinned off its employee's login at creation", () => {
+describe("a session pinned off its agent's login at creation", () => {
   it("is rerouted against the pinned account, which the swap records as the one to return to", async () => {
     const { rerouteAtCreation } = await import("../fallback-reroute.js");
     const { availabilityRegistry } = await import("../availability-registry.js");

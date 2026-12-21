@@ -134,7 +134,7 @@ Linux**; the shell tells the page which OS it is (`window.__HUNDREDFOLD_NATIVE__
 
 | Keys | Does |
 |---|---|
-| Mod+T | a new chat in a new tab (an empty new-chat tab already open is shown instead) |
+| Mod+N | a new chat in a new tab (an empty new-chat tab already open is shown instead) |
 | Mod+W | closes the current tab; it never closes the window |
 | Mod+Shift+T | reopens the last closed tab (newest first, kept for the page's life) |
 | Ctrl+Tab, Ctrl+Shift+Tab | next, previous tab (Ctrl on macOS too) |
@@ -154,7 +154,7 @@ it to the web view, so `src/linux_keys.rs` takes that one chord on the window.
 
 The terminal tab keeps its own Ctrl keys for every shortcut a browser could already reach
 (Ctrl+\ is SIGQUIT there), and the desktop's tab keys win in it, as in a browser's tab strip:
-on Windows and Linux the menu takes Ctrl+W, Ctrl+T, Ctrl+1-9 before the terminal sees them, so a
+on Windows and Linux the menu takes Ctrl+W, Ctrl+N, Ctrl+1-9 before the terminal sees them, so a
 shell's delete-word is Alt+Backspace or Ctrl+Backspace there.
 
 The window has no OS frame on Windows and Linux, so what a frame would do is split between the OS, the shell and the page:

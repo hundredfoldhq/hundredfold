@@ -6,11 +6,11 @@ alone. This page says what the gateway enforces about a private board, and what 
 ## Who is on a private board
 
 - A user with a role on it. On a personal board, its owner and nobody else.
-- An employee of its department, or one its owner added. A personal board's department is its
-  person's own [employees](#a-persons-own-employees); employees lent to it before that stay on it
-  and keep exactly the rights they had, and no new one is lent. Such an employee [can read your
-  calendar](calendar.md#your-employees), with the titles of your Google events.
-- A session, through its employee, or through the person it acts for. A session a person starts
+- An agent of its department, or one its owner added. A personal board's department is its
+  person's own [agents](#a-persons-own-agents); agents lent to it before that stay on it
+  and keep exactly the rights they had, and no new one is lent. Such an agent [can read your
+  calendar](calendar.md#your-agents), with the titles of your Google events.
+- A session, through its agent, or through the person it acts for. A session a person starts
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
 - The operator, when the operator (or an instance owner) made the board private, or no other user
@@ -19,23 +19,23 @@ alone. This page says what the gateway enforces about a private board, and what 
 - The Todo Dispatcher the gateway starts for a Todo reads and acts on that one Todo, and nothing
   else on the board.
 
-Nothing on a personal board is given to an employee outside it, by any route; only [its person's own
-employees](#a-persons-own-employees) take them. Its Todos carry `personalBoard`, by the board of their
-root. The app offers an **Agent** field and **Dispatch** on them for the person's own employees only; Dispatch later, auto-start and
+Nothing on a personal board is given to an agent outside it, by any route; only [its person's own
+agents](#a-persons-own-agents) take them. Its Todos carry `personalBoard`, by the board of their
+root. The app offers an **Agent** field and **Dispatch** on them for the person's own agents only; Dispatch later, auto-start and
 mention are still not offered on them, and a board member's Todo offers none. An agent a Todo had before it moved there can still be taken off it.
 
-## A person's own employees
+## A person's own agents
 
 Only the person makes one: `POST /api/personal-employees` with `{displayName, persona, engine?, model?}` (and `GET` to list
 them, `PATCH` and `DELETE` on `/api/personal-employees/:name`). It is refused to anything but the person's own signed-in
 browser (or, as for everything the operator does, the gateway's own token), to an agent session, to a board member, and with
 `409 operator_account_unset` while several owner accounts still share the operator. The name is made new each time, so it brings
-no earlier chat with it, and a file already under that name (even one that cannot be read as an employee) is never written over:
+no earlier chat with it, and a file already under that name (even one that cannot be read as an agent) is never written over:
 the next name is taken. Removing one takes it off the Todos it holds in backlog or blocked (each with its event; one in review, done or cancelled keeps it as its history), and is refused while it is working on a Todo (`409 employee_working`, naming it), with nothing taken off. An instance with none behaves as it always has. These routes are `/api/personal-employees`, not under `/api/boards`: the board routes are the grants on a board, and a board's slug (the first personal board's is `personal`) is never taken for these.
 
-A personal board's department holds employees that are its person's own. An employee is one only when its file
+A personal board's department holds agents that are its person's own. An agent is one only when its file
 names that department **and** the gateway's `personal_employees` table has its row, which only the person's own route
-writes. A file added by hand, or an employee moved there by the organisation's route, is on no board, reads nothing and starts
+writes. A file added by hand, or an agent moved there by the organisation's route, is on no board, reads nothing and starts
 nowhere. The organisation's routes change none of them and move nobody into or out of a personal department, and a change
 given to a whole team (a fallback) skips them. One whose file changed outside the app is labelled with what it now says.
 
@@ -43,19 +43,19 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   private board its person is not on answers "not found" even when somebody else started the session, and once the account is
   disabled it reads nothing. Its plain lists show its person's personal board and no other private board. Every chat of
   its own is marked with the personal board from its first moment, so only its person reads it, and the gateway records whose
-  employee it was: if the employee is removed, or its file is moved out of the department, the chat reads nothing from then on
-  rather than reading through whoever started it. An employee whose row names another department or person than its file does
+  agent it was: if the agent is removed, or its file is moved out of the department, the chat reads nothing from then on
+  rather than reading through whoever started it. An agent whose row names another department or person than its file does
   is a stray too, so a file pointed at somebody else's personal department reads nothing there.
-- **What it may do** is what any employee may. It reads as its person and does not decide as them. It is lent to no board, and
+- **What it may do** is what any agent may. It reads as its person and does not decide as them. It is lent to no board, and
   a personal board lends none.
 - **What starts it:** its person (Dispatch, a dispatch set for later, a mention, a reply to its comment) and their other
-  personal employees, directly, with no Todo Dispatcher between; a board hook on its person's personal board. The board walk,
-  auto-start, every sweep, every cron job and every connector never do, and no other person, owner or employee does, whatever
+  personal agents, directly, with no Todo Dispatcher between; a board hook on its person's personal board. The board walk,
+  auto-start, every sweep, every cron job and every connector never do, and no other person, owner or agent does, whatever
   the route: assigning, delegating, tagging, answering, messaging its chat and a new chat are all refused, or kept and wake
   nobody. A cron job that names one is not saved, and one written by hand is refused when it fires, before it makes anything.
-  An employee whose person is not an active owner account is started by no route, judged live from the account's role.
+  An agent whose person is not an active owner account is started by no route, judged live from the account's role.
   Dispatch of a Todo it was already woken on (by a mention) makes it that Todo's executor, so a second press is refused.
-  A session of an outside employee reaches one only while nobody but its person is behind it (below). Every delivery the gateway makes (a heartbeat, a nudge, a Todo's wake, a child's reply, a decision's answer, a skip-level notice) is judged again when it is carried out, whoever made it: a chat whose employee is no longer its person's own, or whose person is not an active owner account, takes none, and a delivery about a Todo goes only to a chat that may be told of it. What a person says by voice is judged the same way. `personal-department-reach.test.ts` lists every place that makes one and how it is judged.
+  A session of an outside agent reaches one only while nobody but its person is behind it (below). Every delivery the gateway makes (a heartbeat, a nudge, a Todo's wake, a child's reply, a decision's answer, a skip-level notice) is judged again when it is carried out, whoever made it: a chat whose agent is no longer its person's own, or whose person is not an active owner account, takes none, and a delivery about a Todo goes only to a chat that may be told of it. What a person says by voice is judged the same way. `personal-department-reach.test.ts` lists every place that makes one and how it is judged.
   A `~` tag is judged again when the comment is delivered, by who wrote it recorded on the comment (what they may read and reach), not by the request that made it: a tag its author may not name wakes nobody and puts nothing on the thread.
   A chat of one is named as a parent only by those who reach it, so an outside session cannot make it the parent of a child
   (the child's reply would be a message into it). A delivery the gateway itself makes into a chat (a child's reply, a mention,
@@ -65,8 +65,8 @@ given to a whole team (a fallback) skips them. One whose file changed outside th
   token alone is still the operator, who reads only what they may.
 - **Its persona** is its person's alone, wherever the gateway would hand it on: the organisation's list and reads, search, the
   knowledge file reader, the roster in every chat's prompt and what a plugin lists all leave out its persona and the role made
-  from it. Its name, display name and engine stay. An employee with a shell on the gateway's machine can still read the file;
-  this keeps it from the app's routes and from other employees' prompts, not from the disk.
+  from it. Its name, display name and engine stay. An agent with a shell on the gateway's machine can still read the file;
+  this keeps it from the app's routes and from other agents' prompts, not from the disk.
 - **Where its Todos go.** A shared Todo given to one stays on its own board. One made by delegating to it goes on the
   personal board only when whoever asked can read that board.
 
@@ -74,17 +74,17 @@ A calendar run that names one is refused.
 
 ### What it may say
 
-A personal employee reads what its person reads and may pass on, in its own words, what it read of *theirs*, as they could: a
+A personal agent reads what its person reads and may pass on, in its own words, what it read of *theirs*, as they could: a
 message, a delegation, a new Todo, a comment or an edit on a board others read. Its chats carry the personal board's mark from the
 write that makes them, which decides who reads them, and that one mark is not handed on, so a colleague it writes to is
-marked with nothing, and so is the chat the person opened with a company employee. Anything it read on a private board shared
+marked with nothing, and so is the chat the person opened with a company agent. Anything it read on a private board shared
 with others is handed on with what it sends, the personal board's mark beside it. The gateway holds back none of its writes, shared
 notes and files, skills, labels, sprints, connectors, hooks, cron and configuration included, as for every other session; the
 instructions it is given say what it may pass on. It never moves a Todo of the board, or its parent, off it, by any route, and
-handing out work hands out no access: a session it starts for an employee outside the department acts for nobody. A copy of one
+handing out work hands out no access: a session it starts for an agent outside the department acts for nobody. A copy of one
 of its chats takes every mark.
 
-What it is told: when it starts, whose employee it is, that it passes on only what the other needs to do their part, and never
+What it is told: when it starts, whose agent it is, that it passes on only what the other needs to do their part, and never
 anything it read from a private board shared with others. What it reads of its own board comes with a notice that says the same,
 not the one every other session gets ("do not write it into messages to anyone who is not a member"). A colleague it hands work
 to is told nothing of its person's board alone; any other private board's notice is as it always was.
@@ -92,7 +92,7 @@ to is told nothing of its person's board alone; any other private board's notice
 ### Who may reach it
 
 To reach one is to start it, message it, assign it a Todo, tag it or answer it. Its person may, in the app or through their
-connectors, and so may their other personal employees. So may another employee's session, **if nobody else is behind it**.
+connectors, and so may their other personal agents. So may another agent's session, **if nobody else is behind it**.
 
 Who is behind a session is kept in `session_people`, one row for each person: everybody who started it, dispatched it, woke it
 with a comment, answered its question or wrote in it (a message, one sent for later, typing in the terminal view, a spoken
@@ -102,18 +102,18 @@ messaging connectors, `email:<address>` for a remote connector (the account that
 has it), `unknown` for a browser with no account (or one that could not be read) and `nobody` where the gateway
 started it by itself (the board walk, a schedule). Who among them is the operator is worked out when it is asked, so confirming a
 choice, or handing it over, rewrites nothing; `unknown` counts as somebody else once a choice is confirmed. With somebody else
-behind it, a session reaches no personal employee, and is messaged by none; the refusal says so, and a new chat is free. A board
+behind it, a session reaches no personal agent, and is messaged by none; the refusal says so, and a new chat is free. A board
 member behind a session, one whose question they answered included, closes it the same way and leaves what it reaches of the
-company's alone. A chat from before this table has no row, and reaches no personal employee: nor does one write turn it into a chat with only that person behind it, since the first people added to a chat that has no row come with `unrecorded` beside them, which counts as `unknown` for reaching a personal employee, and is ignored when judging whether the chat still acts for its person, as a chat with no row always was. Only the write that makes a session starts its list clean.
+company's alone. A chat from before this table has no row, and reaches no personal agent: nor does one write turn it into a chat with only that person behind it, since the first people added to a chat that has no row come with `unrecorded` beside them, which counts as `unknown` for reaching a personal agent, and is ignored when judging whether the chat still acts for its person, as a chat with no row always was. Only the write that makes a session starts its list clean.
 
 The gateway starts one more way: a scheduler run, for the calendar's person alone. A calendar's file may name one of its own person's
-employees as the one that runs the scheduler (the planner, which turning the calendar on makes), and the run is started for that
-person and judged as it starts. It reaches that person's employees and nobody else's, a file naming another person's is refused, and
+agents as the one that runs the scheduler (the planner, which turning the calendar on makes), and the run is started for that
+person and judged as it starts. It reaches that person's agents and nobody else's, a file naming another person's is refused, and
 the board walk and every other start by the gateway still reach none. A run's own session is read by its person alone: not by any
-employee, a person's own included.
+agent, a person's own included.
 
-A child's reply to a request a personal employee made comes back to it either way: the chat of a child that somebody else has
-since written in is closed to the employee that started it, which still gets the reply.
+A child's reply to a request a personal agent made comes back to it either way: the chat of a child that somebody else has
+since written in is closed to the agent that started it, which still gets the reply.
 
 A chat of the operator's that another owner writes in no longer acts for the operator on personal things. A way of starting a
 session that forgets to write a row fails shut, a way of writing into one that forgets would not, so every one records its author
@@ -132,9 +132,9 @@ account acts as the operator**, until the operator's account is [confirmed](#one
 for nobody after, so `gateway.remoteMcp.allowedEmails` is a trust list: add only people who may read
 everything the operator reads. See [Remote MCP](remote-mcp.md).
 
-To add or remove an employee, open the board and press **Employees on this board**, or **Share board**
+To add or remove an agent, open the board and press **Agents on this board**, or **Share board**
 where the board can also be shared with people. Only the board's owner can. A board member can choose
-only employees that have worked on a board they are on.
+only agents that have worked on a board they are on.
 
 ## One operator, several owner accounts
 
@@ -146,8 +146,8 @@ and one nobody has confirmed close nothing. Once it is confirmed:
 | | Another owner account |
 |---|---|
 | Open boards, the company board, sprints, hooks, cron, costs, engines, settings, people | As before: it is still an owner |
-| Chats with employees that carry nothing private | As before: every owner reads them all |
-| The operator's personal board, its Todos, its employees' chats | Nothing. They answer as a board that does not exist |
+| Chats with agents that carry nothing private | As before: every owner reads them all |
+| The operator's personal board, its Todos, its agents' chats | Nothing. They answer as a board that does not exist |
 | The operator's calendar page, Google events, scheduler runs, notices and live updates | Nothing |
 | Its own calendar, personal board and Google account | Its alone, as a member's are |
 | A private board | Only with a role on it. One it made private itself gives it the owner role, and the operator is not on it |
@@ -193,7 +193,7 @@ is not theirs to see, change, send or cancel: it answers as an id that does not 
 
 **What it cannot stop.** This keeps things private between people who trust each other. An owner runs the company, and so can reach
 round it: on the gateway's machine, in its database or its configuration (who a messaging connector answers to, for one), or by
-asking an employee that has a shell to look there. The terminal, the files the app serves and the logs are not sorted by board.
+asking an agent that has a shell to look there. The terminal, the files the app serves and the logs are not sorted by board.
 Somebody who sets out to read another person's things should be a board member, not an owner.
 
 **A chat of the operator's that has read nothing private** is open to every owner, as before, and is not closed by the confirmation.
@@ -228,12 +228,12 @@ feeds, live updates or the logs of runs, and every route about one of its Todos 
 Todo that does not exist. On a [calendar](calendar.md#privacy) its time shows as busy. Agent
 sessions on the board leave private boards out of their lists and searches unless they ask for one.
 
-**Giving work to someone on a board you are not on.** Assigning a Todo to an employee moves it to that employee's
+**Giving work to someone on a board you are not on.** Assigning a Todo to an agent moves it to that agent's
 board, and delegating does the same, a new task included. If that board is private and you are not on it, the gateway
 refuses, because the Todo would leave your sight with no way back for you. The refusal does not name the board.
 
 **Usage and cost totals include private work.** The Statistics page and the cost report show the operator
-counts, times and costs by employee, model and day for every session, those on private boards
+counts, times and costs by agent, model and day for every session, those on private boards
 included. They never name a Todo, a session or a board, or show any text.
 
 **Sessions.** A session linked to a private Todo, or one that has received private content, is
@@ -245,7 +245,7 @@ touched. See [Who can open a run](calendar.md#privacy).
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
 delegation in it, unless it is the session it reports to or one of its own children.
 
-**A session that has received private content is marked for the rest of its life.** (A [person's own employee](#a-persons-own-employees) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
+**A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
 sends: a reply to its parent, a message, a spawn or a delegation. The mark decides who may read the session and what it
 handed on, and nothing else:
@@ -302,10 +302,10 @@ none of the above does anything.
 
 These are bound by the session's instructions only:
 
-- **How much a personal employee tells others.** Nothing can tell whether a sentence to a colleague holds something its person would
+- **How much a personal agent tells others.** Nothing can tell whether a sentence to a colleague holds something its person would
   rather keep. What it has said cannot be called back, and the colleague's chat is read by whoever reads that colleague's chats, every
   other owner included. And what another owner wrote earlier in a cron job, a hook, a Todo or a shared note can still ask it once
-  somebody else starts that: its author is not behind the session, so it may ask, and only the employee's instructions stop it
+  somebody else starts that: its author is not behind the session, so it may ask, and only the agent's instructions stop it
   from answering. Closing that would close every cron job and hook to it.
 - **What a remote connector's client remembers.** Once the hour has passed, a conversation that read
   private content may still hold it, and the gateway no longer refuses its writes.

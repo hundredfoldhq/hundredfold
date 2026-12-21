@@ -152,7 +152,7 @@ describe('the sentences about a wrong opencode group', () => {
   it('refuses an opencode group in a chain that does not fall back from opencode', () => {
     render(<Harness initial={[GROUP]} ownEngine="claude" />)
 
-    expect(screen.getByRole('alert').textContent).toContain("an opencode group balances an opencode session's own model; put it in an opencode employee's chain or engines.opencode.fallback")
+    expect(screen.getByRole('alert').textContent).toContain("an opencode group balances an opencode session's own model; put it in an opencode agent's chain or engines.opencode.fallback")
   })
 
   it('does not flag a valid group before the declared accounts are read', () => {

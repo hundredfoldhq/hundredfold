@@ -137,7 +137,7 @@ describe("not-allowed", () => {
     }
   });
 
-  it("refuses a remote employee's session a local profile, and lets it keep its host's login", () => {
+  it("refuses a remote agent's session a local profile, and lets it keep its host's login", () => {
     const s = session({ employee: "far-dev" });
     const result = refused(resolveSwitchTarget(config, s, { profile: "friend" }, operator));
     expect(result).toMatchObject({ code: "not-allowed", status: 403 });
@@ -184,7 +184,7 @@ describe("same-target", () => {
     expect(resolveSwitchTarget(config, s, { model: "sonnet" }, asSession).ok).toBe(true);
   });
 
-  it("compares profiles by account: a declared profile on the employee's own directory is the same target", () => {
+  it("compares profiles by account: a declared profile on the agent's own directory is the same target", () => {
     const s = session({ employee: "friend-dev" });
     expect(refused(resolveSwitchTarget(config, s, { profile: "friend" }, asSession)).code).toBe("same-target");
     expect(refused(resolveSwitchTarget(config, s, { profile: "" }, asSession)).code).toBe("same-target");

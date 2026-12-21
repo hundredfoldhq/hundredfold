@@ -11,7 +11,8 @@ export interface HookPayload {
   [k: string]: unknown;
 }
 
-type HookListener = (h: HookPayload) => void;
+/** A promise returned holds the hook: Claude Code waits for the gateway's answer to it. */
+type HookListener = (h: HookPayload) => unknown;
 type UnclaimedHookHandler = (hundredfoldSessionId: string, h: HookPayload, context?: { foreignToRunningTurn?: boolean }) => void;
 interface Buffered { payload: HookPayload; at: number; }
 
@@ -60,7 +61,7 @@ export class HookRegistry {
       this.buffer.delete(hundredfoldSessionId);
       const now = Date.now();
       for (const b of pending) {
-        if (now - b.at <= this.ttlMs) listener(b.payload);
+        if (now - b.at <= this.ttlMs) void listener(b.payload);
       }
     }
   }
@@ -79,14 +80,15 @@ export class HookRegistry {
     return () => { this.taps.delete(observer); };
   }
 
-  deliver(hundredfoldSessionId: string, payload: HookPayload): void {
+  /** Route one hook. What it returns, if anything, is to be awaited before the hook is answered. */
+  deliver(hundredfoldSessionId: string, payload: HookPayload): unknown {
     for (const observer of this.taps) {
       try { observer(hundredfoldSessionId, payload); } catch (err) {
         console.warn(`[HookRegistry] hook tap threw for ${hundredfoldSessionId}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     const listener = this.listeners.get(hundredfoldSessionId);
-    if (listener) { listener(payload); return; }
+    if (listener) return listener(payload);
     const arr = this.buffer.get(hundredfoldSessionId) ?? [];
     arr.push({ payload, at: Date.now() });
     this.buffer.set(hundredfoldSessionId, arr);

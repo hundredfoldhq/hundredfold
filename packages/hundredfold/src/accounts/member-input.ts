@@ -138,8 +138,8 @@ export function parseCreate(body: Record<string, unknown>): Parsed<CreateInput> 
 }
 
 export interface PatchInput {
-  fields: { title?: string; body?: string | null; priority?: number };
-  /** Whether any of title, body or priority is being changed (a labels-only call replaces a set and needs no version). */
+  fields: { title?: string; body?: string | null; priority?: number; startAt?: null };
+  /** Whether any of title, body, priority or the start date (cleared, never set: that is the operator's) is being changed (a labels-only call replaces a set and needs no version). */
   editsContent: boolean;
   labels: string[] | undefined;
   key: string | undefined;
@@ -158,6 +158,7 @@ export function parsePatch(body: Record<string, unknown>): Parsed<PatchInput> {
     ...(val(title) !== undefined ? { title: val(title) } : {}),
     ...(has("body") ? { body: val(text) } : {}),
     ...(val(priority) !== undefined ? { priority: val(priority) } : {}),
+    ...(body.startAt === null ? { startAt: null } : {}),
   };
   const editsContent = Object.keys(fields).length > 0;
   if (!editsContent && val(labels) === undefined) return fail("Todo edit request must contain at least one editable field.");

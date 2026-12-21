@@ -102,7 +102,7 @@ describe("POST /api/sessions/:id/scheduled-messages", () => {
     expect(readSendAt("2028-02-30T12:00:00Z", now).ok).toBe(false);
   });
 
-  it("schedules as a session, naming it and its employee in `from`", async () => {
+  it("schedules as a session, naming it and its agent in `from`", async () => {
     const made = await as(eng.id)("POST", `/api/sessions/${target.id}/scheduled-messages`, { message: "remind me", sendAt: inAnHour() });
     expect(made.status).toBe(201);
     expect(made.body.scheduledMessage.from).toEqual({ kind: "session", sessionId: eng.id, employee: "eng-dev" });

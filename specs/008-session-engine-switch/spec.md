@@ -17,7 +17,7 @@ caller names, with a way to list the valid targets."
 
 Three things a session runs on can differ between chats: the **engine** (Claude, OpenCode
 and the others), the **Claude profile** (one of the accounts declared under
-`engines.claude.accounts`, or the employee's own login when none is named), and the
+`engines.claude.accounts`, or the agent's own login when none is named), and the
 **model** (with its effort level). Today:
 
 - The composer's selector (`components/chat/model-selector-row.tsx`) lets the operator pick
@@ -26,7 +26,7 @@ and the others), the **Claude profile** (one of the accounts declared under
   when it has one. The gateway refuses a profile change after creation
   (`PATCH /api/sessions/:id` rejects `engine: "claude:<name>"`; `sessions.claude_config_dir`
   is "chosen at creation only").
-- A chat on the employee's own Claude login shows only the model name, so the operator
+- A chat on the agent's own Claude login shows only the model name, so the operator
   cannot tell from the selector which account a chat is spending.
 - A session can compact itself (`compact_session`: the engine's native compaction, then a
   resume turn carrying a handoff the session wrote), but it always resumes on the same
@@ -45,7 +45,7 @@ routine, can move itself to where the capacity is.
 - **Target**: the engine, Claude profile (Claude only) and model (with optional effort
   level) a session runs on.
 - **Profile**: a Claude account declared under `engines.claude.accounts.<name>`. **Own
-  login** means no profile: the session runs as its employee (or the gateway default) does.
+  login** means no profile: the session runs as its agent (or the gateway default) does.
 - **Conversation**: the engine's own thread for a session on one engine and account. A
   Claude conversation can never be resumed on another profile; a conversation on one
   engine can never be resumed on another.
@@ -94,7 +94,7 @@ ran on that account and the selector now names it.
 5. **Given** a chat whose turn is running, waiting or queued, **When** the operator tries to
    change its engine or profile, **Then** the change is refused with the reason, as an
    engine switch is today.
-6. **Given** a chat of a remote employee, **When** the operator opens the selector, **Then**
+6. **Given** a chat of a remote agent, **When** the operator opens the selector, **Then**
    no local profiles are offered.
 
 ---
@@ -210,7 +210,7 @@ target now in use, and the selector agrees with it.
 - **Engine without native compaction** (codex, grok and the others; OpenCode in run mode):
   a model-only switch on such an engine starts a new conversation from the handoff instead
   of refusing.
-- **Remote employee.** Its session runs on its host's own login; a switch to a local profile
+- **Remote agent.** Its session runs on its host's own login; a switch to a local profile
   is refused, as starting one there is today.
 - **Department-scoped session** switching to another engine: refused (scoped sessions run
   only on Claude), as the operator's own engine switch is today. Switching between Claude
@@ -259,8 +259,8 @@ target now in use, and the selector agrees with it.
   widened to name both ("Cannot switch engine or profile while a turn is running, waiting, or
   queued").
 - **FR-005**: The operator's profile change MUST obey the rules that govern starting a
-  session on a profile: refused for a remote employee's session; allowed for the operator on
-  a department-scoped employee's session.
+  session on a profile: refused for a remote agent's session; allowed for the operator on
+  a department-scoped agent's session.
 - **FR-006**: After an operator's profile or engine change from the selector, the first turn
   on the new target starts a new conversation and carries the operator's message with a
   history pointer, not a pasted transcript. No compaction or extra turn runs. This replaces
@@ -325,7 +325,7 @@ target now in use, and the selector agrees with it.
 
 - **FR-020**: A session MAY switch only to targets it could be started on: engines installed
   on its host, Claude profiles declared for its host, models the engine offers. A remote
-  employee's session may not switch to a local profile.
+  agent's session may not switch to a local profile.
 - **FR-021**: A department-scoped session MUST NOT switch to another engine (scoped sessions
   run only on Claude). It MAY switch to any declared local Claude profile, or back to own
   login, on any turn, so two profiles used within one department can be switched between in
@@ -344,7 +344,7 @@ target now in use, and the selector agrees with it.
   characters); an engine's model list that does not fit ends "+N more", and a call naming
   that engine with `model: "?"` lists only that engine's models, within the same bound.
 - **FR-031**: The list MUST show exactly what FR-020/FR-021 allow for this caller. A caller
-  that may not use profiles (a remote employee's session) is not told which exist.
+  that may not use profiles (a remote agent's session) is not told which exist.
 - **FR-032**: A target refusal takes no cooldown claim and is checked before the handoff is
   validated, so a session can ask for the list (e.g. `engine: "?"`) with any handoff (the
   tool still requires `goal`, `done` and `next` to be present) and as often as it needs.
@@ -399,13 +399,13 @@ target now in use, and the selector agrees with it.
 - The sub-agent rule for a switch is the same as `compact_session`'s: stated in the
   tool description, not enforced by the gateway, because a Task sub-agent shares its
   session's identity.
-- Switching changes one session only. It never changes the employee's own configured engine,
+- Switching changes one session only. It never changes the agent's own configured engine,
   model or account.
 - The operator's selector does not ask the session to write a handoff; the operator's switch
   is immediate (clarified 2026-11-12).
 - A switch to a spent target is refused for a session (FR-012) but allowed for the operator,
   who may choose to wait for the reset.
-- Remote declared profiles (`remoteHost`) are fallback targets for remote employees only and
+- Remote declared profiles (`remoteHost`) are fallback targets for remote agents only and
   are not offered by the selector or the tools in this feature.
 - Fallback-chain hops (a usage limit moving a turn to a stand-in) keep their current
   catch-up; changing them to history pointers is a separate change.
@@ -421,7 +421,7 @@ target now in use, and the selector agrees with it.
 
 - Switching another session (a parent switching its child, the operator asking one chat to
   switch another).
-- Changing an employee's configured engine, model or account.
+- Changing an agent's configured engine, model or account.
 - New engines, new accounts, or account sign-in from the selector.
 - Remote-host profile switching.
 - Scheduling switches automatically (e.g. at a capacity threshold); this feature gives a

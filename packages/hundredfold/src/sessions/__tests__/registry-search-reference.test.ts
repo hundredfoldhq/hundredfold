@@ -91,7 +91,7 @@ describe("searchMessages — filters + messageId anchor (GRS-020a)", () => {
     expect(reg.searchMessages("bandicoot", 50, { sessionId: "sm-f1", since: 2015 })).toEqual([]);
   });
 
-  it("filters by employee and engine (case-insensitive) via the sessions join", () => {
+  it("filters by agent and engine (case-insensitive) via the sessions join", () => {
     mkSession("sm-emp1", { employee: "beta-dev", engine: "codex" });
     mkSession("sm-emp2", { employee: "gamma-dev", engine: "claude" });
     mkMessage("sm-emp1", "assistant", "quoll report alpha", 3000);
@@ -250,7 +250,7 @@ describe("searchSessionsFiltered (GRS-020a)", () => {
 });
 
 describe("cost report (GRS-020c cost-only)", () => {
-  it("aggregates existing session accounting by employee and day with deterministic ordering", () => {
+  it("aggregates existing session accounting by agent and day with deterministic ordering", () => {
     mkSession("cost-employee-a", { employee: "alpha-cost", engine: "codex", createdAt: "2026-07-10T10:00:00.000Z" });
     mkSession("cost-employee-b", { employee: "beta-cost", engine: "claude", createdAt: "2026-07-11T10:00:00.000Z" });
     mkSession("cost-employee-c", { employee: null as never, engine: "codex", createdAt: "2026-07-11T11:00:00.000Z" });

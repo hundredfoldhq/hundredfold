@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 
 describe("mentions", () => {
-  it("starts one linked consult session per mentioned employee without disturbing the claim holder", async () => {
+  it("starts one linked consult session per mentioned agent without disturbing the claim holder", async () => {
     const item = h.store.createWorkItem({ title: "two opinions", assignee: "worker", status: "executing" });
     const holder = h.executing(item.id);
 
@@ -54,7 +54,7 @@ describe("mentions", () => {
     expect(h.deliveriesTo(session.id, "todo-mention")).toHaveLength(2);
   });
 
-  it("delivers into the execution session an employee already holds on the Todo", async () => {
+  it("delivers into the execution session an agent already holds on the Todo", async () => {
     const item = h.store.createWorkItem({ title: "ask the worker", assignee: "worker", status: "executing" });
     const holder = h.executing(item.id);
 
@@ -65,7 +65,7 @@ describe("mentions", () => {
     expect(h.registry.getSession(holder.id)?.workItemRole).toBe("execute");
   });
 
-  it.each(["idle", "waiting", "interrupted"] as const)("delivers into the employee's %s session", async (status) => {
+  it.each(["idle", "waiting", "interrupted"] as const)("delivers into the agent's %s session", async (status) => {
     const item = h.store.createWorkItem({ title: `alpha is ${status}` });
     await h.comment(item.id, "@alpha are you there?");
     const [session] = h.sessionsOf(item.id, "alpha");

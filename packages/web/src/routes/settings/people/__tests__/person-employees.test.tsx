@@ -17,7 +17,10 @@ import { EmployeesPanel } from "../person-employees"
 const sam: PersonWire = { id: "usr_sam", email: "sam@example.com", displayName: "Sam Member", initials: "SM", instanceRole: "member", status: "active", boards: [], passwordSet: true }
 
 const month = { hold: null, since: "2026-12-01T00:00:00.000Z", startsAgain: "2027-01-01T00:00:00.000Z", timeZone: "UTC", costUsd: 12.5, runsCostUsd: 2.5, chatsCostUsd: 10, chats: 3, runs: 4, costUnknownTurns: 0 }
-const choices = { engines: ["claude", "opencode"], models: ["claude-sonnet-5-5", "claude-opus-5-5", "gpt-5.5"], accounts: ["work"] }
+const choices = {
+  engines: ["claude", "opencode"], models: ["claude-sonnet-5-5", "claude-opus-5-5", "gpt-5.5"],
+  modelsByEngine: { claude: ["claude-sonnet-5-5", "claude-opus-5-5", "gpt-5.5"], opencode: [] as string[] }, opencodeCatalogue: true, accounts: ["work"],
+}
 const never: EmployeeAllowanceViewWire = { person: "user:usr_sam", allowance: null, month: { ...month, costUsd: 0, runsCostUsd: 0, chatsCostUsd: 0 }, choices }
 const allowed: EmployeeAllowanceViewWire = {
   ...never, month,
@@ -52,14 +55,14 @@ beforeEach(() => {
   api.getEmployeeUse.mockResolvedValue({ ...use, employees: [], chats: [] })
 })
 
-describe("the owner's page for a member's own employees: the allowance", () => {
+describe("the owner's page for a member's own agents: the allowance", () => {
   it("starts with no figure in the limit and nothing ticked, and allows nothing until all three are given", async () => {
     renderPanel()
     const form = await screen.findByTestId("allowance-form-usr_sam")
     const limit = within(form).getByLabelText("Monthly limit, in dollars") as HTMLInputElement
     expect(limit.value).toBe("")
     expect(within(form).getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(true)
-    const allow = within(form).getByRole("button", { name: "Allow their employees" })
+    const allow = within(form).getByRole("button", { name: "Allow their agents" })
     expect((allow as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(limit, { target: { value: "25" } })
     fireEvent.click(within(form).getByLabelText("Claude"))
@@ -75,8 +78,45 @@ describe("the owner's page for a member's own employees: the allowance", () => {
     fireEvent.change(within(form).getByLabelText("Monthly limit, in dollars"), { target: { value: "40" } })
     fireEvent.click(within(form).getByLabelText("Claude"))
     fireEvent.click(within(form).getByLabelText("claude-sonnet-5-5"))
-    fireEvent.click(within(form).getByRole("button", { name: "Allow their employees" }))
+    fireEvent.click(within(form).getByRole("button", { name: "Allow their agents" }))
     await waitFor(() => expect(api.putEmployeeAllowance).toHaveBeenCalledWith("usr_sam", { limitUsd: 40, engines: ["claude"], models: ["claude-sonnet-5-5"], account: null }))
+  })
+
+  it("lists opencode's models under opencode and sends the ones ticked beside Claude's", async () => {
+    const opencode = ["opencode-go/glm-5.3", "opencode/big-pickle"]
+    api.getEmployeeAllowance.mockResolvedValue({ ...never, choices: { ...choices, models: [...choices.models, ...opencode], modelsByEngine: { ...choices.modelsByEngine, opencode } } })
+    api.putEmployeeAllowance.mockResolvedValue(allowed)
+    renderPanel()
+    const form = await screen.findByTestId("allowance-form-usr_sam")
+    expect(within(within(form).getByTestId("allowance-models-claude")).queryByLabelText("opencode-go/glm-5.3")).toBeNull()
+    fireEvent.change(within(form).getByLabelText("Monthly limit, in dollars"), { target: { value: "5" } })
+    fireEvent.click(within(form).getByLabelText("opencode"))
+    fireEvent.click(within(within(form).getByTestId("allowance-models-opencode")).getByLabelText("opencode-go/glm-5.3"))
+    fireEvent.click(within(within(form).getByTestId("allowance-models-opencode")).getByLabelText("opencode/big-pickle"))
+    fireEvent.click(within(form).getByRole("button", { name: "Allow their agents" }))
+    await waitFor(() => expect(api.putEmployeeAllowance).toHaveBeenCalledWith("usr_sam", { limitUsd: 5, engines: ["opencode"], models: ["opencode-go/glm-5.3", "opencode/big-pickle"], account: null }))
+  })
+
+  it("narrows a long list with a filter, and keeps what is ticked in view", async () => {
+    const opencode = Array.from({ length: 30 }, (_, i) => `provider/model-${i}`)
+    api.getEmployeeAllowance.mockResolvedValue({ ...never, allowance: { ...allowed.allowance!, engines: ["opencode"], models: ["provider/model-7"] }, choices: { ...choices, modelsByEngine: { claude: [], opencode } } })
+    renderPanel()
+    const group = await screen.findByTestId("allowance-models-opencode")
+    fireEvent.change(within(group).getByPlaceholderText("Filter 30 models"), { target: { value: "model-2" } })
+    expect(within(group).getByLabelText("provider/model-21")).toBeTruthy()
+    expect(within(group).queryByLabelText("provider/model-3")).toBeNull()
+    expect((within(group).getByLabelText("provider/model-7") as HTMLInputElement).checked).toBe(true)
+  })
+
+  it("says so, and offers none, when the gateway could not read opencode's list; a model ticked before stays on the list to untick", async () => {
+    api.getEmployeeAllowance.mockResolvedValue({
+      ...never, allowance: { ...allowed.allowance!, engines: ["opencode"], models: ["opencode-go/glm-5.3"] },
+      choices: { ...choices, modelsByEngine: { claude: choices.models, opencode: [] }, opencodeCatalogue: false },
+    })
+    renderPanel()
+    const group = await screen.findByTestId("allowance-models-opencode")
+    expect(group.textContent).toContain("could not be read")
+    expect((within(group).getByLabelText("opencode-go/glm-5.3") as HTMLInputElement).checked).toBe(true)
   })
 
   it("takes a limit of 0, which stops them, and a named account", async () => {
@@ -86,8 +126,8 @@ describe("the owner's page for a member's own employees: the allowance", () => {
     fireEvent.change(within(form).getByLabelText("Monthly limit, in dollars"), { target: { value: "0" } })
     fireEvent.click(within(form).getByLabelText("Claude"))
     fireEvent.click(within(form).getByLabelText("gpt-5.5"))
-    fireEvent.change(within(form).getByLabelText("Account for Sam Member's employees"), { target: { value: "work" } })
-    fireEvent.click(within(form).getByRole("button", { name: "Allow their employees" }))
+    fireEvent.change(within(form).getByLabelText("Account for Sam Member's agents"), { target: { value: "work" } })
+    fireEvent.click(within(form).getByRole("button", { name: "Allow their agents" }))
     await waitFor(() => expect(api.putEmployeeAllowance).toHaveBeenCalledWith("usr_sam", { limitUsd: 0, engines: ["claude"], models: ["gpt-5.5"], account: "work" }))
   })
 
@@ -106,22 +146,22 @@ describe("the owner's page for a member's own employees: the allowance", () => {
   })
 
   it("says what holds their next turn for money, and the gateway's own refusal when a save is refused", async () => {
-    api.getEmployeeAllowance.mockResolvedValue({ ...allowed, month: { ...month, hold: { reason: "limit", message: "Their employees have reached this month's limit." } } })
+    api.getEmployeeAllowance.mockResolvedValue({ ...allowed, month: { ...month, hold: { reason: "limit", message: "Their agents have reached this month's limit." } } })
     api.putEmployeeAllowance.mockRejectedValue(new Error("gpt-9 has no known price"))
     renderPanel()
-    expect((await screen.findByTestId("allowance-hold")).textContent).toBe("Their employees have reached this month's limit.")
+    expect((await screen.findByTestId("allowance-hold")).textContent).toBe("Their agents have reached this month's limit.")
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     expect((await screen.findByTestId("allowance-error-usr_sam")).textContent).toBe("gpt-9 has no known price")
   })
 })
 
-describe("the owner's page for a member's own employees: the use", () => {
+describe("the owner's page for a member's own agents: the use", () => {
   beforeEach(() => {
     api.getEmployeeAllowance.mockResolvedValue(allowed)
     api.getEmployeeUse.mockResolvedValue(use)
   })
 
-  it("shows each employee's name, engine and model, chats and Todo work counted apart, last used, running or not, the month's cost and failed holds", async () => {
+  it("shows each agent's name, engine and model, chats and Todo work counted apart, last used, running or not, the month's cost and failed holds", async () => {
     renderPanel()
     const planner = await screen.findByTestId("use-employee-sams-planner")
     expect(planner.textContent).toContain("Sam's planner")
@@ -167,10 +207,10 @@ describe("the owner's page for a member's own employees: the use", () => {
     expect(api.getEmployeeAllowance.mock.calls.length + api.getEmployeeUse.mock.calls.length).toBe(2)
   })
 
-  it("says so when none of their employees has been used", async () => {
+  it("says so when none of their agents has been used", async () => {
     api.getEmployeeUse.mockResolvedValue({ ...use, employees: [], chats: [] })
     renderPanel()
-    expect(await screen.findByText("No employee of theirs has been used.")).toBeTruthy()
+    expect(await screen.findByText("No agent of theirs has been used.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Stop all" })).toBeNull()
   })
 })

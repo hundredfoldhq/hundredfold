@@ -122,7 +122,7 @@ scroll inside themselves; the first viewport looks finished. Desktop rail uses `
    from `viewer.chart`. Toolbar: zoom, fit, Download, Share, Open in Todo; file info (`viewer.file`).
    The chat or Todo attachment it came from reads as the thing that opened it.
 4. **console**: rail with Consoles active; the consoles sidebar (sections, status, owner avatars on
-   employee consoles, New console, search); the console work area with its tab strip
+   agent consoles, New console, search); the console work area with its tab strip
    (`consoles.tabs`), the k1 output (mono is right here) and the input line; the console's details
    (cwd, command, started by, linked session for k2).
 5. **board**: v3's kanban, plus the scheduled-dispatch clock chips (PLT-221, RSH-34).
@@ -179,7 +179,7 @@ short). Every screen here is an **Operate** surface. In particular:
   by the brief's hue); kicker or eyebrow labels above headings; a coloured bar down one side of
   a rounded box (use a full border, tint or leading icon); gradient text; glass / blur;
   hard offset shadows; hero-metric tiles; sparklines or progress rings standing in for content;
-  emoji or unicode glyphs as icons (use `ctx.icon` or your own SVG) (employee emoji avatars from `data.avatar` are product content and allowed; the "✦" in the model chip is product copy); monospace as decoration;
+  emoji or unicode glyphs as icons (use `ctx.icon` or your own SVG) (agent emoji avatars from `data.avatar` are product content and allowed; the "✦" in the model chip is product copy); monospace as decoration;
   nested cards; section numbers (01/02).
 - **Colour does jobs.** Accent only for primary action, current selection, focus and state.
   State colours (running, failed, blocked, done) carry meaning and always come with an icon or
@@ -246,7 +246,7 @@ undone, spec call C17); the earlier "proposes … Accept all" wording no longer 
 | `cal-series` | The repeating-series editor in the shared dialog (rule, fixed time, must-do or skippable in one line each, stack limit, pause, end date) over the calendar, with a stacked "Weekly review ×2" and a faded skipped occurrence behind it (FR-040 to FR-048). |
 | `cal-dayoff` | The single-day override menu (Start later today, Stop early, Block 13:00–15:00, No tasks today, Reset) and the busy block editor with repeat and per-event buffers (FR-025, FR-029a). |
 | `board-private` | A private board: lock badge and "Private" in text, the personal board listed apart in the board switcher, the confirm when making a board not private (FR-073, FR-075, FR-076). |
-| `m-cal-sheet` | Phone: the block action sheet: Mark done, Mark 30m done, Move to (day and 5-minute time steps), Re-plan from now (FR-008, FR-036). |
+| `m-cal-sheet` | Phone: the block action sheet: Mark done, Mark done for one minimum chunk (only when the Todo sets a minimum chunk), Move to (day and 5-minute time steps), Re-plan from now (FR-008, FR-036). |
 | `m-cal-risk` | Phone: the deadline warning with its fixes, pushed from the calendar with the tab bar. |
 
 Sample data is `calendarStates` in `build/data-v4.mjs` (invented content only). The screens are

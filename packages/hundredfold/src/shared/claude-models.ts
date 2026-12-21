@@ -8,11 +8,15 @@ import { ClaudeCatalogRequestError, parseClaudeCredentials } from "./claude-auth
 import { buildEngineChildEnv } from "./child-env.js";
 
 export const CLAUDE_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
-export const CLAUDE_ALIAS_IDS = ["opus", "sonnet", "fable"] as const;
+/** The Claude Code family aliases: each resolves to the latest model of its family. */
+export const CLAUDE_ALIAS_IDS = ["opus", "sonnet", "fable", "haiku"] as const;
+/** The aliases the picker features by default; Haiku is listed, but not featured. */
+export const CLAUDE_FEATURED_ALIAS_IDS: readonly (typeof CLAUDE_ALIAS_IDS)[number][] = ["opus", "sonnet", "fable"];
 const CLAUDE_ALIAS_LABELS: Record<(typeof CLAUDE_ALIAS_IDS)[number], string> = {
   opus: "Opus (Latest)",
   sonnet: "Sonnet (Latest)",
   fable: "Fable (Latest)",
+  haiku: "Haiku (Latest)",
 };
 
 export interface ClaudeModelDiscovery {

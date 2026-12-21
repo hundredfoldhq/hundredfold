@@ -216,7 +216,7 @@ function CreationText({ made, label, byName }: { made: ReturnType<typeof describ
     case "operator": return <>{viewer === "member" ? "Operator" : "You"} created this Todo</>
     case "member": return <>{label ? <EmployeeForMemberChip label={label} /> : <MemberChip identity={made.identity} />} created this Todo</>
     case "employee": {
-      const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An employee"
+      const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An agent"
       return <>{who} created this Todo {made.how === "from a session" ? <>from {session(made.sessionId, "a session")}</> : made.how}</>
     }
     default: return made.sessionId ? <>Created in {session(made.sessionId, "chat")}</> : <>{made.text}</>

@@ -79,12 +79,12 @@ function isInternalNotificationPrompt(content: string): boolean {
   const t = content.trim();
   return (
     (
-      t.startsWith("📩 Employee ") &&
+      (t.startsWith("📩 Agent ") || t.startsWith("📩 Employee ")) &&
       t.includes(" replied in child session ") &&
       t.includes("To read the full reply:")
     ) ||
     (
-      t.startsWith("⚠️ Employee ") &&
+      (t.startsWith("⚠️ Agent ") || t.startsWith("⚠️ Employee ")) &&
       t.includes(" (child session ") &&
       t.includes(" hit an error and could not finish:")
     ) ||

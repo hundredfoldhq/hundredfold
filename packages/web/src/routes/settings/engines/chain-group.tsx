@@ -1,4 +1,5 @@
 import { useRef } from "react"
+import { Checkbox } from "@/components/ui/checkbox"
 import { fallbackLinkKey, type FallbackGroupEntry } from "@hundredfold/fallback-chain-wire"
 import { accountLink, groupAccountOptions, groupEngineOf, opencodeGroupAccountOptions, withMember, type GroupAccountOption } from "./chain-links"
 import type { RowFields } from "./chain-row"
@@ -54,12 +55,10 @@ export function GroupTarget({ group, index, fields, onChange }: {
       <div role="group" aria-label={`Accounts of ${at}`} className="flex flex-wrap gap-x-[var(--space-3)] gap-y-[var(--space-1)]">
         {options.map((option) => (
           <label key={key(option)} className="inline-flex min-h-[28px] cursor-pointer items-center gap-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={held.has(key(option))}
               aria-label={`${option.label} in ${at}`}
               onChange={(event) => onChange(withMember(group, accountLink(option.value, option.engine), event.target.checked))}
-              style={{ accentColor: "var(--accent)" }}
             />
             {option.label}
           </label>

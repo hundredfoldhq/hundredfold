@@ -213,7 +213,7 @@ function CommentsCard({ frame }: { frame: Frame }) {
         unit="comments"
         withTotal
       />
-      <Meanings testId="comments-meanings" items={[]} note="Comments on Todos, apart from the chat. Only the employee and department filters apply to them; system comments are left out." />
+      <Meanings testId="comments-meanings" items={[]} note="Comments on Todos, apart from the chat. Only the agent and department filters apply to them; system comments are left out." />
     </ChartCard>
   )
 }

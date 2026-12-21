@@ -31,6 +31,8 @@ export interface MemberTurn {
   engine: string;
   /** The model the turn runs on, or undefined when nothing names one (a chat is then refused). */
   model?: string;
+  /** A scheduler run that runs as one of the member's own employees is asked as a chat is: on, and an engine and model that were ticked. */
+  withEmployee?: boolean;
 }
 
 const refuse = (reason: TurnRefusal["reason"], message: string, startsAgain: string): TurnRefusal => ({ ok: false, reason, message, startsAgain });
@@ -38,7 +40,7 @@ const refuse = (reason: TurnRefusal["reason"], message: string, startsAgain: str
 /**
  * Whether the member's next turn may start.
  *
- *  - A chat or Todo work needs the member's employees to be on, and the engine and model to be ones the owners ticked. The model is
+ *  - A chat or Todo work, and a scheduler run that runs as one of their employees, need the member's employees to be on, and the engine and model to be ones the owners ticked. The model is
  *    the one the turn really runs on: a turn that names none is refused, since the engine's own default was never ticked.
  *  - Anything of theirs, a scheduler run too, is stopped by the limit once the month's cost has reached it: 0 stops at once.
  *  - A turn whose cost is not known is not free. While there is one in the month, nothing starts, since the figure cannot be trusted.
@@ -51,7 +53,7 @@ export function checkMemberTurn(db: DatabaseType, config: HundredfoldConfig, tur
   if (turn.person === HOLD_CHECK_PERSON) return { ok: true };
   const allowance = readAllowance(db, turn.person);
   const { since, startsAgain } = monthOfPerson(db, config, turn.person, now);
-  if (turn.toolset === "held-chat") {
+  if (turn.toolset === "held-chat" || turn.withEmployee === true) {
     const notAllowed = chatRefusal(allowance, turn, startsAgain);
     if (notAllowed) return notAllowed;
   }
@@ -124,14 +126,14 @@ export function holdForOwner(db: DatabaseType, person: string, refusal: TurnRefu
 export function whyRunSkipped(db: DatabaseType, person: string, refusal: TurnRefusal): string {
   const allowance = readAllowance(db, person);
   const day = formatDay(refusal.startsAgain);
-  const off = allowance && !allowance.on ? " Their employees are not on." : "";
+  const off = allowance && !allowance.on ? " Their agents are not on." : "";
   if (refusal.reason === "limit" && allowance) {
     return allowance.limitUsd === 0
-      ? `This member's limit is $0, so none of their employees' work or scheduler runs start. An owner can raise it.${off}`
+      ? `This member's limit is $0, so none of their agents' work or scheduler runs start. An owner can raise it.${off}`
       : `This member's limit of $${allowance.limitUsd} a month has been reached, so no scheduler run starts until ${day}. An owner can raise it.${off}`;
   }
   if (refusal.reason === "cost-unknown") {
-    return `A turn of this member's employees has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until ${day}.${off}`;
+    return `A turn of this member's agents has no known cost this month, so no scheduler run starts until an owner saves their allowance, or until ${day}.${off}`;
   }
   return refusal.message;
 }

@@ -25,8 +25,8 @@ describe("POST /api/work-items/:id/assign and the Todo's department", () => {
     expect(await departmentOf(id)).toBe("engineering");
   });
 
-  it("moves a Todo into an employee's department, as before", async () => {
-    const created = await call("POST", "/api/work-items", { title: "moves to employee", department: "engineering" });
+  it("moves a Todo into an agent's department, as before", async () => {
+    const created = await call("POST", "/api/work-items", { title: "moves to agent", department: "engineering" });
     const id = created.body.workItem.id;
 
     const assigned = await call("POST", `/api/work-items/${id}/assign`, { assignee: "route-worker" });
@@ -36,8 +36,8 @@ describe("POST /api/work-items/:id/assign and the Todo's department", () => {
     expect(await departmentOf(id)).toBe("platform");
   });
 
-  it("keeps the employee's department when the Todo then goes to the operator", async () => {
-    const created = await call("POST", "/api/work-items", { title: "employee then operator", department: "engineering" });
+  it("keeps the agent's department when the Todo then goes to the operator", async () => {
+    const created = await call("POST", "/api/work-items", { title: "agent then operator", department: "engineering" });
     const id = created.body.workItem.id;
     await call("POST", `/api/work-items/${id}/assign`, { assignee: "route-worker" });
 
