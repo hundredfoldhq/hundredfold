@@ -147,7 +147,9 @@ pub trait FrameBuilder {
 }
 
 // Each `self.name(..)` below is the builder's own method: an inherent method wins over the trait's.
+// Without one, the call would be the trait method calling itself, so that fails the build.
 #[cfg(desktop)]
+#[deny(unconditional_recursion)]
 impl<R: tauri::Runtime, M: tauri::Manager<R>> FrameBuilder for tauri::webview::WebviewWindowBuilder<'_, R, M> {
     fn decorations(self, decorations: bool) -> Self {
         self.decorations(decorations)
