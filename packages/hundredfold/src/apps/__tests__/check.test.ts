@@ -158,6 +158,35 @@ export default function Page() { return <Row count={server.start({ id: "a" })} /
     expect(result.exitCode).toBe(0);
   });
 
+  it("accepts an ordinary React component added to the example: factories at the top level, and its own assets", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-apps-check-copy-"));
+    roots.push(root);
+    const dir = path.join(root, "meal-prep");
+    fs.cpSync(EXAMPLE, dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "ui", "Badge.tsx"),
+      `import { createContext, memo, useContext, useEffect, useState } from 'react'
+
+const Units = createContext('minutes')
+
+export const Badge = memo(function Badge({ label }: { label: string }) {
+  const units = useContext(Units)
+  const [names, setNames] = useState<Record<string, string>>({})
+  useEffect(() => {
+    fetch('/api/apps/meal-prep/assets/labels.json').then((reply) => reply.json()).then(setNames)
+  }, [])
+  return <i>{names[label] ?? label} ({units})</i>
+})
+`,
+    );
+    const result = await runAppCheck(dir);
+    expect(result.output.split("\n").pop()).toBe("0 errors");
+    expect(result.exitCode).toBe(0);
+    // The same file with its address one folder up is the gateway's own API, and says so.
+    fs.writeFileSync(path.join(dir, "ui", "Badge.tsx"), fs.readFileSync(path.join(dir, "ui", "Badge.tsx"), "utf8").replace("assets/labels.json", "assets/../call/addStep"));
+    expect((await runAppCheck(dir)).output).toMatch(/ui\/Badge\.tsx:\d+:\d+  error  hundredfold-app\/no-gateway-fetch/);
+  });
+
   it("keeps the example inside its folder, and its page to the three packages a page may import", () => {
     const files = ["app.tsx", "steps.ts", "printer.server.ts", "ui/StepRow.tsx", "icon.svg"].map((name) => path.join(EXAMPLE, name));
     for (const file of files) expect(fs.existsSync(file)).toBe(true);

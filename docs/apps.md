@@ -425,7 +425,7 @@ exports: default, Panel, server(6), search, commands(1), webhooks(1), background
 4 errors
 ```
 
-A compile failure (the app cannot be split, or the page reaches a gateway-only file) stops `check` at that one error, as it stops the app loading. `--json` prints the same as `{ ok, errors, exports, description, skipped }`.
+A compile failure (the app cannot be split, or the page reaches a gateway-only file) stops `check` at that one error, as it stops the app loading. `--json` prints the same as `{ ok, errors, exports, description, skipped, notes }`.
 
 `typescript`, `@types/react`, `@types/node` and `oxlint` are optional dependencies. If `@types/node` is missing the type-check still runs, with every `node:` module typed `any`, and `check` adds `note: @types/node is not installed: Node modules are not type-checked`. If another is not installed, `check` prints `skipped: type-check, typescript is not installed` (or `skipped: lint, oxlint is not installed`) in place of that part's problems: a skipped part is not a passed one.
 
@@ -434,14 +434,14 @@ The lint rules, all under `hundredfold-app/`:
 | Rule | Flags |
 | --- | --- |
 | `shared-key-literal` | a key of `shared.list`, `shared.map` or `shared.value` that is not a string literal |
-| `shared-key-unique` | a shared data key used twice in one file |
+| `shared-key-unique` | a shared data key used twice in the app, in one file or in two (the later file is reported) |
 | `server-shape` | a `server` that is not an object of functions, or a member taking more than an input and `ctx` |
 | `timer-function-exists` | `ctx.timers.at`, `ctx.timers.after` or a side session's `callback` naming a function `server` does not have |
 | `no-server-import` | browser code importing a `.server` file |
-| `no-gateway-fetch` | `fetch`, `WebSocket` or `EventSource` to the gateway's own `/api/`: a relative `/api/` path, `location.origin`, or a loopback address on the gateway's port |
+| `no-gateway-fetch` | `fetch`, `WebSocket` or `EventSource` to the gateway's own `/api/`: a relative `/api/` path, `location.origin`, or a loopback address on the gateway's port. An app's own files are allowed: `/api/apps/<id>/assets/<path>`, with no `..` in the path |
 | `no-internal-in-browser` | the page calling `server.fn` where `fn` is `internal(...)` |
 | `server-call-needs-ctx` | gateway code calling `server.fn(input)` without `ctx` |
-| `no-top-level-effects` | a call at the top level of the entry or any file the page can load, other than `shared.*(...)` and `internal(...)` |
+| `no-top-level-effects` | a call at the top level of the entry or any file the page can load, other than `shared.*(...)`, `internal(...)` and React's `createContext`, `memo`, `forwardRef` and `lazy` (imported from `react`, or as `React.memo` and so on); a call nested in their arguments is judged on its own |
 
 Reserved app ids and function names are refused when the app loads, so `check` reports them as a load error.
 

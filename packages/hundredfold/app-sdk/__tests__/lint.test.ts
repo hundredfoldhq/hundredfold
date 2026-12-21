@@ -151,6 +151,11 @@ export const reachable = () => other
     bad: {
       "app.tsx": `export async function load(id: string) {
   await fetch('/api/apps') ${BAD}
+  await fetch('/api/apps/labels/call/startStep') ${BAD}
+  await fetch('/api/apps/labels/assets/../call/startStep') ${BAD}
+  await fetch('/api/apps/labels/assets/%2e%2e/call/startStep') ${BAD}
+  await fetch('/api/apps/labels/assets/a%2f..%2fb') ${BAD}
+  await fetch(\`/api/apps/\${id}/assets/x.json\`) ${BAD}
   await fetch(\`/api/apps/\${id}/call/x\`) ${BAD}
   await fetch('/api/' + id) ${BAD}
   await fetch('http://localhost:4321/api/sessions') ${BAD}
@@ -169,6 +174,9 @@ export const reachable = () => other
   await fetch('http://localhost:8123/api/states')
   await fetch('http://127.0.0.1:9000/api/x')
   await fetch('/assets/list.json')
+  await fetch('/api/apps/labels/assets/labels.json')
+  await fetch(\`/api/apps/labels/assets/\${id}.json\`)
+  await fetch('/api/apps/labels/assets/dir/a..b.json')
   await fetch(\`/files/\${id}\`)
   new WebSocket('wss://example.com/api/feed')
 }
@@ -253,17 +261,42 @@ export const later = [1, 2].map((n) => n * 2) ${BAD}
       "ui/Row.tsx": `const table = Object.fromEntries([]) ${BAD}
 export const Row = () => <div>{String(table)}</div>
 `,
+      // Not React's: an author's own \`memo\`, a factory from another package, a React call that does run something, and a
+      // call nested in the arguments of an allowed factory.
+      "ui/Own.tsx": `import React, { createContext } from 'react'
+import { memo as other } from 'lodash'
+function memo<T>(value: T) { return value }
+declare function loadConfig(): string
+export const One = memo(() => <i />) ${BAD}
+export const Two = other(() => <i />) ${BAD}
+export const Three = createContext(loadConfig()) ${BAD}
+export const Four = React.createElement('i') ${BAD}
+`,
     },
     good: {
       "app.tsx": `import { internal, shared as data } from '@hundredfold/app'
 export const a = data.list('steps')
 export const b = data.value('session', { startedAt: null })
+import * as sdk from '@hundredfold/app'
+export const viaNamespace = sdk.shared.list('more')
 export const server = {
   async run() { console.log('called'); return JSON.parse('{}') },
   tick: internal(async () => { setTimeout(() => {}, 1) }),
 }
 export const commands = [{ id: 'x', title: 'X', run: () => console.log('palette') }]
 export default function Page() { return <div>{[1, 2].map((n) => <i key={n} />)}</div> }
+`,
+      // React's pure factories, by name, by alias and through a default, a namespace or the SDK's own `React`.
+      "ui/Badge.tsx": `import React, { createContext, forwardRef, lazy as lazily, memo } from 'react'
+import * as R from 'react'
+import { React as SdkReact } from '@hundredfold/app'
+export const Units = createContext('minutes')
+export const Badge = memo(function Badge({ label }: { label: string }) { return <i>{label}</i> })
+export const Field = forwardRef<HTMLInputElement>((_props, ref) => <input ref={ref} />)
+export const Chart = lazily(() => import('./Chart'))
+export const A = React.memo(() => <i />)
+export const B = R.forwardRef(() => <i />)
+export const C = SdkReact.lazy(() => import('./Chart'))
 `,
       "printer.server.ts": `import { connect } from 'node:net'
 const client = connect({ port: 9100 })
@@ -318,6 +351,24 @@ describe("hundredfold-app lint rules", { timeout: 60_000 }, () => {
     const snippet = "const key = 'a'\nexport const a = shared.list(key)\n";
     expect(await problemsOf("shared-key-literal", { "app.tsx": snippet })).toHaveLength(1);
     expect(await problemsOf("shared-key-literal", { "app.tsx": `import { Badge } from '@hundredfold/app'\nexport const B = Badge\n${snippet}` })).toEqual([]);
+  });
+
+  it("reports a shared data key used in two files of the app, once, in the later file", async () => {
+    const files = {
+      "app.tsx": "import { shared } from '@hundredfold/app'\nexport const a = shared.list('steps')\nexport const b = shared.value('own', 0)\n",
+      "data.ts": "import { shared } from '@hundredfold/app'\nexport const c = shared.map('steps')\n",
+      "z-late.ts": "import * as sdk from '@hundredfold/app'\nexport const d = sdk.shared.value('steps', 0)\nexport const e = sdk.shared.list('only-here')\n",
+      "ui/View.tsx": "import { shared as data } from '@hundredfold/app'\nconst unexported = data.list('only-here')\nexport const View = () => <i />\n",
+    };
+    const entry = (dir: string) => ({ entry: path.join(dir, "app.tsx") });
+    const found = await problemsOf("shared-key-unique", files, entry);
+    expect(found.map((problem) => `${problem.file}:${problem.line} ${problem.message}`).sort()).toEqual([
+      'data.ts:2 shared data key "steps" is already used in app.tsx',
+      'z-late.ts:2 shared data key "steps" is already used in app.tsx',
+      'z-late.ts:3 shared data key "only-here" is already used in ui/View.tsx',
+    ]);
+    // Without the entry, one file is all it can see.
+    expect(await problemsOf("shared-key-unique", files)).toEqual([]);
   });
 
   it("takes the entry from its option, so a nested app.tsx is a browser file", async () => {

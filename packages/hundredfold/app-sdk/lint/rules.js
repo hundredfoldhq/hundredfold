@@ -5,8 +5,9 @@
  * What a single file cannot know (the names of the app's server functions, which are internal, where the entry file is)
  * arrives as the rule's options from `hundredfold app check`; without them a rule judges what the file itself says.
  */
+import { sharedKeysOfOtherFiles } from "./app-files.js";
 import {
-  OPTIONS_SCHEMA, isEntry, isServerFile, isLocallyBound, keyName, optionsOf, regionFinder, sdkNames, serverDeclarator, serverFunctions, stringValue, unwrap,
+  OPTIONS_SCHEMA, isEntry, isServerFile, isLocallyBound, isSdkMember, keyName, optionsOf, regionFinder, sdkNames, sdkNamespaces, serverDeclarator, serverFunctions, stringValue, unwrap,
 } from "./helpers.js";
 
 const rule = (create) => ({ meta: { schema: OPTIONS_SCHEMA }, create });
@@ -19,15 +20,17 @@ const SHARED_KINDS = new Set(["list", "map", "value"]);
 /** Calls of `shared.list(...)`, `shared.map(...)` and `shared.value(...)`. */
 function onSharedCall(context, visit) {
   let names = null;
+  let namespaces = null;
   return {
     Program(program) {
       names = sdkNames(program, "shared");
+      namespaces = sdkNamespaces(program);
     },
     CallExpression(node) {
       const { callee } = node;
-      if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier") return;
-      if (!names.has(callee.object.name) || !SHARED_KINDS.has(callee.property.name)) return;
-      if (isLocallyBound(context, node, callee.object.name)) return;
+      if (callee.type !== "MemberExpression" || callee.computed || !SHARED_KINDS.has(callee.property.name)) return;
+      if (!isSdkMember(callee.object, "shared", names, namespaces)) return;
+      if (callee.object.type === "Identifier" && isLocallyBound(context, node, callee.object.name)) return;
       visit(node, callee.property.name);
     },
   };
@@ -42,14 +45,27 @@ const sharedKeyLiteral = rule((context) =>
 
 const sharedKeyUnique = rule((context) => {
   const seen = new Map();
-  return onSharedCall(context, (node) => {
+  /** Keys that files of the app coming before this one already use (the entry first, then the rest by path). */
+  let earlier = new Map();
+  const handlers = onSharedCall(context, (node) => {
     const key = stringValue(node.arguments[0]);
     if (key === null) return;
     const first = seen.get(key);
-    if (!first) return seen.set(key, node);
-    const line = context.sourceCode.getLocFromIndex(first.range[0]).line;
-    context.report({ node: node.arguments[0], message: `shared data key "${key}" is already used on line ${line}` });
+    if (first) {
+      const line = context.sourceCode.getLocFromIndex(first.range[0]).line;
+      return context.report({ node: node.arguments[0], message: `shared data key "${key}" is already used on line ${line}` });
+    }
+    seen.set(key, node);
+    const file = earlier.get(key);
+    if (file) context.report({ node: node.arguments[0], message: `shared data key "${key}" is already used in ${file}` });
   });
+  return {
+    ...handlers,
+    Program(program) {
+      earlier = sharedKeysOfOtherFiles(context);
+      handlers.Program(program);
+    },
+  };
 });
 
 // --- Server functions ------------------------------------------------------------------------------------------------
@@ -212,6 +228,18 @@ function leadingText(node) {
 }
 
 const GATEWAY_API = /^\/api\//;
+/** `GET /api/apps/<id>/assets/<path>` is how the page reads a file of the app's own `assets/` folder. */
+const APP_ASSETS = /^\/api\/apps\/[a-z0-9][a-z0-9-]*\/assets\//i;
+
+/** An address under an app's `assets/` folder that cannot leave it: no `..` segment, plain or percent-encoded, and no
+ *  encoded separator that would make one. What is not written out (`${name}`) is not judged. */
+function isAppAsset(text) {
+  const prefix = APP_ASSETS.exec(text);
+  if (!prefix) return false;
+  const rest = text.slice(prefix[0].length);
+  return !/%2f|%5c/i.test(rest) && !rest.split(/[\\/]/).some((segment) => /^(?:\.|%2e){2}$/i.test(segment));
+}
+
 const LOOPBACK_API = /^(?:https?|wss?):\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)\/api\//;
 const ORIGIN = /^(?:(?:window|globalThis|self)\.)?location\.(?:origin|host)$/;
 const REQUESTERS = new Set(["fetch", "WebSocket", "EventSource", "Request"]);
@@ -220,7 +248,7 @@ const noGatewayFetch = rule((context) => {
   /** `fetch("/api/...")`, or `` `${location.origin}/api/...` ``: an address on the gateway itself. */
   const addressesGateway = (argument) => {
     const text = leadingText(argument);
-    if (text !== null && GATEWAY_API.test(text)) return true;
+    if (text !== null && GATEWAY_API.test(text)) return !isAppAsset(text);
     // Another local service's `/api/` is the app's business; only the gateway's own port is the gateway.
     const port = LOOPBACK_API.exec(text ?? "")?.[1];
     if (port !== undefined && Number(port) === optionsOf(context).gatewayPort) return true;
@@ -248,6 +276,29 @@ const noGatewayFetch = rule((context) => {
 
 // --- Top level -------------------------------------------------------------------------------------------------------
 
+const REACT_FACTORIES = new Set(["createContext", "memo", "forwardRef", "lazy"]);
+
+/** The local names React's pure factories go by (`import { memo as m } from 'react'`), and the objects they are read from
+ *  (`React.memo`, from a default or namespace import of `react`, or the SDK's `React`). Nothing is assumed: a function that
+ *  happens to be called `memo` is the author's own. */
+function reactFactories(program) {
+  const names = new Set();
+  const objects = new Set();
+  for (const statement of program.body) {
+    if (statement.type !== "ImportDeclaration" || statement.importKind === "type") continue;
+    const from = statement.source.value;
+    for (const specifier of statement.specifiers) {
+      if (from === "react") {
+        if (specifier.type === "ImportSpecifier" && REACT_FACTORIES.has(specifier.imported.name ?? specifier.imported.value)) names.add(specifier.local.name);
+        else if (specifier.type !== "ImportSpecifier") objects.add(specifier.local.name);
+      } else if (from === "@hundredfold/app" && specifier.type === "ImportSpecifier" && (specifier.imported.name ?? specifier.imported.value) === "React") {
+        objects.add(specifier.local.name);
+      }
+    }
+  }
+  return { names, objects };
+}
+
 /**
  * Code at the top of the entry or of any file the page can load runs in both halves, since the build cannot tell which
  * half wanted it (research R1 step 5). `shared.*(...)` declarations and `internal(...)` are what the build reads and
@@ -258,12 +309,16 @@ const noTopLevelEffects = rule((context) => {
   let depth = 0;
   let shared = new Set(["shared"]);
   let internal = new Set(["internal"]);
+  let react = { names: new Set(), objects: new Set() };
+  let namespaces = new Set();
   const enter = () => void depth++;
   const leave = () => void depth--;
   return {
     Program(program) {
       shared = sdkNames(program, "shared");
       internal = sdkNames(program, "internal");
+      react = reactFactories(program);
+      namespaces = sdkNamespaces(program);
     },
     FunctionDeclaration: enter,
     "FunctionDeclaration:exit": leave,
@@ -275,7 +330,11 @@ const noTopLevelEffects = rule((context) => {
       if (depth > 0) return;
       const { callee } = node;
       if (callee.type === "Identifier" && internal.has(callee.name)) return;
-      if (callee.type === "MemberExpression" && callee.object.type === "Identifier" && shared.has(callee.object.name)) return;
+      if (callee.type === "MemberExpression" && !callee.computed && callee.property.name === "internal" && callee.object.type === "Identifier" && namespaces.has(callee.object.name)) return;
+      if (callee.type === "MemberExpression" && isSdkMember(callee.object, "shared", shared, namespaces)) return;
+      // React's factories take a function or a value and run nothing; what is nested in their arguments is judged on its own.
+      if (callee.type === "Identifier" && react.names.has(callee.name)) return;
+      if (callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && react.objects.has(callee.object.name) && REACT_FACTORIES.has(callee.property.name)) return;
       context.report({ node, message: "a call at the top level runs in the browser and in the gateway; move it into a .server file or inside a function" });
     },
   };

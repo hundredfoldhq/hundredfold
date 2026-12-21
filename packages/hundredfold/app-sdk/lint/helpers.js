@@ -72,6 +72,22 @@ export function sdkNames(program, imported) {
   return imports || names.size > 0 ? names : new Set([imported]);
 }
 
+/** The local names the SDK is imported as a namespace under (`import * as sdk from '@hundredfold/app'`). */
+export function sdkNamespaces(program) {
+  const names = new Set();
+  for (const statement of program.body) {
+    if (statement.type !== "ImportDeclaration" || statement.source.value !== SDK) continue;
+    for (const specifier of statement.specifiers) if (specifier.type === "ImportNamespaceSpecifier") names.add(specifier.local.name);
+  }
+  return names;
+}
+
+/** Whether `object` is the SDK's export `name`: one of its local names, or `sdk.<name>` through a namespace import. */
+export function isSdkMember(object, name, locals, namespaces) {
+  if (object.type === "Identifier") return locals.has(object.name);
+  return object.type === "MemberExpression" && !object.computed && object.object.type === "Identifier" && namespaces.has(object.object.name) && object.property.name === name;
+}
+
 /** Whether `name` at `node` is bound by a function or block around it, not at the top of the file: such a name is the
  *  author's own variable, whatever it is called. */
 export function isLocallyBound(context, node, name) {
