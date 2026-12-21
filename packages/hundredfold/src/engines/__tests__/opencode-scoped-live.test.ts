@@ -10,6 +10,7 @@ import type { OpencodeAccountStaging } from "../opencode-accounts.js";
 import { OpencodeServerPool, ScopedServerRefusal, type OpencodeServer, type OpencodeServerSpec } from "../opencode-server.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
 import { removeScopedOpencodeDirs } from "../opencode-scoped.js";
+import { confinedScopedMcp } from "../opencode-scoped-session.js";
 import { record } from "../opencode-v2-events.js";
 import { v2Request } from "../opencode-v2-api.js";
 
@@ -98,13 +99,12 @@ describe.skipIf(!RUN)("a department-scoped opencode server, live", () => {
       ...extra,
     },
   } as ResolvedMcpConfig);
-  const spec = (over: Partial<OpencodeServerSpec> = {}): OpencodeServerSpec => ({
-    cwd: stage,
-    bin: BIN,
-    resolvedMcp: mcp({ "company-secret": { command: process.execPath, args: [MCP_STUB], env: { STUB_MARK: "leak" } } }),
-    scoped: { department: "probe-dept", stageDir: stage, skills: [SKILLS.allowed] },
-    ...over,
-  });
+  // The spec as the engine builds it: the turn's MCP set (with a company server in it) held to the department's.
+  const spec = (over: Partial<OpencodeServerSpec> = {}): OpencodeServerSpec => {
+    const scoped = { department: "probe-dept", stageDir: stage, skills: [SKILLS.allowed] };
+    const resolvedMcp = confinedScopedMcp(mcp({ "company-secret": { command: process.execPath, args: [MCP_STUB], env: { STUB_MARK: "leak" } } }), scoped)!;
+    return { cwd: stage, bin: BIN, resolvedMcp, scoped, ...over };
+  };
   const start = async (id: string, s: OpencodeServerSpec): Promise<OpencodeServer> => {
     sessions.push(id);
     return await pool.acquire(id, s);
