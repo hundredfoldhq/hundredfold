@@ -235,11 +235,11 @@ export default function MealPrep() {
   return (
     <Card>
       <CardHeader><CardTitle>Meal prep</CardTitle></CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-2">
         {list.map(step => (
-          <div key={step.id}>
-            {step.title} {step.oven && <Badge>oven</Badge>} <Badge>{step.status}</Badge>
-            {step.status === 'running' && ` ${timeLeft(step.endsAt, now)}`}
+          <div key={step.id} className="flex flex-wrap items-center gap-2">
+            <span>{step.title}</span> {step.oven && <Badge>oven</Badge>} <Badge>{step.status}</Badge>
+            {step.status === 'running' && <span>{timeLeft(step.endsAt, now)}</span>}
             {step.status === 'waiting' && <Button onClick={() => server.startStep({ id: step.id })}>Start</Button>}
             {step.status === 'running' && <Button onClick={() => server.finishStep({ id: step.id })}>Done</Button>}
             {step.ingredients.map(ingredient => (
@@ -251,8 +251,10 @@ export default function MealPrep() {
             {step.swap && <div>{step.swap}</div>}
           </div>
         ))}
-        <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="New step" />
-        <Button onClick={() => server.addStep({ title, minutes: 10 }).then(() => setTitle(''))}>Add</Button>
+        <div className="flex items-center gap-2 pt-2">
+          <Input value={title} onChange={e => setTitle(e.target.value)} placeholder="New step" />
+          <Button onClick={() => server.addStep({ title, minutes: 10 }).then(() => setTitle(''))}>Add</Button>
+        </div>
       </CardContent>
     </Card>
   )
@@ -267,11 +269,13 @@ export function Panel() {
   const running = list.filter(s => s.status === 'running')
   const next = list.find(s => s.status === 'waiting')
   return (
-    <div>
+    <div className="flex flex-col items-start gap-2 p-3">
       {running.map(s => <div key={s.id}>{s.title}: {timeLeft(s.endsAt, now)}</div>)}
       {next && <Button size="sm" onClick={() => server.startStep({ id: next.id })}>Start: {next.title}</Button>}
       <Badge variant={online ? 'success' : 'warning'}>{online ? 'Printer ready' : 'Printer offline'}</Badge>
-      <AppLink to="/">Open full view</AppLink>
+      <Button asChild variant="outline" size="sm">
+        <AppLink to="/">Open full view</AppLink>
+      </Button>
     </div>
   )
 }

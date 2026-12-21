@@ -15,9 +15,9 @@ export type StepRowProps = {
 
 export function StepRow({ step, now, onStart, onFinish, onSwap }: StepRowProps) {
   return (
-    <div>
-      {step.title} {step.oven && <Badge>oven</Badge>} <Badge>{step.status}</Badge>
-      {step.status === 'running' && ` ${timeLeft(step.endsAt, now)}`}
+    <div className="flex flex-wrap items-center gap-2">
+      <span>{step.title}</span> {step.oven && <Badge>oven</Badge>} <Badge>{step.status}</Badge>
+      {step.status === 'running' && <span>{timeLeft(step.endsAt, now)}</span>}
       {step.status === 'waiting' && <Button onClick={() => onStart(step.id)}>Start</Button>}
       {step.status === 'running' && <Button onClick={() => onFinish(step.id)}>Done</Button>}
       {step.ingredients.map((ingredient) => (
