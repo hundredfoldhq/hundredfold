@@ -65,6 +65,17 @@ function describeSelection(registry: EnginesResponse, engine: string, value: Sel
   return { modelId, efforts, effort, effortLabel, modelLabel: label ?? modelId ?? 'Model' }
 }
 
+/**
+ * A selection in the chip's words, `Opus 4.8 · High`, for a line that shows it without mounting the selector:
+ * the phone's new-chat context line. Same model label and same effort wording as the chip, so the two never
+ * disagree about what a send will run at.
+ */
+export function selectionLine(registry: EnginesResponse | undefined, value: SelectorValue): string {
+  if (!registry) return value.model || 'Model'
+  const { modelLabel, effortLabel } = describeSelection(registry, value.engine ?? registry.default, value)
+  return effortLabel ? `${modelLabel} · ${effortLabel}` : modelLabel
+}
+
 /** The chip: `✦ Model · Effort ▾`. */
 interface TriggerProps { engineLabel?: string; profileLabel?: string; modelLabel: string; effortLabel: string | undefined; disabled?: boolean }
 
