@@ -4,8 +4,8 @@ import { readResults, type SearchResult } from "./search-results.js";
 
 /**
  * The `apps` part of global search (contract §9): every app with a `search` asked at once, within one budget for all of
- * them. An app that is off, failing, unstable or too slow is left out. Asking never ends a worker and never counts
- * against an app.
+ * them. An app that is off, failing, unstable or too slow is left out. The budget never ends a worker or counts against an
+ * app; a search still running at a call's deadline does both (research R3).
  */
 
 export const SEARCH_BUDGET_MS = 300;

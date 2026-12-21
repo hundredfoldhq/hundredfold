@@ -3,8 +3,8 @@ import { cleanResults } from "../search-results.js";
 import { describeThrown } from "../thrown.js";
 
 /**
- * The app's `search` (contract §7). Each query gets a signal the gateway aborts once it has stopped waiting; nothing
- * ends the worker over a slow one, and an answer that comes late is ignored there.
+ * The app's `search` (contract §7). Each query gets a signal the gateway aborts once it has stopped waiting. The worker
+ * says when the search has ended; one that has not by a call's deadline ends the worker.
  */
 export function createSearches(search: () => unknown, post: (message: SearchFromWorker) => void, log: (line: string) => void) {
   const running = new Map<number, AbortController>();

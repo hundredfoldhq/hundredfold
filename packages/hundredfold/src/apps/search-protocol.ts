@@ -1,4 +1,4 @@
-/** The messages of a global search (contract §7). Apart from a call: a search has no deadline that ends the worker. */
+/** The messages of a global search (contract §7). Apart from a call: the gateway stops waiting long before the deadline that ends the worker. */
 
 export type SearchToWorker =
   | { type: "search"; searchId: number; query: string }

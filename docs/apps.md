@@ -347,7 +347,7 @@ export async function search(query: string, ctx: { signal: AbortSignal }) {
 export const commands = [{ id: 'start-next', title: 'Start next step', run: () => server.startNext({}) }]
 ```
 
-`search` runs in the gateway, in the dashboard's global search, and reads your shared data; its `ctx` has only the `signal`. Every app is asked at once, and an answer after 300 ms is dropped for that query: the signal aborts, and your worker carries on. An app that is off, failing or unstable is not asked. At most 10 results are shown; titles are cut at 200 characters and subtitles at 300. `path` is below `/apps/<id>`, and picking the result opens your full view there; a path that leaves the app is ignored.
+`search` runs in the gateway, in the dashboard's global search, and reads your shared data; its `ctx` has only the `signal`. Every app is asked at once, and an answer after 300 ms is dropped for that query: the signal aborts, and your worker carries on. A search still running after 30 s is like any call past its deadline: the worker is ended, and it counts towards unstable. An app that is off, failing or unstable is not asked. At most 10 results are shown; titles are cut at 200 characters and subtitles at 300. `path` is below `/apps/<id>`, and picking the result opens your full view there; a path that leaves the app is ignored.
 
 Commands run in the page; the palette shows them as "Meal prep: Start next step". Listing them loads nothing: your code is fetched when one is run, and an error in `run` is shown as a notice naming the app. In the installed app, where app code cannot run yet, a command opens the app's "Open in the browser" message instead.
 
