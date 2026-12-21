@@ -32,7 +32,7 @@ function resolveFolder(pathOrId: string): string | null {
 /** `default, Panel, server(6), search, commands(1), ...`: the contract's order, then the shared handles by name. */
 function exportsLine(app: BuiltApp): string {
   const counts: Record<string, number> = {
-    server: app.description.functions.length,
+    server: app.description.functions.filter((fn) => !fn.internal).length,
     commands: app.description.commands.length,
     webhooks: app.description.webhooks.length,
     settings: Object.keys(app.description.settings ?? {}).length,

@@ -29,7 +29,7 @@ function folder(files: Record<string, string>): string {
 }
 
 const APP = `
-  import { shared } from "@hundredfold/app"
+  import { internal, shared } from "@hundredfold/app"
   export const meta = { name: "Meal prep", version: "0.1.0" }
   export const settings = { printerUrl: { type: "url", label: "Printer" } }
   export const skill = "Plan first."
@@ -38,6 +38,7 @@ const APP = `
   export const server = {
     /** Add a step. */
     async addStep(input: AddInput) { return input },
+    done: internal(async () => 1),
   }
   export const commands = [{ id: "go", title: "Go", run() {} }]
   export default function Page() { return <div /> }
@@ -48,7 +49,9 @@ describe("runAppCheck", () => {
     const result = await runAppCheck(folder({ "app.tsx": APP }));
     expect(result.exitCode).toBe(0);
     const lines = result.output.split("\n");
+    // server(1): the internal function is not counted, as it is not callable.
     expect(lines[0]).toBe("exports: default, server(1), commands(1), settings(1), skill, meta, steps");
+    expect(lines).toContain("function done (internal)");
     expect(lines).toContain("app: Meal prep 0.1.0");
     expect(lines).toContain("function addStep  Add a step.");
     expect(lines).toContain("  input: { title: string; minutes: number }");
@@ -66,7 +69,7 @@ describe("runAppCheck", () => {
     const parsed = JSON.parse(result.output) as { ok: boolean; exports: string[]; description: { functions: Array<{ name: string }> }; skipped: string[] };
     expect(parsed.ok).toBe(true);
     expect(parsed.exports).toContain("server(1)");
-    expect(parsed.description.functions.map((fn) => fn.name)).toEqual(["addStep"]);
+    expect(parsed.description.functions.map((fn) => fn.name)).toEqual(["addStep", "done"]);
     expect(parsed.skipped).toEqual(["type-check", "lint"]);
   });
 
