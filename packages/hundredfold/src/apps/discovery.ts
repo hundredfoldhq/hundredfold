@@ -6,6 +6,7 @@ import type { HundredfoldConfig } from "../shared/types.js";
 import { isAppEnabled } from "./config.js";
 import { resolveContainedPath } from "./contain.js";
 import { APPS_DIR } from "./paths.js";
+import { RESERVED_APP_IDS } from "./reserved.js";
 
 /** An app id names its folder, the `/api/apps/<id>` route and the CLI word. */
 export const APP_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}$/;
@@ -13,7 +14,7 @@ export const APP_ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,38}$/;
 /** Words the CLI reads before an id, so an app of that name could never be reached. The gateway's own codenames are
  *  reserved for the same reason plugin ids reserve them: a caller that trusts a well-known id must not be reachable
  *  by a user-supplied one. */
-const RESERVED_IDS = new Set(["list", "check", "enable", "disable", "help", ...nameAliases((n) => n.codename)]);
+const RESERVED_IDS = new Set([...RESERVED_APP_IDS, ...nameAliases((n) => n.codename)]);
 
 /** In the order they are tried. */
 export const ENTRY_FILES = ["app.tsx", "app.ts", "app.jsx", "app.js"] as const;
@@ -112,6 +113,7 @@ async function readInstalledApps(root: string): Promise<DiscoveredApp[]> {
 }
 
 const inFlight = new Map<string, Promise<DiscoveredApp[]>>();
+const followUps = new Map<string, Promise<DiscoveredApp[]>>();
 
 /**
  * The whole inventory, read from disk. Concurrent callers share one scan: a rescan landing on top of one still running
@@ -123,6 +125,23 @@ export function scanApps(root: string = APPS_DIR): Promise<DiscoveredApp[]> {
   const scan = readInstalledApps(root).finally(() => inFlight.delete(root));
   inFlight.set(root, scan);
   return scan;
+}
+
+/**
+ * A scan that reads the disk from now on, for a caller that knows something just changed: a scan already running may
+ * have listed the folder before the change. However many callers ask while one runs, they share one follow-up.
+ */
+export function rescanApps(root: string = APPS_DIR): Promise<DiscoveredApp[]> {
+  const running = inFlight.get(root);
+  if (!running) return scanApps(root);
+  const queued = followUps.get(root);
+  if (queued) return queued;
+  const next = running.catch(() => []).then(() => {
+    followUps.delete(root);
+    return scanApps(root);
+  });
+  followUps.set(root, next);
+  return next;
 }
 
 /** The one app a request names, or null when nothing is installed under that id. The id is held to the id shape

@@ -1,10 +1,9 @@
 import { asNode, nameOf, walk, type Node } from "./ast.js";
 import { AppLoadError } from "./load-error.js";
 import type { Binding, ModuleTable } from "./module-table.js";
+import { RESERVED_FUNCTION_NAMES } from "./reserved.js";
 import { locate, type Stripped } from "./strip.js";
 
-/** CLI words that come after an app id: a server function of the same name could never be reached from the command line. */
-const RESERVED_FUNCTION_NAMES = new Set(["help", "state", "timers", "webhooks", "purge"]);
 const FUNCTION_NAME = /^[A-Za-z_$][\w$]*$/;
 
 export interface ServerMember {
@@ -80,6 +79,68 @@ export function functionsNamedBy(table: ModuleTable, exportName: string): string
   if (value?.type !== "ObjectExpression") return followFunction(table, init)?.bindings ?? [];
   const named = (value.properties as Node[]).flatMap((property) => followFunction(table, asNode(property.value))?.bindings ?? []);
   return alias === null ? named : [alias, ...named];
+}
+
+/** One function another gateway export is, or names. */
+export interface GatewayMember {
+  /** How an error names it: `webhooks.printed`, `background.start`, `search`. */
+  label: string;
+  node: Node;
+  /** Null when the value cannot be followed to a function. */
+  found: FollowedFunction | null;
+}
+
+/** The object literal `webhooks` or `background` is written as, possibly under one other name. */
+function objectBehind(table: ModuleTable, exportName: string): Node | null {
+  const init = (local: string) => {
+    const binding = table.bindings.get(local);
+    return binding?.kind === "var" && asNode(binding.declarator.id)?.type === "Identifier" ? binding.init : null;
+  };
+  const value = init(exportName);
+  const object = value?.type === "Identifier" ? init(value.name as string) : value;
+  return object?.type === "ObjectExpression" ? object : null;
+}
+
+/** What a `const` of that name is written as; the value itself for anything that is not one. */
+function constantBehind(table: ModuleTable, value: Node | null): Node | null {
+  const binding = value?.type === "Identifier" ? table.bindings.get(value.name as string) : undefined;
+  if (binding?.kind !== "var" || binding.declaration.kind !== "const") return value;
+  return asNode(binding.declarator.id)?.type === "Identifier" ? binding.init : value;
+}
+
+/** A string, number or boolean, or the name of a `const` of one: data with no code in it to leak. */
+function isPlainData(table: ModuleTable, value: Node | null): boolean {
+  const written = constantBehind(table, value);
+  if (written?.type === "TemplateLiteral") return (written.expressions as unknown[]).length === 0;
+  return written?.type === "Literal";
+}
+
+function memberOf(stripped: Stripped, table: ModuleTable, exportName: string, property: Node): GatewayMember[] {
+  const name = property.type === "Property" && !property.computed && property.kind === "init" ? nameOf(property.key) : null;
+  if (name === null) return refuse(stripped, property, `\`${exportName}\` members need plain names: no spreads, getters, setters or computed keys`);
+  // A background task may keep values of its own beside `start` and `stop`; a webhook is always a handler.
+  if (exportName === "background" && isPlainData(table, asNode(property.value))) return [];
+  return [{ label: `${exportName}.${name}`, node: property, found: followFunction(table, asNode(property.value)) }];
+}
+
+/**
+ * The functions of `webhooks`, `background` and `search`. They leave the page with everything they name, so each has to
+ * lead to a declaration the cut can find: `let hit; hit = async () => {}` names a binding whose body is written by a
+ * statement the browser half keeps.
+ */
+export function gatewayMembers(stripped: Stripped, table: ModuleTable, exportName: "webhooks" | "background" | "search"): GatewayMember[] {
+  const entry = table.exports.find((candidate) => candidate.name === exportName);
+  if (!entry) return [];
+  requireDeclaredHere(stripped, table, exportName);
+  if (exportName === "search") {
+    const binding = table.bindings.get(exportName);
+    // One name of a destructuring pattern is refused by the cut, which says how to write it.
+    if (binding?.kind === "var" && asNode(binding.declarator.id)?.type !== "Identifier") return [];
+    return [{ label: "search", node: entry.statement, found: followLocal(table, exportName) }];
+  }
+  const object = objectBehind(table, exportName);
+  if (!object) return refuse(stripped, entry.statement, `\`${exportName}\` must be an object literal written in the entry file`);
+  return (object.properties as Node[]).flatMap((property) => memberOf(stripped, table, exportName, property));
 }
 
 /** Whether a member is marked internal, and the declarations it goes through. Refuses what it cannot tell. */
