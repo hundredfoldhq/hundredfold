@@ -9,6 +9,7 @@ import { isContainedIn, resolveContainedPath } from "./contain.js";
 import { describeApp, type AppDescription } from "./describe.js";
 import { AppLoadError } from "./load-error.js";
 import { readModule, type ModuleTable } from "./module-table.js";
+import { checkOtherFiles } from "./shared-declared.js";
 import { followFunction, followLocal, gatewayMembers, refuse, serverProperties, type GatewayMember } from "./server-members.js";
 import { REMOVED_FROM_BROWSER, REMOVED_PREFIX, spliceBrowser, spliceGateway } from "./splice.js";
 import { folderStamp, pathsStamp, recordedStamp, type Reads } from "./stamp.js";
@@ -270,6 +271,7 @@ async function compile(given: BuildTarget, reads: Reads): Promise<Omit<BuiltApp,
   checkBrowserOutput(browser, target.dir, entryName);
   const gateway = await bundleGateway(target, spliceGateway(stripped, table), reads);
   checkStarExports(stripped, table, gateway.metafile, []);
+  await checkOtherFiles(target.dir, entryName, [browser.metafile, gateway.metafile].flatMap((metafile) => Object.keys(metafile.inputs)));
   const build = createHash("sha256").update(browser.code).digest("hex").slice(0, 12);
   return { id: target.id, stamp, build, browser: browser.code, gateway: gateway.code, description, exports: table.exports.map((entry) => entry.name) };
 }

@@ -8,6 +8,7 @@ import { readEnv } from "../shared/codename-env.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { wireHeader } from "../shared/wire-names.js";
 import { parseInput } from "./app-input.js";
+import { readSnapshot } from "./app-state.js";
 
 /**
  * `hundredfold app ...` (contract §8), over the gateway's HTTP routes; `check` runs here and needs no gateway. A result
@@ -27,6 +28,7 @@ const USAGE = `Usage:
   hundredfold app enable <id> | disable <id>
   hundredfold app <id> help
   hundredfold app <id> <function> [--name value ...] | --json '<input>'
+  hundredfold app <id> state [key]
   hundredfold app <id> purge --yes`;
 
 /** A failure the command ends on, as its one line. */
@@ -39,13 +41,19 @@ interface Reply {
   body: any;
 }
 
-async function request(io: AppCliIo, method: string, route: string, body?: unknown): Promise<Reply> {
+/** Where the gateway is, and how this command proves it may ask. */
+function connection(io: AppCliIo): { base: string; auth: Record<string, string> } {
   const base = readEnv(io.env, "GATEWAY_URL") ?? gatewayBaseUrl(resolveLocalGatewayConnection(HUNDREDFOLD_HOME));
   const token = resolveServerToken(readEnv(io.env, "GATEWAY_TOKEN"));
+  return { base, auth: token ? { authorization: `Bearer ${token}` } : {} };
+}
+
+async function request(io: AppCliIo, method: string, route: string, body?: unknown): Promise<Reply> {
+  const { base, auth } = connection(io);
   const session = readEnv(io.env, "SESSION_ID");
   const headers: Record<string, string> = {
     [wireHeader("caller-kind")]: "cli",
-    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    ...auth,
     ...(session ? { [wireHeader("session-id")]: session } : {}),
     ...(body === undefined ? {} : { "content-type": "application/json" }),
   };
@@ -115,14 +123,41 @@ function helpText(app: AppDetail): string {
   ].join("\n");
 }
 
-async function help(io: AppCliIo, id: string): Promise<void> {
+/** An app that is on and loads; unknown and disabled answer alike. `what` is the word the command was asked with. */
+async function enabledApp(io: AppCliIo, id: string, what: string): Promise<AppDetail> {
   const reply = await request(io, "GET", route(id));
   const app = reply.body as AppDetail;
-  // Unknown and disabled answer alike.
-  if (reply.status === 404 || (reply.status === 200 && !app.enabled)) throw new CliError(`${id} help: no app "${id}" is enabled`);
-  if (reply.status !== 200) throw new CliError(`${id} help: ${reasonOf(reply)}`);
-  if (app.status === "error") throw new CliError(`${id} help: ${oneLine(app.error ?? "does not load")}`);
-  io.out(helpText(app));
+  if (reply.status === 404 || (reply.status === 200 && !app.enabled)) throw new CliError(`${id} ${what}: no app "${id}" is enabled`);
+  if (reply.status !== 200) throw new CliError(`${id} ${what}: ${reasonOf(reply)}`);
+  if (app.status === "error") throw new CliError(`${id} ${what}: ${oneLine(app.error ?? "does not load")}`);
+  return app;
+}
+
+async function help(io: AppCliIo, id: string): Promise<void> {
+  io.out(helpText(await enabledApp(io, id, "help")));
+}
+
+async function sharedKey(io: AppCliIo, id: string, key: string): Promise<unknown> {
+  const reply = await request(io, "GET", route(id, `/shared/${encodeURIComponent(key)}`));
+  if (reply.status === 404) throw new CliError(`${id} state: the app has no shared data "${key}"`);
+  if (reply.status !== 200) throw new CliError(`${id} state: ${oneLine(reasonOf(reply))}`);
+  return reply.body;
+}
+
+async function allShared(io: AppCliIo, id: string): Promise<unknown> {
+  const { base, auth } = connection(io);
+  try {
+    return await readSnapshot(`${base}${route(id, "/shared")}`, auth);
+  } catch (err) {
+    throw new CliError(`${id} state: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+async function state(io: AppCliIo, id: string, args: string[]): Promise<void> {
+  if (args.length > 1) throw new CliError(`${id} state: name at most one key`);
+  await enabledApp(io, id, "state");
+  const [key] = args;
+  io.out(JSON.stringify(key === undefined ? await allShared(io, id) : await sharedKey(io, id, key), null, 2));
 }
 
 async function purge(io: AppCliIo, id: string, args: string[]): Promise<void> {
@@ -145,7 +180,8 @@ async function appCommand(io: AppCliIo, id: string, rest: string[]): Promise<voi
   const [word, ...args] = rest;
   if (word === undefined || word === "help") return help(io, id);
   if (word === "purge") return purge(io, id, args);
-  // `state`, `timers` and `webhooks` belong to parts of apps this version does not run.
+  if (word === "state") return state(io, id, args);
+  // `timers` and `webhooks` belong to parts of apps this version does not run.
   if (RESERVED_FUNCTION_NAMES.has(word)) throw new CliError(`${id} ${word}: not available in this version`);
   return call(io, id, word, args);
 }

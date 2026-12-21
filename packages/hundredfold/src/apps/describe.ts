@@ -3,6 +3,7 @@ import { initOf, type ModuleTable } from "./module-table.js";
 import { readServer, refuse } from "./server-members.js";
 import type { Stripped } from "./strip.js";
 import { inputShape } from "./input-shape.js";
+import { checkEntryHandles, sharedKind } from "./shared-declared.js";
 
 /**
  * What the gateway says about an app without running it (research R1a): the rail, Settings, `help` and the palette are
@@ -119,21 +120,6 @@ function readSkill(stripped: Stripped, table: ModuleTable, fromFile: string | nu
 
 // --- Shared handles ------------------------------------------------------------------------------------------------
 
-/** `shared.list('k')`, or `sdk.shared.list('k')` for a namespace import: the handle's kind, else null. */
-function isSharedObject(table: ModuleTable, object: Node | null): boolean {
-  if (object?.type === "Identifier") return table.sdk.shared.has(object.name as string);
-  if (object?.type !== "MemberExpression" || object.computed) return false;
-  return nameOf(object.property) === "shared" && table.sdk.namespaces.has(nameOf(object.object) ?? "");
-}
-
-function sharedKind(table: ModuleTable, call: Node): "value" | "list" | "map" | null {
-  const callee = asNode(call.callee);
-  if (callee?.type !== "MemberExpression" || callee.computed) return null;
-  const kind = nameOf(callee.property);
-  if (!isSharedObject(table, asNode(callee.object))) return null;
-  return kind === "value" || kind === "list" || kind === "map" ? kind : null;
-}
-
 function readHandle(stripped: Stripped, table: ModuleTable, exportName: string): SharedDescription | null {
   const init = initOf(table, exportName);
   const kind = init?.type === "CallExpression" ? sharedKind(table, init) : null;
@@ -205,9 +191,29 @@ function readFunctions(stripped: Stripped, table: ModuleTable): FunctionDescript
   }));
 }
 
+/** The exported handles, one key each, in the order they are written: esbuild lists exports by name. The same handle
+ *  exported under two names is one handle. */
+function readShared(stripped: Stripped, table: ModuleTable): SharedDescription[] {
+  const found = table.exports.flatMap(({ name }) => {
+    const handle = readHandle(stripped, table, name);
+    return handle ? [{ handle, call: initOf(table, name)! }] : [];
+  });
+  const handles = new Map<Node, SharedDescription>();
+  const byKey = new Map<string, string>();
+  for (const { handle, call } of [...found].sort((a, b) => a.call.start - b.call.start)) {
+    if (handles.has(call)) continue;
+    const first = byKey.get(handle.key);
+    if (first !== undefined) return refuse(stripped, call, `the shared data key "${handle.key}" is declared twice, as \`${first}\` and \`${handle.export}\``);
+    handles.set(call, handle);
+    byKey.set(handle.key, handle.export);
+  }
+  checkEntryHandles(stripped, table, new Set(handles.keys()));
+  return [...handles.values()];
+}
+
 export function describeApp(stripped: Stripped, table: ModuleTable, skillFile: string | null): AppDescription {
   const names = new Set(table.exports.map((entry) => entry.name));
-  const shared = table.exports.map((entry) => readHandle(stripped, table, entry.name)).filter((handle): handle is SharedDescription => handle !== null);
+  const shared = readShared(stripped, table);
   return {
     meta: readMeta(stripped, table),
     settings: readSettings(stripped, table),

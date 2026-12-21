@@ -1,6 +1,6 @@
 import { AppCallFailure } from "./call-failure.js";
 import { RequestPump } from "./pump.js";
-import { WorkerInstance, type CallRequest, type InterruptedCall } from "./worker-instance.js";
+import { WorkerInstance, type CallRequest, type InterruptedCall, type SharedFeed } from "./worker-instance.js";
 
 /**
  * The workers of every app (research R3): one per app, started on first need, replaced on a rebuild while the old one
@@ -32,6 +32,7 @@ export interface WorkerApp {
   dataDir: string;
   moduleDir: string;
   moduleName: string;
+  feed: SharedFeed;
 }
 
 export interface WorkerHostOptions {
@@ -120,7 +121,7 @@ export class WorkerHost {
   private start(app: WorkerApp): WorkerInstance {
     const init = { appId: app.id, dataDir: app.dataDir, code: app.code, moduleDir: app.moduleDir, moduleName: app.moduleName };
     return new WorkerInstance(
-      { entry: this.options.entry, init, callTimeoutMs: this.options.callTimeoutMs ?? CALL_TIMEOUT_MS },
+      { entry: this.options.entry, init, feed: app.feed, callTimeoutMs: this.options.callTimeoutMs ?? CALL_TIMEOUT_MS },
       {
         onRequest: (instance, reqId, op, args) => this.pump.push(app.id, () => this.serve(instance, reqId, op, args)),
         onFailure: (instance, reason, detail, interrupted) => this.failed(instance, { appId: app.id, reason, detail, interrupted }),

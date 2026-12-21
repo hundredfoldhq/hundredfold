@@ -72,7 +72,7 @@ describe("a call", () => {
     for (const kind of ["map", "big", "fn"]) expect((await failure(h.call("probe", "bad", { kind }))).message).toContain("not JSON");
     // The same worker still: its module state survived.
     await expect(h.call("probe", "count")).resolves.toBe(2);
-    expect((await failure(h.call("probe", "read"))).message).toContain("shared data is not available yet");
+    await expect(h.call("probe", "read")).resolves.toEqual([]);
   });
 
   it("reaches storage, the host verbs and the app's own internal functions", async () => {
