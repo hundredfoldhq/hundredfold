@@ -43,13 +43,13 @@ export function timerRequests(timers: AppTimers, functions: (appId: string) => R
       const { fn } = request;
       if (typeof fn !== "string" || functions(appId)?.has(fn) === false) throw new Error(`there is no server function "${String(fn)}"`);
       const now = timers.clock.now();
-      const timer = insertTimer(appId, { fn, payload: request.payload, key: keyOf(request.key), dueAt: dueAtOf(request, now), origin: request.origin }, now);
+      const timer = insertTimer(appId, { fn, payload: request.payload, key: keyOf(request.key), dueAt: dueAtOf(request, now), origin: request.origin }, now, timers.calling);
       timers.pump();
       return timer;
     },
     cancel(appId, key) {
       const wanted = keyOf(key);
-      return wanted !== undefined && cancelTimer(appId, wanted, timers.clock.now());
+      return wanted !== undefined && cancelTimer(appId, wanted, timers.clock.now(), timers.calling);
     },
     list: armedTimers,
   };

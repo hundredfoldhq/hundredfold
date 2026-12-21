@@ -345,6 +345,8 @@ interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; 
   the gateway stays up; if it stops while the function runs, the function is called again after start with the same
   `fireId`, so it can skip work it already did. Overdue at start or on re-enable: called with `lateMs` set.
 - A key replaces any armed timer with the same key. With no key, the gateway makes one up and returns it.
+- `cancel(key)` cancels the armed timer of that key, and one that was interrupted and waits to fire again; `at` and
+  `after` replace the same ones. A call that is running is left to finish.
 - `origin` is whoever's call set the timer, so the timer's function can message the session that asked.
 - A function that throws is not retried: the firing counts as done, and the error goes to the gateway log and the app's
   row in Settings. Retries are only for a firing a crash interrupted.
@@ -356,7 +358,8 @@ interface TimerInfo { key: string; fn: string; dueAt: number; payload: unknown; 
 
 ```ts
 interface AppSessions {
-  /** Send a message into a session, as if a person had typed it. Voice sessions speak it. */
+  /** Send a message into a session. It starts a turn as a person's message would, and voice sessions speak the answer.
+   *  The session and the chat show it came from the app, by name; it is never taken for the operator's own words. */
   message(sessionId: string, text: string): Promise<{ delivered: boolean; reason?: 'ended' | 'not-found' }>
 
   /** Start a side session. Its result comes back by callback; this returns as soon as it has started. */

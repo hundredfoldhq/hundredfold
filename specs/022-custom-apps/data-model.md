@@ -67,7 +67,7 @@ rows (spec Edge Cases, renamed key) and are listed by `hundredfold app <id> stat
 |---|---|---|
 | id | TEXT | PRIMARY KEY |
 | app_id | TEXT | |
-| key | TEXT | UNIQUE (app_id, key) among `armed` rows; a new timer with the same key replaces the armed one. A `firing` row finishes on its own, so a function may arm its successor under its own key |
+| key | TEXT | UNIQUE (app_id, key) among `armed` rows; a new timer with the same key replaces the armed one, and `cancel` cancels it. Both also take a `firing` row that was interrupted and waits to run again. A `firing` row whose function is running is left to finish, so a function may arm its successor under its own key |
 | fn | TEXT | a server function name, checked at arm time |
 | payload | TEXT | JSON |
 | due_at | INTEGER | epoch ms |

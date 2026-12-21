@@ -837,6 +837,15 @@ describe("syncExternalTurn", () => {
   });
 });
 
+describe("an app's message in a transcript", () => {
+  it("is never read back as something the operator typed", async () => {
+    const { frameAppMessage } = await import("../../apps/app-message-frame.js");
+    const { message } = frameAppMessage({ id: "pot", name: 'Meal\n"prep"' }, "Timer finished");
+    expect(message.split("\n")[0]).toBe('📦 Message from the app "Meal prep" (pot) (sent by the app, not typed by the operator):');
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: message } })).toBeNull();
+  });
+});
+
 describe("syncExternalTurn — waking the parent", () => {
   // The production shape: a delegated child whose gateway turn settled (settle
   // callback sent), whose PTY then kept producing Stops because Claude Code

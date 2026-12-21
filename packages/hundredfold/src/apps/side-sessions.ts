@@ -37,6 +37,8 @@ export interface SideSessionsOptions {
   ready: (appId: string) => Promise<AppRunner | null>;
   /** Every function the app declares, or null when there is no build to check against. */
   functions: (appId: string) => ReadonlySet<string> | null;
+  /** What the app calls itself. */
+  nameOf: (appId: string) => string;
   onWarning: (appId: string) => void;
 }
 
@@ -98,7 +100,7 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
   }
 
   message(appId: string, sessionId: unknown, text: unknown): Promise<MessageResult> {
-    return messageSession(appId, sessionId, text);
+    return messageSession({ id: appId, name: this.options.nameOf(appId) }, sessionId, text);
   }
 
   async start(appId: string, raw: unknown, origin: Origin | undefined): Promise<{ sessionId: string }> {

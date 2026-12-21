@@ -185,7 +185,12 @@ describe("a message to a session", () => {
     await expect(tell(id)).resolves.toEqual({ delivered: true });
     const [[url, body]] = fetched as [[string, Record<string, unknown>]];
     expect(url).toContain(`/api/sessions/${id}/message`);
-    expect(body).toMatchObject({ message: "Timer finished", role: "notification", meta: { kind: "app-message", appId: "pot" } });
+    expect(body).toMatchObject({
+      message: '📦 Message from the app "pot" (sent by the app, not typed by the operator):\n\nTimer finished',
+      displayMessage: "📦 pot: Timer finished",
+      role: "notification",
+    });
+    expect(initDb().prepare("SELECT source_id FROM callback_deliveries WHERE target_session_id = ?").pluck().get(id)).toBe("pot");
   });
 
   it("says when there is no such session, and when it has been stopped", async () => {

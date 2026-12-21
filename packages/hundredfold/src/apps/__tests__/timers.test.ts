@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { initDb } from "../../shared/db.js";
 import { decidedAppLists } from "../config.js";
 import { appStorage } from "../storage.js";
-import { insertTimer, MAX_ARMED_TIMERS } from "../timer-store.js";
+import { claimFiring, insertTimer, MAX_ARMED_TIMERS } from "../timer-store.js";
 import { fakeClock } from "./fake-clock.js";
 import { runtimeHarness, until } from "./runtime-harness.js";
 
@@ -38,6 +38,12 @@ export const server = {
   once: internal(async (input, ctx) => { if ((await note(ctx, input)) === 0) await never() }),
   dies: internal(async (input, ctx) => { await note(ctx, input); process.exit(3) }),
   again: internal(async (input, ctx) => { await note(ctx, input); await ctx.timers.after(60000, "again", input, { key: "again" }) }),
+  rearms: internal(async (input, ctx) => {
+    const seen = await note(ctx, input)
+    await ctx.timers.after(60000, "rearms", input, { key: "rearms" })
+    if (seen === 0) process.exit(3)
+  }),
+  unsets: internal(async (input, ctx) => { await note(ctx, input); await ctx.storage.set("cancelled", await ctx.timers.cancel("unsets")) }),
 }
 `;
 
@@ -239,6 +245,65 @@ describe("a timer due while its app cannot run", () => {
     await h.enable(true);
     await until(() => rows("pot")[0]?.status === "fired");
     expect(runs("pot").map((run) => run.caller.fireId)).toEqual([rows("pot")[0]!.fireId, rows("pot")[0]!.fireId]);
+  });
+});
+
+/** A row as a crash leaves it: claimed to fire, and nothing running it. */
+function interrupted(h: Awaited<ReturnType<typeof harness>>, key: string): void {
+  const now = h.clock.now();
+  insertTimer("pot", { key, fn: "ring", payload: "old", dueAt: now }, now);
+  claimFiring(initDb().prepare("SELECT id FROM app_timers WHERE app_id = 'pot' AND key = ? AND status = 'armed'").pluck().get(key) as string);
+}
+
+describe("cancelling and replacing around a firing", () => {
+  it("cancels one that was interrupted and waits to fire again", async () => {
+    const h = await harness();
+    interrupted(h, "k");
+    await expect(h.call("pot", "cancel", { key: "k" })).resolves.toBe(true);
+    await h.reboot();
+    await quiet();
+    expect(rows("pot")).toMatchObject([{ status: "cancelled" }]);
+    expect(runs("pot")).toHaveLength(0);
+  });
+
+  it("replaces one that waits to fire again with a timer set by another call", async () => {
+    const h = await harness();
+    interrupted(h, "k");
+    await h.arm({ ms: 1000, fn: "ring", payload: "new", key: "k" });
+    h.clock.advance(1000);
+    await until(() => runs("pot").length === 1);
+    await quiet();
+    expect(runs("pot").map((run) => run.input)).toEqual(["new"]);
+    expect(rows("pot").map((row) => row.status).sort()).toEqual(["cancelled", "fired"]);
+  });
+
+  it("leaves a call that is running alone", async () => {
+    const h = await harness({ stopTimeoutMs: 100 });
+    await h.arm({ ms: 1, fn: "hang", key: "k" });
+    h.clock.advance(1);
+    await until(() => runs("pot").length === 1);
+    await expect(h.call("pot", "cancel", { key: "k" })).resolves.toBe(false);
+    await h.arm({ ms: 60_000, fn: "ring", key: "k" });
+    expect(rows("pot").map((row) => row.status)).toEqual(["firing", "armed"]);
+  });
+
+  it("finishes a firing that cancels its own key", async () => {
+    const h = await harness();
+    await h.arm({ ms: 1, fn: "unsets", key: "unsets" });
+    h.clock.advance(1);
+    await until(() => rows("pot")[0]?.status === "fired");
+    expect(appStorage("pot").get("cancelled")).toBe(false);
+  });
+
+  it("keeps one armed timer when a firing that set its successor crashes and runs again", async () => {
+    const h = await harness();
+    await h.arm({ ms: 1, fn: "rearms", key: "rearms" });
+    h.clock.advance(1);
+    await until(() => rows("pot").some((row) => row.status === "fired"));
+    expect(runs("pot")).toHaveLength(2);
+    expect(new Set(runs("pot").map((run) => run.caller.fireId)).size).toBe(1);
+    // The first successor was replaced by the second run's.
+    expect(rows("pot").map((row) => row.status).sort()).toEqual(["armed", "cancelled", "fired"]);
   });
 });
 

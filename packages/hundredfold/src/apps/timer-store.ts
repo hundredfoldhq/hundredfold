@@ -6,6 +6,7 @@ import type { Origin } from "./protocol.js";
 
 export const MAX_ARMED_TIMERS = 100;
 const KEPT_FOR_MS = 7 * 24 * 60 * 60_000;
+const NONE: ReadonlySet<string> = new Set();
 
 /** A timer as the app sees it (contract §5). */
 export interface TimerInfo {
@@ -48,8 +49,8 @@ export function infoOf(row: Pick<TimerRow, "key" | "fn" | "dueAt" | "payload" | 
   };
 }
 
-/** Arm a timer, replacing the armed one of the same key. */
-export function insertTimer(appId: string, timer: NewTimer, now: number): TimerInfo {
+/** Arm a timer, replacing what `cancelTimer` would cancel under its key. */
+export function insertTimer(appId: string, timer: NewTimer, now: number, calling = NONE): TimerInfo {
   const db = initDb();
   const row = {
     key: timer.key ?? randomUUID().replace(/-/g, "").slice(0, 12),
@@ -59,7 +60,7 @@ export function insertTimer(appId: string, timer: NewTimer, now: number): TimerI
     origin: timer.origin ? JSON.stringify(timer.origin) : null,
   };
   db.transaction(() => {
-    cancelTimer(appId, row.key, now);
+    cancelTimer(appId, row.key, now, calling);
     const armed = db.prepare("SELECT COUNT(*) FROM app_timers WHERE app_id = ? AND status = 'armed'").pluck().get(appId) as number;
     if (armed >= MAX_ARMED_TIMERS) throw new Error(`an app may have at most ${MAX_ARMED_TIMERS} armed timers`);
     db.prepare("INSERT INTO app_timers (id, app_id, key, fn, payload, due_at, origin, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'armed')")
@@ -68,8 +69,12 @@ export function insertTimer(appId: string, timer: NewTimer, now: number): TimerI
   return infoOf(row);
 }
 
-export function cancelTimer(appId: string, key: string, now: number): boolean {
-  return initDb().prepare("UPDATE app_timers SET status = 'cancelled', fired_at = ? WHERE app_id = ? AND key = ? AND status = 'armed'").run(now, appId, key).changes > 0;
+/** Cancel the armed timer of a key, and one that was interrupted and waits to fire again. A row in `calling` is being run
+ *  now, and finishes on its own. */
+export function cancelTimer(appId: string, key: string, now: number, calling = NONE): boolean {
+  const sql = `UPDATE app_timers SET status = 'cancelled', fired_at = ?
+    WHERE app_id = ? AND key = ? AND status IN ('armed', 'firing') AND id NOT IN (SELECT value FROM json_each(?))`;
+  return initDb().prepare(sql).run(now, appId, key, JSON.stringify([...calling])).changes > 0;
 }
 
 export function armedTimers(appId: string): TimerInfo[] {

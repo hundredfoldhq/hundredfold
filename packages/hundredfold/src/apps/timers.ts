@@ -68,9 +68,11 @@ export class AppTimers {
   private readonly inFlight = new Map<string, Promise<void>>();
   /** Apps whose due timers wait, each with the build that would not load, or null when there was none to try. */
   private readonly held = new Map<string, string | null>();
-  /** The build each app could last be run on, and a count of changes, so a hold decided on old news is not kept. */
+  /** The build each app could last be run on, and its count of changes, so a hold decided on old news is not kept. */
   private readonly seenBuilds = new Map<string, string | null>();
-  private changes = 0;
+  private readonly changes = new Map<string, number>();
+  /** Rows whose function is being called now. A `firing` row not among them was interrupted and waits. */
+  private readonly underCall = new Set<string>();
   /** Firings a worker's end took down with it, though they were not its cause. */
   private readonly collateral = new Set<string>();
   private readonly refires = new Map<string, number>();
@@ -93,6 +95,10 @@ export class AppTimers {
     this.clock.clearTimeout(this.wake);
   }
 
+  get calling(): ReadonlySet<string> {
+    return this.underCall;
+  }
+
   /** Settled once every firing under way has been recorded. */
   async drain(): Promise<void> {
     await Promise.all(this.inFlight.values());
@@ -102,15 +108,19 @@ export class AppTimers {
   seen(appId: string, build: string | null): void {
     if (this.seenBuilds.get(appId) !== build) {
       this.seenBuilds.set(appId, build);
-      this.changes++;
+      this.changed(appId);
     }
     if (build !== null && this.held.has(appId) && this.held.get(appId) !== build) this.release(appId);
   }
 
   /** The app may run again: it was enabled, or answered a call. */
   release(appId: string): void {
-    this.changes++;
+    this.changed(appId);
     if (this.held.delete(appId)) this.pump();
+  }
+
+  private changed(appId: string): void {
+    this.changes.set(appId, (this.changes.get(appId) ?? 0) + 1);
   }
 
   /** A worker ended by a timeout or a crash: the timers that were also running on it are run again. */
@@ -148,12 +158,12 @@ export class AppTimers {
   }
 
   private async deliver(row: TimerRow): Promise<void> {
-    const changes = this.changes;
+    const changes = this.changes.get(row.appId);
     const runner = await this.options.ready(row.appId);
     if (this.stopping) return;
     if (!runner) {
       // The app changed while it was being read: look again rather than hold it on what was true before.
-      if (changes === this.changes) this.held.set(row.appId, null);
+      if (changes === this.changes.get(row.appId)) this.held.set(row.appId, null);
       return;
     }
     const fireId = claimFiring(row.id);
@@ -167,11 +177,14 @@ export class AppTimers {
       lateMs: Math.max(0, this.clock.now() - row.dueAt),
       ...(row.origin === null ? {} : { origin: JSON.parse(row.origin) }),
     };
+    this.underCall.add(row.id);
     try {
       await runner.call(row.fn, row.payload === null ? undefined : JSON.parse(row.payload), caller, () => (firing.sent = true));
       this.finish(firing, null);
     } catch (err) {
       this.failed(firing, err);
+    } finally {
+      this.underCall.delete(row.id);
     }
   }
 

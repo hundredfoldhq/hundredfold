@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { isAppMessagePrompt } from "../apps/app-message-frame.js";
 import { logger } from "../shared/logger.js";
 import { EXTERNAL_TURN_META_KEY, getSession, getMessages, insertMessage, updateMessageContent, updateSession, type SessionMessage } from "../sessions/registry.js";
 import { notifyParentOfExternalTurn } from "../sessions/callbacks.js";
@@ -71,6 +72,7 @@ function isControlText(content: string): boolean {
     t.startsWith("<local-command-") ||
     t.startsWith("<task-notification>") ||
     isInternalNotificationPrompt(t) ||
+    isAppMessagePrompt(t) ||
     t.startsWith("This session is being continued from a previous conversation")
   );
 }

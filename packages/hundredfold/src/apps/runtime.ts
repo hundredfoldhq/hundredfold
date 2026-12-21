@@ -78,7 +78,7 @@ export class AppRuntime {
     this.dataDir = options.dataDir ?? APP_DATA_DIR;
     this.moduleDir = options.moduleDir ?? APP_MODULES_DIR;
     this.timers = new AppTimers({ ready: (id) => this.runner(id), onFailed: (id) => this.rowChanged(id), clock: options.clock });
-    this.sideSessions = new SideSessions({ emit: options.emit, ready: (id) => this.runner(id), functions: (id) => this.functionsOf(id), onWarning: (id) => this.rowChanged(id) });
+    this.sideSessions = new SideSessions({ emit: options.emit, ready: (id) => this.runner(id), functions: (id) => this.functionsOf(id), nameOf: (id) => this.nameOf(id), onWarning: (id) => this.rowChanged(id) });
     this.host = new WorkerHost({
       entry: options.workerEntry ?? new URL("./worker/entry.js", import.meta.url),
       handle: requestHandler({ timers: timerRequests(this.timers, (id) => this.functionsOf(id)), sessions: this.sideSessions }),
@@ -221,6 +221,11 @@ export class AppRuntime {
     const state = this.states.get(id);
     const built = state ? builtOf(state) : null;
     return built ? new Set(built.description.functions.map((entry) => entry.name)) : null;
+  }
+
+  private nameOf(id: string): string {
+    const state = this.states.get(id);
+    return (state && builtOf(state)?.description.meta.name) || id;
   }
 
   /** What the gateway has to say on an app's row beyond what reading its folder says. */
