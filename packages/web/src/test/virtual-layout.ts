@@ -69,7 +69,9 @@ const domRect = (top: number, height: number): DOMRect => ({
 }) as DOMRect
 
 function rowStart(host: HTMLElement): number {
-  return Number(/translateY\((-?[\d.]+)px\)/.exec(host.style.transform)?.[1] ?? 0)
+  const moved = /translateY\((-?[\d.]+)px\)/.exec(host.style.transform)?.[1]
+  // A list that places its rows by `top` (the calendar's Agenda: a transformed box stops `position: sticky` in Firefox) has no transform.
+  return moved === undefined ? parseFloat(host.style.top) || 0 : Number(moved)
 }
 
 /** The spacer the rows are absolutely positioned inside — the one element whose

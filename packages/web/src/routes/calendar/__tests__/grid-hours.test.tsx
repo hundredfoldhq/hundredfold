@@ -166,11 +166,11 @@ describe("how many days Week shows", () => {
     await waitFor(() => expect((columns()[0] as HTMLElement).dataset.calColumn).toBe("2026-02-27"))
   })
 
-  it("has Day, Week and Month, and a stored 7 days opens Week", async () => {
+  it("has Day, Week, Month and Agenda, and a stored 7 days opens Week", async () => {
     setCalendarUi({ mode: "7days" as never })
     show()
     await screen.findByTestId("hours-scroll")
-    expect(screen.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent)).toEqual(["Day", "Week", "Month"])
+    expect(screen.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent)).toEqual(["Day", "Week", "Month", "Agenda"])
     expect((screen.getByRole("radio", { name: "Week" }) as HTMLInputElement).checked).toBe(true)
     expect(columns().length).toBeGreaterThanOrEqual(7)
   })

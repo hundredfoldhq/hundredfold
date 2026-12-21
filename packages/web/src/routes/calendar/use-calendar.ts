@@ -69,15 +69,12 @@ export const calendarSettingsRead = (owner: string | undefined) => queryOptions(
   ...TODO_QUERY_FRESHNESS,
 })
 
+/** How a view on the screen reads the calendar, over how it is described above: it keeps what it shows while it reads other days, and reads again as time passes (a deadline's state changes with nothing written to say so). */
+export const ON_SCREEN = { placeholderData: keepPreviousData, refetchInterval: 5 * 60_000 } as const
+
 /** The calendar between two days, both included: the Month view asks for its own weeks. */
 export function useCalendarBetween(owner: string | undefined, bounds: { from: string; to: string }, enabled = true) {
-  return useQuery({
-    ...calendarRead(owner, bounds),
-    enabled,
-    placeholderData: keepPreviousData,
-    // A deadline's state also changes as time passes, with nothing written to say so.
-    refetchInterval: 5 * 60_000,
-  })
+  return useQuery({ ...calendarRead(owner, bounds), ...ON_SCREEN, enabled })
 }
 
 export function useCalendarSettings(owner: string | undefined, enabled = true) {

@@ -190,13 +190,20 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-sw { position: relative; flex: none; width: 14px; height: 14px; overflow: hidden; border-radius: 4px; background: var(--b); }
 
 /* ── The sidebar ────────────────────────────────────────────────────────────── */
-.cal-side { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; color: var(--foreground); }
+.cal-side { container: cal-side / inline-size; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; color: var(--foreground); }
 .cal-side__top { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; padding: 9px 12px 5px calc(16px + var(--window-controls-notch, 0px)); }
 .cal-side__top h2 { flex: 1 1 max-content; min-width: max-content; font-size: 16px; font-weight: 600; line-height: 23px; }
 /* The title keeps its full width; View all and Add wrap together to a second line when the sidebar is narrow. */
 .cal-side__actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; max-width: 100%; margin-left: auto; }
-.cal-side__day { display: flex; flex: none; align-items: center; padding: 4px 8px 2px 10px; font-size: 13px; }
-.cal-side__day > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px; border-radius: 8px; font-weight: 600; }
+.cal-side__day { display: flex; flex: none; flex-wrap: wrap; align-items: center; padding: 4px 8px 2px 10px; font-size: 13px; }
+.cal-side__day > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px; border-radius: 8px; font-weight: 600; white-space: nowrap; }
+/* The view and the two steps go to a second line together when the sidebar is narrow. */
+.cal-side__go { display: flex; flex: none; align-items: center; margin-left: auto; }
+.cal-side__view { gap: 4px; margin-right: 2px; }
+/* The name in full where it fits beside the view and the two steps, and a short one where it does not. */
+.cal-side__short { display: none; }
+@container cal-side (max-width: 339px) { .cal-side__day[data-view="day"] .cal-side__full { display: none; } .cal-side__day[data-view="day"] .cal-side__short { display: inline; } }
+@container cal-side (max-width: 289px) { .cal-side__full { display: none; } .cal-side__short { display: inline; } }
 .cal-days { display: grid; flex: none; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 0 8px 6px; }
 .cal-days button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; height: 40px; border-radius: 10px; }
 .cal-days small { font-size: 11px; line-height: 14px; color: var(--cal-ink2); }
@@ -354,6 +361,133 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-pl__r[data-now] i { width: auto; min-width: 44px; padding: 1px 5px; border-radius: 4px; background: var(--foreground); font-weight: 600; text-align: center; color: var(--background); }
 .cal-pl__r > span:last-of-type { flex: 1; min-width: 0; overflow: hidden; }
 .cal-pl__r small { display: block; overflow: hidden; font-size: 12px; font-weight: 400; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; color: var(--cal-ink2); }
+
+/* ── The Agenda: one list from today on, a day at a time (CALENDAR-LOOK.md; the day is what is drawn, so its date stays in view by `sticky`) ── */
+.cal-agw { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.cal-ag { container: cal-ag / inline-size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--cal-rule2); }
+.cal-ag__space { position: relative; width: 100%; }
+.cal-ag__item { position: absolute; left: 0; width: 100%; }
+.cal-ag__day { display: grid; grid-template-columns: 176px minmax(0, 1fr); column-gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--cal-rule); }
+.cal-ag__h { position: sticky; top: 8px; align-self: start; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding-top: 2px; }
+.cal-ag__n { display: flex; align-items: center; gap: 10px; min-height: 40px; min-width: 0; padding: 0 6px 0 0; border-radius: 8px; font-size: 14px; font-weight: 600; text-align: start; }
+.cal-ag__n b { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cal-ag__day[data-today] .cal-ag__n b { background: var(--foreground); color: var(--background); }
+.cal-ag__n > span { display: block; min-width: 0; line-height: 18px; }
+.cal-ag__n small { display: block; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--cal-ink2); }
+.cal-ag__p { display: none; }
+.cal-ag__rows { display: flex; flex-direction: column; min-width: 0; list-style: none; }
+.cal-ag__r { display: flex; align-items: center; gap: 8px; }
+.cal-ag__r > .cal-pl__r { flex: 1; width: auto; }
+.cal-ag .cal-pl__r { min-height: 40px; padding-block: 3px; font-size: 14px; }
+/* Every row is a time column, a mark column and the words: the columns are one width in every row, so the titles start at one x whatever the mark and
+ * whatever the time says. The time it is takes the place of the start in a pill that fills the column less a gap. The Overdue section may set a wider
+ * time column for a date with a year, for all its rows. */
+.cal-ag { --ag-time: 64px; --ag-mark: 20px; }
+.cal-ag__over[data-year] { --ag-time: 92px; }
+.cal-ag .cal-pl__r { gap: 8px; }
+.cal-ag .cal-pl__r > i { flex: none; box-sizing: border-box; width: var(--ag-time); white-space: nowrap; }
+.cal-ag .cal-pl__r[data-now] > i { width: calc(var(--ag-time) - 8px); margin-right: 8px; padding-inline: 0; }
+.cal-ag .cal-pl__r > .cal-dot { margin-inline: calc((var(--ag-mark) - 8px) / 2); }
+.cal-ag .cal-pl__r > .cal-ag__m { margin-inline: calc((var(--ag-mark) - 14px) / 2); }
+.cal-ag .cal-pl__r .truncate { overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+.cal-ag .cal-pl__r small { overflow: visible; white-space: normal; text-overflow: clip; }
+.cal-ag .cal-pl__r[data-late] :is(i, small, .cal-ag__m, .block) { color: var(--danger-soft-foreground); }
+.cal-ag .cal-pl__r[data-late] .block { font-weight: 600; }
+.cal-ag__m { flex: none; }
+.cal-pl__e { flex: none; margin-left: auto; padding-left: 8px; font-size: 13px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--cal-ink2); }
+.cal-ag__fold { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0; border-radius: 8px; font-size: 13px; color: var(--cal-ink2); }
+.cal-ag__fold > span { margin-left: 4px; }
+.cal-ag__fold svg { flex: none; transition: transform 120ms; }
+.cal-ag__fold[aria-expanded="true"] > svg:first-child:last-of-type, .cal-ag__fold[aria-expanded="true"] > svg:first-child:nth-last-child(2) { transform: rotate(90deg); }
+.cal-ag__over[data-late] .cal-ag__h { color: var(--danger-soft-foreground); }
+.cal-ag__ov { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; font-weight: 600; }
+.cal-ag__ov small { display: block; font-size: 12px; font-weight: 400; line-height: 16px; }
+.cal-ag__quiet { padding-block: 4px; }
+.cal-ag__quiet .cal-ag__h { top: 0; align-self: center; padding: 0; }
+.cal-ag__quiet .cal-ag__n { min-height: 36px; font-size: 13px; font-weight: 500; color: var(--cal-ink2); }
+.cal-ag__quiet .cal-ag__q { grid-column: 2; font-size: 13px; color: var(--cal-ink2); }
+.cal-ag__quiet { align-items: center; }
+.cal-ag__quiet .cal-ag__h { display: contents; }
+.cal-ag__quiet .cal-ag__n { grid-column: 1; }
+.cal-ag__note { padding: 16px 20px 20px; font-size: 13px; color: var(--cal-ink2); }
+.cal-ag__note:empty { padding-block: 40px; }
+/* Where there is room the detail is on the title's line, and wraps under it only when the line is full. */
+@container cal-ag (min-width: 700px) {
+  .cal-ag .cal-pl__r > span:last-of-type { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; overflow-wrap: anywhere; }
+  .cal-ag .cal-pl__r > span:last-of-type > small { display: inline; }
+}
+@container cal-ag (max-width: 699px) {
+  .cal-ag__day { display: block; padding: 0 16px 6px; }
+  .cal-ag__h { top: 0; z-index: 1; padding: 6px 0 2px; background: var(--surface); }
+  .cal-ag__n { min-height: 44px; }
+  .cal-ag__n b { display: none; }
+  .cal-ag__n > span { display: flex; align-items: baseline; gap: 8px; font-size: 18px; }
+  .cal-ag__n small { font-size: 14px; }
+  .cal-ag__w { display: none; }
+  .cal-ag__p { display: inline; }
+  .cal-ag .cal-pl__r { min-height: 48px; padding-block: 4px; font-size: 15px; }
+  .cal-ag__fold { min-height: 44px; font-size: 14px; }
+  .cal-ag__ov { min-height: 44px; font-size: 18px; }
+  .cal-ag__ov small { display: inline; margin-left: 8px; font-size: 14px; }
+  .cal-ag__quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding-block: 0; }
+  .cal-ag__quiet .cal-ag__h { display: flex; position: static; padding: 0; background: none; }
+  .cal-ag__quiet .cal-ag__n > span { font-size: 15px; font-weight: 600; color: var(--foreground); }
+  .cal-ag__quiet .cal-ag__q { font-size: 14px; }
+  .cal-ag__note { padding-inline: 16px; }
+}
+/* The sidebar's list is the narrow one at a pointer's sizes: its rows are as close as the sidebar's other rows. */
+.cal-side .cal-ag { --ag-time: 52px; --ag-mark: 14px; }
+.cal-side .cal-ag__day { padding: 0 12px 4px 16px; }
+.cal-side .cal-ag__n, .cal-side .cal-ag__ov { min-height: 32px; }
+.cal-side .cal-ag__n > span, .cal-side .cal-ag__ov { font-size: 14px; }
+.cal-side .cal-ag__n small, .cal-side .cal-ag__ov small, .cal-side .cal-ag__quiet .cal-ag__q { font-size: 12px; }
+.cal-side .cal-ag .cal-pl__r { gap: 6px; min-height: 34px; padding-block: 2px; font-size: 13px; line-height: 18px; }
+.cal-side .cal-ag .cal-pl__r :is(i, em) { font-size: 12px; }
+.cal-side .cal-ag__fold { min-height: 32px; font-size: 12px; }
+.cal-side .cal-ag__quiet .cal-ag__n > span { font-size: 13px; }
+.cal-side .cal-ag__note { padding: 12px 16px 16px; font-size: 12px; }
+/* Where there is no room for a third column, how long a thing takes goes under its time, and the title has the rest of the width. */
+@container cal-side (max-width: 339px) {
+  .cal-side .cal-ag__over { --ag-time: 52px; }
+  .cal-side .cal-ag .cal-pl__r { display: grid; grid-template: auto 1fr / var(--ag-time) var(--ag-mark) minmax(0, 1fr); gap: 0 6px; align-items: start; padding-block: 5px; }
+  .cal-side .cal-ag .cal-pl__r > i { width: auto; line-height: 18px; white-space: normal; }
+  .cal-side .cal-ag .cal-pl__r[data-now] > i { min-width: 0; padding-block: 0; }
+  .cal-side .cal-ag .cal-pl__r > .cal-dot { margin: 5px auto 0; }
+  .cal-side .cal-ag .cal-pl__r > .cal-ag__m { margin: 2px 0 0; }
+  .cal-side .cal-ag .cal-pl__r > span:last-of-type { grid-area: 1 / 3 / 3; }
+  .cal-side .cal-ag .cal-pl__e { grid-area: 2 / 1; margin: 0; padding: 0; line-height: 16px; white-space: normal; }
+  .cal-side .cal-ag__r { align-items: flex-start; }
+  .cal-side .cal-ag__r > .cal-bt { margin-top: 2px; }
+}
+/* The narrowest: the time over the title, and Place under it. */
+@container cal-side (max-width: 219px) {
+  .cal-side .cal-ag__r { flex-wrap: wrap; row-gap: 0; }
+  .cal-side .cal-ag__r > .cal-pl__r { flex-basis: 100%; }
+  .cal-side .cal-ag .cal-pl__r { grid-template: auto auto / var(--ag-mark) minmax(0, 1fr) auto; }
+  .cal-side .cal-ag .cal-pl__r > :is(.cal-dot, .cal-ag__m) { grid-area: 1 / 1; }
+  .cal-side .cal-ag .cal-pl__r > i { grid-area: 1 / 2; justify-self: start; }
+  .cal-side .cal-ag .cal-pl__r > .cal-pl__e { grid-area: 1 / 3; line-height: 18px; }
+  .cal-side .cal-ag .cal-pl__r > span:last-of-type { grid-area: 2 / 1 / 3 / 4; }
+}
+/* The small month there: shorter rows, and its day's list at the same sizes. */
+.cal-side .cal-pm { padding: 0 8px; }
+.cal-side .cal-pm__g button { gap: 2px; height: 38px; border-radius: 10px; }
+.cal-side .cal-pm__g b { font-size: 13px; line-height: 16px; }
+.cal-side .cal-pm__d { gap: 2px; }
+.cal-side .cal-pm__d .cal-dot { width: 5px; height: 5px; }
+.cal-side .cal-pl { margin-top: 4px; padding: 8px 16px; }
+.cal-side .cal-pl h2 { margin-bottom: 2px; font-size: 14px; }
+.cal-side .cal-pl .cal-due { flex: none; align-items: flex-start; min-height: 32px; padding: 6px; font-size: 13px; line-height: 18px; text-align: start; }
+.cal-side .cal-pl .cal-due > span { flex: 1; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; }
+.cal-side .cal-pl .cal-due svg { margin-top: 2px; }
+@container cal-side (max-width: 219px) {
+  /* Beside a date it would be on the next one: here it is over its own. */
+  .cal-side .cal-pm__g .cal-mark { top: -6px; left: calc(50% - 3px); width: 6px; height: 6px; margin: 0; }
+  .cal-side .cal-pm__d { gap: 1px; }
+  .cal-side .cal-pm__d .cal-dot { width: 4px; height: 4px; }
+  .cal-side .cal-pl .cal-due { flex-wrap: wrap; }
+  .cal-side .cal-pl .cal-due > span { flex: 1 1 calc(100% - 24px); }
+}
 
 /* A list of things to choose: the menus, and the sheets that stand in for them on a phone. */
 .cal-mi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 7px 10px; border-radius: 10px; }

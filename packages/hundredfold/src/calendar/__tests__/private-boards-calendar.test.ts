@@ -69,20 +69,24 @@ async function mixedCalendar() {
   const unplaced = await hidden("unplaced", { estimateMin: 600, noChunks: true });
   const pinned = await hidden("pinned", { autoSchedule: false });
   const open = await planned("release", { autoSchedule: false }, { department: "platform" });
+  // Past its deadline, holding a block still to come, and held by an employee of the private board.
+  const overdue = await hidden("overdue", { autoSchedule: false }, { dueAt: "2027-01-03" });
+  await expectStatus(call("POST", `/api/work-items/${overdue}/assign`, { assignee: "resident" }), 200);
   const block = (todoId: string, from: string, to: string) =>
     expectStatus(call("POST", "/api/calendar/blocks", { todoId, start: at("2027-01-06", from), end: at("2027-01-06", to) }), 201);
   await block(open, "10:00", "11:00");
   await block(pinned, "10:30", "11:30");
+  await block(overdue, "12:00", "13:00");
   await settle();
-  return { late, unplaced, pinned, open, secrets: [late, unplaced, pinned] };
+  return { late, unplaced, pinned, open, overdue, secrets: [late, unplaced, pinned, overdue] };
 }
 
 describe("GET /api/calendar", () => {
   it("shows a non-member the time of private work as busy and nothing else of it", async () => {
-    const { late, unplaced, pinned, open, secrets } = await mixedCalendar();
+    const { late, unplaced, pinned, open, overdue, secrets } = await mixedCalendar();
     const full = await asOperatorCalendar(insider);
     // The member's reply holds private work in each list, so an empty one below is the filter's doing.
-    for (const [list, id] of [["blocks", late], ["deadlines", late], ["unscheduled", unplaced], ["atRisk", unplaced], ["changedSinceSeen", late]] as const) {
+    for (const [list, id] of [["blocks", late], ["deadlines", late], ["overdue", overdue], ["unscheduled", unplaced], ["atRisk", unplaced], ["changedSinceSeen", late]] as const) {
       expect(full[list].map((row: { todoId: string }) => row.todoId), list).toContain(id);
     }
     expect(full.atRisk).toContainEqual(expect.objectContaining({ kind: "conflict", todoId: open, with: { kind: "todo", id: pinned } }));
@@ -101,6 +105,27 @@ describe("GET /api/calendar", () => {
     }
     expect(reply.atRisk).toContainEqual(expect.objectContaining({ kind: "conflict", todoId: open, with: { kind: "busy" } }));
     expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: open, title: "release", private: false }));
+  });
+
+  it("leaves a private Todo out of what is overdue, with when its block starts and who holds it, and keeps an open one's", async () => {
+    const { overdue, secrets } = await mixedCalendar();
+    const open = await planned("shipping", { autoSchedule: false }, { department: "platform", dueAt: "2027-01-02" });
+    await expectStatus(call("POST", `/api/work-items/${open}/assign`, { assignee: "route-worker" }), 200);
+    await expectStatus(call("POST", "/api/calendar/blocks", { todoId: open, start: at("2027-01-07", "09:00"), end: at("2027-01-07", "10:00") }), 201);
+    await settle();
+
+    const full = await asOperatorCalendar(insider);
+    expect(full.overdue.map((row: { todoId: string }) => row.todoId)).toEqual([open, overdue]);
+    expect(full.overdue[1]).toMatchObject({ title: "zebrafish overdue", state: "missed", employee: "resident", nextBlock: at("2027-01-06", "12:00"), board: "home" });
+
+    const reply = await asOperatorCalendar(outsider);
+    expect(reply.overdue).toEqual([expect.objectContaining({ todoId: open, title: "shipping", state: "missed", employee: "route-worker", nextBlock: at("2027-01-07", "09:00"), board: "platform" })]);
+    // The hidden Todo's deadline row is gone with its block's times, and neither its employee nor its next block is anywhere in the reply.
+    expect(leaks(reply, ...secrets)).toBe(false);
+    expect(JSON.stringify(reply)).not.toContain("resident");
+    expect(JSON.stringify(reply.deadlines)).not.toContain(at("2027-01-06", "12:00"));
+    // Nor is the board it is on, which names where the Todo is.
+    expect(reply.boards.map((board: { slug: string }) => board.slug)).not.toContain("home");
   });
 
   it("leaves a private Todo out of the starts a repeat has armed, and keeps the line of an open one", async () => {
@@ -137,10 +162,11 @@ describe("GET /api/calendar", () => {
   });
 
   it("leaves the reply whole while no board is private", async () => {
-    const { late } = await mixedCalendar();
+    const { late, overdue } = await mixedCalendar();
     clearPrivacy(db);
     const reply = await asOperatorCalendar(outsider);
     expect(reply.blocks).toContainEqual(expect.objectContaining({ todoId: late, title: "zebrafish late", private: false }));
+    expect(reply.overdue.map((row: { todoId: string }) => row.todoId)).toContain(overdue);
   });
 });
 
@@ -172,12 +198,13 @@ describe("GET /api/calendar, one viewer kind at a time (T039a)", () => {
   ];
 
   it.each(viewers)("%s reads private work %s", async (_who, headers, reads) => {
-    const { late, unplaced, secrets } = await mixedCalendar();
+    const { late, unplaced, overdue, secrets } = await mixedCalendar();
     const reply = await asOperatorCalendar(await headers());
-    const ids = (list: "blocks" | "deadlines" | "unscheduled") => reply[list].map((row: { todoId?: string }) => row.todoId);
-    if (reads === "busy") return expect(leaks(reply, ...secrets)).toBe(false);
+    const ids = (list: "blocks" | "deadlines" | "overdue" | "unscheduled") => reply[list].map((row: { todoId?: string }) => row.todoId);
+    if (reads === "busy") return expect([leaks(reply, ...secrets), reply.overdue]).toEqual([false, []]);
     expect(ids("blocks")).toContain(late);
     expect(ids("deadlines")).toContain(late);
+    expect(ids("overdue")).toContain(overdue);
     expect(ids("unscheduled")).toContain(unplaced);
   });
 
@@ -188,7 +215,10 @@ describe("GET /api/calendar, one viewer kind at a time (T039a)", () => {
     const { upsertGrant } = await import("../../accounts/board-members.js");
     upsertGrant(db, { userId: member.id, department: "home", role: "owner", grantedBy: "@operator" });
     makePrivate(db, "home", { changedBy: `user:${member.id}` });
-    expect(leaks(await asOperatorCalendar({}), ...secrets)).toBe(false);
+    const reply = await asOperatorCalendar({});
+    expect(leaks(reply, ...secrets)).toBe(false);
+    // Nor who holds a hidden Todo, in any list. (Its block's time stays, as busy time with no name.)
+    expect(JSON.stringify(reply)).not.toContain("resident");
   });
 });
 

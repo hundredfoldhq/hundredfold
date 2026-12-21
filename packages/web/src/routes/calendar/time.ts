@@ -27,11 +27,22 @@ export const mondayOf = (day: string): string => addDays(day, -getDayOfWeek(pars
 
 export const weekdayKey = (day: string): Weekday => WEEKDAYS[getDayOfWeek(parseDate(day), "en-GB", "mon")]!
 
+/** The same instant is read again and again (an item is looked at for every day near it), and reading one costs more than anything else a
+ *  day's list does; so what a zone read is kept, up to a limit, and the rest let go all at once. */
+const READ = new Map<string, { day: string; minute: number }>()
+const READ_LIMIT = 20_000
+
 /** The day and minute of day `zone` reads at an instant. */
 export function zoned(instant: string | number, zone: string): { day: string; minute: number } {
+  const key = `${zone}|${instant}`
+  const kept = READ.get(key)
+  if (kept) return kept
   const iso = new Date(instant).toISOString()
   const at = parseAbsolute(iso, zone)
-  return { day: toCalendarDate(at).toString(), minute: at.hour * 60 + at.minute }
+  const read = { day: toCalendarDate(at).toString(), minute: at.hour * 60 + at.minute }
+  if (READ.size >= READ_LIMIT) READ.clear()
+  READ.set(key, read)
+  return read
 }
 
 export const todayIn = (zone: string, now: number): string => zoned(now, zone).day
@@ -61,17 +72,32 @@ export function minuteOf(text: string): number | undefined {
 
 export const clockRange = (start: number, end: number): string => `${clock(start)}–${clock(end)}`
 
-const formatters = new Map<string, Intl.DateTimeFormat>()
+/** Making a formatter costs far more than using one, and a list of half a year says a date on every line: each kind is made once. */
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>()
 
-/** Making a formatter costs far more than using one, and a view names its days hundreds of times as it is drawn. */
-function formatterFor(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+function formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const key = JSON.stringify(options)
-  let found = formatters.get(key)
-  if (!found) formatters.set(key, found = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options }))
-  return found
+  let made = FORMATTERS.get(key)
+  if (!made) {
+    made = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...options })
+    FORMATTERS.set(key, made)
+  }
+  return made
 }
 
-const format = (day: string, options: Intl.DateTimeFormatOptions): string => formatterFor(options).format(new Date(`${day}T00:00:00Z`))
+const SAID = new Map<string, string>()
+const SAID_LIMIT = 5_000
+
+/** A day said one way, kept: the same few hundred are said on every render of a list that is half a year long. */
+const format = (day: string, options: Intl.DateTimeFormatOptions): string => {
+  const key = `${day}|${JSON.stringify(options)}`
+  const kept = SAID.get(key)
+  if (kept !== undefined) return kept
+  const said = formatter(options).format(new Date(`${day}T00:00:00Z`))
+  if (SAID.size >= SAID_LIMIT) SAID.clear()
+  SAID.set(key, said)
+  return said
+}
 
 /** `Fri` */
 export const weekdayShort = (day: string): string => format(day, { weekday: "short" })
@@ -102,6 +128,8 @@ export function spanParts(first: string, last?: string): { days: string; year: s
 export const dayFull = (day: string): string => `${format(day, { weekday: "long" })} ${format(day, { day: "numeric", month: "long" })}`
 export const weekdayLong = (day: string): string => format(day, { weekday: "long" })
 export const monthLong = month
+/** `Dec` */
+export const monthShort = (day: string): string => format(day, { month: "short" })
 
 /** `Tue 17`, or `Tue 17, 16:00` for a deadline with a time. */
 export function dueLabel(dueAt: string, dateOnly: boolean, zone: string): string {

@@ -33,21 +33,47 @@ export function unscheduledLine(item: UnscheduledWire): string {
   return item.reason ? `${length} · ${UNPLACED_WHY[item.reason]}` : length
 }
 
-const placeLength = (remaining: number | null): number =>
+const placeLength = (remaining: number | null | undefined): number =>
   Math.min(24 * 60, Math.ceil((remaining ?? DEFAULT_MIN) / BLOCK_STEP) * BLOCK_STEP)
 
-const placeSpec = (item: UnscheduledWire): DragSpec =>
+/** What Place needs of a Todo: how much of it is left to place, `null` when it has no estimate, and `undefined` for one this list does not hold. */
+export type Placeable = Pick<UnscheduledWire, "todoId" | "title"> & { remainingMin?: number | null }
+
+const placeSpec = (item: Placeable): DragSpec =>
   ({ kind: "place", id: item.todoId, todoId: item.todoId, title: item.title, length: placeLength(item.remainingMin), grab: 0 })
 
-interface RowProps { item: UnscheduledWire; sheet: boolean; board: BoardLook; drop: ReturnType<typeof useDrop>["drop"] }
+type Drop = ReturnType<typeof useDrop>["drop"]
+
+interface RowProps { item: UnscheduledWire; sheet: boolean; board: BoardLook; drop: Drop }
 
 const SMALL = "cal-bt cal-bt--quiet cal-bt--sm max-[700px]:!h-11"
+/** In a list that has a button of its own to a row, Place is a pill, as Add estimate is. */
+const PILL = "cal-bt cal-bt--soft cal-bt--sm max-[700px]:!h-11"
 
-function Row({ item, sheet, board, drop }: RowProps) {
+/** The button a Todo with no time is offered: Place, which asks for a time, or Add estimate where it has none to place by. */
+export function PlaceControl({ item, sheet, drop, pill = false }: { item: Placeable; sheet: boolean; drop: Drop; pill?: boolean }) {
+  const size = pill ? PILL : SMALL
   const navigate = useNavigate()
   const { today, now, zone } = useToday()
   const spec = placeSpec(item)
   const offer = firstOffer(zoned(now, zone).minute, today)
+  if (item.remainingMin === null) {
+    return <button type="button" className={size} onClick={() => void navigate(`/todos/${encodeURIComponent(item.todoId)}`)}>Add estimate</button>
+  }
+  return (
+    <Anchored sheet={sheet} label={`Place ${item.title}`} trigger={<button type="button" aria-label={`Place ${item.title}`} className={size}>Place</button>}>
+      {(close) => (
+        <div className="cal cal-pop">
+          <div className="cal-pop__h"><h3>{item.title}</h3></div>
+          <MoveFields today={today} day={offer.day} minute={offer.minute} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
+        </div>
+      )}
+    </Anchored>
+  )
+}
+
+function Row({ item, sheet, board, drop }: RowProps) {
+  const spec = placeSpec(item)
   return (
     <li
       data-testid={`unscheduled-${item.todoId}`}
@@ -60,18 +86,7 @@ function Row({ item, sheet, board, drop }: RowProps) {
       {!sheet && <GripVertical size={14} aria-hidden />}
       <b className="cal-dot" {...boardProps(board)} aria-hidden />
       <span className="cal-li__t" title={item.todoId}>{item.title}<span className="sr-only"> {item.todoId}</span><small>{unscheduledLine(item)}</small></span>
-      {item.remainingMin === null ? (
-        <button type="button" className={SMALL} onClick={() => void navigate(`/todos/${encodeURIComponent(item.todoId)}`)}>Add estimate</button>
-      ) : (
-        <Anchored sheet={sheet} label={`Place ${item.title}`} trigger={<button type="button" aria-label={`Place ${item.title}`} className={SMALL}>Place</button>}>
-          {(close) => (
-            <div className="cal cal-pop">
-              <div className="cal-pop__h"><h3>{item.title}</h3></div>
-              <MoveFields today={today} day={offer.day} minute={offer.minute} action="Place" onMove={(day, minute) => { drop(spec, { day, minute, length: spec.length }); close() }} />
-            </div>
-          )}
-        </Anchored>
-      )}
+      <PlaceControl item={item} sheet={sheet} drop={drop} />
     </li>
   )
 }

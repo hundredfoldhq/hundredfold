@@ -49,9 +49,10 @@ const SERIES = { 'Morning walk': 'ser_morning', 'Evening walk': 'ser_evening', '
 const preview = (day, title, span) => ({
   seriesId: SERIES[title], board: 'personal', date: date(day), start: span ? iso(day, span.start) : null, end: span ? iso(day, span.end) : null, title, private: false,
 })
-/** @param {number} day @param {{ title: string, board: string, time?: string, late?: boolean }} item */
-const deadline = (day, { title, board, time, late }) => ({
+/** @param {number} day @param {{ title: string, board: string, time?: string, late?: boolean, planned?: string }} item */
+const deadline = (day, { title, board, time, late, planned }) => ({
   todoId: idOf(title, board), board, title, dueAt: time ? iso(day, minutes(time)) : `${date(day)}T00:00:00.000Z`, dateOnly: !time, kind: 'soft', state: late ? 'will_miss' : 'on_track',
+  employee: null, nextBlock: planned ? iso(day, minutes(planned.slice(0, 5))) : null,
 })
 
 const CLOSED = new Set(['sat', 'sun'])
@@ -93,6 +94,15 @@ export function calendar(patch = {}) {
       ...day.items.filter((item) => item.kind === 'preview').map((item) => preview(day.n, item.title, item)),
       ...day.anytime.filter((item) => !item.real).map((item) => preview(day.n, item.title)),
     ]),
+    // Past their deadline, whatever days are read. The first fell due in an earlier year, so its date says the year, and has no time planned. The second is planned for Thursday (its block is on that day below); the repeat, a Todo
+    // that has none, is the one row of the Weekly review's Todos (SERIES_REPLY's `weekly review`).
+    overdue: [{
+      todoId: idOf('Renew the office lease', 'personal'), board: 'personal', title: 'Renew the office lease', dueAt: iso(30, 17 * 60, MONTH - 13), dateOnly: false, kind: 'hard', state: 'missed',
+      employee: null, nextBlock: null,
+    }, {
+      todoId: idOf('Send the supplier forms', 'support'), board: 'support', title: 'Send the supplier forms', dueAt: iso(2, 17 * 60), dateOnly: false, kind: 'soft', state: 'missed',
+      employee: null, nextBlock: iso(8, 16 * 60 + 15),
+    }],
     unscheduled: UNSCHEDULED.map(({ title, todo, board, why }) => ({
       todoId: idOf(title, board, todo), board, title, dueAt: null, estimateKind: 'confirmed', remainingMin: why.startsWith('Needs') ? null : 45, reason: why.startsWith('Its sprint') ? 'sprint_not_started' : null,
     })),
@@ -182,3 +192,23 @@ export const todoSchedule = (todoId) => ({
   todoId, owner: '@operator', estimateMin: 345, estimateKind: 'confirmed', progressMin: 70, remainingMin: 275, autoSchedule: true, minChunkMin: null, noChunks: false, dailyCapMin: null,
   scheduleId: null, deadlineKind: 'soft', fixedStart: null, fixedDurationMin: null, deadlineState: 'on_track', riskReason: null, planned: null, repeat: null, version: 1,
 })
+
+/** The Agenda's own days: what it draws that the grid's fortnight does not, an all-day event on Monday the 12th and a repeat that was skipped this morning. */
+export const AGENDA = (() => {
+  const { external: events, blocks, unscheduled } = calendar()
+  // The Weekly review's oldest Todo has no time, so the server lists it as needing some, which is what the repeat's row offers Place for.
+  const review = { todoId: 'MEE-60', board: 'personal', title: 'Weekly review', dueAt: iso(5, 0), estimateKind: 'confirmed', remainingMin: 45, reason: null }
+  const wholeDay = (day, title) => ({ ...external(day, { start: 0, end: 1440, title }), id: `all_${title.length}`, allDay: true, start: iso(day, 0), end: iso(day + 1, 0) })
+  return { external: [...events, wholeDay(12, 'School holiday starts')], blocks, unscheduled: [...unscheduled, review] }
+})()
+
+/** A must-do repeat with two Todos overdue, which is one row of the Agenda's Overdue. */
+export const WEEKLY_REVIEW = {
+  id: 'ser_review', owner: '@operator', board: 'personal', template: { title: 'Weekly review', estimateMin: 45 }, rule: { freq: 'weekly', interval: 1, days: ['sun'] }, fixedTime: null, kind: 'must_do',
+  stackLimit: 3, leadMin: 720, startsOn: date(1), endsOn: null, paused: false, openCount: 2, overdueCount: 2, atRisk: null, problem: null, private: false, nextPeriod: date(11), version: 1,
+  occurrences: [
+    { seriesId: 'ser_review', periodStart: date(4), todoId: 'MEE-60', dueAt: iso(4, 1439), outcome: null, closedAt: null, status: 'backlog' },
+    { seriesId: 'ser_review', periodStart: date(5), todoId: 'MEE-61', dueAt: iso(5, 1439), outcome: null, closedAt: null, status: 'backlog' },
+  ],
+}
+export const AGENDA_SERIES = { ...SERIES_REPLY, series: [...SERIES_REPLY.series, WEEKLY_REVIEW] }

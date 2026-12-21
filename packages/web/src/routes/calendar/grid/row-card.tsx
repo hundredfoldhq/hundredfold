@@ -29,19 +29,22 @@ function Words({ text }: { text: CardText }) {
   )
 }
 
-/** One thing in a list by time, as a phone's week and month give a day: when it starts, its board's dot, and what it is. */
+/** One thing in a list by time, as the Agenda and a phone's month give a day: when it starts, its board's dot, and what it is. */
 export const RowCard = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & {
   text: CardText
   time: string
   now?: string
+  /** What the row says at its end: a list that has room for it says how long the thing takes. */
+  trailing?: string
   picked?: boolean
-}>(function RowCard({ text, time, now, picked, className = "", ...props }, ref) {
+}>(function RowCard({ text, time, now, trailing, picked, className = "", ...props }, ref) {
   return (
     <button ref={ref} type="button" aria-label={cardName(text, time)} data-tone={text.tone} data-now={flag(now)} data-picked={flag(picked)} className={`cal-pl__r ${className}`} {...props}>
       <i>{now ?? time.split("–")[0]}</i>
       {now && <span className="sr-only">Now</span>}
       <b className="cal-dot" {...boardProps(text.board)} data-event={flag(NOT_WORK.has(text.tone))} aria-hidden />
       <Words text={text} />
+      {trailing && <em className="cal-pl__e">{trailing}</em>}
     </button>
   )
 })

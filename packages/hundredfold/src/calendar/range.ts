@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { readConnection } from "./google/connections.js";
 import { armedDispatchOf } from "../work-items/dispatch-schedule.js";
+import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
 import { plannedPreviews } from "./snapshot.js";
 import { placementView, type PlacementView } from "./read.js";
 import { FAIL_REASON_SQL, type CalendarRun } from "./runs/store.js";
@@ -41,7 +42,23 @@ const ON_CALENDAR_SQL = `
   WHERE work_items.status NOT IN ('done', 'cancelled')
     AND ${CALENDAR_OF_TODO_SQL} = ?`;
 
-interface DeadlineRow { todoId: string; title: string; dueAt: string; dateOnly: number; kind: DeadlineKind | null }
+interface DeadlineRow {
+  todoId: string; title: string; dueAt: string; dateOnly: number; kind: DeadlineKind | null;
+  /** The AI employee holding the Todo, when no person is assigned. */
+  employee: string | null;
+}
+
+/** What a deadline row selects: the Todo, when it is due, and who holds it when no person does. */
+const DEADLINE_COLUMNS_SQL = `
+  work_items.id AS todoId, work_items.title AS title, work_items.due_at AS dueAt, ts.deadline_kind AS kind,
+  EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = work_items.id AND p.field = 'due') AS dateOnly,
+  CASE WHEN ${HUMAN_ASSIGNEE_EXPR_SQL} IS NULL THEN work_items.assignee END AS employee`;
+
+/** A deadline as the reply tells it, before its state and when its next block starts are added. */
+const deadlineOf = (row: DeadlineRow) => ({
+  todoId: row.todoId, title: row.title, dueAt: row.dueAt, dateOnly: row.dateOnly === 1,
+  kind: row.kind ?? ("soft" as DeadlineKind), employee: row.employee,
+});
 
 /** A repeat's period end is not a deadline anybody set (series-due.ts): the Todo made with it is listed only if a person changed it. */
 function setByPerson(db: DatabaseType, rows: readonly DeadlineRow[], zone: string): DeadlineRow[] {
@@ -55,8 +72,7 @@ function setByPerson(db: DatabaseType, rows: readonly DeadlineRow[], zone: strin
  */
 function deadlines(db: DatabaseType, owner: string, range: Range, zone: string) {
   const rows = db.prepare(
-    `SELECT work_items.id AS todoId, work_items.title AS title, work_items.due_at AS dueAt, ts.deadline_kind AS kind,
-            EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = work_items.id AND p.field = 'due') AS dateOnly
+    `SELECT ${DEADLINE_COLUMNS_SQL}
      ${ON_CALENDAR_SQL} AND work_items.due_at >= ? AND work_items.due_at < ?
      ORDER BY work_items.due_at, work_items.id`,
   ).all(owner, new Date(range.from - 2 * DAY_MS).toISOString(), new Date(range.to + 2 * DAY_MS).toISOString()) as DeadlineRow[];
@@ -68,10 +84,24 @@ function deadlines(db: DatabaseType, owner: string, range: Range, zone: string) 
       const at = Date.parse(row.dueAt);
       return at >= range.from && at < range.to;
     })
-    .map((row) => ({
-      todoId: row.todoId, title: row.title, dueAt: row.dueAt, dateOnly: row.dateOnly === 1,
-      kind: row.kind ?? ("soft" as DeadlineKind),
-    }));
+    .map(deadlineOf);
+}
+
+/**
+ * Every open Todo on the calendar whose deadline has passed, oldest first, whatever dates were asked for. A timed deadline
+ * is past once its instant is; a date-only one once its day is over in the calendar's zone, so one due today is not. A
+ * repeat's period end is no deadline anybody set, here as in `deadlines`.
+ */
+function overdue(db: DatabaseType, owner: string, zone: string, now: number) {
+  const rows = db.prepare(
+    `SELECT ${DEADLINE_COLUMNS_SQL}
+     ${ON_CALENDAR_SQL} AND work_items.due_at IS NOT NULL AND work_items.due_at < ?
+     ORDER BY work_items.due_at, work_items.id`,
+  ).all(owner, new Date(now + 2 * DAY_MS).toISOString()) as DeadlineRow[];
+  const today = localDate(now, zone);
+  return setByPerson(db, rows, zone)
+    .filter((row) => (row.dateOnly === 1 ? row.dueAt.slice(0, 10) < today : Date.parse(row.dueAt) < now))
+    .map(deadlineOf);
 }
 
 /**
@@ -162,7 +192,8 @@ export function calendarView(db: DatabaseType, owner: string, range: Range, conf
     busy: placed.busy,
     external: placed.external,
     blocks: placed.blocks,
-    deadlines: deadlines(db, owner, range, timeZone).map((row) => ({ ...row, state: placed.states.get(row.todoId) ?? null })),
+    deadlines: deadlines(db, owner, range, timeZone).map((row) => ({ ...row, state: placed.states.get(row.todoId) ?? null, nextBlock: placed.nextBlock.get(row.todoId) ?? null })),
+    overdue: overdue(db, owner, timeZone, now).map((row) => ({ ...row, state: "missed" as const, nextBlock: placed.nextBlock.get(row.todoId) ?? null })),
     previews: previews({ db, owner, config, now }, range, timeZone),
     starts: starts(db, owner, range),
     unscheduled: unscheduled(db, owner, placed),

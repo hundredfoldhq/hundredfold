@@ -215,6 +215,8 @@ describe("what the app really writes", () => {
       "hundredfold-board-show-sub-todos", "hundredfold.chatSendDelivery", "hundredfold:voice-debug",
       // Whether the chat inspector's session tree shows the whole tree or the chat's children: a view choice that names no session.
       "hundredfold-inspector-sessions-scope",
+      // Day, Agenda or Month in the calendar's sidebar: how the person likes to look at any calendar.
+      "hundredfold-calendar-sidebar-view",
       // Which commands the person ran last: command ids name no gateway.
       "hundredfold-command-mru",
       // Drafts are kept under the origin of the gateway they were written for.
