@@ -27,10 +27,13 @@ let server: ServerObject = {};
 let exported: { server?: ServerObject; webhooks?: unknown; background?: unknown } = {};
 const background = new BackgroundRuns();
 let running = 0;
+/** Background runs, counted apart: one that ignores a stop is given up on. */
+let tasks = 0;
+let abandoned = false;
 let draining = false;
 
 function reportDrained(): void {
-  if (draining && running === 0 && channel.idle) post({ type: "drained" });
+  if (draining && running === 0 && (tasks === 0 || abandoned) && channel.idle) post({ type: "drained" });
 }
 
 const channel: RequestChannel = new RequestChannel(post, reportDrained);
@@ -61,14 +64,17 @@ function invoke(fn: string, input: unknown, caller: Caller, ctx: Record<string, 
 
 async function runCall(message: Extract<ToWorker, { type: "call" }>): Promise<void> {
   const { callId, fn, input, caller, settings } = message;
-  running++;
+  const task = caller.kind === "background" ? 1 : 0;
+  tasks += task;
+  running += 1 - task;
   try {
     const ctx = createContext({ channel, server, app: { id: init.appId, dataDir: init.dataDir }, caller, settings });
     post({ type: "result", callId, ok: true, json: encodeResult(await invoke(fn, input, caller, ctx)) });
   } catch (error) {
     post(failure(callId, error));
   } finally {
-    running--;
+    tasks -= task;
+    running -= 1 - task;
     reportDrained();
   }
 }
@@ -92,7 +98,11 @@ port.on("message", (message: ToWorker) => {
   else if (message.type === "reply") channel.settle(message);
   else if (message.type === "shared") applyShared(message.change);
   else if (message.type === "settings") background.update(message.settings);
-  else {
+  else if (message.type === "abandon") {
+    abandoned = true;
+    post({ type: "abandoned" });
+    reportDrained();
+  } else {
     draining = true;
     background.stop();
     reportDrained();

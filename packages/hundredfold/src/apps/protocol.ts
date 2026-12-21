@@ -40,7 +40,9 @@ export type ToWorker =
   /** The app's settings as they are now, for a background task already running. */
   | { type: "settings"; settings: Record<string, unknown> }
   /** Finish what is running, then say `drained`. */
-  | { type: "drain" };
+  | { type: "drain" }
+  /** The background task has had its time to stop: do not wait for it. Answered with `abandoned`. */
+  | { type: "abandon" };
 
 export type FromWorker =
   | { type: "ready" }
@@ -48,4 +50,5 @@ export type FromWorker =
   | { type: "result"; callId: number; ok: true; json: string }
   | { type: "result"; callId: number; ok: false; code: CallErrorCode; message: string; stack?: string }
   | { type: "request"; reqId: number; op: string; args: unknown[] }
-  | { type: "drained" };
+  | { type: "drained" }
+  | { type: "abandoned" };

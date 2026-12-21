@@ -11,7 +11,8 @@ export const HISTORY_CALLS = 100;
 export const HISTORY_MS = 14 * 24 * 60 * 60_000;
 export const HISTORY_BODY_BYTES = 64 * 1024;
 
-const MASKED_HEADERS = new Set(["authorization", "proxy-authorization", "cookie"]);
+/** The Cloudflare Access ones are credentials too: `/mcp` accepts its assertion, and any session may read history. */
+const MASKED_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "cf-access-jwt-assertion", "cf-access-client-secret"]);
 
 export interface WebhookSecret {
   secret: string;

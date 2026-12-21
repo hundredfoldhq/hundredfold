@@ -18,16 +18,25 @@ function taskOf(background: unknown): Task {
   return task as Task;
 }
 
+/** The longest a timer holds; a longer one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** Waits longer than a timer holds are made of several, so `Infinity` waits for the stop. */
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout>;
     const done = () => {
       clearTimeout(timer);
       signal.removeEventListener("abort", done);
       resolve();
     };
-    const timer = setTimeout(done, ms);
+    const wait = (left: number) => {
+      const step = Math.min(left, MAX_TIMER_MS);
+      timer = setTimeout(() => (left > step ? wait(left - step) : done()), step);
+    };
     signal.addEventListener("abort", done, { once: true });
+    wait(ms);
   });
 }
 

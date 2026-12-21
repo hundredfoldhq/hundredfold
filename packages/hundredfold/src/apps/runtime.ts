@@ -169,9 +169,11 @@ export class AppRuntime {
     return builtOf(state)?.description.webhooks.some((hook) => hook.name === name) ?? false;
   }
 
-  /** Run a webhook's handler; its reply as JSON text. */
-  async webhook(id: string, name: string, input: WebhookInput): Promise<string> {
+  /** Run a webhook's handler; its reply as JSON text. `allowed` is asked once any deletion of the data is over: the
+   *  address the call came to may have gone with it. */
+  async webhook(id: string, name: string, input: WebhookInput, allowed: () => boolean): Promise<string> {
     const { state } = await this.running(id);
+    if (!allowed()) throw new AppCallFailure("not-found", `"${id}" has no such webhook address`);
     return this.host.call(this.workerApp(state), { fn: name, input, caller: { kind: "webhook", name }, settings: this.settingsOf(state) });
   }
 
@@ -231,10 +233,18 @@ export class AppRuntime {
         if (this.holds.get(id) === hold) this.holds.delete(id);
       });
     this.holds.set(id, hold);
-    await deletion;
-    // A background task starts again on the emptied data.
-    await hold;
-    if (!this.stopped && this.states.get(id)?.background) await this.state(id);
+    try {
+      await deletion;
+    } finally {
+      await hold;
+      await this.restartBackground(id);
+    }
+  }
+
+  /** A background task stopped for a deletion starts again, on what is left. */
+  private async restartBackground(id: string): Promise<void> {
+    const state = this.states.get(id);
+    if (!this.stopped && state && builtOf(state)?.description.has.background) await this.state(id);
   }
 
   private async running(id: string) {

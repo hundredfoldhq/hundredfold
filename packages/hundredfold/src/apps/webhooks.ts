@@ -1,3 +1,4 @@
+import { logger } from "../shared/logger.js";
 import { ensureSecret, loadSecretValues, pruneCalls } from "./webhook-store.js";
 
 /** What the runtime keeps for webhooks: each declared one's secret, the rate cap, and the daily pruning of history. */
@@ -5,6 +6,15 @@ import { ensureSecret, loadSecretValues, pruneCalls } from "./webhook-store.js";
 export const CALLS_PER_MINUTE = 60;
 const WINDOW_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
+
+/** A database that cannot be written just now must not end the gateway from a timer. */
+function pruneQuietly(): void {
+  try {
+    pruneCalls();
+  } catch (err) {
+    logger.error(`Could not prune webhook history: ${err instanceof Error ? err.message : err}`);
+  }
+}
 
 export class AppWebhooks {
   /** When each app's admitted calls came, for the last minute. Only callers with a right secret reach it, so it holds
@@ -16,8 +26,8 @@ export class AppWebhooks {
 
   start(): void {
     loadSecretValues();
-    pruneCalls();
-    this.daily = setInterval(pruneCalls, DAY_MS);
+    pruneQuietly();
+    this.daily = setInterval(pruneQuietly, DAY_MS);
     this.daily.unref();
   }
 

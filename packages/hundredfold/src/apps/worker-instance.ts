@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { logger } from "../shared/logger.js";
 import { AppCallFailure } from "./call-failure.js";
 import type { Caller, FromWorker, ToWorker, WorkerInit } from "./protocol.js";
 import type { SharedChange, SharedSnapshot } from "./shared-types.js";
@@ -7,6 +8,8 @@ import { crashReason, readMessage, stopped } from "./worker-messages.js";
 /** The gateway's side of one worker: its calls, their deadlines, and how it ends. */
 
 const MAX_OLD_GENERATION_MB = 256;
+/** A worker asked to give up on its background task answers at once unless its thread is stuck. */
+const ABANDON_ANSWER_MS = 1_000;
 
 export interface CallRequest {
   fn: string;
@@ -59,8 +62,10 @@ export class WorkerInstance {
   private markDrained: () => void = () => {};
   private crash = "it exited";
   private exited: Promise<unknown> | null = null;
-  /** A background task that has had its time to stop: the drain no longer waits for it. */
-  private abandoned = false;
+  /** Running since the worker was asked to abandon its task, until it answers. */
+  private unanswered: ReturnType<typeof setTimeout> | undefined;
+  private askedToAbandon = false;
+  private overstayed = false;
   private readonly stopFeed: () => void;
 
   constructor(
@@ -111,7 +116,10 @@ export class WorkerInstance {
   }
 
   update(settings: Record<string, unknown>): void {
-    if (!this.dead) this.post({ type: "settings", settings });
+    // After the calls waiting for the load: one of them carries the settings as they were when it was made.
+    void this.ready.then(() => {
+      if (!this.dead) this.post({ type: "settings", settings });
+    });
   }
 
   /** Let what is running finish, for at most `withinMs`, then end the worker. A background task is asked to stop and
@@ -123,10 +131,12 @@ export class WorkerInstance {
       if (!this.dead) this.post({ type: "drain" });
     });
     let deadline: ReturnType<typeof setTimeout> | undefined;
-    const abandon = setTimeout(() => this.abandonBackground(), Math.min(withinMs, this.options.stopTimeoutMs));
+    const started = Date.now();
+    const abandon = setTimeout(() => this.abandonBackground(), this.options.stopTimeoutMs);
     await Promise.race([this.drained, new Promise<void>((resolve) => (deadline = setTimeout(resolve, withinMs)))]);
     clearTimeout(deadline);
     clearTimeout(abandon);
+    this.noteOverstay(Date.now() - started);
     await this.kill("it was stopped");
   }
 
@@ -136,13 +146,25 @@ export class WorkerInstance {
     await this.exited;
   }
 
-  private abandonBackground(): void {
-    this.abandoned = true;
-    this.releaseIfOnlyBackground();
+  private get taskRunning(): boolean {
+    return [...this.calls.values()].some((call) => call.caller.kind === "background");
   }
 
-  private releaseIfOnlyBackground(): void {
-    if (this.abandoned && [...this.calls.values()].every((call) => call.caller.kind === "background")) this.markDrained();
+  /** The background task has had its time: the worker is asked to drain without it. It still finishes everything else,
+   *  and what that has queued. One that cannot answer, with nothing else running, is ended. */
+  private abandonBackground(): void {
+    if (this.dead || this.askedToAbandon || !this.taskRunning) return;
+    this.askedToAbandon = true;
+    this.post({ type: "abandon" });
+    this.unanswered = setTimeout(() => {
+      if ([...this.calls.values()].every((call) => call.caller.kind === "background")) this.markDrained();
+    }, ABANDON_ANSWER_MS);
+  }
+
+  private noteOverstay(waitedMs: number): void {
+    if (this.dead || this.overstayed || !this.taskRunning) return;
+    this.overstayed = true;
+    logger.warn(`App "${this.appId}" background task did not stop within ${Math.round(waitedMs / 100) / 10} s; ending its worker`);
   }
 
   private post(message: ToWorker): void {
@@ -161,6 +183,7 @@ export class WorkerInstance {
     else if (message.type === "result") this.settle(message);
     else if (message.type === "request") this.hooks.onRequest(this, message.reqId, message.op, message.args);
     else if (message.type === "drained") this.markDrained();
+    else if (message.type === "abandoned") clearTimeout(this.unanswered);
     else this.fail("crash", `it does not load: ${message.message}`, message.stack);
   }
 
@@ -169,7 +192,6 @@ export class WorkerInstance {
     if (!call) return;
     if (message.ok) call.resolve(message.json);
     else call.reject(new AppCallFailure(message.code, message.message, message.stack));
-    this.releaseIfOnlyBackground();
   }
 
   private take(callId: number): PendingCall | undefined {
@@ -198,6 +220,7 @@ export class WorkerInstance {
 
   private end(failure: AppCallFailure): void {
     this.dead = true;
+    clearTimeout(this.unanswered);
     this.stopFeed();
     for (const callId of [...this.calls.keys()]) this.take(callId)!.reject(failure);
     this.markReady();

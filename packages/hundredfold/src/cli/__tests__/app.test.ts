@@ -91,6 +91,17 @@ describe("hundredfold app", () => {
     expect((await run(["door", "webhooks", "--rotate", "ring", "--history", "ring"])).code).toBe(1);
   });
 
+  it("leaves out a call that is pushed out of the history while it is being read", async () => {
+    const { webhooks } = await import("../app-webhooks.js");
+    const out: string[] = [];
+    const request = async (_method: string, tail: string) => {
+      if (tail.endsWith("/calls")) return { status: 200, body: [{ id: "kept" }, { id: "gone" }] };
+      return tail.endsWith("/kept") ? { status: 200, body: { id: "kept" } } : { status: 404, body: { error: "Not found" } };
+    };
+    await webhooks({ id: "door", args: ["--history", "ring", "--json"], out: (text) => void out.push(text), request });
+    expect(JSON.parse(out[0]!)).toEqual([{ id: "kept" }]);
+  });
+
   it("says the same of a disabled app and an unknown one", async () => {
     await run(["disable", "shelf"]);
     for (const word of ["help", "addStep"]) {

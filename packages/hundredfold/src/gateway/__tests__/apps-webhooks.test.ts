@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
 import path from "node:path";
 import { appsDir, home, install, startGateway, TOKEN, writeConfig } from "./apps-api-harness.js";
 
@@ -186,6 +187,23 @@ describe("a webhook call", () => {
   });
 });
 
+describe("a caller that hangs up", () => {
+  it("has its whole request handled all the same", async () => {
+    const id = await app();
+    const hook = await address(id, "printed");
+    const port = Number(new URL(gateway.base).port);
+    const request = `POST ${hook} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 7\r\n\r\n{"n":1}`;
+    for (let n = 0; n < 10; n++) {
+      await new Promise<void>((resolve, reject) => {
+        const socket = net.connect(port, "127.0.0.1", () => socket.end(request, () => resolve()));
+        socket.on("error", reject);
+      });
+    }
+    await expect.poll(async () => (await history(id, "printed")).length, { timeout: 10_000 }).toBe(10);
+    expect(await pushed(id)).toHaveLength(10);
+  });
+});
+
 describe("a miss", () => {
   /** Everything about a reply but when it was sent. */
   const shape = ({ status, headers, body }: Raw) => ({ status, headers: { ...headers, date: undefined }, body: body.toString() });
@@ -215,9 +233,10 @@ describe("a miss", () => {
       offHook,
     ];
     for (const url of misses) expect(shape(await send(url))).toEqual(shape(wrong));
+    // A wrong or unknown address is never read; the right one of a broken app is, and may build it again, but starts nothing.
     expect(builds.count).toBe(before);
     expect(shape(await send(brokenHook))).toEqual(shape(wrong));
-    expect(fs.existsSync(path.join(home, "app-data", off))).toBe(false);
+    for (const unstarted of [off, broken]) expect(fs.existsSync(path.join(home, "app-data", unstarted))).toBe(false);
     expect(await history(id, "printed")).toEqual([]);
   });
 
@@ -267,11 +286,11 @@ describe("the history", () => {
   it("masks Authorization and Cookie, and cuts a body at 64 KB", async () => {
     const id = await app();
     const hook = await address(id, "printed");
-    await send(`${hook}?from=printer`, { headers: { authorization: "Bearer hunter2", cookie: "a=hunter2", "x-sender": "printer" }, chunks: ["é".repeat(40_000)] });
+    await send(`${hook}?from=printer`, { headers: { authorization: "Bearer hunter2", cookie: "a=hunter2", "cf-access-jwt-assertion": "hunter2", "cf-access-client-secret": "hunter2", "x-sender": "printer" }, chunks: ["é".repeat(40_000)] });
     const [summary] = await history(id, "printed");
     expect(Object.keys(summary!).sort()).toEqual(["at", "durationMs", "id", "method", "status"]);
     const call = await wholeCall(id, "printed", summary!.id);
-    expect(call.headers).toMatchObject({ authorization: "[masked]", cookie: "[masked]", "x-sender": "printer" });
+    expect(call.headers).toMatchObject({ authorization: "[masked]", cookie: "[masked]", "cf-access-jwt-assertion": "[masked]", "cf-access-client-secret": "[masked]", "x-sender": "printer" });
     expect(call.query).toEqual({ from: "printer" });
     expect(call.bodyTruncated).toBe(true);
     expect(Buffer.byteLength(call.body)).toBeLessThanOrEqual(64 * 1024);
@@ -352,6 +371,41 @@ describe("the secret", () => {
     request.end("the rest");
     expect(await answered).toBe(404);
     expect(await pushed(id)).toEqual([]);
+  });
+
+  it("answers nothing once a purge has begun, though the purge is still waiting on the app", async () => {
+    const id = await app(`${APP}\nexport const background = { async start() { await new Promise(() => {}) } }`);
+    const old = await address(id, "printed");
+    await send(old);
+    const purge = api("DELETE", `/api/apps/${id}/data`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const late = await send(old);
+    expect((await purge).status).toBe(204);
+    expect(late.status).toBe(404);
+    expect(await history(id, "printed")).toEqual([]);
+    expect(await pushed(id)).toEqual([]);
+  });
+
+  it("is hidden whole before a long line is cut", async () => {
+    const id = await app(`export const webhooks = {
+  async long(req, ctx) { ctx.log(req.body) },
+  async thrown(req) { throw { data: req.body } },
+}`);
+    const long = await address(id, "long");
+    const thrown = await address(id, "thrown");
+    const { configureLogger } = await import("../../shared/logger.js");
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
+    configureLogger({ stdout: true, file: false, level: "debug" });
+    try {
+      // Each secret straddles the place its line used to be cut.
+      await send(long, { chunks: ["x".repeat(8_000 - 20), long.split("/").at(-1)!] });
+      await send(thrown, { chunks: ["x".repeat(470), thrown.split("/").at(-1)!] });
+    } finally {
+      spy.mockRestore();
+    }
+    for (const hook of [long, thrown]) expect(lines.join("\n")).not.toContain(hook.split("/").at(-1)!.slice(0, 12));
+    expect(lines.filter((line) => line.includes("***"))).not.toHaveLength(0);
   });
 
   it("goes with the app's data, so the addresses change", async () => {

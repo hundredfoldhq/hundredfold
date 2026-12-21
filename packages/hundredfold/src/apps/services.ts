@@ -24,13 +24,16 @@ async function spawn(host: Host, request: unknown): Promise<Record<string, unkno
   return Object.fromEntries(SESSION_FIELDS.map((field) => [field, session[field] ?? null]));
 }
 
+const LOG_LIMIT = 8_000;
+
 const NOTICE_LEVELS = ["info", "warning", "error"] as const;
 
 const OPERATIONS: Record<string, Operation> = {
   "storage.get": (id, _host, args) => appStorage(id).get(storageKey(args)),
   "storage.set": (id, _host, args) => appStorage(id).set(storageKey(args), args[1]),
   "storage.delete": (id, _host, args) => appStorage(id).delete(storageKey(args)),
-  log: (id, _host, args) => logger.info(`[app:${id}] ${String(args[0])}`),
+  // Hidden before it is cut: a cut through a secret would leave most of it.
+  log: (id, _host, args) => logger.info(`[app:${id}] ${scrubSecretValues(String(args[0])).slice(0, LOG_LIMIT)}`),
   "host.todos.list": (_id, host, args) => host.todos.list(arg(args)),
   "host.todos.create": (_id, host, args) => host.todos.create(arg(args)),
   "host.todos.comment": (_id, host, args) => host.todos.comment(arg(args), arg(args, 1)),

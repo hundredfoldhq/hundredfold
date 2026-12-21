@@ -127,6 +127,10 @@ describe("commands and webhooks", () => {
     `);
     expect(described.webhooks).toEqual([{ name: "printed", help: "The printer calls this." }, { name: "other", help: "" }]);
     expect(await refusal(`const n = "x"\nexport const webhooks = { [n]: async () => {} }`)).toContain("`webhooks`");
+    // A name is a segment of its address, so it must be one that a path carries as it is.
+    for (const name of ["door/bell", "..", ".", "a b", ""]) {
+      expect(await refusal(`export const webhooks = { ${JSON.stringify(name)}: async () => {} }`)).toContain("webhook name");
+    }
   });
 });
 

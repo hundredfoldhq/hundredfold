@@ -16,7 +16,8 @@ export interface ContextInput {
   settings: Record<string, unknown>;
 }
 
-const LOG_LIMIT = 8_000;
+/** Only a bound on what crosses to the gateway: the line is cut there, after secrets are hidden. */
+const LOG_POST_LIMIT = 64 * 1024;
 const HOST_VERBS: Record<string, readonly string[]> = {
   todos: ["list", "create", "comment"],
   sessions: ["spawn"],
@@ -47,7 +48,7 @@ export function createContext(input: ContextInput): Record<string, unknown> {
     app,
     caller,
     settings,
-    log: (...args: unknown[]) => void channel.send("log", [format(...args).slice(0, LOG_LIMIT)]).catch(ignore),
+    log: (...args: unknown[]) => void channel.send("log", [format(...args).slice(0, LOG_POST_LIMIT)]).catch(ignore),
     storage: {
       get: (key: string) => channel.send("storage.get", [key]),
       // What is measured is what is posted, so an oversize value is never copied to the gateway's thread.

@@ -33,6 +33,7 @@ interface Target {
 
 interface Exchange {
   req: IncomingMessage;
+  reading: Read;
   res: ServerResponse;
   runtime: AppRuntime;
   target: Target;
@@ -66,8 +67,11 @@ function headersOf(req: IncomingMessage): Record<string, string> {
 
 const queryOf = (target: Target) => Object.fromEntries(new URLSearchParams(target.query));
 
-/** The body, counted as it arrives and no further than the cap. Null when the caller went away. */
-function readCapped(req: IncomingMessage): Promise<{ body: Buffer; over: boolean } | null> {
+type Read = Promise<{ body: Buffer; over: boolean } | null>;
+
+/** The body, counted as it arrives and no further than the cap. Null when the caller went away before all of it came.
+ *  Called before anything is awaited: a caller may send and hang up at once, and what nobody was listening for is lost. */
+function readCapped(req: IncomingMessage): Read {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -83,9 +87,8 @@ function readCapped(req: IncomingMessage): Promise<{ body: Buffer; over: boolean
     req.on("data", onData);
     req.on("end", () => done(false));
     req.on("error", () => resolve(null));
-    req.on("close", () => {
-      if (!req.complete) resolve(null);
-    });
+    // After `end` this changes nothing; without one there is no whole body.
+    req.on("close", () => resolve(null));
   });
 }
 
@@ -111,7 +114,9 @@ function record({ req, target, startedAt }: Exchange, outcome: Outcome): void {
 }
 
 function refuse(exchange: Exchange): void {
-  const { res, runtime, target } = exchange;
+  const { req, res, runtime, target } = exchange;
+  // Nothing more of a refused body is kept.
+  req.pause();
   if (runtime.webhooks.noteRefusal(target.app, target.name)) record(exchange, { status: 429, body: Buffer.alloc(0), error: "over 60 calls a minute" });
   res.setHeader("Retry-After", "60");
   sendHookError(res, 429, "Too many calls", true);
@@ -135,7 +140,7 @@ async function run(exchange: Exchange, body: Buffer): Promise<void> {
   const input: WebhookInput = { method: req.method ?? "GET", headers: headersOf(req), query: queryOf(target), body: body.toString("utf8") };
   let reply: WireReply;
   try {
-    reply = JSON.parse(await runtime.webhook(target.app, target.name, input)) as WireReply;
+    reply = JSON.parse(await runtime.webhook(target.app, target.name, input, () => secretMatches(target.app, target.name, target.secret))) as WireReply;
   } catch (error) {
     return fail(exchange, body, error);
   }
@@ -146,10 +151,10 @@ async function run(exchange: Exchange, body: Buffer): Promise<void> {
 
 /** A right secret for an app that is on: count it, read it, and run the handler. */
 async function answer(exchange: Exchange): Promise<void> {
-  const { req, res, runtime, target } = exchange;
+  const { res, runtime, target } = exchange;
   if (!(await runtime.hasWebhook(target.app, target.name))) return miss(res);
   if (!runtime.webhooks.admit(target.app)) return refuse(exchange);
-  const read = await readCapped(req);
+  const read = await exchange.reading;
   if (!read) return void res.destroy();
   // Asked again: a slow upload must not outlive a rotation or a deletion of the data.
   if (!secretMatches(target.app, target.name, target.secret)) return miss(res);
@@ -165,7 +170,7 @@ export async function handleHook(req: IncomingMessage, res: ServerResponse): Pro
     const runtime = appRuntime();
     // The secret first, and the config next: neither reads the app, so a miss builds and starts nothing.
     if (!target || !runtime || !secretMatches(target.app, target.name, target.secret) || !runtime.isOn(target.app)) return miss(res);
-    await answer({ req, res, runtime, target, startedAt });
+    await answer({ req, reading: readCapped(req), res, runtime, target, startedAt });
   } catch (err) {
     logger.error(`Webhook request failed: ${err instanceof Error ? err.message : err}`);
     if (res.headersSent) res.destroy();

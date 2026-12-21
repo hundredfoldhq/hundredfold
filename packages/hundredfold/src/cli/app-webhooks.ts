@@ -63,7 +63,13 @@ async function history(command: WebhooksCommand, name: string, json: boolean): P
   const calls = (await read(command, "GET", `${base(name)}/calls`, namedOr(command, name))) as CallSummary[];
   if (!json) return command.out(calls.length > 0 ? calls.map(line).join("\n") : "no calls yet");
   const whole: CallDetail[] = [];
-  for (const call of calls) whole.push(await read(command, "GET", `${base(name)}/calls/${call.id}`, `call ${call.id} is no longer kept`));
+  for (const call of calls) {
+    const { status, body } = await command.request("GET", `${base(name)}/calls/${call.id}`);
+    // Newer calls push the oldest out while these are read.
+    if (status === 404) continue;
+    if (status !== 200) throw new Error(`${command.id} webhooks: the gateway answered ${status}`);
+    whole.push(body as CallDetail);
+  }
   command.out(JSON.stringify(whole, null, 2));
 }
 

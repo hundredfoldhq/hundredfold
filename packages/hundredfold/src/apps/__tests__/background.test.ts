@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { logger } from "../../shared/logger.js";
 import { decidedAppLists } from "../config.js";
 import { appStorage } from "../storage.js";
 import { runtimeHarness, until } from "./runtime-harness.js";
@@ -232,6 +233,69 @@ export const background = {
     await until(() => starts("bg-purge") === 1 && read("bg-purge", "seen") === "pot");
     expect((await status(h, "bg-purge")).state).toBe("running");
   });
+
+  it("is started again after a purge, even when the app is read while it runs", async () => {
+    const h = harness({ stopTimeoutMs: 300 });
+    h.put("bg-purge-read", { "app.ts": DEAF });
+    await h.runtime.start();
+    await until(() => starts("bg-purge-read") === 1);
+    const deletion = h.runtime.deleteData("bg-purge-read");
+    await wait(50);
+    await h.runtime.list();
+    await deletion;
+    await until(() => starts("bg-purge-read") === 1);
+    expect((await status(h, "bg-purge-read")).state).toBe("running");
+  });
+
+  it("can sleep for longer than a timer holds", async () => {
+    const h = harness();
+    h.put("bg-forever", { "app.ts": counted(`await ctx.sleep(Infinity)`) });
+    h.put("bg-month", { "app.ts": counted(`await ctx.sleep(30 * 24 * 60 * 60_000)`) });
+    await h.runtime.start();
+    await wait(500);
+    for (const id of ["bg-forever", "bg-month"]) expect(await status(h, id)).toEqual({ state: "running", restarts: 0 });
+  });
+
+  it("reads settings saved while its worker was still loading", async () => {
+    const h = harness();
+    h.put("bg-slow", { "app.ts": `await new Promise((resolve) => setTimeout(resolve, 700))\n${TICKING}` });
+    await h.runtime.start();
+    await wait(100);
+    h.config.apps = { ...h.config.apps, settings: { "bg-slow": { name: "pan" } } };
+    await h.runtime.reconcile();
+    await until(() => starts("bg-slow") === 1);
+    await wait(200);
+    expect(read("bg-slow", "seen")).toBe("pan");
+  });
+
+  it("is named in the log when it does not stop in time", async () => {
+    const h = harness({ stopTimeoutMs: 200 });
+    h.put("bg-logged", { "app.ts": DEAF });
+    await h.runtime.start();
+    await until(() => (read<number>("bg-logged", "ticks") ?? 0) > 2);
+    const warn = vi.spyOn(logger, "warn");
+    await h.runtime.decided("bg-logged", false);
+    expect(warn.mock.calls.map(([line]) => line).filter((line) => line.includes("did not stop"))).toEqual([expect.stringContaining('App "bg-logged" background task did not stop within 0.')]);
+    warn.mockRestore();
+  });
+
+  // The drain that replaces a worker must still carry out everything a finished call had queued for the gateway.
+  for (const [writes, task] of [[3, ""], [2_000, ""], [2_000, DEAF]] as const) {
+    it(`keeps ${writes} un-awaited writes through an edit${task ? ", a deaf task running beside them" : ""}`, async () => {
+      const id = `bg-writes-${writes}-${task ? "deaf" : "alone"}`;
+      const h = harness({ stopTimeoutMs: 200, callTimeoutMs: 10_000 });
+      const job = `async job(_input, ctx) { await new Promise((resolve) => setTimeout(resolve, 600)); for (let n = 1; n <= ${writes}; n++) void ctx.storage.set("kept", n) }`;
+      const source = task ? task.replace("async hang() { await new Promise(() => {}) },", job) : `export const server = { ${job} }`;
+      h.put(id, { "app.ts": source });
+      await h.runtime.start();
+      const call = h.call(id, "job");
+      await wait(200);
+      h.put(id, { "app.ts": `${source}\n// edited` });
+      await h.runtime.refresh([id]);
+      await call;
+      await until(() => read(id, "kept") === writes);
+    });
+  }
 
   it("does not start for an app that is off", async () => {
     const h = harness();

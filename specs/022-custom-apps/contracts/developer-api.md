@@ -452,6 +452,7 @@ export const webhooks = {
 - Address (spec FR-038): `POST|GET|PUT|... <gateway>/hooks/<app id>/<webhook name>/<secret>`. Hundredfold
   makes the secret; Settings and `hundredfold app <id> webhooks` show the full address and rotate it. It is answered
   before the login gate and CORS, with any method, `OPTIONS` included.
+- A webhook's name is 1 to 64 of `A-Za-z0-9_-`, since it is a segment of the address; any other is a load error.
 - `ctx.caller` is `{ kind: 'webhook', name }`. The handler has everything a server function has: shared data, storage,
   timers, sessions, host verbs.
 - **What the handler gets** is what the caller sent: `body` and `headers` are not masked or altered, credentials
@@ -486,7 +487,7 @@ the headers left out, not their values, are logged.
 
 | Status | When |
 | --- | --- |
-| 404 | a wrong secret, an unknown or disabled app, an unknown webhook, an app that does not load or is unstable: all the same answer, and none starts a worker or a build |
+| 404 | a wrong secret, an unknown or disabled app, an unknown webhook, an app that does not load or is unstable: all the same answer, and none starts a worker. A wrong or unknown address builds nothing either; the right address of an app that does not load may build it again, as any request for that app does |
 | 413 | a body over 1 MB, counted as it arrives |
 | 429 | past 60 calls a minute for the app, with `Retry-After: 60`; a wrong secret does not count |
 | 500 | the handler threw; the detail goes to the log |
@@ -495,7 +496,8 @@ the headers left out, not their values, are logged.
 
 **History** (spec FR-039): Settings › Apps › the app › Webhooks, or
 `hundredfold app <id> webhooks --history <name> [--json]`. A call with a right secret that reaches the app is kept,
-`Authorization`, `Proxy-Authorization` and `Cookie` masked, the body cut at 64 KB. Of the calls refused by the rate cap,
+`Authorization`, `Proxy-Authorization`, `Cookie`, `Cf-Access-Jwt-Assertion` and `Cf-Access-Client-Secret` masked, the body
+cut at 64 KB. Of the calls refused by the rate cap,
 one a minute for each webhook is kept, without its body, so a flood cannot push out the real calls.
 
 **The secret** is written to no log, notice or history row: where a caller sends it back, it is stored and shown as

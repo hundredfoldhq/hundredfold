@@ -99,7 +99,7 @@ Made on first load of an app that declares the webhook; replaced on rotate.
 | app_id, name | TEXT | |
 | at | INTEGER | epoch ms |
 | method | TEXT | |
-| headers | TEXT | JSON; `Authorization`, `Cookie` masked |
+| headers | TEXT | JSON; `Authorization`, `Proxy-Authorization`, `Cookie`, `Cf-Access-Jwt-Assertion`, `Cf-Access-Client-Secret` masked |
 | query | TEXT | JSON |
 | body | TEXT | first 64 KB; `body_truncated` flag |
 | status | INTEGER | the reply's status |
