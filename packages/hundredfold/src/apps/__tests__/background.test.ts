@@ -297,6 +297,20 @@ export const background = {
     });
   }
 
+  it("is ended soon after a stop when it has its thread stuck and cannot answer", async () => {
+    const h = harness({ stopTimeoutMs: 200 });
+    h.put("bg-stuck", { "app.ts": counted(`await ctx.sleep(50); for (;;) {}`) });
+    await h.runtime.start();
+    await until(() => starts("bg-stuck") === 1);
+    await wait(300);
+    const warn = vi.spyOn(logger, "warn");
+    h.put("bg-stuck", { "app.ts": TICKING });
+    await h.runtime.refresh(["bg-stuck"]);
+    // Far sooner than the 30 s a call on the old worker would be given.
+    await until(() => warn.mock.calls.some(([line]) => line.includes("did not stop")), 5_000);
+    warn.mockRestore();
+  });
+
   it("does not start for an app that is off", async () => {
     const h = harness();
     h.put("bg-disabled", { "app.ts": TICKING });
