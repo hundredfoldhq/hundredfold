@@ -260,12 +260,13 @@ function localServerEnv(
  * servers and plugins. It gets a home and configuration folder of its own, empty, and keeps the usual data folder,
  * where its sign-in is.
  */
-function heldLocalServerEnv(sessionId: string, base: Record<string, string>): Record<string, string> {
+function heldLocalServerEnv(sessionId: string, base: Record<string, string>, configHandle: OpencodeConfigHandle): Record<string, string> {
   const realHome = process.env.HOME ?? os.homedir();
   return heldServerEnvironment(
     base,
     ensureHeldOpencodeDirs(sessionId),
     { data: process.env.XDG_DATA_HOME ?? path.join(realHome, ".local", "share"), cache: process.env.XDG_CACHE_HOME ?? path.join(realHome, ".cache") },
+    configHandle.staged ? configHandle.configPath : undefined,
   );
 }
 
@@ -837,7 +838,7 @@ export class OpencodeServerPool {
     const plugins = spec.held ? [] : localOpencodePlugins(api, processOptions.commandTimeoutMs ?? 0);
     const configHandle = writeOpencodeSessionConfig(spec.resolvedMcp, `${sessionId}.server`, api, plugins, accounts);
     const baseEnv = localServerEnv(sessionId, { ...processOptions, ...(accounts ? { accounts } : {}) }, password, configHandle, accounts);
-    return { configHandle, env: spec.held ? heldLocalServerEnv(sessionId, baseEnv) : baseEnv };
+    return { configHandle, env: spec.held ? heldLocalServerEnv(sessionId, baseEnv, configHandle) : baseEnv };
   }
 
   private async spawnLocal(
