@@ -183,9 +183,8 @@ Key calls, with the reasoning in [research.md](research.md):
 
 ## Phases
 
-Each phase is a child Todo for `marid-senior-developer` on the integration branch `feat/custom-apps` (cut from this spec
-branch), reviewed by `marid-senior-developer-qa`; phase 1 and phase 9 carry principal triggers (new architecture; deletion)
-and go to `marid-principal-developer-qa`. [tasks.md](tasks.md) has the task lists.
+Each phase is one pull request into the integration branch `feat/custom-apps` (cut from this spec branch), reviewed on
+its own; phases 1 and 9 are reviewed at the highest tier (new architecture; deletion). [tasks.md](tasks.md) has the task lists.
 
 | Phase | What | Depends on | Spec |
 |---|---|---|---|
