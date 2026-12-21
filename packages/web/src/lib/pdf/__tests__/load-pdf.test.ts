@@ -29,10 +29,17 @@ vi.mock('@/lib/pdf/range-transport', async (importOriginal) => ({
 
 import { loadPdf } from '@/lib/pdf/load-pdf'
 import { PdfSourceError } from '@/lib/pdf/pdf-failure'
+import { WORKER_PING_TIMEOUT_MS } from '@/lib/pdf/load-pdf'
 
 /** What the next `Worker` does as its script loads: posts its first message (started), fires `error` (could not start), or does neither (still loading). */
 const nextWorker: { start: 'ready' | 'error' | 'silent' } = { start: 'ready' }
 class FakeWorker extends EventTarget {
+  /** A worker that closed itself after it started: it says nothing, ever, and answers no ping. */
+  closed = false
+  postMessage(message: { hundredfoldPing?: number }) {
+    if (this.closed || message.hundredfoldPing === undefined) return
+    queueMicrotask(() => this.dispatchEvent(Object.assign(new Event('message'), { data: { hundredfoldPong: message.hundredfoldPing } })))
+  }
   constructor(readonly url: URL, readonly options: unknown) {
     super()
     const start = nextWorker.start
@@ -202,6 +209,55 @@ describe('opening a document with pdf.js', () => {
       await loadPdf(source, new AbortController().signal, () => {})
       expect(lib.workers.at(-1)).not.toBe(current)
     }
+  })
+
+  it('finds a worker that closed itself after it started, which fires no event, and opens the next PDF on a new one', async () => {
+    await loadPdf(source, new AbortController().signal, () => {})
+    const dead = lib.workers.at(-1)!
+    ;(dead.port as FakeWorker).closed = true
+    const before = lib.workers.length
+    lib.getDocument.mockClear()
+    vi.useFakeTimers()
+    try {
+      const load = loadPdf(source, new AbortController().signal, () => {})
+      await vi.advanceTimersByTimeAsync(WORKER_PING_TIMEOUT_MS - 1)
+      expect(lib.getDocument).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      const opened = await load
+      expect(opened.doc.numPages).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(dead.destroyed).toBe(true)
+    expect(lib.workers).toHaveLength(before + 1)
+    expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
+    // The new one answers, so the open after it is not held up.
+    lib.getDocument.mockClear()
+    await loadPdf(source, new AbortController().signal, () => {})
+    expect(lib.getDocument.mock.calls[0][0].worker).toBe(lib.workers.at(-1))
+    expect(lib.workers).toHaveLength(before + 1)
+  })
+
+  it('ends the load of a PDF whose every worker is deaf as a network failure that Retry can mend, rather than waiting for ever', async () => {
+    await loadPdf(source, new AbortController().signal, () => {})
+    ;(lib.workers.at(-1)!.port as FakeWorker).closed = true
+    const deafTo = vi.spyOn(FakeWorker.prototype, 'postMessage').mockImplementation(() => {})
+    lib.getDocument.mockClear()
+    vi.useFakeTimers()
+    try {
+      const load = loadPdf(source, new AbortController().signal, () => {})
+      load.catch(() => {})
+      await vi.advanceTimersByTimeAsync(WORKER_PING_TIMEOUT_MS * 2)
+      await expect(load).rejects.toMatchObject({ name: 'PdfSourceError', kind: 'network' })
+    } finally {
+      vi.useRealTimers()
+      deafTo.mockRestore()
+    }
+    expect(lib.getDocument).not.toHaveBeenCalled()
+    expect(lib.workers.at(-1)!.destroyed).toBe(true)
+    // Retry: a worker that answers again opens the PDF.
+    const retried = await loadPdf(source, new AbortController().signal, () => {})
+    expect(retried.doc.numPages).toBe(1)
   })
 
   it('does not wait for ever on a worker that has neither started nor failed: an abort ends the load', async () => {

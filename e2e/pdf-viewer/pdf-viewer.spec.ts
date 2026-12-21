@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Page, type Route, type Worker } from '@playwright/test'
 import { CJK_LINES, pdfFixtures, type PdfFixture } from './fixtures'
 
 /**
@@ -145,6 +145,26 @@ for (const size of SIZES) {
       expect(fetched).toBeLessThan(4 * 1024 * 1024)
       expect(served.ranges.length).toBeGreaterThan(0)
       await testInfo.attach('byte-ranges', { body: served.ranges.map((range) => `bytes=${range.begin}-${range.end}`).join('\n'), contentType: 'text/plain' })
+    })
+
+    test('opens the next PDF after the PDF worker has closed itself, which fires no event', async ({ page }) => {
+      const workers: Worker[] = []
+      page.on('worker', (worker) => workers.push(worker))
+      await serve(page, 'pdf-multi', fixtures.multi)
+      await serve(page, 'pdf-rotated', fixtures.rotated)
+      await open(page, 'pdf-multi', 'multi.pdf')
+      await expect(page.getByTestId('gateway-file-pdf-controls')).toContainText('/ 5')
+      await expect.poll(() => liveCanvases(page)).toBeGreaterThan(0)
+      expect(workers.length).toBeGreaterThan(0)
+      for (const worker of workers) await worker.evaluate(() => self.close()).catch(() => {})
+      // Opened in the app, as a tab or a link does it: the page and its worker are not reloaded.
+      await page.evaluate((to) => {
+        history.pushState({}, '', to)
+        dispatchEvent(new PopStateEvent('popstate'))
+      }, `/view?${new URLSearchParams({ src: '/api/files/pdf-rotated', name: 'rotated.pdf' })}`)
+      await expect(page.getByTestId('gateway-file-pdf-controls')).toContainText('/ 4', { timeout: 30_000 })
+      await expect.poll(() => liveCanvases(page)).toBeGreaterThan(0)
+      await expect(page.getByTestId('gateway-file-card-reason')).toHaveCount(0)
     })
 
     test('says a PDF of over 50 MB with a damaged cross-reference is too large, with no Retry, instead of asking for all of it', async ({ page }, testInfo) => {

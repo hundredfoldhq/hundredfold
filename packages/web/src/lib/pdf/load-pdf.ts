@@ -33,6 +33,12 @@ const workerStarts = new WeakMap<PDFWorker, Promise<void>>()
 /** Rejects when a worker that started dies: pdf.js leaves a document being loaded on it waiting for ever. */
 const workerDeaths = new WeakMap<PDFWorker, Promise<never>>()
 const WORKER_STOPPED = "The PDF worker stopped"
+/** Ends the loads waiting on a worker, as a network failure that Retry can mend. */
+const workerKills = new WeakMap<PDFWorker, (error: Error) => void>()
+const workerPorts = new WeakMap<PDFWorker, Worker>()
+/** How long a started worker has to answer a ping before it is taken for gone. */
+export const WORKER_PING_TIMEOUT_MS = 5_000
+let pings = 0
 
 /** The one worker every document shares: a module worker of the app's own origin, so the shell's CSP (`worker-src 'self'`) allows it. */
 function workerOf(lib: PdfJs): PDFWorker {
@@ -54,10 +60,9 @@ function workerOf(lib: PdfJs): PDFWorker {
     const died = new Promise<never>((_, reject) => { die = reject })
     died.catch(() => {})
     workerDeaths.set(worker, died)
-    const gone = () => {
-      dropWorker(worker)
-      die(new Error(WORKER_STOPPED))
-    }
+    workerPorts.set(worker, port)
+    workerKills.set(worker, die)
+    const gone = () => retireWorker(worker)
     port.addEventListener("error", gone)
     port.addEventListener("messageerror", gone)
   }
@@ -131,6 +136,55 @@ function transportFailure(onTransportError: (error: unknown) => void): { failed:
   return { failed, report: (error) => { fail(error); onTransportError(error) } }
 }
 
+/** Drops `worker` and ends every load still waiting on it. */
+function retireWorker(worker: PDFWorker): void {
+  dropWorker(worker)
+  workerKills.get(worker)?.(new Error(WORKER_STOPPED))
+}
+
+/**
+ * Whether the worker answers a ping (`pdf-worker.ts` replies to it). A worker that closes itself after it started fires
+ * no event at all, and pdf.js would wait on it for ever: this is how the next open finds out, before it hands the
+ * worker a document.
+ */
+function answers(port: Worker): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const id = ++pings
+    const done = (alive: boolean) => {
+      clearTimeout(timer)
+      port.removeEventListener("message", onMessage)
+      resolve(alive)
+    }
+    const onMessage = (event: MessageEvent) => {
+      if ((event.data as { hundredfoldPong?: number } | null)?.hundredfoldPong === id) done(true)
+    }
+    const timer = setTimeout(() => done(false), WORKER_PING_TIMEOUT_MS)
+    port.addEventListener("message", onMessage)
+    try {
+      port.postMessage({ hundredfoldPing: id })
+    } catch {
+      done(false)
+    }
+  })
+}
+
+/** The shared worker once it has started and answers; one that does not is dropped and a new one tried, once. */
+async function liveWorker(lib: PdfJs, signal: AbortSignal, aborted: Promise<never>): Promise<PDFWorker> {
+  for (let attempt = 0; ; attempt++) {
+    const worker = workerOf(lib)
+    try {
+      await Promise.race([workerStarts.get(worker), aborted])
+    } catch (error) {
+      if (signal.aborted) throw error
+      dropWorker(worker)
+      throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)
+    }
+    if (await Promise.race([answers(workerPorts.get(worker)!), aborted])) return worker
+    retireWorker(worker)
+    if (attempt > 0) throw new PdfSourceError("network", "The PDF worker does not answer")
+  }
+}
+
 /**
  * Whether a load failed because the worker under it is gone, not because of the file: this module saw it die, pdf.js
  * says so in its own words, or the worker is no longer the shared one (it was dropped, or pdf.js destroyed it).
@@ -141,14 +195,7 @@ function workerLost(worker: PDFWorker, error: unknown): boolean {
 }
 
 async function openDocument(lib: PdfJs, bytes: PdfBytes, signal: AbortSignal, onTransportError: (error: unknown) => void, aborted: Promise<never>): Promise<PdfLoad> {
-  const worker = workerOf(lib)
-  try {
-    await Promise.race([workerStarts.get(worker), aborted])
-  } catch (error) {
-    if (signal.aborted) throw error
-    dropWorker(worker)
-    throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)
-  }
+  const worker = await liveWorker(lib, signal, aborted)
   const { failed, report } = transportFailure(onTransportError)
   const base = dataBase(lib.version)
   const input = bytes.whole
@@ -183,7 +230,7 @@ async function openDocument(lib: PdfJs, bytes: PdfBytes, signal: AbortSignal, on
     // The worker stays when the document is at fault. It goes when the load failed because the worker did: pdf.js says
     // so when it finds the worker destroyed or terminated, and a worker already dropped (it fired `error`) is not shared.
     if (!signal.aborted && workerLost(worker, error)) {
-      dropWorker(worker)
+      retireWorker(worker)
       throw new PdfSourceError("network", error instanceof Error ? error.message : undefined)
     }
     throw error
