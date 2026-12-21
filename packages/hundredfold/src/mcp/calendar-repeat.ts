@@ -45,7 +45,8 @@ function templateText(template: Row): string {
 /** When a repeat's Todos are made, after its rule: at a fixed time, or around a preferred one, or neither, and where its end is. */
 function whenText(series: Row, template: Row): string {
   if (series.fixedTime) return ` at ${String(series.fixedTime)}`;
-  return template.preferredTime ? ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}` : "";
+  if (!template.preferredTime) return "";
+  return template.preferredFlexMin === 1440 ? ` ${flexText(1440)}` : ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}`;
 }
 
 /** One repeat as an agent reads it: its id first, then what it makes and when, then what is wrong with it. */

@@ -220,6 +220,8 @@ describe("the series editor", () => {
     // The row and the line under the title say it as it is chosen.
     expect(within(dialog).getByRole("button", { name: "Repeats, Every Fri" })).toBeTruthy()
     expect(within(dialog).getByTestId("series-summary").textContent).toBe("Repeats every Fri")
+    // A press outside closes the picker: its Save is the next press.
+    fireEvent.pointerDown(document.body)
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     expect(calls.createSeries).toHaveBeenCalledWith(undefined, expect.objectContaining({
@@ -269,6 +271,58 @@ describe("the series editor", () => {
     expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
       fixedTime: null, template: expect.objectContaining({ title: "Walk the dog", preferredTime: "12:30", preferredFlexMin: 60 }),
     }))
+  })
+
+  it("makes one for any time that day with no time of day, and reads it back with no clock", async () => {
+    calls.createSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [])
+    const dialog = await newEditor()
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
+    openRow(dialog, /^Preferred time, None/)
+    fireEvent.click(within(dialog).getByTestId("schedule-preferred-flex-1440"))
+    expect(within(dialog).queryByTestId("schedule-preferred-time")).toBeNull()
+    fireEvent.click(within(dialog).getByTestId("schedule-preferred-save"))
+    expect(within(dialog).getByRole("button", { name: "Preferred time, Any time that day" })).toBeTruthy()
+    expect(within(dialog).getByTestId("series-summary").textContent).not.toMatch(/around|00:00/)
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
+    expect(calls.createSeries).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
+      fixedTime: null, template: expect.objectContaining({ title: "Stretch", preferredTime: "00:00", preferredFlexMin: 1440 }),
+    }))
+  })
+
+  it("takes what was chosen as any time that day when its picker is left, with no time typed", async () => {
+    calls.createSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [])
+    const dialog = await newEditor()
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
+    openRow(dialog, /^Preferred time, None/)
+    fireEvent.click(within(dialog).getByTestId("schedule-preferred-flex-1440"))
+    openRow(dialog, /^Daily cap/)
+    expect(within(dialog).getByRole("button", { name: "Preferred time, Any time that day" })).toBeTruthy()
+  })
+
+  it("puts the editor's own Save out of reach while a picker is open, and gives it back once the picker is closed", async () => {
+    calls.createSeries.mockResolvedValue({ series: seriesFixture() })
+    show(<SidebarDay />, [])
+    const dialog = await newEditor()
+    fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Stretch" } })
+    const save = () => within(dialog).getByRole("button", { name: "Save" }) as HTMLButtonElement
+    expect(save().disabled).toBe(false)
+    expect(save().className).not.toContain("invisible")
+    openRow(dialog, /^Preferred time, None/)
+    expect(save().disabled).toBe(true)
+    expect(save().className).toContain("invisible")
+    fireEvent.click(save())
+    expect(calls.createSeries).not.toHaveBeenCalled()
+    // The picker's own actions are still there and work.
+    expect(within(dialog).getByTestId("schedule-preferred-save")).toBeTruthy()
+    fireEvent.keyDown(within(dialog).getByTestId("schedule-preferred-time"), { key: "Escape" })
+    expect(within(dialog).queryByTestId("schedule-preferred-save")).toBeNull()
+    expect(save().disabled).toBe(false)
+    expect(save().className).not.toContain("invisible")
+    fireEvent.click(save())
+    await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
   })
 
   it("offers a time that is later and not the same, so a second press never saves a repeat twice", () => {
@@ -618,6 +672,11 @@ describe("the series editor", () => {
     const dialog = await openEditor(/Weekly review, repeating\./)
     typeIn(dialog, row, field, text)
     expect(within(dialog).getByTestId(field)).toBeTruthy()
+    // The editor's Save is out of reach while the picker is open; the press that closes it takes what was typed, and the next is Save's.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
+    expect(calls.patchSeries).not.toHaveBeenCalled()
+    fireEvent.pointerDown(document.body)
+    expect(within(dialog).queryByTestId(field)).toBeNull()
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining(sent)))
   })
@@ -636,6 +695,7 @@ describe("the series editor", () => {
     expect((await within(dialog).findByRole("alert")).textContent).toBe(problem)
     expect(calls.patchSeries).not.toHaveBeenCalled()
     typeIn(dialog, row, field, text)
+    fireEvent.pointerDown(save)
     fireEvent.click(save)
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_1", expect.objectContaining(sent)))
   })

@@ -28,7 +28,7 @@ import {
 } from "./request.js";
 import { commitChangeSet } from "./changes.js";
 import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
-import { DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
+import { ANY_TIME_CLOCK, ANY_TIME_FLEX, DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { addDays, GRID_MIN, localDate } from "./time.js";
 
 /** Repeating Todos over HTTP (contracts/calendar-api.md, "Repeating Todos"). */
@@ -169,6 +169,8 @@ function readTemplate(value: unknown, ctx: TemplateContext): SeriesTemplate {
 function preferredOf(template: SeriesTemplate, given: Body): SeriesTemplate {
   const { preferredTime, preferredFlexMin, ...rest } = template;
   if (preferredTime === undefined || preferredTime === null) {
+    // Any time that day needs no time of day: a repeat with none is given the neutral clock.
+    if (given.preferredFlexMin === ANY_TIME_FLEX && preferredTime === undefined) return { ...rest, preferredTime: ANY_TIME_CLOCK, preferredFlexMin: ANY_TIME_FLEX };
     if (typeof given.preferredFlexMin === "number") throw invalid("template.preferredFlexMin needs a template.preferredTime");
     return preferredTime === null ? { ...rest, preferredTime: null } : rest;
   }
@@ -299,7 +301,7 @@ function applyBody(write: Write, series: Series, now: number, base?: SeriesTempl
  * refused, as it is not clear which it means.
  */
 function oneTimeOf(body: Body, series: Series): Series {
-  const preferredSet = isObject(body.template) && typeof body.template.preferredTime === "string";
+  const preferredSet = isObject(body.template) && (typeof body.template.preferredTime === "string" || body.template.preferredFlexMin === ANY_TIME_FLEX);
   const fixedSet = typeof body.fixedTime === "string";
   if (preferredSet && fixedSet) throw invalid("A repeating Todo has a fixed time or a preferred time, not both: send one of them");
   if (series.fixedTime === null || series.template.preferredTime == null) return series;

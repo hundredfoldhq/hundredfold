@@ -41,6 +41,22 @@ describe("setting a preferred time", () => {
     expect(await read(id)).toMatchObject({ preferredFlexMin: 1440 });
   });
 
+  it("takes any time that day with no time of day, keeping the neutral clock that is never shown", async () => {
+    const id = await walk();
+    await schedule(id, { preferredFlexMin: 1440 });
+    expect(await read(id)).toMatchObject({ preferredTime: "00:00", preferredFlexMin: 1440, fixedStart: null });
+    // Moving it to a time of day names one; any time that day again, with none sent, keeps the time it has.
+    await schedule(id, { preferredTime: "12:30", preferredFlexMin: 60 });
+    await schedule(id, { preferredFlexMin: 1440 });
+    expect(await read(id)).toMatchObject({ preferredTime: "12:30", preferredFlexMin: 1440 });
+    // It lets go of a fixed time as any preferred time does.
+    const fixed = await walk({ fixedStart: at("2027-01-05", "10:00"), fixedDurationMin: 30 });
+    await schedule(fixed, { preferredFlexMin: 1440 });
+    expect(await read(fixed)).toMatchObject({ preferredTime: "00:00", preferredFlexMin: 1440, fixedStart: null });
+    // 30 minutes alone still needs a time.
+    expect((await patch(await walk(), { preferredFlexMin: 30 })).status).toBe(400);
+  });
+
   it("is cleared with its flex, and a Todo with none says null for both", async () => {
     const id = await walk({ preferredTime: "12:30", preferredFlexMin: 30 });
     await schedule(id, { preferredTime: null });

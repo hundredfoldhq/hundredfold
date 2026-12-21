@@ -6,6 +6,7 @@
 import { ceilGrid, floorGrid, GRID_MIN, type Calendar, type Hours } from "./free.js"
 import { insert, merge, subtract, within, type Span } from "./intervals.js"
 import type { PlacerDate, PlacerSettings, PlacerTodo } from "./types.js"
+import { ANY_TIME_FLEX } from "../preferred-time.js"
 import { addDays, clockMin, toMin } from "../time.js"
 
 /** A Todo with its times resolved against the owner's zone. */
@@ -49,8 +50,9 @@ export const dailyCapOf = (todo: PlacerTodo): number | null => (todo.dailyCapMin
 /** Auto-scheduled and open, with no fixed time of its own: work the placer would give time. */
 const wantsTime = (todo: PlacerTodo): boolean => todo.autoSchedule && !todo.closed && !todo.fixed
 
+/** Any time that day (1440) is no time of day to aim at: the Todo is placed as one with no preferred time is, and the clock it holds is not read. */
 const preferredOf = (todo: PlacerTodo): Job["preferred"] =>
-  (todo.preferred && !todo.fixed ? { clock: clockMin(todo.preferred.time), flexMin: todo.preferred.flexMin } : null)
+  (todo.preferred && !todo.fixed && todo.preferred.flexMin < ANY_TIME_FLEX ? { clock: clockMin(todo.preferred.time), flexMin: todo.preferred.flexMin } : null)
 
 export function makeJob(calendar: Calendar, todo: PlacerTodo): Job {
   const { settings } = calendar.snapshot
