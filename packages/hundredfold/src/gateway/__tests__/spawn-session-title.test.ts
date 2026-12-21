@@ -59,6 +59,11 @@ describe("naming a chat from its first message", () => {
     expect(startTitleGeneration).not.toHaveBeenCalled();
   });
 
+  it("does not start for a first message that is a raw engine command", async () => {
+    await spawn({ operatorCaller: true, prompt: "/compact" });
+    expect(startTitleGeneration).not.toHaveBeenCalled();
+  });
+
   it("never starts for a chat whose words stay private: a held chat, or a person's own employee", async () => {
     const held = await spawn({ operatorCaller: true, held: { person: "member-1", toolset: "calendar-run", tools: [] } });
     expect(held.ok).toBe(true);

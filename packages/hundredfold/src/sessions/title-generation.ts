@@ -1,7 +1,6 @@
 import type { HundredfoldConfig, SessionTitlesConfig } from "../shared/config-types.js";
 import type { Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
-import { readClaudeOAuthToken } from "../shared/claude-models.js";
 import { openrouterKeyFor } from "../shared/openrouter-key.js";
 import { OPENROUTER_API_URL, OPENROUTER_PROVIDER } from "../shared/openrouter-usage.js";
 import { applyGeneratedTitle } from "./registry.js";
@@ -13,8 +12,9 @@ import { applyGeneratedTitle } from "./registry.js";
  * Nothing here may delay or fail the first reply: the call is started without being awaited, every failure
  * (no provider, no credential, timeout, a refusal, an unusable answer) leaves the title cut from the first
  * message standing, and the write is one compare-and-set against the title the chat was created with, so a
- * rename that lands while the model is thinking wins. The credential is read from the stores the gateway
- * already uses and goes only into the request header.
+ * rename that lands while the model is thinking wins. The credential comes from the environment (`ANTHROPIC_API_KEY`)
+ * or the store the gateway already uses for OpenRouter, and goes only into the request header. A Claude subscription
+ * login is never used: it is for Claude Code, not for a product's own API calls.
  */
 
 export const TITLE_MAX_CHARS = 60;
@@ -25,7 +25,9 @@ const MAX_TIMEOUT_MS = 30_000;
 const MAX_INPUT_CHARS = 2_000;
 const ANTHROPIC_MESSAGES_URL = "https://api.anthropic.com/v1/messages";
 export const DEFAULT_CLAUDE_TITLE_MODEL = "claude-haiku-5-5";
-export const DEFAULT_OPENROUTER_TITLE_MODEL = "anthropic/claude-3.5-haiku";
+export const DEFAULT_OPENROUTER_TITLE_MODEL = "anthropic/claude-haiku-5.5";
+/** Room for the title itself. Not 48: a model that thinks first spends the allowance before it writes. */
+const MAX_OUTPUT_TOKENS = 256;
 const USER_AGENT = "hundredfold-gateway (session titles)";
 
 const INSTRUCTION =
@@ -86,8 +88,6 @@ export function cleanGeneratedTitle(raw: unknown): string | undefined {
 export interface TitleRequestDeps {
   fetch?: typeof fetch;
   env?: NodeJS.ProcessEnv;
-  /** Test seam: the Claude login's access token. */
-  readClaudeToken?: () => Promise<string | undefined>;
   /** Test seam: the OpenRouter key. */
   openrouterKey?: (config: Pick<HundredfoldConfig, "engines">) => string | undefined;
 }
@@ -96,31 +96,28 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** The Anthropic auth headers: an API key from the environment, else the Claude login's access token; undefined when neither exists. */
-async function claudeAuthHeaders(deps: TitleRequestDeps): Promise<Record<string, string> | undefined> {
-  const apiKey = (deps.env ?? process.env).ANTHROPIC_API_KEY?.trim();
-  if (apiKey) return { "x-api-key": apiKey };
-  const oauth = await (deps.readClaudeToken ?? (() => readClaudeOAuthToken()))();
-  return oauth ? { authorization: `Bearer ${oauth}`, "anthropic-beta": "oauth-2025-04-20" } : undefined;
-}
-
 async function claudeTitle(settings: ResolvedTitleConfig, message: string, deps: TitleRequestDeps, signal: AbortSignal): Promise<string | undefined> {
-  const auth = await claudeAuthHeaders(deps);
-  if (!auth) return undefined;
+  const apiKey = (deps.env ?? process.env).ANTHROPIC_API_KEY?.trim();
+  if (!apiKey) return undefined;
   const res = await (deps.fetch ?? fetch)(ANTHROPIC_MESSAGES_URL, {
     method: "POST",
-    headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", "user-agent": USER_AGENT, ...auth },
+    headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", "user-agent": USER_AGENT, "x-api-key": apiKey },
+    // No temperature, top_p or top_k: current Haiku models refuse the values a title would want. Thinking is off so the
+    // allowance goes to the title and not to reasoning.
     body: JSON.stringify({
       model: settings.model,
-      max_tokens: 48,
-      temperature: 0,
+      max_tokens: MAX_OUTPUT_TOKENS,
+      thinking: { type: "disabled" },
       system: INSTRUCTION,
       messages: [{ role: "user", content: message }],
     }),
     signal,
   });
   if (!res.ok) throw new Error(`Anthropic answered ${res.status}`);
-  return cleanGeneratedTitle(claudeText(await res.json()));
+  const body: unknown = await res.json();
+  const title = cleanGeneratedTitle(claudeText(body));
+  if (!title) logger.info(`Session title: Anthropic returned no text (stop_reason ${isRecord(body) ? String(body.stop_reason) : "unknown"})`);
+  return title;
 }
 
 function claudeText(body: unknown): unknown {
@@ -148,8 +145,7 @@ async function openrouterTitle(
     headers: { "content-type": "application/json", authorization: `Bearer ${key}`, "user-agent": USER_AGENT },
     body: JSON.stringify({
       model: settings.model,
-      max_tokens: 48,
-      temperature: 0,
+      max_tokens: MAX_OUTPUT_TOKENS,
       messages: [{ role: "system", content: INSTRUCTION }, { role: "user", content: message }],
     }),
     signal,

@@ -313,6 +313,7 @@ function startFirstTurn(
  */
 function nameFromFirstMessage(context: ApiContext, session: Session, input: FirstMessageInput): void {
   if (input.operatorCaller !== true || input.title || input.parentSessionId || input.provenance) return;
+  if (isRawEngineCommand(session.engine, input.prompt)) return;
   if (isHeldSession(session.id) || employeeStanding(initDb(), session.employee).kind === "personal") return;
   void startTitleGeneration({ session, firstMessage: input.prompt, getConfig: context.getConfig, emit: context.emit });
 }

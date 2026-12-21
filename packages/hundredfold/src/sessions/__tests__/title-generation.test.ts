@@ -38,7 +38,7 @@ function openrouterReply(text: string, status = 200) {
   return vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), { status }));
 }
 
-const claudeDeps = (fetchImpl: ReturnType<typeof vi.fn>) => ({ fetch: fetchImpl as unknown as typeof fetch, env: {}, readClaudeToken: async () => "token-from-store" });
+const claudeDeps = (fetchImpl: ReturnType<typeof vi.fn>) => ({ fetch: fetchImpl as unknown as typeof fetch, env: { ANTHROPIC_API_KEY: "key-from-env" } as NodeJS.ProcessEnv });
 
 describe("cleanGeneratedTitle", () => {
   it("keeps the first line, drops quoting and markdown, and caps the length", () => {
@@ -63,14 +63,43 @@ describe("resolveTitleConfig", () => {
 });
 
 describe("requestSessionTitle: the provider is chosen by config", () => {
-  it("asks Anthropic with the Claude login's token when provider is claude", async () => {
+  it("asks Anthropic with the API key from the environment when provider is claude", async () => {
     const fetchImpl = claudeReply(TITLE);
     const title = await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, claudeDeps(fetchImpl));
     expect(title).toBe(TITLE);
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.anthropic.com/v1/messages");
-    expect((init.headers as Record<string, string>).authorization).toBe("Bearer token-from-store");
-    expect(JSON.parse(init.body as string).model).toBe(gen.DEFAULT_CLAUDE_TITLE_MODEL);
+    const headers = init.headers as Record<string, string>;
+    expect(headers["x-api-key"]).toBe("key-from-env");
+    expect(headers["anthropic-version"]).toBe("2023-06-01");
+    expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain("authorization");
+    expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain("anthropic-beta");
+  });
+
+  it("sends a body the Haiku models accept: the default model id, no sampling parameters, thinking off, room for the title", async () => {
+    const claude = claudeReply(TITLE);
+    await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, claudeDeps(claude));
+    const body = JSON.parse(((claude.mock.calls[0] as unknown as [string, RequestInit])[1]).body as string);
+    expect(body.model).toBe("claude-haiku-5-5");
+    expect(body).not.toHaveProperty("temperature");
+    expect(body).not.toHaveProperty("top_p");
+    expect(body).not.toHaveProperty("top_k");
+    expect(body.thinking).toEqual({ type: "disabled" });
+    expect(body.max_tokens).toBeGreaterThanOrEqual(256);
+    expect(body.messages).toEqual([{ role: "user", content: FIRST }]);
+
+    const router = openrouterReply(TITLE);
+    await gen.requestSessionTitle(config({ provider: "openrouter" }), FIRST, { fetch: router as unknown as typeof fetch, openrouterKey: () => "k" });
+    const routed = JSON.parse(((router.mock.calls[0] as unknown as [string, RequestInit])[1]).body as string);
+    expect(routed.model).toBe("anthropic/claude-haiku-5.5");
+    expect(routed).not.toHaveProperty("temperature");
+    expect(routed.max_tokens).toBeGreaterThanOrEqual(256);
+  });
+
+  it("never sends the Claude login's OAuth token: with no ANTHROPIC_API_KEY nothing is requested", async () => {
+    const fetchImpl = claudeReply(TITLE);
+    expect(await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, env: {} })).toBeUndefined();
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("asks OpenRouter with the stored key when provider is openrouter, with no code change", async () => {
@@ -87,7 +116,7 @@ describe("requestSessionTitle: the provider is chosen by config", () => {
 
   it("makes no request without a credential, and none when titles are off", async () => {
     const fetchImpl = claudeReply(TITLE);
-    expect(await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, env: {}, readClaudeToken: async () => undefined })).toBeUndefined();
+    expect(await gen.requestSessionTitle(config({ provider: "claude" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, env: {} })).toBeUndefined();
     expect(await gen.requestSessionTitle(config({ provider: "openrouter" }), FIRST, { fetch: fetchImpl as unknown as typeof fetch, openrouterKey: () => undefined })).toBeUndefined();
     expect(await gen.requestSessionTitle(config({ provider: "off" }), FIRST, claudeDeps(fetchImpl))).toBeUndefined();
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -136,8 +165,8 @@ describe("startTitleGeneration: the fallback path keeps the first-message name",
     expect(off.after.title).toBe(off.session.title);
     const empty = await run({ provider: "claude" }, claudeDeps(claudeReply("   ")));
     expect(empty.after.title).toBe(empty.session.title);
-    const noToken = await run({ provider: "claude" }, { fetch: claudeReply(TITLE) as unknown as typeof fetch, env: {}, readClaudeToken: async () => undefined });
-    expect(noToken.after.title).toBe(noToken.session.title);
+    const noKey = await run({ provider: "claude" }, { fetch: claudeReply(TITLE) as unknown as typeof fetch, env: {} });
+    expect(noKey.after.title).toBe(noKey.session.title);
   });
 
   it("returns before the model has answered: the first reply never waits on it", async () => {

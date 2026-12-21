@@ -22,16 +22,16 @@ sessions:
 
 | `provider` | Model by default | Credential |
 |---|---|---|
-| `claude` (default) | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` in the gateway's environment, else the access token of the gateway's own Claude login (the same one model discovery reads). |
-| `openrouter` | `anthropic/claude-3.5-haiku` | The OpenRouter key opencode stores for its `openrouter` provider, else `OPENROUTER_API_KEY`. |
+| `claude` (default) | `claude-haiku-5-5` | `ANTHROPIC_API_KEY` in the gateway's environment. Nothing else: a Claude subscription login is for Claude Code and is never used for this call. |
+| `openrouter` | `anthropic/claude-haiku-5.5` | The OpenRouter key opencode stores for its `openrouter` provider, else `OPENROUTER_API_KEY`. |
 | `off` | | Titles stay the cut first-message name. |
 
 Changing `provider` takes effect for the next new chat, with no restart and no code change. No key goes in `config.yaml`: the keys come from the stores above and are sent only in the request header.
 
-The default is `claude` because a gateway that runs Claude Code already has the login it needs, so titles work with no setup, and a gateway without one simply keeps the cut names. If you would rather not spend any allowance on titles, set `provider: off`.
+The default is `claude`, so the setting you need to turn titles on is the key: set `ANTHROPIC_API_KEY` in the gateway's environment. With no key the gateway sends nothing and the cut names stay. If you do not want titles at all, set `provider: off`.
 
 ## What leaves the gateway
 
-The first 2,000 characters of the first message go to the provider you chose, once per chat, and nothing else does. With the default `claude`, that is the same company the chat itself is sent to when the chat runs on Claude Code; `openrouter` is an extra third party you opt into. Held chats and chats with a person's own employee are never sent. `provider: off` sends nothing.
+The first 2,000 characters of the first message go to the provider you chose, once per chat, and nothing else does. Nothing leaves unless you have put an Anthropic API key in the gateway's environment (`claude`) or have an OpenRouter key (`openrouter`); with the default `claude` and no key, nothing is sent. Held chats, chats with a person's own employee, and a first message that is an engine command (`/compact`, `/model ...`) are never sent. `provider: off` sends nothing.
 
-The `claude` provider calls `https://api.anthropic.com/v1/messages` with the gateway's Claude login (an OAuth access token) when no `ANTHROPIC_API_KEY` is set. Anthropic may refuse a subscription login on that endpoint; if it does, the chat keeps its cut name and the gateway log says so. Set `ANTHROPIC_API_KEY`, or use `openrouter`, to be certain titles are generated.
+The `claude` provider calls `https://api.anthropic.com/v1/messages` with `x-api-key`, no sampling parameters and thinking off. It does not use the Claude login that Claude Code runs on: Anthropic's terms keep subscription credentials for Claude Code itself.
