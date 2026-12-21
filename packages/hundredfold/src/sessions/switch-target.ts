@@ -26,7 +26,7 @@ import { metaWithRemoteAccountPin, readRemoteAccountPin, type RemoteAccountPin }
  * target the switch writes, or a coded refusal. Rules (the design's R7):
  * the engine is one the registry knows and, for a session asking, installed where it runs; a
  * profile is a declared LOCAL account, never for a remote employee's session; a department-
- * scoped session stays on claude but may change profile; the model is one the engine offers;
+ * scoped session stays on claude or opencode and may change the Claude profile; the model is one the engine offers;
  * and for a session asking, the target is neither its own nor out of its allowance.
  */
 

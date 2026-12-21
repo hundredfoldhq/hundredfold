@@ -72,7 +72,7 @@ export function scopedEmployeeRefusal(
   if (scopeOf(employee.department) === "open") return null;
   const engine = employee.engine ?? "claude";
   if (!scopedEngineAllowed(engine)) {
-    return `it is in non-open department "${employee.department}", whose agents must use ${SCOPED_ENGINES_PHRASE} (the department's working directory uses Claude's layout), not "${employee.engine}"`;
+    return `it is in non-open department "${employee.department}", whose agents must use ${SCOPED_ENGINES_PHRASE} (the department's working directory uses Claude's layout, which opencode is handed by path), not "${employee.engine}"`;
   }
   const remoteProblem = employee.remoteHost ? scopedRemoteTargetProblem(employee.remoteCwd, remote) : null;
   return remoteProblem ? `it is in non-open department "${employee.department}" and runs on remote host "${employee.remoteHost}", but ${remoteProblem}` : null;
