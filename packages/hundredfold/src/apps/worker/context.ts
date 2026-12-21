@@ -1,6 +1,7 @@
 import { format } from "node:util";
 import type { Caller } from "../protocol.js";
 import type { RequestChannel } from "./channel.js";
+import { ownError } from "./own-error.js";
 
 /** `ctx` as a server function sees it (contract §3). Every verb is a request to the gateway, so every one is a promise. */
 
@@ -61,6 +62,6 @@ export function createContext(input: ContextInput): Record<string, unknown> {
 /** Call one member of the app's `server` object, never anything it inherits. */
 export function runFunction(server: ServerObject, name: string, input: unknown, ctx: Record<string, unknown>): unknown {
   const fn = Object.hasOwn(server, name) ? server[name] : undefined;
-  if (typeof fn !== "function") throw Object.assign(new Error(`there is no server function "${name}"`), { code: "not-found" });
+  if (typeof fn !== "function") throw ownError("not-found", `there is no server function "${name}"`);
   return (fn as (input: unknown, ctx: unknown) => unknown).call(server, input === undefined ? {} : input, ctx);
 }

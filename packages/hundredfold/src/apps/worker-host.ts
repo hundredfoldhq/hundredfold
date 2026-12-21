@@ -92,13 +92,17 @@ export class WorkerHost {
     if (slot) Object.assign(slot, { failures: [], unstable: false });
   }
 
-  async stop(id: string, _reason: StopReason): Promise<void> {
+  /** End every worker of the app. Deleting its data keeps the record of its failures: an unstable app stays unstable
+   *  until it is edited or enabled again (research R3). */
+  async stop(id: string, reason: StopReason): Promise<void> {
     const slot = this.slots.get(id);
     if (!slot) return;
-    this.slots.delete(id);
+    if (reason !== "data-delete") this.slots.delete(id);
     const within = this.options.stopTimeoutMs ?? STOP_TIMEOUT_MS;
-    const workers = [...(slot.current ? [slot.current] : []), ...slot.draining];
-    await Promise.all(workers.map((worker) => worker.drain(within)));
+    const current = slot.current;
+    slot.current = null;
+    if (current) void this.retire(slot, current, within);
+    await Promise.all([...slot.draining].map((worker) => worker.drain(within)));
   }
 
   async stopAll(): Promise<void> {

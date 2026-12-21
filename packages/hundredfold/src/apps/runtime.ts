@@ -60,6 +60,8 @@ export class AppRuntime {
   private reads = 0;
   private readonly recorded = new Map<string, number>();
   private watcher: AppsWatcher | null = null;
+  /** Apps whose data is being deleted: a call made meanwhile waits, so no worker starts on a folder about to go. */
+  private readonly holds = new Map<string, Promise<void>>();
   private stopped = false;
 
   constructor(private readonly options: AppRuntimeOptions) {
@@ -121,7 +123,7 @@ export class AppRuntime {
 
   /** Call a described, non-internal function; its result as JSON text. */
   async call(id: string, fn: string, input: unknown, caller: Caller): Promise<string> {
-    const state = await this.state(id);
+    const state = await this.stateToCall(id);
     // Unknown and disabled answer alike.
     if (!state?.enabled) throw new AppCallFailure("not-found", `no app "${id}" is enabled`);
     const built = builtOf(state);
@@ -156,8 +158,28 @@ export class AppRuntime {
   }
 
   async deleteData(id: string): Promise<void> {
-    await this.host.stop(id, "data-delete");
-    await deleteAppData(id, this.dataDir);
+    const before = this.holds.get(id);
+    const deletion = (async () => {
+      await before;
+      await this.host.stop(id, "data-delete");
+      await deleteAppData(id, this.dataDir);
+    })();
+    const hold = deletion
+      .catch(() => {})
+      .then(() => {
+        if (this.holds.get(id) === hold) this.holds.delete(id);
+      });
+    this.holds.set(id, hold);
+    await deletion;
+  }
+
+  /** The app as read once no deletion of its data is under way. The caller starts its worker before awaiting again. */
+  private async stateToCall(id: string): Promise<AppState | null> {
+    for (;;) {
+      await this.holds.get(id);
+      const state = await this.state(id);
+      if (!this.holds.has(id)) return state;
+    }
   }
 
   /** Files of these apps changed on disk. */

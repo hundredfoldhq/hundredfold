@@ -1,6 +1,7 @@
 import { Worker } from "node:worker_threads";
 import { AppCallFailure } from "./call-failure.js";
 import type { Caller, FromWorker, ToWorker, WorkerInit } from "./protocol.js";
+import { crashReason, readMessage, stopped } from "./worker-messages.js";
 
 /** The gateway's side of one worker: its calls, their deadlines, and how it ends. */
 
@@ -38,10 +39,6 @@ interface PendingCall extends InterruptedCall {
   timer: ReturnType<typeof setTimeout>;
 }
 
-function stopped(why: string): AppCallFailure {
-  return new AppCallFailure("worker-stopped", `the app's worker stopped (${why}); the call was not run again`);
-}
-
 export class WorkerInstance {
   dead = false;
   private readonly worker: Worker;
@@ -49,7 +46,9 @@ export class WorkerInstance {
   private nextCall = 1;
   private readonly ready: Promise<void>;
   private markReady: () => void = () => {};
-  private onDrained: () => void = () => {};
+  /** Settled once the worker has said it has nothing left running, or has ended. */
+  private readonly drained: Promise<void>;
+  private markDrained: () => void = () => {};
   private crash = "it exited";
   private exited: Promise<unknown> | null = null;
 
@@ -60,14 +59,17 @@ export class WorkerInstance {
     this.ready = new Promise((resolve) => {
       this.markReady = resolve;
     });
+    this.drained = new Promise((resolve) => {
+      this.markDrained = resolve;
+    });
     this.worker = new Worker(options.entry, {
       workerData: options.init,
       resourceLimits: { maxOldGenerationSizeMb: MAX_OLD_GENERATION_MB },
       name: `app:${options.init.appId}`,
     });
-    this.worker.on("message", (message: FromWorker) => this.receive(message));
-    this.worker.on("error", (error: Error & { code?: string }) => {
-      this.crash = error.code === "ERR_WORKER_OUT_OF_MEMORY" ? "it ran out of memory" : error.message;
+    this.worker.on("message", (message: unknown) => this.receive(message));
+    this.worker.on("error", (thrown: unknown) => {
+      this.crash = crashReason(thrown);
     });
     this.worker.on("exit", (code) => this.fail("crash", this.crash === "it exited" ? `it exited with code ${code}` : this.crash));
   }
@@ -93,18 +95,15 @@ export class WorkerInstance {
     if (!this.dead) this.post(message);
   }
 
-  /** Let what is running finish, for at most `withinMs`, then end the worker. */
+  /** Let what is running finish, for at most `withinMs`, then end the worker. Safe to ask again, with another limit. */
   async drain(withinMs: number): Promise<void> {
     if (this.dead) return void (await this.exited);
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    await new Promise<void>((resolve) => {
-      this.onDrained = resolve;
-      deadline = setTimeout(resolve, withinMs);
-      // After the calls already waiting for the load, which were queued on `ready` first.
-      void this.ready.then(() => {
-        if (!this.dead) this.post({ type: "drain" });
-      });
+    // After the calls already waiting for the load, which were queued on `ready` first.
+    void this.ready.then(() => {
+      if (!this.dead) this.post({ type: "drain" });
     });
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.drained, new Promise<void>((resolve) => (deadline = setTimeout(resolve, withinMs)))]);
     clearTimeout(deadline);
     await this.kill("it was stopped");
   }
@@ -124,12 +123,13 @@ export class WorkerInstance {
     }
   }
 
-  private receive(message: FromWorker): void {
-    if (this.dead) return;
+  private receive(raw: unknown): void {
+    const message = this.dead ? null : readMessage(raw);
+    if (!message) return;
     if (message.type === "ready") this.markReady();
     else if (message.type === "result") this.settle(message);
     else if (message.type === "request") this.hooks.onRequest(this, message.reqId, message.op, message.args);
-    else if (message.type === "drained") this.onDrained();
+    else if (message.type === "drained") this.markDrained();
     else this.fail("crash", `it does not load: ${message.message}`, message.stack);
   }
 
@@ -168,7 +168,7 @@ export class WorkerInstance {
     this.dead = true;
     for (const callId of [...this.calls.keys()]) this.take(callId)!.reject(failure);
     this.markReady();
-    this.onDrained();
+    this.markDrained();
     this.exited = this.worker.terminate();
   }
 }

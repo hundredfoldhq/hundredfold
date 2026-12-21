@@ -160,15 +160,17 @@ async function dispatch(io: AppCliIo, args: string[]): Promise<number> {
   return 0;
 }
 
-const PROCESS_IO: AppCliIo = {
-  out: (text) => console.log(text),
-  err: (text) => console.error(text),
-  env: process.env,
-  fetch: (input, init) => fetch(input, init),
-};
+function processIo(env: NodeJS.ProcessEnv = process.env): AppCliIo {
+  return {
+    out: (text) => console.log(text),
+    err: (text) => console.error(text),
+    env,
+    fetch: (input, init) => fetch(input, init),
+  };
+}
 
 /** Run one `hundredfold app` command and return its exit code. */
-export async function runApp(args: string[], io: AppCliIo = PROCESS_IO): Promise<number> {
+export async function runApp(args: string[], io: AppCliIo = processIo()): Promise<number> {
   try {
     return await dispatch(io, args);
   } catch (err) {

@@ -1,3 +1,6 @@
+import { logger } from "../shared/logger.js";
+import { describeThrown } from "./thrown.js";
+
 /**
  * Where the gateway takes `ctx` requests from (research R3, R5): a queue per app, served round robin, for a few
  * milliseconds a loop turn. An app that sends faster than the gateway answers delays its own requests, never the loop.
@@ -40,6 +43,11 @@ export class RequestPump {
     this.queues.delete(key);
     const job = queue.shift()!;
     if (queue.length > 0) this.queues.set(key, queue);
-    job();
+    try {
+      job();
+    } catch (error) {
+      // A job answers its own failures; one that still throws is a gateway fault, and must not end the process.
+      logger.error(`An app request failed in the gateway: ${describeThrown(error)}`);
+    }
   }
 }

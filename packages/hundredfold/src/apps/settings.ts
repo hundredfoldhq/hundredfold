@@ -6,8 +6,10 @@ import type { Literal } from "./describe.js";
 export type SettingsSchema = Record<string, Record<string, Literal>>;
 type Values = Record<string, unknown>;
 
-const WHOLE_REFERENCE = /^\$\{.+\}$/;
-const REFERENCE = /^\$(?:\{(.+)\}|([A-Za-z_]\w*))$/;
+/** The one way a stored setting names an environment variable (research R12). Any other text, `$` or not, is the value. */
+const REFERENCE = /^\$\{([A-Za-z_]\w*)\}$/;
+
+const variableOf = (value: unknown) => (typeof value === "string" ? REFERENCE.exec(value)?.[1] : undefined);
 
 function declaredDefaults(schema: SettingsSchema): Values {
   return Object.fromEntries(Object.entries(schema).flatMap(([key, spec]) => (spec.default === undefined ? [] : [[key, spec.default]])));
@@ -17,21 +19,20 @@ function isSecret(schema: SettingsSchema, key: string): boolean {
   return Object.hasOwn(schema, key) && schema[key]!.type === "secret";
 }
 
-/** What the app's code is given: declared defaults under the stored values, environment references expanded. A secret may
- *  be written `$VAR` as elsewhere in config.yaml; other values only as `${VAR}`, since a text may start with a `$`. */
+/** What the app's code is given: declared defaults under the stored values, environment references expanded. */
 export function resolveSettings(schema: SettingsSchema | null, stored: Values): Values {
   const declared = schema ?? {};
   const resolved = Object.entries({ ...declaredDefaults(declared), ...stored }).map(([key, value]) => {
-    const expands = typeof value === "string" && (isSecret(declared, key) || WHOLE_REFERENCE.test(value));
-    return [key, expands ? resolveEnvVar(value) : value] as const;
+    return [key, variableOf(value) ? resolveEnvVar(value as string) : value] as const;
   });
   return Object.fromEntries(resolved.filter(([, value]) => value !== undefined));
 }
 
 function secretState(value: unknown): { set: boolean; envRef?: string } {
   if (value === undefined || value === null || value === "") return { set: false };
-  const reference = typeof value === "string" ? REFERENCE.exec(value) : null;
-  return { set: true, ...(reference ? { envRef: reference[1] ?? reference[2]! } : {}) };
+  // Only the name inside a whole reference is ever shown: any other text may be the secret itself.
+  const envRef = variableOf(value);
+  return { set: true, ...(envRef ? { envRef } : {}) };
 }
 
 /** The values the settings form is drawn from. A secret is only ever whether it is set. */

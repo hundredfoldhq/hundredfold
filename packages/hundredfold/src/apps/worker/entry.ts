@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import { format } from "node:util";
 import { parentPort, workerData } from "node:worker_threads";
-import type { CallErrorCode, FromWorker, ToWorker, WorkerInit } from "../protocol.js";
+import type { FromWorker, ToWorker, WorkerInit } from "../protocol.js";
+import { describeThrown } from "../thrown.js";
 import { RequestChannel } from "./channel.js";
 import { createContext, runFunction, type ServerObject } from "./context.js";
 import { writeAppModules } from "./modules.js";
+import { codeOf } from "./own-error.js";
 import { encodeResult } from "./result.js";
 import { readSdk, SDK_SYMBOL } from "./sdk.js";
 
@@ -28,18 +29,18 @@ function reportDrained(): void {
 
 const channel: RequestChannel = new RequestChannel(post, reportDrained);
 
-const CODES: ReadonlySet<string> = new Set<CallErrorCode>(["not-found", "timeout", "worker-stopped", "backpressure"]);
+/** The stack, for the gateway's log. Reading it must not throw, whatever was thrown. */
+function stackOf(thrown: unknown): { stack?: string } {
+  try {
+    const stack = (thrown as { stack?: unknown } | null | undefined)?.stack;
+    return typeof stack === "string" ? { stack } : {};
+  } catch {
+    return {};
+  }
+}
 
 function failure(callId: number, error: unknown): FromWorker {
-  const { message, stack, code } = (error ?? {}) as { message?: unknown; stack?: unknown; code?: unknown };
-  return {
-    type: "result",
-    callId,
-    ok: false,
-    code: typeof code === "string" && CODES.has(code) ? (code as CallErrorCode) : "failed",
-    message: typeof message === "string" && message ? message : format(error),
-    ...(typeof stack === "string" ? { stack } : {}),
-  };
+  return { type: "result", callId, ok: false, code: codeOf(error), message: describeThrown(error), ...stackOf(error) };
 }
 
 async function runCall(message: Extract<ToWorker, { type: "call" }>): Promise<void> {
@@ -60,7 +61,7 @@ async function runCall(message: Extract<ToWorker, { type: "call" }>): Promise<vo
 let unhandled = 0;
 process.on("unhandledRejection", (reason) => {
   if (++unhandled > 5) return;
-  void channel.send("log", [`unhandled rejection: ${format(reason).slice(0, 2_000)}`]).catch(() => {});
+  void channel.send("log", [`unhandled rejection: ${describeThrown(reason)}`]).catch(() => {});
 });
 
 async function load(): Promise<void> {
@@ -81,8 +82,5 @@ port.on("message", (message: ToWorker) => {
 
 void load().then(
   () => post({ type: "ready" }),
-  (error: unknown) => {
-    const { message, stack } = (error ?? {}) as { message?: string; stack?: string };
-    post({ type: "load-error", message: message ?? format(error), ...(stack ? { stack } : {}) });
-  },
+  (error: unknown) => post({ type: "load-error", message: describeThrown(error), ...stackOf(error) }),
 );

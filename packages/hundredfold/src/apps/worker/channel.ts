@@ -1,4 +1,5 @@
 import { MAX_UNACKED, MAX_WAITING, type FromWorker, type ToWorker } from "../protocol.js";
+import { ownError } from "./own-error.js";
 
 /**
  * The worker's side of `ctx` requests, with the back-pressure of research R3: at most `MAX_UNACKED` are with the gateway
@@ -24,7 +25,7 @@ let refusal: Promise<never> | null = null;
 
 function backpressure(): Promise<never> {
   if (refusal) return refusal;
-  refusal = Promise.reject(Object.assign(new Error(`more than ${MAX_WAITING} requests to the gateway are waiting; await them before sending more`), { code: "backpressure" }));
+  refusal = Promise.reject(ownError("backpressure", `more than ${MAX_WAITING} requests to the gateway are waiting; await them before sending more`));
   // A flood is not awaited, and its rejections must not take the worker down. An awaiting caller still gets the error.
   refusal.catch(() => {});
   return refusal;

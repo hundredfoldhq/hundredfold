@@ -1,6 +1,8 @@
 /**
  * What `@hundredfold/app`, `react` and `react/jsx-runtime` are inside a worker. The page's side is gone from the gateway
- * half, so only shared data and `internal` mean anything here; a name from the page imports as a function that says so.
+ * half, so only shared data and `internal` mean anything here. Top-level code runs in both halves, though: what an app
+ * calls while it defines a component returns something inert, and any other name from the page imports as a function
+ * that says where it runs.
  */
 
 export const SDK_SYMBOL = "hundredfold.app.sdk";
@@ -26,6 +28,27 @@ function handle(kind: keyof typeof SHARED_METHODS, key: string): Record<string, 
 }
 
 const element = (type: unknown, props: unknown, key?: unknown) => ({ type, props, key });
+const nothing = () => null;
+const same = <T>(value: T): T => value;
+
+const HOOKS = ["useCallback", "useContext", "useDeferredValue", "useEffect", "useId", "useImperativeHandle", "useLayoutEffect", "useMemo", "useReducer", "useRef", "useState", "useSyncExternalStore", "useTransition"];
+
+const REACT: Record<string, unknown> = {
+  memo: same,
+  forwardRef: same,
+  lazy: () => nothing,
+  createContext: (defaultValue: unknown) => ({ defaultValue, Provider: nothing, Consumer: nothing }),
+  createElement: element,
+  createRef: () => ({ current: null }),
+  Component: class {},
+  PureComponent: class {},
+  Fragment: "Fragment",
+  StrictMode: "StrictMode",
+  Suspense: "Suspense",
+  ...Object.fromEntries(HOOKS.map((name) => [name, pageOnly(name)])),
+};
+
+const JSX = { jsx: element, jsxs: element, Fragment: "Fragment" };
 
 const MODULES: Record<string, Record<string, unknown>> = {
   "@hundredfold/app": {
@@ -36,9 +59,12 @@ const MODULES: Record<string, Record<string, unknown>> = {
       map: (key: string) => handle("map", key),
     },
     useShared: pageOnly("useShared"),
+    React: REACT,
+    ...JSX,
+    cn: (...classes: unknown[]) => classes.filter((name) => typeof name === "string" && name).join(" "),
   },
-  react: {},
-  "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "Fragment" },
+  react: REACT,
+  "react/jsx-runtime": JSX,
 };
 
 export const SDK_SPECIFIERS: ReadonlySet<string> = new Set(Object.keys(MODULES));

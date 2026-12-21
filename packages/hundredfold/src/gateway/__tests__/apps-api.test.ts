@@ -177,6 +177,12 @@ describe("the files of an app", () => {
     expect((await get("/api/apps/pantry")).body.warnings).toEqual(["icon.svg is larger than 16 KB and is not shown"]);
   });
 
+  it("serves the assets of an app that is itself called assets", async () => {
+    install("assets", { "app.tsx": APP, "assets/label.png": "png-bytes" });
+    await enable("assets");
+    expect((await get("/api/apps/assets/assets/label.png")).text).toBe("png-bytes");
+  });
+
   it("serves assets of known kinds and nothing else of the app", async () => {
     const asset = await get("/api/apps/pantry/assets/label.png");
     expect([asset.status, asset.headers.get("content-type"), asset.text]).toEqual([200, "image/png", "png-bytes"]);
@@ -214,6 +220,14 @@ describe("settings", () => {
     expect([saved.status, saved.body.values]).toEqual([200, { printerPin: { set: true }, copies: 3, loud: true }]);
     expect(savedConfig().apps.settings).toEqual({ pantry: { printerPin: "4417", copies: 3, loud: true } });
     expect((await post("/api/apps/pantry/call/whoami")).body.result.pin).toBe("4417");
+  });
+
+  it("never shows any part of a secret that only looks like a reference", async () => {
+    for (const pin of ["$ecretPassw0rd", "${a}b}", "$PANTRY_PIN"]) {
+      expect((await put("/api/apps/pantry/settings", { values: { printerPin: pin } })).status).toBe(200);
+      expect((await get("/api/apps/pantry/settings")).body.values.printerPin).toEqual({ set: true });
+      expect((await post("/api/apps/pantry/call/whoami", {})).body.result.pin).toBe(pin);
+    }
   });
 
   it("reads a secret written as an environment reference", async () => {
