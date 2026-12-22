@@ -128,12 +128,18 @@ function isInlineDenyConfig(entry: Record<string, unknown>): boolean {
   return effects.length > 0 && effects.every((effect) => effect === "deny");
 }
 
+/** A source with no path, by its settings' names only: their values can hold a key or a header, and a refusal is shown in the chat. */
+function describePathless(entry: Record<string, unknown>): string {
+  const names = Object.keys(record(entry.info) ?? {});
+  return `a configuration with no path (a signed-in OpenCode Console organisation adds one), ${names.length > 0 ? `which sets: ${names.join(", ").slice(0, 200)}` : "which is empty"}`;
+}
+
 function configViolations(body: unknown, expect: ScopedReadbackExpectation): string[] {
   const list = entries(body);
   if (!list) return ["its configuration sources could not be read"];
   return list
     .filter((entry) => !expect.configSources.includes(str(entry.path) ?? "") && !isInlineDenyConfig(entry))
-    .map((entry) => `it loaded configuration from ${str(entry.path) ?? JSON.stringify(entry).slice(0, 300)}`);
+    .map((entry) => (str(entry.path) ? `it loaded configuration from ${str(entry.path)}` : `it loaded ${describePathless(entry)}`));
 }
 
 /** Plugins that are not built in and not staged by Hundredfold. A staged plugin is told by its source's target, exactly. */
@@ -169,17 +175,23 @@ export function scopedReadbackViolations(read: ScopedReadback, expect: ScopedRea
   ];
 }
 
+/** Why a server may not be used: what it loaded, or (`unread`) that it did not say, which a fresh server may. */
+export interface ScopedReadbackFault {
+  reason: string;
+  unread: boolean;
+}
+
 /**
  * Ask the server what it loaded and say why it may not be used, or undefined when it holds to the department's set. Throws
- * nothing: a server that did not answer is refused ("could not be read"), as an answer that was wrong is.
+ * nothing: a server that did not answer may not be used either.
  */
-export async function readBackScopedOpencode(server: V2Endpoint, expect: ScopedReadbackExpectation): Promise<string | undefined> {
+export async function readBackScopedOpencode(server: V2Endpoint, expect: ScopedReadbackExpectation): Promise<ScopedReadbackFault | undefined> {
   try {
     const [mcp, skills, config, plugins] = await Promise.all(["/api/mcp", "/api/skill", "/api/config", "/api/plugin"].map((route) => v2Request(server, "GET", route)));
     const violations = scopedReadbackViolations({ mcp, skills, config, plugins }, expect);
-    return violations.length > 0 ? `${violations.join("; ")}` : undefined;
+    return violations.length > 0 ? { reason: `it loaded something outside the department's set: ${violations.join("; ")}`, unread: false } : undefined;
   } catch (err) {
     logger.warn(`Scoped opencode server: what it loaded could not be read back: ${err instanceof Error ? err.message : String(err)}`);
-    return "what it loaded could not be read back";
+    return { reason: "what it has loaded could not be read back", unread: true };
   }
 }

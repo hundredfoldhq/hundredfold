@@ -115,6 +115,15 @@ describe("scopedReadbackViolations", () => {
     expect(out.join("\n")).toContain("/stage/.opencode");
   });
 
+  it("names a source with no path by its settings, never their values: a refusal is shown in the chat", () => {
+    const org = { type: "document", info: { mcp: { servers: { org: { type: "remote", url: "https://mcp.example.com/k-SECRET", headers: { Authorization: "Bearer SECRET" } } } }, agents: { build: { system: "SECRET" } } } };
+    const out = violations({ config: [...(clean().config as unknown[]), org, { type: "document", info: {} }] });
+    expect(out).toEqual([
+      "it loaded a configuration with no path (a signed-in OpenCode Console organisation adds one), which sets: mcp, agents",
+      "it loaded a configuration with no path (a signed-in OpenCode Console organisation adds one), which is empty",
+    ]);
+  });
+
   it("names a plugin that is not built in and that Hundredfold did not stage", () => {
     expect(violations({ plugins: [...(clean().plugins as unknown[]), { id: "company-plugin", source: { type: "package", target: "file:/srv/company" } }] })).toEqual(['it loaded the plugin "company-plugin", which Hundredfold did not stage']);
   });

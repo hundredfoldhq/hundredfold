@@ -173,7 +173,7 @@ describe.skipIf(process.platform === "win32")("a department-scoped opencode turn
     // The whole of what 2.6 lists for an organisation that has only instructions.
     fs.writeFileSync(late, JSON.stringify([{ type: "document", info: {} }]));
     const second = await engine.run(turn(bin, { prompt: "and again", resumeSessionId: first.sessionId }));
-    expect(second.error).toMatch(/cannot start a turn: .*outside the department's set: it loaded configuration from \{"type":"document","info":\{\}\}/);
+    expect(second.error).toMatch(/cannot start a turn: .*outside the department's set: it loaded a configuration with no path .*, which is empty/);
     expect(server.exited).toBe(true);
     expect(pool.hasServer("scoped-1")).toBe(false);
     expect(verbs(log)).not.toContain("run");
@@ -241,6 +241,98 @@ describe.skipIf(process.platform === "win32")("a department-scoped session's ter
       watching.unsubscribe();
       engine.killAll();
       vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe.skipIf(process.platform === "win32")("a message from the composer of a department-scoped session's terminal", () => {
+  const posted: string[] = [];
+  let slowFirstRead = false;
+
+  /** A terminal on the session's server, with what it shows; `withSession`: a turn has already made the opencode session. */
+  async function terminal(knobs: Record<string, string>, withSession: boolean) {
+    const { bin } = fakeBin({ FAKE_V2_VIEW_ENV_LOG: path.join(tmp(), "view.log"), ...knobs });
+    const { engine, pool } = engineOn();
+    const view = new OpencodeInteractiveEngine(engine, pool, { mode: () => "server", bin: () => bin, resolveMcp: () => MCP });
+    const shown: string[] = [];
+    const watching = view.subscribeWithSnapshot("scoped-1", (data) => shown.push(data.toString()), (event) => shown.push(JSON.stringify(event)));
+    watching.start();
+    if (withSession) expect((await engine.run(turn(bin))).error).toBeUndefined();
+    view.ensureIdleSpawn("scoped-1", { cwd: stage, cols: 200, rows: 30 });
+    await vi.waitFor(() => expect(view.hasWarmPty("scoped-1")).toBe(true), 10_000);
+    const close = (): void => { view.killAll(); watching.unsubscribe(); engine.killAll(); };
+    return { view, server: pool.get("scoped-1")!, screen: () => shown.join(""), close };
+  }
+
+  beforeEach(() => {
+    posted.length = 0;
+    slowFirstRead = false;
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", (async (url, init) => {
+      if (slowFirstRead && String(url).endsWith("/api/config")) {
+        slowFirstRead = false;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      if (init?.method === "POST" && String(url).endsWith("/prompt")) posted.push((JSON.parse(String(init.body)) as { text: string }).text);
+      return await real(url, init);
+    }) as typeof fetch);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([["the first, which is typed into the terminal", false], ["a later one, which is posted", true]])("is not sent once an organisation's configuration has arrived: %s", async (_which, withSession) => {
+    const late = path.join(tmp(), "late.json");
+    const t = await terminal({ FAKE_V2_LATE_CONFIG: late }, withSession);
+    try {
+      posted.length = 0;
+      fs.writeFileSync(late, JSON.stringify([{ type: "document", info: { agents: {} } }]));
+      t.view.writeStdin("scoped-1", "COMPOSER_TEXT");
+      await vi.waitFor(() => expect(t.server.exited).toBe(true), 10_000);
+      await vi.waitFor(() => expect(t.screen()).toContain("could not send the prompt: a department-scoped opencode session cannot use this server"));
+      expect(posted).toEqual([]);
+      expect(t.screen()).not.toContain("COMPOSER_TEXT");
+    } finally {
+      t.close();
+    }
+  });
+
+  it("is typed into the terminal when nothing has arrived and there is no opencode session yet", async () => {
+    const t = await terminal({}, false);
+    try {
+      t.view.writeStdin("scoped-1", "COMPOSER_TEXT");
+      await vi.waitFor(() => expect(t.screen()).toContain("COMPOSER_TEXT"));
+    } finally {
+      t.close();
+    }
+  });
+
+  it("arrives in the order it was typed, however long each read-back takes", async () => {
+    const t = await terminal({}, true);
+    try {
+      posted.length = 0;
+      slowFirstRead = true;
+      for (const text of ["delete the old file", "now recreate it"]) t.view.writeStdin("scoped-1", text);
+      await vi.waitFor(() => expect(posted).toEqual(["delete the old file", "now recreate it"]), 5_000);
+    } finally {
+      t.close();
+    }
+  });
+
+  it("is judged by the skills the department lists now, not those it listed when the server started", async () => {
+    const late = path.join(tmp(), "late.json");
+    const t = await terminal({ FAKE_V2_LATE_SKILLS: late }, true);
+    try {
+      posted.length = 0;
+      fs.writeFileSync(late, JSON.stringify([{ id: "added", path: path.join(stage, ".claude", "skills", "added", "SKILL.md") }]));
+      scope.spec = { ...scope.spec!, skills: ["added"] };
+      t.view.writeStdin("scoped-1", "after adding it");
+      await vi.waitFor(() => expect(posted).toEqual(["after adding it"]), 5_000);
+      expect(t.server.exited).toBe(false);
+      scope.spec = { ...scope.spec!, skills: [] };
+      t.view.writeStdin("scoped-1", "after taking it away");
+      await vi.waitFor(() => expect(t.server.exited).toBe(true), 10_000);
+      expect(posted).toEqual(["after adding it"]);
+    } finally {
+      t.close();
     }
   });
 });

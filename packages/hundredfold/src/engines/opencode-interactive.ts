@@ -87,6 +87,8 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   private lastGeom = new Map<string, { cols: number; rows: number }>();
   /** Composer text waiting for a Hundredfold turn in the session to end. */
   private held = new Map<string, string[]>();
+  /** The last composer message on its way in each session: the next waits for it, so they arrive in the order they were typed. */
+  private sending = new Map<string, Promise<void>>();
   /** Views waiting for a running turn to name its opencode session. */
   private sessionWaiters = new Map<string, Array<() => void>>();
   private streams: PtyStreamManager;
@@ -226,14 +228,15 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   writeStdin(sessionId: string, text: string): void {
     const view = this.views.get(sessionId);
     if (!view) return;
-    if (this.work.isAlive(sessionId)) {
-      const waiting = this.held.get(sessionId) ?? [];
-      waiting.push(text);
-      setCapped(this.held, sessionId, waiting);
-      this.streams.reportError(sessionId, HELD_FOR_TURN_NOTICE);
-      return;
-    }
-    this.send(sessionId, view, text);
+    if (this.work.isAlive(sessionId)) this.holdForTurn(sessionId, text);
+    else this.send(sessionId, view, text);
+  }
+
+  private holdForTurn(sessionId: string, text: string): void {
+    const waiting = this.held.get(sessionId) ?? [];
+    waiting.push(text);
+    setCapped(this.held, sessionId, waiting);
+    this.streams.reportError(sessionId, HELD_FOR_TURN_NOTICE);
   }
 
   private releaseHeld(sessionId: string): void {
@@ -249,13 +252,23 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   }
 
   private send(sessionId: string, view: View, text: string): void {
-    const engineSessionId = view.engineSessionId ?? view.server.engineSessionId;
-    if (engineSessionId) {
-      void this.pool.promptAsync(sessionId, engineSessionId, text).catch((err) => {
-        this.streams.reportError(sessionId, `could not send the prompt: ${err instanceof Error ? err.message : String(err)}`);
+    const sent = (this.sending.get(sessionId) ?? Promise.resolve())
+      .then(() => this.deliver(sessionId, view, text))
+      .catch((err) => this.streams.reportError(sessionId, `could not send the prompt: ${err instanceof Error ? err.message : String(err)}`))
+      .finally(() => {
+        if (this.sending.get(sessionId) === sent) this.sending.delete(sessionId);
       });
-      return;
-    }
+    this.sending.set(sessionId, sent);
+  }
+
+  /** `opened`: the view the message was typed in; a turn may have put another in its place since. */
+  private async deliver(sessionId: string, opened: View, text: string): Promise<void> {
+    await this.pool.readBackBeforeMessage(sessionId, scopedOpencodeSpecFor(sessionId)?.skills);
+    // A turn began while the server was asked, or while an earlier message was on its way.
+    if (this.work.isAlive(sessionId)) return this.holdForTurn(sessionId, text);
+    const view = this.views.get(sessionId) ?? opened;
+    const engineSessionId = view.engineSessionId ?? view.server.engineSessionId;
+    if (engineSessionId) return await this.pool.promptAsync(sessionId, engineSessionId, text);
     // No opencode session yet: type it into the TUI, which will create one.
     view.proc.write(`\x1b[200~${neutralizeForPaste(text)}\x1b[201~\r`);
   }

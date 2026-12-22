@@ -392,7 +392,8 @@ function scopedSpecConfined(spec: OpencodeServerSpec): OpencodeServerSpec {
  * Distinct from a server that merely would not start, because the turn is then refused, never run another way (opencode.ts).
  */
 export class ScopedServerRefusal extends Error {
-  constructor(reason: string) {
+  /** `unread`: the server did not say what it has loaded, as opposed to having loaded something it may not. */
+  constructor(reason: string, readonly unread = false) {
     super(`a department-scoped opencode session cannot use this server: ${reason}`);
     this.name = "ScopedServerRefusal";
   }
@@ -472,6 +473,7 @@ export class OpencodeServerPool {
    *
    * A department-scoped server that is already running is read back again for
    * each turn, and stopped and refused if it has since loaded something else.
+   * One that does not answer is stopped and replaced.
    */
   async acquire(
     sessionId: string,
@@ -555,8 +557,8 @@ export class OpencodeServerPool {
     const fingerprint = serverFingerprint(spec, this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) }), !this.disableSubagents());
     const fits = (server: OpencodeServer) => kind === "view" || server.fingerprint === fingerprint;
     for (;;) {
-      const found = await this.fittingServer(sessionId, fits);
-      if (found) return await this.holdRunning(sessionId, kind, found);
+      const running = await this.holdRunning(sessionId, kind, fits);
+      if (running) return running;
       // Every await in here lets another acquire in, so each one is followed
       // by a fresh look: another start may have begun meanwhile.
       if (this.starting.has(sessionId)) continue;
@@ -577,11 +579,23 @@ export class OpencodeServerPool {
     return this.hold(sessionId, kind, await start);
   }
 
-  /** Hold a server that is already running; a scoped one is read back again for a turn, held first so nothing stops or replaces it meanwhile. */
-  private async holdRunning(sessionId: string, kind: HoldKind, server: OpencodeServer): Promise<OpencodeServer> {
+  /**
+   * Hold the server that is already running, if it fits. A scoped one is read back again for a turn, held first so nothing
+   * stops or replaces it meanwhile; one that does not answer is stopped, for the caller to start another.
+   */
+  private async holdRunning(sessionId: string, kind: HoldKind, fits: (server: OpencodeServer) => boolean): Promise<OpencodeServer | undefined> {
+    const server = await this.fittingServer(sessionId, fits);
+    if (!server) return undefined;
     this.hold(sessionId, kind, server);
-    if (kind === "turn") await this.readBackScopedAgain(sessionId, server);
-    return server;
+    if (kind === "view") return server;
+    try {
+      await this.readBackScoped(server);
+      return server;
+    } catch (err) {
+      await this.stopRefused(sessionId, server);
+      if (err instanceof ScopedServerRefusal && err.unread) return undefined;
+      throw err;
+    }
   }
 
   /** The session's server, once any start in flight has finished, if it fits. */
@@ -684,11 +698,27 @@ export class OpencodeServerPool {
       m.info?.role === "assistant" && m.info.parentID === target.userMessageId && !m.info.time?.completed && !m.info.error);
   }
 
-  /** Send a prompt into an opencode session without waiting for the answer. */
+  /**
+   * Before a message typed in the terminal's composer: a scoped session's server is read back, against the skills the
+   * department lists now (the server takes one added to the stage directory while it runs; its rules keep it from the model
+   * until a turn starts a new server). Throws when the message may not be sent. A server that loaded something else is
+   * stopped; one that did not answer is left, for the next message to ask again.
+   */
+  async readBackBeforeMessage(sessionId: string, skills?: readonly string[]): Promise<void> {
+    const server = this.get(sessionId);
+    if (!server) throw new Error("no opencode server for this session");
+    try {
+      await this.readBackScoped(server, skills);
+    } catch (err) {
+      if (!(err instanceof ScopedServerRefusal && err.unread)) await this.stopRefused(sessionId, server);
+      throw err;
+    }
+  }
+
+  /** Send a prompt into an opencode session without waiting for the answer. The caller has read a scoped server back ({@link readBackBeforeMessage}). */
   async promptAsync(sessionId: string, engineSessionId: string, text: string): Promise<void> {
     const server = this.get(sessionId);
     if (!server) throw new Error("no opencode server for this session");
-    await this.readBackScopedAgain(sessionId, server);
     if (server.api === 2) return await v2Prompt(server, engineSessionId, text);
     await this.request(server, `/session/${encodeURIComponent(engineSessionId)}/prompt_async`, {
       method: "POST",
@@ -835,30 +865,25 @@ export class OpencodeServerPool {
     }
   }
 
-  /** Before a scoped server is used: what it loaded must be the department's set, or the server is stopped and refused (opencode-scoped-readback.ts). */
-  private async readBackScoped(server: OpencodeServer): Promise<void> {
+  /**
+   * What a scoped server has loaded must be the department's set, or this throws (opencode-scoped-readback.ts). Asked at its
+   * start and again before each turn and composer message: OpenCode 2.6 asks the signed-in Console organisation for its
+   * configuration again every few minutes, so what the server loaded at its start says nothing of what it holds now. What
+   * arrives while a turn is running is found before the next one, not in that turn. `skills`: the department's, when they
+   * may have changed since the server was started.
+   */
+  private async readBackScoped(server: OpencodeServer, skills?: readonly string[]): Promise<void> {
     if (!server.scoped) return;
-    const problem = await readBackScopedOpencode(server, server.scoped.expect);
-    if (problem) {
-      logger.warn(`opencode server for session ${server.sessionId} refused: ${problem}`);
-      throw new ScopedServerRefusal(`it loaded something outside the department's set: ${problem}`);
-    }
+    const { expect } = server.scoped;
+    const fault = await readBackScopedOpencode(server, skills ? { ...expect, skills } : expect);
+    if (!fault) return;
+    logger.warn(`opencode server for session ${server.sessionId} refused: ${fault.reason}`);
+    throw new ScopedServerRefusal(fault.reason, fault.unread);
   }
 
-  /**
-   * The read-back of a scoped server that is already running, before it is sent another message. OpenCode 2.6 asks the
-   * signed-in Console organisation for its configuration again every few minutes, so what the server loaded at its start
-   * says nothing of what it holds now. What arrives while a turn is running is found before the next one, not in that turn.
-   * A refused server is stopped, which drops every hold on it.
-   */
-  private async readBackScopedAgain(sessionId: string, server: OpencodeServer): Promise<void> {
-    try {
-      await this.readBackScoped(server);
-    } catch (err) {
-      // Stopped and replaced meanwhile: the session's present server is not the one that was asked.
-      if (this.servers.get(sessionId) === server) await this.stop(sessionId);
-      throw err;
-    }
+  /** Stop a server that may not be used, which drops every hold on it, unless the session has another by now. */
+  private async stopRefused(sessionId: string, server: OpencodeServer): Promise<void> {
+    if (this.servers.get(sessionId) === server) await this.stop(sessionId);
   }
 
   /**
