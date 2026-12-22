@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import CityLife from './CityLife.vue'
-import { life, lights, painting, picture, screenshot, strips, tubes, type Box, type Floor } from './city'
+import CityLoop from './CityLoop.vue'
+import { loop, loops, painting, picture, screenshot, strips, tubes, type Box, type Floor } from './city'
 
 const props = defineProps<{ id: string; height: number; floor?: Floor; label?: string }>()
 
@@ -23,7 +23,8 @@ const cropped = ({ crop, phone }: Floor['shot']) => ({ '--cx': crop[0], '--cy': 
 
 <template>
   <section :id="props.id" ref="root" class="floor" :class="[`floor-${props.id}`, { near }]" :style="{ '--floor': props.height }" :aria-labelledby="props.label ?? `${props.id}-title`">
-    <picture class="painting">
+    <div class="painting">
+    <picture>
       <source v-if="painting(props.id, 'phone')" media="(max-width: 1099px)" :srcset="painting(props.id, 'phone')" :width="strips[props.id][0]" :height="strips[props.id][1]" />
       <img
         :src="painting(props.id, 1440)"
@@ -36,9 +37,10 @@ const cropped = ({ crop, phone }: Floor['shot']) => ({ '--cx': crop[0], '--cy': 
         alt=""
       />
     </picture>
-    <span v-for="(l, i) in lights[props.id]" :key="i" class="at glow" :style="{ ...at(l.box), '--c': l.glow, '--t': `${l.seconds}s`, '--d': `${-1.7 * i}s` }" aria-hidden="true" />
+    <CityLoop v-if="loop(`${props.id}-phone`)" class="phone-loop" :src="loop(`${props.id}-phone`)" />
+    </div>
+    <CityLoop v-for="l in loops[props.id]" :key="l.name" class="at" :src="loop(l.name)" :style="at(l.box)" />
     <span v-for="(box, i) in tubes[props.id]" :key="`t${i}`" class="at tube" :style="at(box)" aria-hidden="true"><i :style="{ backgroundImage: `url(${picture('parcel')})` }" /></span>
-    <CityLife v-if="life[props.id]" :walkers="life[props.id]" />
     <template v-if="props.floor">
       <div class="at wall" :style="at(props.floor.wall)">
         <h2 :id="`${props.id}-title`">{{ props.floor.title }}</h2>

@@ -1,24 +1,17 @@
 <script setup lang="ts">
 import { withBase } from 'vitepress'
-import { onBeforeUnmount, onMounted, provide, ref } from 'vue'
+import { onMounted, provide, ref } from 'vue'
 import CityClip from './CityClip.vue'
 import CityFloor from './CityFloor.vue'
-import CitySky from './CitySky.vue'
+import CityLoop from './CityLoop.vue'
 import CityStart from './CityStart.vue'
-import { board, calendar, decide, directory, engines, night, phones, plaques, room, screenshot, team, workspace, type Box } from './city'
+import { board, calendar, decide, directory, engines, loop, night, painting, phones, plaques, room, screenshot, team, workspace, type Box } from './city'
 
 const at = ([x, y, w, h]: Box) => ({ '--x': x, '--y': y, '--w': w, '--h': h })
-// Everything that moves can be paused, and the opening rests once it is scrolled away.
+// Everything that moves can be paused, and starts paused for people who ask for less motion.
 const resting = ref(false)
 provide('resting', resting)
-const opening = ref<HTMLElement>()
-const near = ref(true)
-let seen: IntersectionObserver | undefined
-onMounted(() => {
-  seen = new IntersectionObserver(([entry]) => (near.value = entry.isIntersecting))
-  if (opening.value) seen.observe(opening.value)
-})
-onBeforeUnmount(() => seen?.disconnect())
+onMounted(() => (resting.value = matchMedia('(prefers-reduced-motion: reduce)').matches))
 const REPO = 'https://github.com/hundredfoldhq/hundredfold'
 </script>
 
@@ -35,9 +28,16 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
     </header>
 
     <main>
-      <section id="sky" ref="opening" class="floor opening" :class="{ near }" :style="{ '--floor': 900 }" aria-labelledby="hero-title">
-        <CitySky />
-        <div class="at hero-text" :style="at([240, 96, 960, 330])">
+      <section id="sky" class="floor opening" :style="{ '--floor': 900 }" aria-labelledby="hero-title">
+        <div class="scene" aria-hidden="true">
+          <picture>
+            <source media="(max-width: 1099px)" :srcset="painting('opening', 'phone')" width="960" height="800" />
+            <img :src="painting('opening', 1440)" :srcset="`${painting('opening', 1440)} 1440w, ${painting('opening', 2160)} 2160w`" sizes="100vw" width="1440" height="900" fetchpriority="high" alt="" />
+          </picture>
+          <CityLoop class="wide-loop" :src="loop('opening')" />
+          <CityLoop class="phone-loop" :src="loop('opening-phone')" />
+        </div>
+        <div class="hero-text">
           <h1 id="hero-title">Run your AI agents as&nbsp;a&nbsp;company.</h1>
           <p>Named agents, one shared board, and work that carries on without you. Hundredfold runs the agent tools you already use.</p>
           <CityStart />
@@ -90,7 +90,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
           <p>Leave the night shift running, and come back to finished work and a short list of questions.</p>
         </div>
         <div v-for="n in night" :key="n.title" class="at wall duty" :style="at([n.x, 612, 308, 240])">
-          <img class="room" :src="room(n.room)" :width="n.size[0]" :height="n.size[1]" alt="" loading="lazy" decoding="async" />
+          <div class="room"><img :src="room(n.room)" :width="n.size[0]" :height="n.size[1]" alt="" loading="lazy" decoding="async" /><CityLoop class="phone-loop" :src="loop(n.room)" /></div>
           <h3>{{ n.title }}</h3>
           <p>{{ n.body }}</p>
           <p class="links"><a :href="withBase(n.link[1])">{{ n.link[0] }}</a></p>
@@ -123,9 +123,8 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
     </main>
   </div>
   <!-- Outside .city, so that it stays on screen all the way down. -->
-  <button type="button" class="motion-toggle" :aria-label="resting ? 'Play the city' : 'Pause the city'" @click="resting = !resting">
-    <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path :d="resting ? 'M4 2v12l10-6z' : 'M3 2h4v12H3zM9 2h4v12H9z'" /></svg>
-    <span>{{ resting ? 'Play the city' : 'Pause the city' }}</span>
+  <button type="button" class="motion-toggle" :aria-label="resting ? 'Play the city' : 'Pause the city'" :title="resting ? 'Play the city' : 'Pause the city'" @click="resting = !resting">
+    <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path :d="resting ? 'M4 2v12l10-6z' : 'M3 2h4v12H3zM9 2h4v12H9z'" /></svg>
   </button>
   </div>
 </template>

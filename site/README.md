@@ -13,9 +13,13 @@ pnpm site:preview   # serve the build
 - **Landing page:** one tall painting of a city, cut into floors, with a feature on each floor.
   - The words, links and positions are in `.vitepress/theme/city.ts`. Positions are pixels on a 1440-wide page and match the
     gaps in the painting, so a repainted floor needs its numbers checked. `CityPage.vue` puts the floors in order.
-  - The paintings are in `site/art`: two widths of each floor for 1100px and up, and a `-phone` strip for anything narrower.
-    They were made with an image model. The robots, drones, airship and train are sprites rendered in Blender, and
-    `city.css` moves them. "Pause the city" stops all of it and the clip. With the reduced-motion setting nothing moves until the reader plays the clip.
+  - The paintings are in `site/art`, made with an image model: two widths of each floor for 1100px and up, and a `-phone`
+    crop for anything narrower.
+  - Each `loop-*.webm` is a panel of that painting, laid exactly over it, so its box in `loops` has to match the panel it
+    was made from. The rooms never move. The agents are jointed cut-outs that act in them, and the leaves turn on their own
+    stems. Each still shows its loop's first frame. A panel's outer edge never moves, which keeps the join out of sight.
+  - A loop is fetched as it comes near and plays only on screen. The pause button stops them all, the parcels in the tubes and the clip.
+    With the reduced-motion setting the page shows the stills until the reader presses play.
   - The pictures in the windows are real screenshots, from `assets/screenshots`.
 - **Navigation:** the `sidebar` in `.vitepress/config.mts`. A new page in `docs/` is published
   automatically, but only appears in the sidebar once you add it there.

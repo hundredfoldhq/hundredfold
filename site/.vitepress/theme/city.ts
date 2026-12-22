@@ -8,11 +8,75 @@ export type Link = readonly [text: string, page: string]
 
 export const painting = (floor: string, size: 1440 | 2160 | 'phone') => art[`../../art/${floor}-${size}.webp`]
 /** Size of each phone strip, so the page holds its place while they load. */
-export const strips: Record<string, readonly [w: number, h: number]> = { board: [880, 480], calendar: [1000, 480], decide: [1040, 540], engines: [1040, 512], ground: [1080, 733], lobby: [1040, 660], reach: [670, 400], team: [960, 540], workspace: [940, 430] }
-export const layer = (name: string, size: 1440 | 2160) => art[`../../art/sky-${name}-${size}.webp`]
+export const strips: Record<string, readonly [w: number, h: number]> = { board: [720, 368], decide: [720, 388], team: [720, 392], calendar: [720, 384], engines: [720, 410], workspace: [720, 378], reach: [720, 376], lobby: [720, 390], ground: [720, 528] }
 export const picture = (name: string) => art[`../../art/${name}.webp`]
 export const room = (name: string) => art[`../../art/${name}.webp`]
 export const screenshot = (file: string) => shots[`../../../assets/screenshots/${file}`]
+
+/** The parts of each floor that move: loops made from the painting itself, laid exactly over it. */
+const clips = import.meta.glob<string>('../../art/loop-*.webm', { eager: true, import: 'default', query: '?url' })
+export const loop = (name: string) => clips[`../../art/loop-${name}.webm`]
+export const loops: Record<string, readonly { name: string; box: Box }[]> = {
+  hero: [
+    { name: 'hero-l', box: [0, 0, 269.33, 400] },
+    { name: 'hero-r', box: [1152, 0, 224, 413.33] },
+  ],
+  board: [
+    { name: 'board-top', box: [0, 0, 1440, 326.67] },
+    { name: 'board-belt', box: [0, 846.67, 1440, 279.33] },
+  ],
+  decide: [
+    { name: 'decide-top', box: [0, 0, 1440, 300] },
+    { name: 'dec-r', box: [1384, 300, 56, 400] },
+    { name: 'decide-low', box: [0, 860, 1440, 298] },
+  ],
+  team: [
+    { name: 'team-top', box: [0, 0, 1440, 73.33] },
+    { name: 'team-l', box: [40, 73.33, 180, 693.33] },
+    { name: 'team-r', box: [1220, 73.33, 173.33, 693.33] },
+    { name: 'team-rooms', box: [0, 766.67, 1440, 333.33] },
+  ],
+  calendar: [
+    { name: 'orrery', box: [0, 0, 1440, 320] },
+    { name: 'cal-l', box: [38.67, 320, 69.33, 520] },
+    { name: 'cal-r', box: [1370.67, 320, 69.33, 520] },
+    { name: 'garden', box: [0, 840, 1440, 302] },
+  ],
+  engines: [
+    { name: 'engines-top', box: [0, 0, 1440, 86.67] },
+    { name: 'eng-l', box: [38.67, 86.67, 61.33, 493.33] },
+    { name: 'eng-r', box: [1306.67, 86.67, 133.33, 493.33] },
+    { name: 'engines', box: [0, 580, 1440, 564] },
+  ],
+  workspace: [
+    { name: 'desks', box: [0, 0, 1440, 300] },
+    { name: 'workshop', box: [0, 900, 1440, 260] },
+  ],
+  reach: [
+    { name: 'reach-top', box: [0, 0, 1440, 113.33] },
+    { name: 'reach-l', box: [0, 320, 320, 646.67] },
+    { name: 'reach-r', box: [1100, 320, 340, 646.67] },
+    { name: 'station', box: [320, 797.33, 780, 182.67] },
+    { name: 'stores', box: [0, 984, 1440, 210] },
+  ],
+  night: [
+    { name: 'night-top', box: [0, 0, 1440, 226.67] },
+    { name: 'shift', box: [0, 266.67, 1440, 300] },
+    { name: 'night-low', box: [0, 873.33, 1440, 100.67] },
+  ],
+  lobby: [
+    { name: 'lobby-top', box: [0, 0, 1440, 86.67] },
+    { name: 'lob-l', box: [60, 86.67, 366.67, 553.33] },
+    { name: 'lob-r', box: [993.33, 86.67, 396, 553.33] },
+    { name: 'lob-hall', box: [0, 640, 1440, 364] },
+  ],
+  ground: [
+    { name: 'park', box: [0, 0, 1440, 173.33] },
+    { name: 'gr-l', box: [53.33, 173.33, 320, 493.33] },
+    { name: 'gr-r', box: [1066.67, 173.33, 373.33, 493.33] },
+    { name: 'cave', box: [0, 666.67, 1440, 440] },
+  ],
+}
 
 /** Which part of a screenshot fills its window, as fractions of the picture: left edge, top edge, width. */
 export type Crop = readonly [x: number, y: number, w: number]
@@ -102,10 +166,10 @@ export const phones: readonly { file: string; alt: string; box: Box }[] = [
 ]
 
 export const night: readonly { room: string; size: readonly [w: number, h: number]; x: number; title: string; body: string; link: Link }[] = [
-  { room: 'night-1', size: [648, 552], x: 70, title: 'Cron jobs', body: 'Run an agent on a schedule, and keep the history of every run.', link: ['Set a schedule', '/cron'] },
-  { room: 'night-2', size: [612, 552], x: 401, title: 'Heartbeats', body: 'Let a chat wake itself up to check on something that takes a while.', link: ['How heartbeats work', '/heartbeats'] },
-  { room: 'night-3', size: [612, 552], x: 729, title: 'Board hooks', body: 'When a Todo changes, start an agent, run a command or send a message.', link: ['Set up a hook', '/board-hooks'] },
-  { room: 'night-4', size: [640, 552], x: 1057, title: 'Auto-Dispatch', body: 'Start work that’s ready when you have usage to spare. Each hourly check uses a little of it.', link: ['How it decides', '/auto-dispatch'] },
+  { room: 'night-1', size: [720, 614], x: 70, title: 'Cron jobs', body: 'Run an agent on a schedule, and keep the history of every run.', link: ['Set a schedule', '/cron'] },
+  { room: 'night-2', size: [720, 650], x: 401, title: 'Heartbeats', body: 'Let a chat wake itself up to check on something that takes a while.', link: ['How heartbeats work', '/heartbeats'] },
+  { room: 'night-3', size: [720, 650], x: 729, title: 'Board hooks', body: 'When a Todo changes, start an agent, run a command or send a message.', link: ['Set up a hook', '/board-hooks'] },
+  { room: 'night-4', size: [720, 620], x: 1057, title: 'Auto-Dispatch', body: 'Start work that’s ready when you have usage to spare. Each hourly check uses a little of it.', link: ['How it decides', '/auto-dispatch'] },
 ]
 
 export const directory: readonly { title: string; links: readonly Link[] }[] = [
@@ -119,53 +183,16 @@ export const directory: readonly { title: string; links: readonly Link[] }[] = [
   { title: 'Running it', links: [['Docker', '/docker'], ['Other machines', '/remote-execution'], ['Desktop and phone', '/desktop-and-mobile'], ['Backups', '/backups'], ['Upgrades', '/upgrading'], ['Command line', '/cli']] },
 ]
 
-/** Light laid over the painting: machines and sparks that glow. */
-export const lights: Record<string, readonly { box: Box; glow: string; seconds: number }[]> = {
-  engines: [
-    { box: [300, 862, 90, 110], glow: '#ffb14a', seconds: 2.2 },
-    { box: [435, 742, 110, 280], glow: '#7fdcff', seconds: 3.4 },
-    { box: [760, 742, 110, 280], glow: '#ffa25e', seconds: 2.8 },
-    { box: [1190, 792, 150, 150], glow: '#6fc4ff', seconds: 4 },
-  ],
-  workspace: [{ box: [560, 1030, 80, 80], glow: '#a9e4ff', seconds: 0.4 }],
-  night: [{ box: [440, 380, 90, 90], glow: '#ffc26b', seconds: 1.3 }],
-  ground: [{ box: [395, 830, 100, 100], glow: '#ffc26b', seconds: 2.6 }],
-}
-
 /** The clear stretch of each glass tube, for parcels to slide down. */
 export const tubes: Record<string, readonly Box[]> = {
   hero: [[1382, 0, 52, 360]],
-  board: [[4, 345, 50, 470], [1379, 345, 52, 470]],
-  decide: [[5, 118, 54, 764]],
+  board: [[4, 66, 50, 762], [1379, 66, 52, 762], [4, 906, 50, 150], [1379, 906, 52, 150]],
+  decide: [[5, 118, 54, 764], [1389, 724, 48, 340]],
   team: [[4, 122, 45, 850], [1388, 122, 49, 850]],
-  calendar: [[4, 126, 45, 736]],
+  calendar: [[4, 126, 45, 736], [1403, 604, 35, 454]],
   engines: [[4, 106, 48, 716]],
   workspace: [[3, 116, 44, 796], [1391, 300, 45, 800]],
   night: [[3, 222, 38, 630], [1383, 222, 54, 630]],
   lobby: [[4, 84, 56, 770], [1378, 84, 58, 770]],
   ground: [[2, 190, 51, 500], [1385, 322, 53, 408]],
-}
-
-const robot = (colour: string, ratio: number) => ({ src: art[`../../art/robot-${colour}.webp`], ratio })
-export const sprites = {
-  yellow: robot('yellow', 0.6024),
-  teal: robot('teal', 0.5133),
-  coral: robot('coral', 0.6024),
-  violet: robot('violet', 0.5133),
-  drone: { src: art['../../art/drone.webp'], ratio: 1.4074 },
-}
-
-/** A robot crossing a floor: feet at `y`, `size` tall, walking from one x to another. */
-export interface Walker { robot: 'yellow' | 'teal' | 'coral' | 'violet'; y: number; size: number; from: number; to: number; start?: number; pace?: number }
-export const life: Record<string, readonly Walker[]> = {
-  sky: [
-    { robot: 'yellow', y: 822, size: 106, from: -90, to: 1500, start: 11 },
-    { robot: 'teal', y: 818, size: 98, from: 1520, to: -80, start: 9, pace: 0.85 },
-    { robot: 'coral', y: 822, size: 102, from: -110, to: 1520, start: 25, pace: 0.9 },
-    { robot: 'violet', y: 818, size: 96, from: 1500, to: -90, start: 31 },
-  ],
-  lobby: [
-    { robot: 'coral', y: 868, size: 118, from: 390, to: 1130, start: 5 },
-    { robot: 'teal', y: 884, size: 122, from: 1140, to: 400, start: 14, pace: 0.9 },
-  ],
 }

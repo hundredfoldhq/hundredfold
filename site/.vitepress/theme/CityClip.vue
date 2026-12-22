@@ -44,14 +44,17 @@ function wait() {
   videos().slice(1).forEach((el) => el.pause())
 }
 
-function toggle() {
-  held.value = !held.value
-  update()
-}
-
 // "Pause the city" pauses the clip too. Playing the city again leaves a clip the reader had paused alone.
 let heldBefore = false
 const resting = inject<Ref<boolean> | undefined>('resting', undefined)
+
+function toggle() {
+  held.value = !held.value
+  // A choice made while the city is paused is kept when it plays again.
+  heldBefore = held.value
+  update()
+}
+
 if (resting) {
   watch(resting, (now) => {
     if (now) heldBefore = held.value
