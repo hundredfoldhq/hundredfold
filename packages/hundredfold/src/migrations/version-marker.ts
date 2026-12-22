@@ -1,6 +1,6 @@
-import jsYaml from "js-yaml"
 import { parseDocument, Scalar, YAMLMap, isScalar } from "yaml"
 import { rewriteConfigText } from "../shared/config-splice.js"
+import { parseConfigYaml } from "../shared/config-yaml.js"
 import { NAMES, nameAliases, type Names } from "../shared/codename.js"
 
 /** The `config.yaml` key the version marker lives under: the codename, in whichever spelling the file already uses. */
@@ -46,7 +46,7 @@ function versionNode(previous: unknown, version: string): Scalar {
  */
 function keepingShape(raw: string, key: string, version: string, serialised: string): string {
   try {
-    const wanted = (jsYaml.load(raw) ?? {}) as Record<string, Record<string, unknown> | null>
+    const wanted = (parseConfigYaml(raw) ?? {}) as Record<string, Record<string, unknown> | null>
     wanted[key] = { ...wanted[key], version }
     return rewriteConfigText(raw, wanted, "config.yaml", { forceQuotes: true, quotingType: '"' })
   } catch {

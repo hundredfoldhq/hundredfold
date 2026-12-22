@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import yaml from "js-yaml";
 import { HUNDREDFOLD_HOME, TEMPLATE_DIR } from "../shared/paths.js";
 import { saveConfigAtomic } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import { BOARD_WALK_FILE, boardWalkPath } from "./settings.js";
 import { convertLegacyBlock } from "./legacy-idle-capacity.js";
 import { describeJobSeed, seedBoardWalkJob, type JobSeedResult } from "./job.js";
@@ -56,7 +56,7 @@ export interface SeedOptions {
 
 function readConfigDocument(configPath: string): Record<string, unknown> | undefined {
   try {
-    const parsed = yaml.load(fs.readFileSync(configPath, "utf-8"));
+    const parsed = parseConfigYaml(fs.readFileSync(configPath, "utf-8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
   } catch {
     return undefined;

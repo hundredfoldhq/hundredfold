@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import yaml from "js-yaml";
 import { CONFIG_PATH } from "./paths.js";
 import { ConfigDocumentError, rewriteConfigText, writeConfigFile } from "./config-document.js";
+import { parseConfigYaml } from "./config-yaml.js";
 import { applyLegacyFallbackMigration, validateEngineFallbackChains, validateEngineFallbackModelMaps } from "./engine-fallback.js";
 import { validateClaudeAccounts } from "./claude-accounts-config.js";
 import { warnDuplicates, type DuplicateTolerance } from "./fallback-chain-load.js";
@@ -170,7 +171,7 @@ export function loadConfig(): HundredfoldConfig {
 export function parseConfig(raw: string): HundredfoldConfig {
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = parseConfigYaml(raw);
   } catch (err) {
     throw new Error(`Invalid YAML in ${CONFIG_PATH}: ${(err as Error).message}`);
   }
@@ -251,7 +252,7 @@ export function applyGatewayEnvOverrides(config: HundredfoldConfig, env: NodeJS.
  *  values are returned, so a hand-broken file cannot be written back verbatim. */
 export function gatewayFileBinding(configPath = CONFIG_PATH): GatewayBinding {
   try {
-    const parsed = yaml.load(fs.readFileSync(configPath, "utf-8")) as { gateway?: unknown } | null;
+    const parsed = parseConfigYaml(fs.readFileSync(configPath, "utf-8")) as { gateway?: unknown } | null;
     const gateway = parsed?.gateway;
     if (!gateway || typeof gateway !== "object" || Array.isArray(gateway)) return {};
     const { host, port } = gateway as { host?: unknown; port?: unknown };
@@ -349,7 +350,7 @@ function readOnFile(configPath: string): { raw: string; value: unknown } | undef
     throw err;
   }
   try {
-    return { raw, value: yaml.load(raw) };
+    return { raw, value: parseConfigYaml(raw) };
   } catch (err) {
     throw new ConfigDocumentError(`config.yaml is not valid YAML, so it was not overwritten: ${(err as Error).message}`);
   }

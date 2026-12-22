@@ -6,6 +6,7 @@ import yaml from "js-yaml";
 import { parseJsonc } from "../shared/jsonc.js";
 import type { FallbackLink } from "../shared/fallback-chain-wire.js";
 import { asWritten } from "../shared/config-splice.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import type { OpencodeEmployee, OpencodeMigration } from "./opencode-fallback-migration.js";
 
 /** `hundredfold fallback migrate-opencode [--file <path>] [--write]` (docs/fallback-chains.md, "Migrating a host"). */
@@ -90,7 +91,7 @@ export function writeEngineChain(chain: FallbackLink[], configPath: string, save
   if (chain.length === 0) return { written: false, reason: "there is no engine-wide chain to write" };
   if (!fs.existsSync(configPath)) return { written: false, reason: `no config at ${configPath}; run \`hundredfold setup\` first` };
   // Unshared, so that the chain does not reach whatever else an alias makes of the same mapping.
-  const config = (asWritten(yaml.load(fs.readFileSync(configPath, "utf-8"))) ?? {}) as Record<string, any>;
+  const config = (asWritten(parseConfigYaml(fs.readFileSync(configPath, "utf-8"))) ?? {}) as Record<string, any>;
   const engines = (config.engines ??= {});
   const opencode = (engines.opencode ??= {});
   if (opencode.fallback !== undefined) {

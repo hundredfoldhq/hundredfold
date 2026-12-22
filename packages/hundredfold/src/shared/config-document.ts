@@ -6,8 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
-import jsYaml from "js-yaml";
 import { asWritten, ConfigDocumentError, rewriteConfigText } from "./config-splice.js";
+import { parseConfigYaml } from "./config-yaml.js";
 
 export { asWritten, ConfigDocumentError, rewriteConfigText };
 
@@ -46,7 +46,7 @@ export function patchedConfigText(raw: string, entries: ConfigPatchEntry[], labe
   const errors = YAML.parseDocument(raw).errors;
   if (errors.length) throw new ConfigDocumentError(`${label} is not valid YAML: ${errors[0]!.message}`);
   // A copy with nothing shared: the loader hands an alias the very object its anchor made.
-  const target = (asWritten(jsYaml.load(raw)) ?? {}) as Record<string, unknown>;
+  const target = (asWritten(parseConfigYaml(raw)) ?? {}) as Record<string, unknown>;
   for (const { path: keys, value } of entries) {
     if (value !== undefined) setAt(target, keys, value);
   }

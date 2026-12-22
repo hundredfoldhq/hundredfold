@@ -2,13 +2,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
+import YAML from "yaml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rewriteConfigText } from "../config-splice.js";
+import { parseConfigYaml } from "../config-yaml.js";
 import { expectPosixMode } from "../test-support/posix-mode.js";
 
 const CONFIG = `# My gateway
 gateway:   # where it listens
-  port: 7777
+  port: 4100
   host: '127.0.0.1'   # this machine only
 
 engines:
@@ -28,7 +30,7 @@ portal:
 
 /** `CONFIG` as a save of it with `change` applied leaves it. */
 function saved(change: (config: any) => void, text = CONFIG): string {
-  const wanted = yaml.load(text) as any;
+  const wanted = parseConfigYaml(text) as any;
   change(wanted);
   return rewriteConfigText(text, wanted);
 }
@@ -45,7 +47,7 @@ describe("rewriteConfigText", () => {
   });
 
   it("changes only the value that changed, keeping its quoting and the comment beside it", () => {
-    expect(saved((c) => { c.gateway.port = 8000; })).toBe(edited("port: 7777", "port: 8000"));
+    expect(saved((c) => { c.gateway.port = 8000; })).toBe(edited("port: 4100", "port: 8000"));
     expect(saved((c) => { c.gateway.host = "0.0.0.0"; })).toBe(edited("'127.0.0.1'", "'0.0.0.0'"));
     expect(saved((c) => { c.portal.companyName = "Ac\"me"; })).toBe(edited('"Acme"', '"Ac\\"me"'));
     expect(saved((c) => { c.engines.claude.model = "sonnet"; })).toBe(edited("model: opus", "model: sonnet"));
@@ -187,7 +189,7 @@ engines:
 
   it("keeps Windows line endings, a byte order mark and a missing final newline", () => {
     const windows = `\uFEFF${CONFIG.replaceAll("\n", "\r\n")}`;
-    expect(saved((c) => { c.gateway.port = 1; }, windows)).toBe(windows.replace("port: 7777", "port: 1"));
+    expect(saved((c) => { c.gateway.port = 1; }, windows)).toBe(windows.replace("port: 4100", "port: 1"));
     expect(saved((c) => { c.b = 2; }, "a: 1")).toBe("a: 1\nb: 2");
   });
 
@@ -200,6 +202,84 @@ engines:
     expect(() => rewriteConfigText("a: 1\na: 2\n", { a: 3 })).toThrow(/not valid YAML/);
     expect(() => rewriteConfigText("- a\n", { a: 1 })).toThrow(/not a mapping/);
   });
+});
+
+describe("rewriteConfigText on layouts a hand-written file can have", () => {
+  it.each<[string, string, (config: any) => void, string]>([
+    ["a new entry of a `[…]` that starts beside a dash", "h:\n  - events: [x, y\n      ]\n", (c) => { c.h[0].events.push("z"); }, "h:\n  - events: [x, y,\n      z,\n      ]\n"],
+    ["an anchor with no value and a comment", "a: &x   # hint\nb: 1\n", (c) => { c.a = "v"; }, "a: &x v   # hint\nb: 1\n"],
+    ["an anchor with no value, given a mapping", "a: &x   # hint\nb: 1\n", (c) => { c.a = { k: 1 }; }, "a: &x   # hint\n  k: 1\nb: 1\n"],
+    ["spaces where a value would be", "a:   \nb: 1\n", (c) => { c.a = "x\ny"; }, "a: |-\n  x\n  y\nb: 1\n"],
+    ["a tag, which said what the old value was", "a: !!str 12   # n\n", (c) => { c.a = 5; }, "a: 5   # n\n"],
+    ["a tag with no value", "a: !!null   # n\n", (c) => { c.a = [1]; }, "a: # n\n  - 1\n"],
+    ["a key with no colon", "a: {b, c: 1}\n", (c) => { c.a.b = "x, y"; }, "a: {b: 'x, y', c: 1}\n"],
+    ["a string that needs quotes inside a `[…]`", "a: [b, c]\n", (c) => { c.a[0] = "x, y"; }, "a: ['x, y', c]\n"],
+    ["a comma after a tag", "a: {b: !!str , }\n", (c) => { c.a.c = 1; }, "a: {b: !!str , c: 1 , }\n"],
+    ["the last entry of a `[…]` under another's comment", "a: [b, # about b\n  c]\n", (c) => { c.a.pop(); }, "a: [b, # about b\n  ]\n"],
+    ["an empty `[ ]` beside what changed", "a: [ ]\nb: 1\n", (c) => { c.b = 2; }, "a: [ ]\nb: 2\n"],
+    ["a comment beside a `|`", "a: | # why\n  x\n", (c) => { c.a = "z"; }, "a: z # why\n"],
+    ["a comment between a key and its value", "a:\n  # why\n  x\n", (c) => { c.a = "z"; }, "a:\n  # why\n  z\n"],
+    ["a list entry that becomes a mapping", "a:\n  - b   # why\n  - c\n", (c) => { c.a[0] = { d: 1 }; }, "a:\n  - # why\n    d: 1\n  - c\n"],
+    ["one of several equal entries", "a:\n  -\n  -   # second\n", (c) => { c.a[0] = "x"; }, "a:\n  - x\n  -   # second\n"],
+    ["a list that starts beside a dash", "a:\n  - - b   # why\n    - c\n", (c) => { c.a[0].push("d"); }, "a:\n  - - b   # why\n    - c\n    - d\n"],
+    ["the first key of an entry, above a comment", "a:\n  - id: x\n    # about k\n    k: 1\n", (c) => { delete c.a[0].id; }, "a:\n  -\n    # about k\n    k: 1\n"],
+    ["a string that ends in blank lines", "a: 1\n\n# end\n", (c) => { c.b = "x\n\n"; }, 'a: 1\nb: "x\\n\\n"\n\n# end\n'],
+    ["a mapping written out under `<<`, which nothing touched", "a:\n  <<: { x: 1 }   # base\nb: 1\n", (c) => { c.b = 2; }, "a:\n  <<: { x: 1 }   # base\nb: 2\n"],
+    ["an unquoted date, which is text", "a: 2023-06-01\nb: 1\n", (c) => { c.b = 2; }, "a: 2023-06-01\nb: 2\n"],
+    ["lines that end in both ways", "a: 1\r\nb: 1\nc: 1\r\n", (c) => { c.b = 2; }, "a: 1\r\nb: 2\nc: 1\r\n"],
+  ])("keeps %s", (_what, text, change, expected) => {
+    expect(saved(change, text)).toBe(expected);
+  });
+
+  const LAYOUTS = [
+    `# top\na: &x   # c1\nb: !!str 12   # c2\nc:   \nd: 2023-06-01   # c3\ne: [ ]\nf: { }\ng: ~\n`,
+    `l:   # c1\n- events: [x, y\n      ]   # c2\n  "on": {a: 1,   # c3\n    b: 2023-06-01 }\n# c4\n- [p, # c5\n   q]\n- - r   # c6\n  - s\n-   # c7\n- &n t   # c8\n`,
+    `m:\n    n: |   # c1\n        one\n          two\n\n    o: >-\n        three\n    # c2\n    p:\n        - id: a   # c3\n          note:   # c4\n        # c5\n        - { id: b, note: , flag }   # c6\n    ? q\n    : r\nlast: 'it''s'   # c7`,
+  ];
+  const NEW_VALUES = [5, "v", "2023-06-01", "a, b", "x\ny", "x\n\n", "", null, true, {}, [], { k: "v", n: [1, "x\ny"] }, [{ id: "z" }, "w"]];
+
+  /** Every key and entry of `value`, as paths. */
+  const pathsIn = (value: any, at: string[] = []): string[][] =>
+    value && typeof value === "object" ? Object.keys(value).flatMap((key) => [[...at, key], ...pathsIn(value[key], [...at, key])]) : [];
+
+  /** What `text` holds, with each value in turn replaced by each of the new ones, removed, and given a new key or entry. */
+  function* everyEdit(text: string): Generator<any> {
+    const fresh = (): any => JSON.parse(JSON.stringify(parseConfigYaml(text)));
+    for (const path of pathsIn(fresh())) {
+      const holderOf = (wanted: any): any => path.slice(0, -1).reduce((holder, key) => holder[key], wanted);
+      const key = path.at(-1)!;
+      for (const value of NEW_VALUES) {
+        const replaced = fresh();
+        holderOf(replaced)[key] = value;
+        yield replaced;
+        const grown = fresh();
+        const inner = holderOf(grown)[key];
+        if (Array.isArray(inner)) inner.push(value);
+        else if (inner && typeof inner === "object") inner.added = value;
+        yield grown;
+      }
+      const removed = fresh();
+      const holder = holderOf(removed);
+      if (Array.isArray(holder)) holder.splice(Number(key), 1);
+      else delete holder[key];
+      yield removed;
+    }
+  }
+
+  it.each(LAYOUTS.flatMap((text, at) => [[`${at + 1}`, text], [`${at + 1} with Windows line endings`, text.replaceAll("\n", "\r\n")]]))(
+    "writes any single change to layout %s so that both parsers read it, and repeats no comment",
+    (_name, text) => {
+      for (const wanted of everyEdit(text)) {
+        const result = rewriteConfigText(text, wanted);
+        const context = `${JSON.stringify(wanted)}\n${result}`;
+        expect(parseConfigYaml(result), context).toEqual(wanted);
+        expect(YAML.parseDocument(result).errors, context).toEqual([]);
+        const comments = result.match(/# c\d/g) ?? [];
+        expect(new Set(comments).size, context).toBe(comments.length);
+        expect(rewriteConfigText(result, wanted), context).toBe(result);
+      }
+    },
+  );
 });
 
 describe("config.yaml on disk", () => {

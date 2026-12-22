@@ -6,6 +6,7 @@ import type { ServerResponse } from "node:http";
 import yaml from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HundredfoldConfig } from "../../shared/types.js";
+import { parseConfigYaml } from "../../shared/config-yaml.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-config-preserve-"));
 const hundredfoldHome = path.join(root, "instance");
@@ -76,7 +77,7 @@ async function call(method: string, url: string, body?: unknown) {
       // The live gateway refreshes its in-memory copy before it answers the PUT, so a
       // follow-up GET reads what landed on disk rather than the pre-write object.
       reloadConfig: () => {
-        currentConfig = yaml.load(fs.readFileSync(path.join(hundredfoldHome, "config.yaml"), "utf-8")) as HundredfoldConfig;
+        currentConfig = parseConfigYaml(fs.readFileSync(path.join(hundredfoldHome, "config.yaml"), "utf-8")) as HundredfoldConfig;
       },
       connectors: new Map(),
       startTime: Date.now(),
@@ -213,6 +214,100 @@ engines:
     await saveFromPage((document) => { document.engines.claude.fallback.reverse(); });
     expect(onDisk()).toContain("      - engine: grok\n        note:      # fill in later\n");
     expect(onDisk()).toContain("        note:      # and here\n");
+  });
+});
+
+describe("values that a save does not carry", () => {
+  const DATED = `engines:
+  default: codex
+  claude: {}
+mcp:
+  custom:
+    api:
+      url: http://127.0.0.1:1
+      headers:
+        anthropic-version: 2023-06-01   # unquoted
+        since: !!timestamp 2024-01-02
+reviewed: 2024-05-06
+`;
+
+  it("keeps unquoted dates when another section is saved on its own", async () => {
+    fs.writeFileSync(file, DATED);
+    expect((await call("PUT", "/api/config", { logging: { level: "debug" } })).status).toBe(200);
+    expect(onDisk()).toBe(`${DATED}logging:\n  level: debug\n`);
+  });
+
+  it("keeps them when the whole document is saved, under a key that is not served too", async () => {
+    fs.writeFileSync(file, DATED);
+    await saveFromPage((document) => {
+      expect(document.mcp.custom.api.headers).toEqual({ "anthropic-version": "2023-06-01", since: "2024-01-02" });
+      document.engines.default = "claude";
+    });
+    expect(onDisk()).toBe(DATED.replace("default: codex", "default: claude"));
+  });
+
+  const HOLLOW = `gateway: {}
+engines:
+  default: codex
+  claude:
+    fallback:
+      - engine: grok
+        a:   # hint a
+        b:   # hint b
+      - engine: hermes
+        note:   # later
+`;
+
+  it("keeps the other empty keys of a list entry when one is filled in or a key is added", async () => {
+    fs.writeFileSync(file, HOLLOW);
+    await saveFromPage((document) => { document.engines.claude.fallback[0].a = "x"; });
+    expect(onDisk()).toBe(HOLLOW.replace("a:   # hint a", "a: x   # hint a"));
+
+    fs.writeFileSync(file, HOLLOW);
+    await saveFromPage((document) => { document.engines.claude.fallback[1].model = "one"; });
+    expect(onDisk()).toBe(HOLLOW.replace("# later\n", "# later\n        model: one\n"));
+  });
+
+  it("gives an entry no empty key of another's when one is removed", async () => {
+    fs.writeFileSync(file, HOLLOW);
+    await saveFromPage((document) => { document.engines.claude.fallback.shift(); });
+    expect(savedConfig().engines.claude.fallback).toEqual([{ engine: "hermes", note: null }]);
+  });
+});
+
+describe("a mask where a secret has no key of its own to be found by", () => {
+  const NESTED = `gateway: {}
+engines:
+  default: codex
+  claude: {}
+  opencode:
+    usageLimits:
+      monthlyUsd: { my-token: 5, other: 1 }
+mcp:
+  custom:
+    api:
+      url: http://127.0.0.1:1
+      groups:
+        - - apiKey: fake-key
+            label: one
+`;
+
+  beforeEach(() => { fs.writeFileSync(file, NESTED); });
+
+  it("is never written into a table or a nested list", async () => {
+    await saveFromPage((document) => {
+      expect(JSON.stringify(document)).not.toContain("fake-key");
+      document.engines.opencode.usageLimits.monthlyUsd.other = 2;
+    });
+    expect(onDisk()).toBe(NESTED.replace("other: 1", "other: 2"));
+  });
+
+  it("refuses the save when a nested list changed around it", async () => {
+    const document = (await call("GET", "/api/config")).body;
+    document.mcp.custom.api.groups[0][0].label = "two";
+    const response = await call("PUT", "/api/config", document);
+    expect([response.status, response.body.code]).toEqual([400, "CONFIG_SECRET_UNPAIRED"]);
+    expect(onDisk()).toBe(NESTED);
   });
 });
 
