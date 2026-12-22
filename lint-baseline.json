@@ -385,9 +385,6 @@
     "packages/hundredfold/src/voice/speakable.ts": [
       "max-lines-per-function"
     ],
-    "packages/hundredfold/src/work-items/attachments.ts": [
-      "max-lines-per-function"
-    ],
     "packages/hundredfold/src/work-items/migrate.ts": [
       "complexity",
       "max-lines-per-function"
