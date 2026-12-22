@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError, type WorkItemDetailWire, type WorkItemRelationKindWire, type WorkItemRelationWire } from "@/lib/api"
+import { onComposerFocusRequest } from "./composer-focus"
 import { RelationsSection } from "./relations"
 
 /**
@@ -21,6 +22,8 @@ export function useTaskRelations({
   const [addRequest, setAddRequest] = useState(0)
   // A form left open belongs to the Todo it was opened on.
   useEffect(() => setAddRequest(0), [id])
+  // A move into Blocked asks for the comment composer, which the form holds aside on a phone.
+  useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setAddRequest(0) }), [id])
   const { add, remove } = useRelationMutations(id, failWith)
 
   const onStartAdd = () => setAddRequest((requests) => requests + 1)

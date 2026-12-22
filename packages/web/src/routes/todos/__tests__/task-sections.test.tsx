@@ -14,6 +14,7 @@ import type {
 import { CommentsSection } from "../task-page/activity"
 import TaskPage from "../task-page/task-page"
 import { CascadeCloseHost } from "../cascade-close-host"
+import { requestComposerFocus } from "../task-page/composer-focus"
 import { ApiError } from "@/lib/api"
 import { answerCascadeClose } from "@/test/cascade-close"
 import { comment, event, openTaskTab } from "./fixtures/task-wire"
@@ -386,6 +387,26 @@ describe("relations", () => {
 
     await waitFor(() => expect(screen.queryByTestId("task-relations")).toBeNull())
     expect(screen.queryByTestId("task-callout")).toBeNull()
+  })
+
+  it("gives way to a request for the comment composer on a phone, where the form holds the bar aside", async () => {
+    const desktop = window.matchMedia
+    window.matchMedia = ((query: string) => ({ matches: query === "(max-width: 700px)", media: query, onchange: null, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false })) as typeof window.matchMedia
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { relations: [] }))
+      renderTask()
+      await addFromMenu()
+      const bar = await screen.findByTestId("task-composer-mobile")
+      await waitFor(() => expect(bar.hidden).toBe(true))
+
+      act(() => requestComposerFocus("TSK-12"))
+
+      await waitFor(() => expect(bar.contains(document.activeElement) && document.activeElement?.tagName).toBe("TEXTAREA"))
+      expect(bar.hidden).toBe(false)
+      expect(screen.queryByTestId("relation-add-form")).toBeNull()
+    } finally {
+      window.matchMedia = desktop
+    }
   })
 
   it("shows a link made elsewhere once the Todo is refetched", async () => {
