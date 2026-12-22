@@ -18,8 +18,10 @@ async function snapshotHome(home: string): Promise<string | undefined> {
   // Its own directory, so it does not replace the snapshot the home's move took the same day.
   const instance = currentInstanceName(home.split(/[\\/]/).pop()?.replace(/^\./, "") ?? NAMES.codename);
   const report = await createSnapshot({ name: `${instance}-before-switchover`, home }, backupRootFor(os.homedir()), new Date(), resolveArchiveCodec());
-  // One with gaps is a snapshot all the same, and what it could not read stays where it is.
   if (report.status === "failed") throw new Error(report.error ?? "the snapshot failed");
+  // Nothing it lacks is at stake: each file that is edited is copied first, and one that cannot be read is not edited.
+  const { gapLines } = await import("../backup/gap-text.js");
+  for (const line of gapLines(report)) console.error(`In the snapshot taken first, ${line}`);
   return report.path;
 }
 

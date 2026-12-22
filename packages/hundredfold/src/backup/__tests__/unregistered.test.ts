@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runBackup } from "../../cli/backup.js";
+import { runBackup, runBackupList, runBackupRestore } from "../../cli/backup.js";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { INSTANCE_DIRECTORY_SCHEMA_VERSION } from "../../instances/directory.js";
 import { readManifest } from "../manifest.js";
@@ -68,16 +68,26 @@ describe("backup run with nothing registered", () => {
     expect(logged.join("\n")).toContain(path.join(root, ".hundredfold"));
   });
 
-  it.skipIf(!POSIX_MODES_SUPPORTED || process.getuid?.() === 0)("names a file it could not read, exits non-zero, and keeps the snapshot", async () => {
+  it.skipIf(!POSIX_MODES_SUPPORTED || process.getuid?.() === 0)("names a file it could not read, exits with a code of its own, and keeps the snapshot", async () => {
     const home = makeHome(root, ".hundredfold");
     writeFiles(home, { "app-data/tracker/key": "x" });
     fs.chmodSync(path.join(home, "app-data", "tracker", "key"), 0o000);
 
     await run();
 
-    expect(process.exitCode).toBe(1);
+    expect(process.exitCode).toBe(3);
     expect(logged.join("\n")).toMatch(/^INCOMPLETE {2}hundredfold {2}[\d.]+ MB\n {4}could not be saved: app-data\/tracker\/key \(permission denied\)/);
-    expect(readManifest(path.join(root, "backups", "hundredfold", new Date().toISOString().slice(0, 10))).couldNotSave).toEqual(["app-data/tracker/key"]);
+    const taken = path.join(root, "backups", "hundredfold", `${new Date().toISOString().slice(0, 10)}-incomplete`);
+    expect(readManifest(taken).couldNotSave).toHaveLength(1);
+
+    logged = [];
+    runBackupList({ root: path.join(root, "backups") });
+    expect(logged).toEqual([expect.stringMatching(/^hundredfold {2}\d{4}-\d\d-\d\d {2}.* {2}incomplete$/)]);
+
+    logged = [];
+    await runBackupRestore(taken, { home: path.join(root, "restored") });
+    expect(logged[0]).toContain("This snapshot is incomplete:\n    could not be saved: app-data/tracker/key (permission denied)");
+    expect(logged[1]).toContain("Restored hundredfold");
   });
 
   it("says the same in --json", async () => {

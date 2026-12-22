@@ -27,6 +27,8 @@ export interface RestoreOptions {
   home: string;
   /** Required to write into a home that already has something in it. */
   force?: boolean;
+  /** Called once the restore is going to be tried, with what the snapshot says of itself, before anything is written. */
+  onStart?: (manifest: BackupManifest) => void;
 }
 
 export interface RestoreResult {
@@ -155,18 +157,31 @@ function moveIn(changes: Changes, { home }: RestoreOptions, manifest: BackupMani
 function untilInterrupted(): { signal: AbortSignal; done: () => void } {
   const controller = new AbortController();
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  const stop = (): void => controller.abort(new Error("interrupted before anything in the home was changed"));
+  const stop = (): void => controller.abort(new Error("the restore was interrupted"));
   for (const name of signals) process.once(name, stop);
   return { signal: controller.signal, done: () => { for (const name of signals) process.off(name, stop); } };
 }
 
-/** Puts the home back, and says so only when some of it could not be. */
-function putBack(changes: Changes, error: unknown): { error: unknown; stuck: boolean } {
-  const stuck = changes.undoAll();
-  if (stuck.length === 0) return { error, stuck: false };
+/** Removes the folders `mkdir` made for the home, `first` being the highest, unless something is in them by now. */
+function removeMade(home: string, first: string | undefined): void {
+  if (!first) return;
+  try {
+    for (let folder = path.resolve(home); folder.length >= path.resolve(first).length; folder = path.dirname(folder)) fs.rmdirSync(folder);
+  } catch { /* in use */ }
+}
+
+/** Takes everything back, and says how the home was left beside what went wrong. */
+function takenBack(changes: Changes, home: string, made: string | undefined, error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
-  const works = changes.works.map((work) => work.toString("utf8")).join(", ");
-  return { error: new Error(`${message}; ${stuck.join(", ")} could not be put back: what was there is in ${works}`), stuck: true };
+  const stuck = changes.undoAll();
+  if (stuck.length > 0) {
+    const works = changes.works.map((work) => work.toString("utf8")).join(", ");
+    return new Error(`${message}; ${stuck.join(", ")} could not be put back: what was there is in ${works}`, { cause: error });
+  }
+  const left = dispose(changes.works);
+  removeMade(home, made);
+  const unpacked = left.length > 0 ? `, but for an unpacked copy that could not be deleted in ${left.join(", ")}` : "";
+  return new Error(`${message}\n${home} is as it was before the restore${unpacked}.`, { cause: error });
 }
 
 /**
@@ -186,27 +201,23 @@ export async function restoreSnapshot(options: RestoreOptions): Promise<RestoreR
   }
   for (const database of manifest.databases ?? []) assertWithin(home, database);
   const earlier = assertHomeIsWritable(home, options.force === true);
+  options.onStart?.(manifest);
 
-  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const made = fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // Inside the home, so that moving what was unpacked into place is a rename.
   const work = fs.mkdtempSync(path.join(home, WORK_PREFIX));
   const changes = new Changes(home, work);
   const { signal, done } = untilInterrupted();
-  let stuck = false;
-  let leftBehind: string[] = [];
+  let restoredRegistry: boolean;
   try {
     const unpacked = await unpack(options, manifest, work, signal);
     signal.throwIfAborted();
     moveIn(changes, options, manifest, unpacked);
-    leftBehind = earlier;
-    return { home, manifest, restoredRegistry: unpacked.registry !== undefined, leftBehind };
+    restoredRegistry = unpacked.registry !== undefined;
   } catch (error) {
-    const outcome = putBack(changes, error);
-    stuck = outcome.stuck;
-    throw outcome.error;
+    throw takenBack(changes, home, made, error);
   } finally {
     done();
-    // Its result goes into the list already returned; it never replaces how the restore went.
-    if (!stuck) leftBehind.push(...dispose(changes.works));
   }
+  return { home, manifest, restoredRegistry, leftBehind: [...earlier, ...dispose(changes.works)] };
 }

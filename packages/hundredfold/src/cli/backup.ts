@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { gapLines, listed } from "../backup/gap-text.js";
 import { readManifest, verifyManifest } from "../backup/manifest.js";
 import { restoreSnapshot, type RestoreResult } from "../backup/restore.js";
 import { runBackupRun, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_RETENTION_DAYS } from "../backup/run.js";
-import { SNAPSHOT_DIR_PATTERN, type SnapshotReport } from "../backup/snapshot.js";
+import { parseSnapshotDir, type SnapshotReport } from "../backup/snapshot.js";
 import { backupRootFor, legacyBackupRootFor } from "../instances/backup-rename.js";
 import { resolveDefaultHundredfoldHome, resolveHundredfoldHome } from "../shared/home.js";
 
@@ -37,21 +38,15 @@ const megabytes = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)
 /** The home this command is pointed at, and the default instance's. */
 const alwaysSaved = (): string[] => [resolveHundredfoldHome(), resolveDefaultHundredfoldHome()];
 
-const MOST_NAMED = 20;
-
-/** Enough names to act on. `--json` has them all. */
-function listed(names: readonly string[]): string {
-  const more = names.length > MOST_NAMED ? `, and ${names.length - MOST_NAMED} more` : "";
-  return names.slice(0, MOST_NAMED).join(", ") + more;
-}
-
 function reportGaps(target: SnapshotReport): void {
-  if (target.couldNotSave) console.log(`    could not be saved: ${listed(target.couldNotSave.map(({ path: name, reason }) => `${name} (${reason})`))}`);
-  if (target.maybeDamaged) console.log(`    kept changing while being saved, so may be damaged in the snapshot: ${listed(target.maybeDamaged)}`);
+  for (const line of gapLines(target)) console.log(`    ${line}`);
   if (target.notSaved) console.log(`    not in the snapshot: ${listed(target.notSaved)}`);
   if (target.linkedOnly) console.log(`    saved as a link only, without what it points at: ${listed(target.linkedOnly)}`);
   if (target.unreadableDatabases) console.log(`    damaged databases, saved as plain files: ${listed(target.unreadableDatabases)}`);
 }
+
+/** A script can tell a snapshot with gaps, which is there and restores, from none. */
+const EXIT_CODES = { ok: 0, failed: 1, incomplete: 3 } as const;
 
 const RESULT_WORDS = { ok: "ok", incomplete: "INCOMPLETE", failed: "FAILED" } as const;
 
@@ -64,7 +59,7 @@ function reportRun(result: Awaited<ReturnType<typeof runBackupRun>>): void {
   if (result.error) console.error(result.error);
   const { removed, keptBytes, overCap } = result.retention;
   console.log(`retention: removed ${removed.length}, keeping ${megabytes(keptBytes)} in ${result.root}`);
-  if (overCap) console.log("retention: still above the size cap - every remaining snapshot is the newest of its home");
+  if (overCap) console.log("retention: still above the size cap - every remaining snapshot is the newest, or the newest complete one, of its home");
 }
 
 export async function runBackup(
@@ -81,7 +76,7 @@ export async function runBackup(
     });
     if (options.json) printJson(result);
     else reportRun(result);
-    if (result.status !== "ok") process.exitCode = 1;
+    if (result.status !== "ok") process.exitCode = EXIT_CODES[result.status];
   } catch (error) {
     fail(error);
   }
@@ -90,6 +85,7 @@ export async function runBackup(
 interface SnapshotListing {
   instance: string;
   date: string;
+  status: "ok" | "incomplete";
   path: string;
   bytes: number;
   codec: string;
@@ -101,13 +97,14 @@ function listSnapshots(root: string): SnapshotListing[] {
   for (const instance of fs.readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
     const instanceRoot = path.join(root, instance.name);
     for (const entry of fs.readdirSync(instanceRoot, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.isSymbolicLink() || !SNAPSHOT_DIR_PATTERN.test(entry.name)) continue;
+      const parsed = parseSnapshotDir(entry.name);
+      if (!parsed || !entry.isDirectory() || entry.isSymbolicLink()) continue;
       const directory = path.join(instanceRoot, entry.name);
       try {
         const manifest = readManifest(directory);
         listings.push({
           instance: instance.name,
-          date: entry.name,
+          ...parsed,
           path: directory,
           bytes: manifest.files.reduce((total, file) => total + file.bytes, 0),
           codec: manifest.codec,
@@ -125,7 +122,7 @@ export function runBackupList(options: { root?: string } & JsonOptions = {}): vo
   if (options.json) return printJson(snapshots);
   if (snapshots.length === 0) return console.log("No snapshots yet.");
   for (const snapshot of snapshots) {
-    console.log(`${snapshot.instance}  ${snapshot.date}  ${megabytes(snapshot.bytes)}  ${snapshot.codec}`);
+    console.log(`${snapshot.instance}  ${snapshot.date}  ${megabytes(snapshot.bytes)}  ${snapshot.codec}${snapshot.status === "ok" ? "" : "  incomplete"}`);
   }
 }
 
@@ -146,10 +143,14 @@ function restoreSummary({ home, manifest, restoredRegistry, leftBehind }: Restor
   return { home, instance, restoredRegistry, couldNotSave, maybeDamaged, ...(leftBehind.length > 0 ? { leftBehind } : {}) };
 }
 
+/** Before anything is unpacked, and on stderr so that `--json` stays one document. */
+function warnOfGaps(manifest: RestoreResult["manifest"]): void {
+  const lines = gapLines(manifest);
+  if (lines.length > 0) console.error(`This snapshot is incomplete:\n${lines.map((line) => `    ${line}`).join("\n")}`);
+}
+
 function reportRestore({ home, manifest, leftBehind }: RestoreResult): void {
   console.log(`Restored ${manifest.instance} (${manifest.createdAt}) into ${home}`);
-  if (manifest.couldNotSave) console.log(`The snapshot does not hold: ${listed(manifest.couldNotSave)}`);
-  if (manifest.maybeDamaged) console.log(`These kept changing while they were saved, so check them: ${listed(manifest.maybeDamaged)}`);
   if (leftBehind.length > 0) console.log(`Files that were replaced are still in ${leftBehind.join(", ")}: delete it once you do not need them.`);
 }
 
@@ -159,7 +160,7 @@ export async function runBackupRestore(
 ): Promise<void> {
   try {
     if (!options.home) throw new Error("--home is required: name the directory to rebuild");
-    const result = await restoreSnapshot({ snapshot, home: options.home, force: options.force });
+    const result = await restoreSnapshot({ snapshot, home: options.home, force: options.force, onStart: warnOfGaps });
     if (options.json) printJson(restoreSummary(result));
     else reportRestore(result);
   } catch (error) {

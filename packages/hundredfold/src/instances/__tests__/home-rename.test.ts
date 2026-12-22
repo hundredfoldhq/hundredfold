@@ -195,10 +195,20 @@ describe("leaving a home where it is", () => {
     const unreadable = path.join("knowledge", "private.md");
     fs.mkdirSync(path.join(legacyHome(), "knowledge"), { recursive: true });
     fs.writeFileSync(path.join(legacyHome(), unreadable), "kept\n", { mode: 0o000 });
-    const outcome = await renameHomeIfNeeded(legacyHome(), { ...deps, backup: undefined });
+    const log = vi.fn();
+    const outcome = await renameHomeIfNeeded(legacyHome(), { ...deps, backup: undefined, log });
     expect(outcome).toMatchObject({ kind: "moved", home: currentHome() });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("could not be saved: knowledge/private.md (permission denied)"));
     fs.chmodSync(path.join(currentHome(), unreadable), 0o600);
     expect(fs.readFileSync(path.join(currentHome(), unreadable), "utf8")).toBe("kept\n");
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("does not move a home whose credentials could not be saved", async () => {
+    seedHome(legacyHome());
+    fs.mkdirSync(path.join(legacyHome(), "secrets"), { recursive: true });
+    fs.writeFileSync(path.join(legacyHome(), "secrets", "key"), "x", { mode: 0o000 });
+    const outcome = await renameHomeIfNeeded(legacyHome(), { ...deps, backup: undefined });
+    expect(outcome).toMatchObject({ kind: "kept", reason: expect.stringContaining("secrets/key (permission denied)") });
   });
 
   it("re-keys the conversations of a home that arrives at its new path already, such as a container's copied volume", async () => {

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ArchiveCodecId } from "./codec.js";
+import type { Gap } from "./survey.js";
 
 export const MANIFEST_FILE = "manifest.json";
 
@@ -23,8 +24,8 @@ export interface BackupManifest {
   files: BackupManifestFile[];
   /** Home-relative paths of the databases in the home archive, absent when there were none. */
   databases?: string[];
-  /** Home-relative paths that belong in the snapshot and could not be read. A restore must not delete them. */
-  couldNotSave?: string[];
+  /** What belongs in the snapshot and could not be saved. A restore must not delete it. */
+  couldNotSave?: Gap[];
   /** Home-relative paths of files that kept being rewritten as they were saved. */
   maybeDamaged?: string[];
 }

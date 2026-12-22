@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import type { Changes } from "./changes.js";
 import { below, held, listFolder, onDisk, shown, type HeldPath } from "./names.js";
+import type { Gap } from "./survey.js";
 
 /** `sessions/` and each session's folder are only the way to what is saved, so their own modes are left alone. */
 const PASSAGE = /^sessions(\/[^/]+)?$/;
@@ -36,8 +37,8 @@ export function findConflicts(
 }
 
 /** What the snapshot says it could not save, still in the home, below an entry that is replaced: it would be deleted. */
-export function findUnsaved(couldNotSave: readonly string[], home: string, replaced: ReadonlySet<string>): string[] {
-  return couldNotSave.filter((name) => replaced.has(name.split("/")[0]!) && lstat(onDisk(home, held(name))));
+export function findUnsaved(couldNotSave: readonly Gap[], home: string, replaced: ReadonlySet<string>): string[] {
+  return couldNotSave.map((gap) => gap.path).filter((name) => replaced.has(name.split("/")[0]!) && lstat(onDisk(home, held(name))));
 }
 
 /** Moves everything unpacked in `staged` into the home, leaving what only the home has. */

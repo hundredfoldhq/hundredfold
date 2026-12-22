@@ -23,7 +23,10 @@ export interface SnapshotOptions {
 /** One target's outcome, and the shape `--json` hands the alerting job. */
 export interface SnapshotReport {
   name: string;
-  /** `incomplete`: the snapshot was written and restores, without what `couldNotSave` and `maybeDamaged` name. `failed`: there is none. */
+  /**
+   * `incomplete`: the snapshot was written and restores, without what `couldNotSave` and `maybeDamaged` name. `failed`:
+   * there is none, because the configuration, `secrets/` or the registry could not be saved, or the archive is not sound.
+   */
   status: "ok" | "incomplete" | "failed";
   bytes: number;
   path: string;
@@ -44,8 +47,19 @@ export function snapshotDateStamp(when: Date): string {
   return when.toISOString().slice(0, 10);
 }
 
-/** A dated directory name, and nothing else, is a snapshot. */
-export const SNAPSHOT_DIR_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/**
+ * Added to the date in the name of an incomplete snapshot's directory. Beside the
+ * complete one of the same day, it never takes its place.
+ */
+const INCOMPLETE_SUFFIX = "-incomplete";
+
+const SNAPSHOT_DIR_PATTERN = new RegExp(`^(\\d{4}-\\d{2}-\\d{2})(${INCOMPLETE_SUFFIX})?$`);
+
+/** What a directory's name says of the snapshot in it. A dated name, and nothing else, is a snapshot. */
+export function parseSnapshotDir(name: string): { date: string; status: "ok" | "incomplete" } | undefined {
+  const match = SNAPSHOT_DIR_PATTERN.exec(name);
+  return match ? { date: match[1]!, status: match[2] ? "incomplete" : "ok" } : undefined;
+}
 
 interface Written {
   bytes: number;
@@ -55,6 +69,19 @@ interface Written {
 /** Whether there is a registry to copy. One that cannot be looked at is an error, not a home without one. */
 function hasRegistry(registry: string): boolean {
   return fs.lstatSync(registry, { throwIfNoEntry: false }) !== undefined;
+}
+
+const isEssential = (name: string): boolean => name === "config.yaml" || name === "secrets" || name.startsWith("secrets/");
+
+/** A home does not work without its configuration and credentials, so a snapshot without them is not one. */
+function assertEssentials({ gaps, maybeDamaged, gone }: Outcome): void {
+  const lost = [
+    ...gaps,
+    ...maybeDamaged.map((name) => ({ path: name, reason: "it kept changing" })),
+    // A file inside `secrets/` may come and go.
+    ...gone.filter((name) => !name.includes("/")).map((name) => ({ path: name, reason: "it was removed" })),
+  ].filter((gap) => isEssential(gap.path));
+  if (lost.length > 0) throw new Error(`could not save ${lost.map(({ path: name, reason }) => `${name} (${reason})`).join(", ")}`);
 }
 
 /** The home archive, holding a consistent copy of each database in place of the live file. */
@@ -69,10 +96,8 @@ async function archiveHome(directory: string, home: string, codec: ArchiveCodec,
   const sizes = await writeArchive(path.join(directory, name), codec, archiveEntries(home, survey.entries, outcome));
   fs.rmSync(staging, { recursive: true, force: true });
 
+  assertEssentials(outcome);
   const missing = new Set([...outcome.gone, ...outcome.gaps.map((gap) => gap.path)]);
-  if (missing.has("config.yaml")) {
-    throw new Error(`could not read config.yaml: ${outcome.gaps.find((gap) => gap.path === "config.yaml")?.reason ?? "it was removed"}`);
-  }
   return { name, sizes, survey, outcome, unreadable: databases.unreadable, databases: databases.saved.filter((file) => !missing.has(file)) };
 }
 
@@ -86,7 +111,7 @@ async function writeSnapshotInto(
   const { name, sizes, survey, outcome, unreadable, databases } = await archiveHome(directory, target.home, codec, options);
 
   const files = [name, ...names].map((file) => describeFile(directory, file));
-  const couldNotSave = outcome.gaps.map((gap) => gap.path);
+  const { gaps: couldNotSave, maybeDamaged } = outcome;
   const manifest: BackupManifest = {
     schemaVersion: databases.length > 0 || couldNotSave.length > 0 ? 2 : 1,
     instance: target.name,
@@ -95,7 +120,7 @@ async function writeSnapshotInto(
     codec: codec.id,
     ...sizes,
     files,
-    ...present({ databases, couldNotSave, maybeDamaged: outcome.maybeDamaged }),
+    ...present({ databases, couldNotSave, maybeDamaged }),
   };
   writeManifest(directory, manifest);
 
@@ -107,7 +132,7 @@ async function writeSnapshotInto(
     bytes: files.reduce((total, file) => total + file.bytes, 0),
     report: present({
       notSaved: survey.unlisted, linkedOnly: survey.linkedOnly, unreadableDatabases: unreadable,
-      couldNotSave: outcome.gaps, maybeDamaged: outcome.maybeDamaged,
+      couldNotSave, maybeDamaged,
     }),
   };
 }
@@ -118,7 +143,8 @@ function present<T extends Record<string, readonly unknown[]>>(lists: T): Partia
 }
 
 /**
- * Writes one target's snapshot under `<root>/<name>/<date>`, building it in a
+ * Writes one target's snapshot under `<root>/<name>/<date>`, or
+ * `<date>-incomplete` when something is missing from it, building it in a
  * sibling temp directory and renaming only once it has verified - so a run that
  * dies halfway leaves no directory that looks like a usable backup.
  */
@@ -140,10 +166,13 @@ export async function createSnapshot(
     fs.mkdirSync(instanceRoot, { recursive: true, mode: 0o700 });
     fs.mkdirSync(temporary, { mode: 0o700 });
     const { bytes, report } = await writeSnapshotInto(temporary, target, createdAt, codec, options);
-    fs.rmSync(finalPath, { recursive: true, force: true });
-    fs.renameSync(temporary, finalPath);
     const status = report.couldNotSave || report.maybeDamaged ? "incomplete" : "ok";
-    return { name: target.name, status, bytes, path: finalPath, ...report };
+    const written = status === "ok" ? finalPath : finalPath + INCOMPLETE_SUFFIX;
+    fs.rmSync(written, { recursive: true, force: true });
+    fs.renameSync(temporary, written);
+    // A complete one says all that an earlier incomplete one of the day did.
+    if (status === "ok") fs.rmSync(finalPath + INCOMPLETE_SUFFIX, { recursive: true, force: true });
+    return { name: target.name, status, bytes, path: written, ...report };
   } catch (error) {
     return {
       name: target.name,

@@ -39,7 +39,7 @@ const restoredFrom = async (taken: string): Promise<string> => {
 
 /** Another process that runs `body` against `file` until the test ends. */
 async function keepWriting(file: string, body: string): Promise<void> {
-  writer = spawn(process.execPath, ["-e", `const fs = require("fs"); const file = process.argv[1]; ${body}; process.stdout.write("on")`, file]);
+  writer = spawn(process.execPath, ["-e", `const fs = require("fs"); const file = process.argv[1]; ${body}; process.stdout.write("on")`, file], { stdio: ["ignore", "pipe", "ignore"] });
   await new Promise((resolve) => writer!.stdout!.once("data", resolve));
 }
 
@@ -52,7 +52,9 @@ describe.skipIf(!modesBind)("what cannot be read", () => {
     const report = await snapshot(home);
     fs.chmodSync(path.join(home, name), 0o700);
 
-    expect(report).toMatchObject({ status: "incomplete", couldNotSave: [{ path: name, reason: "permission denied" }] });
+    const couldNotSave = [{ path: name, reason: "permission denied" }];
+    expect(report).toMatchObject({ status: "incomplete", couldNotSave });
+    expect(readManifest(report.path).couldNotSave).toEqual(couldNotSave);
     const restored = await restoredFrom(report.path);
     expect(fs.readFileSync(path.join(restored, "app-data/tracker/other.txt"), "utf8")).toBe("kept\n");
     expect(fs.existsSync(path.join(restored, "config.yaml"))).toBe(true);
@@ -70,7 +72,7 @@ describe.skipIf(!modesBind)("what cannot be read", () => {
     expect(result.status).toBe("incomplete");
   });
 
-  it.each(["config.yaml", "sessions/registry.db", "sessions"])("still fails when it is %s", async (name) => {
+  it.each(["config.yaml", "secrets", "secrets/api-keys.json", "sessions/registry.db", "sessions"])("still fails when it is %s", async (name) => {
     const home = makeHome(root, "alpha");
     const mode = fs.statSync(path.join(home, name)).mode;
     fs.chmodSync(path.join(home, name), 0o000);
@@ -79,7 +81,38 @@ describe.skipIf(!modesBind)("what cannot be read", () => {
     fs.chmodSync(path.join(home, name), mode);
 
     expect(report.status).toBe("failed");
-    expect(fs.existsSync(report.path)).toBe(false);
+    expect(report.error).toBeTruthy();
+    expect(fs.readdirSync(path.join(root, "backups", "alpha"))).toEqual([]);
+  });
+
+  it("never takes the place of the day's complete snapshot, which takes its place", async () => {
+    const home = makeHome(root, "alpha");
+    const days = () => fs.readdirSync(path.join(root, "backups", "alpha")).sort();
+    const file = path.join(home, "knowledge", "notes.md");
+    const complete = await snapshot(home);
+    fs.chmodSync(file, 0o000);
+
+    const incomplete = await snapshot(home);
+
+    expect(days()).toEqual(["2026-09-01", "2026-09-01-incomplete"]);
+    expect(readManifest(complete.path).couldNotSave).toBeUndefined();
+    expect(incomplete.path).toBe(`${complete.path}-incomplete`);
+    fs.chmodSync(file, 0o600);
+    await snapshot(home);
+    expect(days()).toEqual(["2026-09-01"]);
+  });
+
+  it("is announced by a restore before anything is written", async () => {
+    const home = makeHome(root, "alpha");
+    writeFiles(home, { "files/f1/key": "x" });
+    fs.chmodSync(path.join(home, "files/f1/key"), 0o000);
+    const { path: taken } = await snapshot(home);
+    const target = path.join(root, "restored");
+    const seen: unknown[] = [];
+
+    await restoreSnapshot({ snapshot: taken, home: target, onStart: (manifest) => { seen.push(manifest.couldNotSave, fs.existsSync(target)); } });
+
+    expect(seen).toEqual([[{ path: "files/f1/key", reason: "permission denied" }], false]);
   });
 
   it("is not deleted by a restore over the home it is still in", async () => {
@@ -213,7 +246,7 @@ describe("files that are written to while they are saved", () => {
   it.skipIf(process.platform === "win32")("passes over a named pipe", async () => {
     const home = makeHome(root, "alpha");
     fs.mkdirSync(path.join(home, "app-data"));
-    execFileSync("mkfifo", [path.join(home, "app-data", "pipe")]);
+    execFileSync("mkfifo", [path.join(home, "app-data", "pipe")], { stdio: "ignore" });
 
     const report = await snapshot(home);
 

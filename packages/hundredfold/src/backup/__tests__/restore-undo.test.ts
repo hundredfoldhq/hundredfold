@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
+import { readManifest, writeManifest } from "../manifest.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
 import { makeHome } from "./fixture.js";
@@ -55,7 +56,7 @@ describe.skipIf(!modesBind)("a restore that fails partway", () => {
     fs.symlinkSync("/usr", path.join(target, "uploads"));
     const before = inventory(target);
 
-    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow(/EACCES|EROFS|EPERM/);
+    await expect(restoreSnapshot({ snapshot: taken, home: target, force: true })).rejects.toThrow(/(EACCES|EROFS|EPERM)[^]*\n.*target is as it was before the restore\.$/);
 
     expect(inventory(target)).toEqual(before);
     expect([mode(target, "app-data"), mode(target, "knowledge/ro"), mode(target, "org")]).toEqual([0o750, 0o555, 0o555]);
@@ -127,6 +128,15 @@ it.skipIf(!POSIX_MODES_SUPPORTED)("gives a folder the target already has the mod
   expect(read(target, "files/f1/mine")).toBe("mine\n");
 });
 
+it("leaves no home behind where there was none", async () => {
+  const taken = await snapshot(makeHome(root, "alpha"));
+  writeManifest(taken, { ...readManifest(taken), codec: "lzma-absent" as "zstd" });
+
+  await expect(restoreSnapshot({ snapshot: taken, home: path.join(root, "new", "home") })).rejects.toThrow("not installed");
+
+  expect(fs.existsSync(path.join(root, "new"))).toBe(false);
+});
+
 describe("what an earlier restore left when it was killed", () => {
   it("is cleared away when it is only an unpacked snapshot, without needing --force", async () => {
     const taken = await snapshot(makeHome(root, "alpha"));
@@ -161,7 +171,7 @@ it.skipIf(process.platform === "win32")("cleans up when it is interrupted while 
   const restoring = restoreSnapshot({ snapshot: taken, home: target, force: true });
   spawn(process.execPath, ["-e", `process.kill(${process.pid}, "SIGINT")`]);
 
-  await expect(restoring).rejects.toThrow("interrupted before anything in the home was changed");
+  await expect(restoring).rejects.toThrow(/^the restore was interrupted\n.* is as it was before the restore\.$/);
   expect(inventory(target)).toEqual(before);
 });
 
