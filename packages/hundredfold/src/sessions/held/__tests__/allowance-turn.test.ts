@@ -13,6 +13,7 @@ import { removeHeldFolders } from "../folder.js";
 import { unknownTurnsOf } from "../allowance-check.js";
 import { allowMember, turnOffMember } from "../member-allowance.js";
 import { writeGate } from "../version-gate.js";
+import { setDiscoveredClaudeModelsForTest } from "../../../shared/models.js";
 
 const config = vi.hoisted(() => ({ value: { calendar: { timeZone: "UTC" }, engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
@@ -56,6 +57,41 @@ function spend(person: string, cost: number | null, at = Date.now()): void {
 
 beforeEach(() => { initDb().exec("DELETE FROM held_engine_checks"); writeGate("claude", "2.1.348", "passed"); told.messages.length = 0; });
 afterEach(() => { for (const id of made.splice(0)) { deleteSession(id); removeHeldFolders(id); } });
+
+describe("a turn on a family alias, which the CLI moves to newer models (the owners ticked concrete ones)", () => {
+  const cliSays = (sonnet: string) => setDiscoveredClaudeModelsForTest({ models: [], aliasTargets: { sonnet } });
+  afterEach(() => setDiscoveredClaudeModelsForTest(null));
+
+  /** The model the engine was handed for a turn on `model`, or why the turn did not run. */
+  async function handed(ticked: string[], model: string): Promise<string | undefined> {
+    const session = chat(allowed({ models: ticked }));
+    const engine = answers();
+    const result = await timedEngine(engine).run({ ...opts(session), model });
+    return result.error ?? (engine.run.mock.calls[0]![0] as EngineRunOpts).model;
+  }
+
+  it("runs the ticked model, never the newer one the alias has moved to", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["claude-sonnet-5-5"], "sonnet")).toBe("claude-sonnet-5-5");
+    expect(await handed(["claude-sonnet-5-5"], "claude-sonnet-5-6")).toMatch(/not allowed/);
+  });
+
+  it("runs what the CLI says the alias is when that was ticked", async () => {
+    cliSays("claude-sonnet-4-6");
+    expect(await handed(["claude-sonnet-4-6"], "sonnet")).toBe("claude-sonnet-4-6");
+  });
+
+  it("refuses an alias that stands for nothing ticked", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["claude-opus-5-5"], "sonnet")).toMatch(/not allowed/);
+  });
+
+  it("leaves an alias that was itself ticked, and a ticked concrete id, as they are", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["sonnet"], "sonnet")).toBe("sonnet");
+    expect(await handed([MODEL], MODEL)).toBe(MODEL);
+  });
+});
 
 describe("an opencode turn that produced something and reported no usage", () => {
   const FREE = "ollama/llama3";

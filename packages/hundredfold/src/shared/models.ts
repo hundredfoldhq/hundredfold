@@ -7,6 +7,7 @@ import type {
   EngineModelsConfig,
 } from "./types.js";
 import { logger } from "./logger.js";
+import { isKnownClaudeModelId } from "./model-pricing.js";
 import { logClaudeCatalogShortfall, readClaudeCredentialStatus } from "./claude-auth.js";
 import { learnedClaudeContextWindows } from "./claude-context-windows.js";
 import { resolveBin, isInstalled } from "./resolve-bin.js";
@@ -316,6 +317,16 @@ function keepOrReplaceClaudeCatalog(discovered: ClaudeModelDiscovery): void {
   discoveredClaudeModels = discovered;
   logger.info(`Claude model discovery: ${discovered.models.length} model(s)`);
   if (discovered.authenticated !== true) logClaudeCatalogShortfall(readClaudeCredentialStatus(), false, "reported no signed-in account");
+}
+
+/** The concrete model the Claude CLI said a family alias runs when it listed its models; undefined when it has not said. */
+export function claudeAliasTarget(alias: string): string | undefined {
+  return discoveredClaudeModels?.aliasTargets?.[alias];
+}
+
+/** Whether the engine serves this model: one its catalogue lists, or a concrete Claude id the gateway prices, which the CLI runs whether or not it offers it in its picker. */
+export function engineServesModel(engine: string, entry: { models: readonly { id: string }[] }, modelId: string): boolean {
+  return entry.models.some((model) => model.id === modelId) || (engine === "claude" && isKnownClaudeModelId(modelId));
 }
 
 export function setDiscoveredClaudeModelsForTest(models: ClaudeModelDiscovery | null): void {
