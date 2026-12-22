@@ -1150,6 +1150,14 @@ export default function SettingsPage() {
                             placeholder="xoxb-..."
                           />
                         </FieldRow>
+                        <FieldRow label="Allowed Users">
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
+                            placeholder="U123, U456"
+                            emptyNote={EMPTY_ALLOW_LIST.anyone}
+                          />
+                        </FieldRow>
                       </>
                     )}
                     {instance.type === "telegram" && (

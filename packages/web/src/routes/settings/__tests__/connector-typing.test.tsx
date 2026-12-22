@@ -305,7 +305,7 @@ describe('typing into a connector field', () => {
   const ANYONE = 'Empty: anyone can message this bot.'
   const DISCORD = 'Empty: anyone can message this bot, unless Guild ID or Channel ID limits it.'
   const SELF = 'Empty: only your own note-to-self chat can message this bot.'
-  /** Every allow list on the page, in order: the four top-level rows, then one instance of each app that has one. */
+  /** Every allow list on the page, in order: the four top-level rows, then one instance of each app. */
   const LISTS = [
     { list: 'Slack', note: ANYONE, stored: 'U1' },
     { list: 'Discord', note: DISCORD, stored: 'D1' },
@@ -314,6 +314,7 @@ describe('typing into a connector field', () => {
     { list: 'Discord instance', note: DISCORD, stored: 'D2' },
     { list: 'Telegram instance', note: ANYONE, stored: '222' },
     { list: 'WhatsApp instance', note: SELF, stored: 'W2' },
+    { list: 'Slack instance', note: ANYONE, stored: 'U2' },
   ]
   const allowLists = () => screen.getAllByRole('textbox', { name: /^(Allowed Users|Allow From.*)$/ }) as HTMLInputElement[]
   /** The line under a field, if there is one. */
@@ -329,6 +330,7 @@ describe('typing into a connector field', () => {
             { id: 'dc', type: 'discord', ...list('D2') },
             { id: 'tg', type: 'telegram', ...list(222) },
             { id: 'wa', type: 'whatsapp', ...list('W2') },
+            { id: 'sl', type: 'slack', ...list('U2') },
           ],
         },
       },
@@ -384,5 +386,19 @@ describe('typing into a connector field', () => {
     await user.type(instanceId(0), 'named{Enter}')
     await waitFor(() => expect(apiMocks.updateConfig).toHaveBeenCalledTimes(3))
     expect((await lastSaved()).connectors.instances![0]).toMatchObject({ id: 'named', storedId: null })
+  })
+
+  // A config file may hold the list as YAML or as one comma-separated string; Slack reads both.
+  it.each([['a list', ['U1', 'U2']], ['one string', 'U1, U2']])('shows a Slack instance its allowed users written as %s, and keeps them through another save', async (_as, allowFrom) => {
+    apiMocks.getConfig.mockResolvedValue({ config: { connectors: { instances: [{ id: 'sl', type: 'slack', allowFrom }] } }, revision: 'rev-1' })
+    const { user } = await open()
+
+    const field = screen.getAllByRole('textbox', { name: 'Allowed Users' })[1] as HTMLInputElement
+    expect(field.value).toBe('U1, U2')
+    await user.click(field)
+    await user.tab()
+    await user.click(screen.getByRole('switch', { name: 'Ignore old Slack messages on boot' }))
+
+    expect((await lastSaved()).connectors.instances![0]!.allowFrom).toEqual(allowFrom)
   })
 })
