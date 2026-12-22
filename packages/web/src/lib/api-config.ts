@@ -29,7 +29,7 @@ export interface PortalConfig {
   language?: string
 }
 
-/** The portal keys to change. An empty string, or a null prefix, takes the key out of the file. */
+/** The portal keys to change. An empty string, or a null prefix, clears the stored value. */
 export type PortalPatch = Omit<PortalConfig, "companyPrefix"> & { companyPrefix?: string | null }
 
 /** What a save leaves behind: the revision the file now has, so the page that
