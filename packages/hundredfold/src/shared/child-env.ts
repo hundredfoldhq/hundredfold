@@ -57,7 +57,7 @@ export function setOpencodeAccountKeyEnv(names: Iterable<string>, env: NodeJS.Pr
   }
 }
 
-/** The variables the `voice.*.apiKey` settings and `calendar.google.clientSecret` name (`${VAR}`). Withheld from every child built here exactly as the opencode
+/** The variables the `voice.*.apiKey` settings, `calendar.google.clientSecret` and `sessions.titles.apiKey` name (`${VAR}`). Withheld from every child built here exactly as the opencode
  *  account keys are: the gateway resolves a voice key itself, so no engine process, and no shell a model runs, has it.
  *  An explicit `${VAR}` elsewhere in config.yaml still resolves it ({@link voiceKeyEnvironment}): only inheritance is cut. */
 let voiceKeyEnv: ReadonlySet<string> = new Set();
