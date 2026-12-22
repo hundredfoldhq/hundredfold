@@ -138,6 +138,11 @@ describe("resolveSessionFallbackTarget: Claude accounts", () => {
     });
   });
 
+  it("a map entry naming another engine's model is not shown on an account", () => {
+    const config = cfg({ claude: { fallback: ["claude:friend"], accounts, fallbackModelMap: { opus: "gpt-mapped" } } });
+    expect(resolveSessionFallbackTarget(config, registry, makeSession({ model: "opus" }))?.label).toBe("claude:friend · opus");
+  });
+
   it("with no map hit the pin travels as it is; with no pin the label is the account alone", () => {
     const config = cfg({ claude: { fallback: ["claude:friend"], accounts } });
     expect(resolveSessionFallbackTarget(config, registry, makeSession({ model: "opus" }))?.label).toBe("claude:friend · opus");
