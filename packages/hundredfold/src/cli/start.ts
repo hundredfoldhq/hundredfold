@@ -25,6 +25,8 @@ function openBrowser(url: string): void {
 
 export interface StartOptions {
   daemon?: boolean;
+  /** `false` returns as soon as the daemon is spawned, for a caller that does its own waiting. */
+  wait?: boolean;
   port?: number;
   takePort?: boolean;
 }
@@ -93,7 +95,8 @@ export async function runStart(opts: StartOptions): Promise<void> {
 
   if (opts.daemon) {
     startDaemon(config);
-    await reportDaemonStart(config);
+    if (opts.wait === false) console.log("Gateway started in background.");
+    else await reportDaemonStart(config);
   } else {
     const url = gatewayBaseUrl({ host: config.gateway.host, port: config.gateway.port });
     console.log(`Starting gateway on ${config.gateway.host}:${config.gateway.port}...`);
