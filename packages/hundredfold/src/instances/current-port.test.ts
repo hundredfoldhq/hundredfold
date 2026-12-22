@@ -17,6 +17,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -42,6 +43,21 @@ describe("the port of a registered instance", () => {
     configure("gateway:\n  port: 7901\n");
     expect(loadedPort()).toBe(7901);
     expect(storedPort()).toBe(7901);
+  });
+
+  it("is still right when the registry cannot be written", () => {
+    register();
+    configure("gateway:\n  port: 7900\n");
+    const write = vi.spyOn(fs, "renameSync").mockImplementation(() => { throw new Error("EROFS"); });
+    expect(loadedPort()).toBe(7900);
+    expect(write).toHaveBeenCalledOnce();
+    expect(storedPort()).toBe(7801);
+  });
+
+  it("still reports a registry that cannot be written when an entry has to be upgraded", () => {
+    fs.writeFileSync(options.registryPath, JSON.stringify([{ name: "hundredfold-work", port: 7801, home, createdAt: "2026-01-01T00:00:00.000Z" }]));
+    vi.spyOn(fs, "renameSync").mockImplementation(() => { throw new Error("EROFS"); });
+    expect(() => loadInstances(options)).toThrow("EROFS");
   });
 
   it("stays where a running gateway is serving until that gateway stops", () => {

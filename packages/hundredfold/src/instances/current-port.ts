@@ -8,13 +8,14 @@ export function isPort(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 65_535;
 }
 
+/** Another user's process (EPERM) is a reused pid, not this home's gateway. */
 function isAlive(pid: unknown): boolean {
   if (!Number.isSafeInteger(pid) || (pid as number) <= 0) return false;
   try {
     process.kill(pid as number, 0);
     return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+  } catch {
+    return false;
   }
 }
 

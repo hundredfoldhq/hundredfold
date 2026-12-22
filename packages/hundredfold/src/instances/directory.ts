@@ -205,7 +205,12 @@ export function loadInstances(options: DirectoryOptions = {}): Instance[] {
   }
   const instances = parsed.instances.map(withCurrentPort);
   const moved = instances.some((instance, index) => instance !== parsed.instances[index]);
-  if (source !== registryPath || parsed.needsWrite || moved) writeDirectory(registryPath, instances);
+  if (source !== registryPath || parsed.needsWrite) writeDirectory(registryPath, instances);
+  else if (moved) {
+    // Every `-i <name>` command reads the registry, `stop` included: one that cannot be written must not
+    // stop them over a port the caller is given right anyway. The next read tries again.
+    try { writeDirectory(registryPath, instances); } catch { /* read-only or full disk */ }
+  }
   return instances;
 }
 
