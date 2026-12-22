@@ -77,6 +77,30 @@ describe('a write to the config beside the Settings page', () => {
     expect(file.config).toMatchObject({ logging: { level: 'debug' }, apps: { disabled: ['pot', 'pan'] } })
   })
 
+  it('is taken when it lands but its answer is lost', async () => {
+    const { edit, outside, onConflict } = page()
+    await outside(async () => {
+      await turnOff()
+      throw new Error('network')
+    })
+    edit({ logging: { level: 'debug' } })
+    await pastTheWindow()
+    expect(onConflict).not.toHaveBeenCalled()
+    expect(file.config).toMatchObject({ logging: { level: 'debug' }, apps: { disabled: ['pot'] } })
+  })
+
+  it('does not hide a hand edit made while it runs', async () => {
+    const { edit, outside, onConflict } = page()
+    await outside(async () => {
+      change({ notesEnabled: true })
+      await turnOff()
+    })
+    edit({ navigation: { sidebar: ['todos'] } })
+    await pastTheWindow()
+    expect(onConflict).toHaveBeenCalledOnce()
+    expect(file.config).toEqual({ notesEnabled: true, navigation: { sidebar: [] }, apps: { disabled: ['pot'] } })
+  })
+
   it('does not hide a hand edit made since the page was read', async () => {
     const { edit, outside, onConflict } = page()
     change({ logging: { level: 'error' } })

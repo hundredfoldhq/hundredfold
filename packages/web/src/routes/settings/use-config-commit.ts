@@ -92,32 +92,46 @@ function drain(
     })
 }
 
+type Loaded = Awaited<ReturnType<typeof api.getConfig>> | null
+
+const readConfig = (): Promise<Loaded> => api.getConfig().catch(() => null)
+
+/** Whether two reads differ in nothing but `section`: anything else changed is somebody else's edit. */
+function onlyChanged(section: string, before: NonNullable<Loaded>, after: NonNullable<Loaded>): boolean {
+  const rest = ({ config }: NonNullable<Loaded>) => JSON.stringify({ ...config, [section]: undefined })
+  return rest(before) === rest(after)
+}
+
+interface BesideWrite<T> {
+  section: string
+  write: () => Promise<T>
+  onWritten: (merge: (config: Config) => Config) => void
+  flush: () => void
+}
+
 /**
  * Runs a write that changes one section of the same file through a route of its own (an app's switch or settings), and
  * takes that section as the write left it, so the page's next edit is not refused for the page's own doing. Edits made
- * meanwhile wait and keep. If the file was not the one this page knows, nothing is taken, and the next edit is refused as
- * it should be.
+ * meanwhile wait and keep. If the file was not the one this page knows, or anything else in it changed meanwhile, nothing
+ * is taken, and the next edit is refused as it should be.
  */
-async function writeBeside<T>(
-  queue: CommitQueue,
-  { section, write, onWritten, flush }: { section: string; write: () => Promise<T>; onWritten: (merge: (config: Config) => Config) => void; flush: () => void },
-): Promise<T> {
+async function writeBeside<T>(queue: CommitQueue, { section, write, onWritten, flush }: BesideWrite<T>): Promise<T> {
   while (queue.inFlight) await queue.sent
   queue.inFlight = true
   let done = () => {}
   queue.sent = new Promise((resolve) => (done = resolve))
+  const before = await readConfig()
   try {
-    const before = await api.getConfig().catch(() => null)
-    const result = await write()
-    const after = await api.getConfig().catch(() => null)
-    if (before && after && before.revision === queue.revision) {
+    return await write()
+  } finally {
+    // Read after a failure too: the answer may have been lost, and the write not.
+    const after = await readConfig()
+    if (before && after && before.revision === queue.revision && onlyChanged(section, before, after)) {
       const merge = (config: Config): Config => ({ ...config, [section]: (after.config as Record<string, unknown>)[section] })
       queue.revision = after.revision
       if (queue.pending) queue.pending = merge(queue.pending)
       onWritten(merge)
     }
-    return result
-  } finally {
     queue.inFlight = false
     done()
     // An edit whose wait ended meanwhile goes out now; one still waiting has its timer.
