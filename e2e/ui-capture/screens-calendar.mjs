@@ -259,9 +259,10 @@ const swipeScreen = (name, title, { view = '', dx, lift = false }) => ({
 })
 
 export const GRID_SCREENS = [
-  swipeScreen('calendar-grid-phone-swipe', 'Phone: a finger across a block in the day, far enough to mark it done', { dx: 180 }),
+  swipeScreen('calendar-grid-phone-swipe', 'Phone: a finger across a row of the Agenda, far enough to mark it done', { view: 'Agenda', dx: 180 }),
   swipeScreen('calendar-grid-phone-swipe-short', 'Phone: a finger partway across a row of the Agenda, not yet far enough', { view: 'Agenda', dx: -70 }),
-  swipeScreen('calendar-grid-phone-swipe-done', 'Phone: the block swiped and let go, with Undo', { dx: 180, lift: true }),
+  swipeScreen('calendar-grid-phone-swipe-done', 'Phone: the row swiped and let go, with Undo', { view: 'Agenda', dx: 180, lift: true }),
+  swipeScreen('calendar-grid-phone-swipe-day', 'Phone: the same finger across a block in the day, which is not swiped done', { dx: 180 }),
   {
     ...GRID,
     name: 'calendar-preferred-week',
