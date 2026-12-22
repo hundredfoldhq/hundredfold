@@ -100,6 +100,7 @@ voices, such as `marin` or `cedar`.
 | Words appear that nobody said, such as "Thank you" | Add them to `filter.phantomPhrases` |
 | A short real answer is ignored | Lower `filter.phantomMaxMs` |
 | It stops itself, because the microphone hears the speaker | Wear headphones, or raise `bargeIn.onsetThreshold` |
+| It hears you but writes nothing, or the wrong word, on a machine without a graphics card | The default model misreads speech on some older processors. Set `stt.model` to `parakeet-unified-en-0.6b-streaming` |
 | "The GPU ran out of memory" | Lower `limits.maxUtteranceSeconds`, or use the streaming model |
 
 These apply to the next voice conversation you start.

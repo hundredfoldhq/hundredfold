@@ -36,8 +36,8 @@ Your layout is remembered in this browser, so each device has its own.
 
 ## Use tabs on a phone
 
-A phone shows one tab at a time, with a strip of your open tabs at the top. Pinned tabs come first. Press a tab to switch, and
-its **×** to close it.
+A phone shows one tab at a time. Once two or more are open, a strip at the top lists them, pinned tabs first. Press a tab to
+switch, and its **×** to close it.
 
 If you open the app in a narrow window on a computer, the split layout comes back when you make the window wide again.
 
