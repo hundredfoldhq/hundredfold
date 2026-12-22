@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { HUNDREDFOLD_HOME, LOGS_DIR } from "../shared/paths.js";
 import { pairCommandFor, resolveHundredfoldInstance } from "../shared/home.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -39,13 +39,18 @@ function exitOnPortOwnershipError(err: unknown): never {
   throw err;
 }
 
+const DAEMON_WAIT_MS = 20_000;
+
 /** Say where the dashboard is once it answers, so what runs next (`pair`, a browser) finds it there. */
-async function reportDaemonStart(config: HundredfoldConfig): Promise<void> {
+async function reportDaemonStart(config: HundredfoldConfig, daemon: ChildProcess): Promise<void> {
   const { host } = config.gateway;
   const port = config.gateway.port || 7777; // footgun: ok the same fallback runStart uses for a config.yaml with no port
   const url = gatewayBaseUrl({ host, port });
-  if (!(await waitForDashboardReady(port, new URL(url).hostname.replace(/^\[|\]$/g, "")))) {
-    console.error(`Gateway started in background, but ${url} is not answering yet. Check \`hundredfold status\` and ${LOGS_DIR}.`);
+  const died = () => daemon.exitCode !== null || daemon.signalCode !== null;
+  if (!(await waitForDashboardReady(port, new URL(url).hostname.replace(/^\[|\]$/g, ""), DAEMON_WAIT_MS, died))) {
+    console.error(died()
+      ? `The gateway stopped right after it started. See ${LOGS_DIR}, or run \`hundredfold start\` to watch it start.`
+      : `Gateway started in background, but ${url} is not answering yet. Check \`hundredfold status\` and ${LOGS_DIR}.`);
     process.exitCode = 1;
     return;
   }
@@ -94,9 +99,9 @@ export async function runStart(opts: StartOptions): Promise<void> {
   }
 
   if (opts.daemon) {
-    startDaemon(config);
+    const daemon = startDaemon(config);
     if (opts.wait === false) console.log("Gateway started in background.");
-    else await reportDaemonStart(config);
+    else await reportDaemonStart(config, daemon);
   } else {
     const url = gatewayBaseUrl({ host: config.gateway.host, port: config.gateway.port });
     console.log(`Starting gateway on ${config.gateway.host}:${config.gateway.port}...`);

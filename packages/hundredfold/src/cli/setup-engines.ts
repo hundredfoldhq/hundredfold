@@ -1,12 +1,20 @@
 import { execFile } from "node:child_process";
-import { claudeSignedOut } from "../engines/claude-sign-in.js";
-import { ENGINE_NAMES, engineBinaries, engineInstallHint, type EngineName } from "../shared/models.js";
+import fs from "node:fs";
+import os from "node:os";
+import yaml from "js-yaml";
+import { claudeSignedOut, type ClaudeLaunchContext } from "../engines/claude-sign-in.js";
+import { buildEngineChildEnv } from "../shared/child-env.js";
+import { CLAUDE_ALTERNATE_AUTH_ENV } from "../shared/claude-cli-control.js";
+import { patchConfigFile } from "../shared/config-document.js";
+import { ENGINE_NAMES, engineBinaries, engineInstallHint, isKnownEngine, type EngineName } from "../shared/models.js";
+import { HUNDREDFOLD_HOME } from "../shared/paths.js";
+import { isInstalled } from "../shared/resolve-bin.js";
 import { spawnableCommand } from "../shared/windows-spawn.js";
 import type { SetupReport } from "./setup-port.js";
 
 /** How to sign in to each engine's CLI. A CLI that answers `--version` may still be signed out. */
 const SIGN_IN: Record<EngineName, string> = {
-  claude: "run `claude auth login`",
+  claude: "run `claude auth login` (Hundredfold does not pass ANTHROPIC_API_KEY on to it)",
   codex: "run `codex login`",
   antigravity: "run `agy` once and sign in",
   grok: "run `grok` once, or set XAI_API_KEY",
@@ -48,17 +56,22 @@ export async function reportEngines(probe: EngineProbe, report: SetupReport): Pr
   return installed;
 }
 
-/** Ask the CLIs that can answer. The answer comes from the CLI itself: setup never opens a credentials file. */
+/**
+ * Ask the CLIs that can answer. The answer comes from the CLI itself: setup never opens a credentials file. It is
+ * asked with the environment and folder a session gets, not this shell's: the gateway drops an `ANTHROPIC_API_KEY`,
+ * so one exported here would hide a Claude Code that is signed out for every session.
+ */
 export async function engineSignedIn(name: EngineName, bin: string): Promise<boolean | undefined> {
-  if (name === "claude") return !(await claudeSignedOut(bin));
-  if (name === "codex") return !(await codexSignedOut(bin));
+  const cwd = fs.existsSync(HUNDREDFOLD_HOME) ? HUNDREDFOLD_HOME : os.homedir();
+  if (name === "claude") return !(await claudeSignedOut(bin, { env: buildEngineChildEnv(process.env, { scrubClaudeCode: true, denyExact: CLAUDE_ALTERNATE_AUTH_ENV }), cwd }));
+  if (name === "codex") return !(await codexSignedOut(bin, { env: buildEngineChildEnv(process.env, { scrubClaudeCode: true, scrubCodex: true }), cwd }));
   return undefined;
 }
 
-function codexSignedOut(bin: string): Promise<boolean> {
+function codexSignedOut(bin: string, launch: ClaudeLaunchContext): Promise<boolean> {
   const status = spawnableCommand(bin, ["login", "status"]);
   return new Promise((resolve) => {
-    execFile(status.command, status.args, { timeout: 5_000, windowsHide: true, ...status.options }, (_err, stdout, stderr) => {
+    execFile(status.command, status.args, { timeout: 5_000, windowsHide: true, ...status.options, ...launch }, (_err, stdout, stderr) => {
       resolve(/^not logged in/im.test(`${stdout}\n${stderr}`));
     });
   });
@@ -86,4 +99,55 @@ export function defaultSetupEngine(installed: readonly EngineName[]): EngineName
 export function retargetStockAgent(yaml: string, engine: EngineName): string {
   if (engine === "claude") return yaml;
   return yaml.replace(/^engine: claude\r?\n(?:model: .*\r?\n)?/m, `engine: ${engine}\n`);
+}
+
+type EngineConfig = { default?: string } & Record<string, { bin?: string } | undefined>;
+
+/**
+ * A home set up before any engine was installed starts on Claude, and so does its stock agent. Once another engine
+ * is there and Claude is not, setting up again moves both. Each moves only when its own engine is missing, and the
+ * agent only while it still has the engine and model it shipped with: anything else is the user's choice.
+ */
+export function replaceMissingEngine(
+  { configPath, agentPath, shippedAgent }: { configPath: string; agentPath: string; shippedAgent: string },
+  installed: readonly EngineName[],
+  report: SetupReport,
+): void {
+  const engines = (readYaml(fs.readFileSync(configPath, "utf-8")) as { engines?: EngineConfig } | undefined)?.engines;
+  const current = engines?.default;
+  if (installed.length === 0 || !current || !isKnownEngine(current)) return;
+  // One config.yaml gives its own path is not among the CLIs setup looked for by name.
+  const usable = (name: EngineName) => installed.includes(name) || hasOwnBinary(name, engines[name]?.bin);
+
+  const engine = usable(current) ? current : defaultSetupEngine(installed);
+  if (engine !== current) {
+    patchConfigFile(configPath, [{ path: ["engines", "default"], value: engine }]);
+    report.ok(`Default engine is now ${engine}, because ${current} is not installed`);
+  }
+  if (!usable("claude")) moveStarterAgent(agentPath, shippedAgent, engine, report);
+}
+
+function hasOwnBinary(name: EngineName, bin: string | undefined): boolean {
+  return bin !== undefined && bin !== engineBinaries()[name] && isInstalled(name, bin);
+}
+
+/** The starter agent ships on Claude. */
+function moveStarterAgent(agentPath: string, shippedAgent: string, engine: EngineName, report: SetupReport): void {
+  if (!fs.existsSync(agentPath)) return;
+  const text = fs.readFileSync(agentPath, "utf-8");
+  const target = (agent: string) => {
+    const { engine: on, model } = (readYaml(agent) ?? {}) as { engine?: string; model?: string };
+    return `${on}/${model}`;
+  };
+  if (target(text) !== target(shippedAgent)) return;
+  fs.writeFileSync(agentPath, retargetStockAgent(text, engine));
+  report.ok(`The starter agent now runs on ${engine}`);
+}
+
+function readYaml(text: string): unknown {
+  try {
+    return yaml.load(text);
+  } catch {
+    return undefined;
+  }
 }

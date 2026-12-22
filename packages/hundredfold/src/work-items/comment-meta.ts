@@ -42,25 +42,22 @@ function ensureCommentMetaTable(db: DatabaseType): void {
     replied_to_id TEXT,
     user_id       TEXT
   )`);
-  // A table made before the account was recorded gains the column in place; its rows read as no account.
+  // A table made before a column was recorded gains it in place; its rows read as having none.
   const columns = db.prepare('PRAGMA table_info(work_item_comment_meta)').all() as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === 'user_id')) {
-    try {
-      db.exec('ALTER TABLE work_item_comment_meta ADD COLUMN user_id TEXT');
-    } catch (err) {
-      // Another process opened the same old table first and added it.
-      if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
-    }
-  }
-  if (!columns.some((column) => column.name === 'edited_by')) {
-    try {
-      db.exec('ALTER TABLE work_item_comment_meta ADD COLUMN edited_by TEXT');
-    } catch (err) {
-      if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
-    }
+  for (const name of ['user_id', 'edited_by'] as const) {
+    if (!columns.some((column) => column.name === name)) addTextColumn(db, name);
   }
   // Remembered only outside a transaction: inside one the ALTER can still be rolled back, and the handle would then be trusted without the column.
   if (!db.inTransaction) ready.add(db);
+}
+
+function addTextColumn(db: DatabaseType, name: 'user_id' | 'edited_by'): void {
+  try {
+    db.exec(`ALTER TABLE work_item_comment_meta ADD COLUMN ${name} TEXT`);
+  } catch (err) {
+    // Another process opened the same old table first and added it.
+    if (!/duplicate column name/i.test(err instanceof Error ? err.message : String(err))) throw err;
+  }
 }
 
 /** Records who edited a comment, or clears it (null) when its own writer edited it again. Creates the row when the comment has none. */

@@ -9,7 +9,7 @@ import {
 } from "./auth-support.js";
 export * from "./auth-support.js";
 
-const AUTHENTICATION_FAILURE_PATTERN = /\binteractive turn failed:\s*authentication_failed\b|\b(?:claude|codex)(?:\s+cli)?\s+(?:authentication failed|is not authenticated|is not logged in)\b|\b(?:codex|claude)\s+(?:login required|login needed)\b/i;
+const AUTHENTICATION_FAILURE_PATTERN = /\binteractive turn failed:\s*authentication_failed\b|\b(?:claude|codex)(?:\s+(?:cli|code))?\s+(?:authentication failed|is not authenticated|is not (?:logged|signed) in)\b|\b(?:codex|claude)\s+(?:login required|login needed)\b/i;
 const AUTH_LOGIN_PROMPT = "Provider authentication is required. Check `/auth_status`, then use `/auth_claude` or `/auth_codex` to sign in.";
 
 interface ConnectorAuthBot extends AuthBot {

@@ -1,10 +1,14 @@
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
+import os from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import yaml from "js-yaml";
 import { ENGINE_NAMES, engineBinaries, type EngineName } from "../../shared/models.js";
-import { defaultSetupEngine, reportEngines, retargetStockAgent } from "../setup-engines.js";
+import { defaultSetupEngine, engineSignedIn, replaceMissingEngine, reportEngines, retargetStockAgent } from "../setup-engines.js";
+
+// The shared setup stubs this module for every other suite.
+vi.unmock("../../engines/claude-sign-in.js");
 
 const STOCK_AGENT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "template", "org", "general", "assistant.yaml");
 
@@ -74,5 +78,71 @@ describe("retargetStockAgent", () => {
 
   it("leaves it alone on a Claude home", () => {
     expect(retargetStockAgent(shipped, "claude")).toBe(shipped);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("engineSignedIn", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("does not take a key a session never gets for a sign-in", async () => {
+    const dir = fs.mkdtempSync(join(os.tmpdir(), "hundredfold-setup-signed-in-"));
+    try {
+      const bin = join(dir, "claude");
+      fs.writeFileSync(bin, `#!/bin/sh\nif [ -n "$ANTHROPIC_API_KEY" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi\n`, { mode: 0o755 });
+      vi.stubEnv("ANTHROPIC_API_KEY", "a-key-in-the-shell");
+      expect(await engineSignedIn("claude", bin)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("replaceMissingEngine", () => {
+  const shippedAgent = readFileSync(STOCK_AGENT, "utf-8");
+  let dir = "";
+  let configPath = "";
+  let agentPath = "";
+  beforeEach(() => {
+    dir = fs.mkdtempSync(join(os.tmpdir(), "hundredfold-replace-engine-"));
+    configPath = join(dir, "config.yaml");
+    agentPath = join(dir, "assistant.yaml");
+    fs.writeFileSync(agentPath, shippedAgent);
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  function rerun(engines: Record<string, unknown>, installed: EngineName[]) {
+    fs.writeFileSync(configPath, `# mine\n${yaml.dump({ engines })}`);
+    replaceMissingEngine({ configPath, agentPath, shippedAgent }, installed, { ok: () => {}, warn: () => {}, info: () => {} });
+    const text = readFileSync(configPath, "utf-8");
+    expect(text).toContain("# mine");
+    return { engine: (yaml.load(text) as { engines: { default: string } }).engines.default, agent: yaml.load(readFileSync(agentPath, "utf-8")) as { engine: string; model?: string } };
+  }
+
+  it("moves a home set up with no engine, and its starter agent, to the one installed since", () => {
+    const { engine, agent } = rerun({ default: "claude", claude: { bin: "claude" } }, ["opencode"]);
+    expect(engine).toBe("opencode");
+    expect(agent.engine).toBe("opencode");
+    expect(agent.model).toBeUndefined();
+  });
+
+  it("moves the starter agent alone when the wizard already changed the default", () => {
+    const { engine, agent } = rerun({ default: "codex" }, ["opencode", "codex"]);
+    expect(engine).toBe("codex");
+    expect(agent.engine).toBe("codex");
+  });
+
+  it.each<[string, Record<string, unknown>, EngineName[]]>([
+    ["Claude is installed", { default: "claude" }, ["claude", "opencode"]],
+    ["config.yaml gives Claude its own path", { default: "claude", claude: { bin: process.execPath } }, ["opencode"]],
+    ["there is still no engine", { default: "claude" }, []],
+  ])("changes nothing when %s", (_name, engines, installed) => {
+    const { engine, agent } = rerun(engines, installed);
+    expect(engine).toBe("claude");
+    expect(agent).toMatchObject({ engine: "claude", model: "sonnet" });
+  });
+
+  it("leaves an agent whose engine or model the user chose", () => {
+    fs.writeFileSync(agentPath, shippedAgent.replace("model: sonnet", "model: opus"));
+    expect(rerun({ default: "claude" }, ["opencode"]).agent).toMatchObject({ engine: "claude", model: "opus" });
   });
 });
