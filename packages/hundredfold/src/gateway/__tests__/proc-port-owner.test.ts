@@ -10,22 +10,22 @@ describe("parseProcListeners", () => {
   it("reads the address of each listener on the port", () => {
     const table = [
       HEADER,
-      row("0100007F:1E61", "0A", 11), // 127.0.0.1:7777
-      row("00000000:1E61", "0A", 12), // 0.0.0.0:7777
-      row("0100007F:1E62", "0A", 13), // another port
-      row("0100007F:1E61", "01", 14), // a connection, not a listener
+      row("0100007F:1FBB", "0A", 11), // 127.0.0.1:8123
+      row("00000000:1FBB", "0A", 12), // 0.0.0.0:8123
+      row("0100007F:1FBC", "0A", 13), // another port
+      row("0100007F:1FBB", "01", 14), // a connection, not a listener
     ].join("\n");
-    expect(parseProcListeners(table, 7777)).toEqual([{ host: "127.0.0.1", inode: "11" }, { host: "*", inode: "12" }]);
+    expect(parseProcListeners(table, 8123)).toEqual([{ host: "127.0.0.1", inode: "11" }, { host: "*", inode: "12" }]);
   });
 
   it("reads IPv6 addresses, and IPv4 ones written as IPv6", () => {
     const table = [
       HEADER,
-      row("00000000000000000000000001000000:1E61", "0A", 21),
-      row("00000000000000000000000000000000:1E61", "0A", 22),
-      row("0000000000000000FFFF00000100007F:1E61", "0A", 23),
+      row("00000000000000000000000001000000:1FBB", "0A", 21),
+      row("00000000000000000000000000000000:1FBB", "0A", 22),
+      row("0000000000000000FFFF00000100007F:1FBB", "0A", 23),
     ].join("\n");
-    expect(parseProcListeners(table, 7777).map((listener) => listener.host)).toEqual(["::1", "*", "127.0.0.1"]);
+    expect(parseProcListeners(table, 8123).map((listener) => listener.host)).toEqual(["::1", "*", "127.0.0.1"]);
   });
 });
 
