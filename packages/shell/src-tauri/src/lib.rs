@@ -21,6 +21,8 @@ mod linux_resize;
 #[cfg(target_os = "linux")]
 mod linux_snap;
 #[cfg(desktop)]
+mod local_gateway;
+#[cfg(desktop)]
 mod menu;
 mod navigation;
 mod origin;
@@ -93,6 +95,7 @@ const BRIDGE_SCRIPT: &str = r#"
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
       /*download*/
+      /*localGateway*/
       /*voice*/
       /*notices*/
       /*window*/
@@ -109,6 +112,16 @@ const BRIDGE_SCRIPT: &str = r#"
 const DOWNLOAD_METHODS: &str = "saveToDownloads: (input) => invoke('save_to_downloads', input),";
 #[cfg(not(desktop))]
 const DOWNLOAD_METHODS: &str = "";
+
+/// Starting the gateway on this computer when it is not running (local_gateway). Desktop only: a phone has no
+/// gateway of its own. The page reads the entry's absence as "cannot start one".
+#[cfg(desktop)]
+const LOCAL_GATEWAY_METHODS: &str = r#"localGateway: Object.freeze({
+        check: (input) => invoke('local_gateway_check', input),
+        start: (input) => invoke('local_gateway_start', input),
+      }),"#;
+#[cfg(not(desktop))]
+const LOCAL_GATEWAY_METHODS: &str = "";
 
 /// The native voice entries. Mobile only: the web client picks the native voice session
 /// whenever `voiceStart` exists, and the desktop shell has no native audio, so it must
@@ -224,6 +237,7 @@ fn bridge_script(page_rounds_corners: bool) -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
         .replace("/*download*/", DOWNLOAD_METHODS)
+        .replace("/*localGateway*/", LOCAL_GATEWAY_METHODS)
         .replace("/*voice*/", VOICE_METHODS)
         .replace("/*notices*/", NOTICE_METHODS)
         .replace("/*window*/", WINDOW_METHODS)
@@ -262,6 +276,8 @@ pub fn run() {
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
         download::save_to_downloads,
+        local_gateway::local_gateway_check,
+        local_gateway::local_gateway_start,
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
@@ -423,6 +439,14 @@ mod tests {
         assert_eq!(script.contains("windowControls"), cfg!(desktop));
         assert_eq!(script.contains("plugin:window|toggle_maximize"), cfg!(desktop));
         assert!(!script.contains("/*window*/"));
+    }
+
+    #[test]
+    fn the_bridge_starts_a_local_gateway_on_desktop_only() {
+        let script = bridge_script(false);
+        assert_eq!(script.contains("localGateway:"), cfg!(desktop));
+        assert_eq!(script.contains("invoke('local_gateway_start', input)"), cfg!(desktop));
+        assert!(!script.contains("/*localGateway*/"));
     }
 
     #[cfg(desktop)]
