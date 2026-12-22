@@ -773,7 +773,6 @@ interface ChatMessagesProps {
   blockAnnouncement?: string
   /** Messages waiting for the running turn, in the order they will be read: shown below it, not inside it. */
   parkedMessages?: Message[]
-  /** Final in-thread object. It remains inside the transcript scroll owner. */
   /** Shown in place of the message list while there is nothing to show yet. */
   emptyState?: React.ReactNode
   /** Where the reader left this transcript. Opens there rather than at the bottom. */

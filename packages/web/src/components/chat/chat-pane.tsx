@@ -464,7 +464,7 @@ export function ChatPane({
         return false
       }
     },
-    // Keep viewMode and stale-notice handling fresh across chat↔CLI sends.
+    // Keep viewMode fresh across chat↔CLI sends.
     [sessionId, selectedEmployee, onSessionCreated, onRefresh, viewMode, selector, effectiveProfile, currentSession?.engine, engineRegistry, beginSend, adoptSent, failSend, sessionQueue, keepPaneTab]
   )
 
