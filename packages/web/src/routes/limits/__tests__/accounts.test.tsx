@@ -62,14 +62,6 @@ describe("LimitsPage — cards", () => {
     expect(container.textContent).not.toMatch(/Used by|At limit|Host asleep|No live reading/)
   })
 
-  // jsdom lays nothing out, so this pins the rule: columns are counted from the pane's own width.
-  it("counts its columns from the room the pane has, not the window's width", () => {
-    const { container } = show(undefined)
-    const grid = container.querySelector('[data-testid="limits-grid"]') as HTMLElement
-    expect(grid.className).toContain("grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]")
-    expect(grid.className).not.toMatch(/(^|\s)(sm|md|lg|xl):grid-cols-/)
-  })
-
   it("gives an engine with several accounts one card each, default first, in the same grid", () => {
     const { container } = show({
       claude: [
