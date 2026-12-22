@@ -22,7 +22,7 @@ import path from "node:path";
 const home = process.env.HUNDREDFOLD_HOME;
 if (process.argv[2] === "setup") {
   fs.mkdirSync(home, { recursive: true });
-  fs.writeFileSync(path.join(home, "config.yaml"), "gateway:\\n  port: 7777\\n");
+  fs.writeFileSync(path.join(home, "config.yaml"), "gateway: {}\\n");
   process.exit(0);
 }
 if (process.argv[2] === "start") {
