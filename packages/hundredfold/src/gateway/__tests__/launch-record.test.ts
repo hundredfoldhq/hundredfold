@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { launchRecordPath, recordLaunch, resolveCliEntry } from "../launch-record.js";
+import { launchRecordPath, launchUnderway, recordLaunch, resolveCliEntry } from "../launch-record.js";
 
 // The same file the desktop shell's tests parse, so the two sides cannot drift apart.
 const shellFixture = path.resolve(import.meta.dirname, "../../../../shell/src-tauri/src/local_gateway/fixtures/launch-record.json");
@@ -42,7 +42,7 @@ describe("launch record", () => {
 
   it("leaves only a mark in the home, never the paths, and ties the record to it", () => {
     recordLaunch({ home: one, entry: "/opt/pkg/hundredfold.js", registryPath }, { PATH: "/a" });
-    expect(Object.keys(markIn(one)).sort()).toEqual(["container", "mark", "version"]);
+    expect(Object.keys(markIn(one)).sort()).toEqual(["container", "mark", "pid", "version"]);
     expect(markIn(one).mark).toBe(read(one).homeMark);
     // A link from the home to the record must not read as a mark.
     expect(read(one)).not.toHaveProperty("mark");
@@ -69,11 +69,32 @@ describe("launch record", () => {
     expect(read(one).entry).toBe("/e");
   });
 
-  it("writes nothing when there is no built entry point, and does not throw when it cannot write", () => {
+  it("replaces the mark but keeps no record when there is no built entry point", () => {
+    recordLaunch({ home: one, entry: "/e", registryPath }, { PATH: "/a" });
     recordLaunch({ home: one, entry: null, registryPath });
-    expect(fs.existsSync(path.join(dir, "host"))).toBe(false);
+    expect(read(one).entry).toBe("/e");
+    expect(markIn(one).mark).not.toBe(read(one).homeMark);
+  });
+
+  it("does not throw when it cannot write", () => {
     fs.writeFileSync(path.join(dir, "host"), "a file where the directory would be");
     expect(() => recordLaunch({ home: one, entry: "/e", registryPath })).not.toThrow();
+  });
+
+  it("sees another process's launch while it is recent and alive", () => {
+    const mark = (pid: number) => {
+      fs.mkdirSync(one, { recursive: true });
+      fs.writeFileSync(path.join(one, "launch.json"), JSON.stringify({ version: 1, mark: "m", pid, container: false }));
+    };
+    expect(launchUnderway(one)).toBe(false);
+    mark(process.ppid);
+    expect(launchUnderway(one)).toBe(true);
+    // The process id may belong to something else by then.
+    expect(launchUnderway(one, Date.now() + 10 * 60_000)).toBe(false);
+    mark(process.pid);
+    expect(launchUnderway(one)).toBe(false);
+    mark(999_999_999);
+    expect(launchUnderway(one)).toBe(false);
   });
 
   it("finds the built CLI entry beside the built module only", () => {

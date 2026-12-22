@@ -1708,6 +1708,7 @@ dependencies = [
  "hundredfold-voice-core",
  "jni",
  "keyring",
+ "libc",
  "objc2-app-kit",
  "objc2-foundation",
  "reqwest 0.12.28",

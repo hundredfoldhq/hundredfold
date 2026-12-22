@@ -7,7 +7,8 @@
 //!
 //! What to run never comes from the gateway's home: a container can share it, and what runs there must not
 //! reach this computer through the app. The home only shows, by the mark in it, that its last launch is the one
-//! recorded on this computer; a home that shows anything else is not started.
+//! recorded on this computer; a home that shows anything else is not started, and beyond its paired devices
+//! nothing more of it is read.
 
 use std::{
     collections::BTreeMap,
@@ -19,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use super::files::{read_json, read_text, Links};
 use serde::Deserialize;
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -100,10 +102,32 @@ struct LaunchRecord {
 /// What the last launch of a home left in it, wherever that ran. Anything that can write the home can write
 /// this, so it can stop a start and never shape one.
 #[derive(Debug, Deserialize)]
-struct HomeMark {
+pub struct HomeMark {
     mark: String,
     #[serde(default)]
-    container: bool,
+    pub container: bool,
+    /// The gateway that was launched, from the moment it begins to start.
+    #[serde(default)]
+    pub pid: Option<u32>,
+}
+
+/// The mark has to be in the home itself: a link could lead to a copy of the home, whose mark still matches.
+pub fn home_mark(home: &Path) -> Option<HomeMark> {
+    serde_json::from_str(&read_text(&home.join("launch.json"), Links::Refuse)?).ok()
+}
+
+/// The `hundredfold` command that acts on `home`, to type in a terminal.
+pub fn command_for(host: &Host, home: &Path, arguments: &str) -> String {
+    if same_dir(home, &host.home.join(format!(".{PACKAGE}"))) {
+        return format!("{PACKAGE} {arguments}");
+    }
+    let home = home.to_string_lossy();
+    if cfg!(windows) {
+        return format!("$env:HUNDREDFOLD_HOME='{}'; {PACKAGE} {arguments}", home.replace('\'', "''"));
+    }
+    let plain = home.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c));
+    let home = if plain { home.into_owned() } else { format!("'{}'", home.replace('\'', r"'\''")) };
+    format!("HUNDREDFOLD_HOME={home} {PACKAGE} {arguments}")
 }
 
 /// Everything needed to run `hundredfold start --daemon` for one home.
@@ -121,10 +145,6 @@ pub fn same_dir(a: &Path, b: &Path) -> bool {
     real(a) == real(b)
 }
 
-fn read_json(file: &Path) -> Option<serde_json::Value> {
-    serde_json::from_str(&fs::read_to_string(file).ok()?).ok()
-}
-
 fn launch_records(host: &Host) -> Vec<LaunchRecord> {
     let Some(dir) = host.registry().parent().map(|parent| parent.join("launches")) else {
         return Vec::new();
@@ -135,7 +155,7 @@ fn launch_records(host: &Host) -> Vec<LaunchRecord> {
     entries
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "json"))
-        .filter_map(|entry| serde_json::from_str(&fs::read_to_string(entry.path()).ok()?).ok())
+        .filter_map(|entry| serde_json::from_str(&read_text(&entry.path(), Links::Follow)?).ok())
         .collect()
 }
 
@@ -176,7 +196,7 @@ fn has_device(home: &Path, device_id: &str) -> bool {
 /// The port and bind address `start` will use, from the home's config.yaml. A port that cannot be read
 /// (an environment reference, a file that does not parse) is `None`, and `start` says what is wrong with it.
 fn configured(home: &Path) -> (Option<u16>, String) {
-    let text = fs::read_to_string(home.join("config.yaml")).unwrap_or_default();
+    let text = read_text(&home.join("config.yaml"), Links::Follow).unwrap_or_default();
     let Ok(documents) = YamlLoader::load_from_str(&text) else {
         return (None, "127.0.0.1".to_owned());
     };
@@ -196,37 +216,47 @@ fn reachable_on_loopback(address: &str) -> bool {
         || address.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_loopback())
 }
 
-/// The home of the gateway this app is paired with on `port`, or why there is none to start.
-fn paired_home(host: &Host, records: &[LaunchRecord], device_id: &str, port: u16) -> Result<PathBuf, String> {
-    let mut paired: Vec<PathBuf> = candidate_homes(host, records)
-        .into_iter()
-        .filter(|home| !device_id.is_empty() && has_device(home, device_id))
-        .collect();
-    if paired.is_empty() {
-        return Err(format!(
-            "No Hundredfold install on this computer is paired with this app, so nothing was started. \
-             If the gateway on port {port} is on another machine, reached through a tunnel, check the tunnel."
-        ));
+/// The home of the gateway this app is paired with on `port` and its last launch, or why there is none to start.
+fn paired_home<'a>(
+    host: &Host,
+    records: &'a [LaunchRecord],
+    device_id: &str,
+    port: u16,
+) -> Result<(PathBuf, &'a LaunchRecord), String> {
+    let mut refusal = None;
+    let mut paired = Vec::new();
+    for home in candidate_homes(host, records) {
+        if device_id.is_empty() || !has_device(&home, device_id) {
+            continue;
+        }
+        match last_launched_here(host, records, &home) {
+            Ok(record) => paired.push((home, record)),
+            Err(reason) => refusal = refusal.or(Some(reason)),
+        }
     }
-    let serves = |home: &PathBuf| {
-        let (configured_port, address) = configured(home);
-        configured_port.is_none_or(|configured| configured == port) && reachable_on_loopback(&address)
+    let Some((first, _)) = paired.first() else {
+        return Err(refusal.unwrap_or_else(|| {
+            format!(
+                "No Hundredfold install on this computer is paired with this app, so nothing was started. \
+                 If the gateway on port {port} is on another machine, reached through a tunnel, check the tunnel."
+            )
+        }));
     };
-    if !paired.iter().any(serves) {
-        let home = &paired[0];
-        let (configured_port, address) = configured(home);
-        let configured_port = configured_port.map_or_else(|| "?".to_owned(), |port| port.to_string());
-        return Err(format!(
-            "The install at {} is configured for {address} port {configured_port}, not this address on port {port}.",
-            home.display()
-        ));
-    }
-    paired.retain(serves);
-    // The home launched most recently, when two installs hold the same pairing (a copied home).
-    paired.sort_by_cached_key(|home| {
-        std::cmp::Reverse(record_for(records, home).map(|record| record.recorded_at.clone()))
-    });
-    Ok(paired.remove(0))
+    let (configured_port, address) = configured(first);
+    let configured_port = configured_port.map_or_else(|| "?".to_owned(), |port| port.to_string());
+    let elsewhere = format!(
+        "The install at {} is configured for {address} port {configured_port}, not this address on port {port}.",
+        first.display()
+    );
+    paired
+        .into_iter()
+        .filter(|(home, _)| {
+            let (configured_port, address) = configured(home);
+            configured_port.is_none_or(|configured| configured == port) && reachable_on_loopback(&address)
+        })
+        // The home launched most recently, when two installs hold the same pairing (a copied home).
+        .max_by(|(_, a), (_, b)| a.recorded_at.cmp(&b.recorded_at))
+        .ok_or(elsewhere)
 }
 
 /// The latest launch of `home` on this computer.
@@ -238,35 +268,34 @@ fn record_for<'a>(records: &'a [LaunchRecord], home: &Path) -> Option<&'a Launch
 }
 
 /// The record of the last launch of `home`, if that was on this computer, or why it is not started.
-fn last_launched_here<'a>(records: &'a [LaunchRecord], home: &Path) -> Result<&'a LaunchRecord, String> {
-    let mark: Option<HomeMark> =
-        fs::read_to_string(home.join("launch.json")).ok().and_then(|text| serde_json::from_str(&text).ok());
+fn last_launched_here<'a>(host: &Host, records: &'a [LaunchRecord], home: &Path) -> Result<&'a LaunchRecord, String> {
+    let mark = home_mark(home);
     let record = record_for(records, home);
     if let Some(record) = record {
         if mark.as_ref().is_some_and(|mark| mark.mark == record.home_mark) {
             return Ok(record);
         }
     }
-    const START_IT: &str = "start it once from a terminal (hundredfold start --daemon); the app can start it after that.";
-    Err(if mark.is_some_and(|mark| mark.container) {
-        format!(
-            "This gateway last ran in a container. Start the container (docker compose up -d). \
-             To run it on this computer instead, {START_IT}"
-        )
+    let why = if mark.is_some_and(|mark| mark.container) {
+        "This gateway last ran in a container. Start the container (docker compose up -d)."
     } else if record.is_some() {
-        format!(
-            "The app cannot tell that this gateway last ran on this computer, so it does not start it. \
-             To run it here, {START_IT}"
-        )
+        "The app cannot tell that this gateway last ran on this computer, so it does not start it."
     } else {
-        format!("The app does not know how this gateway is started on this computer yet: {START_IT}")
-    })
+        "The app does not know yet how this gateway is started on this computer."
+    };
+    Err(format!("{why}\n{}", start_once(host, home)))
+}
+
+fn start_once(host: &Host, home: &Path) -> String {
+    format!(
+        "To run it here, start it once from a terminal. The app can start it after that.\n{}",
+        command_for(host, home, "start --daemon")
+    )
 }
 
 pub fn find(host: &Host, device_id: &str, port: u16) -> Result<Install, String> {
     let records = launch_records(host);
-    let home = paired_home(host, &records, device_id, port)?;
-    let record = last_launched_here(&records, &home)?;
+    let (home, record) = paired_home(host, &records, device_id, port)?;
     let (node, entry) = if record.node.is_file() && record.entry.is_file() {
         (record.node.clone(), record.entry.clone())
     } else {
@@ -488,9 +517,10 @@ fn discover(host: &Host, record: &LaunchRecord) -> Result<(PathBuf, PathBuf), St
         return Ok((node, entry));
     }
     Err(if detached.is_empty() && !prefixes.iter().any(|prefix| package_at(&package_in(prefix)).is_some()) {
-        "Hundredfold is no longer where it last ran on this computer, and no other install was found. Start the \
-         gateway once from a terminal (hundredfold start --daemon) so the app can learn where it is."
-            .to_owned()
+        format!(
+            "Hundredfold is no longer where it last ran on this computer, and no other install was found.\n{}",
+            start_once(host, &record.home)
+        )
     } else {
         format!("Could not find Node.js {MIN_NODE_MAJOR} or newer to run Hundredfold.")
     })

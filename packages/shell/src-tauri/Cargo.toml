@@ -44,6 +44,10 @@ tauri = { version = "2", features = ["test"] }
 [target.'cfg(target_vendor = "apple")'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
 
+[target.'cfg(unix)'.dependencies]
+# The open flags that keep a planted link or pipe from being read (local_gateway/files.rs).
+libc = "0.2"
+
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 

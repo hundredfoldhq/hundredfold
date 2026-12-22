@@ -1,16 +1,20 @@
 //! Running `hundredfold start --daemon` and waiting for the gateway to answer.
 
 use std::{
-    fs::{self, File},
+    fs::{self, OpenOptions},
     io::{Read, Seek, SeekFrom},
     net::{TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
     thread::sleep,
     time::{Duration, Instant},
 };
 
-use super::install::{same_dir, Host, Install};
+use super::{
+    files::{open_regular, read_json, read_text, Links},
+    install::{command_for, home_mark, same_dir, Host, Install},
+};
 
 const POLL: Duration = Duration::from_millis(200);
 /// How long a daemon may be missing before it is taken to have died.
@@ -79,7 +83,7 @@ fn alive(pid: u32) -> bool {
 }
 
 fn daemon_pid(home: &Path) -> Option<u32> {
-    fs::read_to_string(home.join("gateway.pid")).ok()?.trim().parse().ok().filter(|pid| *pid > 0)
+    read_text(&home.join("gateway.pid"), Links::Follow)?.trim().parse().ok().filter(|pid| *pid > 0)
 }
 
 /// What a process was started as, where the OS will say.
@@ -104,9 +108,32 @@ fn command_line(pid: u32) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|line| !line.is_empty())
 }
 
-/// A daemon runs `daemon-entry.js`; a gateway in a terminal is `hundredfold ... start`.
+/// The names an install made before the rename carries: its command, and the prefixes of its variables.
+struct Legacy {
+    command: String,
+    prefixes: Vec<String>,
+}
+
+fn legacy() -> &'static Legacy {
+    static LEGACY: OnceLock<Legacy> = OnceLock::new();
+    LEGACY.get_or_init(|| {
+        let names: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../hundredfold/src/shared/legacy/names.json")).unwrap_or_default();
+        let prefixes = names["envPrefixes"].as_array().into_iter().flatten();
+        Legacy {
+            command: names["codename"].as_str().unwrap_or_default().to_owned(),
+            prefixes: prefixes.filter_map(|prefix| Some(format!("{}_", prefix.as_str()?))).collect(),
+        }
+    })
+}
+
+/// A daemon runs `daemon-entry.js`; a gateway in a terminal is `hundredfold ... start`, or the same by the
+/// old command name, which the package still installs.
 fn gateway_command(line: &str) -> bool {
-    line.contains("daemon-entry") || (line.contains("hundredfold") && line.split_whitespace().any(|word| word == "start"))
+    let named = |word: &str| word.rsplit(['/', '\\']).next() == Some(legacy().command.as_str());
+    line.contains("daemon-entry")
+        || (line.split_whitespace().any(|word| word == "start")
+            && (line.contains("hundredfold") || line.split_whitespace().any(named)))
 }
 
 /// Whether process `pid` is alive and is this home's gateway rather than a reused id. A command line the
@@ -133,35 +160,37 @@ pub struct Live {
     pub port: Option<u16>,
 }
 
-/// The gateway of `home`, if one is running or starting: a daemon leaves `gateway.pid`, and any gateway
-/// writes `gateway.json` (which one run in a terminal has alone).
+/// The gateway of `home`, if one is running or starting: a daemon leaves `gateway.pid`, and any gateway names
+/// itself in its launch mark as it begins to start and in `gateway.json` once it is nearly up.
 pub fn live_gateway(home: &Path) -> Option<Live> {
-    let info: Option<serde_json::Value> =
-        fs::read_to_string(home.join("gateway.json")).ok().and_then(|text| serde_json::from_str(&text).ok());
+    let info = read_json(&home.join("gateway.json"));
     // A record copied along with another home names that home's gateway.
     let info = info.filter(|info| {
         info.get("home").and_then(|home| home.as_str()).is_none_or(|theirs| same_dir(Path::new(theirs), home))
     });
     let number = |key: &str| info.as_ref().and_then(|info| info.get(key)).and_then(|value| value.as_u64());
     let info_pid = number("pid").and_then(|pid| u32::try_from(pid).ok()).filter(|pid| *pid > 0);
-    let pid = [daemon_pid(home), info_pid].into_iter().flatten().find(|pid| is_gateway_of(home, *pid))?;
+    // A process id from inside a container means nothing here.
+    let launched_pid = home_mark(home).filter(|mark| !mark.container).and_then(|mark| mark.pid).filter(|pid| *pid > 0);
+    let pid = [daemon_pid(home), info_pid, launched_pid].into_iter().flatten().find(|pid| is_gateway_of(home, *pid))?;
     let port = number("port").and_then(|port| u16::try_from(port).ok()).filter(|_| info_pid == Some(pid));
     Some(Live { pid, port })
 }
 
 /// Why nothing can be done for a home whose gateway serves another port.
-pub fn serving_elsewhere(live: &Live, address: &str, port: u16) -> Option<String> {
+pub fn serving_elsewhere(host: &Host, home: &Path, live: &Live, address: &str, port: u16) -> Option<String> {
     let theirs = live.port.filter(|theirs| *theirs != port && listening(address, *theirs))?;
     Some(format!(
         "The gateway of this install is running on port {theirs} (process {}), not on port {port}. \
-         Stop it with `hundredfold stop` and try again, or pair this app with port {theirs}.",
-        live.pid
+         Pair this app with port {theirs}, or stop it from a terminal and try again.\n{}",
+        live.pid,
+        command_for(host, home, "stop")
     ))
 }
 
 /// Waits for a gateway that is already there. `true`: it answers. `false`: there is none, so start one.
 /// A live one is never handed to `start`, which would restart it, however long it takes.
-fn wait_for_existing(home: &Path, address: &str, port: u16, limit: Duration) -> Result<bool, String> {
+fn wait_for_existing(host: &Host, home: &Path, address: &str, port: u16, limit: Duration) -> Result<bool, String> {
     let deadline = Instant::now() + limit;
     let mut seen = false;
     loop {
@@ -177,14 +206,15 @@ fn wait_for_existing(home: &Path, address: &str, port: u16, limit: Duration) -> 
             continue;
         };
         seen = true;
-        if let Some(reason) = serving_elsewhere(&live, address, port) {
+        if let Some(reason) = serving_elsewhere(host, home, &live, address, port) {
             return Err(reason);
         }
         if Instant::now() >= deadline {
             return Err(format!(
                 "A gateway for this install is already running or still starting (process {}), but is not \
-                 answering on port {port}. Try again in a moment, or stop it with `hundredfold stop`.",
-                live.pid
+                 answering on port {port}. Try again in a moment, or stop it from a terminal.\n{}",
+                live.pid,
+                command_for(host, home, "stop")
             ));
         }
         sleep(POLL);
@@ -240,10 +270,13 @@ fn environment(host: &Host, install: &Install) -> std::collections::BTreeMap<Str
         .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
         .map(|(_, value)| value.clone())
         .unwrap_or_default();
-    // Another instance's home, port or token, when the app was started from one of its sessions.
+    // Another instance's home, port or token, when the app was started from one of its sessions. The gateway
+    // also takes them under the old names.
     vars.retain(|name, _| {
-        !name.eq_ignore_ascii_case("PATH")
-            && (!name.starts_with("HUNDREDFOLD_") || name == "HUNDREDFOLD_INSTANCES_REGISTRY")
+        let upper = name.to_ascii_uppercase();
+        let unprefixed = upper.trim_start_matches('_');
+        let ours = unprefixed.starts_with("HUNDREDFOLD_") || legacy().prefixes.iter().any(|old| unprefixed.starts_with(old));
+        upper != "PATH" && (!ours || upper == "HUNDREDFOLD_INSTANCES_REGISTRY")
     });
     vars.insert("PATH".to_owned(), daemon_path(host, install, &inherited));
     vars.insert("HUNDREDFOLD_HOME".to_owned(), install.home.to_string_lossy().into_owned());
@@ -253,7 +286,7 @@ fn environment(host: &Host, install: &Install) -> std::collections::BTreeMap<Str
 /// The bytes of `file` from `from`, at most `limit` of them.
 fn read_from(file: &Path, from: u64, limit: u64) -> Vec<String> {
     let mut bytes = Vec::new();
-    if let Ok(mut handle) = File::open(file) {
+    if let Some(mut handle) = open_regular(file, Links::Follow) {
         if handle.seek(SeekFrom::Start(from)).is_ok() {
             let _ = handle.take(limit).read_to_end(&mut bytes);
         }
@@ -285,12 +318,15 @@ fn plain(line: &str) -> String {
 }
 
 fn run_command(host: &Host, install: &Install, log: &Path, limit: Duration) -> Result<(), String> {
-    let output = File::create(log).map_err(|error| format!("Could not write {}: {error}", log.display()))?;
+    // A new file each time: whatever stands there, a link included, is replaced rather than written through.
+    let _ = fs::remove_file(log);
+    let output = OpenOptions::new().write(true).create_new(true).open(log).map_err(|error| format!("Could not write {}: {error}", log.display()))?;
     let errors = output.try_clone().map_err(|error| error.to_string())?;
     let mut command = Command::new(&install.node);
     command
         .arg(&install.entry)
-        .args(["start", "--daemon"])
+        // Loading takes the command a while, and a gateway that came up meanwhile must not be restarted.
+        .args(["start", "--daemon", "--if-stopped"])
         .current_dir(&install.home)
         .env_clear()
         .envs(environment(host, install))
@@ -326,7 +362,7 @@ fn run_command(host: &Host, install: &Install, log: &Path, limit: Duration) -> R
 }
 
 pub fn start(host: &Host, install: &Install, address: &str, port: u16, limits: &Limits) -> Result<Ran, String> {
-    if wait_for_existing(&install.home, address, port, limits.booting)? {
+    if wait_for_existing(host, &install.home, address, port, limits.booting)? {
         return Ok(Ran::AlreadyStarting);
     }
     let logs = install.home.join("logs");
@@ -353,7 +389,8 @@ pub fn start(host: &Host, install: &Install, address: &str, port: u16, limits: &
         if listening(address, port) {
             return Ok(Ran::Started);
         }
-        if daemon_pid(&install.home).is_some_and(|pid| !alive(pid)) {
+        // One that found another gateway starting has left it to that one.
+        if daemon_pid(&install.home).is_none_or(|pid| !alive(pid)) && live_gateway(&install.home).is_none() {
             if gone_since.get_or_insert_with(Instant::now).elapsed() >= GONE_AFTER {
                 return Err(why("The gateway stopped while starting.".to_owned()));
             }

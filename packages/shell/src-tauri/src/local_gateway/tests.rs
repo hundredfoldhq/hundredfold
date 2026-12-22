@@ -228,7 +228,7 @@ fn it_starts_the_recorded_node_and_entry_for_the_home_and_waits_for_it() {
     drop(daemon.join().unwrap());
 
     let args = fs::read_to_string(home.join("seen-args")).unwrap();
-    assert_eq!(args.lines().collect::<Vec<_>>(), [node.to_str().unwrap(), entry.to_str().unwrap(), "start", "--daemon"]);
+    assert_eq!(args.lines().collect::<Vec<_>>(), [node.to_str().unwrap(), entry.to_str().unwrap(), "start", "--daemon", "--if-stopped"]);
     let env = fs::read_to_string(home.join("seen-env")).unwrap();
     assert!(env.contains(&format!("HUNDREDFOLD_HOME={}", home.display())), "{env}");
     assert!(!env.contains("HUNDREDFOLD_PORT"), "{env}");
@@ -446,6 +446,81 @@ fn a_gateway_running_on_another_port_is_reported_not_restarted() {
     }
 }
 
+fn mark_names(home: &Path, pid: u32) {
+    write(&home.join("launch.json"), &format!(r#"{{"version":1,"mark":"{MARK}","pid":{pid},"container":false}}"#));
+}
+
+#[test]
+fn a_gateway_starting_in_a_terminal_is_waited_for() {
+    // It has no gateway.pid, and no gateway.json until it is nearly up: only its launch mark names it.
+    let computer = computer("terminal-boot");
+    let (home, port) = stopped(&computer);
+    let booting = process(&computer, "hundredfold", &["start"], &home);
+    mark_names(&home, booting.0.id());
+    let outcome = start(&computer.host, &origin(port), DEVICE, &quick());
+    let Outcome::Failed { reason } = outcome else { panic!("{outcome:?}") };
+    assert!(reason.contains("still starting") && reason.ends_with("\nhundredfold stop"), "{reason}");
+    assert!(!home.join("seen-args").exists(), "start was not run");
+}
+
+#[test]
+fn a_gateway_run_by_the_old_command_name_is_recognised() {
+    let names: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../hundredfold/src/shared/legacy/names.json")).unwrap();
+    let computer = computer("old-command");
+    let (home, port) = stopped(&computer);
+    let running = process(&computer, names["codename"].as_str().unwrap(), &["start", "-p", "1"], &home);
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let theirs = other.local_addr().unwrap().port();
+    write(&home.join("gateway.json"), &format!(r#"{{"pid":{},"port":{theirs}}}"#, running.0.id()));
+    let outcome = start(&computer.host, &origin(port), DEVICE, &quick());
+    let Outcome::Failed { reason } = outcome else { panic!("{outcome:?}") };
+    assert!(reason.contains(&format!("running on port {theirs}")), "{reason}");
+    assert!(!home.join("seen-args").exists(), "start was not run");
+}
+
+#[test]
+fn a_daemon_that_gave_way_to_another_start_is_not_a_failure() {
+    let computer = computer("gave-way");
+    let home = computer.host.home.join(".hundredfold");
+    let port = free_port();
+    gateway_home(&computer, &home, port, DEVICE);
+    // The start command finds the other gateway only once it runs, and its own daemon is gone at once.
+    let other = process(&computer, "hundredfold", &["start"], &home);
+    let body = format!(
+        "echo 999999999 > \"$HUNDREDFOLD_HOME/gateway.pid\"; echo '{{\"mark\":\"other\",\"pid\":{}}}' > \"$HUNDREDFOLD_HOME/launch.json\"; /usr/bin/env > \"$HUNDREDFOLD_HOME/seen-env\"",
+        other.0.id()
+    );
+    nvm_install(&computer.host.home, "24.1.0", "1.0.0", &body);
+    let marker = home.join("seen-env");
+    let listener = thread::spawn(move || {
+        while !marker.exists() {
+            thread::sleep(Duration::from_millis(50));
+        }
+        thread::sleep(Duration::from_millis(3500));
+        TcpListener::bind(("127.0.0.1", port)).ok()
+    });
+    assert_eq!(start(&computer.host, &origin(port), DEVICE, &quick()), Outcome::Started);
+    drop(listener.join().unwrap());
+}
+
+#[test]
+fn variables_of_another_instance_do_not_reach_the_daemon_under_the_old_names_either() {
+    let names: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../hundredfold/src/shared/legacy/names.json")).unwrap();
+    let mut computer = computer("old-variables");
+    let (home, port) = stopped(&computer);
+    let prefixes: Vec<&str> = names["envPrefixes"].as_array().unwrap().iter().map(|prefix| prefix.as_str().unwrap()).collect();
+    for prefix in &prefixes {
+        for name in [format!("{prefix}_PORT"), format!("_{prefix}_HOME")] {
+            computer.host.vars.insert(name, "1".to_owned());
+        }
+    }
+    starts(&computer, &home, port);
+    let env = fs::read_to_string(home.join("seen-env")).unwrap();
+    assert!(!prefixes.iter().any(|prefix| env.contains(&format!("{prefix}_"))), "{env}");
+}
+
 /// Runs a start that is expected to go ahead.
 fn starts(computer: &Computer, home: &Path, port: u16) {
     let daemon = daemon_listens_after_start(home, port);
@@ -569,14 +644,98 @@ fn a_home_a_container_has_launched_since_is_not_started() {
     fs::remove_file(home.join("launch.json")).unwrap();
     assert!(refusal(&computer, &home, port).contains("cannot tell"));
 
-    // Nor does pointing the home at the record this computer keeps.
-    std::os::unix::fs::symlink(record_file(&computer), home.join("launch.json")).unwrap();
-    assert!(refusal(&computer, &home, port).contains("cannot tell"));
-    fs::remove_file(home.join("launch.json")).unwrap();
+    // Nor does a link: to the record this computer keeps, or to a copy of the home, whose mark still matches.
+    let copy = computer.root.join("backup/launch.json");
+    write(&copy, &format!(r#"{{"version":1,"mark":"{MARK}","container":false}}"#));
+    for target in [record_file(&computer), copy] {
+        std::os::unix::fs::symlink(&target, home.join("launch.json")).unwrap();
+        assert!(refusal(&computer, &home, port).contains("cannot tell"), "{target:?}");
+        fs::remove_file(home.join("launch.json")).unwrap();
+    }
 
     // Run here again, and it is.
     launch_record(&computer, &home, &node, &entry);
     assert_eq!(install::find(&computer.host, DEVICE, port).unwrap().node, node);
+}
+
+fn fifo(file: &Path) {
+    let _ = fs::remove_file(file);
+    assert!(std::process::Command::new("mkfifo").arg(file).status().unwrap().success());
+}
+
+#[test]
+fn files_planted_in_a_home_neither_hold_the_app_nor_fill_its_memory() {
+    let computer = computer("planted-files");
+    let port = free_port();
+    let (home, ..) = recorded_here(&computer, port);
+    let mark = fs::read_to_string(home.join("launch.json")).unwrap();
+    let devices = fs::read_to_string(home.join("auth-devices.json")).unwrap();
+    let began = Instant::now();
+
+    fifo(&home.join("launch.json"));
+    refusal(&computer, &home, port);
+    fs::remove_file(home.join("launch.json")).unwrap();
+    write(&home.join("launch.json"), &format!("{}{mark}", " ".repeat(5 * 1024 * 1024)));
+    refusal(&computer, &home, port);
+
+    // Aliases that double at every level: a home that is refused never has its config parsed.
+    let levels: String = (1..40).map(|n| format!("a{n}: &a{n} [*a{}, *a{}]\n", n - 1, n - 1)).collect();
+    write(&home.join("config.yaml"), &format!("a0: &a0 x\n{levels}"));
+    fs::remove_file(home.join("launch.json")).unwrap();
+    refusal(&computer, &home, port);
+
+    fs::remove_file(home.join("auth-devices.json")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", home.join("auth-devices.json")).unwrap();
+    refusal(&computer, &home, port);
+    fifo(&home.join("auth-devices.json"));
+    refusal(&computer, &home, port);
+    assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+
+    // A config a person keeps elsewhere and links to is still read.
+    let elsewhere = computer.root.join("dotfiles/config.yaml");
+    write(&elsewhere, &format!("gateway:\n  port: {port}\n"));
+    for name in ["config.yaml", "auth-devices.json"] {
+        fs::remove_file(home.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(&elsewhere, home.join("config.yaml")).unwrap();
+    write(&home.join("auth-devices.json"), &devices);
+    write(&home.join("launch.json"), &mark);
+    install::find(&computer.host, DEVICE, port).unwrap();
+}
+
+#[test]
+fn the_start_log_is_not_written_through_a_planted_link() {
+    let computer = computer("log-link");
+    let (home, port) = stopped(&computer);
+    let theirs = computer.root.join("theirs.txt");
+    write(&theirs, "keep me");
+    fs::create_dir_all(home.join("logs")).unwrap();
+    std::os::unix::fs::symlink(&theirs, home.join("logs/app-start.log")).unwrap();
+    starts(&computer, &home, port);
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "keep me");
+}
+
+#[test]
+fn a_refusal_names_the_command_for_that_home() {
+    let computer = computer("advice");
+    let port = free_port();
+    for (home, command) in [
+        (computer.host.home.join(".hundredfold"), "\nhundredfold start --daemon".to_owned()),
+        (
+            computer.root.join("other-home"),
+            format!("\nHUNDREDFOLD_HOME={}/other-home hundredfold start --daemon", computer.root.display()),
+        ),
+        (
+            computer.root.join("it's mine"),
+            format!("\nHUNDREDFOLD_HOME='{}/it'\\''s mine' hundredfold start --daemon", computer.root.display()),
+        ),
+    ] {
+        gateway_home(&computer, &home, port, DEVICE);
+        fs::remove_file(home.join("launch.json")).unwrap();
+        let reason = refusal(&computer, &home, port);
+        assert!(reason.ends_with(&command), "{reason}");
+        fs::remove_dir_all(&home).unwrap();
+    }
 }
 
 #[test]

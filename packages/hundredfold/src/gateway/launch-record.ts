@@ -36,6 +36,8 @@ export interface LaunchRecord {
 export interface HomeMark {
   version: 1;
   mark: string;
+  /** The gateway process, which nothing else names until it is nearly up when it runs in a terminal. */
+  pid: number;
   /** Written inside a container. Only decides how the desktop app words its refusal. */
   container: boolean;
 }
@@ -65,9 +67,16 @@ export function recordLaunch(
   { home, entry = resolveCliEntry(), registryPath }: RecordLaunchOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
-  if (!entry) return;
   try {
-    const mark: HomeMark = { version: 1, mark: crypto.randomUUID(), container: env.HUNDREDFOLD_CONTAINER === "1" };
+    const mark: HomeMark = {
+      version: 1,
+      mark: crypto.randomUUID(),
+      pid: process.pid,
+      container: env.HUNDREDFOLD_CONTAINER === "1",
+    };
+    // The mark first, and always: a launch that leaves no record leaves a home that matches none.
+    write(path.join(home, "launch.json"), mark);
+    if (!entry) return;
     const record: LaunchRecord = {
       version: 1,
       home,
@@ -78,8 +87,6 @@ export function recordLaunch(
       homeMark: mark.mark,
       recordedAt: new Date().toISOString(),
     };
-    // The mark first: a launch that gets no further leaves a home that matches no record.
-    write(path.join(home, "launch.json"), mark);
     write(launchRecordPath(home, registryPath), record);
   } catch (err) {
     logger.warn(`Could not record how this gateway was launched: ${err instanceof Error ? err.message : err}`);
@@ -91,4 +98,31 @@ function write(file: string, content: LaunchRecord | HomeMark): void {
   const tmp = `${file}.tmp-${crypto.randomUUID()}`;
   fs.writeFileSync(tmp, JSON.stringify(content, null, 2) + "\n", { mode: 0o600, flag: "wx" });
   fs.renameSync(tmp, file);
+}
+
+/** How long after its mark a launch may still be starting. Later than this the port says whether it runs. */
+const STARTING_MS = 2 * 60_000;
+
+/**
+ * Whether another process launched the gateway of `home` moments ago and is still there. Limited to a recent
+ * mark, so a process id reused since cannot stand in the way of a start.
+ */
+export function launchUnderway(home: string, now = Date.now()): boolean {
+  const file = path.join(home, "launch.json");
+  try {
+    if (now - fs.statSync(file).mtimeMs > STARTING_MS) return false;
+    const { pid } = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<HomeMark>;
+    return Number.isSafeInteger(pid) && pid! > 0 && pid !== process.pid && isAlive(pid!);
+  } catch {
+    return false;
+  }
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
 }

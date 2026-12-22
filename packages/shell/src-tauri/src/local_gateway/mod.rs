@@ -4,6 +4,7 @@
 //! app's own paired device: a loopback address can be a tunnel to another machine, and that must start nothing.
 //! The page names the origin and its device id; every path and argument comes from this computer's files.
 
+mod files;
 mod install;
 mod run;
 
@@ -67,7 +68,7 @@ fn check(host: &Host, origin: &CanonicalOrigin, device_id: &str) -> Outcome {
         Ok(install) => install,
         Err(reason) => return Outcome::Unavailable { reason },
     };
-    match run::live_gateway(&install.home).and_then(|live| run::serving_elsewhere(&live, &address, port)) {
+    match run::live_gateway(&install.home).and_then(|live| run::serving_elsewhere(host, &install.home, &live, &address, port)) {
         Some(reason) => Outcome::Unavailable { reason },
         None => Outcome::Stopped,
     }

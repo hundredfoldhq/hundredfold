@@ -16,7 +16,7 @@ import { buildRestartEntryArgv } from "./restart-entry-options.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
-import { recordLaunch } from "./launch-record.js";
+import { launchUnderway, recordLaunch } from "./launch-record.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
@@ -51,6 +51,18 @@ export async function startForeground(config: HundredfoldConfig): Promise<void> 
   process.on("SIGTERM", shutdown);
 }
 
+/** Tells the daemon to leave the home to a gateway that began to start while it was loading. */
+const IF_STOPPED_FLAG = "--if-stopped";
+
+/** Whether this daemon was told to give way and another launch is under way. It then withdraws its PID file. */
+export function daemonGivesWay(argv: string[] = process.argv): boolean {
+  if (!argv.includes(IF_STOPPED_FLAG) || !launchUnderway(HUNDREDFOLD_HOME_IDENTITY)) return false;
+  try {
+    if (fs.readFileSync(PID_FILE, "utf-8").trim() === String(process.pid)) fs.unlinkSync(PID_FILE);
+  } catch { /* no PID file to withdraw */ }
+  return true;
+}
+
 /** Built layout puts this file at dist/src/gateway/; the fallback covers the rest. */
 function resolveEntryScript(name: string): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -61,10 +73,10 @@ function resolveEntryScript(name: string): string {
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
 }
 
-export function startDaemon(config: HundredfoldConfig): void {
+export function startDaemon(config: HundredfoldConfig, options: { ifStopped?: boolean } = {}): void {
   const entryScript = resolveEntryScript("daemon-entry.js");
 
-  const child = spawn(process.execPath, [entryScript], {
+  const child = spawn(process.execPath, [entryScript, ...(options.ifStopped ? [IF_STOPPED_FLAG] : [])], {
     detached: true,
     stdio: "ignore",
     env: buildGatewayChildEnv(config),

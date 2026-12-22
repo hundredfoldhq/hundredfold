@@ -130,7 +130,7 @@ and a real credential-store backend before release.
 ## Starting the gateway on this computer
 
 When the desktop app opens and its saved gateway does not answer, it starts that gateway if it is on this
-computer (`src-tauri/src/local_gateway`), by running `hundredfold start --daemon`, and connects once it is up.
+computer (`src-tauri/src/local_gateway`), by running `hundredfold start --daemon --if-stopped`, and connects once it is up.
 The gateway keeps running after the app is closed. The screen says it is starting; when it cannot, it says why
 and offers **Try again**. There is one attempt per launch or press.
 
@@ -158,9 +158,16 @@ The home itself never says what to run. It can be shared with a container, and a
 container wrote (its `config.yaml` names engine programs) must not reach this computer because the app opened.
 So each start also leaves a random mark in the home, `launch.json`, and keeps a copy in the record. The app starts
 a home only while the two match, that is, while its last launch was the recorded one. A launch in a container
-replaces the mark and cannot write the record; removing or editing the file does not make them match. Such a home,
-one restored from a backup, or one whose gateway is older than these records has to be started once from a
-terminal (`hundredfold start --daemon`), which is the person's own decision to run it here.
+replaces the mark and cannot write the record, and deleting, editing or linking the file does not make them match.
+Of a home that does not match, only the mark and the paired devices are read. Such a home, one restored from a
+backup, or one whose gateway is older than these records has to be started once from a terminal, which is the
+person's own decision to run it here; the app shows the command for that home.
+
+This rests on the mark being replaced and not being known. It does not protect a home that a container shares when:
+
+- the container runs a version older than the marks, which does not replace them;
+- something in the container is still running while this computer runs the same home, and reads the mark then;
+- a copy of the home, with the mark of its latest launch here, is kept where the container can read it.
 
 ## Desktop app
 
