@@ -2,7 +2,7 @@
 import { withBase } from 'vitepress'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import CityLife from './CityLife.vue'
-import { life, lights, painting, picture, screenshot, tubes, type Box, type Floor } from './city'
+import { life, lights, painting, picture, screenshot, strips, tubes, type Box, type Floor } from './city'
 
 const props = defineProps<{ id: string; height: number; floor?: Floor; label?: string }>()
 
@@ -24,11 +24,13 @@ const cropped = ({ crop, phone }: Floor['shot']) => ({ '--cx': crop[0], '--cy': 
 <template>
   <section :id="props.id" ref="root" class="floor" :class="[`floor-${props.id}`, { near }]" :style="{ '--floor': props.height }" :aria-labelledby="props.label ?? `${props.id}-title`">
     <picture class="painting">
-      <source v-if="painting(props.id, 'phone')" media="(max-width: 1099px)" :srcset="painting(props.id, 'phone')" />
+      <source v-if="painting(props.id, 'phone')" media="(max-width: 1099px)" :srcset="painting(props.id, 'phone')" :width="strips[props.id][0]" :height="strips[props.id][1]" />
       <img
         :src="painting(props.id, 1440)"
         :srcset="`${painting(props.id, 1440)} 1440w, ${painting(props.id, 2160)} 2160w`"
         sizes="100vw"
+        width="1440"
+        :height="props.height"
         loading="lazy"
         decoding="async"
         alt=""

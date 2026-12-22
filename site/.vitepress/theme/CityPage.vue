@@ -49,7 +49,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
         <p class="at sill" :style="at([1156, 396, 284, 231])">Your app changes on&nbsp;the&nbsp;other.</p>
         <div class="at wall centred apps" :style="at([240, 690, 960, 280])">
           <h2 id="apps-title">Build your own apps, then talk to them.</h2>
-          <div class="clip-narrow"><CityClip part="chat" /><CityClip part="app" /></div>
+          <div class="clip-narrow"><CityClip split /></div>
           <p>Ask an agent for a small app and it opens inside your dashboard. You and your agents share the same live data, so when you ask for a change out loud, you see it happen. Apps and voice are off until you turn them on.</p>
           <p class="links"><a :href="withBase('/apps')">Custom apps</a><a :href="withBase('/voice')">Voice mode</a></p>
           <p class="small">The speech in this clip is scripted. The change in the app is real.</p>
@@ -89,7 +89,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
           <p>Leave the night shift running, and come back to finished work and a short list of questions.</p>
         </div>
         <div v-for="n in night" :key="n.title" class="at wall duty" :style="at([n.x, 612, 308, 240])">
-          <img class="room" :src="room(n.room)" alt="" loading="lazy" decoding="async" />
+          <img class="room" :src="room(n.room)" :width="n.size[0]" :height="n.size[1]" alt="" loading="lazy" decoding="async" />
           <h3>{{ n.title }}</h3>
           <p>{{ n.body }}</p>
           <p class="links"><a :href="withBase(n.link[1])">{{ n.link[0] }}</a></p>

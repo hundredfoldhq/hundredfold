@@ -2,50 +2,83 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { screenshot } from './city'
 
-const props = defineProps<{ part?: 'chat' | 'app' }>()
-const video = ref<HTMLVideoElement>()
-const moving = ref(false)
+/** `split` shows the two halves of the clip separately, for narrow screens. */
+const props = defineProps<{ split?: boolean }>()
+const LABELS = {
+  whole: 'A voice chat with an agent called Chef on the left. On the right, the Meal prep app updates as it answers.',
+  chat: 'A voice chat with an agent called Chef.',
+  app: 'The Meal prep app, updating while you talk.',
+}
+const parts = props.split ? (['chat', 'app'] as const) : (['whole'] as const)
+
+const root = ref<HTMLElement>()
+// The reader's choice. Scrolling the clip off screen rests it, but never undoes a pause.
+const held = ref(false)
+let onScreen = false
 let seen: IntersectionObserver | undefined
 
-// The clip is a decoration on top of its still: it plays only while on screen,
-// and never for people who asked for less motion.
-onMounted(() => {
-  const el = video.value
-  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  seen = new IntersectionObserver(([entry]) => {
-    if (entry.isIntersecting) el.play().then(() => (moving.value = true), () => (moving.value = false))
-    else el.pause()
-  }, { threshold: 0.15 })
-  seen.observe(el)
-})
-onBeforeUnmount(() => seen?.disconnect())
+const videos = () => [...(root.value?.querySelectorAll('video') ?? [])]
 
-function toggle() {
-  const el = video.value
-  if (!el) return
-  if (el.paused) el.play().then(() => (moving.value = true), () => {})
-  else {
-    el.pause()
-    moving.value = false
+/** The first video keeps time, and the other half follows it. */
+function keepTogether(slack = 0.15) {
+  const [first, ...rest] = videos()
+  for (const el of rest) {
+    const apart = Math.abs(el.currentTime - first.currentTime)
+    if (Math.min(apart, Math.abs((first.duration || Infinity) - apart)) > slack) el.currentTime = first.currentTime
   }
 }
+
+function update() {
+  const all = videos()
+  if (held.value || !onScreen) return all.forEach((el) => el.pause())
+  keepTogether(0.02)
+  for (const el of all) {
+    el.play().catch((error: DOMException) => {
+      if (error.name === 'NotAllowedError') held.value = true
+    })
+  }
+}
+
+/** If the first half stops to load, the other half waits for it. */
+function wait() {
+  videos().slice(1).forEach((el) => el.pause())
+}
+
+function toggle() {
+  held.value = !held.value
+  update()
+}
+
+// The clip is a decoration on top of its still: it plays only while on screen,
+// and starts by itself only for people who have not asked for less motion.
+onMounted(() => {
+  held.value = matchMedia('(prefers-reduced-motion: reduce)').matches
+  seen = new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting
+    update()
+  }, { threshold: 0.15 })
+  if (root.value) seen.observe(root.value)
+})
+onBeforeUnmount(() => seen?.disconnect())
 </script>
 
 <template>
-  <div class="clip" :class="props.part && `clip-${props.part}`">
-    <video
-      ref="video"
-      :poster="screenshot('headline-close-light.webp')"
-      :aria-label="props.part === 'app' ? 'The Meal prep app, updating while you talk.' : props.part === 'chat' ? 'A voice chat with an agent called Chef.' : 'A voice chat with an agent called Chef on the left. On the right, the Meal prep app updates as it answers.'"
-      muted
-      loop
-      playsinline
-      preload="metadata"
-      width="2240"
-      height="1400"
-    >
-      <source :src="screenshot('headline-close-light.webm')" type="video/webm" />
-    </video>
-    <button type="button" class="clip-toggle" @click="toggle">{{ moving ? 'Pause' : 'Play' }}</button>
+  <div ref="root" class="clip" :class="{ split: props.split }">
+    <div v-for="(part, i) in parts" :key="part" class="clip-part" :class="`clip-${part}`">
+      <video
+        :poster="screenshot('headline-close-light.webp')"
+        :aria-label="LABELS[part]"
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        width="2240"
+        height="1400"
+        v-on="i === 0 && props.split ? { timeupdate: () => keepTogether(), waiting: wait, playing: update } : {}"
+      >
+        <source :src="screenshot('headline-close-light.webm')" type="video/webm" />
+      </video>
+    </div>
+    <button type="button" class="clip-toggle" @click="toggle">{{ held ? 'Play' : 'Pause' }}</button>
   </div>
 </template>

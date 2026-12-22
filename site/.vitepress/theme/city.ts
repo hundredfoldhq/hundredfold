@@ -7,6 +7,8 @@ export type Box = readonly [x: number, y: number, w: number, h: number]
 export type Link = readonly [text: string, page: string]
 
 export const painting = (floor: string, size: 1440 | 2160 | 'phone') => art[`../../art/${floor}-${size}.webp`]
+/** Size of each phone strip, so the page holds its place while they load. */
+export const strips: Record<string, readonly [w: number, h: number]> = { board: [880, 480], calendar: [1000, 480], decide: [1040, 540], engines: [1040, 512], ground: [1080, 733], lobby: [1040, 660], reach: [670, 400], team: [960, 540], workspace: [940, 430] }
 export const layer = (name: string, size: 1440 | 2160) => art[`../../art/sky-${name}-${size}.webp`]
 export const picture = (name: string) => art[`../../art/${name}.webp`]
 export const room = (name: string) => art[`../../art/${name}.webp`]
@@ -43,7 +45,7 @@ export const decide: Floor = {
   height: 1158,
   wall: [64, 268, 340, 574],
   title: 'They ask when it’s your call.',
-  body: 'An agent that needs a decision gives you the options and says which one it would pick. Answer in the chat, on the Todo or by voice. Everything that’s waiting on you sits in one list, called Attention.',
+  body: 'An agent that needs a decision gives you the options, and can mark the one it recommends. Answer in the chat, on the Todo or by voice. Questions waiting for you sit in one list, called Attention.',
   links: [['What needs you', '/needs-you']],
   shot: { file: 'decision-light.webp', alt: 'An agent called Forge asks how late a member can skip next week’s box. It gives three options and recommends the first.', box: [430, 326, 936, 500], crop: [0.232, 0.135, 0.755], phone: [0.255, 0.41, 0.45] },
 }
@@ -55,7 +57,7 @@ export const team: Floor = {
   title: 'Every agent has a name, a job and a manager.',
   body: 'Group agents into departments, and give each one its own instructions and its own engine. Managers delegate, and results come back to whoever asked.',
   links: [['Agents', '/agents'], ['Departments', '/departments']],
-  shot: { file: 'organization-light.webp', alt: 'The org map: an assistant called Atlas at the top, with the agents of four departments below.', box: [214, 377, 1010, 328], crop: [0.0597, 0.287, 0.926], phone: [0.055, 0.285, 0.4] },
+  shot: { file: 'organization-light.webp', alt: 'The org map: an assistant called Atlas at the top, with the agents of four departments below.', box: [214, 377, 1010, 328], crop: [0.0597, 0.287, 0.926], phone: [0.622, 0.28, 0.373] },
 }
 
 export const calendar: Floor = {
@@ -88,7 +90,7 @@ export const workspace: Floor = {
   height: 1160,
   wall: [50, 290, 422, 588],
   title: 'Chats, Todos and terminals in one window.',
-  body: 'Split the screen however you like. Open a real terminal next to the chat, or type straight into the engine’s own terminal view, which most engines have.',
+  body: 'Split the screen however you like. Open a real terminal next to the chat. On a computer you can also type straight into the engine’s own terminal view, which most engines have.',
   links: [['The workspace', '/workspace'], ['Terminals', '/terminals']],
   shot: { file: 'terminal-light.webp', alt: 'The workspace split three ways: a chat on the left, a terminal with passing tests at the top right, and a Todo below it.', box: [510, 346, 842, 500], crop: [0, 0, 1], phone: [0.515, 0.0, 0.485] },
 }
@@ -99,11 +101,11 @@ export const phones: readonly { file: string; alt: string; box: Box }[] = [
   { file: 'calendar-week-phone-light.webp', alt: 'The calendar on a phone.', box: [872, 417, 208, 364] },
 ]
 
-export const night: readonly { room: string; x: number; title: string; body: string; link: Link }[] = [
-  { room: 'night-1', x: 70, title: 'Cron jobs', body: 'Run an agent on a schedule, and keep the history of every run.', link: ['Set a schedule', '/cron'] },
-  { room: 'night-2', x: 401, title: 'Heartbeats', body: 'Let a chat wake itself up to check on something that takes a while.', link: ['How heartbeats work', '/heartbeats'] },
-  { room: 'night-3', x: 729, title: 'Board hooks', body: 'When a Todo changes, start an agent, run a command or send a message.', link: ['Set up a hook', '/board-hooks'] },
-  { room: 'night-4', x: 1057, title: 'Auto-Dispatch', body: 'Start work that’s ready when you have usage to spare. Each hourly check uses a little of it.', link: ['How it decides', '/auto-dispatch'] },
+export const night: readonly { room: string; size: readonly [w: number, h: number]; x: number; title: string; body: string; link: Link }[] = [
+  { room: 'night-1', size: [648, 552], x: 70, title: 'Cron jobs', body: 'Run an agent on a schedule, and keep the history of every run.', link: ['Set a schedule', '/cron'] },
+  { room: 'night-2', size: [612, 552], x: 401, title: 'Heartbeats', body: 'Let a chat wake itself up to check on something that takes a while.', link: ['How heartbeats work', '/heartbeats'] },
+  { room: 'night-3', size: [612, 552], x: 729, title: 'Board hooks', body: 'When a Todo changes, start an agent, run a command or send a message.', link: ['Set up a hook', '/board-hooks'] },
+  { room: 'night-4', size: [640, 552], x: 1057, title: 'Auto-Dispatch', body: 'Start work that’s ready when you have usage to spare. Each hourly check uses a little of it.', link: ['How it decides', '/auto-dispatch'] },
 ]
 
 export const directory: readonly { title: string; links: readonly Link[] }[] = [

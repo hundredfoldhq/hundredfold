@@ -52,3 +52,8 @@
 .VPDoc .container .content-container { max-width: 820px; }
 .vp-doc tr { background: transparent; }
 .vp-doc img { border-radius: 11px; max-width: 100%; height: auto; }
+/* Code colours that are too faint on our own backgrounds. */
+.vp-doc .vp-code span[style*='--shiki-light:#6A737D'] { color: var(--vp-c-text-3); }
+html:not(.dark) .vp-doc .vp-code span[style*='--shiki-light:#D73A49'] { color: #b31d3a; }
+html:not(.dark) .vp-doc .vp-code span[style*='--shiki-light:#22863A'] { color: #176a2d; }
+html:not(.dark) .vp-doc .vp-code span[style*='--shiki-light:#E36209'] { color: #a64200; }
