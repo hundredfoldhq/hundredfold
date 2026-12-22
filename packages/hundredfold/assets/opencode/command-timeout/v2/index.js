@@ -34,7 +34,7 @@ const alive = (pid) => {
 
 /** Stop the command's whole process group; false when it could not be signalled. */
 async function stop(pid) {
-  if (process.platform === "win32") return spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"]).status === 0;
+  if (process.platform === "win32") return spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }).status === 0;
   try { process.kill(-pid, "SIGTERM"); } catch { return false; }
   for (let waited = 0; alive(-pid) && waited < 3000; waited += 100) await sleep(100);
   if (alive(-pid)) try { process.kill(-pid, "SIGKILL"); } catch { /* it ended meanwhile */ }

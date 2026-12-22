@@ -2,8 +2,9 @@ import { spawn, type ChildProcess } from "node:child_process";
 import type { ModelInfo } from "./types.js";
 import { logger } from "./logger.js";
 import { parseOpencodeModels } from "./opencode-models.js";
-import { parseOpencodeApiModels } from "./opencode-model-records.js";
+import { parseOpencodeApiModels, parseRecord } from "./opencode-model-records.js";
 import { adoptClones, newCloneSink, type CloneSink } from "./opencode-clone.js";
+import { askServer } from "./opencode-private-server.js";
 
 /** Discovery must never take the gateway with it: it runs on a timer, and an
  *  opencode that hangs is a reason to have no catalog, not a reason to stall. */
@@ -152,6 +153,10 @@ export function settledWithin<T>(done: Promise<T>, ms: number): Promise<T | unde
 /** OpenCode 2.x's records, from its server API. 1.x has no `api` command and
  *  exits 1 within a second, so a 1.x build that got this far loses nothing. */
 const API_MODELS_ARGS = ["api", "model.list", "--standalone"];
+/** How often a private server is asked whether it has loaded its catalogue. */
+const LOADING_POLL_MS = 200;
+/** How long a loading catalogue must stand unchanged to be taken as whole. */
+const SETTLE_MS = 3_000;
 
 /** The plain list, tried in this order when neither run above gave anything.
  *  OpenCode 2.x lists from a private server only with `--standalone` (without
@@ -160,16 +165,69 @@ const API_MODELS_ARGS = ["api", "model.list", "--standalone"];
  *  without it. */
 const PLAIN_MODELS_ARGS: string[][] = [["models", "--standalone"], ["models"]];
 
+/** OpenCode 2.x's records out of `output`, or none. Its clone records are collected with them. */
+function apiModels(output: string, clones: CloneSink | undefined): ModelInfo[] | undefined {
+  const found = clones && newCloneSink(clones.providers);
+  const models = parseOpencodeApiModels(output, found);
+  if (models.length === 0) return undefined;
+  if (clones && found) adoptClones(clones, found);
+  return models;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+
+/** The providers that 2.x's configuration sources give models to (`GET /api/config`). */
+function configuredProviders(sources: unknown): string[] {
+  return (Array.isArray(sources) ? sources : []).flatMap((source) => {
+    const info = asRecord(asRecord(source).info);
+    return Object.entries({ ...asRecord(info.provider), ...asRecord(info.providers) })
+      .filter(([, provider]) => Object.keys(asRecord(asRecord(provider).models)).length > 0)
+      .map(([id]) => id);
+  });
+}
+
+/**
+ * OpenCode 2.6's `api` answers from a private server before it has loaded its
+ * catalogue: with nothing. Its plain `models` can answer too early as well, so
+ * a server of our own is asked until the list is whole: it has every provider
+ * the configuration gives models to, and has stopped changing (opencode's own
+ * providers load first, the configured ones about a second later). Out of time,
+ * what it has by then is served.
+ */
+async function loadedApiModels(bin: string, timeoutMs: number, env: Record<string, string> | undefined, clones: CloneSink | undefined): Promise<ModelInfo[] | undefined> {
+  let latest = "";
+  try {
+    await askServer(bin, env ?? process.env, timeoutMs, async (read) => {
+      const wanted = configuredProviders(await read("/api/config"));
+      for (let since = Date.now(); ; await new Promise((resolve) => setTimeout(resolve, LOADING_POLL_MS))) {
+        const answer = JSON.stringify(await read("/api/model"));
+        const models = parseOpencodeApiModels(answer);
+        const ids = models.map((m) => m.id).join();
+        if (ids !== parseOpencodeApiModels(latest).map((m) => m.id).join()) since = Date.now();
+        latest = answer;
+        const loaded = new Set(models.map((m) => m.id.slice(0, m.id.indexOf("/"))));
+        if (models.length > 0 && wanted.every((provider) => loaded.has(provider)) && Date.now() - since >= SETTLE_MS) return;
+      }
+    });
+  } catch (err) {
+    logger.warn(`opencode did not finish loading its models: ${err instanceof Error ? err.message : err}`);
+  }
+  return apiModels(latest, clones);
+}
+
+/** An API that answered, with no record: one asked too early, not one that is missing. */
+function answeredEmpty(run: ModelsRun): boolean {
+  const data = run.code === 0 ? parseRecord(run.stdout.trim())?.data : undefined;
+  return Array.isArray(data) && data.length === 0;
+}
+
 /** What to serve when `--verbose` gave nothing (yet): 2.x's API records, with
  *  their windows and variants, else the plain list without them. */
 async function fallbackModels(bin: string, timeoutMs: number, env: Record<string, string> | undefined, clones: CloneSink | undefined): Promise<{ models: ModelInfo[]; detailed: boolean }> {
   const api = await startOpencodeModels(bin, API_MODELS_ARGS, timeoutMs, env).done;
-  const found = clones && newCloneSink(clones.providers);
-  const fromApi = api.code === 0 ? parseOpencodeApiModels(api.stdout, found) : [];
-  if (fromApi.length > 0) {
-    if (clones && found) adoptClones(clones, found);
-    return { models: fromApi, detailed: true };
-  }
+  let fromApi = api.code === 0 ? apiModels(api.stdout, clones) : undefined;
+  if (!fromApi && answeredEmpty(api)) fromApi = await loadedApiModels(bin, timeoutMs, env, clones);
+  if (fromApi) return { models: fromApi, detailed: true };
   for (const args of PLAIN_MODELS_ARGS) {
     const plain = parseOpencodeModels((await startOpencodeModels(bin, args, timeoutMs, env).done).stdout);
     if (plain.length > 0) return { models: plain, detailed: false };
