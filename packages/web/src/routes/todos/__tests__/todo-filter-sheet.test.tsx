@@ -49,15 +49,24 @@ describe("TodoFilterSheet", () => {
     mountFilterSheet({ status: "open" }, { departments: ["platform"] })
     const sheet = await screen.findByRole("dialog", { name: "Filter todos" })
     const names = within(sheet).getAllByRole("button").map((button) => button.getAttribute("aria-label")).filter(Boolean)
-    expect(names).toEqual(["Close filters", "Person", "Agent", "Label", "Sprint", "Start", "Due", "Priority", "Source", "Updated", "Department"])
+    expect(names).toEqual(["Close filters", "Department", "Person", "Agent", "Label", "Sprint", "Start", "Due", "Priority", "Source", "Updated"])
     expect(row("Label").className).toContain("min-h-11")
     expect(screen.queryByRole("button", { name: "Status" })).toBeNull()
   })
 
-  it("leaves Department out on a department board", async () => {
-    mountFilterSheet({ status: "open" }, { departments: [], hideDepartment: true })
+  it("on a department board reads that department and hands the choice to the board, not the filters", async () => {
+    const onPick = vi.fn()
+    const sheet = mountFilterSheet(
+      { status: "open", fields: { department: { values: ["growth"] } } },
+      { departments: ["platform", "growth"], boardDepartment: { slug: "platform", onPick } },
+    )
     await screen.findByRole("dialog", { name: "Filter todos" })
-    expect(screen.queryByRole("button", { name: "Department" })).toBeNull()
+    expect(row("Department").textContent).toContain("Platform")
+    expect(screen.queryByTestId("filter-clear-all")).toBeNull()
+    await userEvent.click(row("Department"))
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Growth" }))
+    expect(onPick).toHaveBeenCalledWith({ values: ["platform", "growth"] })
+    expect(sheet.changes).toEqual([])
   })
 
   it("opens a field's panel, which stays open while values are ticked, with 44px rows", async () => {
