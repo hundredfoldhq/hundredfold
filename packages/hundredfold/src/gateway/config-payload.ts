@@ -11,6 +11,13 @@ import { isDeepStrictEqual } from "node:util";
 
 const REDACTED_SECRET = "***";
 
+/**
+ * Any run of asterisks is the sentinel, whole or not. A page that lets the mask be edited sends
+ * `**` after one Backspace, and no real secret is made of asterisks alone, so none is ever written,
+ * in a list of secrets either.
+ */
+const isMask = (value: unknown): boolean => (Array.isArray(value) ? value.some(isMask) : typeof value === "string" && /^\*+$/.test(value));
+
 export function isSensitiveConfigKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
   return (
@@ -64,12 +71,59 @@ export function sanitizeConfigForApi<T>(value: T, key = ""): T {
  */
 export function configDocumentForApi(config: object, savableKeys: string[]): Record<string, unknown> {
   const savable = Object.entries(config).filter(([key]) => savableKeys.includes(key));
-  return sanitizeConfigForApi(Object.fromEntries(savable));
+  return asServed(Object.fromEntries(savable)) as Record<string, unknown>;
 }
 
-/** A YAML mapping, as opposed to a scalar or a list. */
+/** A mapping of settings, as opposed to a scalar, a list or any other object. */
 function isMapping(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
+  const prototype: unknown = value && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Config keys whose mapping value is a complete table rather than a patch, so a
+ * PUT replaces it instead of unioning with what is on disk.
+ *
+ * Without this, removing one entry from `fallbackModelMap` cannot be expressed:
+ * the PUT carries the map the operator wants, the merge adds the dropped key
+ * back off disk, and the row reappears on the next reload. Arrays already behave
+ * this way, which is why editing the `fallback` chain never had the bug.
+ * `engines.opencode.usageLimits.monthlyUsd` is the same kind of table.
+ */
+const REPLACED_NOT_MERGED_KEYS = new Set(["fallbackModelMap", "monthlyUsd"]);
+
+/** Whether a list entry has no id, so that a save writes it as it is sent instead of merging it into a stored one. */
+const hasNoId = (entry: Record<string, unknown>): boolean => entry.id === undefined || entry.id === null;
+
+/** Whether JSON can carry this value: it has no word for infinity, and a null is something else. */
+const isSendable = (value: unknown): boolean => value !== null && !(typeof value === "number" && !Number.isFinite(value));
+
+/**
+ * `value` without the keys that hold nothing (`guildId:` waiting to be filled in), wherever a save is merged into the
+ * file: there a null is a request to delete, and what is left out is kept. A table, a list inside
+ * a list and a list entry with no id are written as they are sent, so those are served with every key they have.
+ */
+function withoutEmptyKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((entry) => (isMapping(entry) && !hasNoId(entry) ? withoutEmptyKeys(entry) : entry));
+  if (!isMapping(value)) return value;
+  const held = Object.entries(value).filter(([, child]) => isSendable(child));
+  return Object.fromEntries(held.map(([key, child]) => [key, REPLACED_NOT_MERGED_KEYS.has(key) ? tableAsServed(child) : withoutEmptyKeys(child)]));
+}
+
+/** A table is replaced by what is sent, so every key of it is served. */
+function tableAsServed(value: unknown): unknown {
+  if (!isMapping(value)) return withoutEmptyKeys(value);
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, tableAsServed(child)]));
+}
+
+/** What a stored value looks like to whoever reads the config: the form a save is compared with. */
+const asServed = (value: unknown): unknown => sanitizeConfigForApi(withoutEmptyKeys(value));
+
+/** `value` without any key that holds nothing, so that two mappings can be told apart by what they do hold. */
+function heldBy(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(heldBy);
+  if (!isMapping(value)) return value;
+  return Object.fromEntries(Object.entries(value).filter(([, child]) => child !== null).map(([key, child]) => [key, heldBy(child)]));
 }
 
 /** A save this merge will not write, because an entry could be given a secret that is not its own. */
@@ -87,14 +141,14 @@ export class ConfigRefusal extends Error {
 function holdsMask(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(holdsMask);
   if (!isMapping(value)) return false;
-  return Object.entries(value).some(([key, child]) => (isSensitiveConfigKey(key) && child === REDACTED_SECRET) || holdsMask(child));
+  return Object.entries(value).some(([key, child]) => (isSensitiveConfigKey(key) && isMask(child)) || holdsMask(child));
 }
 
 /** The secrets of `stored` that the sentinels in `item` stand for, or null if it lacks any of them. */
 function maskedSecretsFrom(stored: Record<string, unknown>, item: Record<string, unknown>): Record<string, unknown> | null {
   const secrets: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(item)) {
-    if (isSensitiveConfigKey(key) && value === REDACTED_SECRET) {
+    if (isSensitiveConfigKey(key) && isMask(value)) {
       if (stored[key] === undefined) return null;
       secrets[key] = stored[key];
     } else if (holdsMask(value)) {
@@ -156,6 +210,19 @@ function asRead(entry: Entry): unknown {
   return typeof entry.claim === "string" && isMapping(entry.value) ? { ...entry.value, id: entry.claim } : entry.value;
 }
 
+/** A stored entry that was sent back as it was served, under the id it was sent with. */
+const asStored = (stored: Record<string, unknown>, item: Record<string, unknown>): Record<string, unknown> =>
+  hasNoId(item) && hasNoId(stored) ? stored : { ...stored, id: item.id };
+
+/** The entry as sent, with the stored secret in place of each sentinel. */
+function withSecrets(item: Record<string, unknown>, secrets: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(item).map(([key, value]) => {
+    if (!Object.hasOwn(secrets, key)) return [key, value];
+    const secret = secrets[key];
+    return [key, isMapping(value) && isMapping(secret) ? withSecrets(value, secret) : secret];
+  }));
+}
+
 /**
  * Entries that share an id, or have none, cannot be told apart by it. They are paired
  * with the stored ones of that id by position, and only as a whole: as many sent as
@@ -165,18 +232,18 @@ function asRead(entry: Entry): unknown {
  */
 function mergeAlike(entry: Entry, item: Record<string, unknown>, stored: Record<string, unknown>[], sent: Entry[]): unknown {
   const untouched = sent.length === stored.length
-    && sent.every((other, at) => isDeepStrictEqual(asRead(other), sanitizeConfigForApi(stored[at])));
-  if (untouched) return deepMerge(stored[sent.indexOf(entry)]!, item);
-  if (!holdsMask(item)) return item.id === undefined ? item : deepMerge({}, item);
+    && sent.every((other, at) => isDeepStrictEqual(heldBy(asRead(other)), heldBy(asServed(stored[at]))));
+  if (untouched) return asStored(stored[sent.indexOf(entry)]!, item);
+  if (!holdsMask(item)) return hasNoId(item) ? item : deepMerge({}, item);
   const [secrets, ...others] = stored.map((candidate) => maskedSecretsFrom(candidate, item));
-  if (secrets && others.every((other) => isDeepStrictEqual(other, secrets))) return deepMerge(secrets, item);
-  const which = item.id === undefined ? "entries with no id" : `two entries called "${String(entry.claim)}"`;
+  if (secrets && others.every((other) => isDeepStrictEqual(other, secrets))) return hasNoId(item) ? withSecrets(item, secrets) : deepMerge(secrets, item);
+  const which = hasNoId(item) ? "entries with no id" : `two entries called "${String(entry.claim)}"`;
   throw refusal(item, `there are ${which} holding different secrets, so it is not certain which is which. Remove them and add them again.`);
 }
 
 /** Whether nothing names this entry: it has no id, and was not stored under one. */
 function isNameless(entry: Entry): boolean {
-  return isMapping(entry.value) && entry.value.id === undefined && (entry.claim === undefined || entry.claim === null);
+  return isMapping(entry.value) && hasNoId(entry.value) && (entry.claim === undefined || entry.claim === null);
 }
 
 /**
@@ -193,7 +260,7 @@ function certainSource(entry: Entry, item: Record<string, unknown>, { unclaimed,
 function mergeEntry(entry: Entry, pairing: Pairing, entries: Entry[]): unknown {
   const item = entry.value;
   if (!isMapping(item)) return item;
-  if (isNameless(entry)) return mergeAlike(entry, item, pairing.stored.filter((other) => other.id === undefined), entries.filter(isNameless));
+  if (isNameless(entry)) return mergeAlike(entry, item, pairing.stored.filter(hasNoId), entries.filter(isNameless));
   const matches = entry.claim === undefined || entry.claim === null ? [] : pairing.stored.filter((other) => other.id === entry.claim);
   if (matches.length === 1) return deepMerge(matches[0]!, item);
   if (matches.length > 1) return mergeAlike(entry, item, matches, entries.filter((other) => other.claim === entry.claim));
@@ -212,7 +279,26 @@ function mergeEntry(entry: Entry, pairing: Pairing, entries: Entry[]): unknown {
 function mergeArrayItems(source: unknown[], target: unknown): unknown[] {
   const entries = source.map(readEntry);
   const pairing = pairingOf(entries, target);
-  return entries.map((entry) => mergeEntry(entry, pairing, entries));
+  const stored = Array.isArray(target) && target.length === source.length ? target : [];
+  return entries.map((entry, at) => (Array.isArray(entry.value) ? mergeNestedList(entry.value, stored[at]) : mergeEntry(entry, pairing, entries)));
+}
+
+/** A list inside a list has nothing to pair it by but its place: with a sentinel in it, it is the stored one unchanged or refused. */
+function mergeNestedList(sent: unknown[], stored: unknown): unknown {
+  if (!holdsMask(sent)) return sent;
+  if (isDeepStrictEqual(heldBy(sent), heldBy(asServed(stored)))) return stored;
+  throw refusal({}, "it is not certain which stored secret belongs to an entry of a nested list. Enter its token again.");
+}
+
+/** A table as sent, which replaces the stored one, with the stored secret in place of each sentinel. */
+function replaceTable(sent: unknown, stored: unknown): unknown {
+  if (Array.isArray(sent)) return mergeArrayItems(sent, stored);
+  if (!isMapping(sent)) return sent;
+  const from = isMapping(stored) ? stored : {};
+  return Object.fromEntries(Object.entries(sent).flatMap(([key, value]) => {
+    if (!isSensitiveConfigKey(key) || !isMask(value)) return [[key, replaceTable(value, from[key])]];
+    return Object.hasOwn(from, key) ? [[key, from[key]]] : [];
+  }));
 }
 
 function connectorInstances(document: Record<string, unknown>): Record<string, unknown>[] {
@@ -246,27 +332,15 @@ export function mergeConfigUpdate(existing: Record<string, unknown>, update: Rec
   return deepMerge(existing, update);
 }
 
-/**
- * Config keys whose mapping value is a complete table rather than a patch, so a
- * PUT replaces it instead of unioning with what is on disk.
- *
- * Without this, removing one entry from `fallbackModelMap` cannot be expressed:
- * the PUT carries the map the operator wants, the merge adds the dropped key
- * back off disk, and the row reappears on the next reload. Arrays already behave
- * this way, which is why editing the `fallback` chain never had the bug.
- * `engines.opencode.usageLimits.monthlyUsd` is the same kind of table.
- */
-const REPLACED_NOT_MERGED_KEYS = new Set(["fallbackModelMap", "monthlyUsd"]);
-
 export function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
   const result = { ...target };
   for (const key of Object.keys(source)) {
     const sv = source[key];
     const tv = target[key];
     // A sanitized secret keeps the stored value; an explicit null clears the field.
-    if (isSensitiveConfigKey(key) && sv === REDACTED_SECRET) continue;
+    if (isSensitiveConfigKey(key) && isMask(sv)) continue;
     if (sv === null) delete result[key];
-    else if (REPLACED_NOT_MERGED_KEYS.has(key)) result[key] = sv;
+    else if (REPLACED_NOT_MERGED_KEYS.has(key)) result[key] = replaceTable(sv, tv);
     else if (Array.isArray(sv)) result[key] = mergeArrayItems(sv, tv);
     // A mapping the file does not have yet is merged over nothing, so no sentinel reaches it either.
     else if (isMapping(sv)) result[key] = deepMerge(isMapping(tv) ? tv : {}, sv);

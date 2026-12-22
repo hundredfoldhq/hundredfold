@@ -6,11 +6,11 @@ export interface ConnectorInstance {
   id: string
   type: "discord" | "slack" | "whatsapp" | "telegram"
   employee?: string | null
-  botToken?: string
+  botToken?: string | null
   allowFrom?: string | string[] | number[]
   guildId?: string | null
   channelId?: string | null
-  appToken?: string
+  appToken?: string | null
   authDir?: string | null
   ignoreOldMessagesOnBoot?: boolean
   /** The page's own key for the card. Never sent. */
@@ -44,19 +44,19 @@ export interface Config {
   }
   connectors?: {
     slack?: {
-      appToken?: string
-      botToken?: string
+      appToken?: string | null
+      botToken?: string | null
       allowFrom?: string | string[]
       ignoreOldMessagesOnBoot?: boolean
     }
     discord?: {
-      botToken?: string
+      botToken?: string | null
       allowFrom?: string | string[]
       guildId?: string | null
       channelId?: string | null
     }
     telegram?: {
-      botToken?: string
+      botToken?: string | null
       allowFrom?: number[]
       ignoreOldMessagesOnBoot?: boolean
     }

@@ -3,6 +3,7 @@ import path from "node:path";
 import { Scalar, isMap, isScalar, isSeq, parseDocument, type Document } from "yaml";
 import { LEGACY_CODENAME, NAMES, type Names } from "../shared/codename.js";
 import { orgMcpKey } from "../shared/wire-names.js";
+import { writeConfigFile } from "../shared/config-document.js";
 
 /**
  * Switching one instance over to this build's codename: the part of a rename that only the operator can
@@ -250,6 +251,7 @@ function blockers(options: SwitchoverOptions, names: Names): string[] {
 }
 
 function writeAtomically(file: string, text: string): void {
+  if (path.basename(file) === "config.yaml") return writeConfigFile(file, text);
   const mode = fs.statSync(file).mode & 0o777;
   const temporary = `${file}.${process.pid}.rename-tmp`;
   try {

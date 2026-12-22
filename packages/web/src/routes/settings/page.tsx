@@ -28,7 +28,7 @@ import { ConfigSaveStatus } from "./config-save-status"
 import PluginsSettingsPage from "./plugins/page"
 import { DEFAULT_SETTINGS_SECTION, SettingsFrame, settingsSectionOf } from "./settings-frame"
 import { EnginesSection } from "./engines/entry"
-import type { Config } from "./config-shape"
+import type { Config, ConnectorInstance } from "./config-shape"
 import { configSaveBlocker } from "./engines/model-map-model"
 import { refreshFallbackChains } from "@/hooks/use-fallback-chains"
 import { VoiceSection } from "./voice-section"
@@ -44,6 +44,7 @@ import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
 import { DraftInput, EMPTY_ALLOW_LIST, ListInput } from "./draft-input"
+import { SecretInput } from "./secret-input"
 import { useInstanceIdentity } from "./use-instance-identity"
 import { TelegramUserIdsInput } from "./telegram-user-ids-input"
 import {
@@ -195,7 +196,7 @@ export default function SettingsPage() {
   }
 
   /** A change from a field that may be handed over late: it finds its instance by key. */
-  function patchInstance(pageKey: number, patch: { id?: string; allowFrom?: string[] | number[] }) {
+  function patchInstance(pageKey: number, patch: Partial<Pick<ConnectorInstance, "id" | "allowFrom" | "botToken" | "appToken">>) {
     const instances = [...(configRef.current.connectors?.instances ?? [])]
     const at = instances.findIndex((instance) => instance.pageKey === pageKey)
     // Removed while the field was still being typed in.
@@ -672,22 +673,18 @@ export default function SettingsPage() {
               {shown("connectors") && <Section title="Connectors">
                 <WellSubheading>Slack</WellSubheading>
                 <FieldRow label="App Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.slack?.appToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "slack", "appToken"], v)
-                    }
+                  <SecretInput
+                    label="Slack app token"
+                    value={config.connectors?.slack?.appToken}
+                    onChange={(v) => updateConfig(["connectors", "slack", "appToken"], v)}
                     placeholder="xapp-..."
                   />
                 </FieldRow>
                 <FieldRow label="Bot Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.slack?.botToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "slack", "botToken"], v)
-                    }
+                  <SecretInput
+                    label="Slack bot token"
+                    value={config.connectors?.slack?.botToken}
+                    onChange={(v) => updateConfig(["connectors", "slack", "botToken"], v)}
                     placeholder="xoxb-..."
                   />
                 </FieldRow>
@@ -711,12 +708,10 @@ export default function SettingsPage() {
 
                 <WellSubheading>Discord</WellSubheading>
                 <FieldRow label="Bot Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.discord?.botToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "discord", "botToken"], v)
-                    }
+                  <SecretInput
+                    label="Discord bot token"
+                    value={config.connectors?.discord?.botToken}
+                    onChange={(v) => updateConfig(["connectors", "discord", "botToken"], v)}
                     placeholder="Bot token..."
                   />
                 </FieldRow>
@@ -750,12 +745,10 @@ export default function SettingsPage() {
                 {/* Telegram */}
                 <WellSubheading>Telegram</WellSubheading>
                 <FieldRow label="Bot Token">
-                  <SettingsInput
-                    type="password"
-                    value={config.connectors?.telegram?.botToken ?? ""}
-                    onChange={(v) =>
-                      updateConfig(["connectors", "telegram", "botToken"], v)
-                    }
+                  <SecretInput
+                    label="Telegram bot token"
+                    value={config.connectors?.telegram?.botToken}
+                    onChange={(v) => updateConfig(["connectors", "telegram", "botToken"], v)}
                     placeholder="123456:ABC-DEF..."
                   />
                 </FieldRow>
@@ -920,14 +913,10 @@ export default function SettingsPage() {
                     {(instance.type === "discord" || !instance.type) && (
                       <>
                         <FieldRow label="Bot Token">
-                          <SettingsInput
-                            type="password"
-                            value={instance.botToken ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], botToken: v }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} bot token`}
+                            value={instance.botToken}
+                            onChange={(v) => patchInstance(instanceKey, { botToken: v })}
                             placeholder="Bot token..."
                           />
                         </FieldRow>
@@ -966,26 +955,18 @@ export default function SettingsPage() {
                     {instance.type === "slack" && (
                       <>
                         <FieldRow label="App Token">
-                          <SettingsInput
-                            type="password"
-                            value={instance.appToken ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], appToken: v }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} app token`}
+                            value={instance.appToken}
+                            onChange={(v) => patchInstance(instanceKey, { appToken: v })}
                             placeholder="xapp-..."
                           />
                         </FieldRow>
                         <FieldRow label="Bot Token">
-                          <SettingsInput
-                            type="password"
-                            value={instance.botToken ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], botToken: v }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} bot token`}
+                            value={instance.botToken}
+                            onChange={(v) => patchInstance(instanceKey, { botToken: v })}
                             placeholder="xoxb-..."
                           />
                         </FieldRow>
@@ -1002,14 +983,10 @@ export default function SettingsPage() {
                     {instance.type === "telegram" && (
                       <>
                         <FieldRow label="Bot Token">
-                          <SettingsInput
-                            type="password"
-                            value={instance.botToken ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], botToken: v }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <SecretInput
+                            label={`${instance.id || `instance ${idx + 1}`} bot token`}
+                            value={instance.botToken}
+                            onChange={(v) => patchInstance(instanceKey, { botToken: v })}
                             placeholder="123456:ABC-DEF..."
                           />
                         </FieldRow>
@@ -1065,8 +1042,9 @@ export default function SettingsPage() {
                   <SettingsSelect
                     ariaLabel="Cron delivery connector"
                     value={config.cron?.defaultDelivery?.connector ?? ""}
+                    // A null removes it; a key left out of the save would be kept. A channel is no use without a connector.
                     onChange={(v) =>
-                      updateConfig(["cron", "defaultDelivery", "connector"], v || undefined)
+                      v ? updateConfig(["cron", "defaultDelivery", "connector"], v) : updateConfig(["cron", "defaultDelivery"], null)
                     }
                     options={[
                       { value: "", label: "None (fire & forget)" },

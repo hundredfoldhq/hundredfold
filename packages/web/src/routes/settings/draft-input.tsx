@@ -15,7 +15,7 @@ function useAskBeforeClosing(unwritten: boolean) {
 }
 
 /** The text being typed, and the handing of it over: once, and only if `refusal` has nothing against it. */
-function useDraft(onCommit: (text: string) => void, refusal?: (text: string) => string | null) {
+export function useDraft(onCommit: (text: string) => void, refusal?: (text: string) => string | null) {
   const [draft, setDraft] = useState<string | null>(null)
   /** The same text, for a field that goes before it can render again. */
   const typed = useRef<string | null>(null)

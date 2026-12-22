@@ -124,6 +124,28 @@ export function buildHundredfoldServerSpec(toolset?: HundredfoldToolset): McpSer
 }
 
 /**
+ * The browser server is opt-in: it is on only when `mcp.browser` is written and is not switched off.
+ * An `mcp:` section written for something else must not start it.
+ */
+function browserServerOn(config: McpGlobalConfig): boolean {
+  const browser = config.browser as McpGlobalConfig["browser"] | null | false;
+  return browser !== undefined && browser !== false && browser?.enabled !== false;
+}
+
+/**
+ * The one line said at start when an `mcp:` section names no browser server, naming the agents that
+ * ask for one: such a config used to get it without asking. Null when there is nothing to say.
+ */
+export function browserOffNotice(globalMcp: McpGlobalConfig | undefined, employees: Iterable<Employee>): string | null {
+  if (!globalMcp || globalMcp.browser !== undefined) return null;
+  const custom = globalMcp.custom?.browser;
+  if (custom && custom.enabled !== false) return null;
+  const asking = [...employees].filter((employee) => Array.isArray(employee.mcp) && employee.mcp.includes("browser")).map((employee) => employee.name);
+  const agents = asking.length ? ` Agents that list "browser": ${asking.sort().join(", ")}.` : "";
+  return `The browser MCP server is off: the mcp: section of config.yaml has no mcp.browser. To turn it on, add "browser: { enabled: true }" under mcp:.${agents}`;
+}
+
+/**
  * Build the map of all available (enabled) MCP servers from global config.
  * `attachHundredfold` is the GRS-017e attachment decision (decideHundredfoldAttachment) —
  * hundredfold membership is decided there, never here; this function only places the
@@ -143,7 +165,7 @@ function buildAvailableServers(
   // dead spec as a per-session override that SHADOWED a working browser MCP in
   // the engine's own user config (found via FitBot QA browser-hands test,
   // 2026-07-11). @playwright/mcp is the official Playwright MCP server.
-  if (config.browser?.enabled !== false) {
+  if (browserServerOn(config)) {
     const provider = config.browser?.provider || "playwright";
     if (provider === "playwright") {
       servers.browser = {

@@ -1,13 +1,13 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import yaml from "js-yaml";
 import { disposeUnservableBackends } from "../plugins/backend.js";
 import { loadPlugin } from "../plugins/discovery.js";
 import { isPluginEnabled } from "../plugins/enablement.js";
 import { PLUGIN_ID_PATTERN } from "../plugins/manifest.js";
 import { reconcilePluginWatchers } from "../plugins/watcher-supervisor.js";
 import { saveConfigAtomic } from "../shared/config.js";
+import { parseConfigYaml } from "../shared/config-yaml.js";
 import { logger } from "../shared/logger.js";
 import { CONFIG_PATH } from "../shared/paths.js";
 import { readJsonBody } from "./http-helpers.js";
@@ -92,7 +92,7 @@ export async function reconcilePluginRuntime(context: ApiContext): Promise<void>
 function readConfigFile(): Record<string, unknown> | null {
   let loaded: unknown;
   try {
-    loaded = yaml.load(fs.readFileSync(CONFIG_PATH, "utf-8"));
+    loaded = parseConfigYaml(fs.readFileSync(CONFIG_PATH, "utf-8"));
   } catch {
     return null;
   }
