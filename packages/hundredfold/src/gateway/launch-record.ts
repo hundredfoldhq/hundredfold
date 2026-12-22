@@ -43,14 +43,12 @@ export interface RecordLaunchOptions {
 }
 
 /** Best effort: a gateway that cannot write the record still starts. */
-export function recordLaunch(options: RecordLaunchOptions): void {
-  const env = options.env ?? process.env;
-  const entry = options.entry === undefined ? resolveCliEntry() : options.entry;
+export function recordLaunch({ home, entry = resolveCliEntry(), env = process.env, registryPath }: RecordLaunchOptions): void {
   if (!entry) return;
   try {
     const record: LaunchRecord = {
       version: 1,
-      home: options.home,
+      home,
       node: process.execPath,
       nodeVersion: process.versions.node,
       entry,
@@ -58,7 +56,7 @@ export function recordLaunch(options: RecordLaunchOptions): void {
       container: env.HUNDREDFOLD_CONTAINER === "1",
       recordedAt: new Date().toISOString(),
     };
-    const file = launchRecordPath(options.home, options.registryPath);
+    const file = launchRecordPath(home, registryPath);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
