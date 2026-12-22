@@ -28,8 +28,8 @@ Install an [engine](engines.md) first. A team's agents run on it, so a team is o
 Your assistant then introduces the team in your first chat, offers to fit it to your work, and gives one member a small job so that you can
 watch.
 
-How a team works together, as described below, is written in its agents' instructions, its skills and its note. They are plain text, so you
-can read and change all of it.
+How a team is set up, as described below, is written in its agents' instructions, its skills and its note. Instructions guide agents but don't
+guarantee what they do, so look at the first results yourself. It is all plain text that you can read and change.
 
 Nothing in a team starts by itself. Its scheduled job, if it has one, is switched off, and it creates no Todos.
 
@@ -44,11 +44,11 @@ Nothing in a team starts by itself. Its scheduled job, if it has one, is switche
 | Junior Developer | Takes small jobs with exact instructions | Light |
 | Code Reviewer | Reviews the senior and junior developers' work | Standard |
 | Principal Reviewer | Reviews the Principal Developer's work, and anything touching security, stored data or releases | Strong |
-| Release Engineer | Prepares releases and checks what went out. Always asks before it publishes | Standard |
+| Release Engineer | Prepares releases and checks what went out. Told to ask before it publishes | Standard |
 
-**How it works.** A job goes to the lightest agent that can do it well, and moves up when it turns out harder than it looked. The author
-keeps the Todo from start to finish and asks a reviewer to check the work before you see it. A reviewer never runs on a lighter model than
-the author.
+**How it is set up.** Agents are told to give a job to the lightest agent that can do it well, and to move it up when it turns out harder than
+it looked. The author is told to keep the Todo from start to finish, and to ask a reviewer to check the work before it comes to you. Each
+reviewer starts on a model at least as strong as that of the agents it reviews.
 
 **It also brings** a skill for asking for and doing reviews (`software-team-review`), a team note (`knowledge/software-team.md`) and a
 Monday round-up, switched off.
@@ -68,11 +68,11 @@ Monday round-up, switched off.
 | Product Lead | Product | Leads. Turns an idea into a one-page brief and runs the work | Strong |
 | Product Designer | Design | Designs the screens and the steps between them | Standard |
 | Product Developer | Engineering | Builds it | Standard |
-| Content Writer | Content | Writes the words in it and about it. Never publishes | Standard |
+| Content Writer | Content | Writes the words in it and about it. Told not to publish | Standard |
 | Product Reviewer | Product | Tries it as a new user and checks it against the brief | Standard |
 
-**How it works.** Everyone works from one brief. The Product Lead passes the work from department to department, each giving the next what it
-made, and brings you one finished thing. The Product Reviewer always has the last look.
+**How it is set up.** Everyone is told to work from one brief. The Product Lead's job is to pass the work from department to department, each
+giving the next what it made, and to bring you one finished thing. The Product Reviewer is meant to have the last look.
 
 **It also brings** a skill for writing the brief and passing work on (`product-studio-brief`) and a team note
 (`knowledge/product-studio.md`).
@@ -92,10 +92,10 @@ made, and brings you one finished thing. The Product Reviewer always has the las
 | Research Lead | Leads. Sharpens the question and owns the answer | Strong |
 | Research Analyst | Finds the sources and records what they say | Standard |
 | Report Writer | Turns the findings into something short and clear | Standard |
-| Fact-checker | Opens every source and checks every claim | Standard |
+| Fact-checker | Checks the claims against their sources | Standard |
 
-**How it works.** Every claim keeps its source from the first note to the final page. The Fact-checker didn't do the research, goes back to
-the sources, and marks what holds, what is overstated and what could not be checked.
+**How it is set up.** The agents are told to keep each claim with its source, from the first note to the final page. The Fact-checker has no part
+in the research. It is told to go back to the sources and mark what holds, what is overstated and what could not be checked.
 
 **It also brings** a skill for the shape of findings and reports (`research-desk-report`), a team note (`knowledge/research-desk.md`) and a
 weekly look at the subjects you care about, switched off.

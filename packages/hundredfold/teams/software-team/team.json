@@ -1,7 +1,7 @@
 {
   "id": "software-team",
   "name": "Software team",
-  "summary": "Builds and maintains software. Small jobs are for the junior developer, hard ones for the principal, and two reviewers are there to check the work.",
+  "summary": "For building and maintaining software. Small jobs are meant for the junior developer and hard ones for the principal. Two reviewers are told to check work before it comes to you.",
   "agents": [
     { "name": "principal-developer", "does": "Plans large or risky work and hands out the parts" },
     { "name": "senior-developer", "does": "Takes most features and fixes" },

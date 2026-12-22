@@ -1,12 +1,12 @@
 {
   "id": "research-desk",
   "name": "Research desk",
-  "summary": "Answers questions with sources you can check. One agent looks, another writes it up, and a third is there to check the claims.",
+  "summary": "For answering questions from sources you can check. One agent looks, another writes it up, and a third is told to check the claims before they come to you.",
   "agents": [
     { "name": "research-lead", "does": "Sharpens the question and owns the answer" },
     { "name": "research-analyst", "does": "Finds the sources and records what they say" },
     { "name": "report-writer", "does": "Turns the findings into something short and clear" },
-    { "name": "fact-checker", "does": "Opens every source and checks every claim" }
+    { "name": "fact-checker", "does": "Checks the claims against their sources" }
   ],
   "tryFirst": [
     "Ask the Research Lead a question you need answered before a decision, and say what the decision is.",
