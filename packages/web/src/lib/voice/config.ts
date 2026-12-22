@@ -20,6 +20,10 @@ export type VoiceClientConfig =
       bargeIn: boolean
       onset: VoiceOnsetSettings
       install: VoiceInstall | null
+      /** Why nothing is spoken, when speaking is switched off and the rest of voice works. */
+      speakingOff?: string
+      /** The listening model the gateway runs has a shutdown date. */
+      listeningWarning?: string
     }
 
 export const VOICE_DISABLED: VoiceClientConfig = { enabled: false }
@@ -44,10 +48,17 @@ function parseOnset(value: unknown): VoiceOnsetSettings {
   }
 }
 
+function textAt(side: unknown, key: string): string | undefined {
+  const value = isRecord(side) ? side[key] : undefined
+  return typeof value === "string" ? value : undefined
+}
+
 /** Anything that is not an enabled config reads as disabled, so a broken answer never shows a control. */
 export function parseVoiceConfig(raw: unknown): VoiceClientConfig {
   if (!isRecord(raw) || raw.enabled !== true) return VOICE_DISABLED
   const bargeIn = isRecord(raw.bargeIn) ? raw.bargeIn.enabled !== false : true
+  const speakingOff = textAt(raw.tts, "off")
+  const listeningWarning = textAt(raw.stt, "warning")
   return {
     enabled: true,
     available: raw.available === true,
@@ -56,5 +67,7 @@ export function parseVoiceConfig(raw: unknown): VoiceClientConfig {
     bargeIn,
     onset: parseOnset(raw.onset),
     install: parseInstall(raw.install),
+    ...(speakingOff ? { speakingOff } : {}),
+    ...(listeningWarning ? { listeningWarning } : {}),
   }
 }

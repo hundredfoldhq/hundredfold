@@ -61,6 +61,24 @@ export const TODOS_SCREENS = [
     },
   },
   {
+    // A sub-Todo card's parent chip, pressed, with "Show sub-Todos" on. A build whose chip is only a label opens the Todo
+    // instead, which is what the "before" picture then shows.
+    name: 'board-parent-picker',
+    title: 'Todos board, parent chip pressed',
+    url: () => '/todos',
+    ready: 'Draft the release checklist',
+    prepare: async (page) => {
+      await page.getByTestId('show-sub-todos').locator('visible=true').first().click()
+      await page.locator('[data-testid^="board-parent-"]').filter({ visible: true }).first().click()
+      await Promise.any([
+        page.getByTestId('parent-picker').waitFor({ state: 'visible', timeout: 10_000 }),
+        page.waitForURL(/\/todos\/[A-Z]+-\d+/, { timeout: 10_000 }),
+      ])
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(800)
+    },
+  },
+  {
     name: 'board-sprint-backlog',
     title: 'Todos board, Backlog',
     url: () => '/todos?sprint=none',

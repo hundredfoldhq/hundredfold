@@ -27,6 +27,7 @@ const CATALOGUE: ModelInfo[] = BASE_MODELS.map((m) => ({ id: `base-go/${m.id}`, 
 const discovery = vi.hoisted(() => ({
   held: [] as Array<{ answer: (withBase: boolean) => void }>,
 }));
+vi.mock("../../shared/opencode-default-model.js", () => ({ readOpencodeDefaultModel: async () => undefined }));
 vi.mock("../../shared/opencode-discovery.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../shared/opencode-discovery.js")>()),
   discoverOpencodeModels: (_bin: string, options: { clones?: CloneSink } = {}) =>

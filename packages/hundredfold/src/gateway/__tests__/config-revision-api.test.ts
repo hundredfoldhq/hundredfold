@@ -187,6 +187,27 @@ describe("PUT /api/config and the model map", () => {
   });
 });
 
+describe("PUT /api/config and OpenAI speaking, retired", () => {
+  const withSpeaker = (provider: string) => fs.writeFileSync(configPath, yaml.dump({ ...baseConfig(), voice: { stt: { provider: "openai" }, tts: { provider } } }));
+
+  it("refuses to newly choose it, leaving the file as it was", async () => {
+    withSpeaker("local");
+    const before = fs.readFileSync(configPath, "utf-8");
+    const put = await call("PUT", "/api/config", { voice: { tts: { provider: "openai" } } });
+    expect(put.status).toBe(400);
+    expect(put.body.error).toContain('voice.tts.provider "openai" can no longer be chosen');
+    expect(fs.readFileSync(configPath, "utf-8")).toBe(before);
+  });
+
+  it("saves an unrelated edit over an old config that still has it, without rewriting the choice", async () => {
+    withSpeaker("openai");
+    const got = await call("GET", "/api/config");
+    const put = await call("PUT", "/api/config", { ...got.body, logging: { ...got.body.logging, level: "warn" } });
+    expect(put.status).toBe(200);
+    expect((yaml.load(fs.readFileSync(configPath, "utf-8")) as { voice: unknown }).voice).toEqual({ stt: { provider: "openai" }, tts: { provider: "openai" } });
+  });
+});
+
 describe("PUT /api/config against a stale revision", () => {
   it("refuses the save and leaves the file byte-identical", async () => {
     const stale = await loadPage();
