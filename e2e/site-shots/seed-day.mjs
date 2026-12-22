@@ -12,13 +12,16 @@ export function remember(home, facts) {
   fs.writeFileSync(file, JSON.stringify({ ...known, ...facts }, null, 2))
 }
 
+/** Waits until a chat has had `turns` answers and is at rest. */
+export const answered = (call, id, turns = 1) => until('the answer', async () => {
+  const session = await call('GET', `/api/sessions/${id}`)
+  return session.status === 'idle' && (session.messages ?? []).filter((message) => message.role === 'assistant').length >= turns
+}, 90_000)
+
 /** Starts a chat with an agent, waits for the answer and names it. */
 export async function chat(call, employee, prompt, title) {
   const { id } = await call('POST', '/api/sessions', { prompt, employee })
-  await until(`${employee}'s answer`, async () => {
-    const session = await call('GET', `/api/sessions/${id}`)
-    return session.status === 'idle' && (session.messages ?? []).some((message) => message.role === 'assistant')
-  }, 90_000)
+  await answered(call, id)
   if (title) await call('PUT', `/api/sessions/${id}`, { title })
   return id
 }

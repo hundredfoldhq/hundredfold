@@ -1,15 +1,20 @@
-// Stand-in speech for the demo instance: a server with the two OpenAI audio routes the gateway's `openai-compatible`
-// voice provider calls, and the recording the browser's microphone plays. Nothing is recognised and nothing is really
-// spoken: the transcript is the scene's next line, and the reply is quiet noise as long as saying it would take. The voice
+// Stand-in speech for the demo instance: the realtime transcription socket the gateway's `openai` voice provider opens, the
+// speech route its `openai-compatible` one calls, and the recording the browser's microphone plays. Nothing is recognised and
+// nothing is really spoken: the transcript is the scene's next line, a word for each stretch of sound that arrives, and the
+// reply is quiet noise as long as saying it would take, sent at about the pace a service makes it. The voice
 // conversation around it (microphone, voice detection, transcript, turn, playback) is the gateway's and the app's own.
 //
 //   node stand-in-speech.mjs <port> <lines.json>      lines.json: what the person says, in order
 import fs from 'node:fs'
 import http from 'node:http'
+import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 const OUT_RATE = 24_000
 const MS_PER_CHARACTER = 75
+const MS_PER_WORD = 280
+const FIRST_AUDIO_MS = 400
+const CHUNK_MS = 100
 
 /** Noise that rises and falls like speech, which is all the voice detection listens for. */
 export function murmur(seconds, rate, level) {
@@ -52,21 +57,53 @@ async function bodyOf(request) {
   return Buffer.concat(parts)
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** One utterance: words appear as the sound of them arrives, and the whole line once the gateway says it has ended. */
+function transcribe(socket, line) {
+  const words = line.split(' ')
+  let heardMs = 0
+  let said = 0
+  const send = (event) => socket.send(JSON.stringify(event))
+  const on = {
+    'session.update': () => send({ type: 'session.updated' }),
+    'input_audio_buffer.append': ({ audio }) => {
+      heardMs += (audio.length * 0.75 * 1000) / (OUT_RATE * 2)
+      for (; said < words.length && heardMs >= (said + 1) * MS_PER_WORD; said += 1) send({ type: 'conversation.item.input_audio_transcription.delta', delta: `${said ? ' ' : ''}${words[said]}` })
+    },
+    'input_audio_buffer.commit': () => send({ type: 'conversation.item.input_audio_transcription.completed', transcript: line }),
+  }
+  socket.on('message', (data) => {
+    const event = JSON.parse(data.toString())
+    on[event.type]?.(event)
+  })
+}
+
+async function speak(response, text) {
+  response.writeHead(200, { 'content-type': 'audio/pcm' })
+  const sound = murmur((text.length * MS_PER_CHARACTER) / 1000, OUT_RATE, 0.02)
+  const chunk = (OUT_RATE * 2 * CHUNK_MS) / 1000
+  await pause(FIRST_AUDIO_MS)
+  for (let at = 0; at < sound.length && !response.destroyed; at += chunk) {
+    response.write(sound.subarray(at, at + chunk))
+    await pause(CHUNK_MS * 0.9)
+  }
+  response.end()
+}
+
 function serve(port, linesFile) {
+  const { WebSocketServer } = createRequire(new URL('../../packages/hundredfold/package.json', import.meta.url))('ws')
   let next = 0
-  http.createServer((request, response) => {
-    void bodyOf(request).then((body) => {
-      if (request.url === '/v1/audio/transcriptions') {
-        const lines = JSON.parse(fs.readFileSync(linesFile, 'utf8'))
-        const text = lines[next % lines.length]
-        next += 1
-        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ text }))
-      } else if (request.url === '/v1/audio/speech') {
-        const { input } = JSON.parse(body.toString('utf8'))
-        response.writeHead(200, { 'content-type': 'audio/pcm' }).end(murmur((input.length * MS_PER_CHARACTER) / 1000, OUT_RATE, 0.02))
-      } else response.writeHead(404).end()
-    })
-  }).listen(port, '127.0.0.1')
+  const server = http.createServer((request, response) => {
+    if (request.url !== '/v1/audio/speech') return void response.writeHead(404).end()
+    void bodyOf(request).then((body) => speak(response, JSON.parse(body.toString('utf8')).input))
+  })
+  new WebSocketServer({ server }).on('connection', (socket) => {
+    const lines = JSON.parse(fs.readFileSync(linesFile, 'utf8'))
+    transcribe(socket, lines[next % lines.length])
+    next += 1
+  })
+  server.listen(port, '127.0.0.1')
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) serve(Number(process.argv[2]), process.argv[3])

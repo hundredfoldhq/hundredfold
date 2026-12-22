@@ -5,7 +5,9 @@ export const COMPANY = 'Larkfield Suppers'
 /** The day the shots are taken on, a Tuesday, in winter time so that the clock is UTC. */
 export const DAY = '2027-03-09'
 export const MORNING = `${DAY}T10:12:00Z`
-export const DINNER_TIME = `${DAY}T17:39:48Z`
+/** The evening's gateway starts a little before the minute the chicken goes in, so that the oven is free at 18:20. */
+export const DINNER_TIME = `${DAY}T17:39:15Z`
+export const CHICKEN_IN = `${DAY}T17:40:02Z`
 
 /** What the demo machine calls itself: the app names it on Engines and on a terminal, and the real one is nobody's business. */
 export const MACHINE = 'larkfield'
@@ -18,9 +20,9 @@ export const DEPARTMENTS = [
 ]
 
 /** An agent's picture follows from its name, so the names were picked for theirs too.
- *  @type {{ department: string, name: string, display: string, rank: string, reportsTo?: string, model: string, engine?: string, account?: string, persona: string }[]} */
+ *  @type {{ department: string, name: string, display: string, rank: string, reportsTo?: string, model: string, engine?: string, account?: string, emoji?: string, persona: string }[]} */
 export const AGENTS = [
-  { department: 'kitchen', name: 'chef-kitchen', display: 'Chef', rank: 'manager', model: 'opus', persona: 'You plan recipes and cook alongside whoever is in the kitchen. Keep answers short enough to hear over a pan.' },
+  { department: 'kitchen', name: 'chef-kitchen', display: 'Chef', rank: 'manager', model: 'opus', emoji: '🧑‍🍳', persona: 'You plan recipes and cook alongside whoever is in the kitchen. Keep answers short enough to hear over a pan.' },
   { department: 'kitchen', name: 'recipe-taster', display: 'Taster', rank: 'employee', reportsTo: 'chef-kitchen', model: 'Gemini 3.1 Pro (High)', engine: 'antigravity', persona: 'You read a recipe as a first-time cook would and say where it goes wrong.' },
   { department: 'website', name: 'dev-forge', display: 'Forge', rank: 'manager', model: 'opus', persona: 'You build the shop and the recipe pages in small, reviewed changes.' },
   { department: 'website', name: 'pixel-site', display: 'Pixel', rank: 'senior', reportsTo: 'dev-forge', model: 'gpt-5.5', engine: 'codex', persona: 'You design pages people can cook from with wet hands.' },
@@ -31,7 +33,9 @@ export const AGENTS = [
   { department: 'operations', name: 'ops-relay', display: 'Relay', rank: 'employee', reportsTo: 'ops-ledger', model: 'haiku', persona: 'You talk to suppliers and couriers, and warn early.' },
 ]
 
-/** What the person says to Chef at dinner time: typed first, spoken second. */
+/** What the person says to Chef at dinner time: three messages typed, the last one spoken. */
+export const HELLO = 'Evening, Chef.'
+export const FREEZER_ASK = 'What have we got in the freezer?'
 export const DINNER_ASK = 'Roast chicken tonight, on the table by seven. Can you plan it in Meal prep?'
 export const DINNER_SPOKEN = 'The chicken’s in. Start the timer.'
 export const DINNER_REPLY = /Started\. I’ve moved the potatoes to 18:20\./

@@ -80,7 +80,8 @@ trap 'exit 130' INT TERM
 mkdir -p "$HOST_HOME" "$ROOT/bin"
 # Nothing in the instance may reach a provider: only this machine answers, and usage is what the stand-in reports.
 export HUNDREDFOLD_CLAUDE_USAGE_API=off
-export DEMO_ROOT="$ROOT" DEMO_CLOCK_FILE="$ROOT/clock-offset"
+export DEMO_ROOT="$ROOT" DEMO_CLOCK_FILE="$ROOT/clock-offset" DEMO_REPO="$REPO"
+export DEMO_SPEECH_WS="ws://127.0.0.1:$SPEECH_PORT" DEMO_SPEECH_KEY=stand-in
 echo 0 > "$DEMO_CLOCK_FILE"
 printf '#!/bin/sh\nexec "%s" --import "%s/preload.mjs" "%s/stand-in-claude.mjs" "$@"\n' "$NODE_BIN" "$TOOLS" "$TOOLS" > "$ROOT/bin/claude"
 printf '#!/bin/sh\nexec "%s" "%s/packages/hundredfold/dist/bin/hundredfold.js" "$@"\n' "$NODE_BIN" "$REPO" > "$ROOT/bin/hundredfold"
@@ -118,9 +119,13 @@ if [[ ${#MORNING[@]} -gt 0 ]]; then
   [[ -n "$HUNDREDFOLD_SHOTS_HOLD" ]] || sandbox stop "$INSTANCE"
 fi
 if [[ $HEADLINE -eq 1 ]]; then
-  start_at "$(company DINNER_TIME)"
-  seed kitchen "$BASE_URL"
-  film headline "$THEME" || STATUS=$?
+  # Once in each size of window, each time from the same minute.
+  for size in desktop compact; do
+    [[ "$size" == desktop ]] || sandbox stop "$INSTANCE"
+    start_at "$(company DINNER_TIME)"
+    seed kitchen "$BASE_URL"
+    film headline "$THEME" "$size" || STATUS=$?
+  done
 fi
 
 if [[ -n "$HUNDREDFOLD_SHOTS_HOLD" ]]; then

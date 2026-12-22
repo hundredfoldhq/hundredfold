@@ -6,3 +6,10 @@ import { moveClock, offsetIn } from './machine.mjs'
 
 moveClock(offsetIn(String(process.env.DEMO_CLOCK_FILE)))
 os.hostname = () => MACHINE
+
+// The gateway's streaming speech provider has a fixed address. Its stand-in is on this machine, so the provider is told that.
+const { DEMO_SPEECH_WS, DEMO_REPO } = process.env
+if (DEMO_SPEECH_WS && process.argv[1]?.endsWith('daemon-entry.js')) {
+  const { OPENAI_ENDPOINTS } = await import(`${DEMO_REPO}/packages/hundredfold/dist/src/voice/providers/openai.js`)
+  OPENAI_ENDPOINTS.ws = DEMO_SPEECH_WS
+}

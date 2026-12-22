@@ -29,6 +29,15 @@ const DINNER = [
 ]
 
 const SCENES = [
+  { says: /evening, chef/i, run: async () => 'Evening. The oven’s free and there’s plenty of room on the hob. What are we cooking tonight, and for when?' },
+  {
+    says: /in the freezer\?/i,
+    async run({ bash }) {
+      const kept = JSON.parse(await bash({ command: 'hundredfold app meal-prep state freezer', description: 'Look in the freezer' })).value
+      const lines = Object.entries(kept).map(([meal, { portions }]) => `- ${meal}, ${portions} portions`)
+      return `${lines.join('\n')}\n\nThe stock would make a good gravy.`
+    },
+  },
   {
     says: /roast chicken tonight/i,
     async run({ bash }) {

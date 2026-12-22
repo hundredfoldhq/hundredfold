@@ -8,8 +8,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { clientFor, operatorHeaders } from '../ui-capture/calendar/client.mjs'
-import { AGENTS, COMPANY, DEPARTMENTS, DINNER_ASK, FREEZER } from './company.mjs'
-import { chat, remember, seedDay } from './seed-day.mjs'
+import { AGENTS, COMPANY, DEPARTMENTS, DINNER_ASK, FREEZER, FREEZER_ASK, HELLO } from './company.mjs'
+import { answered, chat, remember, seedDay } from './seed-day.mjs'
 
 const SIGNED_IN = '{"claudeAiOauth":{"accessToken":"stand-in"}}'
 const [mode, home, repo, third, fourth] = process.argv.slice(2)
@@ -24,7 +24,7 @@ function writeOrg() {
   for (const a of AGENTS) {
     fs.writeFileSync(path.join(org, a.department, `${a.name}.yaml`), [
       `name: ${a.name}`, `displayName: ${a.display}`, `department: ${a.department}`, `rank: ${a.rank}`,
-      `engine: ${a.engine ?? 'claude'}`, `model: ${a.model}`, ...(a.reportsTo ? [`reportsTo: ${a.reportsTo}`] : []), ...(a.account ? [`claudeConfigDir: ${path.join(path.dirname(home), `.claude-${a.account}`)}`] : []), 'persona: |', `  ${a.persona}`, '',
+      `engine: ${a.engine ?? 'claude'}`, `model: ${a.model}`, ...(a.emoji ? [`emoji: ${a.emoji}`] : []), ...(a.reportsTo ? [`reportsTo: ${a.reportsTo}`] : []), ...(a.account ? [`claudeConfigDir: ${path.join(path.dirname(home), `.claude-${a.account}`)}`] : []), 'persona: |', `  ${a.persona}`, '',
     ].join('\n'))
   }
 }
@@ -60,14 +60,15 @@ function accounts() {
 
 async function config(claudeBin, speechUrl) {
   const { patchConfigFile } = await import(pathToFileURL(path.join(repo, 'packages/hundredfold/dist/src/shared/config-document.js')).href)
-  const speech = { provider: 'openai-compatible', baseUrl: speechUrl }
+  const stt = { provider: 'openai', apiKey: '${DEMO_SPEECH_KEY}' } // sent to the stand-in: see preload.mjs
+  const tts = { provider: 'openai-compatible', baseUrl: speechUrl }
   patchConfigFile(path.join(home, 'config.yaml'), [
     { path: ['portal', 'companyName'], value: COMPANY },
     { path: ['portal', 'portalName'], value: 'Atlas' },
     { path: ['engines', 'claude', 'bin'], value: claudeBin },
     { path: ['engines', 'claude', 'accounts'], value: accounts() },
     { path: ['calendar'], value: { enabled: true, timeZone: 'Europe/London', maxRunsPerUserPerDay: 1 } },
-    { path: ['voice'], value: { enabled: true, stt: speech, tts: speech, vad: { silenceMs: 500 } } },
+    { path: ['voice'], value: { enabled: true, stt, tts, vad: { silenceMs: 500 } } },
   ])
   fs.writeFileSync(path.join(home, '.claude-sandbox', '.credentials.json'), SIGNED_IN)
   writeOrg()
@@ -79,7 +80,11 @@ async function kitchen(call) {
   await call('POST', '/api/apps/meal-prep/enabled', { enabled: true }).catch((err) => { throw new Error(`Meal prep did not turn on: ${err.message}`) })
   await call('DELETE', '/api/apps/meal-prep/data')
   for (const { meal, ...entry } of FREEZER) await call('POST', '/api/apps/meal-prep/shared/freezer', { op: 'mapSet', mapKey: meal, value: entry })
-  const id = await chat(call, 'chef-kitchen', DINNER_ASK)
+  const id = await chat(call, 'chef-kitchen', HELLO)
+  for (const [i, message] of [FREEZER_ASK, DINNER_ASK].entries()) {
+    await call('POST', `/api/sessions/${id}/message`, { message })
+    await answered(call, id, i + 2)
+  }
   await call('PUT', `/api/sessions/${id}`, { title: 'Dinner with Chef' })
   remember(home, { kitchenChat: id })
 }
