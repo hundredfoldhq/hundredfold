@@ -11,7 +11,7 @@ import { scopedOpencodePlatformProblem } from "../shared/scoped-engines.js";
  *
  * opencode loads configuration and instructions from more places than Hundredfold owns: the system
  * directory, the config home, the home directory's `.claude` and `.agents`, and every ancestor of its
- * working directory (verified against OpenCode 2.0.32's own loader). A department's stage directory sits
+ * working directory (verified against the loader of OpenCode 2.0.32 and of 2.6.6). A department's stage directory sits
  * beside the company's files, so none of that may be discovered. A scoped server therefore
  *
  *  - is given the stage directory's `CLAUDE.md` and skills by absolute path, through its staged config,

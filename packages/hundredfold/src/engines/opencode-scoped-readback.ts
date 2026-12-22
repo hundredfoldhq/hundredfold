@@ -11,7 +11,7 @@ import { SCOPED_OPENCODE_BUILTIN_SKILLS } from "./opencode-scoped.js";
  * a scoped server is first used the gateway asks it what it loaded and refuses it, failing closed, when anything is outside
  * the department's set. An answer that cannot be read is a refusal too.
  *
- * Read back (OpenCode 2.0.32 routes):
+ * Read back (routes of OpenCode 2.0.32 and 2.6.6):
  *  - `GET /api/mcp`: the MCP servers it knows, which must all be in the staged set;
  *  - `GET /api/skill`: every skill, which must be one of the department's staged skills (by folder and by path) or one of
  *    those built into the binary;
