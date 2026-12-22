@@ -119,21 +119,28 @@ describe.skipIf(!RUN || process.platform === "win32")("a held opencode session a
   /** A server of an ordinary session: what an operator's own opencode on this host is signed in and out through. */
   const ordinary = async (id: string): Promise<OpencodeServer> => await pool.acquire(id, { cwd: root, bin: BIN, resolvedMcp: mcp });
 
-  const pathless = async (server: OpencodeServer): Promise<boolean> => {
+  /** The organisation's document in GET /api/config: no path, like the gateway's inline rules, but it sets MCP servers. */
+  const organisationListed = async (server: OpencodeServer): Promise<boolean> => {
     const sources = await v2Request(server, "GET", "/api/config");
-    return Array.isArray(sources) && sources.some((entry) => record(entry)?.type === "document" && !record(entry)?.path);
+    return Array.isArray(sources) && sources.some((entry) => !record(entry)?.path && record(record(entry)?.info)?.mcp !== undefined);
   };
 
+  const connections = async (server: OpencodeServer): Promise<string[]> => {
+    const integration = record(await v2Request(server, "GET", "/api/integration/opencode"));
+    return ((integration?.connections as unknown[] | undefined) ?? []).flatMap((connection) => {
+      const id = record(connection)?.id;
+      return typeof id === "string" ? [id] : [];
+    });
+  };
+
+  /** Signed in once the sign-in is stored: the server polls the Console for it, so it must not be stopped before. */
   async function signIn(server: OpencodeServer): Promise<void> {
     await v2Request(server, "POST", "/api/integration/opencode/connect/oauth", { methodID: "device", answer: { server: `http://127.0.0.1:${consolePort}` } });
+    await until("the sign-in to be stored", async () => (await connections(server)).length > 0);
   }
 
   async function signOut(server: OpencodeServer): Promise<void> {
-    const integration = record(await v2Request(server, "GET", "/api/integration/opencode"));
-    for (const connection of (integration?.connections as unknown[] | undefined) ?? []) {
-      const id = record(connection)?.id;
-      if (typeof id === "string") await v2Request(server, "DELETE", `/api/credential/${encodeURIComponent(id)}`);
-    }
+    for (const id of await connections(server)) await v2Request(server, "DELETE", `/api/credential/${encodeURIComponent(id)}`);
   }
 
   async function until(what: string, holds: () => Promise<boolean>, ms = 30_000): Promise<void> {
@@ -191,7 +198,7 @@ describe.skipIf(!RUN || process.platform === "win32")("a held opencode session a
     // The configuration is listed first; its MCP server and skill are connected and loaded after it.
     await until("the organisation's configuration, MCP server and skill", async () => {
       const [servers, skills] = await Promise.all([v2Request(server, "GET", "/api/mcp"), v2Request(server, "GET", "/api/skill")]);
-      return await pathless(server) && JSON.stringify(servers).includes("org-mcp") && JSON.stringify(skills).includes("org-skill");
+      return await organisationListed(server) && JSON.stringify(servers).includes("org-mcp") && JSON.stringify(skills).includes("org-skill");
     });
     await sleep(3000);
     const before = requests().length;
@@ -205,20 +212,35 @@ describe.skipIf(!RUN || process.platform === "win32")("a held opencode session a
     await pool.stop("held-live-control");
   }, 120_000);
 
-  it("sends nothing when the organisation was signed in before the session started", async () => {
-    const server = await ordinary("held-live-before");
-    await signIn(server);
-    await until("the organisation's configuration", () => pathless(server));
-    await pool.stop("held-live-before");
+  /** A held chat's first message with the organisation already signed in: not sent. Signed out again afterwards. */
+  async function refusedFromTheStart(what: string): Promise<void> {
     const before = requests().length;
     const id = heldChat();
     const result = await say(id, "hello");
-    note(`held, signed in before: ${JSON.stringify(result.held)}; requests to the model: ${requests().length - before}`);
+    note(`held, ${what}: ${JSON.stringify(result.held)}; requests to the model: ${requests().length - before}`);
     expect(result.held).toMatchObject({ kind: "missing", reason: expect.stringMatching(/no path/) });
     expect(requests().slice(before)).toEqual([]);
-    const after = await ordinary("held-live-before");
+    const after = await ordinary("held-live-out");
     await signOut(after);
+    await pool.stop("held-live-out");
+  }
+
+  it("sends nothing when the organisation was signed in before the session started", async () => {
+    const server = await ordinary("held-live-before");
+    await signIn(server);
+    await until("the organisation's configuration", () => organisationListed(server));
     await pool.stop("held-live-before");
+    await refusedFromTheStart("signed in before");
+  }, 180_000);
+
+  it("sends nothing when the Console answers slowly and nothing of the organisation is cached", async () => {
+    // Within opencode's five seconds. The agent's rules are listed well before the organisation has been fetched.
+    fs.writeFileSync(delayFile, "3000");
+    const server = await ordinary("held-live-cold");
+    await signIn(server);
+    await pool.stop("held-live-cold");
+    await refusedFromTheStart("signed in before, slow Console, nothing cached");
+    fs.writeFileSync(delayFile, "0");
   }, 180_000);
 
   it("sends nothing more once signed in after a chat's first message, and goes on once signed out with nothing of it left", async () => {
@@ -226,7 +248,7 @@ describe.skipIf(!RUN || process.platform === "win32")("a held opencode session a
     const first = await say(id, "hello");
     expect(first.error).toBeUndefined();
     await signIn(pool.get(id)!);
-    await until("the organisation's configuration", () => pathless(pool.get(id)!));
+    await until("the organisation's configuration", () => organisationListed(pool.get(id)!));
     const before = requests().length;
     const refused = await say(id, "and again", { resumeSessionId: first.sessionId });
     note(`held, signed in after its first message: ${JSON.stringify(refused.held)}; requests to the model: ${requests().length - before}`);
@@ -251,6 +273,7 @@ describe.skipIf(!RUN || process.platform === "win32")("a held opencode session a
     const server = await ordinary("held-live-late");
     await signIn(server);
     await sleep(8000);
+    expect(await organisationListed(server)).toBe(false);
     await pool.stop("held-live-late");
     const id = heldChat();
     const before = requests().length;
@@ -258,9 +281,8 @@ describe.skipIf(!RUN || process.platform === "win32")("a held opencode session a
     note(`held, console slow at start: ${JSON.stringify(first.held ?? first.error ?? "answered")} markers=${JSON.stringify(markersIn(JSON.stringify(requests().slice(before))))}`);
     expect(markersIn(JSON.stringify(requests().slice(before)))).toEqual([]);
     fs.writeFileSync(delayFile, "0");
-    // A first message refused outright is the other right answer: opencode had the organisation from its cache.
-    if (first.held) return;
-    await until("opencode's refresh", () => pathless(pool.get(id)!), 420_000);
+    expect(first.error).toBeUndefined();
+    await until("opencode's refresh", () => organisationListed(pool.get(id)!), 420_000);
     const mark = requests().length;
     const refused = await say(id, "and again", { resumeSessionId: first.sessionId });
     note(`held, after the refresh: ${JSON.stringify(refused.held)}; requests to the model: ${requests().length - mark}`);

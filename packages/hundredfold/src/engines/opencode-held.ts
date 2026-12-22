@@ -65,7 +65,8 @@ export async function checkHeldOpencodeSession(
     if (notConnected.length > 0) return { kind: "missing", reason: "the gateway's tools did not reach the engine in time" };
     if (!agent) return { kind: "loose", reason: "the session was not given the held agent" };
     const agentRules = await readAgentRules(server, agent, timing);
-    // Read once the folder has loaded (the agent's rules are listed), and judged before the rules are: something loaded
+    // Read once the gateway's server has connected, which opencode does only when its plugins have loaded, the one that
+    // fetches an organisation among them (the agent's rules are listed before that). Judged before the rules are: something loaded
     // from elsewhere (an organisation's agent settings among it) may have changed them, which is this host's doing and
     // not a version of the engine that does not hold.
     const loaded = await readBackHeldServer(server);
