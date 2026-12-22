@@ -71,7 +71,7 @@ test('step 2: the example is copied into the instance', () => {
 test('step 3: check passes, and names a type error and a gateway file the page reaches', async () => {
   const clean = await run(['app', 'check', MEAL])
   expect(clean.code, clean.output).toBe(0)
-  expect(clean.output).toContain('exports: default, Panel, server(6)')
+  expect(clean.output).toContain('exports: default, Panel, server(7)')
   expect(clean.output).toContain('0 errors')
 
   const copy = path.join(instanceHome(), 'broken', MEAL)
@@ -109,7 +109,7 @@ test('steps 4 to 6: enable, list, help and a call from the command line', async 
   await expect.poll(() => cli('app', 'list')).toMatch(/meal-prep\s+ok/)
   const help = cli('app', MEAL, 'help')
   expect(help).toContain('Tracks a cooking session')
-  for (const fn of ['addStep', 'startStep', 'startNext', 'finishStep', 'freeze', 'suggestSwap']) expect(help).toMatch(new RegExp(`${fn} .*\\n +input:`))
+  for (const fn of ['addStep', 'startStep', 'moveStep', 'startNext', 'finishStep', 'freeze', 'suggestSwap']) expect(help).toMatch(new RegExp(`${fn} .*\\n +input:`))
 
   const added = await addStep('Roast chicken thighs', ['--oven'], agent)
   expect(added.id).toMatch(/^\w{8}$/)

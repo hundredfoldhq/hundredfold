@@ -19,7 +19,7 @@ const shots = [
         <pre><code>npm i -g hundredfold</code></pre>
         <p>
           The npm package arrives with the first release. Until then,
-          <a :href="withBase('/getting-started#development')">build it from source</a>.
+          <a :href="withBase('/install')">build it from source</a>.
           You need Node.js and at least one agent CLI signed in.
         </p>
       </div>
@@ -44,7 +44,7 @@ const shots = [
       </p>
       <p class="hf-links">
         <a href="https://github.com/hundredfoldhq/hundredfold">GitHub</a>
-        <a :href="withBase('/getting-started')">Documentation</a>
+        <a :href="withBase('/introduction')">Documentation</a>
       </p>
     </section>
   </div>

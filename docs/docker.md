@@ -1,176 +1,133 @@
-# Running Hundredfold in Docker
+# Run it in Docker
 
-## Why
+Agents work without asking for permission, so on your own machine they can reach everything your account can. In a container they
+reach only the folders you mount. Use Docker when you want that limit.
 
-`InteractiveClaudeEngine` spawns `claude` with `--dangerously-skip-permissions` on every turn. That disables Claude Code's approval prompt for everything the process can reach — on a workstation, your entire home directory. The flag is deliberate (Hundredfold enforces its own policy through `PreToolUse` hooks rather than interactive prompts), but it means a mistake or a prompt injection has a large blast radius.
+The image has two engines, Claude Code and Codex. The others are not included, and neither are Python and `ffmpeg`, so
+[local speech](voice-setup.md) and Telegram voice messages don't work in it as shipped.
 
-In a container, the filesystem radius is every writable mount: project bind mounts plus the `hundredfold-home` and `hundredfold-claude` named volumes. Those named volumes include Hundredfold secrets, session transcripts and browser-pairing state, plus Claude OAuth credentials, session history, MCP/plugin configuration and trust state. Nothing else on the host exists as far as the agents are concerned, but network egress is unrestricted, so any readable mounted data must be treated as exfiltratable.
+## Start it
 
-Containerising also avoids a class of packaging problem. `better-sqlite3` needs its native binding compiled and `node-pty` needs its prebuilt `spawn-helper` to be executable, both at install time. Any install that skips lifecycle scripts yields a Hundredfold that crashes on boot or fails every PTY spawn with `posix_spawnp failed.` The image installs normally, so both are correct by construction.
+You need Docker with Compose, and a copy of the [Hundredfold repository](https://github.com/hundredfoldhq/hundredfold). Compose
+builds the image from it.
 
-## Quick start
+1. In `docker-compose.yml`, find **Project mounts** and add a line for each folder the agents may work in:
 
-First, edit `docker-compose.yml` and uncomment at least one entry under **Project mounts**. At least one is required — without it `/work` is empty and the agents have nothing to work on.
+   ```yaml
+   - ${HOME}/code/my-project:/work/my-project
+   - ${HOME}/code/design-system:/work/design-system:ro   # read only
+   ```
 
-```yaml
-      # - ${HOME}/code/my-project:/work/my-project     ← uncomment and edit
-```
+2. Build and start it:
 
-Then:
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. Sign in to Claude Code. Run this in a real terminal, use `/login`, then quit:
+
+   ```bash
+   docker compose exec hundredfold claude
+   ```
+
+   For Codex, run `docker compose exec hundredfold codex login --device-auth`.
+
+4. Get a pairing code:
+
+   ```bash
+   docker compose exec hundredfold hundredfold pair
+   ```
+
+5. Open `http://localhost:7777` and enter the code. Each browser needs this once.
+
+When you give an agent a folder to work in, use the path inside the container, such as `/work/my-project`.
+
+You can't reuse the Claude sign-in from a Mac. It is kept in the Mac's keychain, so the container needs its own.
+
+## What the container can reach
+
+- **Mounted folders.** Agents can change or delete anything in them without asking. Add `:ro` where reading is enough.
+- **Its own data**, including your engine sign-ins and connector tokens.
+- **The internet**, without restriction. Treat anything you mount as something an agent could send elsewhere.
+
+It can't reach the rest of your files or your other programs. The dashboard is published on `127.0.0.1`, so other machines can't
+open it. To reach it from elsewhere, see [Behind a proxy or tunnel](behind-a-proxy.md).
+
+## Settings
+
+Put these in a file called `.env` beside `docker-compose.yml`, then run `docker compose up -d`:
+
+| Variable | What it does | Default |
+|---|---|---|
+| `HUNDREDFOLD_PORT` | The port, both inside the container and on your machine | `7777` |
+| `TZ` | The time zone, such as `Europe/London`. Cron jobs without their own zone use it | `UTC` |
+
+Change the port only this way. The variable wins over `gateway.port` in `config.yaml`, and **Settings** refuses to change the port
+while it is set.
+
+Everything else is in [`config.yaml`](configuration.md), as on any instance.
+
+## Everyday commands
 
 ```bash
+docker compose ps                                        # is it running and healthy
+docker compose logs -f hundredfold                       # follow the log
+docker compose restart hundredfold                       # restart it
+docker compose exec hundredfold hundredfold status       # run any hundredfold command
+```
+
+Three commands work differently here: `setup`, `start` and `restart` are refused inside the container. Use
+`docker compose up -d` and `docker compose restart hundredfold`.
+
+## Your data
+
+Your data is in three Docker volumes, which survive restarts and rebuilds.
+
+| Volume | What it holds |
+|---|---|
+| `hundredfold-home` | The Hundredfold home: config, chats, Todos, agents, skills |
+| `hundredfold-claude` | The Claude Code sign-in, settings and conversations |
+| `hundredfold-codex` | The Codex sign-in and settings |
+
+`docker compose down` keeps them. **`docker compose down -v` deletes them**, and everything in them.
+
+To [back up](backups.md), mount a folder for the snapshots, such as `- ${HOME}/hundredfold-backups:/backups`, and write to it.
+Without the mount, snapshots are lost at the next rebuild.
+
+```bash
+docker compose exec hundredfold sh -c 'hundredfold list && hundredfold backup run --root /backups'
+```
+
+## Upgrade
+
+Get the new version of the repository, take a backup, and build again:
+
+```bash
+git pull
 docker compose up -d --build
-docker compose exec hundredfold claude      # use /login, complete the flow, then quit
-docker compose exec hundredfold hundredfold pair   # prints a single-use pairing code
 ```
 
-Open **http://localhost:7777** and enter the code at the **Pair This Browser** prompt.
+You stay signed in and paired. If you are coming from a release with the product's old name,
+[move your volumes first](upgrading.md#docker).
 
-### Why pairing, when a host install just opens the dashboard
+## Fix a problem
 
-`hundredfold setup` writes `authRequired: true`, and inside a container the entrypoint binds `0.0.0.0` — which also counts as network-exposed — so the gateway requires authentication. A host install skips the prompt because `hundredfold start` runs on a TTY and mints a short-lived local credential for the browser it opens, and that exchange is loopback-only. Your browser reaches the container through Docker's NAT, arriving as `172.x` rather than `127.0.0.1`, so it cannot use that path.
+| What you see | What to do |
+|---|---|
+| The page doesn't load | Look in `docker compose logs hundredfold`. A mistake in `config.yaml` stops the container from starting, and the log says what it is |
+| Agents can't find a project | It isn't mounted, or the agent uses a path from your machine. Check with `docker compose exec hundredfold ls /work` |
+| `Author identity unknown` when an agent commits | Set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` under `environment` in `docker-compose.yml` |
+| Agents can read a mounted folder but not write to it | On Linux, the folder must be writable by user id 1000 |
+| `unhealthy` in `docker compose ps` | The gateway is running but not answering. Restart it, then read the log |
 
-`hundredfold pair` is the way in: run inside the container it dials loopback and proves it controls `HUNDREDFOLD_HOME`, then hands you a code to type into the browser. You only do this once per browser.
+## Limits
 
-The image is intentionally a **single Hundredfold-instance deployment**. Secondary workspace creation/start and `--take-port` are rejected because the compose service persists and publishes only the primary instance. Run another instance as another container with its own `hundredfold-home` and `hundredfold-claude` volumes and its own published port.
+- One container runs one instance. For a second one, use a separate copy with its own volumes and port.
 
-## Credentials
+## Related
 
-Claude Code stores credentials differently per platform: the login Keychain on macOS, a plaintext `~/.claude/.credentials.json` on Linux. The container is Linux, so it needs its own login — you cannot copy macOS Keychain credentials into it.
-
-Sign in once with `docker compose exec hundredfold claude`. The credentials land on the `hundredfold-claude` volume and survive restarts and rebuilds. The mount is read-write on purpose: the CLI refreshes its OAuth token in place, and a read-only mount turns a working login into a puzzling auth failure days later.
-
-Run that from a real terminal. `docker compose exec` allocates a TTY by default, so invoking it where there isn't one — a CI step, an editor task runner, an agent shell — fails with a bare usage error rather than anything explanatory. For a non-interactive check, `docker compose exec -T hundredfold claude --version` works; the login flow itself needs the TTY.
-
-Model discovery caches its result, so a `Claude model discovery returned 0 models` warning can linger in the log after a successful login. `docker compose restart` re-runs discovery and reports the real count.
-
-Do not try to pass a token via `CLAUDE_CODE_OAUTH_TOKEN`. `buildEngineChildEnv` strips every `CLAUDE_CODE_*` key when spawning the engine (`packages/hundredfold/src/shared/child-env.ts`), so it never reaches the CLI. The gateway's own model and usage reads run the CLI with the environment it was started in, so a token set there serves those; the gateway itself never reads it.
-
-## Mounts
-
-Project mounts live in `docker-compose.yml` itself, under **Project mounts** — one line per repository:
-
-```yaml
-      - ${HOME}/code/my-project:/work/my-project
-      - ${HOME}/code/design-system:/work/design-system:ro
-```
-
-**At least one is required.** With none, the container starts fine but `/work` is empty and the agents have nothing to act on. Check with `docker compose exec hundredfold ls /work`.
-
-Point your agents' working directories at the container paths (`/work/my-project`), not the host paths.
-
-Prefer `:ro` wherever the agents only need to read — that list is the blast radius, and everything on it is writable without a prompt.
-
-> If you would rather not carry local edits in a tracked file, the same entries work in a `docker-compose.override.yml` (git-ignored, merged automatically by `docker compose`). Editing `docker-compose.yml` directly is the simpler default; the override file is there if you want a clean `git status`.
-
-## What the isolation does and does not cover
-
-**Covered.** The host filesystem outside your mounts — SSH keys, browser profiles, credential stores, other repositories, everything in `$HOME` you did not explicitly mount. Host processes. The gateway is published on `127.0.0.1` only, so it is not reachable from your network.
-
-**Not covered:**
-
-- **Mounted directories are fully writable.** An agent can delete or rewrite anything under a read-write mount without asking. Use `:ro` where you can, and prefer repositories with a clean git state.
-- **The named volumes are writable too.** `hundredfold-home` contains Hundredfold secrets, OAuth-adjacent connector state, browser pairing, sessions and transcripts; `hundredfold-claude` contains Claude OAuth credentials, sessions/history, plugins, MCP configuration and trust state.
-- **Network egress is unrestricted.** The container has to reach the Anthropic API; it can therefore reach anything else, so treat data inside mounts as exfiltratable.
-- **Credentials in the container are real.** The `hundredfold-claude` volume holds a live token for your account.
-- **Only the `claude` engine is installed.** `codex`, `grok` and `hermes` appear in the default config but their binaries are not in the image, so selecting one in the dashboard will fail. A Homebrew or npm install does not provide them either.
-- **The local voice engine is not installed.** Read-aloud (kokoro TTS) shells out to `python`, which the runtime stage does not include, so it is unavailable without extending the image. [Voice mode](voice.md) is the same: its built-in local speech needs Python 3.10+ (with `venv` and `pip`), which the image lacks, so use a hosted or OpenAI-compatible provider there, or extend the image. Dictation (the Notes microphone) and Telegram voice notes run on voice mode's speech-to-text, so they work with a hosted provider; Telegram voice notes also need `ffmpeg`, which the image lacks — see [Telegram voice notes](#telegram-voice-notes).
-- **Git has no identity.** `git commit` inside a mounted repo fails with *"Author identity unknown"* unless you supply `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`, and on a Linux host whose user is not uid 1000 the bind-mounted files are not writable by the container's `node` user. Reading them does work: the image sets `safe.directory = *` system-wide, without which git refuses a foreign-owned repository outright — `git status` and `git log` included, not just writes.
-
-## Telegram voice notes
-
-Dictation and Telegram voice notes are transcribed by the speech-to-text provider voice mode is set up with ([voice mode](voice.md)); there is no separate speech engine to install. The Notes microphone sends the browser's own decoded audio, so it needs nothing more. A Telegram voice note arrives as Ogg/Opus, and decoding it needs `ffmpeg`, which the image does not include (neither does a Homebrew or npm install, where you would run `brew install ffmpeg` yourself). Without it the bot answers that it cannot decode the audio.
-
-Installing it inside a running container with `apt-get` will *not* work: that lands in the container's writable layer, which `docker compose up -d --build` throws away. It has to be baked into an image.
-
-Build the base image under its own tag first, so the derived one has something to extend (compose tags its own build `hundredfold:local`, so `Dockerfile.ffmpeg` must not use that name as its base):
-
-```bash
-docker build --tag hundredfold:base .
-```
-
-Then create `Dockerfile.ffmpeg`:
-
-```dockerfile
-FROM hundredfold:base
-USER root
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
- && apt-get clean
-USER node
-```
-
-Point compose at it in `docker-compose.override.yml`:
-
-```yaml
-services:
-  hundredfold:
-    build:
-      dockerfile: Dockerfile.ffmpeg
-```
-
-Then `docker compose up -d --build`. Re-run the `docker build --tag hundredfold:base .` step whenever you upgrade Hundredfold itself.
-
-## Persistence and upgrades
-
-Upgrading is `docker compose up -d --build` (or a `pull` and recreate). **Nothing is lost** — the same as a `brew upgrade` or `npm i -g` bump. No re-login, no re-pairing, no repeated onboarding, no folder-trust prompts.
-
-Two named volumes hold every stateful path:
-
-| Volume | Contents |
-| --- | --- |
-| `hundredfold-home` | `~/.hundredfold` — `config.yaml`, your customised `CLAUDE.md`, `sessions/registry.db` and transcripts, paired browsers (`auth-devices.json`), cron jobs, connectors, knowledge, skills, `secrets/`, logs |
-| `hundredfold-claude` | `~/.claude` — the engine login (`.credentials.json`), skills, agents, commands, plugins, hooks, Claude Code's own session history, **and `.claude.json`** |
-
-That last entry is the one worth knowing about. Claude Code normally writes its global config to `~/.claude.json` — *outside* `~/.claude` — which in a container means the container layer, discarded on every rebuild. That file holds your user-scope MCP servers, per-project trust settings, account and subscription identity, and onboarding flags, so losing it means re-adding MCP servers and re-approving every mounted repository after each upgrade.
-
-The image avoids that by setting `CLAUDE_CONFIG_DIR=/home/node/.claude`, which moves that one file inside the volume and changes nothing else. Verify with:
-
-```bash
-docker compose exec hundredfold ls -la ~/.claude/.claude.json
-```
-
-> **A note on that setting.** `CLAUDE_CONFIG_DIR` works (verified against Claude Code 2.1.220) but is not in the published settings documentation, and [anthropics/claude-code#25762](https://github.com/anthropics/claude-code/issues/25762), which asks for exactly this variable, is still open. The use here is deliberately safe: it points at the directory Claude Code already uses, so if a future release stops honouring it the only consequence is that `.claude.json` returns to its unpersisted default — nothing is corrupted.
->
-> There is a second net under it. `~/.claude.json` is a symlink into the volume, so a release that ignores `CLAUDE_CONFIG_DIR` and updates that path in place still writes to persistent storage. Only a write that *replaces* the path — temp file, then rename — replaces the link with a real file in the container layer; the entrypoint copies that file onto the volume as `.claude.json.stray` on the next boot and says so loudly in `docker compose logs`. It has to copy rather than only warn, because the layer holding it does not survive the `docker compose up -d --build` that upgrades the image.
-
-After upgrading, run `hundredfold migrate` as you would on a host install.
-
-`docker compose down` keeps the volumes; `docker compose down -v` destroys them, which means re-running setup, signing in and pairing again.
-
-## Notes on the container
-
-- **Bind address.** The entrypoint starts the gateway with `HUNDREDFOLD_HOST=0.0.0.0` when `config.yaml` names a loopback address or none. Inside a container the shipped default binds the container's own loopback, so a published port would resolve to nothing. The published port is still `127.0.0.1:…`, so the gateway is not exposed beyond the host. `config.yaml` is left untouched — the override is an environment variable, so a `hundredfold-home` volume you later open on a workstation does not carry the container's binding with it. Set `gateway.host` to a non-loopback address yourself and the entrypoint leaves it alone.
-- **Port.** `HUNDREDFOLD_PORT` moves it — set it in a `.env` file beside `docker-compose.yml` and both sides of the mapping follow, as does the gateway, which reads `HUNDREDFOLD_PORT` in preference to `gateway.port`. Do not change only one of them: a gateway bound where the mapping does not reach refuses connections under a boot log that reads perfectly healthy. `docker compose exec hundredfold hundredfold status` sees the same variable, so it stays in agreement. Passing `--port` to the container is rejected outright, because it would move the gateway without moving the mapping.
-- **Editing the binding from the dashboard.** Settings shows the *effective* host and port, so in the container it shows what `HUNDREDFOLD_HOST`/`HUNDREDFOLD_PORT` resolved to. Saving that page never writes those two values back into `config.yaml` — that is what would carry the container's binding onto the volume. Changing either one there is refused with an explicit message instead of being silently ignored: unset the variable and the field becomes yours again.
-- **Health.** The image ships a `HEALTHCHECK` that asks `/api/status` at the address *and* port the gateway actually bound, both read from `gateway.json` — so a deliberate non-loopback `gateway.host` stays healthy. It catches the failure a restart policy cannot see: a live process that is no longer serving. Docker reports it in `docker compose ps` and does not restart on it.
-- **Running one-off commands.** Use `docker compose exec hundredfold hundredfold <command>` for inspection of the live service. Do not use `docker compose run` for that job: it creates a separate container against the same volumes and does not inherit the live container's effective environment. The entrypoint skips setup and container configuration for arbitrary one-off commands, so launching one does not itself rewrite `gateway.json`, `gateway.pid` or `.claude.json`. A bare one-off service launch and an explicit replay of its private marker both fail on the shared-volume lock while the service is live. `hundredfold setup`, `hundredfold start` and `hundredfold restart` are rejected on one-off and exec paths; use `docker compose up -d` for startup and `docker compose restart hundredfold` for restart.
-- **Single instance.** The compose service persists and publishes one Hundredfold instance. Its gateway holds an exclusive kernel `flock` on `gateway.lock` before setup or stale-record cleanup begins. Every container mounting that home contends on the same lock, and the kernel releases it automatically when the gateway process or container dies. `hundredfold restart` is disabled inside containers because a self-restart would create a lock gap; `docker compose restart hundredfold` replaces the container instead. `hundredfold create`, offline secondary start, `-i/--instance` gateway forwarding and `--take-port` are rejected in the image. A second instance needs a second container, dedicated Hundredfold/Claude volumes and a separately published port.
-- **Bypass consent.** The container configuration step explicitly records `bypassPermissionsModeAccepted` in `/home/node/.claude/.claude.json`, which is inside the dedicated `hundredfold-claude` volume. Claude Code answers `--dangerously-skip-permissions` with a one-time blocking dialog, and nothing in a PTY presses a key — without this, every turn hangs and is eventually abandoned with *"no completion signal and no recoverable transcript"*. Host gateway startup does not accept this consent; it remains a container-scoped choice documented here.
-- **Config location.** `CLAUDE_CONFIG_DIR=/home/node/.claude` keeps Claude Code's `.claude.json` inside the volume; see [Persistence and upgrades](#persistence-and-upgrades).
-- **Engine version.** `@anthropic-ai/claude-code` is pinned by the `CLAUDE_CODE_VERSION` build arg so two builds of the same commit get the same engine, and `DISABLE_AUTOUPDATER=1` stops the CLI relocating itself onto the volume and drifting past the pin. Override with `docker compose build --build-arg CLAUDE_CODE_VERSION=<version>`.
-- **Timezone.** The container is UTC. Shells do not normally export `TZ`, so `${TZ:-UTC}` takes the default unless you set it explicitly — either in your shell or, more reliably, in a `.env` file beside `docker-compose.yml` (`TZ=Europe/Paris`), which Compose reads automatically. It matters because a cron job with no explicit `timezone` fires in the container's zone; giving each job its own timezone is the more robust fix.
-- **Non-root.** Everything runs as the image's `node` user.
-- **`init: true`.** Each session spawns a PTY that spawns its own children; without an init process, orphans accumulate as zombies.
-- **macOS sleep prevention** (`caffeinate`) is skipped automatically — it is guarded by a platform check.
-
-## Troubleshooting
-
-**Dashboard shows a pairing screen.** Expected on a new browser — run `docker compose exec hundredfold hundredfold pair` and enter the code. See [Why pairing](#why-pairing-when-a-host-install-just-opens-the-dashboard).
-
-**Dashboard doesn't load at all.** Check `docker compose logs hundredfold` for `Hundredfold gateway listening on http://0.0.0.0:7777`. The entrypoint refuses to start if it cannot read or parse `config.yaml`, so that shows up as a restart loop with an explanatory message in the log rather than a silently dead dashboard. A missing `gateway.host` is overridden rather than treated as fatal. If the log says it is listening on a *different* port, the published mapping and the gateway have drifted apart — set `HUNDREDFOLD_PORT` and recreate, which moves both.
-
-**A warning about `~/.claude.json` in the logs.** The `CLAUDE_CONFIG_DIR` redirect stopped taking effect *and* the write replaced the symlink standing in for it, so Claude Code's config is a real file in the container layer. The entrypoint has already copied it to `~/.claude/.claude.json.stray` on the volume; merge what you need back into `~/.claude/.claude.json`. See the note under [Persistence and upgrades](#persistence-and-upgrades).
-
-**A warning that `.claude.json` does not parse.** The entrypoint side-copies the damaged file to `~/.claude/.claude.json.corrupt`, then writes a fresh config so turns still run. A second incident gets its own slot (`.corrupt.1`, `.corrupt.2`, …) rather than overwriting the first. Your MCP servers and per-project trust are not restored automatically — recover what you need from the copy and re-add them.
-
-**`docker compose ps` shows `unhealthy`.** The process is alive but `/api/status` stopped answering — a wedged turn, or an HTTP server that stopped accepting. Docker reports this; it does not act on it, because `restart:` policies react to exits and nothing exited. `docker compose restart hundredfold` is the fix; `docker compose logs hundredfold` is where the cause will be.
-
-**Every turn stalls, then reports no completion signal.** The bypass consent is missing. Confirm with:
-
-```bash
-docker compose exec hundredfold node -e 'console.log(require(process.env.CLAUDE_CONFIG_DIR+"/.claude.json").bypassPermissionsModeAccepted)'
-```
-
-**Model discovery returns 0 models, or the CLI reports no account.** Authentication, not the container. The gateway asks the `claude` CLI for its models (`packages/hundredfold/src/shared/claude-models.ts`), and on Linux the CLI expects `~/.claude/.credentials.json`. Re-run `docker compose exec hundredfold claude` and `/login`.
-
-**Agent can't see a project.** It isn't mounted, or the agent's working directory still points at a host path. Check `docker compose exec hundredfold ls /work`.
+- [Security](security.md)
+- [Upgrade](upgrading.md)
+- [Backups](backups.md)
+- [Logs and troubleshooting](logs.md)
+- For contributors: [how it works](internals/docker.md)

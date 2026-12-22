@@ -158,7 +158,7 @@ export const again = shared.map("steps")
   it("passes the meal prep example, with its types and lint, and prints its exports", async () => {
     const result = await runAppCheck(EXAMPLE);
     expect(result.output.split("\n")).toContain(
-      "exports: default, Panel, server(6), search, commands(1), webhooks(1), background, settings(1), skill, meta, cookSession, freezer, printer, steps",
+      "exports: default, Panel, server(7), search, commands(1), webhooks(1), background, settings(1), skill, meta, cookSession, freezer, printer, steps",
     );
     expect(result.output).not.toContain("skipped:");
     expect(result.output.split("\n").pop()).toBe("0 errors");

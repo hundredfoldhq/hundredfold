@@ -1,4 +1,4 @@
-// The sign-out scenarios (docs/engine-logins.md, "Signing in again"): sessions stopped by a login the provider refuses,
+// The sign-out scenarios (docs/internals/engine-logins.md, "Signing in again"): sessions stopped by a login the provider refuses,
 // and the Engines page's "I've logged in, try again". The fakes refuse a turn the way the real CLIs do (`signed-out` for
 // claude, a typed 401 for opencode), and "signing in" is the scenario file letting that login through again.
 //
