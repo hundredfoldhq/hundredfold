@@ -7,10 +7,11 @@ import { engineDisplayName } from "@/lib/engine-names"
  * Which hops read `engines.<engine>.fallbackModelMap`, as the gateway makes them:
  *
  * - A link naming a model runs that model; nothing is mapped.
- * - A link to another engine maps the session's model through the map of the engine it is leaving, which is the chain's
- *   own engine or an earlier link's. A link to a declared Claude account is the exception: it keeps the model as it is.
- * - A swap from the gateway's own Claude login to another account maps it through `engines.claude.fallbackModelMap`.
- *   A declared account, or an agent's own profile, has its own map, and an agent on another host has none.
+ * - A link to another engine, a declared Claude account included, maps the session's model through the map of the engine
+ *   it is leaving, which is the chain's own engine or an earlier link's.
+ * - A Claude session moving onto another account maps it through its own account's map: `engines.claude.fallbackModelMap`
+ *   for the gateway's own login. A declared account, or an agent's own profile, has its own, and an agent on another host
+ *   has none. An account link reads no other engine's map in a chain that starts on Claude.
  * - The account boost starts another engine's new sessions on Claude through that engine's map.
  */
 
@@ -41,8 +42,10 @@ export function linksOfChain(entries: readonly unknown[] | undefined): FallbackL
 /** The use one unnamed-model link makes of the map of a session on `from`, if any. */
 function useOf(from: string, link: FallbackLink, chain: MapChain): MapUse | undefined {
   const toAccount = link.engine === "claude" && link.profile !== undefined
-  if (from !== link.engine) return toAccount ? undefined : { from, landing: link.engine, kind: "engine" }
-  return from === "claude" && toAccount && chain.accountSwapsReadMap ? { from, landing: "claude", kind: "account" } : undefined
+  if (toAccount && chain.engine === "claude") {
+    return from === "claude" && chain.accountSwapsReadMap ? { from, landing: "claude", kind: "account" } : undefined
+  }
+  return from !== link.engine ? { from, landing: link.engine, kind: "engine" } : undefined
 }
 
 export function mapUses(chain: MapChain): MapUse[] {

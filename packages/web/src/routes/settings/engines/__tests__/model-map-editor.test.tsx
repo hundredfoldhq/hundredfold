@@ -162,6 +162,22 @@ describe('whether anything reads the map', () => {
     expect(floor('claude')).toBe('Claude has no fallback chain, so these mappings have no effect until it does.')
   })
 
+  it("counts another engine's link to a Claude account, which maps the model onto Claude's", async () => {
+    loadConfig({ claude: { accounts, fallback: [] }, codex: { fallback: [toWork], fallbackModelMap: { 'gpt-5.6-sol': 'claude-sonnet-5' } } })
+    await renderSettings()
+
+    expect(floor('codex')).toBe("Any model not listed runs on Claude's own default (claude-opus-5).")
+    openAddForm('codex')
+    const target = within(card('codex')).getByRole('combobox', { name: 'Model to run as instead, for Codex' })
+    expect(within(target).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['claude-opus-5', 'claude-sonnet-5'])
+  })
+
+  it('does not count a later account link of a Claude chain as reading the map of the engine before it', async () => {
+    loadConfig({ claude: { accounts, fallback: [{ engine: 'codex', model: 'gpt-5.6-luna' }, toWork] }, codex: { fallbackModelMap: { 'gpt-5.6-sol': 'claude-sonnet-5' } } })
+    await renderSettings()
+    expect(floor('codex')).toBe('Codex has no fallback chain, so these mappings have no effect until it does.')
+  })
+
   it('counts the deprecated fallback setting as the chain it still writes', async () => {
     apiMocks.getConfig.mockResolvedValue({
       config: { engines: { claude: {} }, sessions: { rateLimitStrategy: 'fallback', fallbackEngine: 'codex' } },
