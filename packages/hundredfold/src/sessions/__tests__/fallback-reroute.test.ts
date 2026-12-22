@@ -69,6 +69,15 @@ describe("rerouteAtCreation", () => {
     expect(rerouteAtCreation(args({ health: { claude: spent() } }))!.model).toBeUndefined();
   });
 
+  it("keeps the agent's model on a link on the same engine that names none, through the limited account's map", () => {
+    const onWork = (claude: Record<string, unknown>) => rerouteAtCreation(args({
+      config: config({ fallback: ["claude:work"], ...claude }), model: "fable", health: { claude: spent() },
+    }));
+
+    expect(onWork({})).toMatchObject({ engine: "claude", model: "fable", reroute: { model: "fable" } });
+    expect(onWork({ fallbackModelMap: { fable: "sonnet" } })).toMatchObject({ engine: "claude", model: "sonnet", reroute: { model: "fable" } });
+  });
+
   it("starts a new session past a spent subscription provider", () => {
     const employee = { name: "o", engine: "opencode", fallback: [{ engine: "opencode", model: "go-b/model-x" }, { engine: "opencode", model: "router/model-x" }] } as Employee;
     const held = { "opencode/opencode-go": { state: "exhausted" as const, failureClass: "quota" as const, until: new Date(NOW.getTime() + HOUR).toISOString() } };

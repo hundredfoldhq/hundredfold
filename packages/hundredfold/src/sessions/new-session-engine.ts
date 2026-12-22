@@ -160,7 +160,7 @@ function configuredSelection(
   return {
     engine: choice.engine,
     ...inheritedDefaults(preference, true),
-    // The chain's own model for the link, when it names one; the employee's model belongs to the target left.
+    // The link's model: one the chain names, or the employee's own when the link is on the same engine.
     ...(choice.model ? { model: choice.model } : {}),
     transportMeta: reroutedSessionMeta(choice.reroute, meta),
     ...pinnedFields(pin),

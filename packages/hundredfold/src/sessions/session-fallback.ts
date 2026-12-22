@@ -5,7 +5,6 @@ import { sessionFallbackChain } from "../shared/fallback-chain.js";
 import { linkModelWritten } from "../shared/fallback-chain-links.js";
 import { effectivePosition } from "../shared/fallback-chain-next.js";
 import type { ResolvedFallbackLink } from "../shared/fallback-chain-wire.js";
-import { isSpellableModelId } from "../shared/model-id.js";
 import {
   DEFAULT_SESSION_FALLBACK_MODE, isSessionFallbackMode,
   type SessionFallbackMode, type SessionFallbackTarget, type SessionFallbackView, type StoredFallbackTarget,
@@ -16,7 +15,7 @@ import type { FallbackHealthInputs } from "../shared/fallback-chain-health.js";
 import { sessionFallbackChainView } from "./session-fallback-chain.js";
 import { rateLimitAccount } from "./rate-limit-account.js";
 import { metaOf, readFallbackRun, sessionAtOwnTarget } from "./fallback-run.js";
-import { engineAllowedAsSubstitute, fallbackModelMapOf, sessionSubstituteScope } from "./substitute-filters.js";
+import { accountSwapPin, engineAllowedAsSubstitute, fallbackModelMapOf, sessionSubstituteScope } from "./substitute-filters.js";
 
 /**
  * Per-session usage-limit behaviour (`fallbackMode`): which mode a session
@@ -88,15 +87,9 @@ function accountName(config: HundredfoldConfig, account: string): string {
   return `claude:${(declaredAccountByKey(config, account) ?? declaredRemoteAccountByKey(config, account))?.name ?? account.slice(DEFAULT_CLAUDE_ACCOUNT.length + 1)}`;
 }
 
-/** The pin an account swap carries: through the limited account's map when it maps it, else as it is. */
-function accountSwapPin(config: HundredfoldConfig, from: string, pin: string | null): string | undefined {
-  const mapped = pin ? fallbackModelMapOf(config, from)?.[pin] : undefined;
-  return typeof mapped === "string" && isSpellableModelId(mapped) ? mapped : pin ?? undefined;
-}
-
 /** Another Claude account standing in keeps the engine, and the pin through the account's map. */
 function accountTarget(config: HundredfoldConfig, session: Session, from: string, account: string): SessionFallbackTarget {
-  const model = accountSwapPin(config, from, session.model);
+  const model = accountSwapPin(fallbackModelMapOf(config, from), session.model);
   const name = accountName(config, account);
   return { engine: "claude", account, ...(model ? { model } : {}), label: model ? `${name} · ${model}` : name };
 }

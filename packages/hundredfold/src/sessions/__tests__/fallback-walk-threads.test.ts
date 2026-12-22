@@ -53,6 +53,14 @@ describe("what a hop's thread carries (docs/fallback-chains.md, Context across a
     expect(Object.keys(readEngineHealth())).toEqual(["opencode/opencode-go"]);
   });
 
+  it("keeps the session's model on another account reached by way of another engine", async () => {
+    const { engines, calls } = scripted((_call, n) => (n === 1 ? limited() : answer("on B", "b-thread")));
+    const id = newSession({ ref: "web:there-and-back", model: "fable" });
+    await handleRateLimit(limitedTurn(id, employee({ fallback: [{ engine: "codex" }, { engine: "claude", profile: "B" }] }), engines).opts);
+
+    expect(calls.map((call) => [call.engine, call.model])).toEqual([["codex", "gpt"], ["claude", "fable"]]);
+  });
+
   it("resumes another account's own thread, with what it has not seen put in front", async () => {
     const accountB = `claude:${claudeProfileFromDir(DIR_B).key}`;
     const { engines, calls } = scripted(() => answer("on B", "b-thread"));

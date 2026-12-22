@@ -1,6 +1,7 @@
 import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
 import { DEFAULT_CLAUDE_ACCOUNT } from "../shared/engine-account.js";
 import { engineSupportsRemote, type EngineName } from "../shared/models.js";
+import { isSpellableModelId } from "../shared/model-id.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
 import { scopedEngineUsable, type ScopedEngineConfig } from "../shared/scoped-engines.js";
@@ -33,6 +34,12 @@ export function engineAllowedAsSubstitute(scope: { scoped: boolean; remote: bool
 /** An account's `fallbackModelMap`: the default account's lives under `engines.claude`. */
 export function fallbackModelMapOf(config: HundredfoldConfig, account: string): Record<string, string> | undefined {
   return account === DEFAULT_CLAUDE_ACCOUNT ? config.engines.claude?.fallbackModelMap : declaredAccountByKey(config, account)?.fallbackModelMap;
+}
+
+/** A pin carried onto another Claude account: through the limited account's map when it maps it, else as it is. */
+export function accountSwapPin(map: Record<string, string> | undefined, pin: string | null | undefined): string | undefined {
+  const mapped = pin ? map?.[pin] : undefined;
+  return typeof mapped === "string" && isSpellableModelId(mapped) ? mapped : pin || undefined;
 }
 
 /** The scope a session's substitutes are filtered by: department-scoped, and/or running on a remote host. */
