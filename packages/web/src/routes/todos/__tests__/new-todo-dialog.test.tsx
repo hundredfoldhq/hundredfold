@@ -11,6 +11,7 @@ vi.mock("@/routes/settings-provider", () => ({ useSettings: () => ({ settings: {
 const createWorkItem = vi.fn()
 const assignWorkItem = vi.fn()
 const listLabels = vi.fn()
+const createLabel = vi.fn()
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
@@ -21,6 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       createWorkItem: (...args: unknown[]) => createWorkItem(...args),
       assignWorkItem: (...args: unknown[]) => assignWorkItem(...args),
       listLabels: (...args: unknown[]) => listLabels(...args),
+      createLabel: (...args: unknown[]) => createLabel(...args),
     },
   }
 })
@@ -133,6 +135,60 @@ describe("NewTodoDialog", () => {
     expect((title as HTMLInputElement).value).toBe("")
     await waitFor(() => expect(document.activeElement).toBe(title))
     expect(screen.getByRole("dialog", { name: "New todo" })).not.toBeNull()
+  })
+
+  /** The dialog with a label's creation in flight, as Enter in the picker leaves it, and the two ways it can end. */
+  async function withLabelInFlight() {
+    const user = userEvent.setup()
+    let resolve!: (value: unknown) => void
+    let reject!: (error: Error) => void
+    createLabel.mockImplementation(() => new Promise((ok, no) => { resolve = ok; reject = no }))
+    renderDialog()
+    await user.type(screen.getByTestId("todo-new-title"), "Ship it")
+    await user.click(screen.getByTestId("todo-new-labels-chip"))
+    await screen.findByTestId("label-option-lab_1")
+    await user.type(screen.getByTestId("label-search"), "urgent{Enter}")
+    await waitFor(() => expect(createLabel).toHaveBeenCalledTimes(1))
+    return { user, reject, resolve: () => resolve({ label: { id: "lab_2", name: "urgent", color: null, department: null, createdAt: "" } }) }
+  }
+
+  it("sends a Todo submitted while its label is being created with that label", async () => {
+    const { user, resolve } = await withLabelInFlight()
+    await user.click(screen.getByTestId("todo-new-create"))
+    expect(createWorkItem).not.toHaveBeenCalled()
+    resolve()
+    await waitFor(() => expect(createWorkItem).toHaveBeenCalledWith(expect.objectContaining({ title: "Ship it", labels: ["lab_2"] })))
+  })
+
+  it("does not make the Todo when that label is refused, and keeps the draft", async () => {
+    const { user, reject } = await withLabelInFlight()
+    await user.click(screen.getByTestId("todo-new-create"))
+    reject(new Error("offline"))
+    expect(await screen.findByText(/label couldn't be created/)).toBeTruthy()
+    expect(createWorkItem).not.toHaveBeenCalled()
+    expect(screen.getByTestId<HTMLInputElement>("todo-new-title").value).toBe("Ship it")
+  })
+
+  it("does not put a label that arrives after Create more on the next draft", async () => {
+    let made!: (value: unknown) => void
+    createWorkItem.mockImplementation(() => new Promise((ok) => { made = ok }))
+    const user = userEvent.setup()
+    let resolve!: (value: unknown) => void
+    createLabel.mockImplementation(() => new Promise((ok) => { resolve = ok }))
+    renderDialog()
+    await user.type(screen.getByTestId("todo-new-title"), "First")
+    await user.click(screen.getByTestId("todo-new-labels-chip"))
+    await screen.findByTestId("label-option-lab_1")
+    await user.click(screen.getByTestId("todo-new-create-more"))
+    await waitFor(() => expect(createWorkItem).toHaveBeenCalledTimes(1))
+    await user.click(screen.getByTestId("todo-new-labels-chip"))
+    if (!screen.queryByTestId("label-search")) await user.click(screen.getByTestId("todo-new-labels-chip"))
+    await user.type(await screen.findByTestId("label-search"), "late{Enter}")
+    made({ workItem: { id: "TSK-9" } })
+    await waitFor(() => expect(screen.getByTestId<HTMLInputElement>("todo-new-title").value).toBe(""))
+    resolve({ label: { id: "lab_3", name: "late", color: null, department: null, createdAt: "" } })
+    await new Promise((done) => setTimeout(done, 50))
+    expect(screen.getByTestId("todo-new-labels-chip").textContent).toBe("Labels")
   })
 
   it("does not pre-select a legacy board's department the gateway no longer accepts (JIN-1)", async () => {

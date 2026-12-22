@@ -1,11 +1,5 @@
 import { createContext, useContext, useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
-import {
-  api,
-  type Employee,
-  type WorkItemDetailWire,
-  type WorkItemLabelWire,
-} from "@/lib/api"
+import type { Employee, WorkItemDetailWire } from "@/lib/api"
 import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { DepartmentPrefix, RailPriorityBars } from "../task-page/rail-rows"
@@ -169,46 +163,6 @@ export function AssigneePickerContent({
         ))}
         {filtered.length === 0 && <NoAgentsNote none={none} query={query} viewer={viewer} />}
       </div>
-    </>
-  )
-}
-
-export function LabelsPickerContent({
-  detail,
-  commit,
-  sheet,
-}: PickerContentProps & { commit: (labelIds: string[]) => void }) {
-  const departmentName = useDepartmentName()
-  const registry = useQuery({
-    queryKey: ["labels"],
-    queryFn: async (): Promise<WorkItemLabelWire[]> => (await api.listLabels()).labels,
-    staleTime: 60_000,
-  })
-  const selected = new Set((detail.labels ?? []).map((label) => label.id))
-  const toggle = (label: WorkItemLabelWire) => {
-    const next = new Set(selected)
-    if (next.has(label.id)) next.delete(label.id)
-    else next.add(label.id)
-    commit([...next])
-  }
-  const labels = registry.data ?? []
-  return (
-    <>
-      {labels.map((label) => (
-        <PickerRow
-          key={label.id}
-          sheet={sheet}
-          glyph={<span className="mx-1 size-[5px] flex-none rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />}
-          label={label.name}
-          sub={label.department ? departmentName(label.department) : undefined}
-          checked={selected.has(label.id)}
-          onSelect={() => toggle(label)}
-          testId={`label-option-${label.id}`}
-        />
-      ))}
-      {labels.length === 0 && !registry.isLoading && (
-        <PickerNote>No labels yet — labels are created by the operator or a manager.</PickerNote>
-      )}
     </>
   )
 }
