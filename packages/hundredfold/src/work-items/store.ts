@@ -399,13 +399,13 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     // violable by construction order). A blocked parent stays creatable-under:
     // decomposing it into sub-tasks is a legitimate part of resolving it.
     if (parent.status === 'done' || parent.status === 'cancelled') {
-      throw new Error(`parent Todo ${parent.id} is ${parent.status} — sub-tasks cannot be added under a closed Todo`);
+      throw new Error(`parent Todo ${parent.id} is ${parent.status} — sub-Todos cannot be added under a closed Todo`);
     }
     if (parent.depth >= MAX_SUBTASK_DEPTH) {
-      throw new Error(`parent Todo ${parent.id} is at depth ${parent.depth} — the sub-task tree is capped at depth ${MAX_SUBTASK_DEPTH}`);
+      throw new Error(`parent Todo ${parent.id} is at depth ${parent.depth} — the sub-Todo tree is capped at depth ${MAX_SUBTASK_DEPTH}`);
     }
     if (typeof input.sprint === 'string' && !isNoSprint(input.sprint)) {
-      throw new Error(subTaskSprintRefusal('a new sub-task cannot take its own sprint', parent.rootId));
+      throw new Error(subTaskSprintRefusal('a new sub-Todo cannot take its own sprint', parent.rootId));
     }
   }
   const companyPrefix = resolveCompanyPrefix();

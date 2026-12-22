@@ -127,7 +127,7 @@ describe("a Todo opened as a tab", () => {
     expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
     // The same one tab row as the page.
     expect(screen.getAllByRole("tablist")).toHaveLength(1)
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
     await openTaskTab("Comments")
     expect(screen.getByTestId("task-composer")).toBeTruthy()
@@ -136,7 +136,7 @@ describe("a Todo opened as a tab", () => {
   it("opens a sub-task as a tab beside the chat, leaving the chat where it was", async () => {
     const openTodo = vi.fn<OpenTodo>(() => true)
     renderTab(openTodo)
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
 
     fireEvent.click(await screen.findByTestId("subtask-open-TSK-13"))
 
@@ -147,7 +147,7 @@ describe("a Todo opened as a tab", () => {
   it("follows a sub-task to its page when the layout cannot take a tab", async () => {
     const openTodo = vi.fn<OpenTodo>(() => false)
     renderTab(openTodo)
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
 
     fireEvent.click(await screen.findByTestId("subtask-open-TSK-13"))
 

@@ -167,7 +167,7 @@ describe("the status picker", () => {
 
     const cancelled = await screen.findByTestId("status-option-cancelled")
     expect(cancelled.getAttribute("aria-disabled")).toBe("true")
-    expect(cancelled.textContent).toContain("1 sub-task still open")
+    expect(cancelled.textContent).toContain("1 sub-Todo still open")
     fireEvent.click(cancelled)
     expect(setWorkItemStatus).not.toHaveBeenCalled()
   })
@@ -188,7 +188,7 @@ describe("the status picker", () => {
     const done = await screen.findByTestId("status-option-done")
     expect(done.getAttribute("aria-disabled")).toBeNull()
     // The count is the whole open subtree, not the one child directly below it.
-    expect(done.textContent).toContain("also closes 2 open sub-tasks")
+    expect(done.textContent).toContain("also closes 2 open sub-Todos")
     fireEvent.click(done)
     await answerCascadeClose("confirm")
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-12", "done", undefined, { cascade: true }))
@@ -196,7 +196,7 @@ describe("the status picker", () => {
 
   it("commits optimistically and snaps back with the gateway's words on refusal", async () => {
     getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
-    setWorkItemStatus.mockRejectedValue(new ApiError(403, "3 sub-tasks still open"))
+    setWorkItemStatus.mockRejectedValue(new ApiError(403, "3 sub-Todos still open"))
     renderTask()
     fireEvent.click(await screen.findByTestId("rail-status"))
     fireEvent.click(await screen.findByTestId("status-option-in_review"))
@@ -204,7 +204,7 @@ describe("the status picker", () => {
     // Optimistic: the rail row reads the new value before the server answers.
     await waitFor(() => expect(screen.getByTestId("rail-status").textContent).toContain("In review"))
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-12", "in_review", undefined))
-    await waitFor(() => expect(screen.getByTestId("task-callout").textContent).toContain("3 sub-tasks still open"))
+    await waitFor(() => expect(screen.getByTestId("task-callout").textContent).toContain("3 sub-Todos still open"))
   })
 
   it("superimposes the anchor NSMenu-style: current row first, menu offset -7px, width 314", async () => {

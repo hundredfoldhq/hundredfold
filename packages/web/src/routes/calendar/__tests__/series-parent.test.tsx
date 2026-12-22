@@ -162,8 +162,8 @@ describe("the editor's Sub-Todo of field", () => {
     const dialog = await editor()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     await user.click(await dialog.findByRole("button", { name: "Sub-Todo of: none" }))
-    expect(within(await screen.findByTestId("parent-result-TSK-11")).getByText("sub-task")).toBeTruthy()
-    expect(within(await screen.findByTestId("parent-result-TSK-9")).queryByText("sub-task")).toBeNull()
+    expect(within(await screen.findByTestId("parent-result-TSK-11")).getByText("sub-Todo")).toBeTruthy()
+    expect(within(await screen.findByTestId("parent-result-TSK-9")).queryByText("sub-Todo")).toBeNull()
   })
 
   it("shows the parent of one that has it, and takes it off, which keeps the board", async () => {

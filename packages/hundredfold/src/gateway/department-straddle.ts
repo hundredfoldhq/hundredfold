@@ -27,5 +27,5 @@ export function reportStraddlingSubtasks(warn: (message: string) => void, scopeO
   if (straddling.length === 0) return;
   const shown = straddling.slice(0, SHOWN).map((row) => `${row.id} (${row.department ?? "no department"}, root ${row.root_id} in ${row.root_department})`);
   const more = straddling.length > SHOWN ? ` and ${straddling.length - SHOWN} more` : "";
-  warn(`${straddling.length} sub-task(s) sit in a different department from their non-open root and follow the root's scope: ${shown.join(", ")}${more}`);
+  warn(`${straddling.length} sub-Todo(s) sit in a different department from their non-open root and follow the root's scope: ${shown.join(", ")}${more}`);
 }

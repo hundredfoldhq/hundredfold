@@ -77,7 +77,7 @@ function factLines(todo: BoardTodo): string[] {
   const optionalLines = [
     todo.labels.length > 0 ? `labels: ${todo.labels.join(", ")}` : undefined,
     todo.stop ? `stopped: ${stopLine(todo.stop)}` : undefined,
-    todo.noAutoStart ? `no auto-start: ${todo.noAutoStart}` : undefined,
+    todo.noAutoStart ? `no auto-dispatch: ${todo.noAutoStart}` : undefined,
     todo.dispatchEngine ? `dispatch engine: ${todo.dispatchEngine}` : undefined,
     todo.flaggedStuck ? "already flagged stuck: yes, this episode" : undefined,
     sessionsLine(todo.sessions),
@@ -123,7 +123,7 @@ export function boardLine(item: WorkItem, opts: { flagged: boolean; decided?: st
     `assignee ${item.assignee ?? "none"}`,
     `updated ${minute(item.updatedAt)}`,
     stop ? `stopped: ${stopLine(stop)}` : undefined,
-    optOut ? `no auto-start (${optOut})` : undefined,
+    optOut ? `no auto-dispatch (${optOut})` : undefined,
     startDateHold(item, opts.now) ? `not before its start date ${minute(startDateName(item)!)}` : undefined,
     sessions.running > 0 ? `${sessions.running} session${sessions.running === 1 ? "" : "s"} running` : undefined,
     opts.flagged ? "already flagged stuck" : undefined,

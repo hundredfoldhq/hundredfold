@@ -157,7 +157,7 @@ function rejectProvenance(args: Record<string, unknown>): void {
 export function buildWorkItemTools(): HundredfoldMcpTool[] {
   const list: HundredfoldMcpTool = {
     name: "list_work_items",
-    description: "List recent or filtered Todo roots and sub-tasks; compact summaries. One sprint by default, see sprintScope.",
+    description: "List recent or filtered Todo roots and sub-Todos; compact summaries. One sprint by default, see sprintScope.",
     inputSchema: {
       type: "object",
       properties: {
@@ -269,7 +269,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const create: HundredfoldMcpTool = {
     name: "create_work_item",
-    description: "Create a Todo or parentId sub-task.",
+    description: "Create a Todo or parentId sub-Todo.",
     inputSchema: {
       type: "object",
       properties: {
@@ -333,7 +333,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const tree: HundredfoldMcpTool = {
     name: "get_work_item_tree",
-    description: "Get a Todo's sub-task tree with per-status totals and spend.",
+    description: "Get a Todo's tree with per-status totals and spend.",
     inputSchema: {
       type: "object",
       properties: { id: TODO_ID_SCHEMA },
@@ -359,7 +359,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
         blockKind: { type: "string", enum: [...BLOCK_KINDS], description: "`dependency` waits on other work, then returns to backlog; others wait on a human." },
         note: { type: "string", description: "in_review summary (posted as comment); done/send-back reason." },
         asOperator: { type: "boolean", description: "In a chat the operator opened: done." },
-        cascade: { type: "boolean", description: "With `done`, close open sub-tasks. Operator only." },
+        cascade: { type: "boolean", description: "With `done`, close open sub-Todos. Operator only." },
         parkedUntil: { type: "string" },
         unblockHint: { type: "object", description: "{what, who}." },
       },
@@ -443,7 +443,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const sprint = optionalSprintRef(args);
       const parentId = optionalParentRef(args);
       if (parentId !== undefined && sprint !== undefined) {
-        throw new HundredfoldMcpToolError("sprint and parentId are separate edits: sub-tasks follow their root's sprint, so make one call for each");
+        throw new HundredfoldMcpToolError("sprint and parentId are separate edits: sub-Todos follow their root's sprint, so make one call for each");
       }
       if (Object.keys(patch).length === 0 && sprint === undefined && parentId === undefined) {
         throw new HundredfoldMcpToolError("pass at least one editable field (title, body, priority, dueAt, startAt, sprint, parentId)");
@@ -501,7 +501,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const moveDepartment: HundredfoldMcpTool = {
     name: "move_work_item_department",
-    description: "Move a Todo to another department; includeSubtasks takes sub-tasks too. Operator chat only.",
+    description: "Move a Todo to another department; includeSubtasks takes sub-Todos too. Operator chat only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -520,7 +520,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const { status, body } = await gatewayRequest(ctx, "POST", `/api/work-items/${encodeURIComponent(id)}/department`, payload);
       if (status >= 400) throw gatewayFailure(`moving work item "${id}" to department "${department}"`, status, body);
       const refused = Array.isArray((body as { refused?: unknown })?.refused) ? (body as { refused: unknown[] }).refused.length : 0;
-      return { ...(body as Record<string, unknown>), hint: refused > 0 ? "Some sub-tasks were refused: see refused, fix the cause and call again; the rest stay moved." : "Done." };
+      return { ...(body as Record<string, unknown>), hint: refused > 0 ? "Some sub-Todos were refused: see refused, fix the cause and call again; the rest stay moved." : "Done." };
     },
   };
 
