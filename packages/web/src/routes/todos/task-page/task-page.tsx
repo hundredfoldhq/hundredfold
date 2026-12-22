@@ -149,6 +149,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const clearCommentTarget = useCallback(() => setCommentTarget(null), [])
   useEffect(() => onComposerFocusRequest((requested) => { if (requested === id) setTab("comments") }), [id])
   const [paneRef, paneWidth] = usePaneWidth()
+  const scrollerRef = useCallback((node: HTMLDivElement | null) => {
+    scrollRef.current = node
+    paneRef(node)
+  }, [paneRef])
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
   const history = useHistory(detail, sessions)
 
@@ -366,7 +370,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     <TodoDetachProvider todoId={id}>
     <TaskFrame embedded={embedded} hideMobileTabBar={mobile}>
       <AttachmentDropSurface className="flex h-full min-h-0 flex-col" onUpload={(files) => caps.attach && attachments.upload.mutate(files)}>
-        <div ref={scrollRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
+        <div ref={scrollerRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
           <CrumbBar
             boardLabel={boardLabel}
             onBack={goBack}
@@ -384,7 +388,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
           />
 
           <div
-            ref={paneRef}
             data-testid="task-page-grid"
             className={
               mobile
