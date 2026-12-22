@@ -20,7 +20,8 @@ minutes.
 ## Install it yourself
 
 Follow the same guide by hand: [INSTALL.md](https://github.com/hundredfoldhq/hundredfold/blob/main/INSTALL.md). It has every
-command, and a table of what to do when a step fails.
+command, and a table of what to do when a step fails. Until the first release is on npm, it builds Hundredfold from source, which
+takes a few minutes longer.
 
 ## Your first few minutes
 
