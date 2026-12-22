@@ -552,7 +552,7 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
       if (/^\s*portalName:/m.test(source)) source = source.replace(/^\s*portalName:.*$/m, portalNameLine);
       else source = source.replace(/^portal:\s*$/m, `portal:\n${portalNameLine}`);
     }
-    // Owner-only from the start: saves keep the file's mode, and connector tokens go in it.
+    // Owner-only from the start, as every save leaves it: connector tokens go in it.
     ensureFile(CONFIG_PATH, source, 0o600);
     created.push(CONFIG_PATH);
   }

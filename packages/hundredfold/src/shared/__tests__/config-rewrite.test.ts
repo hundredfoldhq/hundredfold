@@ -376,13 +376,13 @@ describe("config.yaml on disk", () => {
     expect(fs.readFileSync(file, "utf8")).toBe(text);
   });
 
-  it("keeps the file's mode, and gives a new one to its owner alone", async () => {
+  it("leaves the file to its owner alone, new or not", async () => {
     const { saveConfigAtomic } = await import("../config.js");
     saveConfigAtomic({ a: 1 });
     expectPosixMode(file, 0o600);
-    fs.chmodSync(file, 0o640);
+    fs.chmodSync(file, 0o644);
     saveConfigAtomic({ a: 2 });
-    expectPosixMode(file, 0o640);
+    expectPosixMode(file, 0o600);
   });
 
   it.skipIf(process.platform === "win32")("writes through a symlink, relative or not yet pointing anywhere", async () => {

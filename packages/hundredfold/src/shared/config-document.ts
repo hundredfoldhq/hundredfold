@@ -76,10 +76,10 @@ function linkTarget(file: string): string {
   throw new ConfigDocumentError(`${file} is a loop of symlinks, so it was not written`, "ELOOP");
 }
 
-/** The permissions a rewrite keeps; a new file is the owner's alone. */
+/** The owner's own permissions, and nobody else's: tokens are kept in this file, and an older setup left it readable by all. */
 function modeOf(file: string): number {
   try {
-    return fs.statSync(file).mode & 0o7777;
+    return fs.statSync(file).mode & 0o700;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     return 0o600;
@@ -89,7 +89,7 @@ function modeOf(file: string): number {
 /**
  * The one way config.yaml is written. The running gateway watches the file, so a torn write
  * would be consumed mid-write: the text goes to a temporary file beside the real one, which
- * is then renamed over it. A symlink stays a symlink and the file keeps its mode.
+ * is then renamed over it. A symlink stays a symlink, and the file is left readable by its owner alone.
  */
 export function writeConfigFile(configPath: string, contents: string): void {
   const file = linkTarget(configPath);

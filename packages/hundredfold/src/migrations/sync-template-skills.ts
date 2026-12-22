@@ -32,7 +32,7 @@ interface PlannedWrite {
 interface PlannedFile {
   destination: string
   text: string
-  /** config.yaml is written by its own writer, which keeps its mode and follows a symlink. */
+  /** config.yaml is written by its own writer, which leaves it to its owner and follows a symlink. */
   isConfig?: boolean
 }
 

@@ -64,11 +64,11 @@ describe("patchConfigFile", () => {
     expect(fs.readFileSync(configPath, "utf8")).toMatch(/portal:\s*\n\s*companyName: Acme/);
   });
 
-  it("leaves the file's mode as it found it", () => {
+  it("leaves the file to its owner alone, however it was", () => {
     fs.writeFileSync(configPath, SAMPLE);
-    fs.chmodSync(configPath, 0o640);
+    fs.chmodSync(configPath, 0o644);
     patchConfigFile(configPath, [{ path: ["gateway", "port"], value: 8080 }]);
-    expectPosixMode(configPath, 0o640);
+    expectPosixMode(configPath, 0o600);
   });
 
   it("reports invalid YAML rather than writing over it", () => {
