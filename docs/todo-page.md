@@ -56,8 +56,8 @@ first.
 
 ## See its parts
 
-The **Sub-tasks** tab lists the Todos below this one. Press **+** to add one, or the repeat button to add one that comes back on a
-schedule. **View as board** opens them as a board. See [Split a Todo into parts](todos.md#split-a-todo-into-parts).
+The **Sub-tasks** tab lists the Todos below this one. Press **+** to add one. With the [calendar](calendar.md) on, the repeat
+button adds one that comes back on a schedule. **View as board** opens them as a board. See [Split a Todo into parts](todos.md#split-a-todo-into-parts).
 
 ## Link it to other Todos
 
