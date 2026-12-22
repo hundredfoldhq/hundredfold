@@ -12,14 +12,14 @@ hero:
   actions:
     - theme: brand
       text: Get started
-      link: /getting-started
+      link: /install
     - theme: alt
       text: View on GitHub
       link: https://github.com/hundredfoldhq/hundredfold
 features:
   - title: Engines and accounts
-    details: Use Claude Code, Codex, Grok, Hermes, opencode and Muse Code side by side, each signed in to one or more accounts. Hundredfold runs them. It adds no AI of its own.
-    link: /getting-started#engines-bring-your-own
+    details: Use Claude Code, Codex, Grok, Hermes, opencode and Muse Code side by side. Claude Code and opencode can each use several accounts. Hundredfold runs them. It adds no AI of its own.
+    link: /engines
     linkText: Supported engines
   - title: Fallback chains
     details: When a model hits a usage limit, the session moves to the next engine or account on your list instead of stopping, and can move back when the limit resets.
@@ -35,10 +35,10 @@ features:
     linkText: Run remotely
   - title: Self-running Todos
     details: A scheduled board walk releases Todos whose conditions are met and starts ready work when there is spare capacity, so the queue keeps moving.
-    link: /idle-capacity
+    link: /auto-dispatch
     linkText: The board walk
   - title: Workspace
-    details: Split panes, tabs and terminals in the browser, plus each engine's own terminal view, so you can type into the real tool when you need to.
+    details: Split panes, tabs and terminals in the browser, plus the engine's own terminal view for most engines, so you can type into the real tool when you need to.
     link: /terminals
     linkText: Terminals and CLI view
 ---
