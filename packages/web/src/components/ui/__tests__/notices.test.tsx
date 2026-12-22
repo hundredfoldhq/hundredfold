@@ -39,6 +39,30 @@ describe('Notices', () => {
     expect(screen.queryByText('Today')).toBeNull()
   })
 
+  it('offers its one action, which runs and takes the notice away', async () => {
+    const run = vi.fn()
+    render(<Notices />)
+    act(() => raiseNotice({ title: 'Marked done', action: { label: 'Undo', run } }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Marked done')).toBeNull()
+  })
+
+  it('never pushes an app notice with an action off the stack, and caps the rest as before', () => {
+    render(<Notices />)
+    act(() => {
+      for (const name of ['one', 'two', 'three', 'four']) raiseNotice({ title: `done ${name}`, action: { label: 'Undo', run: vi.fn() } })
+      for (const name of ['one', 'two', 'three', 'four']) raiseNotice({ title: `plain ${name}` })
+      for (const name of ['one', 'two', 'three', 'four']) hostNotificationSink()!({ title: `plugin ${name}`, level: 'info', action: { label: 'Keep', run: vi.fn() } } as never)
+    })
+
+    expect(screen.getAllByText(/^done /)).toHaveLength(4)
+    expect(screen.getAllByText(/^plain /)).toHaveLength(3)
+    expect(screen.getAllByText(/^plugin /)).toHaveLength(3)
+  })
+
   it('shows app and plugin notices in the one stack', () => {
     render(<Notices />)
 
