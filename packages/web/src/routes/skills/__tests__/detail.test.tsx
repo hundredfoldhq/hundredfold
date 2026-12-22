@@ -23,7 +23,8 @@ const document = (name: string) => `---\nname: ${name}\ndescription: A skill.\n-
 
 function open(name: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  client.setQueryData(["skills"], [{ name }, { name: "another" }])
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/skills/${name}`]}>
         <Routes>
@@ -33,6 +34,7 @@ function open(name: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
 }
 
 beforeEach(() => {
@@ -70,7 +72,7 @@ describe("a skill that ships with Hundredfold", () => {
 
 describe("a skill the operator added", () => {
   it("is removed only after a confirmation", async () => {
-    open("house-style")
+    const client = open("house-style")
     fireEvent.click(await screen.findByTestId("skill-remove"))
     const confirm = await screen.findByTestId("skill-remove-confirm")
     expect(removeSkill).not.toHaveBeenCalled()
@@ -78,5 +80,6 @@ describe("a skill the operator added", () => {
     fireEvent.click(confirm)
     expect(await screen.findByText("the list of skills")).toBeTruthy()
     expect(removeSkill).toHaveBeenCalledWith("house-style")
+    expect(client.getQueryData(["skills"])).toEqual([{ name: "another" }])
   })
 })

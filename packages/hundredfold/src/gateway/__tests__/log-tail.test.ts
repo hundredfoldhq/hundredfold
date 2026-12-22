@@ -1,12 +1,19 @@
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readLogSince } from "../log-tail.js";
-import { streamLogs } from "../logs-api.js";
+import { readLogSince, type LogRead } from "../log-tail.js";
+import type { ParsedRoute } from "../route-helpers.js";
+
+const paths = vi.hoisted(() => ({ logs: "" }));
+vi.mock("../../shared/paths.js", async (original) => ({
+  ...(await original<typeof import("../../shared/paths.js")>()),
+  get LOGS_DIR() { return paths.logs; },
+}));
+
+const { handleLogsApi } = await import("../logs-api.js");
 
 let dir: string;
 let file: string;
@@ -17,9 +24,9 @@ const append = (...words: string[]) => fs.appendFileSync(file, words.map(line).j
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-log-stream-"));
   file = path.join(dir, "gateway.log");
+  paths.logs = dir;
 });
 afterEach(() => {
-  vi.useRealTimers();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -106,74 +113,26 @@ describe("reading the log from where a reader stopped", () => {
   });
 });
 
-function fakeResponse() {
-  const written: string[] = [];
-  const emitter = new EventEmitter();
-  const res = Object.assign(emitter, {
-    writableLength: 0,
-    ended: false,
-    writeHead: vi.fn(),
-    write(chunk: string) {
-      written.push(chunk);
-      return true;
-    },
-    end() {
-      this.ended = true;
-      emitter.emit("close");
-    },
-  });
-  const events = () => written.filter((c) => c.startsWith("data: ")).map((c) => JSON.parse(c.slice(6)) as { lines: string[]; cursor: string });
-  return { res, written, events, asResponse: res as unknown as ServerResponse };
+/** One `GET /api/logs/tail`, answered by the route handler. */
+async function tail(query = "") {
+  let body = "";
+  const res = { writeHead: () => res, setHeader: () => res, end: (chunk?: Buffer) => { body = String(chunk ?? ""); } };
+  const url = new URL(`http://gateway.test/api/logs/tail${query}`);
+  await handleLogsApi({} as IncomingMessage, res as unknown as ServerResponse, { method: "GET", pathname: url.pathname, url } as ParsedRoute);
+  return JSON.parse(body) as LogRead;
 }
 
-describe("the log stream", () => {
-  const url = new URL("http://gateway.test/api/logs/stream");
-  const timings = { pollMs: 100, pingMs: 1000, maxMs: 5000 };
+describe("GET /api/logs/tail", () => {
+  it("answers at once with the newest lines, then with what was written since its cursor", async () => {
+    append("one", "two");
+    const first = await tail();
+    expect(texts(first.lines)).toEqual(["one", "two"]);
 
-  it("sends new lines as they are written, and says it is there while there are none", () => {
-    vi.useFakeTimers();
-    append("one");
-    const stream = fakeResponse();
-    streamLogs(stream.asResponse, url, file, timings);
-    expect(stream.events().map((e) => texts(e.lines))).toEqual([["one"]]);
-
-    append("two");
-    vi.advanceTimersByTime(100);
-    expect(stream.events().map((e) => texts(e.lines))).toEqual([["one"], ["two"]]);
-
-    vi.advanceTimersByTime(1000);
-    expect(stream.events()).toHaveLength(2);
-    expect(stream.written).toContain(": ping\n\n");
-    stream.res.end();
+    append("three");
+    expect(texts((await tail(`?after=${first.cursor}`)).lines)).toEqual(["three"]);
   });
 
-  it("stops looking at the file as soon as the reader closes", () => {
-    vi.useFakeTimers();
-    const stream = fakeResponse();
-    streamLogs(stream.asResponse, url, file, timings);
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-
-    stream.res.emit("close");
-    expect(vi.getTimerCount()).toBe(0);
-    append("unread");
-    vi.advanceTimersByTime(1000);
-    expect(stream.events()).toHaveLength(1);
-  });
-
-  it("ends by itself, and a reader carries on from its cursor", () => {
-    vi.useFakeTimers();
-    append("one");
-    const first = fakeResponse();
-    streamLogs(first.asResponse, url, file, timings);
-    vi.advanceTimersByTime(5000);
-    expect(first.res.ended).toBe(true);
-    expect(vi.getTimerCount()).toBe(0);
-
-    append("while away");
-    const second = fakeResponse();
-    const cursor = first.events().at(-1)!.cursor;
-    streamLogs(second.asResponse, new URL(`${url.href}?after=${cursor}`), file, timings);
-    expect(texts(second.events()[0].lines)).toEqual(["while away"]);
-    second.res.end();
+  it("answers with nothing while there is no log file", async () => {
+    expect(await tail()).toEqual({ lines: [], cursor: null });
   });
 });

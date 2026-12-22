@@ -5,37 +5,36 @@ const authFetch = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/auth", () => ({ authFetch }))
 
 import { LiveStreamWidget } from "../live-stream-widget"
-import { SILENCE_MS } from "@/lib/follow-logs"
+import { POLL_MS, TIMEOUT_MS } from "@/lib/follow-logs"
 
-/** One request the panel made: what it asked for, and the gateway's end of the stream. */
-interface Connection {
+/** One read the panel made: what it asked for, and the gateway's answer to it. */
+interface Read {
   path: string
   signal: AbortSignal
   send: (lines: string[], cursor: string) => Promise<void>
   drop: () => Promise<void>
 }
 
-let connections: Connection[] = []
+let reads: Read[] = []
 
 function serve(path: string, init: RequestInit): Promise<Response> {
-  let controller!: ReadableStreamDefaultController<Uint8Array>
-  const body = new ReadableStream<Uint8Array>({ start: (c) => { controller = c } })
   const signal = init.signal as AbortSignal
-  signal.addEventListener("abort", () => { try { controller.error(new Error("aborted")) } catch { /* already over */ } })
   const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
-  connections.push({
-    path,
-    signal,
-    send: async (lines, cursor) => {
-      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ lines, cursor })}\n\n`))
-      await settle()
-    },
-    drop: async () => {
-      controller.error(new Error("connection lost"))
-      await settle()
-    },
+  return new Promise<Response>((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))
+    reads.push({
+      path,
+      signal,
+      send: async (lines, cursor) => {
+        resolve(new Response(JSON.stringify({ lines, cursor }), { status: 200 }))
+        await settle()
+      },
+      drop: async () => {
+        reject(new Error("connection lost"))
+        await settle()
+      },
+    })
   })
-  return Promise.resolve(new Response(body, { status: 200 }))
 }
 
 const line = (text: string, level = "INFO") => `2026-12-14T06:33:10.000Z [${level}] ${text}`
@@ -48,9 +47,15 @@ async function openPanel() {
   return view
 }
 
+/** The read the panel makes once the gap after the last one has passed. */
+async function nextRead(): Promise<Read> {
+  await pass(POLL_MS)
+  return reads[reads.length - 1]
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
-  connections = []
+  reads = []
   authFetch.mockReset().mockImplementation(serve)
 })
 afterEach(() => { vi.useRealTimers() })
@@ -58,18 +63,20 @@ afterEach(() => { vi.useRealTimers() })
 describe("the live log panel", () => {
   it("adds lines as the gateway writes them", async () => {
     await openPanel()
-    expect(connections).toHaveLength(1)
-    await connections[0].send([line("the gateway started")], "1.10.a")
+    expect(reads).toHaveLength(1)
+    await reads[0].send([line("the gateway started")], "1.10.a")
     expect(screen.getByText("the gateway started")).toBeTruthy()
 
-    await connections[0].send([line("a job ran")], "1.20.b")
+    const second = await nextRead()
+    expect(second.path).toBe("/api/logs/tail?after=1.10.a")
+    await second.send([line("a job ran")], "1.20.b")
     expect(screen.getByText("a job ran")).toBeTruthy()
     expect(screen.getByText("2 lines")).toBeTruthy()
   })
 
   it("says it is live and names each line's level in words, not by colour alone", async () => {
     await openPanel()
-    await connections[0].send([line("the job failed", "ERROR"), line("the job ran")], "1.10.a")
+    await reads[0].send([line("the job failed", "ERROR"), line("the job ran")], "1.10.a")
     expect(screen.getByRole("img", { name: "Live" })).toBeTruthy()
     expect(screen.getByTitle("Error")).toBeTruthy()
     expect(screen.getByTitle("Info")).toBeTruthy()
@@ -77,37 +84,45 @@ describe("the live log panel", () => {
 
   it("says so when the connection drops, and carries on from where it was", async () => {
     await openPanel()
-    await connections[0].send([line("before")], "7.99.abc")
-    await connections[0].drop()
+    await reads[0].send([line("before")], "7.99.abc")
+    await (await nextRead()).drop()
     expect(screen.getByRole("img", { name: "Reconnecting" })).toBeTruthy()
 
-    await pass(1000)
-    expect(connections[1].path).toBe("/api/logs/stream?after=7.99.abc")
-    await connections[1].send([line("after")], "7.120.def")
+    const retried = await nextRead()
+    expect(retried.path).toBe("/api/logs/tail?after=7.99.abc")
+    await retried.send([line("after")], "7.120.def")
     expect(screen.getByRole("img", { name: "Live" })).toBeTruthy()
     expect(screen.getByText("before")).toBeTruthy()
     expect(screen.getByText("after")).toBeTruthy()
   })
 
-  it("gives up on a connection that has gone silent", async () => {
+  it("gives up on a read that is never answered", async () => {
     await openPanel()
-    await connections[0].send([line("hello")], "1.10.a")
-    await pass(SILENCE_MS + 1000)
-    expect(connections[0].signal.aborted).toBe(true)
-    expect(connections).toHaveLength(2)
+    await pass(TIMEOUT_MS)
+    expect(reads[0].signal.aborted).toBe(true)
+    await pass(POLL_MS)
+    expect(reads).toHaveLength(2)
   })
 
-  it("closes the stream with the panel, and keeps it while only minimised", async () => {
+  it("leaves a gap between reads, however fast they are answered", async () => {
+    authFetch.mockReset().mockImplementation(async () => new Response(JSON.stringify({ lines: [], cursor: "1.1.a" })))
     await openPanel()
-    await connections[0].send([line("hello")], "1.10.a")
+    await pass(POLL_MS * 4)
+    expect(authFetch.mock.calls.length).toBeLessThanOrEqual(5)
+  })
+
+  it("stops reading with the panel, and carries on while only minimised", async () => {
+    await openPanel()
+    await reads[0].send([line("hello")], "1.10.a")
     fireEvent.click(screen.getByTitle("Minimize"))
-    expect(connections[0].signal.aborted).toBe(false)
+    const whileMinimised = await nextRead()
+    expect(reads).toHaveLength(2)
 
     fireEvent.click(screen.getByRole("button", { name: /Live Stream/ }))
     fireEvent.click(screen.getByTitle("Close"))
-    expect(connections[0].signal.aborted).toBe(true)
+    expect(whileMinimised.signal.aborted).toBe(true)
     await pass(60_000)
-    expect(connections).toHaveLength(1)
+    expect(reads).toHaveLength(2)
   })
 
   it("does not keep asking a gateway that refuses", async () => {
@@ -145,20 +160,20 @@ describe("the live log panel", () => {
     it("stays at the bottom while the reader is there", async () => {
       await openPanel()
       const box = scrollBox()
-      await connections[0].send(many(0, 10), "1.1.a")
+      await reads[0].send(many(0, 10), "1.1.a")
       expect(box.scrollTop).toBe(6 * ROW)
-      await connections[0].send(many(10, 5), "1.2.a")
+      await (await nextRead()).send(many(10, 5), "1.2.a")
       expect(box.scrollTop).toBe(11 * ROW)
     })
 
     it("does not move when the reader has scrolled up, even as old lines are dropped", async () => {
       await openPanel()
       const box = scrollBox()
-      await connections[0].send(many(0, 1000), "1.1.a")
+      await reads[0].send(many(0, 1000), "1.1.a")
       box.scrollTop = 500 * ROW
       fireEvent.scroll(box)
 
-      await connections[0].send(many(1000, 1), "1.2.a")
+      await (await nextRead()).send(many(1000, 1), "1.2.a")
       // One line fell off the top, so line 500 is one row higher, and still the first in view.
       expect(box.scrollTop).toBe(499 * ROW)
       fireEvent.click(screen.getByText("Scroll to bottom"))
@@ -172,7 +187,7 @@ describe("the live log panel west of UTC", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     process.env.TZ = "America/New_York"
-    connections = []
+    reads = []
     authFetch.mockReset().mockImplementation(serve)
   })
   afterEach(() => {
@@ -182,7 +197,7 @@ describe("the live log panel west of UTC", () => {
 
   it("shows the gateway's UTC lines at the reader's own time, and a zoneless line as written", async () => {
     await openPanel()
-    await connections[0].send(["2026-01-01 10:00:00 [INFO] a zoneless line", "2026-12-14T06:33:10.000Z [INFO] the gateway's own line"], "1.1.a")
+    await reads[0].send(["2026-01-01 10:00:00 [INFO] a zoneless line", "2026-12-14T06:33:10.000Z [INFO] the gateway's own line"], "1.1.a")
     expect(screen.getByText("01:33:10")).toBeTruthy()
     expect(screen.getByText("10:00:00")).toBeTruthy()
   })

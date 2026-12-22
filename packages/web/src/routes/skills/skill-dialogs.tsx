@@ -62,6 +62,8 @@ export function RemoveSkillDialog({ name, onClose }: SkillDialogProps) {
     onSuccess: () => {
       void navigate("/skills", { replace: true })
       queryClient.removeQueries({ queryKey: ["skill", name] })
+      // Gone from the list at once, not only when the list has been read again.
+      queryClient.setQueryData<{ name: string }[]>(["skills"], (held) => held?.filter((s) => s.name !== name))
       void queryClient.invalidateQueries({ queryKey: ["skills"] })
     },
   })
