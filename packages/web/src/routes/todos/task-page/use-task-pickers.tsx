@@ -12,6 +12,7 @@ import {
   type WorkItemLabelWire,
   type WorkItemStatusWire,
 } from "@/lib/api"
+import { TODO_WRITE_KEY } from "@/lib/query-keys"
 import { operatorSafeTodoError } from "@/lib/todos"
 import { deadlineLimit, shownDate, wireDate, type DatedTodo, type TodoDateField, type TodoDateValue } from "@/lib/todo-dates"
 import { useTimeZone } from "@/hooks/use-time-zone"
@@ -77,6 +78,18 @@ function dispatchPickerValue({ scheduledDispatch, workItem }: WorkItemDetailWire
 /** The picker's name: an armed Todo's Start date row is its dispatch time. */
 const pickerTitle = (key: PickerKey, detail: WorkItemDetailWire | undefined): string =>
   key === "start" && detail && armedAt(detail) ? PICKER_TITLE.dispatchLater : PICKER_TITLE[key]
+
+interface LabelChange {
+  todoId: string
+  label: WorkItemLabelWire
+  on: boolean
+}
+
+/** A Todo's labels with one put on or taken off, by name as the gateway lists them. */
+function withLabel(labels: WorkItemLabelWire[], label: WorkItemLabelWire, on: boolean): WorkItemLabelWire[] {
+  const others = labels.filter((entry) => entry.id !== label.id)
+  return on ? [...others, label].sort((a, b) => a.name.localeCompare(b.name)) : others
+}
 
 export function useTaskPickers({
   detail,
@@ -224,24 +237,25 @@ export function useTaskPickers({
   }, [id, qc, announce, dispatchLater, zone])
 
   // Only the label that changed is named, so one an agent puts on meanwhile is not dropped. The scope sends a Todo's
-  // changes in the order they were made: a label ticked and unticked ends unticked.
-  const labelsMutation = useMutation({
+  // changes in the order they were made: a label ticked and unticked ends unticked. A read that began before the last of
+  // them landed would take a later tick off the screen, so those in flight are dropped, the live lane waits behind
+  // TODO_WRITE_KEY, and only the last write to settle asks again.
+  const { mutate: changeLabel } = useMutation({
+    mutationKey: [...TODO_WRITE_KEY, "labels", id],
     scope: { id: `todo-labels:${id}` },
-    mutationFn: ({ todoId, label, on }: { todoId: string; label: WorkItemLabelWire; on: boolean }) =>
-      api.changeWorkItemLabels(todoId, on ? { add: [label.id] } : { remove: [label.id] }),
+    mutationFn: ({ todoId, label, on }: LabelChange) => api.changeWorkItemLabels(todoId, on ? { add: [label.id] } : { remove: [label.id] }),
+    onMutate: async ({ todoId, label, on }) => {
+      await qc.cancelQueries({ queryKey: ["work-item", todoId], exact: true })
+      qc.setQueryData<WorkItemDetailWire>(["work-item", todoId], (current) => current && { ...current, labels: withLabel(current.labels ?? [], label, on) })
+    },
     onError: (error) => announce(operatorSafeTodoError(error, "Couldn't update the labels")),
-    onSettled: (_data, _error, { todoId }) => void invalidateTodoCaches(qc, todoId),
+    onSettled: (_data, _error, { todoId }) => {
+      if (qc.isMutating({ mutationKey: [...TODO_WRITE_KEY, "labels", todoId] }) === 1) void invalidateTodoCaches(qc, todoId)
+    },
   })
-  const { mutate: changeLabel } = labelsMutation
   const commitLabel = useCallback<CommitLabel>((label, on) => {
-    if (!id) return
-    qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) => {
-      if (!current) return current
-      const others = (current.labels ?? []).filter((entry) => entry.id !== label.id)
-      return { ...current, labels: on ? [...others, label].sort((a, b) => a.name.localeCompare(b.name)) : others }
-    })
-    changeLabel({ todoId: id, label, on })
-  }, [id, qc, changeLabel])
+    if (id) changeLabel({ todoId: id, label, on })
+  }, [id, changeLabel])
 
   // ── Shell assembly ────────────────────────────────────────────────────────
 

@@ -6,13 +6,14 @@ import { PickerPopover } from "../picker-shell"
  * here: drawn at 600 in a window 768 tall, less whatever it has been moved. */
 
 let natural = 0
-let resized: () => void = () => {}
+/** Tells the popover its content changed size: only of what it asked to be told about. */
+let resized: () => void
 
 function layout() {
   vi.stubGlobal("ResizeObserver", class {
-    constructor(callback: () => void) { resized = callback }
-    observe() {}
-    disconnect() {}
+    constructor(private readonly callback: () => void) { resized = () => {} }
+    observe(target: Element) { resized = () => { if (target.isConnected) this.callback() } }
+    disconnect() { resized = () => {} }
   })
   vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => natural)
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {

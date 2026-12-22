@@ -301,7 +301,7 @@ export function PickerRow({
   checked?: boolean
   disabled?: boolean
   reason?: string
-  onSelect?: () => void
+  onSelect?: (event: React.MouseEvent) => void
   testId?: string
   trailing?: React.ReactNode
   sheet?: boolean
@@ -317,9 +317,9 @@ export function PickerRow({
       aria-pressed={role === "button" ? checked : undefined}
       aria-disabled={disabled || undefined}
       aria-description={disabled && reason ? reason : undefined}
-      onClick={() => {
+      onClick={(event) => {
         if (disabled) return
-        onSelect?.()
+        onSelect?.(event)
       }}
       className={`flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-[5px] text-left text-[13.5px] font-medium text-[var(--text-primary)] outline-none focus-visible:bg-[var(--fill-tertiary)] ${
         sheet ? "min-h-11" : "min-h-9"

@@ -306,14 +306,62 @@ describe("the other pickers", () => {
     fireEvent.change(await screen.findByTestId("label-search"), { target: { value: "Needs Design" } })
     fireEvent.click(await screen.findByRole("radio", { name: "Blue" }))
     const create = screen.getByRole("button", { name: 'Create "needs-design"' })
-    fireEvent.click(create)
-    fireEvent.click(create)
-    // The second click of a slower double click lands on the row the new label took.
-    fireEvent.click(await screen.findByRole("button", { name: "needs-design" }))
+    fireEvent.click(create, { detail: 1 })
+    fireEvent.click(create, { detail: 2 })
+    // The second click of a slower double click lands on the row that took Create's place.
+    fireEvent.click(await screen.findByRole("button", { name: "needs-design" }), { detail: 2 })
     await waitFor(() => expect(changeWorkItemLabels).toHaveBeenCalledWith("TSK-12", { add: ["lab_3"] }))
     expect(createLabel.mock.calls).toEqual([[{ name: "needs-design", color: "#0090FF" }]])
     expect(changeWorkItemLabels).toHaveBeenCalledTimes(1)
     expect(railLabels()).toContain("needs-design")
+    // A click of its own, however soon, is one.
+    fireEvent.click(screen.getByTestId("label-option-lab_2"), { detail: 1 })
+    await waitFor(() => expect(changeWorkItemLabels).toHaveBeenCalledWith("TSK-12", { add: ["lab_2"] }))
+  })
+
+  it("a name typed while another label is being created is kept, and can be created too", async () => {
+    servingLabels()
+    const answer = createLabel.getMockImplementation()!
+    const answers: (() => void)[] = []
+    createLabel.mockImplementation((label) => new Promise((resolve) => { answers.push(() => resolve(answer(label))) }))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-labels-add"))
+    const search = await screen.findByTestId<HTMLInputElement>("label-search")
+    await screen.findByTestId("label-option-lab_1")
+    for (const value of ["first", "second"]) {
+      fireEvent.change(search, { target: { value } })
+      fireEvent.keyDown(search, { key: "Enter" })
+    }
+    await waitFor(() => expect(answers).toHaveLength(2))
+    answers[0]!()
+    await waitFor(() => expect(railLabels()).toContain("first"))
+    expect(search.value).toBe("second")
+    answers[1]!()
+    await waitFor(() => expect(railLabels()).toContain("second"))
+    expect(search.value).toBe("")
+  })
+
+  it("a second label ticked while the first is being written stays ticked throughout", async () => {
+    servingLabels()
+    const write = changeWorkItemLabels.getMockImplementation()!
+    const writes: (() => void)[] = []
+    changeWorkItemLabels.mockImplementation((id, change) => new Promise((resolve) => { writes.push(() => resolve(write(id, change))) }))
+    renderTask()
+    fireEvent.click(await screen.findByTestId("rail-labels-add"))
+    fireEvent.click(await screen.findByTestId("label-option-lab_1"))
+    fireEvent.click(screen.getByTestId("label-option-lab_2"))
+    const ticked = () => screen.getByTestId("label-option-lab_2").getAttribute("aria-pressed")
+    await waitFor(() => expect(ticked()).toBe("true"))
+    const reads = getWorkItem.mock.calls.length
+    writes[0]!()
+    // The second write is sent once the first has settled, and nothing has been read in between.
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(getWorkItem.mock.calls.length).toBe(reads)
+    expect(ticked()).toBe("true")
+    writes[1]!()
+    await waitFor(() => expect(getWorkItem.mock.calls.length).toBeGreaterThan(reads))
+    expect(railLabels()).toContain("store")
+    expect(railLabels()).toContain("infra")
   })
 
   it("a refused creation says why, attaches nothing and can be tried again", async () => {

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type RefObject } from "react"
+import { useId, useRef, useState, type MouseEvent, type RefObject } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError, type WorkItemLabelWire } from "@/lib/api"
 import { useDepartmentName } from "@/hooks/use-department-name"
@@ -6,7 +6,7 @@ import { useMember } from "@/hooks/use-principal"
 import { useLabelRegistry } from "../use-todos"
 import type { PickerContentProps } from "./picker-contents"
 import { PickerNote, PickerRow } from "./picker-shell"
-import { LABEL_COLORS, labelChoices } from "./label-names"
+import { LABEL_COLORS, labelChoices, normalizedLabelName } from "./label-names"
 
 /* The labels picker: a multi-select over the shared registry that stays open while labels are ticked, and the one place in the
  * app a label is made. Typing a name no label has offers to create it. Creating is the operator's here, as it is the
@@ -17,44 +17,54 @@ export type CommitLabel = (label: WorkItemLabelWire, on: boolean) => void
 
 const REGISTRY_KEY = ["labels"]
 
-/** How long after a label is created a press on a row counts as the tail of the press that created it. The list closes up
- *  when the Create row goes, so the second click of a double click lands on a label and would take it off again. */
-const CREATE_TAIL_MS = 500
-
 function LabelDot({ color }: { color: string | null }) {
   return <span className="mx-1 size-[7px] flex-none rounded-full" style={{ background: color ?? "var(--text-quaternary)" }} />
 }
 
-/** Creates a label once, puts it in the registry every picker and the board's filter read, and attaches it through the `commit`
- *  it was asked with: the page may be on another Todo by the time the gateway answers. */
-function useCreateLabel(onCreated: () => void) {
+interface CreateRequest {
+  name: string
+  color: string | null
+  commit: CommitLabel
+}
+
+/** The gateway's own words for a refusal; a dropped connection has none worth showing. */
+const createError = (name: string, error: Error): string =>
+  `Couldn't create "${name}": ${error instanceof ApiError ? error.message : "try again."}`
+
+/** Creates labels, each name once at a time, puts them in the registry every picker and the board's filter read, and attaches
+ *  each through the `commit` it was asked with: the page may be on another Todo by the time the gateway answers. */
+function useCreateLabel(onCreated: (name: string) => void) {
   const qc = useQueryClient()
-  const inFlight = useRef(false)
-  const createdAt = useRef(Number.NEGATIVE_INFINITY)
-  const mutation = useMutation({
-    mutationFn: ({ name, color }: { name: string; color: string | null; commit: CommitLabel }) => api.createLabel({ name, color }),
-    onSuccess: ({ label }, { commit }) => {
-      createdAt.current = performance.now()
+  // The set that guards is the ref: two presses can both arrive before the state has been drawn.
+  const inFlight = useRef(new Set<string>())
+  const [creating, setCreating] = useState<ReadonlySet<string>>(new Set())
+  const [error, setError] = useState<string | null>(null)
+  const { mutateAsync } = useMutation({
+    mutationFn: ({ name, color }: CreateRequest) => api.createLabel({ name, color }),
+    onSuccess: ({ label }, { name, commit }) => {
       qc.setQueryData<WorkItemLabelWire[]>(REGISTRY_KEY, (current = []) =>
         current.some((entry) => entry.id === label.id) ? current : [...current, label].sort((a, b) => a.name.localeCompare(b.name)))
       void qc.invalidateQueries({ queryKey: REGISTRY_KEY })
       commit(label, true)
-      onCreated()
+      onCreated(name)
     },
-    onSettled: () => { inFlight.current = false },
+    onError: (cause, { name }) => setError(createError(name, cause)),
+    onSettled: (_data, _error, { name }) => {
+      inFlight.current.delete(name)
+      setCreating(new Set(inFlight.current))
+    },
   })
-  return {
-    pending: mutation.isPending,
-    error: mutation.error,
-    clearError: () => { if (mutation.isError) mutation.reset() },
-    justCreated: () => performance.now() - createdAt.current < CREATE_TAIL_MS,
-    // The ref, not `isPending`: two presses can both arrive before the pending state has been drawn.
-    create: (request: { name: string; color: string | null; commit: CommitLabel }) => {
-      if (inFlight.current) return
-      inFlight.current = true
-      mutation.mutate(request)
-    },
+  /** The creation, or undefined when that name is already being created. */
+  const create = (request: CreateRequest): Promise<unknown> | undefined => {
+    if (inFlight.current.has(request.name)) return undefined
+    inFlight.current.add(request.name)
+    setCreating(new Set(inFlight.current))
+    setError(null)
+    const creation = mutateAsync(request)
+    creation.catch(() => {}) // `error` says it
+    return creation
   }
+  return { create, creating, error, clearError: () => setError(null) }
 }
 
 function LabelColors({ value, onChange }: { value: string | null; onChange: (color: string | null) => void }) {
@@ -132,7 +142,7 @@ function LabelRows({ labels, selected, sheet, listRef, onToggle }: {
   selected: ReadonlySet<string>
   sheet?: boolean
   listRef: RefObject<HTMLDivElement | null>
-  onToggle: (label: WorkItemLabelWire) => void
+  onToggle: (label: WorkItemLabelWire, event: MouseEvent) => void
 }) {
   const departmentName = useDepartmentName()
   return (
@@ -146,7 +156,7 @@ function LabelRows({ labels, selected, sheet, listRef, onToggle }: {
           label={label.name}
           sub={label.department ? departmentName(label.department) : undefined}
           checked={selected.has(label.id)}
-          onSelect={() => onToggle(label)}
+          onSelect={(event) => onToggle(label, event)}
           testId={`label-option-${label.id}`}
         />
       ))}
@@ -154,18 +164,34 @@ function LabelRows({ labels, selected, sheet, listRef, onToggle }: {
   )
 }
 
-/** The gateway's own words for a refusal; a dropped connection has none worth showing. */
-const createError = (error: Error): string =>
-  error instanceof ApiError ? `Couldn't create the label: ${error.message}` : "Couldn't create the label. Try again."
+/** Tells the second click of a double click on Create from a click of its own. The Create row goes once the label is made, so
+ *  that second click lands on whichever label took its place, and would tick or untick it. */
+function useCreatePress() {
+  const pressed = useRef(false)
+  return {
+    begin: () => { pressed.current = true },
+    isTail: (event: MouseEvent) => {
+      if (event.detail <= 1) pressed.current = false
+      return pressed.current
+    },
+  }
+}
 
-export function LabelsPickerContent({ detail, commit, sheet }: Omit<PickerContentProps, "onDone"> & { commit: CommitLabel }) {
+export function LabelsPickerContent({ detail, commit, sheet, onCreating }: Omit<PickerContentProps, "onDone"> & {
+  commit: CommitLabel
+  /** Told of each creation as it starts, for a form that must not be sent before it ends. */
+  onCreating?: (creation: Promise<unknown>) => void
+}) {
   const canCreate = useMember() === null
   const registry = useLabelRegistry()
   const [query, setQuery] = useState("")
   const [color, setColor] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const creation = useCreateLabel(() => {
+  const press = useCreatePress()
+  const { create: start, creating, error, clearError } = useCreateLabel((created) => {
+    // What was typed while the gateway was answering is the next label, not this one.
+    if (normalizedLabelName(inputRef.current?.value ?? "") !== created) return
     setQuery("")
     setColor(null)
     inputRef.current?.focus()
@@ -173,9 +199,12 @@ export function LabelsPickerContent({ detail, commit, sheet }: Omit<PickerConten
   const { shown, exact, name, offerCreate, note } = labelChoices({ labels: registry.data, query, canCreate })
   const selected = new Set((detail.labels ?? []).map((label) => label.id))
 
-  const create = () => creation.create({ name, color, commit })
-  const toggle = (label: WorkItemLabelWire) => {
-    if (!creation.justCreated()) commit(label, !selected.has(label.id))
+  const create = () => {
+    const creation = start({ name, color, commit })
+    if (creation) onCreating?.(creation)
+  }
+  const toggle = (label: WorkItemLabelWire, event: MouseEvent) => {
+    if (!press.isTail(event)) commit(label, !selected.has(label.id))
   }
   // Enter never makes a label while others still match: a label cannot be deleted in the app, and a half-typed name is not one.
   const enter = () => {
@@ -189,12 +218,12 @@ export function LabelsPickerContent({ detail, commit, sheet }: Omit<PickerConten
   return (
     <>
       <LabelSearch inputRef={inputRef} value={query} canCreate={canCreate} onEnter={enter}
-        onChange={(value) => { creation.clearError(); setQuery(value) }} />
+        onChange={(value) => { clearError(); setQuery(value) }} />
       <LabelRows labels={shown} selected={selected} sheet={sheet} listRef={listRef} onToggle={toggle} />
       {registry.isError && <PickerNote>Couldn't load the labels.</PickerNote>}
       {note && <PickerNote>{note}</PickerNote>}
-      {offerCreate && <CreateLabelRow name={name} color={color} setColor={setColor} pending={creation.pending} sheet={sheet} onCreate={create} />}
-      {creation.error && <p role="alert" data-testid="label-create-error" className="px-2.5 pb-1 text-[12px] leading-snug text-[var(--danger)]">{createError(creation.error)}</p>}
+      {offerCreate && <CreateLabelRow name={name} color={color} setColor={setColor} pending={creating.has(name)} sheet={sheet} onCreate={() => { press.begin(); create() }} />}
+      {error && <p role="alert" data-testid="label-create-error" className="px-2.5 pb-1 text-[12px] leading-snug text-[var(--danger)]">{error}</p>}
     </>
   )
 }
