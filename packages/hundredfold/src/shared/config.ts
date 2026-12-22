@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import yaml from "js-yaml";
 import { CONFIG_PATH } from "./paths.js";
+import { parseConfigYaml } from "./config-yaml.js";
 import { applyLegacyFallbackMigration, validateEngineFallbackChains, validateEngineFallbackModelMaps } from "./engine-fallback.js";
 import { validateClaudeAccounts } from "./claude-accounts-config.js";
 import { warnDuplicates, type DuplicateTolerance } from "./fallback-chain-load.js";
@@ -156,7 +157,7 @@ export function loadConfig(): HundredfoldConfig {
 export function parseConfig(raw: string): HundredfoldConfig {
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = parseConfigYaml(raw);
   } catch (err) {
     throw new Error(`Invalid YAML in ${CONFIG_PATH}: ${(err as Error).message}`);
   }

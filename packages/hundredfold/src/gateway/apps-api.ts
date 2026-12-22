@@ -17,7 +17,7 @@ import { readAppsConfig, writeAppEnabled, writeAppSettings } from "./apps-config
 import { sendSharedKey, writeSharedKey } from "./apps-shared-api.js";
 import { sendCall, sendCalls, sendRotated, sendWebhooks } from "./apps-webhooks-api.js";
 import { readJsonBody } from "./http-helpers.js";
-import { badRequest, json, matchRoute, notFound, serverError, type ParsedRoute } from "./route-helpers.js";
+import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { CallerIdentity } from "./session-comm-guards.js";
 import type { ApiContext } from "./api.js";
 
@@ -142,7 +142,8 @@ const setEnabled: Handler = async ({ req, res, params, runtime, deps }) => {
   const id = params.id!;
   // Nothing installed under the id is a 404, so config.yaml never gathers decisions about apps that do not exist.
   if (!(await loadApp(id, runtime.appsDir))) return notFound(res);
-  if (!writeAppEnabled(id, enabled)) return serverError(res, "config.yaml could not be read as a config object; refusing to rewrite it");
+  const refusal = writeAppEnabled(id, enabled);
+  if (refusal) return json(res, { error: refusal.error }, refusal.status);
   deps.context.reloadConfig?.();
   await runtime.decided(id, enabled);
   logger.info(`App "${id}" ${enabled ? "enabled" : "disabled"}`);
@@ -254,7 +255,8 @@ const writeSettings: Handler = async (request) => {
   const id = state.app.id;
   const saved = saveSettings(settingsSchema(state) ?? {}, appSettings(id, { apps: readAppsConfig() }), values);
   if (!saved.ok) return json(request.res, { error: saved.error, key: saved.key }, 400);
-  if (!writeAppSettings(id, saved.stored)) return serverError(request.res, "config.yaml could not be read as a config object; refusing to rewrite it");
+  const refusal = writeAppSettings(id, saved.stored);
+  if (refusal) return json(request.res, { error: refusal.error }, refusal.status);
   request.deps.context.reloadConfig?.();
   json(request.res, settingsReply(state, saved.stored));
 };
