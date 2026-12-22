@@ -40,33 +40,8 @@ export function ParentRailRow({ detail }: { detail: WorkItemDetailWire }) {
   const rootId = item.rootId ?? item.id
   const mobile = useIsTaskMobile()
   const [open, setOpen] = useState(false)
-  const move = useReparentWorkItem()
-  // The same tree the page reads for its breadcrumb, so the title and the sub-tasks cost no request of their own.
-  const tree = useQuery({
-    queryKey: ["work-item-tree", rootId],
-    queryFn: () => api.getWorkItemTree(rootId),
-    staleTime: 10_000,
-  })
-  const root = tree.data?.tree.root
-  const below = idsBelow(nodeOf(root, item.id))
-  const { reset } = move
-
-  const close = () => {
-    reset()
-    setOpen(false)
-  }
-  const choose = (next: string | null) => move.mutate({ id: item.id, parentId: next }, { onSuccess: close })
-  const content = (
-    <ParentPicker
-      itemId={item.id}
-      parentId={parentId}
-      below={below}
-      pending={move.isPending}
-      error={move.isError ? reparentErrorMessage(move.error, "Couldn't move the Todo") : null}
-      sheet={mobile}
-      onChoose={choose}
-    />
-  )
+  const root = useRootTree(rootId)
+  const close = () => setOpen(false)
 
   return (
     <div className="relative">
@@ -74,8 +49,46 @@ export function ParentRailRow({ detail }: { detail: WorkItemDetailWire }) {
         <CornerDownRight size={14} aria-hidden className="flex-none text-[var(--text-quaternary)]" />
         <ParentValue parentId={parentId} root={root} />
       </RailRow>
-      {open && <ParentShell mobile={mobile} onClose={close}>{content}</ParentShell>}
+      {open && (
+        <ParentShell mobile={mobile} onClose={close}>
+          <ParentMover itemId={item.id} parentId={parentId} rootId={rootId} sheet={mobile} onMoved={close} />
+        </ParentShell>
+      )}
     </div>
+  )
+}
+
+/** The same tree the Todo page reads for its breadcrumb, so a title and the sub-tasks cost no request of their own there. */
+function useRootTree(rootId: string): WorkItemTreeNodeWire | undefined {
+  const tree = useQuery({
+    queryKey: ["work-item-tree", rootId],
+    queryFn: () => api.getWorkItemTree(rootId),
+    staleTime: 10_000,
+  })
+  return tree.data?.tree.root
+}
+
+/** The picker wired to the move, for whatever shell holds it: the rail's Parent row and a board card's parent chip.
+ *  A refusal lives as long as this is mounted, so closing the shell forgets it. */
+export function ParentMover({ itemId, parentId, rootId, sheet, onMoved }: {
+  itemId: string
+  parentId: string | null
+  rootId: string
+  sheet: boolean
+  onMoved: () => void
+}) {
+  const move = useReparentWorkItem()
+  const below = idsBelow(nodeOf(useRootTree(rootId), itemId))
+  return (
+    <ParentPicker
+      itemId={itemId}
+      parentId={parentId}
+      below={below}
+      pending={move.isPending}
+      error={move.isError ? reparentErrorMessage(move.error, "Couldn't move the Todo") : null}
+      sheet={sheet}
+      onChoose={(next) => move.mutate({ id: itemId, parentId: next }, { onSuccess: onMoved })}
+    />
   )
 }
 

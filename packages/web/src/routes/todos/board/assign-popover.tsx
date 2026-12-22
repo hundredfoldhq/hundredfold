@@ -14,7 +14,7 @@ import { asDetail, type CardAssign } from "./assign-menu"
 
 /** The popover is fixed where the circle was when it was pressed, so a scroll anywhere outside it (the column, the board, the page) leaves
  *  it floating over other cards: it closes instead. Scrolling inside the picker's own list is its own. */
-function useCloseOnOuterScroll(ref: React.RefObject<HTMLElement | null>, onClose: () => void, enabled: boolean) {
+export function useCloseOnOuterScroll(ref: React.RefObject<HTMLElement | null>, onClose: () => void, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return
     const onScroll = (event: Event) => {
