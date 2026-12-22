@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { SHARED_KEY, sharedStoreFor, type SharedItem, type SharedStore } from '../shared-store'
+import { SHARED_KEY, sharedStoreFor, type SharedEntry, type SharedItem, type SharedStore } from '../shared-store'
 
 /**
  * `shared.value`, `shared.list`, `shared.map` and `useShared` in the page (contract section 4). A handle names a key of
@@ -29,8 +29,8 @@ function checkKey(key: string): void {
   }
 }
 
-const READERS: Record<HandleMeta['kind'], (entry: { kind: string; value: unknown } | undefined, meta: HandleMeta) => unknown> = {
-  value: (entry, meta) => (entry && entry.kind === 'value' ? entry.value : meta.initial),
+const READERS: Record<HandleMeta['kind'], (entry: SharedEntry | undefined, meta: HandleMeta) => unknown> = {
+  value: (entry, meta) => (entry && entry.kind === 'value' && !entry.unset ? entry.value : meta.initial),
   list: (entry) => (entry && entry.kind === 'list' && Array.isArray(entry.value) ? entry.value : EMPTY_LIST),
   map: (entry) => (entry && entry.kind === 'map' && entry.value && typeof entry.value === 'object' ? entry.value : EMPTY_MAP),
 }

@@ -134,7 +134,7 @@ describe("the socket", () => {
   it("sends a snapshot, then every change from a worker or a page to every client within a second", async () => {
     const [first, second] = [await connect(), await connect("pantry", {}, origin)];
     const snapshot = await first.frame(1);
-    expect(snapshot).toEqual({ type: "snapshot", version: 0, data: { steps: { kind: "list", value: [] }, freezer: { kind: "map", value: {} }, session: { kind: "value", value: { startedAt: null } } } });
+    expect(snapshot).toEqual({ type: "snapshot", version: 0, data: { steps: { kind: "list", value: [] }, freezer: { kind: "map", value: {} }, session: { kind: "value", value: { startedAt: null }, unset: true } } });
     expect(await second.frame(1)).toEqual(snapshot);
 
     const added = await request("POST", "/api/apps/pantry/call/add", { title: "from the worker" });
@@ -185,7 +185,7 @@ describe("the socket", () => {
     await client.frame(1);
     expect((await request("DELETE", "/api/apps/cleared/data")).status).toBe(204);
     await expect(client.closed).resolves.toBe(1012);
-    expect(await (await connect("cleared")).frame(1)).toEqual({ type: "snapshot", version: 0, data: { steps: { kind: "list", value: [] }, freezer: { kind: "map", value: {} }, session: { kind: "value", value: { startedAt: null } } } });
+    expect(await (await connect("cleared")).frame(1)).toEqual({ type: "snapshot", version: 0, data: { steps: { kind: "list", value: [] }, freezer: { kind: "map", value: {} }, session: { kind: "value", value: { startedAt: null }, unset: true } } });
   });
 
   it("closes when the app is turned off", async () => {

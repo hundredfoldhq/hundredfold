@@ -132,3 +132,29 @@ test('a write from the page reads back at once, and reaches another tab', async 
   await writer.context().close()
   await reader.context().close()
 })
+
+const MENU = (initial: string, body: string) => `import { React, shared, useShared } from '@hundredfold/app'
+
+export const meta = { name: 'Menu' }
+export const menu = shared.value('menu', ${initial})
+
+export default function Menu() {
+  const now = useShared(menu)
+  return <p data-testid="menu">{${body}}</p>
+}
+`
+
+test('an edit to the initial value of data never written reaches a page that is open', async ({ browser }) => {
+  const file = path.join(instanceHome(), 'apps', 'menu', 'app.tsx')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, MENU('{ day: 1 }', '`day ${now.day}`'))
+  const page = watch(await open(browser, DESKTOP, '/'))
+  await expect.poll(() => enable(page, 'menu'), { timeout: 20_000 }).toBe(200)
+  await page.goto('/apps/menu')
+  await expect(page.getByTestId('menu')).toHaveText('day 1')
+  await mark(page)
+  fs.writeFileSync(file, MENU("{ day: 1, meals: ['soup'] }", "now.meals.join(', ')"))
+  await expect(page.getByTestId('menu')).toHaveText('soup', { timeout: 15_000 })
+  expect(await sameDocument(page)).toBe(true)
+  await page.context().close()
+})

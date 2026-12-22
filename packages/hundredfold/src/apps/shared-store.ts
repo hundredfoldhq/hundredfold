@@ -111,17 +111,19 @@ export class SharedStore {
     return app;
   }
 
-  private dataFor(appId: string, key: string, data: KeyData): SharedData {
+  private dataFor(appId: string, key: string, data: KeyData): SharedSnapshot["data"][string] {
     const read = dataOf(data.copy);
-    const initial = this.declared.get(appId)?.keys.get(key)?.initial;
-    return read.kind === "value" && !data.sizes.has("") ? { kind: "value", value: initial ?? null } : read;
+    if (read.kind !== "value" || data.sizes.has("")) return read;
+    return { kind: "value", value: this.declared.get(appId)?.keys.get(key)?.initial ?? null, unset: true };
   }
 
   /** One key: a declared one, or one still stored from code that declared it once. */
   read(appId: string, key: string): (SharedData & { key: string; version: number }) | null {
     const app = this.app(appId);
     const data = app.keys.get(key);
-    return data ? { key, ...this.dataFor(appId, key, data), version: app.version } : null;
+    if (!data) return null;
+    const { kind, value } = this.dataFor(appId, key, data);
+    return { key, kind, value, version: app.version };
   }
 
   /** Every key, or with `declaredOnly` those the app's code can reach. */

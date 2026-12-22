@@ -247,6 +247,17 @@ describe('shared handles and useShared', () => {
     expect(freezer.entries()).toEqual([['stew', { portions: 3 }]])
   })
 
+  it('reads a value never written as its own initial value, whatever older code gave the snapshot, until it is written', () => {
+    const { shared, store, sockets, snapshot } = bound()
+    store.acquire()
+    snapshot(sockets[0]!, 0, { session: { kind: 'value', value: { a: 1 }, unset: true } })
+    const session = shared.value<object | null>('session', { a: 1, meals: [] })
+    expect(session.get()).toEqual({ a: 1, meals: [] })
+    expect(session.get()).toBe(session.get())
+    sockets[0]!.send({ key: 'session', op: 'set', value: null, version: 1 })
+    expect(session.get()).toBeNull()
+  })
+
   it('re-renders a component when any writer changes the data, and not otherwise', () => {
     const { shared, store, sockets, snapshot } = bound()
     const steps = shared.list<{ title: string }>('steps')

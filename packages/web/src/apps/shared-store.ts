@@ -17,6 +17,8 @@ export type SharedItem = Record<string, unknown> & { id: string; updatedAt: numb
 export interface SharedEntry {
   kind: SharedKind
   value: unknown
+  /** A value never written: it reads as the initial value of the code that asks, which may be newer than the snapshot. */
+  unset?: boolean
 }
 
 export type SharedOp =
@@ -240,9 +242,9 @@ export class SharedStore {
     if (typeof frame.version !== 'number' || !frame.data || typeof frame.data !== 'object') return
     const known = (entry: { kind?: unknown }) => entry && (entry.kind === 'value' || entry.kind === 'list' || entry.kind === 'map')
     this.entries = Object.fromEntries(
-      Object.entries(frame.data as Record<string, { kind?: unknown; value?: unknown }>)
+      Object.entries(frame.data as Record<string, { kind?: unknown; value?: unknown; unset?: unknown }>)
         .filter(([, entry]) => known(entry))
-        .map(([key, entry]) => [key, { kind: entry.kind as SharedKind, value: entry.value }]),
+        .map(([key, entry]) => [key, { kind: entry.kind as SharedKind, value: entry.value, ...(entry.unset === true ? { unset: true } : {}) }]),
     )
     this.version = frame.version
     this.snapshotSeen = true

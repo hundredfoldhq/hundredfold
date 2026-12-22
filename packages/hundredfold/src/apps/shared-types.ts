@@ -35,7 +35,8 @@ export interface SharedData {
 
 export interface SharedSnapshot {
   version: number;
-  data: Record<string, SharedData>;
+  /** `unset`: a value never written, which reads as the initial value of the code that asks. */
+  data: Record<string, SharedData & { unset?: true }>;
 }
 
 /** What a write answers: the version it left the app at, and the item for `push` and `update`. */

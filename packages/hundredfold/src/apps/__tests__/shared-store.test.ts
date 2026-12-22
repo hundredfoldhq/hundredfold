@@ -267,6 +267,6 @@ describe("an app's data let go", () => {
     expect(resets).toBe(1);
     for (const table of ["app_shared", "app_shared_items", "app_shared_version"]) expect(initDb().prepare(`SELECT COUNT(*) FROM ${table} WHERE app_id = ?`).pluck().get(app)).toBe(0);
     store.declare(app, KEYS);
-    expect(store.snapshot(app)).toEqual({ version: 0, data: { steps: { kind: "list", value: [] }, freezer: { kind: "map", value: {} }, session: { kind: "value", value: { startedAt: null } } } });
+    expect(store.snapshot(app)).toEqual({ version: 0, data: { steps: { kind: "list", value: [] }, freezer: { kind: "map", value: {} }, session: { kind: "value", value: { startedAt: null }, unset: true } } });
   });
 });
