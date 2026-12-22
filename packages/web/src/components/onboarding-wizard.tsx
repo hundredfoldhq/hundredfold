@@ -11,12 +11,16 @@ import {
   ArrowLeft,
   ArrowRight,
   Rocket,
+  X,
 } from "@/components/ui/icon"
+import { useQueryClient } from "@tanstack/react-query"
 import { useSettings } from "@/routes/settings-provider"
 import { useTheme } from "@/routes/providers"
 import { THEMES } from "@/lib/themes"
 import { engineDisplayName } from "@/lib/engine-names"
-import { api, type EnginesResponse, type ModelInfo } from "@/lib/api"
+import { api, type EnginesResponse, type ModelInfo, type OnboardingStatus } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
+import { changedNames, choiceDiffers, savedNames, useRevertibleLook } from "@/components/onboarding-rerun"
 import { useModelRegistry, engineList, effortLevelsFor, defaultEffort } from "@/hooks/use-model-registry"
 import { buildNewSessionParams } from "@/components/chat/new-chat-helpers"
 import { resolveTodoIdPrefix } from "@/lib/todo-id"
@@ -48,6 +52,11 @@ function defaultChoiceFor(registry: EnginesResponse, engine: string): EngineChoi
   const model = entry.defaultModel ?? entry.models[0]?.id
   return { engine, model, effortLevel: defaultEffort(effortLevelsFor(registry, engine, model)) }
 }
+
+const LANGUAGES = [
+  "English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
+  "Russian", "Chinese", "Japanese", "Korean", "Arabic", "Hindi", "Bulgarian",
+]
 
 // ---------------------------------------------------------------------------
 // Accent color presets
@@ -97,7 +106,8 @@ const CLAUDE_EYEBROW: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 interface OnboardingWizardProps {
-  forceOpen?: boolean
+  /** The saved setup, to run the wizard again on an instance that has one. */
+  saved?: OnboardingStatus
   initialVisible?: boolean
   onClose?: () => void
 }
@@ -106,7 +116,7 @@ interface OnboardingWizardProps {
 const OPTION = (active: boolean) =>
   active ? "bg-[var(--accent-fill)] border-[var(--accent)]" : "bg-surface-secondary border-[var(--separator)] hover:bg-surface-tertiary"
 
-export function OnboardingWizard({ forceOpen, initialVisible, onClose }: OnboardingWizardProps) {
+export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingWizardProps) {
   const {
     settings,
     setCompanyName,
@@ -118,8 +128,12 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   const { theme, setTheme } = useTheme()
   const navigate = useNavigate()
   const location = useLocation()
+  const queryClient = useQueryClient()
+  const keepLook = useRevertibleLook(Boolean(saved), { theme, accentColor: settings.accentColor, setTheme, setAccentColor })
+  // What was saved when the wizard opened: a later refetch must not change what counts as edited.
+  const [before] = useState(() => (saved ? savedNames(saved) : undefined))
 
-  const [visible, setVisible] = useState(false)
+  const [visible, setVisible] = useState(Boolean(saved))
   /** True while the branded loading bridge is covering the chat-route mount. */
   const [launching, setLaunching] = useState(false)
   /**
@@ -131,11 +145,11 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   const [, setDirection] = useState<"forward" | "back">("forward")
 
   // Local input values
-  const [localCompany, setLocalCompany] = useState("")
-  const [localCompanyPrefix, setLocalCompanyPrefix] = useState("")
-  const [localName, setLocalName] = useState("")
-  const [localOperator, setLocalOperator] = useState("")
-  const [localLanguage, setLocalLanguage] = useState(settings.language ?? "English")
+  const [localCompany, setLocalCompany] = useState(before?.companyName ?? "")
+  const [localCompanyPrefix, setLocalCompanyPrefix] = useState(before?.companyPrefix ?? "")
+  const [localName, setLocalName] = useState(before?.portalName ?? "")
+  const [localOperator, setLocalOperator] = useState(before?.operatorName ?? "")
+  const [localLanguage, setLocalLanguage] = useState(before?.language ?? settings.language ?? "English")
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const { data: enginesData, isLoading: enginesLoading } = useModelRegistry()
@@ -153,11 +167,16 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   const seed = firstMessage(starterTeams.filter((team) => team.installed || team.id === chosenTeam).map((team) => team.name))
 
   const TOTAL_STEPS = 6
-  const todoPrefixPreview = resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
+  // A saved company name and prefix that are left alone are not validated again: they are not sent.
+  const identityKept = before !== undefined && localCompany === before.companyName && localCompanyPrefix === before.companyPrefix
+  const todoPrefixPreview = identityKept
+    ? saved?.todoPrefix
+    : resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
 
   // First-run detection — check server-side flag, not just localStorage
   useEffect(() => {
-    if (forceOpen || initialVisible) {
+    if (saved) return
+    if (initialVisible) {
       setLocalCompany(settings.companyName ?? "")
       setLocalName(settings.portalName ?? "")
       setLocalOperator(settings.operatorName ?? "")
@@ -181,7 +200,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
         setVisible(true)
       }
     })
-  }, [forceOpen, initialVisible])
+  }, [saved, initialVisible])
 
   // Whatever the person has not picked follows the registry's default: just after the gateway starts the
   // registry still holds placeholders, and what is chosen here is saved.
@@ -216,14 +235,55 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
     return () => cancelAnimationFrame(rafId)
   }, [launching, launchingSessionId, location.search, onClose])
 
-  const handleNext = useCallback(async () => {
-    // Commit name/operator/language on step 0
-    if (step === 0) {
-      setCompanyName(localCompany || null)
-      setPortalName(localName || null)
-      setOperatorName(localOperator || null)
-      setLanguage(localLanguage || "English")
+  /** Keeps this browser's copy of the names in step with what is typed. */
+  const commitNames = useCallback(() => {
+    setCompanyName(localCompany || null)
+    setPortalName(localName || null)
+    setOperatorName(localOperator || null)
+    setLanguage(localLanguage || "English")
+  }, [localCompany, localName, localOperator, localLanguage, setCompanyName, setPortalName, setOperatorName, setLanguage])
+
+  /** Saves the wizard. Run again on a set-up instance, only what changed is sent, and nothing if nothing did. */
+  const save = useCallback(async () => {
+    const chosen = { engine: engineChoice.engine, model: engineChoice.model, effortLevel: engineChoice.effortLevel }
+    if (!before) {
+      await api.completeOnboarding({
+        companyName: localCompany || undefined,
+        companyPrefix: localCompanyPrefix || undefined,
+        portalName: localName || undefined,
+        operatorName: localOperator || undefined,
+        language: localLanguage || undefined,
+        ...chosen,
+        team: chosenTeam,
+      })
+      localStorage.setItem("hundredfold-onboarded", "true")
+      return chosen
     }
+    const engineChanged = picked !== "nothing" && choiceDiffers(enginesData, engineChoice)
+    const changes = {
+      ...changedNames(before, {
+        companyName: localCompany,
+        companyPrefix: localCompanyPrefix,
+        portalName: localName,
+        operatorName: localOperator,
+        language: localLanguage,
+      }),
+      ...(engineChanged ? chosen : {}),
+      team: chosenTeam,
+    }
+    if (!saved?.onboarded || Object.values(changes).some((value) => value !== undefined)) {
+      await api.completeOnboarding(changes)
+      commitNames()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.onboarding })
+    }
+    keepLook()
+    // An unchanged engine is left to the gateway's own defaults, effort included.
+    return engineChanged ? chosen : {}
+  }, [before, saved?.onboarded, localCompany, localCompanyPrefix, localName, localOperator, localLanguage, engineChoice, picked, enginesData, chosenTeam, commitNames, queryClient, keepLook])
+
+  const handleNext = useCallback(async () => {
+    // Commit name/operator/language on step 0. Run again, nothing is kept until the end.
+    if (step === 0 && !before) commitNames()
 
     if (step < TOTAL_STEPS - 1) {
       setDirection("forward")
@@ -236,20 +296,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
       setSubmitting(true)
       setSubmitError(null)
       try {
-        await api.completeOnboarding({
-          companyName: localCompany || undefined,
-          companyPrefix: localCompanyPrefix || undefined,
-          portalName: localName || undefined,
-          operatorName: localOperator || undefined,
-          language: localLanguage || undefined,
-          engine: engineChoice.engine,
-          model: engineChoice.model,
-          effortLevel: engineChoice.effortLevel,
-          team: chosenTeam,
-        })
-        if (!forceOpen) {
-          localStorage.setItem("hundredfold-onboarded", "true")
-        }
+        const choice = await save()
         // Create the COO session, then show the branded loading bridge while
         // the chat route mounts (so there is never a blank screen).
         let launchSessionId: string | undefined
@@ -257,9 +304,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
           const params = buildNewSessionParams({
             message: seed,
             selectedEmployee: null,
-            engine: engineChoice.engine,
-            model: engineChoice.model,
-            effortLevel: engineChoice.effortLevel,
+            ...choice,
           })
           const session = (await api.createSession(params)) as { id?: string }
           launchSessionId = session?.id
@@ -281,8 +326,14 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
           // The dismiss effect above watches for ?session= to be cleared from the
           // URL (ChatPage's deep-link effect calls handleSelect + setSearchParams
           // in the same batch), then drops the overlay via requestAnimationFrame.
-          setLaunchingSessionId(launchSessionId)
-          setLaunching(true)
+          if (before) {
+            // Run again, the wizard may sit over a tab, whose location never shows the new chat:
+            // nothing would take a loading bridge down.
+            onClose?.()
+          } else {
+            setLaunchingSessionId(launchSessionId)
+            setLaunching(true)
+          }
           navigate(`/?session=${launchSessionId}`)
         } else {
           // createSession failed — close wizard and fall back to home.
@@ -296,23 +347,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
         setSubmitting(false)
       }
     }
-  }, [
-    step,
-    localCompany,
-    localName,
-    localOperator,
-    localLanguage,
-    forceOpen,
-    onClose,
-    setCompanyName,
-    setPortalName,
-    setOperatorName,
-    setLanguage,
-    navigate,
-    engineChoice,
-    chosenTeam,
-    seed,
-  ])
+  }, [step, before, commitNames, save, onClose, navigate, seed])
 
   const handleBack = useCallback(() => {
     if (step > 0) {
@@ -321,6 +356,16 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
       setSubmitError(null)
     }
   }, [step])
+
+  // Escape closes a rerun, as the button does; a first run has nowhere to go back to.
+  useEffect(() => {
+    if (!saved || submitting || launching) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose?.()
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => document.removeEventListener("keydown", onKeyDown)
+  }, [saved, submitting, launching, onClose])
 
   if (!visible && !launching) return null
 
@@ -340,10 +385,21 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)]">
+    <div role="dialog" aria-modal="true" aria-label="Setup" className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)]">
       <div className="animate-fade-in w-full max-w-[520px] mx-[var(--space-4)] rounded-[var(--radius-xl)] bg-overlay shadow-overlay overflow-hidden flex flex-col max-h-[90vh]">
         {/* Step indicator: the dots draw progress, the words under them say it */}
-        <div className="flex flex-col items-center pt-[var(--space-5)] px-[var(--space-5)] pb-[var(--space-4)] border-b border-[var(--separator)]">
+        <div className="relative flex flex-col items-center pt-[var(--space-5)] px-[var(--space-5)] pb-[var(--space-4)] border-b border-[var(--separator)]">
+          {saved ? (
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              aria-label="Close"
+              className="absolute right-[var(--space-2)] top-[var(--space-2)] inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border-none bg-transparent text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <X size={18} aria-hidden />
+            </button>
+          ) : null}
           <div className="flex justify-center gap-[var(--space-2)]">
             {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
               <div
@@ -405,7 +461,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                     value={localCompanyPrefix}
                     onChange={(e) => setLocalCompanyPrefix(e.target.value.toUpperCase())}
                   />
-                  {todoPrefixPreview ? (
+                  {identityKept && !localCompany ? null : todoPrefixPreview ? (
                     <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
                       &quot;{localCompany}&quot; produces {todoPrefixPreview}-1, {todoPrefixPreview}-2, ... You can change it later in Settings; Todos you already have keep their IDs.
                     </p>
@@ -455,20 +511,9 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                     onChange={(e) => setLocalLanguage(e.target.value)}
                     className="min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors cursor-pointer"
                   >
-                    <option value="English">English</option>
-                    <option value="Spanish">Spanish</option>
-                    <option value="French">French</option>
-                    <option value="German">German</option>
-                    <option value="Portuguese">Portuguese</option>
-                    <option value="Italian">Italian</option>
-                    <option value="Dutch">Dutch</option>
-                    <option value="Russian">Russian</option>
-                    <option value="Chinese">Chinese</option>
-                    <option value="Japanese">Japanese</option>
-                    <option value="Korean">Korean</option>
-                    <option value="Arabic">Arabic</option>
-                    <option value="Hindi">Hindi</option>
-                    <option value="Bulgarian">Bulgarian</option>
+                    {[...LANGUAGES, ...(LANGUAGES.includes(localLanguage) ? [] : [localLanguage])].map((language) => (
+                      <option key={language} value={language}>{language}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -677,7 +722,7 @@ export function OnboardingWizard({ forceOpen, initialVisible, onClose }: Onboard
                 You&apos;re all set!
               </h2>
               <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
-                Here&apos;s what you can do.
+                {saved ? "Get Started saves what you changed and starts a new chat." : <>Here&apos;s what you can do.</>}
               </p>
 
               <div className="flex flex-col gap-[var(--space-2)]">

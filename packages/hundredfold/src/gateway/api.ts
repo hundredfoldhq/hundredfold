@@ -5492,6 +5492,7 @@ export async function handleApiRequest(
         portalName: config.portal?.portalName ?? null,
         operatorName: config.portal?.operatorName ?? null,
         operatorEmoji: config.portal?.operatorEmoji ?? null,
+        language: config.portal?.language ?? null,
         starterTeams: starterTeamsIn(HUNDREDFOLD_HOME),
       });
     }
