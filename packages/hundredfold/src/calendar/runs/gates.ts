@@ -10,7 +10,7 @@ import { initDb } from "../../shared/db.js";
 import { engineAvailable, isKnownEngine } from "../../shared/models.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
 import { scopedDepartmentOf } from "../../work-items/department-scope.js";
-import { mayChoose, memberEmployeesAreOff, readAllowance } from "../../sessions/held/member-allowance.js";
+import { grantedModel, mayChoose, memberEmployeesAreOff, readAllowance, sameModel } from "../../sessions/held/member-allowance.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { employeeStanding, removedEmployeeRefusal } from "../privacy/personal-employees.js";
 import { declaredModelOf, isOwnEmployee } from "../own-employee.js";
@@ -67,16 +67,26 @@ function employeeProblems(config: HundredfoldConfig, settings: RunSettings, owne
 }
 
 /**
+ * Whether the operator's list names the model a board member's run will really use: as written, or the same model under another
+ * name, each read as it runs for this person (`grantedModel`: a family name is pinned to a ticked model).
+ */
+function operatorNames(written: readonly string[], owner: string, model: string): boolean {
+  const ticked = readAllowance(initDb(), owner)?.models ?? [];
+  const runs = (one: string) => grantedModel(ticked, one) ?? one;
+  return written.includes(model) || written.some((listed) => sameModel(runs(listed), runs(model)));
+}
+
+/**
  * The instance's own limit on scheduler runs, asked of a board member's employee as of any run: where the operator wrote
  * `calendar.runs.allowed.engines` or `.models`, the engine and model the run will really use must be on the list. Where a list is not written
  * nothing is asked here, and only the owners' ticks (`memberTickProblems`) decide. A run outside the list is held with the reason, never swapped.
  */
-function memberInstanceProblems(config: HundredfoldConfig, settings: RunSettings, employee: Employee): string[] {
+function memberInstanceProblems(config: HundredfoldConfig, settings: RunSettings, owner: string, employee: Employee): string[] {
   const written = config.calendar?.runs?.allowed;
   const { engine, model } = resolveRunner(config, settings);
   return [
     ...(written?.engines !== undefined && !written.engines.includes(engine) ? [`agent ${employee.name} runs on ${engine}, which the operator does not allow (calendar.runs.allowed.engines)`] : []),
-    ...(written?.models !== undefined && model !== undefined && !written.models.includes(model) ? [`agent ${employee.name} runs on the model ${model}, which the operator does not allow (calendar.runs.allowed.models)`] : []),
+    ...(written?.models !== undefined && model !== undefined && !operatorNames(written.models, owner, model) ? [`agent ${employee.name} runs on the model ${model}, which the operator does not allow (calendar.runs.allowed.models)`] : []),
   ];
 }
 
@@ -101,7 +111,7 @@ function employeeFileProblems(config: HundredfoldConfig, settings: RunSettings, 
   if (scopedDepartmentOf(name)) return [`agent ${name} belongs to a department-scoped department, which the calendar is closed to`];
   const confined = settings.engine === null && !isWalkEngine(employee.engine) ? [`agent ${name} runs on ${employee.engine}: ${unconfinable(employee.engine)}`] : [];
   const judged = !own ? [] : standingOf(initDb(), owner) === "member"
-    ? [...memberInstanceProblems(config, settings, employee), ...memberTickProblems(config, settings, owner, employee)]
+    ? [...memberInstanceProblems(config, settings, owner, employee), ...memberTickProblems(config, settings, owner, employee)]
     : ownEmployeeProblems(config, settings, employee);
   return [...judged, ...confined];
 }

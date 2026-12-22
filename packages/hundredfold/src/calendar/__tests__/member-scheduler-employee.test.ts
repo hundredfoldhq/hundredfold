@@ -234,6 +234,18 @@ describe("what a member's calendar may name", () => {
 });
 
 describe("the instance's own lists", () => {
+  it("name a family's model by its short name too, and nothing else of the family", async () => {
+    await allow({ models: ["claude-sonnet-5-5", "claude-sonnet-4-6"] });
+    const pat = await ownEmployee("Pat", { model: "claude-sonnet-5-5" });
+    await nameInFile(pat);
+    settings.calendar = { ...settings.calendar, runs: { allowed: { models: ["sonnet"] } } } as typeof settings.calendar;
+    expect((await check()).problems).toEqual([]);
+    // An older one the owners also ticked is not what `sonnet` runs.
+    const sam = await ownEmployee("Sam", { model: "claude-sonnet-4-6" });
+    await nameInFile(sam);
+    expect((await check()).problems).toEqual([expect.stringMatching(/runs on the model claude-sonnet-4-6, which the operator does not allow/)]);
+  });
+
   it("skip a run on a model the owners ticked and the instance's list leaves out, with the reason; a model on both runs; no list written, the ticks alone decide", async () => {
     await allow();
     const pat = await ownEmployee();
