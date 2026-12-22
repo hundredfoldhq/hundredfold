@@ -16,6 +16,7 @@ import { buildRestartEntryArgv } from "./restart-entry-options.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
+import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
@@ -596,8 +597,21 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
       return pid === undefined ? { status: "none" } : { status: "found", pid };
     }
   } catch (err: unknown) {
-    const status = (err as { status?: number | null }).status;
+    const { status, code } = err as { status?: number | null; code?: string };
+    if (code === "ENOENT" && process.platform === "linux") return lookupPidInProc(port);
     return status === 1 ? { status: "none" } : { status: "unknown" };
+  }
+}
+
+function lookupPidInProc(port: number): PortOwnerLookup {
+  try {
+    const host = resolveHost();
+    const listeners = readProcListeners(port).filter((listener) => listenerOverlapsHost(listener.host, host));
+    if (listeners.length === 0) return { status: "none" };
+    const pid = selectPortOwnerPid(pidsHoldingSockets(listeners.map((listener) => listener.inode)));
+    return pid === undefined ? { status: "unknown" } : { status: "found", pid };
+  } catch {
+    return { status: "unknown" };
   }
 }
 

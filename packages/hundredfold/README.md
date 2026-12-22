@@ -35,11 +35,11 @@ Install Hundredfold on this computer and get it set up for me. Follow https://ra
 
 Or do it yourself:
 
-> **Prerequisites:** Node.js **22 or newer** (24 is best), and at least one agent CLI installed **and signed in**. On Linux you also need `python3`, `make` and `g++`, because one dependency is compiled during the install.
+> **Prerequisites:** Node.js **22.14 or newer** (24 is best), and at least one agent CLI installed **and signed in**.
 
 ```bash
-# 1. Install Hundredfold (npm 12 skips the build step of these two modules unless you allow it)
-npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
+# 1. Install Hundredfold
+npm install -g hundredfold
 
 # 2. Install + sign in to at least one engine (example: Claude Code)
 npm install -g @anthropic-ai/claude-code

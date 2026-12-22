@@ -71,13 +71,13 @@ It follows [INSTALL.md](INSTALL.md), and finishes by giving you a link and a cod
 
 ### Native install
 
-> **Prerequisites:** Node.js **22 or newer** (24 is best), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one. On Linux you also need `python3`, `make` and `g++`, because one dependency is compiled during the install.
+> **Prerequisites:** Node.js **22.14 or newer** (24 is best), and at least one agent CLI installed **and signed in**. Hundredfold orchestrates your engines and can't run a session without one.
 >
 > **No release is on npm yet:** while `npm view hundredfold version` prints `0.0.0`, build from source as [INSTALL.md](INSTALL.md#2-install-the-hundredfold-command) shows.
 
 ```bash
-# 1. Install (npm 12 skips the build step of these two modules unless you allow it)
-npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
+# 1. Install
+npm install -g hundredfold
 
 # 2. Install + sign in to at least one engine (example: Claude Code)
 npm install -g @anthropic-ai/claude-code

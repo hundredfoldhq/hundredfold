@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
-import { assertNativeRuntime, repairNodePtySpawnHelper } from "../src/shared/runtime-guard.js";
+import { assertNativeRuntime } from "../src/shared/runtime-guard.js";
 import { loadInstances } from "../src/instances/directory.js";
 import { resolveInstanceHome } from "../src/instances/create.js";
 import { assertContainerPrimaryCommand } from "../src/cli/container-contract.js";
@@ -37,13 +37,10 @@ program.hook("preAction", async (thisCommand, actionCommand) => {
   ) {
     delete process.env._HUNDREDFOLD_CONTAINER_SERVICE_START;
   }
-  // Verify the native DB addon loads under this Node BEFORE any command pulls in
-  // better-sqlite3, so an ABI mismatch prints one clear instruction instead of a
+  // Verify the native addons load on this system BEFORE any command pulls one in,
+  // so a binary that does not fit prints one clear instruction instead of a
   // cryptic boot crash. Runs for real commands only (not --version/--help).
   assertNativeRuntime();
-  // Restore node-pty's spawn-helper exec bit if an --ignore-scripts install
-  // (Homebrew's default) left it at 0644. No-op on a healthy install.
-  repairNodePtySpawnHelper();
   dropInheritedBinding(process.env);
   if (opts.instance) {
     retargetInstanceEnv({

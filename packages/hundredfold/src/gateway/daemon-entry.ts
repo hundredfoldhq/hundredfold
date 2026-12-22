@@ -3,19 +3,13 @@
  * Spawned by lifecycle.ts startDaemon().
  */
 import "../shared/adopt-legacy-env-entry.js";
-import { assertNativeRuntime, repairNodePtySpawnHelper } from "../shared/runtime-guard.js";
+import { assertNativeRuntime } from "../shared/runtime-guard.js";
 
-// Verify the native DB addon loads under this Node BEFORE the imports below pull
-// in better-sqlite3 (via lifecycle → server → registry). An ABI mismatch here
-// would otherwise crash the daemon with no visible output (stdio is ignored in
+// Verify the native addons load on this system BEFORE the imports below pull them
+// in (via lifecycle → server → registry). One that cannot load would otherwise crash the daemon with no visible output (stdio is ignored in
 // daemon mode). The static imports are therefore deferred to dynamic imports
 // that run only after the guard passes.
 assertNativeRuntime();
-
-// Every engine spawn goes through node-pty. If an --ignore-scripts install left
-// its spawn-helper non-executable, every session would die with an opaque
-// `posix_spawnp failed.` — repair it here, before any session can start.
-repairNodePtySpawnHelper();
 
 const { loadConfig } = await import("../shared/config.js");
 const { startForeground } = await import("./lifecycle.js");

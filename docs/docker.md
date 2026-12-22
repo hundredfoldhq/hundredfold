@@ -6,7 +6,7 @@
 
 In a container, the filesystem radius is every writable mount: project bind mounts plus the `hundredfold-home` and `hundredfold-claude` named volumes. Those named volumes include Hundredfold secrets, session transcripts and browser-pairing state, plus Claude OAuth credentials, session history, MCP/plugin configuration and trust state. Nothing else on the host exists as far as the agents are concerned, but network egress is unrestricted, so any readable mounted data must be treated as exfiltratable.
 
-Containerising also avoids a class of packaging problem. `better-sqlite3` needs its native binding compiled and `node-pty` needs its prebuilt `spawn-helper` to be executable, both at install time. Any install that skips lifecycle scripts yields a Hundredfold that crashes on boot or fails every PTY spawn with `posix_spawnp failed.` The image installs normally, so both are correct by construction.
+Containerising also settles the system libraries. The shipped binaries of `better-sqlite3` and `node-pty` need glibc 2.34 or newer on Linux, which the image has whatever the host runs.
 
 ## Quick start
 
