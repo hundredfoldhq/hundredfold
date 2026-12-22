@@ -3100,11 +3100,15 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         }
       } else {
         entry.startedByTurn = true;
-        const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath);
-        this.lifecycle.adopt(hundredfoldSessionId, handle, { turnRunning: true, hostKey: ptyHostKey(opts) });
-        this.lifecycle.turnStarted(hundredfoldSessionId);
-        turnMarkedStarted = true;
-        entry.boundProc = (handle as any)._proc as pty.IPty | undefined;
+        // The prompt travels in argv, and staging a remote host (attachments
+        // copied there included) can outlast a stop: a stopped turn spawns nothing.
+        const handle = await this.spawn(hundredfoldSessionId, opts, settingsPath, () => resolver.isSettled);
+        if (handle) {
+          this.lifecycle.adopt(hundredfoldSessionId, handle, { turnRunning: true, hostKey: ptyHostKey(opts) });
+          this.lifecycle.turnStarted(hundredfoldSessionId);
+          turnMarkedStarted = true;
+          entry.boundProc = (handle as any)._proc as pty.IPty | undefined;
+        }
       }
 
       // Watchdog: if the bound PTY dies without the resolver settling (e.g. the
@@ -3711,11 +3715,9 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
   private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts): Promise<PtyHandle>;
   private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown: () => boolean): Promise<PtyHandle | undefined>;
   private async spawnRemote(hundredfoldSessionId: string, opts: EngineRunOpts, standDown?: () => boolean): Promise<PtyHandle | undefined> {
-    // A turn's own spawn passes no `standDown`: it owns the session by the time
-    // it reaches here and never stands down, so staging always happens. A
-    // redelivery respawn (JIN-3) can outlive its turn — stopped during the
-    // seconds staging takes — and must then write nothing: staging repoints
-    // this session's gateway.json at a tunnel only this spawn would open.
+    // Any turn's spawn can outlive its turn — stopped during the seconds staging
+    // takes — and must then write nothing: staging repoints this session's
+    // gateway.json at a tunnel only this spawn would open.
     // Staging repoints this session's hook relay at a fresh tunnel port, so a
     // turn that cannot start is refused before it stages anything. The message
     // and system prompt only grow once quoted into the command line, so if

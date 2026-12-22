@@ -35,6 +35,8 @@ const hoisted = vi.hoisted(() => ({
   /** Every attachment sent to the host, and what the copy command answered with. */
   sent: [] as { command: string; content: string }[],
   sendFails: "",
+  /** Holds the copy open until resolved. */
+  sendWaits: undefined as Promise<void> | undefined,
 }));
 
 // ── node-pty ─────────────────────────────────────────────────────────────────
@@ -77,6 +79,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
     // Only the attachment copy is answered here; no test in this file runs ssh.
     sshRun: vi.fn(async (_destination: string, args: string[], opts: { stdin?: Buffer } = {}) => {
       hoisted.sent.push({ command: args.join(" "), content: String(opts.stdin) });
+      await hoisted.sendWaits;
       return hoisted.sendFails ? { code: 1, stdout: "", stderr: hoisted.sendFails } : { code: 0, stdout: "", stderr: "" };
     }),
     ensureRemoteReady: vi.fn(async (target: any, remote: any, opts: any) => {
@@ -177,6 +180,7 @@ describe("InteractiveClaudeEngine — remote branch", () => {
     hoisted.writes.length = 0;
     hoisted.sent.length = 0;
     hoisted.sendFails = "";
+    hoisted.sendWaits = undefined;
     hoisted.ready = true;
     lifecycle = new PtyLifecycleManager({ maxLivePtys: 10 });
     // No turn here is ever settled by hooks — every assertion is made at the
@@ -376,6 +380,20 @@ describe("InteractiveClaudeEngine — remote branch", () => {
       expect(hoisted.sent).toHaveLength(1);
       expect(hoisted.writes.join("")).toMatch(scopedCopy(`${REMOTE_STAGE}/sessions/${SID}__claude`, "w\.csv"));
       expect(hoisted.spawns).toHaveLength(spawnsBefore);
+    });
+
+    it("spawns nothing for a turn stopped while its attachment was being sent", async () => {
+      let release!: () => void;
+      hoisted.sendWaits = new Promise<void>((resolve) => { release = resolve; });
+      const file = uploadedFile("x.png");
+      const run = engine.run({ sessionId: SID, prompt: "look", cwd: "/tmp", ...TARGET, ...SCOPED, attachments: [file] } as any);
+      await vi.waitFor(() => expect(hoisted.sent).toHaveLength(1));
+
+      engine.kill(SID, "Interrupted: stopped");
+      release();
+
+      await expect(run).resolves.toMatchObject({ error: "Interrupted: stopped" });
+      expect(hoisted.spawns).toHaveLength(0);
     });
 
     it("says so in the turn's notices and in the message when the copy fails", async () => {
