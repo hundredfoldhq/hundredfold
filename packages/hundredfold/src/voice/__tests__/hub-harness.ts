@@ -16,7 +16,7 @@ export function baseConfig(over: Partial<ResolvedVoiceConfig> = {}): ResolvedVoi
   return {
     mode: "hands-free", language: "en",
     stt: { provider: "local", model: "parakeet-tdt-0.6b-v2", baseUrl: null, apiKeyRef: null },
-    tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_test", speed: 1 },
+    tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_test", speed: 1, off: null },
     vad: { threshold: 0.5, minSpeechMs: 250, silenceMs: 1000, unfinishedHoldMs: 800, afterInterruptSilenceMs: 1000, prerollMs: 300 },
     filter: { minConfidence: 0.3, noSpeechThreshold: 0.8, phantomMaxMs: 500, phantomPhrases: [...DEFAULT_PHANTOM_PHRASES] },
     bargeIn: { enabled: true, minSpeechMs: 250, onsetThreshold: 0.02 },

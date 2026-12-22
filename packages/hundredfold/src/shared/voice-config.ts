@@ -25,6 +25,8 @@ export interface VoiceSttConfig {
 }
 
 export interface VoiceTtsConfig extends VoiceSttConfig {
+  /** `local` | `openai-compatible`. Defaults to `local`. An old `openai` is accepted and leaves speaking off. */
+  provider?: string;
   /** Provider default when absent; for `local`, the operator's chosen Kokoro voice. */
   voice?: string;
   /** Speaking rate multiplier for spoken replies, 0.5 to 2 (1 is natural). Defaults to 1; a change applies to the next sentence spoken, with no restart. */
@@ -113,6 +115,38 @@ export interface VoiceConfig {
 export const VOICE_STT_PROVIDERS = ["local", "openai", "openai-compatible"] as const;
 export type VoiceProviderId = (typeof VOICE_STT_PROVIDERS)[number];
 
+/** What can be chosen to speak with. `openai` was one of them: see {@link SPEAKING_RETIRED_REASON}. */
+export const VOICE_TTS_PROVIDERS = ["local", "openai-compatible"] as const;
+
+/** Why speaking is off for a config that still asks OpenAI for it, written out or as a compatible server at its address. */
+export const SPEAKING_RETIRED_REASON =
+  "Speaking is off: OpenAI is retiring its speech models on 6 January 2027. In config.yaml, set voice.tts.provider to local (Kokoro) " +
+  "or to openai-compatible with a non-OpenAI server, and remove any OpenAI voice.tts.model and voice.tts.voice.";
+
+/** The models OpenAI is shutting down that a config can name for listening, with the date (developers.openai.com/api/docs/deprecations, read 2026-12-22). */
+const RETIRING_STT_MODELS: ReadonlyMap<string, string> = new Map([
+  ["whisper-1", "26 February 2027"],
+  ["gpt-4o-transcribe", "26 February 2027"],
+  ["gpt-4o-transcribe-diarize", "26 February 2027"],
+  ["gpt-4o-mini-transcribe", "26 February 2027"],
+  ["gpt-4o-mini-transcribe-2025-12-15", "26 February 2027"],
+  ["gpt-4o-mini-transcribe-2025-03-20", "20 January 2027"],
+]);
+
+/** Whether a base URL points at OpenAI's own API, regional hosts included. */
+function isOpenAiAddress(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.replace(/\.+$/, "");
+    return host === "api.openai.com" || host.endsWith(".api.openai.com");
+  } catch {
+    return false;
+  }
+}
+
+function speakingOffReason(provider: unknown, baseUrl: string | null): string | null {
+  return provider === "openai" || (provider === "openai-compatible" && baseUrl !== null && isOpenAiAddress(baseUrl)) ? SPEAKING_RETIRED_REASON : null;
+}
+
 /** The speech-to-text models the built-in local provider can run, as `voice.stt.model` names them. The first is the default. */
 export const LOCAL_STT_MODELS = ["parakeet-tdt-0.6b-v2", "parakeet-unified-en-0.6b", "parakeet-unified-en-0.6b-streaming"] as const;
 export type LocalSttModelId = (typeof LOCAL_STT_MODELS)[number];
@@ -139,10 +173,10 @@ export const DEFAULT_CUE_VOLUME = 0.3;
 
 export const DEFAULT_HOLDING_LINE = "Still working on the last thing. I'll come to that as soon as it's done.";
 
-/** Per provider: the model and voice used when the config names none. */
+/** Per provider: the model and voice used when the config names none. A retired speaking provider has none. */
 export const VOICE_PROVIDER_DEFAULTS: Record<VoiceProviderId, { sttModel: string; ttsModel: string; ttsVoice: string }> = {
   local: { sttModel: DEFAULT_LOCAL_STT_MODEL, ttsModel: "kokoro-v1.0", ttsVoice: "af_heart" },
-  openai: { sttModel: "gpt-live-transcribe", ttsModel: "gpt-4o-mini-tts", ttsVoice: "marin" },
+  openai: { sttModel: "gpt-live-transcribe", ttsModel: "", ttsVoice: "" },
   "openai-compatible": { sttModel: "whisper-1", ttsModel: "tts-1", ttsVoice: "alloy" },
 };
 
@@ -160,7 +194,8 @@ export interface ResolvedVoiceConfig {
   mode: "hands-free" | "push-to-talk";
   language: string;
   stt: ResolvedVoiceSide;
-  tts: ResolvedVoiceSide & { voice: string; speed: number };
+  /** `off` says why nothing is spoken, else null; the call still listens. */
+  tts: ResolvedVoiceSide & { voice: string; speed: number; off: string | null };
   vad: { threshold: number; minSpeechMs: number; silenceMs: number; unfinishedHoldMs: number; afterInterruptSilenceMs: number; prerollMs: number };
   filter: { minConfidence: number; noSpeechThreshold: number; phantomMaxMs: number; phantomPhrases: string[] };
   bargeIn: { enabled: boolean; minSpeechMs: number; onsetThreshold: number };
@@ -237,9 +272,15 @@ function apiKeyProblems(key: string, value: unknown): string[] {
   return [`${key} must be a \${VAR} reference to an environment variable, never the key itself. Put the key in the gateway's environment and write ${key}: "\${NAME}"`];
 }
 
+function providerChoiceProblems(prefix: string, provider: unknown): string[] {
+  if (prefix !== "voice.tts") return oneOf(`${prefix}.provider`, provider, VOICE_STT_PROVIDERS);
+  // An old `openai` speaking config is not a problem: a problem would turn listening off too.
+  return provider === "openai" ? [] : oneOf(`${prefix}.provider`, provider, VOICE_TTS_PROVIDERS);
+}
+
 function providerSideProblems(prefix: string, side: Obj): string[] {
   const provider = side.provider ?? "local";
-  const problems = oneOf(`${prefix}.provider`, side.provider, VOICE_STT_PROVIDERS);
+  const problems = providerChoiceProblems(prefix, side.provider);
   problems.push(...nonEmptyString(`${prefix}.model`, side.model), ...apiKeyProblems(`${prefix}.apiKey`, side.apiKey));
   // The local speech-to-text provider runs a fixed set of models; any other name would silently run the default.
   if (prefix === "voice.stt" && provider === "local" && typeof side.model === "string" && side.model.trim() !== "") problems.push(...oneOf(`${prefix}.model`, side.model, LOCAL_STT_MODELS));
@@ -401,18 +442,39 @@ export function voiceKeyEnvNames(voice: unknown): string[] {
   return [...new Set(names.flatMap((match) => (match ? [match[0].slice(2, -1)] : [])))];
 }
 
+/** What a working voice block should still be told: speaking is off, or its listening model is going away. */
+function voiceNotices(voice: unknown): string[] {
+  const resolved = resolveVoiceConfig({ voice });
+  if (!resolved) return [];
+  return [resolved.tts.off, listeningWarning(resolved.stt)].filter((notice): notice is string => notice !== null);
+}
+
+/** A warning for an `openai` listening model that has a shutdown date, else null. It keeps working until then. */
+export function listeningWarning(stt: { provider: string; model: string }): string | null {
+  const date = stt.provider === "openai" ? RETIRING_STT_MODELS.get(stt.model) : undefined;
+  return date ? `OpenAI shuts down the listening model ${stt.model} on ${date}. Remove voice.stt.model to use the default, or name a newer one.` : null;
+}
+
+/** A save that would newly choose OpenAI for speaking is refused; one that carries an old choice along is not. */
+export function retiredSpeakingChoice(before: unknown, after: unknown): string | null {
+  const provider = (voice: unknown): unknown => (isObject(voice) && isObject(voice.tts) ? voice.tts.provider : undefined);
+  if (provider(after) !== "openai" || provider(before) === "openai") return null;
+  return `voice.tts.provider "openai" can no longer be chosen: OpenAI is retiring its speech models. Use one of ${VOICE_TTS_PROVIDERS.join(", ")}`;
+}
+
 let lastWarned = "";
 
 /**
- * Log the voice block's problems when they change. They do not fail the config (FR-025): voice stays off
+ * Log the voice block's problems, or what a working one should be told, when they change. They do not fail the config (FR-025): voice stays off
  * and the rest of the gateway carries on. `loadConfig` is polled, so one bad key must not flood the log.
  */
 export function warnAboutVoiceProblems(voice: unknown): void {
   const reason = voiceOffReason(voice);
-  const key = reason ?? "";
+  const lines = reason ? [reason] : voiceNotices(voice);
+  const key = lines.join("\n");
   if (key === lastWarned) return;
   lastWarned = key;
-  if (reason) logger.warn(`config voice: ${reason}`);
+  for (const line of lines) logger.warn(`config voice: ${line}`);
 }
 
 const sub = (parent: Obj, key: string): Obj => (isObject(parent[key]) ? (parent[key] as Obj) : {});
@@ -437,7 +499,7 @@ function resolveSide(raw: Obj, kind: "stt" | "tts"): ResolvedVoiceSide {
 function resolveTts(voice: Obj): ResolvedVoiceConfig["tts"] {
   const tts = sub(voice, "tts");
   const side = resolveSide(tts, "tts");
-  return { ...side, voice: setting(tts, "voice", VOICE_PROVIDER_DEFAULTS[side.provider].ttsVoice), speed: setting(tts, "speed", VOICE_SPEED_DEFAULT) };
+  return { ...side, voice: setting(tts, "voice", VOICE_PROVIDER_DEFAULTS[side.provider].ttsVoice), speed: setting(tts, "speed", VOICE_SPEED_DEFAULT), off: speakingOffReason(side.provider, side.baseUrl) };
 }
 
 /** How much longer than `silenceMs` an utterance spoken over the assistant waits, when nothing says otherwise. */

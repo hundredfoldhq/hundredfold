@@ -137,7 +137,8 @@ export class VoiceAttachment {
       deps: init.deps,
       trace: this.trace,
     });
-    this.bargeIn = new BargeIn({ voice: this.voice, clock: init.deps.clock, enabled: init.config.bargeIn.enabled, trace: this.trace });
+    // With speaking off there is no voice to talk over.
+    this.bargeIn = new BargeIn({ voice: this.voice, clock: init.deps.clock, enabled: init.config.bargeIn.enabled && !init.providers.tts.off, trace: this.trace });
     const port = init.deps.decisions;
     this.decisions = port && init.principal.kind === "operator"
       ? new DecisionCall({ say: (text) => this.say(text), send: (frame) => this.send(frame), answer: (id, body) => port.answer(id, body, readerOfPrincipal(this.principal), behindOfPrincipal(this.principal)), readable: (id) => port.readable(id, readerOfPrincipal(this.principal)), trace: this.trace })
@@ -690,7 +691,7 @@ export class VoiceAttachment {
       input: { encoding: "pcm16", sampleRate: VOICE_INPUT_SAMPLE_RATE },
       output: { encoding: "pcm16", sampleRate: VOICE_OUTPUT_SAMPLE_RATE },
       stt: { provider: stt.id, partials: stt.partials },
-      tts: { provider: tts.id, voice: this.config.tts.voice ?? tts.defaultVoice },
+      tts: { provider: tts.id, voice: this.config.tts.voice ?? tts.defaultVoice, ...(tts.off ? { off: tts.off } : {}) },
       onset: { threshold: this.config.bargeIn.onsetThreshold, minSpeechMs: this.config.bargeIn.minSpeechMs },
       cues: { enabled: this.config.cues.enabled, volume: this.config.cues.volume },
       backgrounding: this.backgrounding(),
@@ -714,7 +715,8 @@ export class VoiceAttachment {
   }
 
   private unavailableReason(): string | null {
-    for (const provider of [this.providers.stt, this.providers.tts]) {
+    // Speaking switched off does not stop the call: `ready` says why, and it listens.
+    for (const provider of [this.providers.stt, ...(this.providers.tts.off ? [] : [this.providers.tts])]) {
       const status = provider.status();
       if (!status.available) return this.deps.redact ? this.deps.redact(cleanReason(status.reason)) : cleanReason(status.reason);
     }
