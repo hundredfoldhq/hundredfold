@@ -2,7 +2,7 @@
 // because of it. The words travel the whole way: microphone, voice detection, the gateway's voice mode, an engine turn,
 // the `hundredfold app` command it runs, the app's shared data, the open page. Only the speech and the model are stand-ins.
 //
-//   node headline.mjs <home> <base-url> <out-dir> <light|dark> <desktop|compact>
+//   node headline.mjs <home> <base-url> <out-dir> <light|dark> <desktop|close>
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect } from '@playwright/test'
@@ -13,7 +13,7 @@ import { microphoneWav } from './stand-in-speech.mjs'
 
 const [home, baseUrl, out, theme, size] = process.argv.slice(2)
 const { kitchenChat } = factsOf(home)
-const called = (moment = '') => `headline${moment}${size === 'compact' ? '-compact' : ''}-${theme}`
+const called = (moment = '') => `headline${moment}${size === 'close' ? '-close' : ''}-${theme}`
 const recording = path.join(String(process.env.DEMO_ROOT), 'microphone.wav')
 fs.writeFileSync(recording, microphoneWav({ before: 0.9, speaking: 2.8, after: 30 }))
 
@@ -43,7 +43,7 @@ try {
   await photograph(opened, { home, out, name: called('-before') })
 
   // One clip for each theme is enough, at the size that is still legible on a small part of a page.
-  const clip = size === 'compact' ? await record(page) : null
+  const clip = size === 'close' ? await record(page) : null
   await page.waitForTimeout(400)
   await page.locator('[data-voice-control]').click()
   // What the person is saying, as it is heard.

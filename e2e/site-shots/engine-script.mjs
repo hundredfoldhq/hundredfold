@@ -7,7 +7,7 @@ const clockTime = (at) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-di
 const json = (value) => `'${JSON.stringify(value).replaceAll("'", "'\\''")}'`
 
 /** How much of each account's two limits is used, by the name of its profile directory: five hours, then the week. */
-export const USAGE = { '.claude-sandbox': [34, 52], '.claude-studio': [100, 71], '.claude-spare': [12, 18] }
+export const USAGE = { '.claude-sandbox': [34, 52], '.claude-studio': [100, 71] }
 
 /** Accounts that answer with their usage limit, by the name of their profile directory: when each resets, in seconds. */
 export function limitedAccounts() {

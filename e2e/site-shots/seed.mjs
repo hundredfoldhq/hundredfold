@@ -44,18 +44,12 @@ function writeShop() {
   fs.writeFileSync(path.join(path.dirname(home), '.bash_profile'), "PS1='\\[\\e[36m\\]\\w\\[\\e[0m\\] $ '\ncd ~/shop\n")
 }
 
-/** Two more Claude accounts beside the default one, and what each falls back to. */
+/** A second Claude account beside the default one, and what it falls back to: the default, and then another engine. */
 function accounts() {
-  const folder = (name) => {
-    const dir = path.join(path.dirname(home), `.claude-${name}`)
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, '.credentials.json'), SIGNED_IN)
-    return dir
-  }
-  return {
-    studio: { configDir: folder('studio'), fallback: [{ engine: 'claude', profile: 'spare', model: 'opus' }, { engine: 'claude', model: 'sonnet' }] },
-    spare: { configDir: folder('spare') },
-  }
+  const configDir = path.join(path.dirname(home), '.claude-studio')
+  fs.mkdirSync(configDir, { recursive: true })
+  fs.writeFileSync(path.join(configDir, '.credentials.json'), SIGNED_IN)
+  return { studio: { configDir, fallback: [{ engine: 'claude', model: 'opus' }, { engine: 'codex', model: 'gpt-5.5' }] } }
 }
 
 async function config(claudeBin, speechUrl) {
@@ -71,6 +65,8 @@ async function config(claudeBin, speechUrl) {
     { path: ['voice'], value: { enabled: true, stt, tts, vad: { silenceMs: 500 } } },
   ])
   fs.writeFileSync(path.join(home, '.claude-sandbox', '.credentials.json'), SIGNED_IN)
+  fs.mkdirSync(path.join(path.dirname(home), '.codex'), { recursive: true })
+  fs.writeFileSync(path.join(path.dirname(home), '.codex', 'auth.json'), '{"auth_mode":"chatgpt","tokens":{"access_token":"stand-in"}}')
   writeOrg()
   writeShop()
   fs.cpSync(path.join(repo, 'examples/apps/meal-prep'), path.join(home, 'apps/meal-prep'), { recursive: true })

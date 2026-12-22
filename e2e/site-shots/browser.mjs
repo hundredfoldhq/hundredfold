@@ -6,8 +6,8 @@ import { chromium } from '@playwright/test'
 import { operatorHeaders } from '../ui-capture/calendar/client.mjs'
 import { moveClock, offsetIn } from './machine.mjs'
 
-/** `compact` is the headline for a page that shows it small: the same screen in a smaller window, so its text is larger. */
-export const SIZES = { desktop: { width: 1440, height: 900 }, compact: { width: 1120, height: 700 }, phone: { width: 390, height: 844 } }
+/** `close` is the headline for a page that shows it small: the same screen in a smaller window, so its text is larger. */
+export const SIZES = { desktop: { width: 1440, height: 900 }, close: { width: 1120, height: 700 }, phone: { width: 390, height: 844 } }
 
 export const factsOf = (home) => JSON.parse(fs.readFileSync(path.join(home, 'site-shots.json'), 'utf8'))
 

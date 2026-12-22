@@ -19,11 +19,11 @@ are public.
 | `headline`, `headline-before`, `headline-hearing` | A spoken conversation with an agent beside the person's own app: after the app changes, before it, and while the person is talking. Also the clip |
 | `todos-board`, `needs-you`, `decision` | The board, what waits on the operator, and a decision in a chat |
 | `calendar-week`, `calendar-at-risk` | The plan for the week, and why a deadline will be missed |
-| `engines`, `fallback` | Three Claude accounts, and a chat that moved off the one at its limit |
+| `engines`, `fallback` | Two Claude accounts and Codex, and a chat that moved off the account at its limit |
 | `organization`, `terminal`, `chat` | The org map, split panes with a live terminal, and a chat on a phone |
 
 Desktop shots are 1440×900 and phone shots 390×844, both at twice the pixels. The headline is also taken at 1120×700
-(`headline-compact` and so on), for a page that shows it small. `todos-board` and `calendar-week` are taken at
+(`headline-close` and so on), for a page that shows it small. `todos-board` and `calendar-week` are taken at
 both sizes; `chat` is phone only.
 
 ## What is real
@@ -32,9 +32,10 @@ The interface, the gateway and everything on the screen that came about by using
 calendar made, the fallback, the terminal's output. Nothing is drawn over or edited afterwards. Four things stand in for what
 a demo cannot have:
 
-- **The model.** `stand-in-claude.mjs` answers as the script in `company.mjs` and `engine-script.mjs` says, so every agent's
-  words are written by hand, as are the token counts and account usage it reports. What it *does* it really does: the app in the headline changes because
-  the agent's turn runs `hundredfold app meal-prep startStep` and `moveStep`.
+- **The engines.** `stand-in-claude.mjs` answers as the script in `company.mjs` and `engine-script.mjs` says, so every agent's
+  words are written by hand, as are the token counts and account usage it reports. What it *does* it really does: the app in
+  the headline changes because the agent's turn runs `hundredfold app meal-prep startStep` and `moveStep`.
+  `stand-in-codex.mjs` only reports its account's usage, for Engines. It runs no turn.
 - **Speech.** `stand-in-speech.mjs` answers for speech-to-text and text-to-speech, where the gateway's providers would call a
   service. The voice conversation around it is the gateway's own, words appearing as they are heard included. How long
   anything takes is no measurement, the "First audio in" line that follows a spoken reply least of all.

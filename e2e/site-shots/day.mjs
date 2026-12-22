@@ -29,15 +29,28 @@ const SHOTS = [
     await page.getByText('Finish the food grant').last().click()
     await page.getByTestId('quick-fixes').waitFor()
   } },
-  { name: 'engines', url: '/limits', ready: 'studio', storage: noList },
+  { name: 'engines', url: '/limits', ready: 'Codex', storage: noList },
   { name: 'fallback', url: `/?session=${chats.photos}`, ready: 'It is good to ship', storage: { ...panes([[chats.photos]]), ...open(chats.photos) } },
   { name: 'organization', url: '/org', ready: 'Forge', storage: noList, prepare: async (page) => {
-    // A little closer than the map opens: the whole company still fits.
-    await page.mouse.move(748, 450)
-    await page.mouse.wheel(0, -115)
+    // Closer than the map opens, with its own button, until the names can be read; then moved to the company's departments.
+    const settle = () => page.waitForTimeout(700)
+    await settle()
+    for (let i = 0; i < 2; i += 1) {
+      await page.getByRole('button', { name: 'Zoom In' }).click()
+      await settle()
+    }
+    const box = async (text) => /** @type {{ x: number, y: number, height: number }} */ (await page.locator('.react-flow__node').filter({ hasText: text }).first().boundingBox())
+    const [first, top] = [await box('Growth'), await box('Atlas')]
+    const from = { x: 700, y: 820 }
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 104 - first.x, from.y + 470 - (top.y + first.y + first.height) / 2, { steps: 8 })
+    await page.mouse.up()
+    await page.mouse.move(720, 860)
   } },
   { name: 'terminal', url: `/?session=${chats.skip}`, ready: 'The rules are in', storage: { ...workspace(), ...closed(chats.skip, terminal), ...noList },
     prepare: async (page) => {
+      await page.locator('.xterm-rows').getByText('shop $').first().waitFor({ timeout: 15_000 }) // the shell is ready to be typed to
       await page.locator('.xterm').click()
       for (const command of ['git log --oneline', 'node --test']) {
         await page.keyboard.type(`${command}\n`)

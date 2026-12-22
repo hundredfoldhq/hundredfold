@@ -84,6 +84,7 @@ export DEMO_ROOT="$ROOT" DEMO_CLOCK_FILE="$ROOT/clock-offset" DEMO_REPO="$REPO"
 export DEMO_SPEECH_WS="ws://127.0.0.1:$SPEECH_PORT" DEMO_SPEECH_KEY=stand-in
 echo 0 > "$DEMO_CLOCK_FILE"
 printf '#!/bin/sh\nexec "%s" --import "%s/preload.mjs" "%s/stand-in-claude.mjs" "$@"\n' "$NODE_BIN" "$TOOLS" "$TOOLS" > "$ROOT/bin/claude"
+printf '#!/bin/sh\nexec "%s" --import "%s/preload.mjs" "%s/stand-in-codex.mjs" "$@"\n' "$NODE_BIN" "$TOOLS" "$TOOLS" > "$ROOT/bin/codex"
 printf '#!/bin/sh\nexec "%s" "%s/packages/hundredfold/dist/bin/hundredfold.js" "$@"\n' "$NODE_BIN" "$REPO" > "$ROOT/bin/hundredfold"
 chmod +x "$ROOT/bin/"*
 export PATH="$ROOT/bin:$PATH"
@@ -120,7 +121,7 @@ if [[ ${#MORNING[@]} -gt 0 ]]; then
 fi
 if [[ $HEADLINE -eq 1 ]]; then
   # Once in each size of window, each time from the same minute.
-  for size in desktop compact; do
+  for size in desktop close; do
     [[ "$size" == desktop ]] || sandbox stop "$INSTANCE"
     start_at "$(company DINNER_TIME)"
     seed kitchen "$BASE_URL"
