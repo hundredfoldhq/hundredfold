@@ -1,5 +1,4 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { humanTagOf } from "./blocker-addressee.js";
 import { MEMBER_PREFIX } from "./member-identity.js";
 import { parseMentions } from "./mentions.js";
 import { OPERATOR_ASSIGNEE } from "./operator-assignee.js";
@@ -13,8 +12,8 @@ import { OPERATOR_ASSIGNEE } from "./operator-assignee.js";
  * quote other people's words, a child's blocker included.
  */
 
-/** `@operator` as a mention slug. Asked for when used: this module is loaded inside an import cycle with the store. */
-const operatorSlug = (): string => humanTagOf(OPERATOR_ASSIGNEE).slice(1);
+/** `@operator` as `parseMentions` returns it. */
+const OPERATOR_SLUG = OPERATOR_ASSIGNEE.slice(1);
 
 /** The SQL function that asks a comment body whether it tags the operator. */
 const TAGS_OPERATOR = "comment_tags_operator";
@@ -23,7 +22,7 @@ const registered = new WeakSet<DatabaseType>();
 
 function register(db: DatabaseType): void {
   if (registered.has(db)) return;
-  db.function(TAGS_OPERATOR, { deterministic: true }, (body) => (parseMentions(String(body)).includes(operatorSlug()) ? 1 : 0));
+  db.function(TAGS_OPERATOR, { deterministic: true }, (body) => (parseMentions(String(body)).includes(OPERATOR_SLUG) ? 1 : 0));
   registered.add(db);
 }
 
@@ -36,7 +35,7 @@ export function unansweredOperatorTagSql(db: DatabaseType, row: string): string 
   return `EXISTS (SELECT 1 FROM work_item_comments tag
     WHERE tag.work_item_id = ${row}.id AND tag.deleted_at IS NULL
       AND (tag.author_kind = 'employee' OR tag.author LIKE '${MEMBER_PREFIX}%')
-      AND tag.body LIKE '%@${operatorSlug()}%' AND ${TAGS_OPERATOR}(tag.body)
+      AND tag.body LIKE '%@${OPERATOR_SLUG}%' AND ${TAGS_OPERATOR}(tag.body)
       AND NOT EXISTS (SELECT 1 FROM work_item_comments reply
         WHERE reply.work_item_id = tag.work_item_id AND reply.deleted_at IS NULL AND reply.author_kind = 'operator'
           AND (reply.created_at, reply.rowid) > (tag.created_at, tag.rowid))
