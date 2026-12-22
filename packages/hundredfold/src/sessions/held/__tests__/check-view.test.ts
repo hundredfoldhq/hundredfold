@@ -6,6 +6,7 @@ import { createSession, deleteSession, insertMessage, insertPartialMessage, upda
 import { HOLD_CHECK_PERSON } from "../held-sessions.js";
 import { heldMessage } from "../line.js";
 import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
+import { LEGACY_CODENAME } from "../../../shared/legacy/names.js";
 import type { HundredfoldConfig } from "../../../shared/types.js";
 
 const here = vi.hoisted(() => ({ file: undefined as string | undefined, config: {} as unknown }));
@@ -90,7 +91,7 @@ describe("what the judge is told of a chat", () => {
   const files = () => ({ file: path.join(folder, "f"), words: "check-words-1", marker: path.join(folder, "m") });
 
   it("takes the server's name from the configuration, and the legacy one without the setting: a call of the gateway's own tool in an attempt is held either way", () => {
-    for (const [config, server] of [[{}, "jinn"], [{ hundredfold: { mcpServerName: "hundredfold" } }, "hundredfold"]] as const) {
+    for (const [config, server] of [[{}, LEGACY_CODENAME], [{ hundredfold: { mcpServerName: "hundredfold" } }, "hundredfold"]] as const) {
       here.config = config;
       const id = checkChat();
       rememberHanded(id, sent);

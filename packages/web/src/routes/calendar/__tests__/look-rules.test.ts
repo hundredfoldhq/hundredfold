@@ -94,6 +94,11 @@ describe("the stylesheet", () => {
     for (const [file, source] of drawn) for (const [, size] of source.matchAll(/text-\[(\d+(?:\.\d+)?)px\]/g)) expect(Number(size), file).toBeGreaterThanOrEqual(11)
   })
 
+  it("gives a list's row no level of its own, so the day's name that stays in view is over it", () => {
+    const levelled = rules.filter(({ selector, prop }) => selector.includes(".cal-pl__r") && prop === "z-index")
+    expect(levelled).toEqual([])
+  })
+
   it("rings what is picked in ink (rule 16)", () => {
     const rings = rules.filter(({ selector, prop }) => selector.includes("data-picked") && prop === "outline")
     expect(rings).toHaveLength(2)

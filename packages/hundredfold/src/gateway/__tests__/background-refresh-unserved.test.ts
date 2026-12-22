@@ -22,6 +22,7 @@ vi.mock("../org-registry.js", () => ({ orgRegistry: () => roster }));
 vi.mock("../engine-limits-feed.js", () => ({ engineLimitsFeed: { warm: async () => undefined } }));
 vi.mock("../../sessions/login-watch.js", () => ({ checkEngineLogins: async () => undefined }));
 vi.mock("../../sessions/claude-auth-watch.js", () => ({ observeClaudeCredentialsValid: () => undefined }));
+vi.mock("../../shared/claude-cli-usage.js", () => ({ readClaudeCliUsage: async () => undefined }));
 vi.mock("../../shared/opencode-catalogue.js", () => ({ onLateOpencodeDetails: () => () => undefined }));
 vi.mock("../../engines/opencode-launch.js", () => ({ opencodeDiscoveryEnv: () => ({}) }));
 

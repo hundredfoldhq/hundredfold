@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { registerNoticeSink, type NoticeLevel } from '@/lib/notices'
+import { registerNoticeSink, type AppNotice, type NoticeLevel } from '@/lib/notices'
 import { cn } from '@/lib/utils'
 import { registerHostNotificationSink } from '@/apps/sdk/host-bridge'
 
@@ -22,7 +22,9 @@ const DISMISS_AFTER_MS = 6_000
 /** An app in a loop must not be able to paper over the dashboard, so the stack has
  *  a ceiling and the oldest falls off it. The ceiling is per source: a flood of
  *  app notices pushes out older app notices and never a dashboard one, so the
- *  dashboard's own errors are not throttled by anything an app does. */
+ *  dashboard's own errors are not throttled by anything an app does. A dashboard
+ *  notice with an action (Undo) is not counted and never pushed off: it may be the
+ *  only way back, and each one is a thing the person has just done. */
 const MAX_VISIBLE_PER_SOURCE = 3
 
 type Source = 'dashboard' | 'app'
@@ -42,11 +44,12 @@ interface Notice {
   description?: string
   level: NoticeLevel
   source: Source
+  action?: AppNotice['action']
 }
 
 /** The oldest of a source falls off once it has more than its share on screen. */
 function capSource(notices: readonly Notice[], source: Source): readonly Notice[] {
-  const mine = notices.filter((notice) => notice.source === source)
+  const mine = notices.filter((notice) => notice.source === source && !(source === 'dashboard' && notice.action))
   if (mine.length <= MAX_VISIBLE_PER_SOURCE) return notices
   const dropped = new Set(mine.slice(0, mine.length - MAX_VISIBLE_PER_SOURCE))
   return notices.filter((notice) => !dropped.has(notice))
@@ -143,6 +146,7 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
           </p>
         )}
       </div>
+      {notice.action && <NoticeAction action={notice.action} onDone={onDismiss} />}
       <button
         type="button"
         aria-label="Dismiss"
@@ -157,5 +161,22 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
         ✕
       </button>
     </div>
+  )
+}
+
+function NoticeAction({ action, onDone }: { action: NonNullable<Notice['action']>; onDone: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => { action.run(); onDone() }}
+      className={cn(
+        'h-[34px] shrink-0 max-md:h-11 cursor-pointer rounded-full bg-[var(--fill-tertiary)] px-[var(--space-3)]',
+        'text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--accent)]',
+        'transition-[background-color,scale] duration-150 ease-[var(--ease-smooth)] active:scale-[0.97]',
+        'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
+      )}
+    >
+      {action.label}
+    </button>
   )
 }

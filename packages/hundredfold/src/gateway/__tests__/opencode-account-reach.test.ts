@@ -3,6 +3,9 @@ import type { Employee, HundredfoldConfig, ModelInfo } from "../../shared/types.
 import type { OpencodeCloneModel } from "../../shared/opencode-clone.js";
 import { baseConfig, loadApi, registry as sessions, resetFallbackFixture, unloadApi } from "./session-fallback-api-harness.js";
 
+// The scoped opencode platform gate reads this: pinned, so these hold on a Windows runner too.
+vi.mock("../../shared/gateway-platform.js", () => ({ gatewayPlatform: () => "linux" }));
+
 /**
  * Which accounts a session's opencode processes get (design, "Staging"): only
  * those its resolved chain can reach, so one session's process environment never
@@ -42,7 +45,7 @@ function configWith(claudeFallback: unknown[] = [], extra: Record<string, unknow
     engines: {
       ...baseConfig.engines,
       claude: { bin: "claude", model: "opus", fallback: claudeFallback },
-      opencode: { bin: "opencode", model: "base-go/alpha", accounts: ACCOUNTS, ...extra },
+      opencode: { bin: "opencode", mode: "server", model: "base-go/alpha", accounts: ACCOUNTS, ...extra },
     },
   } as unknown as HundredfoldConfig;
 }
@@ -98,9 +101,13 @@ describe("reachableOpencodeProviders", () => {
     expect([...await reach(configWith(), { session, employee: employee([link("go-a/alpha")]) })]).toEqual(["go-a"]);
   });
 
-  it("leaves out links a department-scoped session can never walk", async () => {
-    const found = await reach(configWith(), { session: {}, employee: employee([link("go-a/alpha")]), scope: { scoped: true, remote: false } });
-    expect([...found]).toEqual([]);
+  it("keeps the opencode links a department-scoped session walks, on the gateway's machine or on a host, and leaves out ones it can never walk", async () => {
+    const chain = employee([link("go-a/alpha")]);
+    expect([...await reach(configWith(), { session: {}, employee: chain, scope: { scoped: true, remote: false } })]).toEqual(["go-a"]);
+    expect([...await reach(configWith(), { session: {}, employee: chain, scope: { scoped: true, remote: true } })]).toEqual(["go-a"]);
+    // A link on an engine a scoped session may not use is never walked, wherever it runs.
+    const codex = employee([{ engine: "codex" } as never, link("go-a/alpha")]);
+    expect([...await reach(configWith(), { session: {}, employee: codex, scope: { scoped: true, remote: true } })]).toEqual(["go-a"]);
   });
 });
 

@@ -120,9 +120,13 @@ seven days or a month (seven days in Agenda). Select a day's name to open the da
   reads the calendar from today to about six months ahead as you scroll, and says where it stops. Days before today are in the other views.
 - **On a phone** the day is the same grid at a larger size, under a row of seven days. Swipe the hours to step a day, or the row
   of days to step a week. **Agenda** takes the place Week had: the same list as the tab's. **Month** is a small month with a dot for each thing on a day, in its
-  board's colour, and the picked day's list under it; swipe it to step a month. The button that names the view also has **Go to
+  board's colour, and the picked day's list under it; swipe the month to step it. The button that names the view also has **Go to
   today**, the week or month before and after, **No tasks** for the day, whose calendar is shown, **New chat** and **Search**.
   Other open tabs stay in their row at the top. **+** offers the next half hour; press **Change** for another time.
+- **To mark something done on a phone**, swipe it left or right and let go once what shows behind it turns green. It is the same
+  **Mark done** as on the selected block, and the notice that follows has **Undo**. It works on a block that is not done, and on an
+  event that was made a Todo, in Day, Agenda and Month's day list. In Day, a swipe that starts on one of these marks it and does
+  not step the day.
 
 ### Put a Todo on the calendar
 

@@ -9,6 +9,7 @@ import { NAMES } from "../shared/codename.js";
 import type { OpencodeApi } from "./opencode-version.js";
 import type { OpencodeProviderBlock } from "../shared/opencode-accounts.js";
 import type { OpencodeAccountStaging } from "./opencode-accounts.js";
+import type { ScopedOpencodeConfig } from "./opencode-scoped.js";
 
 /**
  * The company toolset, as opencode takes it.
@@ -224,6 +225,9 @@ export interface OpencodeV2SessionConfig {
   agents?: Record<string, { mode: "primary"; permissions: OpencodeV2PermissionRule[] }>;
   /** The same `provider` blocks as 1.x's: OpenCode 2 reads them in this shape too. */
   provider?: Record<string, OpencodeProviderBlock>;
+  /** A department-scoped session only: the stage directory's `CLAUDE.md` and skills folder, by absolute path (opencode-scoped.ts). */
+  instructions?: string[];
+  skills?: string[];
 }
 
 /** The 1.x config, as OpenCode 2 takes it: each server kept a tool server
@@ -252,20 +256,31 @@ function accountProviders(accounts: OpencodeAccountStaging | undefined, api: Ope
   return providers && Object.keys(providers).length > 0 ? providers : undefined;
 }
 
-/** The config file for a session in the shape its binary's API reads, with
- *  `plugins` added to the operator's own and one `provider` block per account
- *  (staged even without MCP servers). */
+/**
+ * The config file for a session in the shape its binary's API reads, with
+ * `plugins` added to the operator's own and one `provider` block per account
+ * (staged even without MCP servers). A department-scoped session's `scoped`
+ * additions (its stage directory's instructions and skills) are staged even with
+ * nothing else to say; they are OpenCode 2's, the only release a scoped session runs on.
+ */
 export function buildOpencodeSessionConfigFor(
   resolvedMcp: ResolvedMcpConfig | undefined,
   api: OpencodeApi,
   plugins: string[] = [],
   accounts?: OpencodeAccountStaging,
+  scoped?: ScopedOpencodeConfig,
 ): OpencodeSessionConfig | OpencodeV2SessionConfig | undefined {
   const provider = accountProviders(accounts, api);
-  const base = buildOpencodeSessionConfig(resolvedMcp) ?? (plugins.length || provider ? { $schema: OPENCODE_CONFIG_SCHEMA, mcp: {} } : undefined);
+  const base = buildOpencodeSessionConfig(resolvedMcp) ?? (plugins.length || provider || scoped ? { $schema: OPENCODE_CONFIG_SCHEMA, mcp: {} } : undefined);
   if (!base) return undefined;
   const config = { ...base, ...(plugins.length ? { plugin: plugins } : {}), ...(provider ? { provider } : {}) };
-  return api === 2 ? toOpencodeV2SessionConfig(config) : config;
+  return api === 2 ? { ...toOpencodeV2SessionConfig(config), ...scopedConfigKeys(scoped) } : config;
+}
+
+/** A scoped session's additions as the staged config's own keys: nothing for any other session, and no `skills` for a department that lists none. */
+function scopedConfigKeys(scoped: ScopedOpencodeConfig | undefined): Pick<OpencodeV2SessionConfig, "instructions" | "skills"> {
+  if (!scoped) return {};
+  return { instructions: scoped.instructions, ...(scoped.skills ? { skills: scoped.skills } : {}) };
 }
 
 /** Serialize the staged config exactly as both transports write it. */
@@ -281,7 +296,11 @@ export function writeOpencodeSessionConfig(
   plugins: string[] = [],
   accounts?: OpencodeAccountStaging,
 ): OpencodeConfigHandle {
-  const config = buildOpencodeSessionConfigFor(resolvedMcp, api, plugins, accounts);
+  return writeOpencodeConfigFile(buildOpencodeSessionConfigFor(resolvedMcp, api, plugins, accounts), sessionId);
+}
+
+/** Write an already built config file for a session under the gateway's own home, or stage nothing when there is none. */
+export function writeOpencodeConfigFile(config: OpencodeSessionConfig | OpencodeV2SessionConfig | undefined, sessionId: string): OpencodeConfigHandle {
   if (!config) return { staged: false };
 
   const configDir = path.join(HUNDREDFOLD_HOME, "tmp", "opencode", safeSessionId(sessionId));

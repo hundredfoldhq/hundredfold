@@ -271,3 +271,114 @@ describe("work-item attachments from a session on another host", () => {
     expect(fs.readFileSync(earlier[0].localPath!, "utf8")).toBe("first draft\n");
   });
 });
+
+/**
+ * Removing and replacing a Todo attachment from a session on another host: the
+ * replacement is read and vetted on the session's host like any upload, the
+ * gateway's refusals come back in the DELETE route's own words, and a refused
+ * replace leaves the existing attachment exactly as it was.
+ */
+describe("removing and replacing attachments through the tools", () => {
+  type Row = { id: string; filename: string; localPath: string | null; earlierVersions?: Row[] };
+  const setup = (label: string) => {
+    const dev = registry.createSession({ engine: "claude", source: "web", sourceRef: `${label}-dev`, title: label, employee: "platform-dev" });
+    const other = registry.createSession({ engine: "claude", source: "web", sourceRef: `${label}-other`, title: label, employee: "platform-manager" });
+    const item = store.createWorkItem({ title: label, assignee: "platform-dev" });
+    const host = fs.mkdtempSync(path.join(os.tmpdir(), `${label}-host-`));
+    return { dev: ctxFor(dev.id), other: ctxFor(other.id), item, host };
+  };
+  const listed = async (ctx: HundredfoldMcpContext, id: string) =>
+    ((await tool("list_work_item_attachments").handler({ id }, ctx)) as { attachments: Row[] }).attachments;
+  const attach = (ctx: HundredfoldMcpContext, id: string, file: string, extra: Record<string, unknown> = {}) =>
+    tool("attach_to_work_item").handler({ id, path: file, ...extra }, ctx) as Promise<{ attachment: { id: string; filename: string; supersedes?: string }; hint: string }>;
+
+  it("remove_work_item_attachment drops the file from the list; a non-uploader gets the DELETE route's refusal", async () => {
+    const { dev, other, item, host } = setup("rm-attach");
+    const file = path.join(host, "gone.txt");
+    fs.writeFileSync(file, "bye");
+    const { attachment } = await attach(dev, item.id, file);
+
+    await expect(tool("remove_work_item_attachment").handler({ id: item.id, attachmentId: attachment.id }, other)).rejects.toThrow(
+      /refused \(403\): only the uploader \(or the operator\) may remove attachment/,
+    );
+    expect((await listed(dev, item.id)).map((a) => a.id)).toEqual([attachment.id]);
+
+    const removed = (await tool("remove_work_item_attachment").handler({ id: item.id, attachmentId: attachment.id }, dev)) as { removed: boolean };
+    expect(removed.removed).toBe(true);
+    expect(await listed(dev, item.id)).toEqual([]);
+    await expect(tool("remove_work_item_attachment").handler({ id: item.id, attachmentId: attachment.id }, dev)).rejects.toThrow(/failed \(404\)/);
+    await expect(tool("remove_work_item_attachment").handler({ id: item.id, attachmentId: "bogus" }, dev)).rejects.toThrow(/attachment ID/);
+  });
+
+  it("removing a replacement brings the replaced version back as current", async () => {
+    const { dev, item, host } = setup("rm-restore");
+    const file = path.join(host, "doc.md");
+    fs.writeFileSync(file, "v1\n");
+    const first = await attach(dev, item.id, file);
+    fs.writeFileSync(file, "v2, longer\n");
+    const second = await attach(dev, item.id, file, { replaces: first.attachment.id });
+
+    await tool("remove_work_item_attachment").handler({ id: item.id, attachmentId: second.attachment.id }, dev);
+    const now = await listed(dev, item.id);
+    expect(now.map((a) => a.id)).toEqual([first.attachment.id]);
+    expect(fs.readFileSync(now[0].localPath!, "utf8")).toBe("v1\n");
+  });
+
+  it("replaces under the target's own filename from a differently named local file: new bytes current, old version under earlierVersions", async () => {
+    const { dev, item, host } = setup("replace-same-name");
+    const original = path.join(host, "report.md");
+    fs.writeFileSync(original, "first\n");
+    const first = await attach(dev, item.id, original);
+    const revised = path.join(host, "report-final-v2.md");
+    fs.writeFileSync(revised, "second, revised\n");
+
+    const replaced = await attach(dev, item.id, revised, { replaces: first.attachment.id });
+    expect(replaced.attachment.filename).toBe("report.md");
+    expect(replaced.attachment.supersedes).toBe(first.attachment.id);
+    expect(replaced.hint).toContain(`Replaced attachment ${first.attachment.id}`);
+
+    const now = await listed(dev, item.id);
+    expect(now.map((a) => [a.id, a.filename])).toEqual([[replaced.attachment.id, "report.md"]]);
+    expect(fs.readFileSync(now[0].localPath!, "utf8")).toBe("second, revised\n");
+    expect(now[0].earlierVersions!.map((a) => a.id)).toEqual([first.attachment.id]);
+    expect(fs.readFileSync(now[0].earlierVersions![0].localPath!, "utf8")).toBe("first\n");
+  });
+
+  it("replaces under a new filename when asked, the earlier version following it", async () => {
+    const { dev, item, host } = setup("replace-rename");
+    const original = path.join(host, "draft.md");
+    fs.writeFileSync(original, "first\n");
+    const first = await attach(dev, item.id, original);
+    fs.writeFileSync(original, "second\n");
+    const replaced = await attach(dev, item.id, original, { replaces: first.attachment.id, filename: "final.md" });
+    expect(replaced.attachment.filename).toBe("final.md");
+    const now = await listed(dev, item.id);
+    expect(now.map((a) => a.filename)).toEqual(["final.md"]);
+    expect(now[0].earlierVersions!.map((a) => [a.id, a.filename])).toEqual([[first.attachment.id, "final.md"]]);
+  });
+
+  it("a failed replace says why and leaves the attachment untouched: missing file, unchanged file, over the cap, wrong caller, comment target", async () => {
+    const { dev, other, item, host } = setup("replace-fails");
+    const file = path.join(host, "keep.txt");
+    fs.writeFileSync(file, "original\n");
+    const first = await attach(dev, item.id, file);
+    const replaces = first.attachment.id;
+
+    await expect(attach(dev, item.id, path.join(host, "absent.txt"), { replaces })).rejects.toThrow(/file not found/);
+    await expect(attach(dev, item.id, file, { replaces })).rejects.toThrow(/409\): the new file is identical/);
+    const big = path.join(host, "big.bin");
+    fs.writeFileSync(big, "");
+    fs.truncateSync(big, 25 * 1024 * 1024 + 1);
+    await expect(attach(dev, item.id, big, { replaces })).rejects.toThrow(/25 MB per-file limit \(attachment_too_large\)/);
+    const changed = path.join(host, "changed.txt");
+    fs.writeFileSync(changed, "different\n");
+    await expect(attach(other, item.id, changed, { replaces })).rejects.toThrow(/refused \(403\): only the uploader \(or the operator\) may replace/);
+    await expect(attach(dev, item.id, changed, { replaces, commentId: "wic_0a1b2c3d4e5f" })).rejects.toThrow(/cannot be combined with commentId/);
+    await expect(attach(dev, item.id, changed, { replaces: "bogus" })).rejects.toThrow(/attachment ID/);
+
+    const now = await listed(dev, item.id);
+    expect(now.map((a) => a.id)).toEqual([replaces]);
+    expect(fs.readFileSync(now[0].localPath!, "utf8")).toBe("original\n");
+    expect(now[0].earlierVersions).toBeUndefined();
+  });
+});

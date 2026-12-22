@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import path from "node:path";
 import { departmentRecord } from "../gateway/department-registry.js";
 import { generateStageFileSet } from "../gateway/department-stage/file-set.js";
 import { logger } from "../shared/logger.js";
@@ -7,9 +8,11 @@ import { renameRemoteStages } from "./remote-stage-rename.js";
 import { resolveHundredfoldHome } from "../shared/paths.js";
 import { FARM_FILTERED_DIRS, REMOTE_STAGE_MARKER } from "../shared/remote-farm.js";
 import { assertScopedRemoteSpawn, remoteDepartmentsRoot, remoteDepartmentStageDir } from "../shared/remote-department.js";
+import { SCOPED_ENGINES_PHRASE, scopedEngineAllowed } from "../shared/scoped-engines.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import type { SessionRemoteTarget } from "../shared/types.js";
 import type { RemoteEngineName } from "../shared/models.js";
+import { scopedOpencodeConfig, type ScopedOpencodeConfig, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { HUNDREDFOLD_DEPARTMENT_ENV } from "../gateway/department-scope/session-env.js";
 import { shq, sshRun, type RemoteFacts } from "./remote-stage.js";
 import { buildStageTar } from "./stage-tar.js";
@@ -92,6 +95,101 @@ for a in hook-relay.mjs remote-trust-seed.mjs; do
   if [ -f "$root/$a" ] && [ ! -L "$root/$a" ]${relayStampShellCheck(shq)}; then printf 'asset=%s\\n' "$a"; fi
 done
 `;
+
+/**
+ * The scoped opencode server's own folders on a host, the remote form of `ensureScopedOpencodeDirs`
+ * (opencode-scoped.ts): a config home that is a link farm of the remote user's real one with an empty `opencode`
+ * folder, and an empty opencode home. They live in `base`, a folder of the session's home, and are rebuilt from nothing
+ * on every call, so a link added or dropped in the real config home follows at the next server start.
+ *
+ * `base` is made 0700 if it is absent, and refused when it is not a plain folder (a link is refused), when it is not
+ * this user's, or when anything but its owner may reach it: the local root's checks, since a folder another user placed
+ * there would hold files the server reads as its own configuration.
+ *
+ * The real config home is `$XDG_CONFIG_HOME` when that is absolute, else `$HOME/.config`, as opencode reads it, from
+ * the login environment this script runs in (the one the serve's own command starts from); the second argument
+ * overrides it. An entry that cannot be linked is one the agent's tools lack; the server does not depend on it.
+ *
+ * It prints `config_home=`, `opencode_home=` and `real_base=`: the paths as the host resolves them, which are the ones
+ * opencode reports what it loaded by.
+ *
+ * Arguments: `base`, and optionally the real config home.
+ */
+export const SCOPED_OPENCODE_DIRS_SCRIPT = `
+set -eu
+base=$1
+override=\${2:-}
+fail() { echo "scoped opencode folders: $*" >&2; exit 1; }
+[ ! -L "$base" ] || fail "$base is a symbolic link"
+[ -d "$base" ] || { [ ! -e "$base" ] && mkdir -m 700 "$base"; } || fail "$base is not a plain folder"
+[ -d "$base" ] || fail "$base is not a plain folder"
+[ -O "$base" ] || fail "$base belongs to another user"
+[ -z "$(find "$base" -maxdepth 0 \\( -perm -010 -o -perm -020 -o -perm -040 -o -perm -001 -o -perm -002 -o -perm -004 \\) 2>/dev/null)" ] \\
+  || fail "$base is open to other users (its mode must be 0700)"
+real_base=$(cd -P "$base" && pwd -P)
+if [ -n "$override" ]; then
+  real=$override
+else
+  case "\${XDG_CONFIG_HOME:-}" in
+    /*) real=$XDG_CONFIG_HOME ;;
+    *) real=\${HOME:-}/.config ;;
+  esac
+fi
+farm="$real_base/config"
+home="$real_base/home"
+rm -rf "$farm" "$home"
+mkdir -m 700 "$farm" "$home"
+for entry in "$real"/* "$real"/.[!.]* "$real"/..?*; do
+  [ -e "$entry" ] || [ -L "$entry" ] || continue
+  name=\${entry##*/}
+  [ "$name" != opencode ] || continue
+  ln -s "$entry" "$farm/$name" 2>/dev/null || true
+done
+mkdir -m 700 "$farm/opencode"
+printf 'config_home=%s\\n' "$farm"
+printf 'opencode_home=%s\\n' "$home"
+printf 'real_base=%s\\n' "$real_base"
+`;
+
+/** Where a scoped opencode session's folders live on the host: a folder of its own in the session's home. */
+export function scopedOpencodeBaseDir(sessionHome: string): string {
+  return path.posix.join(sessionHome, "scoped-opencode");
+}
+
+/** What {@link buildScopedOpencodeDirsOnHost} made: the folders, and the real path of the folder they are in. */
+export interface RemoteScopedOpencodeDirs extends ScopedOpencodeDirs {
+  realBase: string;
+}
+
+/** Make a scoped opencode session's config farm and home on the host (see {@link SCOPED_OPENCODE_DIRS_SCRIPT}). */
+export async function buildScopedOpencodeDirsOnHost(destination: string, sessionHome: string): Promise<RemoteScopedOpencodeDirs> {
+  const command = ["sh", "-c", shq(SCOPED_OPENCODE_DIRS_SCRIPT), "sh", shq(scopedOpencodeBaseDir(sessionHome))].join(" ");
+  const res = await sshRun(destination, [command]);
+  if (res.code !== 0) {
+    throw new Error(`could not build the department-scoped opencode folders on ${destination}: ${res.stderr.trim() || `exit ${res.code}`}`);
+  }
+  const dirs = parseScopedOpencodeDirs(res.stdout);
+  if (!dirs) throw new Error(`could not build the department-scoped opencode folders on ${destination}: the host did not report where they are`);
+  return dirs;
+}
+
+/** The three lines {@link SCOPED_OPENCODE_DIRS_SCRIPT} prints, or undefined when one is missing or not an absolute path. */
+export function parseScopedOpencodeDirs(stdout: string): RemoteScopedOpencodeDirs | undefined {
+  const value = (key: string): string | undefined => {
+    const line = stdout.split("\n").map((entry) => entry.trim()).find((entry) => entry.startsWith(`${key}=`));
+    const found = line?.slice(key.length + 1);
+    return found && found.startsWith("/") ? found : undefined;
+  };
+  const configHome = value("config_home");
+  const home = value("opencode_home");
+  const realBase = value("real_base");
+  return configHome && home && realBase ? { configHome, home, realBase } : undefined;
+}
+
+/** The staged config's additions for a scoped opencode session on a host: the host's own stage directory's `CLAUDE.md` and skills, by absolute path. */
+export function scopedRemoteOpencodeConfig(department: string, realStageDir: string): ScopedOpencodeConfig {
+  return scopedOpencodeConfig(realStageDir, departmentRecord(department).definition?.skills ?? []);
+}
 
 /**
  * Apply a department's file set to its stage directory on a host, by the rules of
@@ -263,7 +361,7 @@ export async function syncRemoteDepartmentStage(
 /**
  * The department a remote spawn is staged for, or undefined for an unscoped one. Throws,
  * before anything is written, when it cannot be staged in scope: a scoped session runs
- * only on Claude (FR-026), only in its department's stage directory, and only with that
+ * only on Claude or opencode (FR-026), only in its department's stage directory, and only with that
  * directory and its work area clear of the mount, the departments root and the per-host
  * stage root, which is known only from the host's facts (FR-061).
  */
@@ -275,7 +373,7 @@ export function scopedRemoteDepartment(
 ): string | undefined {
   const department = target.remoteDepartment;
   if (!department) return undefined;
-  if (engine !== "claude") throw new Error(`Refusing to spawn a department-scoped remote session on ${engine}: the department's stage directory uses Claude's layout`);
+  if (!scopedEngineAllowed(engine)) throw new Error(`Refusing to spawn a department-scoped remote session on ${engine}: a department-scoped session runs only on ${SCOPED_ENGINES_PHRASE}`);
   const stageDir = remoteDepartmentStageDir(remote.root, department);
   if (target.remoteCwd !== stageDir) {
     throw new Error(`Refusing to spawn a department-scoped remote session in "${target.remoteCwd ?? ""}": it runs in its department's stage directory, ${stageDir}`);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { parseAnthropicModels } from "../claude-models.js";
+import { parseClaudeCliModels } from "../claude-models.js";
 import { sessionFallbackChain } from "../fallback-chain.js";
 import { employeeSubject, engineSubject } from "../fallback-chain-subjects.js";
 import { employeeUnservedProblems, unservedLinkProblems, warnUnservedLinks } from "../fallback-chain-served.js";
@@ -10,10 +10,10 @@ import { makeSession } from "../../sessions/__tests__/helpers/session-fixture.js
 
 /** A fallback link naming a Claude family alias is served wherever the family is, and one naming a model its engine does not serve is reported. */
 
-const CATALOGUE = parseAnthropicModels({
-  data: [
-    { id: "claude-opus-5-5", display_name: "Claude Opus 5.5", created_at: "2026-09-10T00:00:00Z" },
-    { id: "claude-haiku-5-5", display_name: "Claude Haiku 5.5", created_at: "2026-09-05T00:00:00Z" },
+const CATALOGUE = parseClaudeCliModels({
+  models: [
+    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", supportsEffort: true },
+    { value: "haiku", resolvedModel: "claude-haiku-5-5", displayName: "Haiku 5.5", supportsEffort: true },
   ],
 });
 
@@ -46,6 +46,18 @@ describe("a haiku link", () => {
 
   it("is still skipped where no Haiku is served", () => {
     expect(skipsOf([{ engine: "claude", model: "haiku" }], CATALOGUE.models.filter((m) => !/haiku/.test(m.id)))).toEqual(["model-not-served"]);
+  });
+});
+
+describe("a Claude link naming a model the CLI does not offer but the gateway knows", () => {
+  it("is served: the CLI's picker list is not every id it accepts", () => {
+    setDiscoveredClaudeModelsForTest(CATALOGUE);
+    // claude-sonnet-4-5 and claude-opus-4-5 are priced, so known to be real; an unknown id still is not served.
+    const chain: FallbackChainEntry[] = [{ engine: "claude", model: "claude-sonnet-4-5" }, { engine: "claude", model: "claude-opus-4-5" }, { engine: "claude", model: "claude-opus-9" }];
+    expect(unservedLinkProblems("fallback", chain, registry())).toEqual([
+      'fallback[2]: model "claude-opus-9" is not served by claude, so this link is always skipped (model-not-served)',
+    ]);
+    expect(skipsOf([{ engine: "claude", model: "claude-sonnet-4-5" }, { engine: "claude", model: "claude-opus-9" }])).toEqual([undefined, "model-not-served"]);
   });
 });
 

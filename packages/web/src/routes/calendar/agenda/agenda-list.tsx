@@ -20,7 +20,8 @@ export const NowRow = ({ minute }: { minute: number }) => (
 export function Row({ row, length, ...context }: ItemContext & { row: AgendaRow; length?: (row: Extract<AgendaRow, { kind: "item" }>) => string | undefined }) {
   if (row.kind === "now") return <NowRow minute={row.minute} />
   // What is going on shows the time it is in the place of its start, which its name still says.
-  return <li data-testid={row.now === undefined ? undefined : "now-line"}><ItemCard {...context} item={row.item} now={row.now === undefined ? undefined : clock(row.now)} trailing={length?.(row)} /></li>
+  // `relative` holds what a swipe uncovers behind the card (swipe-reveal.tsx).
+  return <li className="relative" data-testid={row.now === undefined ? undefined : "now-line"}><ItemCard {...context} item={row.item} now={row.now === undefined ? undefined : clock(row.now)} trailing={length?.(row)} /></li>
 }
 
 /** A day as a phone lists it, under its month: what is due, what can happen at any time, then by time. */
