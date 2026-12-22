@@ -261,10 +261,12 @@ the model the session row holds there. For a session on Claude that is
 `engines.claude`'s, whichever account it is on. A later move reads the map of the
 engine it then leaves, so engine maps apply one after another. With no model on
 the row (the engine's default), or no entry the new engine serves, the new
-engine's default runs. A new session that starts on another engine reads no map
-and runs that engine's default. A map holds one target per model. An entry naming
-another engine's model does nothing on a move to another Claude account, which
-runs the session's own model.
+engine's default runs. A new session that starts on another engine because its
+own is at its limit reads no map and runs that engine's default (an
+[account boost](#account-boost) does read it). A session from another engine that
+moves between Claude accounts reads no map and keeps the model it has there. A
+map holds one target per model. An entry naming another engine's model does
+nothing on a move to another Claude account, which runs the session's own model.
 The Settings editor shows the effective chain; saving an edited legacy chain
 writes it as explicit links.
 
@@ -641,9 +643,8 @@ boost ends.
   window (refused with `400` when none is known). One boost is on at a time; a second replaces it. A boost on an account
   at its limit is refused with `409`.
 - **Which sessions.** Every new session: chats, spawns, delegations, a Todo's Dispatcher, agents woken on a Todo,
-  cron jobs and connector conversations. An agent whose engine is not Claude moves to Claude, the way a spent
-  allowance moves one at creation: its model goes through `fallbackModelMap`, else Claude's own default runs, and it
-  leaves its effort level behind. That includes an agent whose fallback mode is auto-resume (start where it prefers and wait out a spent allowance):
+  cron jobs and connector conversations. An agent whose engine is not Claude moves to Claude: its model
+  goes through `fallbackModelMap`, else Claude's own default runs, and it leaves its effort level behind. That includes an agent whose fallback mode is auto-resume (start where it prefers and wait out a spent allowance):
   while a boost is on, its new sessions start on the boosted account instead. A session pinned to the account records `transportMeta.accountPick` with
   `reason: "boost"`, which the chat's fallback chip shows as "Chosen by the account boost".
 - **Which not.** Sessions that exist (they never move); a session whose engine, model or profile the caller named

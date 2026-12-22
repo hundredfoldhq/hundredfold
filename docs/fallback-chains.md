@@ -40,7 +40,7 @@ engines:
 
 Name the model when it matters. Without one, a chat that moves to, or starts on, another account of
 the same engine keeps its model, unless `fallbackModelMap` maps it. On a different engine, a target without a model uses
-that engine's default.
+that engine's default, unless a [mapping](#carry-a-model-across) gives another.
 
 An opencode account has no `profile` here. Name it through the provider in the model, such as `opencode-go/glm-5`.
 
@@ -154,8 +154,9 @@ The mapping applies only to targets that don't name a model. Which map counts de
 - **To another engine:** the map under `engines.<name>` for the engine the chat is leaving, looked up by the model it was
   given there. For a chat on Claude that is `engines.claude`, the default login's map, whichever account it is on. If the chat
   moves on to a third engine, the second engine's map is read, so these maps apply one after another. Without an entry that the
-  new engine can run, or when the chat was on the old engine's default model, the new engine's default is used.
-- **A new chat that starts on another engine:** no map. It uses that engine's default.
+  new engine can run, or when no model was chosen for the chat or its agent there, the new engine's default is used.
+- **Between Claude accounts, for a chat that started on another engine:** no map. It keeps the model it was given on Claude.
+- **A new chat that starts on another engine because its own is at its limit:** no map. It uses that engine's default.
 
 ## Migrating a host
 

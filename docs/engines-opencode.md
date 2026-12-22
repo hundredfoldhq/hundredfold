@@ -157,8 +157,8 @@ These keys go under `engines.opencode`, beside the [common ones](engines.md#sett
   Windows. They don't get provider keys from the gateway's environment, so declare the provider as an [account](accounts.md) or sign
   in to it with opencode.
 - On OpenCode 2.6, a scoped department's opencode chats are refused while opencode is signed in to an OpenCode Console
-  organisation. Run `opencode auth logout` on that machine and declare their models as [accounts](accounts.md#add-an-opencode-account),
-  or run those agents on Claude Code.
+  organisation. Run `opencode auth logout` on the machine opencode runs on and declare their models as
+  [accounts](accounts.md#add-an-opencode-account), or run those agents on Claude Code.
 
 ## Related
 
