@@ -22,7 +22,12 @@ const NAMED = {
 }
 
 const taken = fs.readdirSync(out).filter((name) => /-(light|dark)(-detail)?\.(png|webm)$/.test(name))
-for (const shot of Object.values(NAMED)) if (!taken.includes(shot)) throw new Error(`${shot} has not been taken`)
+// The new set replaces the published one, so it has to hold everything that one does, and each shot in both themes. To drop
+// or rename a shot, delete its published files first.
+const published = fs.existsSync(screenshots) ? fs.readdirSync(screenshots).map((name) => name.replace(/\.webp$/, '.png')) : []
+const otherTheme = (name) => name.replace(/-(light|dark)(?=(-detail)?\.\w+$)/, (_, theme) => (theme === 'light' ? '-dark' : '-light'))
+const missing = [...new Set([...Object.values(NAMED), ...published, ...taken.map(otherTheme)])].filter((name) => !taken.includes(name))
+if (missing.length) throw new Error(`nothing published, as these have not been taken: ${missing.sort().join(', ')}`)
 
 fs.rmSync(screenshots, { recursive: true, force: true })
 fs.mkdirSync(screenshots, { recursive: true })

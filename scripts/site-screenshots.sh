@@ -17,7 +17,8 @@ SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[
 if [[ -z "${SITE_SHOTS_CLEAN:-}" ]]; then
   exec env -i SITE_SHOTS_CLEAN=1 PATH="$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin" HOME="$HOME" SHELL=/bin/bash TERM="${TERM:-xterm-256color}" LANG=en_GB.UTF-8 TZ=Europe/London \
     HUNDREDFOLD_SHOTS_PORT="${HUNDREDFOLD_SHOTS_PORT:-8091}" HUNDREDFOLD_SHOTS_TMP="${HUNDREDFOLD_SHOTS_TMP:-${TMPDIR:-/tmp}}" \
-    HUNDREDFOLD_SHOTS_HOLD="${HUNDREDFOLD_SHOTS_HOLD:-}" HUNDREDFOLD_SHOTS_THEME="${HUNDREDFOLD_SHOTS_THEME:-}" bash "$SCRIPT" "$@"
+    HUNDREDFOLD_SHOTS_HOLD="${HUNDREDFOLD_SHOTS_HOLD:-}" HUNDREDFOLD_SHOTS_THEME="${HUNDREDFOLD_SHOTS_THEME:-}" \
+    ${PLAYWRIGHT_BROWSERS_PATH:+PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH"} bash "$SCRIPT" "$@"
 fi
 
 # Each theme, and the headline's evening apart from the morning, has an instance of its own, and they run at once.
@@ -117,7 +118,7 @@ if [[ ${#MORNING[@]} -gt 0 ]]; then
   start_at "$(company MORNING)"
   seed day "$BASE_URL"
   film day "$THEME" "${MORNING[@]}" || STATUS=$?
-  [[ -n "$HUNDREDFOLD_SHOTS_HOLD" ]] || sandbox stop "$INSTANCE"
+  [[ -n "$HUNDREDFOLD_SHOTS_HOLD" && $HEADLINE -eq 0 ]] || sandbox stop "$INSTANCE"
 fi
 if [[ $HEADLINE -eq 1 ]]; then
   # Once in each size of window, each time from the same minute.

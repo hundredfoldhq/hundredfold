@@ -54,18 +54,21 @@ async function settle(call, as, todo, id) {
     const task = `${todo.running ? 'Carry on with' : 'Finish'} this Todo: ${todo.title}.`
     const { sessionId } = await call('POST', '/api/delegations', { employee: todo.agent, workItemId: id, task })
     await call('PUT', `/api/sessions/${sessionId}`, { title: todo.title })
-    if (todo.status === 'in_review') await status({ status: 'in_review', note: todo.note }, await as(sessionId))
+    if (todo.status !== 'in_review') return null
+    await status({ status: 'in_review', note: todo.note }, await as(sessionId))
+    await answered(call, sessionId) // a turn that ended later would put its chat back at the top of the list
     return sessionId
   }
   if (todo.waits) await call('POST', `/api/work-items/${id}/comments`, { body: todo.waits })
   if (todo.waits || todo.status === 'done') await status({ status: todo.status })
+  return null
 }
 
+/** Settles the whole board, and returns the chats of what was handed over: only what is still at work stays at the top of the list. */
 async function columns(call, as, ids) {
-  const sessions = {}
-  for (const todo of TODOS) sessions[todo.key] = await settle(call, as, todo, ids[todo.key])
-  // Only what is still at work stays at the top of the chat list.
-  return Object.fromEntries(Object.entries(sessions).filter(([key, id]) => id && !TODOS.find((todo) => todo.key === key).running))
+  const finished = []
+  for (const todo of TODOS) finished.push(await settle(call, as, todo, ids[todo.key]))
+  return finished.filter((id) => id !== null)
 }
 
 const start = async (call, list) => Object.fromEntries(await Promise.all(list.map(async ({ key, agent, ask, title }) => [key, await chat(call, agent, ask, title)])))
@@ -84,6 +87,8 @@ async function askAboutTheLetter(call, as, todo) {
   const { sessionId } = await call('POST', '/api/delegations', { employee: 'news-quill', workItemId: todo, task: 'Draft the spring launch newsletter.' })
   await call('POST', '/api/decisions', { ...LETTER_DECISION, workItemId: todo }, await as(sessionId))
   await call('POST', `/api/work-items/${todo}/status`, { status: 'blocked' })
+  await answered(call, sessionId)
+  return sessionId
 }
 
 async function myWeek(call) {
@@ -98,16 +103,16 @@ async function myWeek(call) {
   }
 }
 
-/** The chats were all made in the last half minute: moves each one back, so that the list reads like a morning. */
-function spreadOut({ home, repo }, sessions) {
+/** The chats were all made in the last half minute: moves each one back by its minutes, so that the list reads like a morning. */
+export function moveBack({ home, repo }, minutesBack) {
   const db = new (createRequire(path.join(repo, 'packages/hundredfold/package.json'))('better-sqlite3'))(path.join(home, 'sessions', 'registry.db'))
-  Object.values(sessions).forEach((id, i) => {
-    const back = (i + 1) * 17 * 60_000
+  for (const [id, minutes] of minutesBack) {
+    const back = minutes * 60_000
     db.prepare('UPDATE messages SET timestamp = timestamp - ? WHERE session_id = ?').run(back, id)
     const { created_at, last_activity } = db.prepare('SELECT created_at, last_activity FROM sessions WHERE id = ?').get(id)
     const earlier = (at) => new Date(Date.parse(at) - back).toISOString()
     db.prepare('UPDATE sessions SET created_at = ?, last_activity = ? WHERE id = ?').run(earlier(created_at), earlier(last_activity), id)
-  })
+  }
   db.close()
 }
 
@@ -123,8 +128,8 @@ export async function seedDay({ home, repo, baseUrl }) {
   const as = (sessionId) => sessionHeaders({ home, repo }, sessionId)
   const [todos, sessions] = await Promise.all([board(call), chats(call, as), myWeek(call)])
   const handedOver = await columns(call, as, todos)
-  await askAboutTheLetter(call, as, todos.letter)
-  spreadOut({ home, repo }, { ...sessions, ...handedOver })
+  handedOver.push(await askAboutTheLetter(call, as, todos.letter))
+  moveBack({ home, repo }, [...Object.values(sessions).map((id, i) => [id, 17 * (i + 1)]), ...handedOver.map((id, i) => [id, 17 * (i + 1) + 8])])
   await freshReadings(home, call)
   const terminal = await call('POST', '/api/terminals', { hostId: 'local' })
   remember(home, { todos, chats: sessions, terminal: terminal.id })

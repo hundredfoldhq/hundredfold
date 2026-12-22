@@ -10,7 +10,7 @@ scripts/site-screenshots.sh shots todos-board engines      # only these
 node e2e/site-shots/publish.mjs shots      # once you have looked at them: into assets/
 ```
 
-`publish.mjs` needs the whole set. It writes `assets/screenshots/<shot>[-phone]-<light|dark>.webp`, the clips as `.webm`, and
+`publish.mjs` needs the whole set, and stops before it changes anything if a picture is missing. It writes `assets/screenshots/<shot>[-phone]-<light|dark>.webp`, the clips as `.webm`, and
 three older names (`assets/todos.png`, `chat.png` and `org-map.png`). Look at every picture first: they
 are public.
 

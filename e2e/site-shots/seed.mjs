@@ -9,7 +9,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { clientFor, operatorHeaders } from '../ui-capture/calendar/client.mjs'
 import { AGENTS, COMPANY, DEPARTMENTS, DINNER_ASK, FREEZER, FREEZER_ASK, HELLO } from './company.mjs'
-import { answered, chat, remember, seedDay } from './seed-day.mjs'
+import { answered, chat, moveBack, remember, seedDay } from './seed-day.mjs'
 
 const SIGNED_IN = '{"claudeAiOauth":{"accessToken":"stand-in"}}'
 const [mode, home, repo, third, fourth] = process.argv.slice(2)
@@ -82,6 +82,7 @@ async function kitchen(call) {
     await answered(call, id, i + 2)
   }
   await call('PUT', `/api/sessions/${id}`, { title: 'Dinner with Chef' })
+  moveBack({ home, repo }, [[id, 25]]) // dinner was planned before the chicken was due in
   remember(home, { kitchenChat: id })
 }
 
