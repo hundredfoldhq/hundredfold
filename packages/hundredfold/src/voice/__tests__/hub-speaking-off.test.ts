@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SPEAKING_RETIRED_REASON } from "../../shared/voice-config.js";
 import { SpeakingOffTtsProvider } from "../providers/speaking-off.js";
 import type { VoiceDecisionView } from "../decision-voice.js";
-import { createHarness, SESSION, type Harness } from "./hub-harness.js";
+import { createHarness, type Harness } from "./hub-harness.js";
 import { settle } from "./fakes.js";
 
 /** A call whose config still asks OpenAI to speak: it listens, replies stay as text. */
