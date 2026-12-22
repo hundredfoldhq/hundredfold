@@ -115,6 +115,7 @@ import { attachPtyWebSocket } from "./pty-ws.js";
 import { createShellTerminalEngine } from "../terminals/shell-engine.js";
 import { isTerminalSession } from "../terminals/session.js";
 import { createVoiceRuntime } from "../voice/runtime.js";
+import { shutdownTts } from "../tts/tts-stream.js";
 
 import { startWsHeartbeat, trackHeartbeat } from "./ws-heartbeat.js";
 import { ensureFilesDir, cleanupOldUploads } from "./files.js";
@@ -1545,6 +1546,7 @@ export async function startGateway(
     stopWsHeartbeat();
     stopMemberSocketSweep();
     voice?.shutdown();
+    shutdownTts();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 
