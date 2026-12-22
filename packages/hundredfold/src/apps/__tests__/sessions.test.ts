@@ -7,7 +7,7 @@ import { runLink } from "../../sessions/fallback-link-run.js";
 import { USER_MESSAGE_INTERRUPTION_REASON, USER_STOP_INTERRUPTION_REASON } from "../../sessions/interruption-reasons.js";
 import { QUICK_SYSTEM_PROMPT } from "../../sessions/quick-preset.js";
 import { SessionQueue } from "../../sessions/queue.js";
-import { createSession, getSession } from "../../sessions/registry.js";
+import { createSession, duplicateSession, getSession, RESTART_RESUME_META_KEY, updateSession } from "../../sessions/registry.js";
 import { markSessionStopped } from "../../sessions/stopped-marker.js";
 import { initDb } from "../../shared/db.js";
 import { ENGINE_SWITCHED_REASON } from "../../shared/engine-switch.js";
@@ -385,6 +385,53 @@ describe("a side session that waits on its own background work", () => {
   });
 });
 
+describe("a side session a restart finds waiting on its own background work", () => {
+  /** Left idle and unsettled: its engine process is gone, and so is the work that would have woken it. */
+  async function waiting(): Promise<string> {
+    answer = async (opts) => {
+      runtimeActivity.set(opts.sessionId!, { activeStreams: 0, activeMonitors: 1, lastActivityAt: Date.now() });
+      return { result: "started, waiting" };
+    };
+    const { sessionId } = await ask({ prompt: "q", payload: { item: "lemon" } });
+    await until(() => getSession(sessionId)!.status === "idle");
+    await quiet();
+    runtimeActivity.delete(sessionId);
+    return sessionId;
+  }
+
+  it("has failed when nothing will wake it", async () => {
+    const sessionId = await waiting();
+    await h.restart();
+    await until(() => resultFor(sessionId) !== undefined);
+    expect(resultFor(sessionId)!.result).toEqual({ sessionId, ok: false, error: "the gateway restarted and did not resume the session", payload: { item: "lemon" } });
+  });
+
+  it("has not finished when the restart is to resume it, or a turn waits for it", async () => {
+    const marked = await waiting();
+    updateSession(marked, { transportMeta: { ...getSession(marked)!.transportMeta, [RESTART_RESUME_META_KEY]: new Date().toISOString() } });
+    const queued = await waiting();
+    initDb().prepare("INSERT INTO queue_items (id, session_id, session_key, prompt, status, position, created_at) VALUES ('q-side', ?, 'k', 'go on', 'pending', 1, ?)").run(queued, new Date().toISOString());
+    await h.restart();
+    await quiet();
+    expect([resultFor(marked), resultFor(queued)]).toEqual([undefined, undefined]);
+    initDb().prepare("DELETE FROM queue_items WHERE id = 'q-side'").run();
+  });
+});
+
+describe("a copy of a side session", () => {
+  it("never answers the app that waits on the original", async () => {
+    const side = await running();
+    updateSession(side.sessionId, { engineSessionId: "native" });
+    const { session: copy } = duplicateSession(side.sessionId);
+    for (const key of ["appPreset", "appCallback", "appPayload", "appSettled"]) expect(copy.transportMeta ?? {}).not.toHaveProperty(key);
+    await notifyParentOfExternalTurn(copy, "typed by the operator", "turn-copy");
+    await quiet();
+    expect(resultFor(copy.id)).toBeUndefined();
+    await side.finish();
+    await until(() => resultFor(side.sessionId) !== undefined);
+  });
+});
+
 describe("a quick session moved to another engine", () => {
   const moveTo = async (supportsQuick: boolean) => {
     answer = async () => ({ result: "ok" });
@@ -427,6 +474,7 @@ describe("a message to a session", () => {
       message: '📦 Message from the app "pot" (sent by the app, not typed by the operator):\n\nTimer finished',
       displayMessage: "📦 pot: Timer finished",
       role: "notification",
+      meta: { kind: "app-message", fromLabel: "pot", fullMessage: "Timer finished" },
     });
     expect(initDb().prepare("SELECT source_id FROM callback_deliveries WHERE target_session_id = ?").pluck().get(id)).toBe("pot");
   });

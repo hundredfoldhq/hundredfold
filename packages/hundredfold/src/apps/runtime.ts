@@ -88,6 +88,8 @@ export class AppRuntime {
   private readonly timers: AppTimers;
   private readonly sideSessions: SideSessions;
   private readonly states = new Map<string, AppState>();
+  /** Whether each app was on when that was last acted on. A read records the config as it is, so it cannot tell. */
+  private readonly acted = new Map<string, boolean>();
   /** Reads of one app are numbered, so a slow older one cannot record over a newer one. */
   private reads = 0;
   private readonly recorded = new Map<string, number>();
@@ -126,6 +128,8 @@ export class AppRuntime {
   async start(): Promise<void> {
     if (this.options.hostGateway) setHostGateway(this.options.hostGateway);
     setSideSessionHandler(this.sideSessions);
+    // Before anything can start a new one.
+    this.sideSessions.failAbandoned();
     // Before anything is awaited: a call arriving while the gateway starts writes its worker's modules here.
     rmSync(this.moduleDir, { recursive: true, force: true });
     this.webhooks.start();
@@ -240,7 +244,7 @@ export class AppRuntime {
     const config = this.options.getConfig();
     for (const state of [...this.states.values()]) {
       const enabled = isAppEnabled(state.app.id, config);
-      if (enabled !== state.enabled) await this.decided(state.app.id, enabled);
+      if (enabled !== this.acted.get(state.app.id)) await this.decided(state.app.id, enabled);
     }
     for (const id of this.background.ids()) {
       const state = this.states.get(id);
@@ -250,6 +254,7 @@ export class AppRuntime {
 
   /** The operator or an agent turned an app on or off. */
   async decided(id: string, enabled: boolean): Promise<void> {
+    this.acted.set(id, enabled);
     if (enabled) {
       this.host.reset(id);
       this.background.reset(id);
@@ -374,6 +379,7 @@ export class AppRuntime {
   private async forget(id: string): Promise<void> {
     this.background.drop(id);
     this.states.delete(id);
+    this.acted.delete(id);
     this.timers.seen(id, null);
     dropBuild(id);
     await this.host.stop(id, "disable");
@@ -393,6 +399,7 @@ export class AppRuntime {
   private record(ticket: number, state: AppState): AppState {
     const { id } = state.app;
     const previous = this.states.get(id);
+    if (!this.acted.has(id)) this.acted.set(id, state.enabled);
     state.conflict = state.enabled && state.outcome?.ok ? this.shared.declare(id, state.outcome.app.description.shared) : null;
     // A rebuild retires the old worker now, and clears the record of the old code's failures.
     if (previous) this.host.adopt(id, this.keyOf(state));

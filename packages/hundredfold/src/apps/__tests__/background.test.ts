@@ -138,6 +138,21 @@ export const background = {
     expect(await status(h, "bg-shared")).toEqual({ state: "running", restarts: 0 });
   });
 
+  it("stops when the config turns its app off, though the app was read before the change was acted on", async () => {
+    const h = harness();
+    h.put("bg-config", { "app.ts": TICKING });
+    await h.runtime.start();
+    await until(() => starts("bg-config") === 1);
+    h.config.apps = decidedAppLists(h.config.apps, "bg-config", false);
+    expect((await h.runtime.list())[0]).toMatchObject({ enabled: false, status: "disabled" });
+    await h.runtime.reconcile();
+    await until(() => read("bg-config", "aborted") === true);
+    h.config.apps = decidedAppLists(h.config.apps, "bg-config", true);
+    await h.runtime.list();
+    await h.runtime.reconcile();
+    await until(() => starts("bg-config") === 2);
+  });
+
   it("is started again on new code after an edit", async () => {
     const h = harness();
     h.put("bg-edit", { "app.ts": TICKING });

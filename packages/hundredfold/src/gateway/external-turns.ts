@@ -17,7 +17,7 @@ import { withoutPauseNotice } from "../sessions/pause-notice.js";
 import { withoutLeftBackgroundNote } from "../sessions/left-background-tasks.js";
 import { withoutVoiceEnvelope } from "../voice/envelope.js";
 import { isCatchUpFraming } from "../sessions/turn/catch-up-framing.js";
-import { FROM_ANOTHER_SESSION } from "../sessions/turn/sync-transcript.js";
+import { isRelayedMessage } from "../sessions/turn/sync-transcript.js";
 
 /** Marks assistant rows this sync stored, so a voice attachment can tell the engine's own replies from a gateway turn's. */
 const EXTERNAL_META = { [EXTERNAL_TURN_META_KEY]: true };
@@ -80,7 +80,6 @@ function isControlText(content: string): boolean {
     t.startsWith("<local-command-") ||
     t.startsWith("<task-notification>") ||
     isInternalNotificationPrompt(t) ||
-    isAppMessagePrompt(t) ||
     t.startsWith("This session is being continued from a previous conversation")
   );
 }
@@ -125,9 +124,8 @@ export function isPersistableClaudeTranscriptEntry(obj: any): boolean {
   return true;
 }
 
-const isAppPrompt = (type: string, content: string): boolean => type === "user" && isAppMessagePrompt(content.trim());
-
-/** What an entry reads as: its message, or that it is a prompt the gateway framed for the engine (none of it is a message). */
+/** What an entry reads as: its message, or that it is a prompt the gateway framed for the engine (none of it is a message
+ *  someone typed; what it carried, an app's words included, is stored already). */
 type TranscriptRead = { role: "user" | "assistant"; content: string } | "framed";
 
 function readTranscriptEntry(obj: any): TranscriptRead | null {
@@ -152,8 +150,9 @@ function readTranscriptEntry(obj: any): TranscriptRead | null {
     if (isCatchUpFraming(bare)) return "framed";
     content = withoutVoiceEnvelope(withoutInterruptedPrompts(bare));
   }
-  // An app's message sits behind the same wrappers as any prompt, so it is looked for again once they are off.
-  if (!content.trim() || isAppPrompt(obj.type, content)) return null;
+  if (!content.trim()) return null;
+  // An app's message sits behind the same wrappers as any prompt, so it is looked for once they are off.
+  if (obj.type === "user" && isAppMessagePrompt(content.trim())) return "framed";
   return { role: obj.type, content: content.trim() };
 }
 
@@ -296,15 +295,14 @@ function rolesCompatible(message: SessionMessage, entry: TranscriptTailEntry): b
 
 /**
  * The rows after the message a framed prompt answered: the newest message a turn answers (a user message, or one from
- * another session) stored no later than the framing was written. A message stored since then came after the framing,
+ * another session or an app) stored no later than the framing was written. A message stored since then came after the framing,
  * so it cannot be the one it carried.
  */
 function rowsSinceAnsweredMessage(rows: SessionMessage[], framedAtMs: number): SessionMessage[] {
   for (let i = rows.length - 1; i >= 0; i--) {
     const row = rows[i]!;
     if (row.timestamp > framedAtMs) continue;
-    const kind = row.meta?.["kind"];
-    if (row.role === "user" || (row.role === "notification" && typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind))) return rows.slice(i + 1);
+    if (row.role === "user" || isRelayedMessage(row)) return rows.slice(i + 1);
   }
   return rows;
 }

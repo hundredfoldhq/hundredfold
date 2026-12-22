@@ -37,6 +37,7 @@ import { storedFallbackMode, storedFallbackTarget, type SessionFallbackMode, typ
 import type { ChatBlock, ChatBlockEnvelope, EngineResult, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
 import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/blocks.js';
 import { ptySnapshotStore } from '../engines/pty-snapshot.js';
+import { withoutSideSessionMeta } from '../apps/side-session-meta.js';
 import { isLegacyWorkflowPhaseRow, isLegacyWorkflowPhaseSession, LEGACY_WORKFLOW_PHASE_SQL } from './legacy-workflow-phase.js';
 import { clearSessionStopped, stoppedMarkerKey } from './stopped-marker.js';
 import { NOT_TERMINAL_SQL } from '../terminals/session.js';
@@ -2405,11 +2406,12 @@ export function getCostReport(filter: CostReportFilter = {}): CostReport {
 }
 
 /** A session's `transportMeta` as a copy of it starts: without the budget hold,
- *  which describes a compaction the copy never had. */
+ *  which describes a compaction the copy never had, and without the app waiting
+ *  on it, whose answer comes from the source alone. */
 function copiedTransportMeta(meta: JsonObject | null): string | null {
   if (!meta) return null;
   const { [AUTO_COMPACT_BUDGET_HOLD_KEY]: _hold, ...rest } = meta;
-  return JSON.stringify(rest);
+  return JSON.stringify(withoutSideSessionMeta(rest));
 }
 
 /**

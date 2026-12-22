@@ -1,7 +1,7 @@
 import { UNKNOWN_BEHIND } from "../calendar/privacy/session-people.js";
 import { isSessionAwaitingOwnWork } from "../sessions/held-replies.js";
 import { isQuickSession } from "../sessions/quick-preset.js";
-import { archiveSession, getSession, listSessions, updateSession } from "../sessions/registry.js";
+import { archiveSession, getSession, listSessions, RESTART_RESUME_META_KEY, updateSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { JsonObject, Session } from "../shared/types.js";
@@ -12,6 +12,7 @@ import { provenanceRef } from "./host/owner.js";
 import { assertVerbAllowed } from "./host/permissions.js";
 import type { Origin } from "./protocol.js";
 import type { SettledTurn, SideSessionHandler } from "./side-session-hook.js";
+import { APP_PRESET } from "./side-session-meta.js";
 import { insertCallback } from "./timer-store.js";
 import type { AppTimers } from "./timers.js";
 
@@ -76,8 +77,6 @@ function startRequest(raw: unknown): StartRequest {
   };
 }
 
-const APP_PRESET = "appPreset";
-
 function updateMeta(sessionId: string, patch: JsonObject): void {
   updateSession(sessionId, { transportMeta: { ...getSession(sessionId)?.transportMeta, ...patch } });
 }
@@ -88,6 +87,17 @@ function awaitedResult(sessionId: string, turn: SettledTurn): Session | null {
   const row = getSession(sessionId);
   if (!row?.transportMeta?.[APP_PRESET] || row.transportMeta.appSettled) return null;
   return turn.error || !isSessionAwaitingOwnWork(row.id) ? row : null;
+}
+
+/** Whether something is still to run a turn of this session after a restart: its resume mark, a turn or a delivery that
+ *  waits for it, or a session or Todo it started. Work inside its own engine process ended with the last gateway. */
+function willBeWoken({ id, status, transportMeta }: Session): boolean {
+  if (status === "running" || status === "waiting" || transportMeta?.[RESTART_RESUME_META_KEY]) return true;
+  const waiting = initDb().prepare(`
+    SELECT EXISTS (SELECT 1 FROM queue_items WHERE session_id = @id AND status IN ('pending', 'running'))
+        OR EXISTS (SELECT 1 FROM callback_deliveries WHERE target_session_id = @id AND status = 'pending')
+  `).pluck().get({ id });
+  return waiting === 1 || isSessionAwaitingOwnWork(id);
 }
 
 function resultOf(session: Session, turn: SettledTurn): SideSessionResult {
@@ -108,6 +118,11 @@ function keepResult(row: Session, turn: SettledTurn, now: number): boolean {
     if (typeof fn === "string") insertCallback(row.sourceRef, { fn, sessionId: row.id, result: resultOf(row, turn), origin }, now);
   })();
   return typeof fn === "string";
+}
+
+/** Every side session whose result has not been taken. */
+function unsettled(): Session[] {
+  return listSessions({ source: "app", includeArchived: true }).filter(({ transportMeta }) => transportMeta?.[APP_PRESET] && !transportMeta.appSettled);
 }
 
 export class SideSessions implements SessionRequests, SideSessionHandler {
@@ -142,12 +157,16 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
     else this.delivered(row.id);
   }
 
+  /** The gateway is starting: a side session it left without a result, and that nothing will carry on, has failed. */
+  failAbandoned(): void {
+    for (const session of unsettled()) {
+      if (!willBeWoken(session)) this.settled(session, { error: "the gateway restarted and did not resume the session" });
+    }
+  }
+
   /** The app's data is going: a session still running for it has nobody to report to, and keeps none of its payload. */
   forget(appId: string): void {
-    for (const { id, sourceRef, transportMeta } of listSessions({ source: "app", includeArchived: true })) {
-      if (sourceRef !== appId || !transportMeta?.[APP_PRESET] || transportMeta.appSettled) continue;
-      updateMeta(id, { appCallback: null, appPayload: null });
-    }
+    for (const { id, sourceRef } of unsettled()) if (sourceRef === appId) updateMeta(id, { appCallback: null, appPayload: null });
   }
 
   /** Nothing more is to come of a side session's result: a quick one is put away. */

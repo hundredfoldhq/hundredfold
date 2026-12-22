@@ -35,7 +35,7 @@ import { findBuiltinMcp } from "../../mcp/builtin-name.js";
 import type { TurnAbort, TurnHierarchy, TurnInput, TurnPlan, TurnPreflight } from "./types.js";
 export { warnIfNearUsageLimit } from "./usage-warning.js";
 
-import { FROM_ANOTHER_SESSION, SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, clipToBytes, engineText, syncTranscriptPrompt } from "./sync-transcript.js";
+import { SYNC_TRANSCRIPT_MESSAGES, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MESSAGE_MAX_BYTES, clipToBytes, engineText, syncTranscriptPrompt, isRelayedMessage, relayLabel } from "./sync-transcript.js";
 import { LOST_CONVERSATION_META_KEY, LOST_CONVERSATION_NOTICE_KIND, SYNC_MODE_META_KEY, withoutCatchUpMarkers } from "../sync-markers.js";
 import { historyPointerPrompt } from "./history-pointer.js";
 import { ACCOUNT_SWAP_INTRO, ENGINE_SWAP_INTRO, ENGINE_SWITCH_INTRO, LOST_CONVERSATION_INTRO } from "./catch-up-framing.js";
@@ -443,8 +443,7 @@ const TRANSCRIPT_LABELS = new Map([
 ]);
 
 function notificationLabel(message: LoggedMessage): string {
-  const kind = message.meta?.["kind"];
-  return typeof kind === "string" && FROM_ANOTHER_SESSION.has(kind) ? "MESSAGE FROM ANOTHER SESSION" : "NOTICE";
+  return isRelayedMessage(message) ? relayLabel(message) : "NOTICE";
 }
 
 /** Strip the sync markers a settled synced turn consumed; `keepLostConversation` leaves a lost conversation's owed. */

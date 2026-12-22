@@ -14,7 +14,7 @@ import { calendarOn } from "../shared/calendar-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
-import { fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
+import { APP_MESSAGE_KIND, fullMessageMeta, readFullMessageMeta } from "../shared/full-message.js";
 import { resolveStaleChatPolicy } from "../shared/stale-chat.js";
 export { compactEmployeeRole } from "../shared/employee-role.js";
 import {
@@ -2573,7 +2573,8 @@ export async function handleApiRequest(
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
       killSessionEngines(context, session, "Interrupted: session reset");
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
-      const meta = { ...(session.transportMeta || {}) } as Record<string, unknown>;
+      // Read after the kill, which may have marked the row (an app's side session is settled by it).
+      const meta = { ...(getSession(params.id)?.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
       delete meta["fallbackRun"]; // off a stand-in, so no run; the hops stay
       clearEngineSessionRefs(params.id);
@@ -4891,6 +4892,9 @@ export async function handleApiRequest(
             childSessionId,
             ...full,
           };
+        } else if (rawMeta.kind === APP_MESSAGE_KIND && fullMessage !== undefined) {
+          const fromLabel = typeof rawMeta.fromLabel === "string" ? stripControlChars(rawMeta.fromLabel).trim().slice(0, 160) : "";
+          if (fromLabel) notificationMeta = { kind: APP_MESSAGE_KIND, fromLabel, ...full };
         } else if (rawMeta.kind === "manager-visibility" && employee && childSessionId) {
           const manager = typeof rawMeta.manager === "string" ? stripControlChars(rawMeta.manager).trim().slice(0, 160) : "";
           const delegator = typeof rawMeta.delegator === "string" ? stripControlChars(rawMeta.delegator).trim().slice(0, 160) : "";
