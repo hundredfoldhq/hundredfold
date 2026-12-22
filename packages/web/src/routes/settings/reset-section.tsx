@@ -1,37 +1,48 @@
-import { lazy, Suspense, useCallback, useState } from "react"
-import { createPortal } from "react-dom"
+import { lazy, Suspense, useCallback, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { RotateCcw, Trash2 } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { preloadDialogPopup } from "@/components/ui/dialog"
+import { LoadBoundary, useIdlePreload } from "@/components/ui/lazy-overlay"
 import { api, type OnboardingStatus } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { Section } from "./shared"
 
-const OnboardingWizard = lazy(() => import("@/components/onboarding-wizard").then((m) => ({ default: m.OnboardingWizard })))
+const loadWizard = () => import("@/components/onboarding-wizard").then((m) => ({ default: m.OnboardingWizard }))
+const OnboardingWizard = lazy(loadWizard)
 
-/** Opens the setup wizard over the page, from the setup the instance has saved. */
+/** A failure here is left for the press to report. */
+function preloadWizard() {
+  void loadWizard().catch(() => {})
+  void preloadDialogPopup().catch(() => {})
+}
+
+/** The setup wizard run again, from the setup the instance has saved. */
 function useRerunOnboarding() {
   const queryClient = useQueryClient()
-  /** The saved setup the wizard is running again from; null while it is closed. */
+  /** What the wizard opened from; null while it is closed. */
   const [rerun, setRerun] = useState<OnboardingStatus | null>(null)
-  const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
+  const loading = useRef(false)
   const closeWizard = useCallback(() => setRerun(null), [])
+  useIdlePreload(preloadWizard)
 
   async function rerunOnboarding() {
+    // Not `disabled` on the button: the dialog gives focus back to it, and a disabled one has lost it.
+    if (loading.current) return
+    loading.current = true
     setFailed(false)
-    setLoading(true)
     try {
       // Read afresh: the cached answer is from when the app loaded.
       setRerun(await queryClient.fetchQuery({ queryKey: queryKeys.onboarding, queryFn: () => api.getOnboarding(), staleTime: 0, retry: false }))
     } catch {
       setFailed(true)
     } finally {
-      setLoading(false)
+      loading.current = false
     }
   }
 
-  return { rerun, loading, failed, closeWizard, rerunOnboarding }
+  return { rerun, failed, closeWizard, rerunOnboarding }
 }
 
 function resetAllSettings(resetAll: () => void) {
@@ -44,7 +55,7 @@ function resetAllSettings(resetAll: () => void) {
 }
 
 export function ResetSection({ resetAll }: { resetAll: () => void }) {
-  const { rerun, loading, failed, closeWizard, rerunOnboarding } = useRerunOnboarding()
+  const { rerun, failed, closeWizard, rerunOnboarding } = useRerunOnboarding()
 
   // Destructive actions use the quiet danger tint rather than a solid alarm block.
   return (
@@ -54,7 +65,8 @@ export function ResetSection({ resetAll }: { resetAll: () => void }) {
       >
         <Button
           variant="secondary"
-          disabled={loading}
+          onPointerEnter={preloadWizard}
+          onFocus={preloadWizard}
           onClick={() => void rerunOnboarding()}
         >
           <RotateCcw size={15} />
@@ -74,14 +86,13 @@ export function ResetSection({ resetAll }: { resetAll: () => void }) {
           Couldn&apos;t load your setup. Check that the gateway is running, then try again.
         </p>
       ) : null}
-      {rerun
-        ? createPortal(
-            <Suspense fallback={null}>
-              <OnboardingWizard saved={rerun} onClose={closeWizard} />
-            </Suspense>,
-            document.body,
-          )
-        : null}
+      {rerun ? (
+        <LoadBoundary what="The setup wizard" onFailed={closeWizard}>
+          <Suspense fallback={null}>
+            <OnboardingWizard saved={rerun} onClose={closeWizard} />
+          </Suspense>
+        </LoadBoundary>
+      ) : null}
     </Section>
   )
 }

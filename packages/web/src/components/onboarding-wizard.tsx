@@ -28,6 +28,7 @@ import { PRODUCT_NAME } from "@/lib/brand"
 import { BrandMark } from "@/components/brand-mark"
 import { OnboardingTeamStep } from "@/components/onboarding-team-step"
 import { useOnboarding } from "@/hooks/use-onboarding"
+import { OnboardingFrame } from "@/components/onboarding-frame"
 
 /**
  * Opens the first chat. It names the skill because nothing else starts the guided tour: the gateway stops
@@ -169,9 +170,12 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
   const TOTAL_STEPS = 6
   // A saved company name and prefix that are left alone are not validated again: they are not sent.
   const identityKept = before !== undefined && localCompany === before.companyName && localCompanyPrefix === before.companyPrefix
+  // A saved name cannot be emptied: the gateway would store an empty one.
+  const companyEmptied = Boolean(before?.companyName) && !localCompany.trim()
   const todoPrefixPreview = identityKept
     ? saved?.todoPrefix
-    : resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
+    : companyEmptied ? null : resolveTodoIdPrefix(localCompany, localCompanyPrefix || undefined)
+  const identityValid = identityKept || Boolean(todoPrefixPreview)
 
   // First-run detection — check server-side flag, not just localStorage
   useEffect(() => {
@@ -208,12 +212,15 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
     if (picked === "model" || !enginesData) return
     // A default that is not installed is not offered below, so start on the first engine that is.
     const installed = engineList(enginesData)
-    const defaultEng = installed.some((e) => e.name === enginesData.default) ? enginesData.default : (installed[0]?.name ?? enginesData.default)
+    // A first run starts on an installed engine. Run again, the configured one is what is shown, installed or not:
+    // another ticked in its place would not be saved.
+    const standIn = before || installed.some((e) => e.name === enginesData.default) ? undefined : installed[0]?.name
+    const defaultEng = standIn ?? enginesData.default
     setEngineChoice((current) => {
       const engine = picked === "engine" && current.engine ? current.engine : defaultEng
       return defaultChoiceFor(enginesData, engine) ?? current
     })
-  }, [picked, enginesData])
+  }, [picked, enginesData, before])
 
   // Dismiss the loading bridge once the ?session= navigation has landed.
   // ?session= is the PERSISTENT selection
@@ -260,6 +267,9 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
       return chosen
     }
     const engineChanged = picked !== "nothing" && choiceDiffers(enginesData, engineChoice)
+    // No effort level: the wizard never shows one, so the configured one stays. The gateway itself passes over
+    // a configured level that a model does not list.
+    const pickedChoice = engineChanged ? { engine: engineChoice.engine, model: engineChoice.model } : {}
     const changes = {
       ...changedNames(before, {
         companyName: localCompany,
@@ -268,7 +278,7 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
         operatorName: localOperator,
         language: localLanguage,
       }),
-      ...(engineChanged ? chosen : {}),
+      ...pickedChoice,
       team: chosenTeam,
     }
     if (!saved?.onboarded || Object.values(changes).some((value) => value !== undefined)) {
@@ -277,8 +287,8 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
       void queryClient.invalidateQueries({ queryKey: queryKeys.onboarding })
     }
     keepLook()
-    // An unchanged engine is left to the gateway's own defaults, effort included.
-    return engineChanged ? chosen : {}
+    // An unchanged engine is left to the gateway's own defaults.
+    return pickedChoice
   }, [before, saved?.onboarded, localCompany, localCompanyPrefix, localName, localOperator, localLanguage, engineChoice, picked, enginesData, chosenTeam, commitNames, queryClient, keepLook])
 
   const handleNext = useCallback(async () => {
@@ -357,16 +367,6 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
     }
   }, [step])
 
-  // Escape closes a rerun, as the button does; a first run has nowhere to go back to.
-  useEffect(() => {
-    if (!saved || submitting || launching) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose?.()
-    }
-    document.addEventListener("keydown", onKeyDown)
-    return () => document.removeEventListener("keydown", onKeyDown)
-  }, [saved, submitting, launching, onClose])
-
   if (!visible && !launching) return null
 
   // Loading bridge: shown after "Get Started" while the /chat route mounts.
@@ -385,258 +385,314 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Setup" className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)]">
-      <div className="animate-fade-in w-full max-w-[520px] mx-[var(--space-4)] rounded-[var(--radius-xl)] bg-overlay shadow-overlay overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Step indicator: the dots draw progress, the words under them say it */}
-        <div className="relative flex flex-col items-center pt-[var(--space-5)] px-[var(--space-5)] pb-[var(--space-4)] border-b border-[var(--separator)]">
-          {saved ? (
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              aria-label="Close"
-              className="absolute right-[var(--space-2)] top-[var(--space-2)] inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border-none bg-transparent text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <X size={18} aria-hidden />
-            </button>
-          ) : null}
-          <div className="flex justify-center gap-[var(--space-2)]">
-            {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
-              <div
-                key={i}
-                aria-hidden
-                className="h-1.5 rounded-full transition-all duration-300"
-                style={{
-                  width: i === step ? 28 : 8,
-                  background: i <= step ? "var(--accent)" : "var(--fill-tertiary)",
-                  opacity: i < step ? 0.45 : 1,
-                }}
-              />
-            ))}
-          </div>
-          <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-[var(--space-2)] font-[var(--weight-medium)]">
-            Step {step + 1} of {TOTAL_STEPS}
-          </p>
-        </div>
-
-        {/* Step content */}
-        <div className="px-[var(--space-6)] pt-[var(--space-5)] pb-[var(--space-4)] overflow-y-auto flex-1">
-          {/* Step 0: Welcome */}
-          {step === 0 && (
+    <OnboardingFrame rerun={Boolean(saved)} busy={submitting} onClose={onClose}>
+      {/* Step indicator: the dots draw progress, the words under them say it */}
+      <div className="relative flex flex-col items-center pt-[var(--space-5)] px-[var(--space-5)] pb-[var(--space-4)] border-b border-[var(--separator)]">
+        {saved ? (
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            aria-label="Close"
+            className="absolute right-[var(--space-2)] top-[var(--space-2)] inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-[var(--radius-md)] border-none bg-transparent text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <X size={18} aria-hidden />
+          </button>
+        ) : null}
+        <div className="flex justify-center gap-[var(--space-2)]">
+          {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
             <div
-              key="step-0"
-              className="animate-fade-in text-center"
-            >
-              <BrandMark size={72} className="mx-auto mb-[var(--space-4)]" />
-              <h2 className="brand-wordmark text-[length:var(--text-title1)] text-[var(--text-primary)] mb-[var(--space-2)]">
-                Welcome to {localName || PRODUCT_NAME}
-              </h2>
-              <p className="text-[length:var(--text-subheadline)] text-[var(--text-secondary)] leading-[var(--leading-relaxed)] max-w-[380px] mx-auto mb-[var(--space-5)]">
-                Your AI team management portal. Let&apos;s get you set up.
-              </p>
+              key={i}
+              aria-hidden
+              className="h-1.5 rounded-full transition-all duration-300"
+              style={{
+                width: i === step ? 28 : 8,
+                background: i <= step ? "var(--accent)" : "var(--fill-tertiary)",
+                opacity: i < step ? 0.45 : 1,
+              }}
+            />
+          ))}
+        </div>
+        <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-[var(--space-2)] font-[var(--weight-medium)]">
+          Step {step + 1} of {TOTAL_STEPS}
+        </p>
+      </div>
 
-              <div className="flex flex-col gap-[var(--space-3)] text-left">
-                <div>
-                  <label htmlFor="onboarding-company-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
-                    Company Name
-                  </label>
-                  <input
-                    id="onboarding-company-name"
-                    type="text"
-                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
-                    placeholder="Acme Labs"
-                    value={localCompany}
-                    onChange={(e) => setLocalCompany(e.target.value)}
-                    autoFocus
-                  />
-                  <label htmlFor="onboarding-company-prefix" className="mt-[var(--space-3)] block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
-                    Todo Prefix Override
-                  </label>
-                  <input
-                    id="onboarding-company-prefix"
-                    type="text"
-                    maxLength={3}
-                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] uppercase outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
-                    placeholder="Optional, e.g. ACM"
-                    value={localCompanyPrefix}
-                    onChange={(e) => setLocalCompanyPrefix(e.target.value.toUpperCase())}
-                  />
-                  {identityKept && !localCompany ? null : todoPrefixPreview ? (
-                    <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
-                      &quot;{localCompany}&quot; produces {todoPrefixPreview}-1, {todoPrefixPreview}-2, ... You can change it later in Settings; Todos you already have keep their IDs.
-                    </p>
-                  ) : (
-                    <p role="alert" className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--system-red)]">
-                      {localCompanyPrefix
-                        ? "The override must be exactly three uppercase Latin letters."
-                        : "Enter a company name with at least three Latin letters."}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label htmlFor="onboarding-portal-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
-                    Portal Name
-                  </label>
-                  <input
-                    id="onboarding-portal-name"
-                    type="text"
-                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
-                    placeholder={PRODUCT_NAME}
-                    value={localName}
-                    onChange={(e) => setLocalName(e.target.value)}
-                  />
-                </div>
+      {/* Step content */}
+      <div className="px-[var(--space-6)] pt-[var(--space-5)] pb-[var(--space-4)] overflow-y-auto flex-1">
+        {/* Step 0: Welcome */}
+        {step === 0 && (
+          <div
+            key="step-0"
+            className="animate-fade-in text-center"
+          >
+            <BrandMark size={72} className="mx-auto mb-[var(--space-4)]" />
+            <h2 className="brand-wordmark text-[length:var(--text-title1)] text-[var(--text-primary)] mb-[var(--space-2)]">
+              Welcome to {localName || PRODUCT_NAME}
+            </h2>
+            <p className="text-[length:var(--text-subheadline)] text-[var(--text-secondary)] leading-[var(--leading-relaxed)] max-w-[380px] mx-auto mb-[var(--space-5)]">
+              Your AI team management portal. Let&apos;s get you set up.
+            </p>
 
-                <div>
-                  <label htmlFor="onboarding-operator-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
-                    What should we call you?
-                  </label>
-                  <input
-                    id="onboarding-operator-name"
-                    type="text"
-                    className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
-                    placeholder="Your Name"
-                    value={localOperator}
-                    onChange={(e) => setLocalOperator(e.target.value)}
-                  />
-                </div>
+            <div className="flex flex-col gap-[var(--space-3)] text-left">
+              <div>
+                <label htmlFor="onboarding-company-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  Company Name
+                </label>
+                <input
+                  id="onboarding-company-name"
+                  type="text"
+                  className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
+                  placeholder="Acme Labs"
+                  value={localCompany}
+                  onChange={(e) => setLocalCompany(e.target.value)}
+                  autoFocus
+                />
+                <label htmlFor="onboarding-company-prefix" className="mt-[var(--space-3)] block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  Todo Prefix Override
+                </label>
+                <input
+                  id="onboarding-company-prefix"
+                  type="text"
+                  maxLength={3}
+                  className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] uppercase outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
+                  placeholder="Optional, e.g. ACM"
+                  value={localCompanyPrefix}
+                  onChange={(e) => setLocalCompanyPrefix(e.target.value.toUpperCase())}
+                />
+                {identityKept && !(localCompany && todoPrefixPreview) ? null : todoPrefixPreview ? (
+                  <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+                    &quot;{localCompany}&quot; produces {todoPrefixPreview}-1, {todoPrefixPreview}-2, ... You can change it later in Settings; Todos you already have keep their IDs.
+                  </p>
+                ) : (
+                  <p role="alert" className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--system-red)]">
+                    {localCompanyPrefix && !companyEmptied
+                      ? "The override must be exactly three uppercase Latin letters."
+                      : "Enter a company name with at least three Latin letters."}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label htmlFor="onboarding-portal-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  Portal Name
+                </label>
+                <input
+                  id="onboarding-portal-name"
+                  type="text"
+                  className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
+                  placeholder={PRODUCT_NAME}
+                  value={localName}
+                  onChange={(e) => setLocalName(e.target.value)}
+                />
+              </div>
 
-                <div>
-                  <label htmlFor="onboarding-language" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
-                    Preferred Language
-                  </label>
-                  <select
-                    id="onboarding-language"
-                    value={localLanguage}
-                    onChange={(e) => setLocalLanguage(e.target.value)}
-                    className="min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors cursor-pointer"
-                  >
-                    {[...LANGUAGES, ...(LANGUAGES.includes(localLanguage) ? [] : [localLanguage])].map((language) => (
-                      <option key={language} value={language}>{language}</option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label htmlFor="onboarding-operator-name" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  What should we call you?
+                </label>
+                <input
+                  id="onboarding-operator-name"
+                  type="text"
+                  className="apple-input min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors placeholder:text-[var(--text-tertiary)]"
+                  placeholder="Your Name"
+                  value={localOperator}
+                  onChange={(e) => setLocalOperator(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="onboarding-language" className="block text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-1)]">
+                  Preferred Language
+                </label>
+                <select
+                  id="onboarding-language"
+                  value={localLanguage}
+                  onChange={(e) => setLocalLanguage(e.target.value)}
+                  className="min-h-11 w-full bg-surface-secondary rounded-[var(--radius-md)] px-3 py-2 text-[length:var(--text-subheadline)] text-[var(--text-primary)] outline-none border border-transparent focus:border-[var(--accent)] transition-colors cursor-pointer"
+                >
+                  {[...LANGUAGES, ...(LANGUAGES.includes(localLanguage) ? [] : [localLanguage])].map((language) => (
+                    <option key={language} value={language}>{language}</option>
+                  ))}
+                </select>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Step 1: Theme */}
-          {step === 1 && (
-            <div key="step-1" className="animate-fade-in">
-              <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
-                Choose your theme
-              </h2>
-              <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
-                Pick the look that suits you. This applies live.
-              </p>
+        {/* Step 1: Theme */}
+        {step === 1 && (
+          <div key="step-1" className="animate-fade-in">
+            <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
+              Choose your theme
+            </h2>
+            <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
+              Pick the look that suits you. This applies live.
+            </p>
 
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-[var(--space-3)]">
-                {THEMES.map((t) => {
-                  const isActive = theme === t.id
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-[var(--space-3)]">
+              {THEMES.map((t) => {
+                const isActive = theme === t.id
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setTheme(t.id)}
+                    aria-pressed={isActive}
+                    className={`flex flex-col items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-4)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 ${OPTION(isActive)}`}
+                  >
+                    <span className="text-[length:var(--text-title1)]" aria-hidden>{t.emoji}</span>
+                    <span className={`text-[length:var(--text-footnote)] ${isActive ? "font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)]" : "font-[var(--weight-medium)] text-[var(--text-secondary)]"}`}>
+                      {t.label}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Step 2: Accent Color */}
+        {step === 2 && (
+          <div key="step-2" className="animate-fade-in">
+            <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
+              Pick an accent color
+            </h2>
+            <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
+              Personalize with your favorite color.
+            </p>
+
+            <div className="bg-surface-secondary rounded-[var(--radius-lg)] p-[var(--space-5)]">
+              <div className="grid grid-cols-6 gap-[var(--space-4)] justify-items-center">
+                {ACCENT_PRESETS.map((preset) => {
+                  const isActive = settings.accentColor === preset.value
                   return (
                     <button
-                      key={t.id}
-                      onClick={() => setTheme(t.id)}
+                      key={preset.value}
+                      onClick={() => setAccentColor(preset.value)}
+                      aria-label={preset.label}
                       aria-pressed={isActive}
-                      className={`flex flex-col items-center gap-[var(--space-2)] px-[var(--space-3)] py-[var(--space-4)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 ${OPTION(isActive)}`}
+                      title={preset.label}
+                      className="w-10 h-10 rounded-full border-none cursor-pointer flex items-center justify-center transition-all duration-150"
+                      style={{
+                        background: preset.value,
+                        transform: isActive ? "scale(1.12)" : "scale(1)",
+                        outline: isActive
+                          ? `3px solid ${preset.value}`
+                          : "none",
+                        outlineOffset: 4,
+                      }}
                     >
-                      <span className="text-[length:var(--text-title1)]" aria-hidden>{t.emoji}</span>
-                      <span className={`text-[length:var(--text-footnote)] ${isActive ? "font-[var(--weight-semibold)] text-[var(--accent-soft-foreground)]" : "font-[var(--weight-medium)] text-[var(--text-secondary)]"}`}>
-                        {t.label}
-                      </span>
+                      {isActive && (
+                        <Check size={18} color="var(--accent-contrast)" />
+                      )}
                     </button>
                   )
                 })}
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Step 2: Accent Color */}
-          {step === 2 && (
-            <div key="step-2" className="animate-fade-in">
-              <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
-                Pick an accent color
-              </h2>
-              <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
-                Personalize with your favorite color.
-              </p>
+        {/* Step 3: Engine + Model picker — registry-driven, no hardcoded engine */}
+        {step === 3 && (
+          <div key="step-3" className="animate-fade-in">
+            <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
+              Choose your AI engine
+            </h2>
+            <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
+              Pick how your team thinks. You can change this anytime.
+            </p>
 
-              <div className="bg-surface-secondary rounded-[var(--radius-lg)] p-[var(--space-5)]">
-                <div className="grid grid-cols-6 gap-[var(--space-4)] justify-items-center">
-                  {ACCENT_PRESETS.map((preset) => {
-                    const isActive = settings.accentColor === preset.value
-                    return (
-                      <button
-                        key={preset.value}
-                        onClick={() => setAccentColor(preset.value)}
-                        aria-label={preset.label}
-                        aria-pressed={isActive}
-                        title={preset.label}
-                        className="w-10 h-10 rounded-full border-none cursor-pointer flex items-center justify-center transition-all duration-150"
-                        style={{
-                          background: preset.value,
-                          transform: isActive ? "scale(1.12)" : "scale(1)",
-                          outline: isActive
-                            ? `3px solid ${preset.value}`
-                            : "none",
-                          outlineOffset: 4,
-                        }}
-                      >
-                        {isActive && (
-                          <Check size={18} color="var(--accent-contrast)" />
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
+            {enginesLoading ? (
+              /* Still loading from registry */
+              <div className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] py-[var(--space-4)] text-center">
+                Loading engine options…
               </div>
-            </div>
-          )}
-
-          {/* Step 3: Engine + Model picker — registry-driven, no hardcoded engine */}
-          {step === 3 && (
-            <div key="step-3" className="animate-fade-in">
-              <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
-                Choose your AI engine
-              </h2>
-              <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
-                Pick how your team thinks. You can change this anytime.
-              </p>
-
-              {enginesLoading ? (
-                /* Still loading from registry */
-                <div className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] py-[var(--space-4)] text-center">
-                  Loading engine options…
+            ) : !enginesData || engineList(enginesData).every(e => !e.models?.length) ? (
+              /* Registry fetch failed or no models available — safe fallback */
+              <div className="px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-surface-secondary text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
+                Using your default engine. You can configure models in Settings anytime.
+              </div>
+            ) : (
+              <>
+                {/* (a) Engine selector */}
+                <div className="mb-[var(--space-4)]">
+                  <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-2)]">
+                    Engine
+                  </p>
+                  <div className="flex flex-col gap-[var(--space-2)]">
+                    {engineList(enginesData)
+                      .filter((entry) => entry.models?.length > 0)
+                      .map(({ name: key }) => {
+                        const isActive = engineChoice.engine === key
+                        return (
+                          <button
+                            key={key}
+                            onClick={() => {
+                              setPicked("engine")
+                              setEngineChoice((current) => defaultChoiceFor(enginesData!, key) ?? current)
+                            }}
+                            aria-pressed={isActive}
+                            className={`flex min-h-11 items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
+                          >
+                            <div className={`flex-1 text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${isActive ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>
+                              {engineDisplayName(key)}
+                            </div>
+                            {isActive && (
+                              <div className="w-5 h-5 rounded-full bg-[var(--accent)] flex items-center justify-center shrink-0">
+                                <Check size={12} color="var(--accent-contrast)" aria-hidden />
+                              </div>
+                            )}
+                          </button>
+                        )
+                      })}
+                  </div>
                 </div>
-              ) : !enginesData || engineList(enginesData).every(e => !e.models?.length) ? (
-                /* Registry fetch failed or no models available — safe fallback */
-                <div className="px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-surface-secondary text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
-                  Using your default engine. You can configure models in Settings anytime.
-                </div>
-              ) : (
-                <>
-                  {/* (a) Engine selector */}
-                  <div className="mb-[var(--space-4)]">
-                    <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-2)]">
-                      Engine
-                    </p>
-                    <div className="flex flex-col gap-[var(--space-2)]">
-                      {engineList(enginesData)
-                        .filter((entry) => entry.models?.length > 0)
-                        .map(({ name: key }) => {
-                          const isActive = engineChoice.engine === key
+
+                {/* (b) Model selector for the selected engine */}
+                {(() => {
+                  const selectedEntry = enginesData!.engines[engineChoice.engine ?? ""]
+                  const models: ModelInfo[] = selectedEntry?.models ?? []
+                  if (models.length === 0) return null
+                  const useEyebrow =
+                    engineChoice.engine === "claude" &&
+                    ["opus", "claude-sonnet-4-6", "claude-haiku-4-5"].every(
+                      id => models.some(m => m.id === id)
+                    )
+                  return (
+                    <div>
+                      <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-2)]">
+                        Model
+                      </p>
+                      <div className="flex flex-col gap-[var(--space-2)]">
+                        {models.map((m) => {
+                          const isActive = engineChoice.model === m.id
+                          const eyebrow = useEyebrow ? CLAUDE_EYEBROW[m.id] : undefined
                           return (
                             <button
-                              key={key}
+                              key={m.id}
                               onClick={() => {
-                                setPicked("engine")
-                                setEngineChoice((current) => defaultChoiceFor(enginesData!, key) ?? current)
+                                setPicked("model")
+                                setEngineChoice({
+                                  engine: engineChoice.engine,
+                                  model: m.id,
+                                  effortLevel: defaultEffort(effortLevelsFor(enginesData, engineChoice.engine, m.id)),
+                                })
                               }}
                               aria-pressed={isActive}
-                              className={`flex min-h-11 items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
+                              className={`flex items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
                             >
-                              <div className={`flex-1 text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${isActive ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>
-                                {engineDisplayName(key)}
+                              <div className="flex-1 min-w-0">
+                                {eyebrow && (
+                                  <div className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-px">
+                                    {eyebrow}
+                                  </div>
+                                )}
+                                <div className={`text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${isActive ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>
+                                  {m.label}
+                                </div>
+                                <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-px">
+                                  {m.id}
+                                </div>
                               </div>
                               {isActive && (
                                 <div className="w-5 h-5 rounded-full bg-[var(--accent)] flex items-center justify-center shrink-0">
@@ -646,155 +702,97 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
                             </button>
                           )
                         })}
-                    </div>
-                  </div>
-
-                  {/* (b) Model selector for the selected engine */}
-                  {(() => {
-                    const selectedEntry = enginesData!.engines[engineChoice.engine ?? ""]
-                    const models: ModelInfo[] = selectedEntry?.models ?? []
-                    if (models.length === 0) return null
-                    const useEyebrow =
-                      engineChoice.engine === "claude" &&
-                      ["opus", "claude-sonnet-4-6", "claude-haiku-4-5"].every(
-                        id => models.some(m => m.id === id)
-                      )
-                    return (
-                      <div>
-                        <p className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-[var(--space-2)]">
-                          Model
-                        </p>
-                        <div className="flex flex-col gap-[var(--space-2)]">
-                          {models.map((m) => {
-                            const isActive = engineChoice.model === m.id
-                            const eyebrow = useEyebrow ? CLAUDE_EYEBROW[m.id] : undefined
-                            return (
-                              <button
-                                key={m.id}
-                                onClick={() => {
-                                  setPicked("model")
-                                  setEngineChoice({
-                                    engine: engineChoice.engine,
-                                    model: m.id,
-                                    effortLevel: defaultEffort(effortLevelsFor(enginesData, engineChoice.engine, m.id)),
-                                  })
-                                }}
-                                aria-pressed={isActive}
-                                className={`flex items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)] rounded-[var(--radius-md)] border cursor-pointer transition-all duration-150 text-left ${OPTION(isActive)}`}
-                              >
-                                <div className="flex-1 min-w-0">
-                                  {eyebrow && (
-                                    <div className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-tertiary)] mb-px">
-                                      {eyebrow}
-                                    </div>
-                                  )}
-                                  <div className={`text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] ${isActive ? "text-[var(--accent-soft-foreground)]" : "text-[var(--text-primary)]"}`}>
-                                    {m.label}
-                                  </div>
-                                  <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-px">
-                                    {m.id}
-                                  </div>
-                                </div>
-                                {isActive && (
-                                  <div className="w-5 h-5 rounded-full bg-[var(--accent)] flex items-center justify-center shrink-0">
-                                    <Check size={12} color="var(--accent-contrast)" aria-hidden />
-                                  </div>
-                                )}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )
-                  })()}
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Step 4: Starter team */}
-          {step === 4 && <OnboardingTeamStep teams={starterTeams} chosen={chosenTeam} onChoose={setChosenTeam} />}
-
-          {/* Step 5: Overview */}
-          {step === 5 && (
-            <div key="step-5" className="animate-fade-in">
-              <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
-                You&apos;re all set!
-              </h2>
-              <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
-                {saved ? "Get Started saves what you changed and starts a new chat." : <>Here&apos;s what you can do.</>}
-              </p>
-
-              <div className="flex flex-col gap-[var(--space-2)]">
-                {FEATURES.map((f) => {
-                  const Icon = f.icon
-                  return (
-                    <div
-                      key={f.name}
-                      className="flex items-center gap-[var(--space-3)] px-[var(--space-3)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-surface-secondary"
-                    >
-                      <div className="w-9 h-9 rounded-[var(--radius-md)] bg-[var(--accent-fill)] flex items-center justify-center shrink-0">
-                        <Icon
-                          size={18}
-                          className="text-[var(--accent-soft-foreground)]"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
-                          {f.name}
-                        </div>
-                        <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-                          {f.desc}
-                        </div>
                       </div>
                     </div>
                   )
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {submitError ? (
-          <p
-            role="alert"
-            className="px-[var(--space-6)] pt-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--system-red)]"
-          >
-            {submitError}
-          </p>
-        ) : null}
-
-        {/* Navigation footer */}
-        <div className="flex justify-between items-center px-[var(--space-6)] pb-[var(--space-5)] pt-[var(--space-3)] gap-[var(--space-3)] border-t border-[var(--separator)]">
-          {step > 0 ? (
-            <button
-              onClick={handleBack}
-              className="px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-transparent hover:bg-[var(--fill-tertiary)] text-[var(--text-secondary)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-medium)] transition-all duration-150 inline-flex min-h-11 items-center gap-[var(--space-2)]"
-            >
-              <ArrowLeft size={16} />
-              Back
-            </button>
-          ) : (
-            <div />
-          )}
-          <button
-            onClick={handleNext}
-            disabled={submitting || (step === 0 && !todoPrefixPreview)}
-            className="px-[var(--space-6)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--accent)] text-[var(--accent-contrast)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] transition-all duration-150 inline-flex min-h-11 items-center gap-[var(--space-2)] disabled:opacity-60 disabled:cursor-not-allowed"
-          >
-            {step === 0
-              ? "Next"
-              : step === TOTAL_STEPS - 1
-                ? (submitting ? "Saving…" : "Get Started")
-                : "Next"}
-            {step === TOTAL_STEPS - 1 ? (
-              <Rocket size={16} />
-            ) : (
-              <ArrowRight size={16} />
+                })()}
+              </>
             )}
-          </button>
-        </div>
+          </div>
+        )}
+
+        {/* Step 4: Starter team */}
+        {step === 4 && <OnboardingTeamStep teams={starterTeams} chosen={chosenTeam} onChoose={setChosenTeam} />}
+
+        {/* Step 5: Overview */}
+        {step === 5 && (
+          <div key="step-5" className="animate-fade-in">
+            <h2 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] mb-[var(--space-1)]">
+              You&apos;re all set!
+            </h2>
+            <p className="text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] mb-[var(--space-4)]">
+              {saved ? "Get Started saves what you changed and starts a new chat." : <>Here&apos;s what you can do.</>}
+            </p>
+
+            <div className="flex flex-col gap-[var(--space-2)]">
+              {FEATURES.map((f) => {
+                const Icon = f.icon
+                return (
+                  <div
+                    key={f.name}
+                    className="flex items-center gap-[var(--space-3)] px-[var(--space-3)] py-[var(--space-3)] rounded-[var(--radius-md)] bg-surface-secondary"
+                  >
+                    <div className="w-9 h-9 rounded-[var(--radius-md)] bg-[var(--accent-fill)] flex items-center justify-center shrink-0">
+                      <Icon
+                        size={18}
+                        className="text-[var(--accent-soft-foreground)]"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
+                        {f.name}
+                      </div>
+                      <div className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+                        {f.desc}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+
+      {submitError ? (
+        <p
+          role="alert"
+          className="px-[var(--space-6)] pt-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--system-red)]"
+        >
+          {submitError}
+        </p>
+      ) : null}
+
+      {/* Navigation footer */}
+      <div className="flex justify-between items-center px-[var(--space-6)] pb-[var(--space-5)] pt-[var(--space-3)] gap-[var(--space-3)] border-t border-[var(--separator)]">
+        {step > 0 ? (
+          <button
+            onClick={handleBack}
+            className="px-[var(--space-4)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-transparent hover:bg-[var(--fill-tertiary)] text-[var(--text-secondary)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-medium)] transition-all duration-150 inline-flex min-h-11 items-center gap-[var(--space-2)]"
+          >
+            <ArrowLeft size={16} />
+            Back
+          </button>
+        ) : (
+          <div />
+        )}
+        <button
+          onClick={handleNext}
+          disabled={submitting || (step === 0 && !identityValid)}
+          className="px-[var(--space-6)] py-[var(--space-2)] rounded-[var(--radius-md)] bg-[var(--accent)] text-[var(--accent-contrast)] border-none cursor-pointer text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] transition-all duration-150 inline-flex min-h-11 items-center gap-[var(--space-2)] disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          {step === 0
+            ? "Next"
+            : step === TOTAL_STEPS - 1
+              ? (submitting ? "Saving…" : "Get Started")
+              : "Next"}
+          {step === TOTAL_STEPS - 1 ? (
+            <Rocket size={16} />
+          ) : (
+            <ArrowRight size={16} />
+          )}
+        </button>
+      </div>
+    </OnboardingFrame>
   )
 }
