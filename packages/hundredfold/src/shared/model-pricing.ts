@@ -106,6 +106,11 @@ export function isKnownClaudeModelId(model: string): boolean {
   return model.startsWith("claude-") && priceFor(model) !== undefined;
 }
 
+/** A Claude id the price table lists exactly: no date or other suffix read off it, which would pass an id nothing has ever run. */
+export function isPricedClaudeModelId(model: string): boolean {
+  return model.startsWith("claude-") && Object.hasOwn(MODEL_PRICES, model);
+}
+
 export function priceFor(model: string | undefined): ModelPrice | undefined {
   if (!model) return undefined;
   const normalized = normalizeModelId(model);

@@ -281,7 +281,7 @@ export function validateSessionPatch(
       return { ok: false, error: "model must be a non-empty string" };
     }
     const modelId = body.model.trim();
-    if (entry && !entry.models.some((m) => m.id === modelId)) {
+    if (entry && !engineServesModel(engine, entry, modelId)) {
       if (hasDynamicModelCatalog(engine)) {
         // Discovered-only catalog; tolerate an id the snapshot hasn't caught yet
         // (e.g. just after a restart, before discovery completes).
