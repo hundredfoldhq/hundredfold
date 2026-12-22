@@ -63,8 +63,8 @@ signed in. This signs in the gateway's main Claude account, not the extra ones.
 
 - Turns fail with a message that says how to sign in. Cron runs are recorded as failed.
 - New chats start on the next engine in the [fallback chain](fallback-chains.md), if there is one.
-- Hundredfold stops starting Claude for background work, and tries again once an hour or as soon as you sign in. A message you
-  send from the app is always tried.
+- On the gateway's main account, cron jobs and messages from chat connectors stop trying Claude. They try again once an hour, or
+  as soon as you sign in. A message you send in the app is always tried.
 
 After you sign in, [restart the chats that stopped](engine-logins.md#restart-the-chats-that-stopped).
 
