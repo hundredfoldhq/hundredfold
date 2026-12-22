@@ -65,6 +65,7 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["DELETE", "/api/boards/:department/employees/:employee", "board agent grants"],
   ["DELETE", "/api/skills/:name", "skill removal"],
   ["PUT", "/api/skills/:name", "skill update"],
+  ["POST", "/api/skills/:name/copy", "skill copy"],
 ];
 
 function routeMatches(route: string, pathname: string): boolean {
