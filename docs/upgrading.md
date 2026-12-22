@@ -60,7 +60,8 @@ These can affect an instance that ran an earlier version.
   with code `3` for a snapshot with files missing.
 - **[Attention](needs-you.md)** now lists blocked Todos that already have an unanswered `@operator` tag.
 - **[Fallback models](fallback-chains.md#carry-a-model-across):** a Claude chat that moves to another Claude account keeps its
-  model unless the map of its own account changes it. A move to another engine reads `engines.<name>.fallbackModelMap`.
+  model unless the map of its own account changes it. A move to another engine reads the `fallbackModelMap` under
+  `engines.<name>` for the engine the chat is leaving.
 - **[Board members' agents](private-boards.md#let-a-board-member-have-agents)** saved with a short Claude name such as `sonnet` run
   as a model you ticked, or are refused if none matches.
 - **The app says sub-Todo and auto-dispatch.** API fields, config keys and command-line options keep their names. A script that
