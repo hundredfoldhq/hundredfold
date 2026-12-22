@@ -194,10 +194,10 @@ function configuredProviders(sources: unknown): string[] {
  * providers load first, the configured ones about a second later). Out of time,
  * what it has by then is served.
  */
-async function loadedApiModels(bin: string, timeoutMs: number, env: Record<string, string> | undefined, clones: CloneSink | undefined): Promise<ModelInfo[] | undefined> {
+async function loadedApiModels(bin: string, timeoutMs: number, env: NodeJS.ProcessEnv = process.env, clones: CloneSink | undefined): Promise<ModelInfo[] | undefined> {
   let latest = "";
   try {
-    await askServer(bin, env ?? process.env, timeoutMs, async (read) => {
+    await askServer(bin, env, timeoutMs, async (read) => {
       const wanted = configuredProviders(await read("/api/config"));
       for (let since = Date.now(); ; await new Promise((resolve) => setTimeout(resolve, LOADING_POLL_MS))) {
         const answer = JSON.stringify(await read("/api/model"));
