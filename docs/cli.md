@@ -1,0 +1,206 @@
+# Command line
+
+The `hundredfold` command starts and stops the gateway, and does the few jobs that are easier in a terminal than in the app. Run it on
+the machine the gateway runs on.
+
+```bash
+hundredfold --help             # every command
+hundredfold backup --help      # one command and its options
+hundredfold --version
+```
+
+To act on [another instance](instances.md), put `-i <name>` before the command:
+
+```bash
+hundredfold -i work status
+```
+
+## Run the gateway
+
+### `hundredfold setup`
+
+Creates the home folder, the config and the database, and reports which engines it found. In a terminal it asks for a company name, a
+name for your assistant and an engine. Run it again at any time: it adds what is missing and changes nothing else.
+
+| Option | What it does |
+|---|---|
+| `-p, --port <port>` | Save this port in `config.yaml` |
+| `--force` | **Delete the whole home first**, with every chat and setting, and start again. It does not ask |
+
+### `hundredfold start`
+
+Starts the gateway in this terminal and opens the app. If it is already running, it restarts.
+
+| Option | What it does |
+|---|---|
+| `--daemon` | Run in the background |
+| `-p, --port <port>` | Use this port for now, without saving it |
+| `--take-port` | Stop whatever is using the port, even another instance |
+
+### `hundredfold stop`
+
+Stops the gateway. Takes `-p, --port <port>` and `--take-port`, as `start` does.
+
+### `hundredfold restart`
+
+Restarts the gateway in the background. An agent can run it safely from its own chat, which carries on afterwards. Takes
+`--take-port`.
+
+### `hundredfold status`
+
+```text
+Gateway: running
+  PID: 48213
+  Uptime: 3h 12m 5s
+  Port: 7777
+  Active sessions: 4 (running: 1, total: 86)
+  Server uptime: 11525s
+```
+
+## Let people and browsers in
+
+### `hundredfold pair`
+
+Prints a code that lets another browser in. It works once, for five minutes. `--json` prints it as JSON. See
+[Sign-in and pairing](sign-in.md).
+
+### `hundredfold unpair`
+
+Lists the paired browsers. Give it an id from that list to remove one:
+
+```bash
+hundredfold unpair
+hundredfold unpair <id>
+```
+
+### `hundredfold operator-account`
+
+Says which person's account is yours, the operator's. You need it when several people have an owner account, or when you are locked
+out. See [People](people.md). It does not run inside an agent's chat.
+
+| Command | What it does |
+|---|---|
+| `operator-account show` | Show the account, and who chose it. Takes `--json` |
+| `operator-account set <email>` | Make an owner account the operator's. Lists what that closes to the others, and asks first |
+| `operator-account unset` | Go back to every owner seeing everything |
+| `operator-account recover [email]` | Get back in: makes the account an active owner and prints a link to set a new password |
+
+`set`, `unset` and `recover` take `--yes` to skip the question.
+
+## Look after your data
+
+### `hundredfold backup`
+
+See [Backups](backups.md).
+
+| Command | What it does |
+|---|---|
+| `backup run` | Save a snapshot of every instance in the list, and delete old ones. Options: `--root`, `--retention-days`, `--max-total-gb`, `--without-calendar-secrets` |
+| `backup list` | List the snapshots. Takes `--root` |
+| `backup verify <snapshot>` | Check that a snapshot is intact |
+| `backup restore <snapshot> --home <dir>` | Rebuild a home. `--force` replaces what is there |
+
+All of them take `--json`.
+
+### `hundredfold list`
+
+Lists the instances on this machine, with their ports and whether they are running.
+
+### `hundredfold remove <name>`
+
+Takes an instance off the list. `--force` also **deletes its home**, without asking. Needs the full name, such as `hundredfold-work`.
+
+### `hundredfold nuke [name]`
+
+Stops an instance and **deletes it with all its data**, after you type its name. Without a name, it lets you choose.
+
+See [Several instances](instances.md) for all three.
+
+### `hundredfold migrate`
+
+Updates the skills that come with Hundredfold and lists what changed. The gateway does this by itself at each start.
+
+### `hundredfold doctor`
+
+Reports three things: leftovers from the product's old name, mistakes in your fallback chains, and problems with your opencode
+accounts. It changes nothing. It does not check that Hundredfold or your engines are installed correctly: use `hundredfold setup` and
+`hundredfold limits` for that.
+
+| Option | What it does |
+|---|---|
+| `--json` | Print the findings as JSON |
+| `--rename` | List what finishing the move from the old name would change |
+| `--rename --apply` | Make those changes, after a snapshot. See [Upgrade](upgrading.md) |
+
+## Engines and hosts
+
+### `hundredfold limits`
+
+Shows each engine: whether it is installed, its plan and models, and how much of its allowance is used. See
+[Usage limits](usage-limits.md).
+
+```bash
+hundredfold limits -e claude
+```
+
+| Option | What it does |
+|---|---|
+| `-e, --engine <name>` | Show one engine |
+| `--json` | Print as JSON |
+| `--clear <key>` | Forget that an engine or account is at its limit, such as `claude`. Use it when the limit was lifted early and the gateway doesn't know |
+
+### `hundredfold remote`
+
+For agents that run [on another machine](remote-execution.md).
+
+| Command | What it does |
+|---|---|
+| `remote status [agent]` | Check each host, without waking it |
+| `remote wake [agent]` | Wake a host and wait until it is ready |
+
+### `hundredfold fallback migrate-opencode`
+
+Turns the settings of opencode's `rate-limit-fallback` plugin into a [fallback chain](fallback-chains.md) and prints it. `--file <path>`
+names the settings file. `--write` adds the chain to `config.yaml`, which removes the comments in that file.
+
+## Skills
+
+`hundredfold skills` finds and installs [skills](skills.md) from the public registry at skills.sh. All but `list` and `remove` need
+`npx` and an internet connection.
+
+| Command | What it does |
+|---|---|
+| `skills find [words]` | Search the registry |
+| `skills add <package>` | Install one, such as `owner/repo@skill-name` |
+| `skills list` | List what is installed |
+| `skills remove <name>` | Delete a skill from this instance, including one you wrote |
+| `skills update` | Install the latest version of each skill you added from the registry |
+| `skills restore` | Install the skills listed in `skills.json` that are missing |
+
+`skills add` also installs the skill for your engines, outside Hundredfold. A skill is instructions that your agents follow, so read
+it first.
+
+## Custom apps
+
+`hundredfold app` works with [custom apps](apps.md). All of these except `check` need the gateway to be running.
+
+| Command | What it does |
+|---|---|
+| `app list` | List the apps, and whether each is on |
+| `app check <path or id>` | Look for mistakes in an app |
+| `app enable <id>`, `app disable <id>` | Turn one on or off |
+| `app <id> help` | List what the app can do |
+| `app <id> <function> --name value` | Run one of its functions. Use `--json '<input>'` for lists and numbers |
+| `app <id> state [key]` | Show its shared data |
+| `app <id> webhooks` | Show its webhook addresses. `--rotate <name>` replaces one, `--history <name>` shows recent calls |
+| `app <id> timers` | Show what it has scheduled |
+| `app <id> purge --yes` | **Delete the data it has stored** |
+
+See the [apps reference](apps-reference.md).
+
+## Related
+
+- [Configuration](configuration.md)
+- [Logs and troubleshooting](logs.md)
+- [Several instances](instances.md)
+- [Backups](backups.md)
