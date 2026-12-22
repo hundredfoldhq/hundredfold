@@ -1,6 +1,6 @@
-const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|auth)/i;
+const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth)/i;
 
-const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|_KEY/i;
+const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY/i;
 
 export function isSecretKey(key: string): boolean {
   return SECRET_KEY_RE.test(key);
@@ -22,43 +22,14 @@ export function redactJson<T>(value: T): T {
  * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
  * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
  */
-const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|apikey|privatekey|auth)$/i;
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth)$/i;
 
 function isSecretJsonKey(key: string): boolean {
   return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
 }
 
-/**
- * The head of `"key": "value"` in text, also as it sits inside an escaped JSON string (`\"key\":\"value\"`).
- * The value is found by `jsonValueEnd`, in code: a pattern that repeats a group over a long value
- * overflows the regex engine's stack.
- */
-const JSON_PAIR_HEAD = /\\?"([A-Za-z0-9_.-]{1,64})\\?"\s*:\s*\\?"/g;
-
-/** Where a JSON string value that starts at `from` ends: at its quote, or at the escaped quote of an escaped string. */
-function jsonValueEnd(text: string, from: number): number {
-  for (let i = from; i < text.length; i += 1) {
-    if (text[i] === '"') return i;
-    if (text[i] === "\\" && text[i + 1] === '"') return i;
-  }
-  return text.length;
-}
-
 /** A range of text to redact, as `[from, to)`. */
 type Span = [number, number];
-
-/** The value of every pair whose key is a secret key, in text and in escaped text alike. */
-function jsonPairSpans(text: string): Span[] {
-  const spans: Span[] = [];
-  for (let m = JSON_PAIR_HEAD.exec(text); m; m = JSON_PAIR_HEAD.exec(text)) {
-    const valueStart = m.index + m[0].length;
-    const valueEnd = jsonValueEnd(text, valueStart);
-    JSON_PAIR_HEAD.lastIndex = valueEnd;
-    if (valueEnd === valueStart || !isSecretJsonKey(m[1])) continue;
-    spans.push([valueStart, valueEnd]);
-  }
-  return spans;
-}
 
 /** Replaces each span, spans that touch or overlap as one. */
 function redactSpans(text: string, spans: Span[]): string {
@@ -132,6 +103,13 @@ function isLiteralQuote(text: string, token: Quote): boolean {
 }
 
 const QUOTE_OR_ESCAPE = /["'\\]/;
+const QUOTE_ESCAPE_OR_BREAK = /["'\\\n]/g;
+
+/** The first character from `i` that `stop`, a global pattern of one character, matches, else the text's end. */
+function skipTo(text: string, i: number, stop: RegExp): number {
+  stop.lastIndex = i;
+  return stop.exec(text)?.index ?? text.length;
+}
 
 /**
  * The strings open around a position, read from the start of its line, outermost first. Quotes nest
@@ -141,9 +119,9 @@ function openStrings(text: string): (at: number) => readonly string[] {
   let i = 0;
   let open: string[] = [];
   return (at) => {
-    while (i < at) {
-      if (!QUOTE_OR_ESCAPE.test(text[i])) {
-        if (text[i] === "\n") open = [];
+    for (i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK); i < at; i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK)) {
+      if (text[i] === "\n") {
+        open = [];
         i += 1;
         continue;
       }
@@ -172,20 +150,91 @@ function closeFinder(text: string): CloseFinder {
   const noneBefore = new Map<string, number>();
   return (from, opening, around) => {
     if (from < (noneBefore.get(opening.key) ?? 0)) return undefined;
-    let i = from;
+    let i = skipTo(text, from, QUOTE_ESCAPE_OR_BREAK);
     while (i < text.length && text[i] !== "\n") {
-      if (!QUOTE_OR_ESCAPE.test(text[i])) {
-        i += 1;
-        continue;
-      }
       const token = readQuote(text, i);
       if (token.key === opening.key) return { start: i, end: token.end };
       if (endsOuterString(token, opening, around)) break;
-      i = token.end;
+      i = skipTo(text, token.end, QUOTE_ESCAPE_OR_BREAK);
     }
     noneBefore.set(opening.key, i);
     return undefined;
   };
+}
+
+/**
+ * The head of `"key": "value"` in text, at any depth of escaping (`\"key\": \"value\"`), and of the
+ * single-quoted pair a dict is printed as. Only the head is a pattern: one that repeats a group over
+ * a long value overflows the regex engine's stack, so `pairValueEnd` finds the end in code.
+ */
+const PAIR_HEAD = /(["'])([A-Za-z0-9_.-]{1,64})\\*\1\s*:\s*(\\*)(["'])/g;
+
+/**
+ * Whether `count` backslashes escape the character after them. Inside a double-quoted string each
+ * backslash of the value is written as two, or more where that string is itself escaped.
+ */
+function escapesNext(count: number, around: readonly string[]): boolean {
+  const string = around.filter((key) => key.endsWith('"')).at(-1);
+  const perBackslash = string ? 2 * Number.parseInt(string, 10) + 2 : 1;
+  return Math.ceil(count / perBackslash) % 2 === 1;
+}
+
+/** What may follow the quote that closes a pair's value. */
+const AFTER_PAIR_VALUE = /^[\s,}\])\\"]?$/;
+
+/** The quote that opens a pair's value, the backslashes before it, and for a `'` the strings open around the pair. */
+interface PairOpening {
+  quote: string;
+  backslashes: number;
+  around: readonly string[];
+}
+
+/**
+ * Whether `token`, a quote after `backslashes` of them, closes the value that `opening` opens. A quote
+ * escaped deeper than that one is in the value.
+ */
+function closesPairValue(text: string, token: Quote, backslashes: number, opening: PairOpening): boolean {
+  // More backslashes than the opening quote has end a value only where a pair can end: JSON printed inside a dict
+  // writes an escaped quote with two.
+  const mayEnd = backslashes <= opening.backslashes || AFTER_PAIR_VALUE.test(text.charAt(token.end));
+  if (token.quote === '"') return mayEnd && token.level <= escapeLevel(opening.backslashes);
+  if (backslashes > 0 && backslashes <= opening.backslashes) return true;
+  if (token.escaped || isLiteralQuote(text, token)) return false;
+  // `\\'` is a backslash and the closing quote as written, but an escaped quote inside a JSON string. A
+  // chunk can start inside that string, so what follows the quote has to agree.
+  return mayEnd && (backslashes === 0 || !escapesNext(backslashes, opening.around));
+}
+
+/** Where the value from `from` ends: at the quote that closes it, else at the text's end, or at the line's when `oneLine`. */
+function pairValueEnd(text: string, from: number, opening: PairOpening, oneLine: boolean): number {
+  let i = skipTo(text, from, QUOTE_ESCAPE_OR_BREAK);
+  while (i < text.length && !(oneLine && text[i] === "\n")) {
+    // A line break reads as no quote, ending where it starts.
+    const token = readQuote(text, i);
+    const backslashes = token.end - 1 - i;
+    // Backslashes beyond the opening quote's own number are the value's.
+    if (token.quote === opening.quote && closesPairValue(text, token, backslashes, opening)) return i + Math.max(0, backslashes - opening.backslashes);
+    i = skipTo(text, Math.max(token.end, i + 1), QUOTE_ESCAPE_OR_BREAK);
+  }
+  return i;
+}
+
+/** The value of every pair whose key is a secret key, at every depth of escaping. */
+function pairSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  const openAt = openStrings(text);
+  PAIR_HEAD.lastIndex = 0;
+  for (let m = PAIR_HEAD.exec(text); m; m = PAIR_HEAD.exec(text)) {
+    // A plain pair's value is read on: it can hold pairs of its own, escaped once more.
+    if (!isSecretJsonKey(m[2])) continue;
+    const from = m.index + m[0].length;
+    const quote = m[4];
+    // A JSON value cut by a raw line break is still hidden whole; a dict's never holds one.
+    const to = pairValueEnd(text, from, { quote, backslashes: m[3].length, around: quote === "'" ? openAt(m.index) : [] }, m[1] === "'" || quote === "'");
+    PAIR_HEAD.lastIndex = to;
+    if (to > from) spans.push([from, to]);
+  }
+  return spans;
 }
 
 /** What may follow a quote that closes a string: whitespace, the text's end, or shell and code punctuation. */
@@ -209,24 +258,49 @@ interface Word {
   first?: { inside: number; close: RunClose };
 }
 
+function addRun(word: Word, run: { inside: number; close: RunClose }, startsWord: boolean): void {
+  if (startsWord) word.first = run;
+  word.runsEnd = run.close.end;
+}
+
+/** Where the `token` read at `i` ends: past the space or separator it escapes, when it is backslashes that escape one. */
+function escapeEnd(text: string, i: number, token: Quote, around: readonly string[]): number {
+  const escapable = !token.quote && /^[ \t;|&,]/.test(text.charAt(token.end));
+  return escapable && escapesNext(token.end - i, around) ? token.end + 1 : token.end;
+}
+
+/** What a word is read by: whitespace, quotes and backslashes, and past an escaped space the separators too. */
+const WORD_BREAK = /[\s"'\\]/g;
+const WORD_BREAK_PAST_SPACE = /[\s"'\\;|&,]/g;
+
 /**
- * The word from `valueStart`: up to whitespace, but for a quoted run that closes on its line, which
- * is taken whole. So it is never shorter than the run of non-whitespace.
+ * Whether the word, once past an escaped space, stops at `token`: at the end of a string open around
+ * it, or at a line break as a JSON string writes it. Before that space the word goes on through both.
+ */
+function stopsAfterSpace(text: string, token: Quote, backslashes: number, around: readonly string[]): boolean {
+  if (token.quote) return around.includes(token.key);
+  const string = around.filter((key) => key.endsWith('"')).at(-1);
+  return string !== undefined && backslashes === Number.parseInt(string, 10) + 1 && /[nr]/.test(text.charAt(token.end));
+}
+
+/**
+ * The word from `valueStart`: up to whitespace, but for an escaped space and a quoted run that closes
+ * on its line, which is taken whole. So it is never shorter than the run of non-whitespace. Past an
+ * escaped space it ends at a separator too, so that it never covers the name of another assignment.
  */
 function readWord(text: string, valueStart: number, openAt: (at: number) => readonly string[], closeOf: CloseFinder): Word {
   const word: Word = { end: valueStart, runsEnd: valueStart };
-  let i = valueStart;
-  while (i < text.length && !/\s/.test(text[i])) {
-    if (!QUOTE_OR_ESCAPE.test(text[i])) {
-      i += 1;
-      continue;
-    }
+  let stop = WORD_BREAK;
+  let i = skipTo(text, valueStart, stop);
+  while (QUOTE_OR_ESCAPE.test(text.charAt(i))) {
     const token = readQuote(text, i);
-    const around = token.quote ? openAt(i) : [];
+    const around = openAt(i);
+    if (stop === WORD_BREAK_PAST_SPACE && stopsAfterSpace(text, token, token.end - i, around)) break;
     const close = opensRun(text, valueStart, i, token, around) ? closeOf(token.end, token, around) : undefined;
-    if (close && i === valueStart) word.first = { inside: token.end, close };
-    if (close) word.runsEnd = close.end;
-    i = close ? close.end : token.end;
+    if (close) addRun(word, { inside: token.end, close }, i === valueStart);
+    const end = escapeEnd(text, i, token, around);
+    if (/[ \t]/.test(text.slice(token.end, end))) stop = WORD_BREAK_PAST_SPACE;
+    i = skipTo(text, close ? close.end : end, stop);
   }
   word.end = i;
   return word;
@@ -264,11 +338,58 @@ function secretSpan(text: string, valueStart: number, openAt: (at: number) => re
 }
 
 /**
+ * What sets a variable from the quoted argument right after it, also as items of a JSON array. Only
+ * these: another option's argument can be a command, a pattern or prose that starts with an
+ * assignment and goes on (`sh -c 'TOKEN=x ./run'`), and that text is to stay.
+ */
+const BEFORE_ARGUMENT = /(?:^|[\s"'`([,;|&])(?:(-e|--(?:env|env-add|build-arg|set|set-string|from-literal|form|form-string|data|data-raw|data-binary|data-urlencode))\\*["']?(?:=|,?\s*)|(?:export|env|declare|typeset|readonly|local|set|setx)\s+)$/;
+/** Commands whose `-e` takes code, a pattern or text to print, where they are not the value of an option (`--name node`). */
+const TEXT_COMMAND = /(?:^|[\s;|&("'`/])(?:node|bun|deno|perl|ruby|php|lua|sed|grep|egrep|fgrep|zgrep|ugrep|rg|ag|ack|echo|printf)(?=[\\"',\s])(?<!\s--?[\w-]{1,40}\s\w+)/;
+/** How far before an argument's quote its option and command are looked for. */
+const OPTION_REACH = 200;
+
+/** The part of `before` in the same command as its end: after the last separator, or the bracket of a JSON array. */
+function lastCommand(before: string): string {
+  return before.split(/[;|&\n]|\[(?=\\*["'])/).at(-1) ?? "";
+}
+
+/**
+ * Where the quoted argument that starts at `nameStart` closes, when it is one assignment and nothing
+ * else (`-e 'NAME=two words'`), so its value runs to the closing quote and not to the first space.
+ */
+function argumentEnd(text: string, nameStart: number, valueStart: number, openAt: (at: number) => readonly string[], closeOf: CloseFinder): number | undefined {
+  const quote = text[nameStart - 1];
+  if (quote !== '"' && quote !== "'") return undefined;
+  let quoteStart = nameStart - 1;
+  while (quoteStart > 0 && text[quoteStart - 1] === "\\") quoteStart -= 1;
+  const before = text.slice(Math.max(0, quoteStart - OPTION_REACH), quoteStart);
+  const setter = BEFORE_ARGUMENT.exec(before);
+  if (!setter || (setter[1] === "-e" && TEXT_COMMAND.test(lastCommand(before)))) return undefined;
+  const opening = readQuote(text, quoteStart);
+  // What stands before the quote says that it opens the argument, also where a stray quote earlier on the line hides that.
+  return closeOf(valueStart, opening, openAt(nameStart).filter((key) => key !== opening.key))?.start;
+}
+
+/** Whether the quote at `i` ends an item of a compact JSON array, which the next item follows without a space. */
+function endsArrayItem(text: string, i: number): boolean {
+  return /^\\*["'](?:,\\*["']|\])/.test(text.slice(i, i + 32));
+}
+
+/** The part of the assignment's value to replace: its shell word, or the rest of the quoted argument that it is. */
+function assignedSpan(text: string, valueStart: number, argument: number | undefined, openAt: (at: number) => readonly string[], closeOf: CloseFinder): Span | undefined {
+  // The word would run on through every later item, and take the readers past the names in them.
+  if (argument !== undefined && argument > valueStart && endsArrayItem(text, argument)) return [valueStart, argument];
+  const span = secretSpan(text, valueStart, openAt, closeOf);
+  const cutShort = span && argument !== undefined && span[1] < argument && /[\s\w]/.test(text.slice(span[1], argument));
+  return cutShort ? [valueStart, argument] : span;
+}
+
+/**
  * `NAME=value` where the name holds a secret word, of any length. The name is matched on its own
  * and tested in code (`[A-Z0-9_]*KEYWORD[A-Z0-9_]*` backtracks quadratically on one long word),
  * and only a secret's value is consumed: a plain pair in front of a secret one (`a=1&token=x`)
  * must not swallow it. The value is the shell word that follows, so `NAME="two words"` and
- * `NAME="abc"tail` are each taken to their end.
+ * `NAME="abc"tail` are each taken to their end, or the rest of a quoted argument that is the assignment.
  */
 function assignmentSpans(text: string): Span[] {
   const spans: Span[] = [];
@@ -278,12 +399,85 @@ function assignmentSpans(text: string): Span[] {
   for (const m of text.matchAll(/\b([A-Z0-9_]+)(\s*=\s*)/gi)) {
     const valueStart = m.index + m[0].length;
     if (valueStart < last || !ENV_SECRET_NAME.test(m[1])) continue;
-    const span = secretSpan(text, valueStart, openAt, closeOf);
+    // Spaces around the `=` are code or a search pattern, not an argument.
+    const argument = m[2] === "=" ? argumentEnd(text, m.index, valueStart, openAt, closeOf) : undefined;
+    const span = assignedSpan(text, valueStart, argument, openAt, closeOf);
     if (!span) continue;
     spans.push(span);
     last = span[1];
   }
   return spans;
+}
+
+/** `name: value` at the start of a line. `[ \t]*`, not `\s*`: a run of blank lines must not be matched from each of its starts. */
+const LINE_PAIR = /^([ \t]*)([\w.-]+)[ \t]*:[ \t]*/gm;
+/**
+ * The same after grep's `path:line:` (or `path-line-`) prefix, after a bare `line:`, and after a path
+ * with a space in it, none of which the rule above, anchored at the line start, can see past. Each is
+ * read on its own: as one pattern, a path with a space would run over a bare line's name into its
+ * value, and a plain name before a `#` would hide the secret one after it. Every count is bounded:
+ * unbounded, a run of `-123-` words backtracks the name at each start.
+ */
+const GREP_PAIRS = [
+  /^(\S{1,200}?[:-]\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:(?!#)[ \t]*/gm,
+  /^(\S{1,200}?[:-]\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:(?=#)/gm,
+  /^(\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:[ \t]*/gm,
+  /^(?=\S{0,200}[ \t])([^\n]{1,200}?[:-]\d{1,9}[:-][ \t]*)([\w.-]{1,100})[ \t]*:[ \t]*/gm,
+];
+
+/**
+ * Whether a prefix with a space in it is JSON or code and no path, so that its line holds more than the
+ * value: a quote or a brace is still open where it ends.
+ */
+function isCodePrefix(prefix: string): boolean {
+  const count = (char: string): number => prefix.split(char).length - 1;
+  return /\s\S/.test(prefix) && (count('"') % 2 === 1 || count("{") !== count("}"));
+}
+
+/** Whether the `#` at `i` starts a comment: it stands between spaces. Any other is taken as the value's. */
+function startsComment(text: string, i: number): boolean {
+  return text[i] === "#" && /[ \t]/.test(text[i - 1]) && /^\s?$/.test(text.charAt(i + 1));
+}
+
+const LINE_VALUE_STOP = /["'\\\n#]/g;
+
+/** Where a line's value ends: at the line's end, or before the spaces that lead to a comment outside quotes. */
+function lineValueEnd(text: string, from: number, closeOf: CloseFinder): number {
+  let i = skipTo(text, from, LINE_VALUE_STOP);
+  while (i < text.length && text[i] !== "\n") {
+    if (startsComment(text, i)) return from + text.slice(from, i).trimEnd().length;
+    // Any other `#` reads as no quote, ending where it starts.
+    const token = readQuote(text, i);
+    const close = token.quote && !isLiteralQuote(text, token) ? closeOf(token.end, token, []) : undefined;
+    i = skipTo(text, close ? close.end : Math.max(token.end, i + 1), LINE_VALUE_STOP);
+  }
+  return i;
+}
+
+/** The value of every line that `pattern` reads as a secret's `name: value`. */
+function lineSpans(text: string, pattern: RegExp): Span[] {
+  const spans: Span[] = [];
+  const closeOf = closeFinder(text);
+  for (const m of text.matchAll(pattern)) {
+    if (/^authorization\b/i.test(m[2]) || !SECRET_KEY_RE.test(m[2]) || isCodePrefix(m[1])) continue;
+    const from = m.index + m[0].length;
+    const to = lineValueEnd(text, from, closeOf);
+    if (to > from) spans.push([from, to]);
+  }
+  return spans;
+}
+
+/**
+ * The line values that no pair's value already covers. A JSON string with a raw line break in it can
+ * hold what reads as a line of its own; the text after that string is the JSON's, not the line's.
+ */
+function outsidePairs(text: string, lines: Span[], pairs: Span[]): Span[] {
+  let p = 0;
+  return lines.sort((a, b) => a[0] - b[0]).filter(([from]) => {
+    while (p < pairs.length && pairs[p][1] < from) p += 1;
+    const pair = pairs[p];
+    return !pair || from < pair[0] || !/^\\*["']\s*(?:[,}\]]|$)/.test(text.slice(pair[1], pair[1] + 16));
+  });
 }
 
 export function redactText(input: string): string {
@@ -298,20 +492,15 @@ export function redactText(input: string): string {
   s = s.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED]");
   s = s.replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED]");
   s = s.replace(/\b(Authorization\s*:\s*(?:Bearer|Basic)\s+)[^\s,;]+/gi, "$1[REDACTED]");
-  // Both rules read the same text, so neither can remove what the other goes by: a quoted assignment
-  // can run over a later pair's key, and a pair's value can hold the name of an assignment.
-  s = redactSpans(s, [...assignmentSpans(s), ...jsonPairSpans(s)]);
+  // Every rule here reads the same text, so none can remove what another goes by: a quoted assignment
+  // can run over a later pair's key, a pair's value can hold the name of an assignment, and one with a
+  // raw line break in it the name of a line.
+  const pairs = pairSpans(s);
+  const lines = [...lineSpans(s, LINE_PAIR), ...GREP_PAIRS.flatMap((pattern) => lineSpans(s, pattern))];
+  s = redactSpans(s, [...assignmentSpans(s), ...pairs, ...outsidePairs(s, lines, pairs)]);
   s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
   // The scheme is bounded: unbounded, a long run like `a.a.a.…` is rescanned from every `\b` in it.
   s = s.replace(/\b([a-z][a-z0-9+.-]{0,31}:\/\/)([^\s/@:]+):([^\s/@]+)@/gi, "$1$2:[REDACTED]@");
-  // `[ \t]*`, not `\s*`: a run of blank lines must not be matched from every one of its starts.
-  s = s.replace(/^([ \t]*)([\w.-]+)([ \t]*:[ \t]*)[^\n#]+/gim, (whole, indent: string, name: string, colon: string) =>
-    !/^authorization\b/i.test(name) && SECRET_KEY_RE.test(name) ? `${indent}${name}${colon}[REDACTED]` : whole);
-  // The same rule after grep's `path:line:` (or `path-line-`, or a bare `line:`) prefix, which the rule
-  // above, anchored at the line start, cannot see past. Every count is bounded: unbounded, a run of
-  // `-123-` words backtracks the name at each of its starts.
-  s = s.replace(/^((?:\S{1,200}?[:-])?\d{1,9}[:-][ \t]*)([\w.-]{1,100})([ \t]*:[ \t]*)[^\n#]+/gm, (whole, prefix: string, name: string, colon: string) =>
-    !/^authorization\b/i.test(name) && SECRET_KEY_RE.test(name) ? `${prefix}${name}${colon}[REDACTED]` : whole);
   return s;
 }
 
