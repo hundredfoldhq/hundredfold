@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import { parseConfig } from "../shared/config.js";
-import { engineAvailable, isKnownEngine } from "../shared/models.js";
 import { CONFIG_PATH, HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { installStarterTeam, isStarterTeamId, listStarterTeams, UnknownStarterTeamError, type StarterTeamId } from "../teams/starter-teams.js";
 import type { SetupReport } from "./setup-port.js";
@@ -27,12 +26,10 @@ export async function askForTeam(ask: (question: string, fallback: string) => Pr
   }
 }
 
-/** Add the team to this home and say what happened. Its agents take the home's engine and keep it, so there has to be one. False when it could not be added; nothing of it is left behind then. */
+/** Add the team to this home and say what happened. False when it could not be added; nothing of it is left behind then. */
 export function addTeam(id: StarterTeamId, report: SetupReport): boolean {
   try {
     const config = parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8"));
-    const engine = config.engines.default;
-    if (!isKnownEngine(engine) || !engineAvailable(config, engine)) throw new Error(`${engine} is not installed, so its agents could not run. Install an engine first`);
     const { team, added, skipped, jobs } = installStarterTeam(id, { home: HUNDREDFOLD_HOME, config });
     if (added.length === 0) report.ok(`${team.name}: already here, nothing to add`);
     else report.ok(`${team.name}: ${team.agents.map((agent) => agent.displayName).join(", ")}`);

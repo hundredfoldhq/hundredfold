@@ -1,7 +1,7 @@
 {
   "id": "research-desk",
   "name": "Research desk",
-  "summary": "Answers questions with sources you can check. One agent looks, another writes it up, and a third checks every claim before it reaches you.",
+  "summary": "Answers questions with sources you can check. One agent looks, another writes it up, and a third is there to check the claims.",
   "agents": [
     { "name": "research-lead", "does": "Sharpens the question and owns the answer" },
     { "name": "research-analyst", "does": "Finds the sources and records what they say" },

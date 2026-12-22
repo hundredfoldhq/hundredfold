@@ -21,7 +21,7 @@ const reloadOrg = vi.fn();
 function baseConfig(): HundredfoldConfig {
   return {
     gateway: {},
-    engines: { default: "codex", claude: {} },
+    engines: { default: "codex", claude: {}, codex: { bin: process.execPath }, opencode: { bin: process.execPath }, grok: { bin: "/nowhere/grok" } },
     connectors: {},
     logging: { file: false, stdout: false, level: "info" },
     portal: { companyName: "Example Company", operatorName: "Operator", onboarded: false },
@@ -148,6 +148,25 @@ describe("starter teams on /api/onboarding", () => {
     expect(response.status).toBe(400);
     expect(response.body.code).toBe("UNKNOWN_TEAM");
     expect(readPortal().onboarded).toBe(false);
+  });
+
+  it("adds no team while its engine is missing, and says what to do; without a team the setup can be finished", async () => {
+    const refused = await call("POST", "/api/onboarding", { engine: "grok", team: "research-desk" });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toEqual({ code: "TEAM_NOT_ADDED", error: expect.stringMatching(/grok is not installed.*choose Just the assistant/) });
+    expect(readPortal().onboarded).toBe(false);
+    expect(fs.existsSync(path.join(hundredfoldHome, "org"))).toBe(false);
+
+    expect((await call("POST", "/api/onboarding", { engine: "grok" })).status).toBe(200);
+    expect(readPortal().onboarded).toBe(true);
+  });
+
+  it("does not report the team as missing when only its skill links fail", async () => {
+    fs.mkdirSync(path.join(hundredfoldHome, ".claude"), { recursive: true });
+    fs.writeFileSync(path.join(hundredfoldHome, ".claude", "skills"), "in the way");
+    expect((await call("POST", "/api/onboarding", { team: "software-team" })).status).toBe(200);
+    expect(readPortal().onboarded).toBe(true);
+    expect(await installed()).toEqual(["software-team"]);
   });
 
   it("leaves onboarding open and nothing behind when the team cannot be added", async () => {

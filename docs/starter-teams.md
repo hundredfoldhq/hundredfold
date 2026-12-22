@@ -23,6 +23,8 @@ default.
 
 - **If your agent installs Hundredfold for you:** it asks which team you want.
 
+Install an [engine](engines.md) first. A team's agents run on it, so a team is only added once there is one.
+
 Your assistant then introduces the team in your first chat, offers to fit it to your work, and gives one member a small job so that you can
 watch.
 
@@ -148,8 +150,8 @@ Past chats and Todos stay.
 
 ## Example: start the review automatically
 
-In these teams the author asks for a review. If you would rather have the board do it, add a [board hook](board-hooks.md) to
-`config.yaml`. This one starts the Principal Reviewer whenever a Todo in Engineering is ready for you:
+In these teams the author is told to ask for a review. If you would rather have the board start one, add a [board hook](board-hooks.md) to
+`config.yaml`. This one is for the Software team, and starts its Principal Reviewer whenever a Todo in Engineering is ready for you:
 
 ```yaml
 hooks:

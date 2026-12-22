@@ -72,11 +72,13 @@ First ask the user which agents they want to start with, and wait for the answer
 | **Product studio:** product lead, designer, developer, writer and reviewer | `--team product-studio` |
 | **Research desk:** research lead, analyst, writer and fact-checker | `--team research-desk` |
 
-If nobody can answer, leave it out: they can choose in the dashboard, or add a team later. Then run it with their choice, for example:
+Then run setup. For the assistant alone, or if nobody can answer, that is:
 
 ```bash
-hundredfold setup --team software-team
+hundredfold setup
 ```
+
+They can still choose a team in the dashboard, or add one later. If they chose a team, add its option, for example `hundredfold setup --team research-desk`.
 
 This creates `~/.hundredfold`, lists the engines it found and warns about Claude Code or Codex when it is signed out. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, help the user install one and sign in, then run `hundredfold setup` again: it moves the new home to that engine. A team is only added once there is an engine for it, so keep `--team` in the command. If the engine they want is signed out, ask them to run the sign-in command it prints. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
 

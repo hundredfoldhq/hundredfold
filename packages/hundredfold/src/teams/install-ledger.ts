@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { logger } from "../shared/logger.js";
 
 /** Writes a team's files into a home, never over one that exists, and remembers enough to take them out again. */
 export class InstallLedger {
@@ -22,31 +23,50 @@ export class InstallLedger {
     if (this.has(relative)) return this.skip(relative);
     const file = path.join(this.home, relative);
     this.makeFolder(path.dirname(file));
-    // `wx` refuses a file that appeared since the check above.
-    fs.writeFileSync(file, content, { encoding: "utf-8", flag: "wx" });
-    this.undoSteps.push(() => fs.rmSync(file, { force: true }));
+    // `wx` refuses a file that appeared since the check above. Once it is open it is ours, whether or not the content fits.
+    this.fill(file, fs.openSync(file, "wx"), content);
     this.added.push(relative);
   }
 
-  /** Swap in a new version of a file the caller has read and extended. */
+  /**
+   * Swap in a new version of a file the caller has read and extended. This has to be the last change of an install: the old
+   * version is gone once it is made, so `undo` does not bring it back.
+   */
   replace(relative: string, content: string, entries: string[]): void {
     const file = path.join(this.home, relative);
-    const before = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
     this.makeFolder(path.dirname(file));
     const draft = `${file}.tmp-${process.pid}`;
-    fs.writeFileSync(draft, content, "utf-8");
+    this.fill(draft, fs.openSync(draft, "w"), content);
     fs.renameSync(draft, file);
-    this.undoSteps.push(() => (before ? fs.writeFileSync(file, before) : fs.rmSync(file, { force: true })));
     this.added.push(...entries);
   }
 
   undo(): void {
-    for (const step of this.undoSteps.splice(0).reverse()) step();
+    for (const step of this.undoSteps.splice(0).reverse()) {
+      try {
+        step();
+      } catch (error) {
+        // One file that will not go must not keep the rest.
+        logger.warn(`Could not take out part of a starter team: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
   }
 
-  /** Make a folder, and on undo remove the ones that did not exist before. Everything in them is ours by then. */
+  /** Write a file that was just opened. The undo step comes first, because a full disk fails here with the file already made. */
+  private fill(file: string, descriptor: number, content: string): void {
+    this.undoSteps.push(() => fs.rmSync(file, { force: true }));
+    try {
+      fs.writeFileSync(descriptor, content, "utf-8");
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  }
+
+  /** Make a folder and its parents one at a time, so that undo knows which are new even when a later one fails. */
   private makeFolder(dir: string): void {
-    const firstMade = fs.mkdirSync(dir, { recursive: true });
-    if (firstMade) this.undoSteps.push(() => fs.rmSync(firstMade, { recursive: true, force: true }));
+    if (fs.existsSync(dir)) return;
+    this.makeFolder(path.dirname(dir));
+    fs.mkdirSync(dir);
+    this.undoSteps.push(() => fs.rmdirSync(dir));
   }
 }

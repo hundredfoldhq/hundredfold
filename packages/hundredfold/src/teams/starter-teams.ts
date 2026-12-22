@@ -5,7 +5,7 @@ import yaml from "js-yaml";
 import { canonicalCronJobId } from "../cron/jobs.js";
 import { employeeYamlPaths } from "../gateway/org-yaml-files.js";
 import { isSystemEmployeeName } from "../gateway/system-employees.js";
-import { getModelRegistry } from "../shared/models.js";
+import { engineAvailable, getModelRegistry, isKnownEngine } from "../shared/models.js";
 import { deriveTemplateMaterializationInputs, materializeTemplateContent } from "../shared/template-materialization.js";
 import type { CronJob, HundredfoldConfig } from "../shared/types.js";
 import { InstallLedger } from "./install-ledger.js";
@@ -52,6 +52,14 @@ export class UnknownStarterTeamError extends Error {
   constructor(id: unknown) {
     super(`There is no starter team called ${JSON.stringify(id)}. Choose one of: ${STARTER_TEAM_IDS.join(", ")}`);
     this.name = "UnknownStarterTeamError";
+  }
+}
+
+/** The home's engine is not installed. Agents keep the engine they are added with, so a team added now would never run. */
+export class TeamNeedsEngineError extends Error {
+  constructor(engine: string) {
+    super(`${engine} is not installed, so its agents could not run. Install an engine first`);
+    this.name = "TeamNeedsEngineError";
   }
 }
 
@@ -175,15 +183,16 @@ function addCronJobs(ledger: InstallLedger, teamDir: string): string[] {
 /**
  * Copy a team into a home. It only ever adds: a file, skill, job or agent name that is already there is left as it is and
  * listed in `skipped`, so running it twice changes nothing the second time. If it fails part way, what it wrote is taken out
- * again. `config` supplies the engine the agents run on and the models it offers.
+ * again. `config` supplies the engine the agents run on, which has to be installed, and the models it offers.
  */
 export function installStarterTeam(id: string, options: { home: string; config: HundredfoldConfig }): StarterTeamInstall {
   if (!isStarterTeamId(id)) throw new UnknownStarterTeamError(id);
   const { home, config } = options;
+  const engine = config.engines?.default ?? "claude";
+  if (!isKnownEngine(engine) || !engineAvailable(config, engine)) throw new TeamNeedsEngineError(engine);
   const team = listStarterTeams().find((entry) => entry.id === id)!;
   const teamDir = path.join(teamsDir(), id);
   const inputs = deriveTemplateMaterializationInputs(config);
-  const engine = config.engines?.default ?? "claude";
   const render = (file: string): string => materializeTemplateContent(file, fs.readFileSync(file, "utf-8"), inputs)
     .replace(/^tier: (strong|standard|light)$/m, (_line, tier: ModelTier) => targetLines(tier, engine, config));
 

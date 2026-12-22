@@ -3,7 +3,7 @@ import path from "node:path";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { installStarterTeam, UnknownStarterTeamError } from "../teams/starter-teams.js";
+import { installStarterTeam, TeamNeedsEngineError, UnknownStarterTeamError } from "../teams/starter-teams.js";
 import { syncSkillSymlinks } from "./watcher.js";
 
 /**
@@ -79,6 +79,15 @@ export function personalizeOperatingManual(
   }
 }
 
+/** Link the team's skills for the first chat, which opens too soon for the file watcher. The team is in place by now, and the links are made again at every start, so a failure is only logged. */
+function linkSkillsNow(): void {
+  try {
+    syncSkillSymlinks();
+  } catch (error) {
+    logger.warn(`Onboarding: could not link the skills yet: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /**
  * Adds the starter team the wizard sent, if it sent one. Null when there is nothing to report; otherwise the answer to give
  * instead of saving, so that a team that could not be added leaves the wizard open. `config` is the one about to be saved: the
@@ -88,13 +97,15 @@ export function addChosenTeam(team: unknown, home: string, config: HundredfoldCo
   if (team === undefined || team === null) return null;
   try {
     const { added, skipped } = installStarterTeam(team as string, { home, config });
-    // The first chat opens straight after this, too soon for the file watcher.
-    syncSkillSymlinks();
+    linkSkillsNow();
     logger.info(`Onboarding: starter team ${String(team)} added (${added.length} written, ${skipped.length} already there)`);
     return null;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof UnknownStarterTeamError) return { status: 400, body: { error: message, code: "UNKNOWN_TEAM" } };
+    if (error instanceof TeamNeedsEngineError) {
+      return { status: 409, body: { error: `The team could not be added: ${message}, or go back and choose Just the assistant.`, code: "TEAM_NOT_ADDED" } };
+    }
     logger.error(`Onboarding: could not add the starter team ${String(team)}: ${message}`);
     return { status: 500, body: { error: `The team could not be added: ${message}`, code: "TEAM_NOT_ADDED" } };
   }

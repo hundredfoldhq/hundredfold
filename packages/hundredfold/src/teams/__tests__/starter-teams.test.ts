@@ -11,14 +11,14 @@ import { logger } from "../../shared/logger.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import type { CronJob, HundredfoldConfig } from "../../shared/types.js";
 import { resolveTier } from "../model-tiers.js";
-import { installStarterTeam, listStarterTeams, STARTER_TEAM_IDS, starterTeamsIn, UnknownStarterTeamError } from "../starter-teams.js";
+import { installStarterTeam, listStarterTeams, STARTER_TEAM_IDS, starterTeamsIn, TeamNeedsEngineError, UnknownStarterTeamError } from "../starter-teams.js";
 
 const PACKAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const TEMPLATE = path.join(PACKAGE, "template");
 const home = HUNDREDFOLD_HOME;
 
 function config(engine = "claude"): HundredfoldConfig {
-  return { gateway: {}, engines: { default: engine, claude: {} }, connectors: {}, logging: {}, portal: { portalName: "Atlas" } } as unknown as HundredfoldConfig;
+  return { gateway: {}, engines: { default: engine, claude: {}, [engine]: { bin: process.execPath } }, connectors: {}, logging: {}, portal: { portalName: "Atlas" } } as unknown as HundredfoldConfig;
 }
 const install = (id: string, engine?: string) => installStarterTeam(id, { home, config: config(engine) });
 const at = (...parts: string[]) => path.join(home, ...parts);
@@ -30,10 +30,26 @@ function put(relative: string, content: string): void {
   fs.writeFileSync(at(relative), content);
 }
 
-/** Every file in the home with its content, to compare before and after. */
+/** Everything in the home, to compare before and after: each file with its content, and each folder. */
 function snapshot(): Record<string, string> {
-  const files = fs.readdirSync(home, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  return Object.fromEntries(files.map((entry) => path.join(entry.parentPath, entry.name)).sort().map((file) => [path.relative(home, file), fs.readFileSync(file, "utf-8")]));
+  const entries = fs.readdirSync(home, { recursive: true, withFileTypes: true });
+  return Object.fromEntries(entries.map((entry) => {
+    const full = path.join(entry.parentPath, entry.name);
+    return [path.relative(home, full), entry.isFile() ? fs.readFileSync(full, "utf-8") : "(folder)"];
+  }));
+}
+
+/** Let `method` work until its nth call, which fails as a full disk does: a file that was opened stays, empty. */
+function failOn(method: "writeFileSync" | "mkdirSync" | "openSync" | "renameSync", nth: number): { failed: () => boolean } {
+  const real = fs[method] as (...args: unknown[]) => unknown;
+  let calls = 0;
+  vi.spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+    calls += 1;
+    if (calls !== nth) return real(...args);
+    if (method === "writeFileSync" && typeof args[0] === "string") real(args[0], "", args[2]);
+    throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+  }) as never);
+  return { failed: () => calls >= nth };
 }
 
 beforeEach(() => {
@@ -158,6 +174,58 @@ describe("installing a team", () => {
     expect(() => install("software-team")).toThrow(/cron\/jobs\.json/);
     expect(snapshot()).toEqual(before);
     expect(fs.existsSync(at("org", "engineering"))).toBe(false);
+  });
+
+  describe.each([
+    ["a new home", () => undefined],
+    ["a home with another team and its own agent, job and folders", () => {
+      install("product-studio");
+      put("org/engineering/own.yaml", "name: own\npersona: ours\n");
+      put("cron/jobs.json", JSON.stringify([{ id: "mine", name: "Mine", enabled: true, schedule: "0 1 * * *", prompt: "ours" }]));
+    }],
+  ])("into %s, when the disk fills up", (_home, prepare) => {
+    it.each(["writeFileSync", "mkdirSync", "openSync", "renameSync"] as const)("leaves the home as it was, whichever %s fails, and the next try adds the whole team", (method) => {
+      let failures = 0;
+      for (let nth = 1; ; nth += 1) {
+        fs.rmSync(home, { recursive: true, force: true });
+        fs.mkdirSync(home, { recursive: true });
+        prepare();
+        const before = snapshot();
+        const disk = failOn(method, nth);
+        let error: unknown;
+        try {
+          install("software-team");
+        } catch (thrown) {
+          error = thrown;
+        }
+        const failed = disk.failed();
+        vi.restoreAllMocks();
+        if (!failed) break;
+        failures += 1;
+        expect(String(error), `${method} ${nth}`).toContain("ENOSPC");
+        expect(snapshot(), `${method} ${nth}`).toEqual(before);
+        expect(install("software-team").skipped.filter((entry) => entry !== "org/engineering/department.yaml"), `${method} ${nth}`).toEqual([]);
+        expect(starterTeamsIn(home).find((team) => team.id === "software-team")?.installed).toBe(true);
+      }
+      expect(failures).toBeGreaterThan(0);
+    });
+  });
+
+  it("does not take out a file that somebody else made at the last moment", () => {
+    const real = fs.openSync;
+    vi.spyOn(fs, "openSync").mockImplementation((file, ...rest) => {
+      if (String(file).endsWith("senior-developer.yaml")) fs.appendFileSync(file as string, "theirs");
+      return real(file, ...rest);
+    });
+    expect(() => install("software-team")).toThrow(/EEXIST/);
+    vi.restoreAllMocks();
+    expect(snapshot()).toEqual({ org: "(folder)", [path.join("org", "engineering")]: "(folder)", [path.join("org", "engineering", "senior-developer.yaml")]: "theirs" });
+  });
+
+  it.each(["codex", "no-such-engine"])("waits for an engine: with %s not installed it adds nothing", (engine) => {
+    const missing = { ...config(), engines: { default: engine, claude: {}, codex: { bin: "/nowhere/codex" } } } as unknown as HundredfoldConfig;
+    expect(() => installStarterTeam("research-desk", { home, config: missing })).toThrow(TeamNeedsEngineError);
+    expect(snapshot()).toEqual({});
   });
 
   it.each(["", "nope", "../template", "software-team/../research-desk", "/etc", "__proto__"])("refuses the id %j and writes nothing", (id) => {
