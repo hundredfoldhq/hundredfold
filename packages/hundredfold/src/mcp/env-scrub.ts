@@ -38,6 +38,9 @@ import { isBuiltinMcpName } from "./builtin-name.js";
 /** Basename of the compiled launcher (sits next to this module in dist). */
 export const SCRUB_ENTRY_BASENAME = "scrub-entry.js";
 
+/** The launcher's own argument, before the command: a file of env for the server. Not `--env-file`, which node reads itself. */
+export const MCP_ENV_FILE_FLAG = "--mcp-env-file";
+
 /** Absolute path to the compiled scrub launcher, resolved robustly across
  *  worktree/dist without a hardcoded path. */
 function scrubEntryPath(): string {
@@ -97,4 +100,11 @@ export function wrapServersWithScrub(servers: Record<string, McpServerConfig>): 
     out[name] = wrapped;
   }
   return out;
+}
+
+/** `spec`, launched through the scrub launcher with its env read from `envFile`. A wrapped spec already is; another is wrapped here. */
+export function withLauncherEnvFile(spec: McpServerStdioConfig, envFile: string): McpServerStdioConfig {
+  const launcher = scrubEntryPath();
+  const [command, ...args] = spec.args?.[0] === launcher ? spec.args.slice(1) : [spec.command, ...(spec.args ?? [])];
+  return { ...spec, command: process.execPath, args: [launcher, MCP_ENV_FILE_FLAG, envFile, command!, ...args] };
 }

@@ -12,13 +12,13 @@ import { buildEngineChildEnv } from "../shared/child-env.js";
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { CodexNativeAgents } from "./codex-native-agents.js";
-import { copyCodexRollout, findCodexSessionFile } from "./codex-rollout.js";
+import { stageMcpEnvFiles } from "../mcp/env-file.js";
 import {
   CODEX_SESSIONS_DIR,
   codexRateLimitFor,
 } from "./codex-transcript.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
-import { builtinMcpNames, isBuiltinMcpName } from "../mcp/builtin-name.js";
+import { builtinMcpNames, findBuiltinMcp, isBuiltinMcpName } from "../mcp/builtin-name.js";
 
 
 // Hard backstop so a genuinely stuck turn (no terminal event ever) can't hang
@@ -59,8 +59,7 @@ export function codexCliFlags(flags: string[] | undefined): string[] {
  * `ps`). So this NEVER serializes an arbitrary `server.env` — only env keys on an
  * explicit non-secret allowlist are emitted. A server with any other env (a
  * `${SECRET}`-expanded API key on the `search` server or a custom server) is
- * written whole, env included, to the session's 0600 CODEX_HOME config.toml
- * instead (`prepareCodexSessionHome`).
+ * launched with it read from a 0600 file instead (`stageMcpEnvFiles`, mcp/env-file.ts).
  *
  * GRS-018 unified builtin-env model: codex spawns MCP servers with a CLEAN env
  * (probe-verified, ~8 baseline keys — nothing inherits), so the BUILTIN `hundredfold`
@@ -71,10 +70,11 @@ export function codexCliFlags(flags: string[] | undefined): string[] {
  *     <HUNDREDFOLD_HOME>/gateway.json (mcp/server.ts fallback), since the token itself
  *     must never ride argv.
  *
- * GRS-021c hygiene: the per-session capability is not on that allowlist, so a
- * builtin-hundredfold server carrying one rides the config.toml too. Identity,
- * capability, and the token path are builtin-hundredfold privileges, not a general
- * grant: a third-party server gets the env its own config writes and no more.
+ * GRS-021c hygiene: the per-session capability is not on that allowlist. When a
+ * bound capability is present, CodexEngine writes the full builtin-hundredfold server
+ * stanza to a 0600 Codex profile file and passes only `--profile <name>` on argv.
+ * Third-party servers stay on the URL-only base list — identity, capability,
+ * and the token path are builtin-hundredfold privileges, not a general grant.
  */
 const CODEX_ARGV_SAFE_ENV_KEYS: ReadonlySet<string> = new Set(["HUNDREDFOLD_GATEWAY_URL"]);
 const CODEX_ARGV_HUNDREDFOLD_SAFE_ENV_KEYS: ReadonlySet<string> = new Set([
@@ -83,30 +83,20 @@ const CODEX_ARGV_HUNDREDFOLD_SAFE_ENV_KEYS: ReadonlySet<string> = new Set([
   "HUNDREDFOLD_HOME",
 ]);
 
-function argvSafeEnvKeys(name: string): ReadonlySet<string> {
-  return isBuiltinMcpName(name) ? CODEX_ARGV_HUNDREDFOLD_SAFE_ENV_KEYS : CODEX_ARGV_SAFE_ENV_KEYS;
-}
-
-/** The stdio servers whose env argv may not carry, so that only the session's config.toml can hand it to them. */
-function serversNeedingConfigFile(resolvedMcp: ResolvedMcpConfig | undefined): Array<[string, McpServerStdioConfig]> {
-  return (Object.entries(resolvedMcp?.mcpServers ?? {}) as Array<[string, McpServerStdioConfig]>).filter(([name, spec]) =>
-    typeof spec.command === "string" && spec.command !== "" && Object.keys(spec.env ?? {}).some((key) => !argvSafeEnvKeys(name).has(key)));
-}
-
 export function codexMcpConfigArgs(
   resolvedMcp: ResolvedMcpConfig | undefined,
-  opts: { homeActive?: boolean } = {},
+  opts: { skipHundredfold?: boolean } = {},
 ): string[] {
   const servers = resolvedMcp?.mcpServers;
   if (!servers) return [];
   const args: string[] = [];
-  // With a per-session CODEX_HOME active, these ride its config.toml (env off argv): don't also re-emit them.
-  const inHome = new Set(opts.homeActive ? serversNeedingConfigFile(resolvedMcp).map(([name]) => name) : []);
   for (const [name, spec] of Object.entries(servers)) {
     const command = (spec as McpServerStdioConfig).command;
     if (!command) continue; // stdio servers only (URL servers skipped this slice)
     const stdio = spec as McpServerStdioConfig;
-    if (inHome.has(name)) continue;
+    // When a per-session CODEX_HOME is active, the builtin hundredfold server rides its
+    // config.toml (token off argv) — don't also re-emit it on argv.
+    if (opts.skipHundredfold && isBuiltinMcpName(name) && stdio.env?.HUNDREDFOLD_SESSION_CAPABILITY) continue;
     args.push("-c", `mcp_servers.${name}.command=${JSON.stringify(command)}`);
     const cmdArgs = stdio.args ?? [];
     args.push("-c", `mcp_servers.${name}.args=[${cmdArgs.map((a) => JSON.stringify(a)).join(",")}]`);
@@ -114,7 +104,8 @@ export function codexMcpConfigArgs(
       // Only emit allowlisted non-secret env keys into argv; drop everything else
       // (potential secrets) so nothing sensitive is exposed via the process table.
       // The builtin hundredfold server gets its (wider, still non-secret) required set.
-      const safe = Object.entries(stdio.env).filter(([k]) => argvSafeEnvKeys(name).has(k));
+      const allowlist = isBuiltinMcpName(name) ? CODEX_ARGV_HUNDREDFOLD_SAFE_ENV_KEYS : CODEX_ARGV_SAFE_ENV_KEYS;
+      const safe = Object.entries(stdio.env).filter(([k]) => allowlist.has(k));
       if (safe.length > 0) {
         const inline = safe.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(",");
         args.push("-c", `mcp_servers.${name}.env={${inline}}`);
@@ -220,19 +211,14 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
-function tomlKey(key: string): string {
-  return /^[A-Za-z0-9_-]+$/.test(key) ? key : tomlString(key);
-}
-
 /** A `[mcp_servers.<name>]` TOML stanza (command/args + full env, incl. capability). */
-function buildMcpStanza(name: string, spec: McpServerStdioConfig): string {
-  const lines = [`[mcp_servers.${tomlKey(name)}]`, `command = ${tomlString(spec.command)}`];
-  lines.push(`args = [${(spec.args ?? []).map((arg) => tomlString(String(arg))).join(", ")}]`);
+function buildHundredfoldMcpStanza(name: string, spec: McpServerStdioConfig): string {
+  const lines = [`[mcp_servers.${name}]`, `command = ${tomlString(spec.command)}`];
+  lines.push(`args = [${(spec.args ?? []).map(tomlString).join(", ")}]`);
   const env = spec.env ?? {};
   if (Object.keys(env).length > 0) {
-    lines.push(`[mcp_servers.${tomlKey(name)}.env]`);
-    // Codex takes strings only; a number written in config.yaml arrives here as one.
-    for (const [key, value] of Object.entries(env)) lines.push(`${tomlKey(key)} = ${tomlString(String(value))}`);
+    lines.push(`[mcp_servers.${name}.env]`);
+    for (const [key, value] of Object.entries(env)) lines.push(`${key} = ${tomlString(value)}`);
   }
   return `${lines.join("\n")}\n`;
 }
@@ -242,24 +228,22 @@ function tomlTableName(line: string): string | undefined {
   return match?.[1]?.trim();
 }
 
-function isMcpTableOf(table: string, servers: readonly string[]): boolean {
-  const name = table.replace(/["']/g, "");
-  return servers.some((server) => name === `mcp_servers.${server}` || name.startsWith(`mcp_servers.${server}.`));
+function isHundredfoldMcpTable(name: string): boolean {
+  return builtinMcpNames().some((builtin) => name === `mcp_servers.${builtin}` || name.startsWith(`mcp_servers.${builtin}.`));
 }
 
-/** The operator's base config without the tables of the servers written after it: TOML refuses a table defined twice. */
-function stripMcpStanzas(configText: string, servers: readonly string[]): string {
+function stripHundredfoldMcpStanzas(configText: string): string {
   const lines = configText.split(/\r?\n/);
   const kept: string[] = [];
-  let skipping = false;
+  let skippingHundredfoldTable = false;
 
   for (const line of lines) {
     const table = tomlTableName(line);
     if (table) {
-      skipping = isMcpTableOf(table, servers);
-      if (skipping) continue;
+      skippingHundredfoldTable = isHundredfoldMcpTable(table);
+      if (skippingHundredfoldTable) continue;
     }
-    if (!skipping) kept.push(line);
+    if (!skippingHundredfoldTable) kept.push(line);
   }
 
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
@@ -276,24 +260,25 @@ export function codexSessionHomeDir(sessionId: string, baseDir: string = CODEX_H
 
 /**
  * Ensure the per-session CODEX_HOME overlay exists and its `config.toml` carries
- * every MCP server whose env argv may not (the builtin with its capability token, a
- * third-party server with its keys). Idempotent across turns; the `config.toml` is
+ * the builtin-hundredfold MCP stanza. Idempotent across turns; the `config.toml` is
  * REWRITTEN each turn so a rotated capability takes effect. Returns `undefined`
- * (→ default ~/.codex home, servers via argv) when no server needs the file and
- * the thread being resumed does not already live in the overlay.
+ * (→ default ~/.codex home, hundredfold MCP via argv) when there is no builtin-hundredfold
+ * server carrying a capability token — third-party / no-capability behaviour is
+ * unchanged.
  */
 export function prepareCodexSessionHome(
   resolvedMcp: ResolvedMcpConfig | undefined,
   sessionId: string,
-  opts: { baseDir?: string; resumeThreadId?: string } = {},
+  opts: { baseDir?: string } = {},
 ): CodexSessionHome | undefined {
-  const servers = serversNeedingConfigFile(resolvedMcp);
+  const builtin = findBuiltinMcp(resolvedMcp?.mcpServers);
+  const spec = builtin?.spec as (McpServerStdioConfig & { url?: unknown }) | undefined;
+  if (!builtin || !spec || typeof spec.command !== "string" || spec.url !== undefined || !spec.env?.HUNDREDFOLD_SESSION_CAPABILITY) {
+    return undefined;
+  }
+
   const baseDir = opts.baseDir ?? CODEX_HOMES_DIR;
   const home = codexSessionHomeDir(sessionId, baseDir);
-  // A thread already filed in the overlay is only resumable from it, whatever this turn's servers need.
-  const heldHere = !!opts.resumeThreadId && findCodexSessionFile(path.join(home, "sessions"), opts.resumeThreadId) !== null;
-  if (servers.length === 0 && !heldHere) return undefined;
-
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(home, 0o700); } catch { /* best effort on filesystems without POSIX modes */ }
 
@@ -319,19 +304,16 @@ export function prepareCodexSessionHome(
     logger.warn(`Codex per-session home: could not link auth.json (${err instanceof Error ? err.message : err}); codex may fail to authenticate`);
   }
 
-  // Likewise one filed in the real home, from turns that needed no overlay, has to be brought in to be resumed.
-  if (opts.resumeThreadId) copyCodexRollout({ threadId: opts.resumeThreadId, fromSessionId: sessionId, toSessionId: sessionId, baseDir });
-
-  // Merge the operator's base config.toml, then append the MCP stanzas so the
+  // Merge the operator's base config.toml, then append the hundredfold MCP stanza so the
   // user's own settings (model, providers, other servers) survive the CODEX_HOME
-  // swap. Rewritten each turn (capability rotation). 0600 — it holds the token and keys.
+  // swap. Rewritten each turn (capability rotation). 0600 — it holds the token.
   let baseConfig = "";
   try {
     const realConfig = path.join(realHome, "config.toml");
     if (fs.existsSync(realConfig)) baseConfig = fs.readFileSync(realConfig, "utf8");
   } catch { /* no base config — fine, start empty */ }
-  const cleanBaseConfig = stripMcpStanzas(baseConfig, [...builtinMcpNames(), ...servers.map(([name]) => name)]);
-  const merged = [cleanBaseConfig.trimEnd(), ...servers.map(([name, spec]) => buildMcpStanza(name, spec))].join("\n\n").replace(/^\n+/, "");
+  const cleanBaseConfig = stripHundredfoldMcpStanzas(baseConfig);
+  const merged = (cleanBaseConfig.trimEnd() + "\n\n" + buildHundredfoldMcpStanza(builtin.name, spec)).replace(/^\n+/, "");
   const cfgPath = path.join(home, "config.toml");
   fs.writeFileSync(cfgPath, merged, { mode: 0o600 });
   try { fs.chmodSync(cfgPath, 0o600); } catch { /* best effort */ }
@@ -430,8 +412,8 @@ export function startCodexSessionHomeSweeps(opts: {
 }
 
 /**
- * Build `codex exec` argv for a FRESH turn. When `homeActive` is true the servers whose env argv may
- * not carry ride the per-session CODEX_HOME config.toml, so they are skipped from
+ * Build `codex exec` argv for a FRESH turn. When `homeActive` is true the builtin
+ * hundredfold server rides the per-session CODEX_HOME config.toml, so it is skipped from
  * the argv `-c` overrides (its capability must never touch argv). No `--profile`:
  * codex 0.141 dropped it, and fresh/resume are unified on the CODEX_HOME overlay.
  *
@@ -445,7 +427,7 @@ export function buildCodexFreshArgs(opts: EngineRunOpts, prompt: string, homeAct
   if (opts.effortLevel && opts.effortLevel !== "default") args.push("-c", `model_reasoning_effort="${opts.effortLevel}"`);
   args.push("--json", "--color", "never", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check");
   if (opts.cwd) args.push("-C", opts.cwd);
-  args.push(...codexMcpConfigArgs(opts.resolvedMcp, { homeActive }));
+  args.push(...codexMcpConfigArgs(opts.resolvedMcp, { skipHundredfold: homeActive }));
   args.push(...codexCliFlags(opts.cliFlags));
   args.push("--", prompt);
   return args;
@@ -462,7 +444,7 @@ export function buildCodexResumeArgs(opts: EngineRunOpts, prompt: string, homeAc
   if (opts.model) args.push("--model", opts.model);
   if (opts.effortLevel && opts.effortLevel !== "default") args.push("-c", `model_reasoning_effort="${opts.effortLevel}"`);
   args.push("--json", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check");
-  args.push(...codexMcpConfigArgs(opts.resolvedMcp, { homeActive }));
+  args.push(...codexMcpConfigArgs(opts.resolvedMcp, { skipHundredfold: homeActive }));
   args.push(...codexCliFlags(opts.cliFlags));
   args.push("--", opts.resumeSessionId!, prompt);
   return args;
@@ -545,6 +527,16 @@ export class CodexEngine implements InterruptibleEngine {
   }
 
   async run(opts: EngineRunOpts): Promise<EngineResult> {
+    // The env of the operator's own MCP servers reaches them by file, for this turn only.
+    const staged = stageMcpEnvFiles(opts.resolvedMcp, opts.sessionId || "codex", CODEX_ARGV_SAFE_ENV_KEYS);
+    try {
+      return await this.runTurn({ ...opts, resolvedMcp: staged.resolvedMcp });
+    } finally {
+      staged.cleanup();
+    }
+  }
+
+  private async runTurn(opts: EngineRunOpts): Promise<EngineResult> {
     let prompt = buildPromptWithPlatformContext(opts, "\n\n---\n\n");
     if (opts.attachments?.length) {
       prompt += "\n\nAttached files:\n" + opts.attachments.map((a) => `- ${a}`).join("\n");
@@ -553,7 +545,7 @@ export class CodexEngine implements InterruptibleEngine {
     // exceed it. One the exec would refuse fails the turn here, naming its size
     // and the limit, before anything is staged. The session home is not staged
     // yet, so the argv is sized as if it were absent: that only ever adds the
-    // small arguments of the servers it will carry.
+    // hundredfold server's small arguments.
     if (argumentLimitApplies(false)) {
       const message = describeMessage([
         opts.resumeSessionId ? opts.platformContextRefresh && "the platform context refresh" : opts.systemPrompt && "its system prompt",
@@ -565,11 +557,11 @@ export class CodexEngine implements InterruptibleEngine {
 
     const bin = resolveBin("codex", opts.bin);
     const sessionId = opts.sessionId || `codex-${Date.now()}`;
-    // Per-session CODEX_HOME overlay carries the MCP stanzas that hold a token or keys (in
+    // Per-session CODEX_HOME overlay carries the builtin-hundredfold MCP stanza (token in
     // its 0600 config.toml, off argv) and hosts the thread rollout. Ensured every
     // turn (idempotent); NOT cleaned up per-turn — the dir must persist so resume
     // finds the rollout. Session-end teardown removes it (manager.resetSession).
-    const sessionHome = prepareCodexSessionHome(opts.resolvedMcp, sessionId, { baseDir: this.opts.codexHomesBaseDir, resumeThreadId: opts.resumeSessionId });
+    const sessionHome = prepareCodexSessionHome(opts.resolvedMcp, sessionId, { baseDir: this.opts.codexHomesBaseDir });
     const homeActive = !!sessionHome;
     const transcriptSessionsDir = sessionHome
       ? path.join(sessionHome.home, "sessions")
