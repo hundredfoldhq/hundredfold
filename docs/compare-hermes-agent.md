@@ -43,6 +43,7 @@ tried its task board in a container, with no AI model connected.*
   [another key for the same provider](https://hermesagent.com/docs/user-guide/features/credential-pools), then to
   [another provider and model](https://hermesagent.com/docs/user-guide/features/fallback-providers).
 - **Your ChatGPT or Claude plan.** Hundredfold uses either through [Codex or Claude Code](engines.md). Hermes can use a ChatGPT plan
+  [by signing in](https://hermesagent.com/docs/integrations/providers) or
   [through Codex](https://hermesagent.com/docs/user-guide/features/codex-app-server-runtime), and a Claude plan with
   [a plugin its makers call experimental](https://github.com/NousResearch/hermes-agent/blob/v1.0.8/plugin-catalog/claude-subscription-directsdk.yaml).
   Without the plugin it [needs Claude Max and extra credits you have bought](https://hermesagent.com/docs/integrations/providers), and
