@@ -45,6 +45,20 @@ export const TODOS_SCREENS = [
     },
   },
   {
+    // The due date's month, which keeps room for six weeks whatever the month has.
+    name: 'todo-due-picker',
+    title: 'Todo page, Due date picker',
+    url: (f) => `/todos/${f.todos[0]}`,
+    ready: TODO_READY,
+    prepare: async (page) => {
+      await showLabelsField(page)
+      await page.getByTestId('rail-due').locator('visible=true').first().click()
+      await page.getByTestId('due-picker').waitFor({ state: 'visible', timeout: 10_000 })
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(400)
+    },
+  },
+  {
     // A Todo on the operator's personal board: its person is the board's owner, shown with no picker and no Remove.
     name: 'personal-todo-page',
     title: 'Todo page, personal board',

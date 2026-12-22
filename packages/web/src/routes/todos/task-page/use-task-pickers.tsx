@@ -250,7 +250,8 @@ export function useTaskPickers({
     },
     onError: (error) => announce(operatorSafeTodoError(error, "Couldn't update the labels")),
     onSettled: (_data, _error, { todoId }) => {
-      if (qc.isMutating({ mutationKey: [...TODO_WRITE_KEY, "labels", todoId] }) === 1) void invalidateTodoCaches(qc, todoId)
+      // This write is still counted here, unless the page has gone to another Todo since and taken its key along.
+      if (qc.isMutating({ mutationKey: [...TODO_WRITE_KEY, "labels", todoId] }) <= 1) void invalidateTodoCaches(qc, todoId)
     },
   })
   const commitLabel = useCallback<CommitLabel>((label, on) => {
