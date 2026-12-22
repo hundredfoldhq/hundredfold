@@ -72,12 +72,18 @@ export function progress(step: Step, now: number): number {
   return Math.min(1, Math.max(0, 1 - (step.endsAt - now) / (step.minutes * 60_000)))
 }
 
-/** When a step will be finished: a running one at its end, a waiting one its minutes after its planned start. */
-function endOf(step: Step, today: Date): number | null {
+const HALF_A_DAY = 12 * 3_600_000
+
+/** When a step will be finished: a running one at its end, a waiting one its minutes after its planned start. A start that
+ *  looks half a day old or more is tomorrow's, as when "00:10" is planned before midnight. */
+function endOf(step: Step, now: Date): number | null {
   if (step.endsAt) return step.endsAt
   if (step.status !== 'waiting' || !step.startAt) return null
   const [hours, minutes] = step.startAt.split(':').map(Number)
-  return new Date(today).setHours(hours!, minutes!, 0, 0) + step.minutes * 60_000
+  const start = new Date(now)
+  start.setHours(hours!, minutes!, 0, 0)
+  if (now.getTime() - start.getTime() > HALF_A_DAY) start.setDate(start.getDate() + 1)
+  return start.getTime() + step.minutes * 60_000
 }
 
 /** When the last step will be finished, or null while a step has no time. */
