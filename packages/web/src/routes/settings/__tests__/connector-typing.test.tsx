@@ -41,7 +41,7 @@ interface Saved {
   connectors: {
     slack: { allowFrom?: unknown }
     telegram: { allowFrom?: unknown }
-    instances?: Array<{ id: string; allowFrom?: unknown }>
+    instances?: Array<{ id: string; allowFrom?: unknown; storedId?: unknown }>
   }
 }
 
@@ -178,5 +178,69 @@ describe('typing into a connector field', () => {
     await user.tab()
 
     await waitFor(async () => expect((await lastSaved()).connectors.instances!.map((i) => i.id)).toEqual(['tg-second-abc']))
+  })
+
+  it('says under which id each instance is stored, before and after a rename is written', async () => {
+    const { user } = await open()
+
+    await user.type(instanceId(0), '-abc{Enter}')
+    expect((await lastSaved()).connectors.instances!.map((i) => i.storedId)).toEqual(['wa-second', 'tg-second'])
+
+    await user.type(instanceId(0), '-d{Enter}')
+    await waitFor(() => expect(apiMocks.updateConfig).toHaveBeenCalledTimes(2))
+    expect((await lastSaved()).connectors.instances![0]).toMatchObject({ id: 'wa-second-abc-d', storedId: 'wa-second-abc' })
+  })
+
+  it('adds an instance as a new one, under an id no other has', async () => {
+    apiMocks.getConfig.mockResolvedValue({ config: { connectors: { instances: [{ id: 'discord-2', type: 'discord' }] } }, revision: 'rev-1' })
+    const { user } = await open()
+
+    await user.click(screen.getByRole('button', { name: 'Add Instance' }))
+
+    expect((await lastSaved()).connectors.instances!.map((i) => [i.id, i.storedId])).toEqual([['discord-2', 'discord-2'], ['discord-3', null]])
+  })
+
+  it('shows a refusal beside the instance it names, and keeps what was typed', async () => {
+    apiMocks.updateConfig.mockRejectedValue(Object.assign(new Error('Nothing was saved: enter its token again.'), { instanceId: 'tg-second-x' }))
+    const { user } = await open()
+
+    await user.type(instanceId(1), '-x{Enter}')
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Nothing was saved: enter its token again.')
+    expect(instanceId(1).value).toBe('tg-second-x')
+  })
+
+  it('writes the removal of the last instance, and each value that is cleared', async () => {
+    const instance = { id: 'only', type: 'discord', employee: 'helper', guildId: 'g', channelId: 'c' }
+    apiMocks.getOrg.mockResolvedValue({ employees: ['helper'] })
+    apiMocks.getConfig.mockResolvedValue({
+      config: { connectors: { discord: { guildId: 'g', channelId: 'c' }, whatsapp: { authDir: 'a' }, instances: [instance] } },
+      revision: 'rev-1',
+    })
+    const { user } = await open()
+
+    for (const name of ['Guild ID', 'Channel ID']) {
+      for (const field of screen.getAllByRole('textbox', { name })) await user.clear(field)
+    }
+    await user.clear(screen.getByRole('textbox', { name: 'Auth Directory' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: 'only agent' }), '')
+    await waitFor(async () => {
+      const { connectors } = await lastSaved()
+      expect(connectors).toMatchObject({ discord: { guildId: null, channelId: null }, whatsapp: { authDir: null } })
+      expect(connectors.instances![0]).toMatchObject({ employee: null, guildId: null, channelId: null })
+    }, { timeout: 3000 })
+
+    await user.click(screen.getByRole('button', { name: 'Remove only' }))
+    await waitFor(async () => expect((await lastSaved()).connectors.instances).toEqual([]), { timeout: 3000 })
+  })
+
+  it('writes a cleared instance Auth Directory', async () => {
+    apiMocks.getConfig.mockResolvedValue({ config: { connectors: { instances: [{ id: 'only', type: 'whatsapp', authDir: 'a' }] } }, revision: 'rev-1' })
+    const { user } = await open()
+
+    // The top-level WhatsApp row and the instance's own.
+    await user.clear(screen.getAllByRole('textbox', { name: 'Auth Directory' })[1]!)
+
+    expect((await lastSaved()).connectors.instances![0]).toMatchObject({ authDir: null })
   })
 })

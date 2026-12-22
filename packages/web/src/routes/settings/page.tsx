@@ -45,7 +45,7 @@ import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
 import { DraftInput, listText, parseList, parseUserIds } from "./draft-input"
-import { useListKeys } from "./use-list-keys"
+import { useInstanceIdentity } from "./use-instance-identity"
 import {
   FIELD_CLASS,
   FieldBlock,
@@ -129,7 +129,9 @@ export default function SettingsPage() {
   const [configLoading, setConfigLoading] = useState(true)
   const [configError, setConfigError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<{ message: string; remedy?: string } | null>(null)
+  const identity = useInstanceIdentity()
   const { saveState, commit, adoptRevision } = useConfigCommit({
+    outgoing: identity.outgoing,
     blocker: (next) => configSaveBlocker(next.engines, modelRegistry?.engines, loadedEnginesRef.current),
     onSaved: () => { refreshFallbackChains() },
     onConflict: setConflict,
@@ -176,9 +178,9 @@ export default function SettingsPage() {
     api
       .getConfig()
       .then(({ config: loaded, revision }) => {
-        configRef.current = loaded as Config
+        configRef.current = identity.adopt(loaded as Config)
         loadedEnginesRef.current = (loaded as Config).engines
-        setConfig(loaded as Config)
+        setConfig(configRef.current)
         adoptRevision(revision)
         // Reloading is the way out of a conflict, so it is also what clears it.
         setConflict(null)
@@ -221,14 +223,12 @@ export default function SettingsPage() {
     })
   }
 
-  const instanceKeys = useListKeys(config.connectors?.instances?.length ?? 0)
-
   /** A change from a field that may be handed over late: it finds its instance by key. */
-  function patchInstance(key: number, patch: { id?: string; allowFrom?: string[] | number[] }) {
-    const at = instanceKeys.indexOf(key)
+  function patchInstance(pageKey: number, patch: { id?: string; allowFrom?: string[] | number[] }) {
+    const instances = [...(configRef.current.connectors?.instances ?? [])]
+    const at = instances.findIndex((instance) => instance.pageKey === pageKey)
     // Removed while the field was still being typed in.
     if (at < 0) return
-    const instances = [...(configRef.current.connectors?.instances ?? [])]
     instances[at] = { ...instances[at]!, ...patch }
     updateConfig(["connectors", "instances"], instances)
   }
@@ -889,7 +889,7 @@ export default function SettingsPage() {
                   <SettingsInput
                     value={config.connectors?.discord?.guildId ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "discord", "guildId"], v.trim() || undefined)
+                      updateConfig(["connectors", "discord", "guildId"], v.trim() || null)
                     }
                     placeholder="Server/Guild ID (optional)"
                   />
@@ -898,7 +898,7 @@ export default function SettingsPage() {
                   <SettingsInput
                     value={config.connectors?.discord?.channelId ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "discord", "channelId"], v.trim() || undefined)
+                      updateConfig(["connectors", "discord", "channelId"], v.trim() || null)
                     }
                     placeholder="Restrict to this channel (right-click → Copy Channel ID)"
                   />
@@ -942,7 +942,7 @@ export default function SettingsPage() {
                   <SettingsInput
                     value={config.connectors?.whatsapp?.authDir ?? ""}
                     onChange={(v) =>
-                      updateConfig(["connectors", "whatsapp", "authDir"], v.trim() || undefined)
+                      updateConfig(["connectors", "whatsapp", "authDir"], v.trim() || null)
                     }
                     placeholder="Default: ~/.hundredfold/.whatsapp-auth"
                   />
@@ -985,8 +985,9 @@ export default function SettingsPage() {
                       size="xs"
                       onClick={() => {
                         const instances = [...(config.connectors?.instances || [])]
-                        const id = `discord-${instances.length + 1}`
-                        instances.push({ id, type: "discord" })
+                        let number = instances.length + 1
+                        while (instances.some((instance) => instance.id === `discord-${number}`)) number++
+                        instances.push({ id: `discord-${number}`, type: "discord", pageKey: identity.newKey() })
                         updateConfig(["connectors", "instances"], instances)
                       }}
                     >
@@ -1002,7 +1003,7 @@ export default function SettingsPage() {
                   Add multiple connector instances of the same type, each bound to a specific agent.
                 </WellHint>
                 {(config.connectors?.instances || []).map((instance: any, idx: number) => {
-                  const instanceKey = instanceKeys.keys[idx]!
+                  const instanceKey = instance.pageKey as number
                   return (
                   <div
                     key={instanceKey}
@@ -1020,8 +1021,8 @@ export default function SettingsPage() {
                         onClick={() => {
                           const instances = [...(configRef.current.connectors?.instances || [])]
                           instances.splice(idx, 1)
-                          instanceKeys.remove(idx)
-                          updateConfig(["connectors", "instances"], instances.length > 0 ? instances : undefined)
+                          // An empty list, not no key: a key left out keeps the stored list.
+                          updateConfig(["connectors", "instances"], instances)
                         }}
                       >
                         <Trash2 size={14} />
@@ -1034,6 +1035,11 @@ export default function SettingsPage() {
                         placeholder="e.g. discord-vox"
                       />
                     </FieldRow>
+                    {saveState.phase === "failed" && saveState.instanceId === instance.id && (
+                      <p role="alert" className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">
+                        {saveState.message}
+                      </p>
+                    )}
                     <FieldRow label="Type">
                       <SettingsSelect
                         ariaLabel={`${instance.id || `Instance ${idx + 1}`} type`}
@@ -1057,7 +1063,7 @@ export default function SettingsPage() {
                         value={instance.employee ?? ""}
                         onChange={(v) => {
                           const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], employee: v || undefined }
+                          instances[idx] = { ...instances[idx], employee: v || null }
                           updateConfig(["connectors", "instances"], instances)
                         }}
                         options={[
@@ -1086,7 +1092,7 @@ export default function SettingsPage() {
                             value={instance.guildId ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], guildId: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], guildId: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Server/Guild ID"
@@ -1097,7 +1103,7 @@ export default function SettingsPage() {
                             value={instance.channelId ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], channelId: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], channelId: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Restrict to channel (optional)"
@@ -1170,7 +1176,7 @@ export default function SettingsPage() {
                             value={instance.authDir ?? ""}
                             onChange={(v) => {
                               const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], authDir: v.trim() || undefined }
+                              instances[idx] = { ...instances[idx], authDir: v.trim() || null }
                               updateConfig(["connectors", "instances"], instances)
                             }}
                             placeholder="Default: ~/.hundredfold/.whatsapp-auth"

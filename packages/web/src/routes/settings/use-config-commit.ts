@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api } from "@/lib/api"
 import type { Config } from "./config-shape"
+import type { Outgoing } from "./use-instance-identity"
 
 /**
  * How long an edit waits before it is written. One value for the whole page: a
@@ -13,11 +14,14 @@ export type ConfigSaveState =
   | { phase: "idle" }
   | { phase: "saving" }
   | { phase: "saved" }
-  | { phase: "failed"; message: string }
+  /** `instanceId` names the connector instance a refusal is about. */
+  | { phase: "failed"; message: string; instanceId?: string }
 
 export interface ConfigCommitOptions {
   /** Why this document cannot be saved yet, or null — asked before the wire. */
   blocker: (config: Config) => string | null
+  /** The document as it is sent, asked for when it is its turn to go. */
+  outgoing: (config: Config) => Outgoing
   onSaved: () => void
   onConflict: (conflict: { message: string; remedy?: string }) => void
 }
@@ -30,7 +34,7 @@ interface CommitQueue {
 }
 
 /** What a refused write means for the status, and whether it also needs a notice. */
-function failureFor(err: { code?: string; message: string; remedy?: string }) {
+function failureFor(err: { code?: string; message: string; remedy?: string; instanceId?: string }) {
   // A conflict is not a failed save, it is a save that has not happened yet: it
   // gets its own notice with the way out, and deliberately no retry.
   if (err?.code === "CONFIG_CONFLICT") {
@@ -41,6 +45,8 @@ function failureFor(err: { code?: string; message: string; remedy?: string }) {
       conflict: { message: err.message, remedy: err.remedy },
     }
   }
+  // A refusal that names an instance is a whole sentence already, and is shown beside its field too.
+  if (err.instanceId !== undefined) return { state: { phase: "failed", message: err.message, instanceId: err.instanceId } as const }
   return { state: { phase: "failed", message: `Failed to save: ${err.message}` } as const }
 }
 
@@ -66,9 +72,11 @@ function drain(
 
   queue.inFlight = true
   setSaveState({ phase: "saving" })
+  const { document, written } = options.outgoing(next)
   api
-    .updateConfig(next, queue.revision || undefined)
+    .updateConfig(document, queue.revision || undefined)
     .then((result) => {
+      written()
       queue.revision = result?.revision ?? ""
       setSaveState({ phase: "saved" })
       options.onSaved()
