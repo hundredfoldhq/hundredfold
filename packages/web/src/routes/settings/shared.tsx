@@ -115,6 +115,8 @@ export function SettingsInput({
   disabled = false,
   min,
   ariaLabel,
+  onBlur,
+  onEnter,
 }: {
   value: string
   onChange: (v: string) => void
@@ -123,6 +125,8 @@ export function SettingsInput({
   disabled?: boolean
   min?: number
   ariaLabel?: string
+  onBlur?: () => void
+  onEnter?: () => void
 }) {
   const fieldId = useFieldRowControlId()
   return (
@@ -131,6 +135,9 @@ export function SettingsInput({
       type={type}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      onBlur={onBlur}
+      // Enter that ends an input method's composition is not the reader's Enter.
+      onKeyDown={onEnter && ((e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) onEnter() })}
       placeholder={placeholder}
       disabled={disabled}
       min={min}

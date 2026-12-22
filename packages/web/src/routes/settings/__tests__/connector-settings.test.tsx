@@ -102,6 +102,7 @@ describe('Settings connectors', () => {
     const userIds = screen.getAllByRole('textbox', { name: 'Allow From (User IDs)' })
     expect(userIds).toHaveLength(2)
     fireEvent.change(userIds[1]!, { target: { value: '123456789' } })
+    fireEvent.blur(userIds[1]!)
     await waitFor(() => expect(apiMocks.updateConfig).toHaveBeenCalled())
     const saved = apiMocks.updateConfig.mock.calls.at(-1)![0] as { connectors: typeof connectors & { instances: Array<{ allowFrom?: unknown }> } }
     expect(saved.connectors.instances[1]!.allowFrom).toEqual([123456789])

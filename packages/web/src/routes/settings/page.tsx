@@ -44,6 +44,8 @@ import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
+import { DraftInput, listText, parseList, parseUserIds } from "./draft-input"
+import { useListKeys } from "./use-list-keys"
 import {
   FIELD_CLASS,
   FieldBlock,
@@ -217,6 +219,18 @@ export default function SettingsPage() {
       obj[path[path.length - 1]] = value
       return next
     })
+  }
+
+  const instanceKeys = useListKeys(config.connectors?.instances?.length ?? 0)
+
+  /** A change from a field that may be handed over late: it finds its instance by key. */
+  function patchInstance(key: number, patch: { id?: string; allowFrom?: string[] | number[] }) {
+    const at = instanceKeys.indexOf(key)
+    // Removed while the field was still being typed in.
+    if (at < 0) return
+    const instances = [...(configRef.current.connectors?.instances ?? [])]
+    instances[at] = { ...instances[at]!, ...patch }
+    updateConfig(["connectors", "instances"], instances)
   }
 
   const claudeRegistryModels = modelRegistry?.engines?.claude?.models ?? []
@@ -837,16 +851,9 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allowed Users">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.slack?.allowFrom)
-                      ? config.connectors?.slack?.allowFrom?.join(", ")
-                      : config.connectors?.slack?.allowFrom ?? ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "slack", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <DraftInput
+                    value={listText(config.connectors?.slack?.allowFrom)}
+                    onCommit={(v) => updateConfig(["connectors", "slack", "allowFrom"], parseList(v))}
                     placeholder="U123, U456"
                   />
                 </FieldRow>
@@ -872,16 +879,9 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.discord?.allowFrom)
-                      ? config.connectors?.discord?.allowFrom?.join(", ")
-                      : config.connectors?.discord?.allowFrom ?? ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "discord", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <DraftInput
+                    value={listText(config.connectors?.discord?.allowFrom)}
+                    onCommit={(v) => updateConfig(["connectors", "discord", "allowFrom"], parseList(v))}
                     placeholder="User IDs, comma-separated (optional)"
                   />
                 </FieldRow>
@@ -917,16 +917,9 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From (User IDs)">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.telegram?.allowFrom)
-                      ? config.connectors?.telegram?.allowFrom?.join(", ")
-                      : ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "telegram", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => Number(entry.trim())).filter((n) => !isNaN(n)) : undefined,
-                      )
-                    }
+                  <DraftInput
+                    value={listText(config.connectors?.telegram?.allowFrom)}
+                    onCommit={(v) => updateConfig(["connectors", "telegram", "allowFrom"], parseUserIds(v))}
                     placeholder="Telegram user IDs, comma-separated (optional)"
                   />
                 </FieldRow>
@@ -955,16 +948,9 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <SettingsInput
-                    value={Array.isArray(config.connectors?.whatsapp?.allowFrom)
-                      ? config.connectors?.whatsapp?.allowFrom?.join(", ")
-                      : ""}
-                    onChange={(v) =>
-                      updateConfig(
-                        ["connectors", "whatsapp", "allowFrom"],
-                        v.trim() ? v.split(",").map((entry) => entry.trim()).filter(Boolean) : undefined,
-                      )
-                    }
+                  <DraftInput
+                    value={listText(config.connectors?.whatsapp?.allowFrom)}
+                    onCommit={(v) => updateConfig(["connectors", "whatsapp", "allowFrom"], parseList(v))}
                     placeholder="447700900000@s.whatsapp.net, ... (optional)"
                   />
                 </FieldRow>
@@ -1015,9 +1001,11 @@ export default function SettingsPage() {
                 <WellHint>
                   Add multiple connector instances of the same type, each bound to a specific agent.
                 </WellHint>
-                {(config.connectors?.instances || []).map((instance: any, idx: number) => (
+                {(config.connectors?.instances || []).map((instance: any, idx: number) => {
+                  const instanceKey = instanceKeys.keys[idx]!
+                  return (
                   <div
-                    key={instance.id || idx}
+                    key={instanceKey}
                     className="border-t border-[var(--separator)]"
                   >
                     <div className="flex min-h-[44px] items-center justify-between pt-[var(--space-2)]">
@@ -1030,8 +1018,9 @@ export default function SettingsPage() {
                         aria-label={`Remove ${instance.id || `instance ${idx + 1}`}`}
                         className="text-[var(--danger-soft-foreground)]"
                         onClick={() => {
-                          const instances = [...(config.connectors?.instances || [])]
+                          const instances = [...(configRef.current.connectors?.instances || [])]
                           instances.splice(idx, 1)
+                          instanceKeys.remove(idx)
                           updateConfig(["connectors", "instances"], instances.length > 0 ? instances : undefined)
                         }}
                       >
@@ -1039,13 +1028,9 @@ export default function SettingsPage() {
                       </Button>
                     </div>
                     <FieldRow label="Instance ID">
-                      <SettingsInput
+                      <DraftInput
                         value={instance.id ?? ""}
-                        onChange={(v) => {
-                          const instances = [...(config.connectors?.instances || [])]
-                          instances[idx] = { ...instances[idx], id: v }
-                          updateConfig(["connectors", "instances"], instances)
-                        }}
+                        onCommit={(v) => patchInstance(instanceKey, { id: v })}
                         placeholder="e.g. discord-vox"
                       />
                     </FieldRow>
@@ -1119,13 +1104,9 @@ export default function SettingsPage() {
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : instance.allowFrom ?? ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <DraftInput
+                            value={listText(instance.allowFrom)}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: parseList(v) })}
                             placeholder="User IDs, comma-separated (optional)"
                           />
                         </FieldRow>
@@ -1174,13 +1155,9 @@ export default function SettingsPage() {
                           />
                         </FieldRow>
                         <FieldRow label="Allow From (User IDs)">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => Number(s.trim())).filter((n) => n > 0) : undefined }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <DraftInput
+                            value={listText(instance.allowFrom)}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: parseUserIds(v) })}
                             placeholder="Telegram user IDs, comma-separated (optional)"
                           />
                         </FieldRow>
@@ -1200,13 +1177,9 @@ export default function SettingsPage() {
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <SettingsInput
-                            value={Array.isArray(instance.allowFrom) ? instance.allowFrom.join(", ") : ""}
-                            onChange={(v) => {
-                              const instances = [...(config.connectors?.instances || [])]
-                              instances[idx] = { ...instances[idx], allowFrom: v.trim() ? v.split(",").map((s: string) => s.trim()).filter(Boolean) : undefined }
-                              updateConfig(["connectors", "instances"], instances)
-                            }}
+                          <DraftInput
+                            value={listText(instance.allowFrom)}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: parseList(v) })}
                             placeholder="Phone JIDs, comma-separated"
                           />
                         </FieldRow>
@@ -1214,7 +1187,8 @@ export default function SettingsPage() {
                       </>
                     )}
                   </div>
-                ))}
+                  )
+                })}
 
                 <WellSubheading>Web UI</WellSubheading>
                 <WellHint>
