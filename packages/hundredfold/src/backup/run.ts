@@ -27,7 +27,7 @@ export interface BackupRunResult {
   root: string;
   createdAt: string;
   codec: ArchiveCodecId;
-  status: "ok" | "failed";
+  status: SnapshotReport["status"];
   targets: SnapshotReport[];
   retention: PruneResult;
   /** Why nothing was saved, when there was no home to save. */
@@ -42,7 +42,8 @@ function nothingToSave(always: readonly string[] = []): string {
 
 function outcome(targets: SnapshotReport[], { always }: BackupRunOptions): Pick<BackupRunResult, "status" | "error"> {
   if (targets.length === 0) return { status: "failed", error: nothingToSave(always) };
-  return { status: targets.some((target) => target.status === "failed") ? "failed" : "ok" };
+  const worst = (["failed", "incomplete"] as const).find((status) => targets.some((target) => target.status === status));
+  return { status: worst ?? "ok" };
 }
 
 /** A target that failed before createSnapshot could report on itself. */

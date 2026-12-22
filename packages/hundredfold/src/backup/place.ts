@@ -1,14 +1,14 @@
 import fs from "node:fs";
-import path from "node:path";
+import type { Changes } from "./changes.js";
+import { below, held, listFolder, onDisk, shown, type HeldPath } from "./names.js";
 
 /** `sessions/` and each session's folder are only the way to what is saved, so their own modes are left alone. */
 const PASSAGE = /^sessions(\/[^/]+)?$/;
 
-const lstat = (target: string): fs.Stats | undefined => fs.lstatSync(target, { throwIfNoEntry: false });
-const isFolder = (target: string): boolean => fs.statSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
-const below = (relative: string, name: string): string => (relative ? `${relative}/${name}` : name);
+const lstat = (target: Buffer): fs.Stats | undefined => fs.lstatSync(target, { throwIfNoEntry: false });
+const isFolder = (target: Buffer): boolean => fs.statSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
 
-function inTheWay(entry: fs.Dirent, target: string, atTop: boolean): boolean {
+function inTheWay(entry: fs.Dirent, target: Buffer, atTop: boolean): boolean {
   const there = lstat(target);
   if (!there) return false;
   if (!entry.isDirectory()) return there.isDirectory() && fs.readdirSync(target).length > 0;
@@ -23,50 +23,39 @@ function inTheWay(entry: fs.Dirent, target: string, atTop: boolean): boolean {
  * folder where it has a folder. `replaced` names top entries that are removed first.
  */
 export function findConflicts(
-  staged: string, home: string, replaced: ReadonlySet<string>, relative = "", found: string[] = [],
+  staged: string, home: string, replaced: ReadonlySet<string>, relative: HeldPath = "", found: string[] = [],
 ): string[] {
-  for (const entry of fs.readdirSync(path.join(staged, relative), { withFileTypes: true })) {
+  for (const entry of listFolder(onDisk(staged, relative))) {
     const child = below(relative, entry.name);
     if (!relative && replaced.has(entry.name)) continue;
-    const target = path.join(home, child);
-    if (inTheWay(entry, target, !relative)) found.push(child);
+    const target = onDisk(home, child);
+    if (inTheWay(entry, target, !relative)) found.push(shown(child));
     else if (entry.isDirectory() && lstat(target)) findConflicts(staged, home, replaced, child, found);
   }
   return found;
 }
 
-/** Renames, or copies where the destination is on another disk. Replaces a file or link, never through one. */
-export function move(source: string, destination: string): void {
-  const stats = fs.lstatSync(source);
-  if (lstat(destination)?.isDirectory()) fs.rmdirSync(destination);
-  // A folder can only be moved while its owner may write to it.
-  if (stats.isDirectory()) fs.chmodSync(source, stats.mode | 0o700);
-  try {
-    fs.renameSync(source, destination);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    fs.rmSync(destination, { force: true });
-    fs.cpSync(source, destination, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
-  }
-  if (stats.isDirectory()) fs.chmodSync(destination, stats.mode);
-}
-
-/** Moves into a folder the home already has, which ends with the mode the snapshot records. */
-function merge(source: string, destination: string, relative: string): void {
-  const archived = fs.lstatSync(source).mode;
-  const current = fs.statSync(destination).mode;
-  fs.chmodSync(source, archived | 0o700);
-  fs.chmodSync(destination, current | 0o700);
-  place(source, destination, relative);
-  fs.chmodSync(destination, PASSAGE.test(relative) ? current : archived);
+/** What the snapshot says it could not save, still in the home, below an entry that is replaced: it would be deleted. */
+export function findUnsaved(couldNotSave: readonly string[], home: string, replaced: ReadonlySet<string>): string[] {
+  return couldNotSave.filter((name) => replaced.has(name.split("/")[0]!) && lstat(onDisk(home, held(name))));
 }
 
 /** Moves everything unpacked in `staged` into the home, leaving what only the home has. */
-export function place(staged: string, home: string, relative = ""): void {
-  for (const entry of fs.readdirSync(staged, { withFileTypes: true })) {
-    const source = path.join(staged, entry.name);
-    const destination = path.join(home, entry.name);
-    if (entry.isDirectory() && lstat(destination)) merge(source, destination, below(relative, entry.name));
-    else move(source, destination);
+export function place(changes: Changes, staged: string, home: string, relative: HeldPath = ""): void {
+  for (const entry of listFolder(onDisk(staged, relative))) {
+    const child = below(relative, entry.name);
+    if (entry.isDirectory() && lstat(onDisk(home, child))) merge(changes, staged, home, child);
+    else changes.bring(onDisk(staged, child), child);
   }
+}
+
+/** Moves into a folder the home already has, which ends with the mode the snapshot records. */
+function merge(changes: Changes, staged: string, home: string, relative: HeldPath): void {
+  const source = onDisk(staged, relative);
+  const archived = fs.lstatSync(source).mode;
+  const current = fs.statSync(onDisk(home, relative)).mode;
+  fs.chmodSync(source, archived | 0o700);
+  changes.setMode(relative, current | 0o700);
+  place(changes, staged, home, relative);
+  changes.setMode(relative, PASSAGE.test(relative) ? current : archived);
 }

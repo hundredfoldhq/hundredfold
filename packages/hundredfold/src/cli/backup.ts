@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { readManifest, verifyManifest } from "../backup/manifest.js";
-import { restoreSnapshot } from "../backup/restore.js";
+import { restoreSnapshot, type RestoreResult } from "../backup/restore.js";
 import { runBackupRun, DEFAULT_MAX_TOTAL_BYTES, DEFAULT_RETENTION_DAYS } from "../backup/run.js";
 import { SNAPSHOT_DIR_PATTERN, type SnapshotReport } from "../backup/snapshot.js";
 import { backupRootFor, legacyBackupRootFor } from "../instances/backup-rename.js";
@@ -37,16 +37,28 @@ const megabytes = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(1)
 /** The home this command is pointed at, and the default instance's. */
 const alwaysSaved = (): string[] => [resolveHundredfoldHome(), resolveDefaultHundredfoldHome()];
 
-function reportGaps(target: SnapshotReport): void {
-  if (target.notSaved) console.log(`    not in the snapshot: ${target.notSaved.join(", ")}`);
-  if (target.linkedOnly) console.log(`    saved as a link only, without what it points at: ${target.linkedOnly.join(", ")}`);
-  if (target.unreadableDatabases) console.log(`    damaged databases, saved as plain files: ${target.unreadableDatabases.join(", ")}`);
+const MOST_NAMED = 20;
+
+/** Enough names to act on. `--json` has them all. */
+function listed(names: readonly string[]): string {
+  const more = names.length > MOST_NAMED ? `, and ${names.length - MOST_NAMED} more` : "";
+  return names.slice(0, MOST_NAMED).join(", ") + more;
 }
+
+function reportGaps(target: SnapshotReport): void {
+  if (target.couldNotSave) console.log(`    could not be saved: ${listed(target.couldNotSave.map(({ path: name, reason }) => `${name} (${reason})`))}`);
+  if (target.maybeDamaged) console.log(`    kept changing while being saved, so may be damaged in the snapshot: ${listed(target.maybeDamaged)}`);
+  if (target.notSaved) console.log(`    not in the snapshot: ${listed(target.notSaved)}`);
+  if (target.linkedOnly) console.log(`    saved as a link only, without what it points at: ${listed(target.linkedOnly)}`);
+  if (target.unreadableDatabases) console.log(`    damaged databases, saved as plain files: ${listed(target.unreadableDatabases)}`);
+}
+
+const RESULT_WORDS = { ok: "ok", incomplete: "INCOMPLETE", failed: "FAILED" } as const;
 
 function reportRun(result: Awaited<ReturnType<typeof runBackupRun>>): void {
   for (const target of result.targets) {
-    const detail = target.status === "ok" ? megabytes(target.bytes) : target.error ?? "failed";
-    console.log(`${target.status === "ok" ? "ok" : "FAILED"}  ${target.name}  ${detail}`);
+    const detail = target.status === "failed" ? target.error ?? "failed" : megabytes(target.bytes);
+    console.log(`${RESULT_WORDS[target.status]}  ${target.name}  ${detail}`);
     reportGaps(target);
   }
   if (result.error) console.error(result.error);
@@ -69,7 +81,7 @@ export async function runBackup(
     });
     if (options.json) printJson(result);
     else reportRun(result);
-    if (result.status === "failed") process.exitCode = 1;
+    if (result.status !== "ok") process.exitCode = 1;
   } catch (error) {
     fail(error);
   }
@@ -129,6 +141,18 @@ export function runBackupVerify(snapshot: string, options: JsonOptions = {}): vo
   }
 }
 
+function restoreSummary({ home, manifest, restoredRegistry, leftBehind }: RestoreResult): Record<string, unknown> {
+  const { instance, couldNotSave, maybeDamaged } = manifest;
+  return { home, instance, restoredRegistry, couldNotSave, maybeDamaged, ...(leftBehind.length > 0 ? { leftBehind } : {}) };
+}
+
+function reportRestore({ home, manifest, leftBehind }: RestoreResult): void {
+  console.log(`Restored ${manifest.instance} (${manifest.createdAt}) into ${home}`);
+  if (manifest.couldNotSave) console.log(`The snapshot does not hold: ${listed(manifest.couldNotSave)}`);
+  if (manifest.maybeDamaged) console.log(`These kept changing while they were saved, so check them: ${listed(manifest.maybeDamaged)}`);
+  if (leftBehind.length > 0) console.log(`Files that were replaced are still in ${leftBehind.join(", ")}: delete it once you do not need them.`);
+}
+
 export async function runBackupRestore(
   snapshot: string,
   options: { home?: string; force?: boolean } & JsonOptions = {},
@@ -136,8 +160,8 @@ export async function runBackupRestore(
   try {
     if (!options.home) throw new Error("--home is required: name the directory to rebuild");
     const result = await restoreSnapshot({ snapshot, home: options.home, force: options.force });
-    if (options.json) printJson({ home: result.home, instance: result.manifest.instance, restoredRegistry: result.restoredRegistry });
-    else console.log(`Restored ${result.manifest.instance} (${result.manifest.createdAt}) into ${result.home}`);
+    if (options.json) printJson(restoreSummary(result));
+    else reportRestore(result);
   } catch (error) {
     fail(error);
   }

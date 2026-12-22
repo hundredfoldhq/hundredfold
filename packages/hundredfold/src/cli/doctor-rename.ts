@@ -18,7 +18,8 @@ async function snapshotHome(home: string): Promise<string | undefined> {
   // Its own directory, so it does not replace the snapshot the home's move took the same day.
   const instance = currentInstanceName(home.split(/[\\/]/).pop()?.replace(/^\./, "") ?? NAMES.codename);
   const report = await createSnapshot({ name: `${instance}-before-switchover`, home }, backupRootFor(os.homedir()), new Date(), resolveArchiveCodec());
-  if (report.status !== "ok") throw new Error(report.error ?? "the snapshot failed");
+  // One with gaps is a snapshot all the same, and what it could not read stays where it is.
+  if (report.status === "failed") throw new Error(report.error ?? "the snapshot failed");
   return report.path;
 }
 

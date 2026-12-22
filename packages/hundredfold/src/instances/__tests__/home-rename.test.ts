@@ -190,6 +190,17 @@ describe("leaving a home where it is", () => {
     expect(fs.existsSync(currentHome())).toBe(false);
   });
 
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("moves a home whose snapshot could not hold every file", async () => {
+    seedHome(legacyHome());
+    const unreadable = path.join("knowledge", "private.md");
+    fs.mkdirSync(path.join(legacyHome(), "knowledge"), { recursive: true });
+    fs.writeFileSync(path.join(legacyHome(), unreadable), "kept\n", { mode: 0o000 });
+    const outcome = await renameHomeIfNeeded(legacyHome(), { ...deps, backup: undefined });
+    expect(outcome).toMatchObject({ kind: "moved", home: currentHome() });
+    fs.chmodSync(path.join(currentHome(), unreadable), 0o600);
+    expect(fs.readFileSync(path.join(currentHome(), unreadable), "utf8")).toBe("kept\n");
+  });
+
   it("re-keys the conversations of a home that arrives at its new path already, such as a container's copied volume", async () => {
     // The old home's directory is gone (a volume copied to the new path), but the Claude profile still holds
     // what ran under the old path and under the old stage root.

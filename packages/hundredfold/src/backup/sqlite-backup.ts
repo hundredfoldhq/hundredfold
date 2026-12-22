@@ -14,7 +14,7 @@ const STALLED_STEPS = 50;
 /** More pages than a database can have, so one step takes them all. */
 const ALL_PAGES = 0x7fffffff;
 /** How long a source may be found locked before any page is copied, before the copy is given up. */
-const LOCKED_LIMIT_MS = 30_000;
+export const LOCKED_LIMIT_MS = 30_000;
 
 /**
  * SQLite starts the copy over whenever another connection writes, so a source that
@@ -38,13 +38,12 @@ function paceCopy(onStep?: () => void) {
  * better-sqlite3 reads as nothing left: it resolves, and removes the empty copy.
  * So the copy is done only once the file is there.
  */
-async function copyWhenUnlocked(db: Database.Database, destination: string, onStep?: () => void): Promise<void> {
-  const deadline = Date.now() + LOCKED_LIMIT_MS;
+async function copyWhenUnlocked(db: Database.Database, destination: string, giveUpAt: number, onStep?: () => void): Promise<void> {
   fs.rmSync(destination, { force: true });
   for (;;) {
     await db.backup(destination, { progress: paceCopy(onStep) });
     if (fs.existsSync(destination)) return;
-    if (Date.now() >= deadline) throw new Error("the database stayed locked");
+    if (Date.now() >= giveUpAt) throw new Error("the database stayed locked");
     await pause(50);
   }
 }
@@ -63,6 +62,7 @@ export async function backupSqliteDatabase(
   source: string,
   destination: string,
   onStep?: () => void,
+  giveUpAt: number = Date.now() + LOCKED_LIMIT_MS,
 ): Promise<number> {
   // The source is a live WAL database; opening it across a FUSE/network mount
   // corrupts it (shared/local-db-guard.ts).
@@ -73,7 +73,7 @@ export async function backupSqliteDatabase(
   try {
     // Short, because waiting here holds up the process: the copy tries again for longer.
     db.pragma("busy_timeout = 1000");
-    await copyWhenUnlocked(db, destination, onStep);
+    await copyWhenUnlocked(db, destination, giveUpAt, onStep);
   } finally {
     db.close();
   }

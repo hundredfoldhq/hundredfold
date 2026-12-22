@@ -127,7 +127,8 @@ async function defaultBackup(name: string, home: string, homeDir: string, now: D
   const { resolveArchiveCodec } = await import("../backup/codec.js");
   const { backupRootFor } = await import("./backup-rename.js");
   const report = await createSnapshot({ name, home }, backupRootFor(homeDir), now, resolveArchiveCodec());
-  if (report.status !== "ok") throw new Error(report.error ?? "the snapshot failed");
+  // One with gaps is a snapshot all the same, and what it could not read stays where it is.
+  if (report.status === "failed") throw new Error(report.error ?? "the snapshot failed");
   return report.path;
 }
 

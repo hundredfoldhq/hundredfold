@@ -12,7 +12,7 @@ export interface BackupManifestFile {
 }
 
 export interface BackupManifest {
-  /** 2 when there are databases beside the home archive, so a build that would skip them refuses instead. */
+  /** 2 when restoring takes more than unpacking, for a database or a gap, so a build that would not know refuses instead. */
   schemaVersion: 1 | 2;
   instance: string;
   home: string;
@@ -21,8 +21,12 @@ export interface BackupManifest {
   uncompressedBytes: number;
   compressedBytes: number;
   files: BackupManifestFile[];
-  /** Home-relative paths of the databases copied into `databases.tar.*`, absent when there were none. */
+  /** Home-relative paths of the databases in the home archive, absent when there were none. */
   databases?: string[];
+  /** Home-relative paths that belong in the snapshot and could not be read. A restore must not delete them. */
+  couldNotSave?: string[];
+  /** Home-relative paths of files that kept being rewritten as they were saved. */
+  maybeDamaged?: string[];
 }
 
 /** Read in pieces: an archive of a home with attachments can pass what one buffer holds. */

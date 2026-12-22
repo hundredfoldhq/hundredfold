@@ -1,12 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { createHomeArchive, homeExcludes } from "./archive.js";
+import { writeArchive } from "./archive.js";
 import { resolveArchiveCodec, type ArchiveCodec } from "./codec.js";
-import { homeContent, type HomeContent } from "./coverage.js";
-import { copyDatabases, findDatabases } from "./databases.js";
+import { copyDatabases } from "./databases.js";
+import { archiveEntries, type Outcome } from "./entries.js";
 import { describeFile, verifyManifest, writeManifest, type BackupManifest } from "./manifest.js";
 import { backupSqliteDatabase } from "./sqlite-backup.js";
+import { surveyHome, type Gap } from "./survey.js";
 import type { BackupTarget } from "./targets.js";
 
 export const REGISTRY_DB_FILE = "registry.db";
@@ -22,16 +23,21 @@ export interface SnapshotOptions {
 /** One target's outcome, and the shape `--json` hands the alerting job. */
 export interface SnapshotReport {
   name: string;
-  status: "ok" | "failed";
+  /** `incomplete`: the snapshot was written and restores, without what `couldNotSave` and `maybeDamaged` name. `failed`: there is none. */
+  status: "ok" | "incomplete" | "failed";
   bytes: number;
   path: string;
   error?: string;
   /** Names in the home that no rule covers, so the snapshot does not hold them. */
   notSaved?: string[];
-  /** Saved entries that are links out of the home: the snapshot holds the link alone. */
+  /** Saved entries that are links out of the home, or to nothing: the snapshot holds the link alone. */
   linkedOnly?: string[];
   /** Files that start like a SQLite database but cannot be read as one, saved byte for byte. */
   unreadableDatabases?: string[];
+  /** What belongs in the snapshot but could not be read, and why. */
+  couldNotSave?: Gap[];
+  /** Saved while something kept rewriting them, so what was saved may mix two versions. */
+  maybeDamaged?: string[];
 }
 
 export function snapshotDateStamp(when: Date): string {
@@ -41,52 +47,55 @@ export function snapshotDateStamp(when: Date): string {
 /** A dated directory name, and nothing else, is a snapshot. */
 export const SNAPSHOT_DIR_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The home archive, and beside it one of consistent copies of the databases tar is told to pass over. */
-async function archiveHome(
-  directory: string, home: string, content: HomeContent, codec: ArchiveCodec, options: SnapshotOptions,
-) {
-  const skipped = new Set(options.withoutCalendarSecrets ? ["secrets/calendar"] : []);
+interface Written {
+  bytes: number;
+  report: Omit<SnapshotReport, "name" | "status" | "bytes" | "path" | "error">;
+}
+
+/** Whether there is a registry to copy. One that cannot be looked at is an error, not a home without one. */
+function hasRegistry(registry: string): boolean {
+  return fs.lstatSync(registry, { throwIfNoEntry: false }) !== undefined;
+}
+
+/** The home archive, holding a consistent copy of each database in place of the live file. */
+async function archiveHome(directory: string, home: string, codec: ArchiveCodec, options: SnapshotOptions) {
+  const survey = surveyHome(home, options.withoutCalendarSecrets ? ["secrets/calendar"] : []);
+  if (survey.entries.length === 0) throw new Error(`nothing to archive in ${home}`);
   const staging = path.join(directory, "databases");
   // Copied first, so little time passes between finding a database and reading it.
-  const { copied, unreadable } = await copyDatabases(home, findDatabases(home, content.paths, skipped), staging);
-  const names = [`home.${codec.extension}`];
-  const excludes = homeExcludes(content.paths, copied, skipped);
-  const sizes = await createHomeArchive(home, path.join(directory, names[0]!), codec, { paths: content.paths, excludes });
-
-  if (copied.length > 0) {
-    names.push(`databases.${codec.extension}`);
-    const beside = await createHomeArchive(staging, path.join(directory, names[1]!), codec, { paths: copied, excludes: [] });
-    sizes.uncompressedBytes += beside.uncompressedBytes;
-    sizes.compressedBytes += beside.compressedBytes;
-  }
+  const databases = await copyDatabases(home, survey.databases, staging);
+  const outcome: Outcome = { gaps: [...survey.gaps, ...databases.gaps], maybeDamaged: [], gone: [] };
+  const name = `home.${codec.extension}`;
+  const sizes = await writeArchive(path.join(directory, name), codec, archiveEntries(home, survey.entries, outcome));
   fs.rmSync(staging, { recursive: true, force: true });
-  return { names, databases: copied, unreadable, sizes };
+
+  const missing = new Set([...outcome.gone, ...outcome.gaps.map((gap) => gap.path)]);
+  if (missing.has("config.yaml")) {
+    throw new Error(`could not read config.yaml: ${outcome.gaps.find((gap) => gap.path === "config.yaml")?.reason ?? "it was removed"}`);
+  }
+  return { name, sizes, survey, outcome, unreadable: databases.unreadable, databases: databases.saved.filter((file) => !missing.has(file)) };
 }
 
 async function writeSnapshotInto(
-  directory: string,
-  target: BackupTarget,
-  { content, codec, createdAt, options }: { content: HomeContent; codec: ArchiveCodec; createdAt: Date; options: SnapshotOptions },
-): Promise<{ bytes: number; unreadable: string[] }> {
-  const { names, databases, unreadable, sizes } = await archiveHome(directory, target.home, content, codec, options);
+  directory: string, target: BackupTarget, createdAt: Date, codec: ArchiveCodec, options: SnapshotOptions,
+): Promise<Written> {
+  // Before the files it names: one added meanwhile is then only extra, where the other way round it would be missing.
+  const registry = path.join(target.home, "sessions", REGISTRY_DB_FILE);
+  const names = hasRegistry(registry) ? [REGISTRY_DB_FILE] : [];
+  if (names.length > 0) await backupSqliteDatabase(registry, path.join(directory, REGISTRY_DB_FILE));
+  const { name, sizes, survey, outcome, unreadable, databases } = await archiveHome(directory, target.home, codec, options);
 
-  const files = names.map((name) => describeFile(directory, name));
-  const registrySource = path.join(target.home, "sessions", REGISTRY_DB_FILE);
-  if (fs.existsSync(registrySource)) {
-    await backupSqliteDatabase(registrySource, path.join(directory, REGISTRY_DB_FILE));
-    files.push(describeFile(directory, REGISTRY_DB_FILE));
-  }
-
+  const files = [name, ...names].map((file) => describeFile(directory, file));
+  const couldNotSave = outcome.gaps.map((gap) => gap.path);
   const manifest: BackupManifest = {
-    schemaVersion: databases.length > 0 ? 2 : 1,
+    schemaVersion: databases.length > 0 || couldNotSave.length > 0 ? 2 : 1,
     instance: target.name,
     home: target.home,
     createdAt: createdAt.toISOString(),
     codec: codec.id,
-    uncompressedBytes: sizes.uncompressedBytes,
-    compressedBytes: sizes.compressedBytes,
+    ...sizes,
     files,
-    ...(databases.length > 0 ? { databases } : {}),
+    ...present({ databases, couldNotSave, maybeDamaged: outcome.maybeDamaged }),
   };
   writeManifest(directory, manifest);
 
@@ -94,7 +103,18 @@ async function writeSnapshotInto(
   // nobody has re-read is a snapshot nobody knows restores.
   const problems = verifyManifest(directory, manifest);
   if (problems.length > 0) throw new Error(`snapshot failed verification - ${problems.join("; ")}`);
-  return { bytes: files.reduce((total, file) => total + file.bytes, 0), unreadable };
+  return {
+    bytes: files.reduce((total, file) => total + file.bytes, 0),
+    report: present({
+      notSaved: survey.unlisted, linkedOnly: survey.linkedOnly, unreadableDatabases: unreadable,
+      couldNotSave: outcome.gaps, maybeDamaged: outcome.maybeDamaged,
+    }),
+  };
+}
+
+/** The lists that have something in them. */
+function present<T extends Record<string, readonly unknown[]>>(lists: T): Partial<T> {
+  return Object.fromEntries(Object.entries(lists).filter(([, list]) => list.length > 0)) as Partial<T>;
 }
 
 /**
@@ -119,17 +139,11 @@ export async function createSnapshot(
     // every target queued behind it.
     fs.mkdirSync(instanceRoot, { recursive: true, mode: 0o700 });
     fs.mkdirSync(temporary, { mode: 0o700 });
-    const content = homeContent(target.home);
-    const { bytes, unreadable } = await writeSnapshotInto(temporary, target, { content, codec, createdAt, options });
+    const { bytes, report } = await writeSnapshotInto(temporary, target, createdAt, codec, options);
     fs.rmSync(finalPath, { recursive: true, force: true });
     fs.renameSync(temporary, finalPath);
-    const { unlisted: notSaved, linkedOnly } = content;
-    return {
-      name: target.name, status: "ok", bytes, path: finalPath,
-      ...(notSaved.length > 0 ? { notSaved } : {}),
-      ...(linkedOnly.length > 0 ? { linkedOnly } : {}),
-      ...(unreadable.length > 0 ? { unreadableDatabases: unreadable } : {}),
-    };
+    const status = report.couldNotSave || report.maybeDamaged ? "incomplete" : "ok";
+    return { name: target.name, status, bytes, path: finalPath, ...report };
   } catch (error) {
     return {
       name: target.name,

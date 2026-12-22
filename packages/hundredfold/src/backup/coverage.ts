@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { LEGACY_CODENAME, NAMES } from "../shared/codename.js";
 import { MOUNT_SENTINEL } from "../shared/remote-target.js";
 
@@ -11,7 +9,7 @@ import { MOUNT_SENTINEL } from "../shared/remote-target.js";
 export interface SavedEntry {
   /** A restore removes the whole entry before unpacking. The others are written over, so what the target alone holds stays. */
   replacedOnRestore?: boolean;
-  /** Dependency trees, checkouts, virtualenvs and temp folders inside it are left out. */
+  /** Dependency trees, checkouts, virtualenvs and temp folders inside it, at any depth, are left out. */
   skipsBulk?: boolean;
   /** It can hold databases in use, which are copied through SQLite rather than by tar. */
   liveDatabases?: boolean;
@@ -76,54 +74,13 @@ export const SKIPPED: Readonly<Record<string, string>> = {
 
 const PAIRING_CHALLENGE_PREFIX = "pair-challenge-";
 
+export const isSkipped = (name: string): boolean => Object.hasOwn(SKIPPED, name) || name.startsWith(PAIRING_CHALLENGE_PREFIX);
+
+export const savedRule = (name: string): SavedEntry | undefined => (Object.hasOwn(SAVED, name) ? SAVED[name] : undefined);
+
 export const BULK_NAMES: readonly string[] = ["node_modules", "tmp", ".git", ".venv", "__pycache__"];
 
 /** `sessions/` holds the registry, copied on its own, and one folder per session that has engine files. */
-const SESSION_FILES = /^(registry\.db(-wal|-shm|-journal|\.version)?|restart-interrupted\.jsonl|backups)$/;
+export const SESSION_FILES = /^(registry\.db(-wal|-shm|-journal|\.version)?|restart-interrupted\.jsonl|backups)$/;
 /** The only engine conversation kept inside the home. */
-const SESSION_SAVED = "pi-session";
-
-export interface HomeContent {
-  /** Home-relative paths to archive. */
-  paths: string[];
-  /** Names no rule covers, so they are not in the snapshot. */
-  unlisted: string[];
-  /** Saved entries that are links out of the home: only the link is in the snapshot. */
-  linkedOnly: string[];
-}
-
-function isLinkOutOfHome(home: string, target: string): boolean {
-  try {
-    if (!fs.lstatSync(target).isSymbolicLink()) return false;
-    return !fs.realpathSync(target).startsWith(`${fs.realpathSync(home)}${path.sep}`);
-  } catch {
-    return false;
-  }
-}
-
-function addSessions(home: string, content: HomeContent): void {
-  const root = path.join(home, "sessions");
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    if (SESSION_FILES.test(entry.name)) continue;
-    if (!entry.isDirectory()) {
-      content.unlisted.push(`sessions/${entry.name}`);
-      continue;
-    }
-    for (const name of fs.readdirSync(path.join(root, entry.name))) {
-      const relative = `sessions/${entry.name}/${name}`;
-      (name === SESSION_SAVED ? content.paths : content.unlisted).push(relative);
-    }
-  }
-}
-
-export function homeContent(home: string): HomeContent {
-  const content: HomeContent = { paths: [], unlisted: [], linkedOnly: [] };
-  for (const name of fs.readdirSync(home).sort()) {
-    if (name === "sessions") addSessions(home, content);
-    else if (Object.hasOwn(SAVED, name)) {
-      content.paths.push(name);
-      if (isLinkOutOfHome(home, path.join(home, name))) content.linkedOnly.push(name);
-    } else if (!Object.hasOwn(SKIPPED, name) && !name.startsWith(PAIRING_CHALLENGE_PREFIX)) content.unlisted.push(name);
-  }
-  return content;
-}
+export const SESSION_SAVED = "pi-session";

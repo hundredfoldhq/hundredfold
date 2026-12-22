@@ -5,11 +5,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { SAVED, SKIPPED } from "../coverage.js";
-import { homeExcludes } from "../archive.js";
 import { copyDatabases } from "../databases.js";
 import { readManifest } from "../manifest.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
+import type { Entry } from "../survey.js";
 import { makeHome } from "./fixture.js";
 import { inventory, writeFiles } from "./home-fixture.js";
 
@@ -134,17 +134,14 @@ describe("what a snapshot holds", () => {
 
     expect(report.linkedOnly).toEqual(["attachments"]);
   });
-});
 
-describe("what tar is told to leave out", () => {
-  // libarchive's matcher takes a pattern at any depth unless it starts `^`, so `./docs/data.db` would also
-  // drop `files/f1/docs/data.db`. GNU tar matches `./` from the top and has no `^`.
-  it("matches from the top only, in the form each tar reads", () => {
-    const patterns = (gnu: boolean) => homeExcludes(["skills", ".claude"], ["docs/data.db"], new Set(["secrets/calendar"]), gnu);
+  it.skipIf(!POSIX_MODES_SUPPORTED)("says when a saved folder is a link to nothing, as on a disk that is not mounted", async () => {
+    const home = makeHome(root, "alpha");
+    fs.symlinkSync(path.join(root, "unmounted"), path.join(home, "attachments"));
 
-    expect(patterns(false).length).toBeGreaterThan(10);
-    for (const pattern of patterns(false)) expect(pattern.startsWith("^./"), pattern).toBe(true);
-    expect(patterns(true)).toEqual(patterns(false).map((pattern) => pattern.slice(1)));
+    const { report } = await roundTrip(home);
+
+    expect(report.linkedOnly).toEqual(["attachments"]);
   });
 });
 
@@ -181,6 +178,16 @@ describe("databases outside the registry", () => {
     }
   });
 
+  it("saves a folder that is only named like what goes beside one", async () => {
+    const home = makeHome(root, "alpha");
+    openInUse(path.join(home, "app-data", "store.db")).close();
+    writeFiles(home, { "app-data/store.db-journal/entry.md": "kept\n" });
+
+    const { restored } = await roundTrip(home);
+
+    expect(fs.readFileSync(path.join(restored, "app-data", "store.db-journal", "entry.md"), "utf8")).toBe("kept\n");
+  });
+
   it("saves a damaged database byte for byte and says so, and still saves the rest", async () => {
     const home = makeHome(root, "alpha");
     const contents = `SQLite format 3\0${"x".repeat(200)}`;
@@ -195,10 +202,22 @@ describe("databases outside the registry", () => {
 
   it("passes over a database removed since it was listed, without creating it again", async () => {
     const home = makeHome(root, "alpha");
+    const entry: Entry = { path: "app-data/tracker/gone.db" };
 
-    const result = await copyDatabases(home, ["app-data/tracker/gone.db"], path.join(root, "staging"));
+    const result = await copyDatabases(home, [{ entry, sidecars: [] }], path.join(root, "staging"));
 
-    expect(result).toEqual({ copied: [], unreadable: [] });
+    expect(result).toEqual({ saved: [], unreadable: [], gaps: [] });
+    expect(entry.leftOut).toBe(true);
     expect(fs.existsSync(path.join(home, "app-data"))).toBe(false);
+  });
+
+  // The folder is there, so opening the file without `fileMustExist` would make an empty database in it.
+  it("does not create a database that was removed from a folder that is still there", async () => {
+    const home = makeHome(root, "alpha");
+    fs.mkdirSync(path.join(home, "app-data", "tracker"), { recursive: true });
+
+    await copyDatabases(home, [{ entry: { path: "app-data/tracker/gone.db" }, sidecars: [] }], path.join(root, "staging"));
+
+    expect(fs.readdirSync(path.join(home, "app-data", "tracker"))).toEqual([]);
   });
 });

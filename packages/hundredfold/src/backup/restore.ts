@@ -2,23 +2,25 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { extractHomeArchive } from "./archive.js";
-import { codecForId, type ArchiveCodec } from "./codec.js";
+import { codecForId } from "./codec.js";
 import { SAVED } from "./coverage.js";
-import { SQLITE_SIDECARS } from "./databases.js";
-import { findConflicts, move, place } from "./place.js";
+import { Changes, dispose, REPLACED_FOLDER, WORK_PREFIX } from "./changes.js";
+import { held } from "./names.js";
+import { findConflicts, findUnsaved, place } from "./place.js";
 import { readManifest, verifyManifest, type BackupManifest } from "./manifest.js";
 import { REGISTRY_DB_FILE } from "./snapshot.js";
+import { SQLITE_SIDECARS } from "./survey.js";
 import { legacyHomePath } from "../shared/codename.js";
 
 /**
  * The registry and the sidecars SQLite writes beside it.
  *
- * A snapshot carries only the checkpointed database, so a `-wal` or `-shm` left
+ * A snapshot carries only the checkpointed database, so a sidecar left
  * by whoever held the home before is read as the tail of whatever database
  * turns up next - and a registry left behind by a snapshot that carries none is
  * the previous occupant's sessions wearing the restored instance's name.
  */
-const REGISTRY_FILES = [REGISTRY_DB_FILE, `${REGISTRY_DB_FILE}-wal`, `${REGISTRY_DB_FILE}-shm`];
+const REGISTRY_FILES = [REGISTRY_DB_FILE, ...SQLITE_SIDECARS.map((suffix) => REGISTRY_DB_FILE + suffix)];
 
 export interface RestoreOptions {
   snapshot: string;
@@ -31,37 +33,47 @@ export interface RestoreResult {
   home: string;
   manifest: BackupManifest;
   restoredRegistry: boolean;
+  /** Folders holding what a restore replaced that are still there: this one's could not be deleted, or an earlier one was cut off. */
+  leftBehind: string[];
 }
 
-function assertHomeIsWritable(home: string, force: boolean): void {
-  if (!fs.existsSync(home)) return;
+/** What earlier restores left in the home when they were killed. Only unpacked copies are deleted, never what one had replaced. */
+function clearEarlier(home: string): string[] {
+  if (!fs.existsSync(home)) return [];
+  const works = fs.readdirSync(home).filter((name) => name.startsWith(WORK_PREFIX)).map((name) => path.join(home, name));
+  const holding = works.filter((work) => fs.existsSync(path.join(work, REPLACED_FOLDER)));
+  return [...holding, ...dispose(works.filter((work) => !holding.includes(work)).map((work) => Buffer.from(work)))];
+}
+
+function assertHomeIsWritable(home: string, force: boolean): string[] {
   if (fs.existsSync(path.join(home, "gateway.json"))) {
     throw new Error(`${home} looks like a running instance - stop it before restoring into it`);
   }
-  if (fs.readdirSync(home).length > 0 && !force) {
-    throw new Error(`${home} is not empty - pass --force to restore over it`);
+  const earlier = clearEarlier(home);
+  if (fs.existsSync(home) && fs.readdirSync(home).length > 0 && !force) {
+    const cutOff = earlier.length > 0 ? `; an earlier restore was cut off, and what it had replaced is in ${earlier.join(", ")}` : "";
+    throw new Error(`${home} is not empty - pass --force to restore over it${cutOff}`);
   }
+  return earlier;
 }
 
-const REPLACED = Object.entries(SAVED).filter(([, rule]) => rule.replacedOnRestore).map(([entry]) => entry);
+const REPLACED = new Set(Object.entries(SAVED).filter(([, rule]) => rule.replacedOnRestore).map(([entry]) => entry));
 
 /**
- * Clears what must not survive under the files about to be moved in.
+ * Takes out of the way what must not survive under the files about to be moved in.
  *
  * Moving a file in removes nothing else, so restoring over a populated home would
  * leave files the snapshot does not have and produce a merge of two states. The
- * entries marked `replacedOnRestore` are cleared first, with the registry.
- * Everything else a snapshot holds is written over, so a file only the target has
- * - an attachment added since, an app's later output - stays. A restored database
- * loses the sidecars found beside it, which belong to the file being written over.
+ * entries marked `replacedOnRestore` go first, with the registry. Everything else
+ * a snapshot holds is written over, so a file only the target has - an attachment
+ * added since, an app's later output - stays. A restored database loses the
+ * sidecars found beside it, which belong to the file being written over.
  */
-function clearForRestore(home: string, databases: readonly string[]): void {
-  for (const entry of REPLACED) fs.rmSync(path.join(home, entry), { recursive: true, force: true });
-  for (const name of REGISTRY_FILES) {
-    fs.rmSync(path.join(home, "sessions", name), { force: true });
-  }
+function setAsideForRestore(changes: Changes, databases: readonly string[]): void {
+  for (const entry of REPLACED) changes.setAside(entry);
+  for (const name of REGISTRY_FILES) changes.setAside(`sessions/${name}`);
   for (const database of databases) {
-    for (const suffix of SQLITE_SIDECARS) fs.rmSync(path.resolve(home, database) + suffix, { force: true });
+    for (const suffix of SQLITE_SIDECARS) changes.setAside(held(path.posix.normalize(database) + suffix));
   }
 }
 
@@ -94,69 +106,107 @@ function moveRecordedPaths(registry: string, from: string, to: string): void {
   }
 }
 
+interface Unpacked {
+  tree: string;
+  registry?: string;
+}
+
 /** Everything a restore brings, unpacked and made ready before the home is touched. */
-async function unpack(snapshot: string, manifest: BackupManifest, codec: ArchiveCodec, work: string, home: string) {
+async function unpack(options: RestoreOptions, manifest: BackupManifest, work: string, signal: AbortSignal): Promise<Unpacked> {
   const tree = path.join(work, "tree");
   fs.mkdirSync(tree, { mode: 0o700 });
-  const archive = (prefix: string) => manifest.files.find((file) => file.path.startsWith(prefix))?.path;
-  const main = archive("home.");
-  if (!main) throw new Error("snapshot manifest names no home archive");
-  // The databases first, so the folders around them end with the modes the home archive records.
-  for (const name of [archive("databases."), main]) {
-    if (name) await extractHomeArchive(path.join(snapshot, name), tree, codec);
-  }
-  if (!manifest.files.some((file) => file.path === REGISTRY_DB_FILE)) return { tree, registry: undefined };
+  const archive = manifest.files.find((file) => file.path.startsWith("home."))?.path;
+  if (!archive) throw new Error("snapshot manifest names no home archive");
+  await extractHomeArchive(path.join(options.snapshot, archive), tree, codecForId(manifest.codec), signal);
+  if (!manifest.files.some((file) => file.path === REGISTRY_DB_FILE)) return { tree };
   const registry = path.join(work, REGISTRY_DB_FILE);
-  fs.copyFileSync(path.join(snapshot, REGISTRY_DB_FILE), registry);
+  fs.copyFileSync(path.join(options.snapshot, REGISTRY_DB_FILE), registry);
   fs.chmodSync(registry, 0o600);
-  moveRecordedPaths(registry, manifest.home, home);
+  moveRecordedPaths(registry, manifest.home, options.home);
   return { tree, registry };
 }
 
-/** Refuses before removing anything, then clears and moves in. */
-function moveIn(home: string, databases: readonly string[], { tree, registry }: { tree: string; registry?: string }): void {
-  const conflicts = findConflicts(tree, home, new Set(REPLACED));
+function assertNothingInTheWay(home: string, manifest: BackupManifest, tree: string): void {
+  const conflicts = findConflicts(tree, home, REPLACED);
   if (conflicts.length > 0) {
     throw new Error(
       `cannot restore over ${conflicts.join(", ")} in ${home}: the snapshot has a different kind of thing there. ` +
         "Move it aside and run the restore again.",
     );
   }
-  clearForRestore(home, databases);
-  const sessions = path.join(home, "sessions");
-  fs.mkdirSync(sessions, { recursive: true, mode: 0o700 });
-  place(tree, home);
-  if (registry) move(registry, path.join(sessions, REGISTRY_DB_FILE));
+  const unsaved = findUnsaved(manifest.couldNotSave ?? [], home, REPLACED);
+  if (unsaved.length > 0) {
+    throw new Error(
+      `restoring would delete ${unsaved.join(", ")} in ${home}, which could not be read when the snapshot was taken and is not in it. ` +
+        "Move it aside and run the restore again.",
+    );
+  }
+}
+
+function moveIn(changes: Changes, { home }: RestoreOptions, manifest: BackupManifest, { tree, registry }: Unpacked): void {
+  assertNothingInTheWay(home, manifest, tree);
+  setAsideForRestore(changes, manifest.databases ?? []);
+  changes.makeFolder("sessions", 0o700);
+  place(changes, tree, home);
+  if (registry) changes.bring(Buffer.from(registry), `sessions/${REGISTRY_DB_FILE}`);
+}
+
+/** Ctrl-C, or being told to stop, ends the unpacking and is cleaned up after. A second one is not waited for. */
+function untilInterrupted(): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  const stop = (): void => controller.abort(new Error("interrupted before anything in the home was changed"));
+  for (const name of signals) process.once(name, stop);
+  return { signal: controller.signal, done: () => { for (const name of signals) process.off(name, stop); } };
+}
+
+/** Puts the home back, and says so only when some of it could not be. */
+function putBack(changes: Changes, error: unknown): { error: unknown; stuck: boolean } {
+  const stuck = changes.undoAll();
+  if (stuck.length === 0) return { error, stuck: false };
+  const message = error instanceof Error ? error.message : String(error);
+  const works = changes.works.map((work) => work.toString("utf8")).join(", ");
+  return { error: new Error(`${message}; ${stuck.join(", ")} could not be put back: what was there is in ${works}`), stuck: true };
 }
 
 /**
- * Rebuilds a home from a snapshot.
+ * Rebuilds a home from a snapshot, or leaves it as it was.
  *
  * The manifest is verified and everything is unpacked beside the home before
- * anything in it is removed, so a corrupt archive, a missing compressor or a full
- * disk leaves the target as it was. A restore that discovers the damage halfway
- * through has already destroyed the thing it was asked to replace.
+ * anything in it is touched. What the snapshot replaces is then moved aside, not
+ * deleted, and put back if any step fails: a restore that finds out halfway that
+ * it cannot finish has not destroyed the thing it was asked to replace.
  */
 export async function restoreSnapshot(options: RestoreOptions): Promise<RestoreResult> {
+  const { home } = options;
   const manifest = readManifest(options.snapshot);
   const problems = verifyManifest(options.snapshot, manifest);
   if (problems.length > 0) {
     throw new Error(`refusing to restore a snapshot that failed verification - ${problems.join("; ")}`);
   }
+  for (const database of manifest.databases ?? []) assertWithin(home, database);
+  const earlier = assertHomeIsWritable(home, options.force === true);
 
-  assertHomeIsWritable(options.home, options.force === true);
-  const databases = manifest.databases ?? [];
-  for (const database of databases) assertWithin(options.home, database);
-  const codec = codecForId(manifest.codec);
-
-  fs.mkdirSync(options.home, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // Inside the home, so that moving what was unpacked into place is a rename.
-  const work = fs.mkdtempSync(path.join(options.home, ".restore-"));
+  const work = fs.mkdtempSync(path.join(home, WORK_PREFIX));
+  const changes = new Changes(home, work);
+  const { signal, done } = untilInterrupted();
+  let stuck = false;
+  let leftBehind: string[] = [];
   try {
-    const unpacked = await unpack(options.snapshot, manifest, codec, work, options.home);
-    moveIn(options.home, databases, unpacked);
-    return { home: options.home, manifest, restoredRegistry: unpacked.registry !== undefined };
+    const unpacked = await unpack(options, manifest, work, signal);
+    signal.throwIfAborted();
+    moveIn(changes, options, manifest, unpacked);
+    leftBehind = earlier;
+    return { home, manifest, restoredRegistry: unpacked.registry !== undefined, leftBehind };
+  } catch (error) {
+    const outcome = putBack(changes, error);
+    stuck = outcome.stuck;
+    throw outcome.error;
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    done();
+    // Its result goes into the list already returned; it never replaces how the restore went.
+    if (!stuck) leftBehind.push(...dispose(changes.works));
   }
 }

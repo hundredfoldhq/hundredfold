@@ -38,22 +38,25 @@ export interface TargetOptions extends DirectoryOptions {
  * alone, never from how the run was started, or one home's snapshot would replace
  * another's: the default keeps the default name, and any other adds a mark of its path.
  */
-function unregisteredName(home: string, registered: readonly BackupTarget[]): string {
+function unregisteredName(home: string, registered: ReadonlySet<string>): string {
   const standard = isDefaultHome(home);
-  if (standard && !registered.some((target) => target.name === NAMES.codename)) return NAMES.codename;
+  if (standard && !registered.has(NAMES.codename)) return NAMES.codename;
   const base = standard ? NAMES.codename : path.basename(home).replace(/^\.+/, "") || NAMES.codename;
   return `${base}-${crypto.createHash("sha256").update(resolveHomeIdentity(home)).digest("hex").slice(0, 8)}`;
 }
 
 export function resolveBackupTargets(options: TargetOptions = {}): BackupTarget[] {
-  const targets = loadInstances(options)
+  const instances = loadInstances(options);
+  // Also the ones whose home is not there right now, an unmounted disk say: their snapshots are still under their name.
+  const names = new Set(instances.map((instance) => instance.name));
+  const targets = instances
     .filter((instance) => isInstanceHome(instance.home))
     .map((instance) => ({ name: instance.name, home: instance.home }));
   const saved = new Set(targets.map((target) => resolveHomeIdentity(target.home)));
   for (const home of options.always ?? []) {
     if (!isInstanceHome(home) || saved.has(resolveHomeIdentity(home))) continue;
     saved.add(resolveHomeIdentity(home));
-    targets.push({ name: unregisteredName(home, targets), home });
+    targets.push({ name: unregisteredName(home, names), home });
   }
   return targets;
 }

@@ -1,12 +1,11 @@
 import Database from "better-sqlite3";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { legacyHomePath } from "../../shared/codename.js";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
-import { createHomeArchive } from "../archive.js";
-import { resolveArchiveCodec } from "../codec.js";
 import { describeFile, readManifest, writeManifest } from "../manifest.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
@@ -22,17 +21,16 @@ afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 const snapshot = async (home: string) => (await createSnapshot({ name: "alpha", home }, path.join(root, "backups"), AT)).path;
 const read = (file: string) => fs.readFileSync(file, "utf8");
 
-/** A snapshot as it was written before user data was saved: seven entries, and no list of databases. */
-async function olderSnapshot(home: string): Promise<string> {
+/** A snapshot as it was written before user data was saved: by `tar`, seven entries, and no list of databases. */
+function olderSnapshot(home: string): string {
   const directory = path.join(root, "older");
   fs.mkdirSync(directory);
-  const codec = resolveArchiveCodec();
-  const name = `home.${codec.extension}`;
+  const name = "home.tar.gz";
   const paths = ["config.yaml", "cron", "docs", "knowledge", "org", "secrets", "skills"];
-  const sizes = await createHomeArchive(home, path.join(directory, name), codec, { paths, excludes: [] });
+  execFileSync("tar", ["-czf", path.join(directory, name), "-C", home, ...paths.map((entry) => `./${entry}`)], { stdio: "ignore" });
   writeManifest(directory, {
-    schemaVersion: 1, instance: "alpha", home, createdAt: AT.toISOString(), codec: codec.id,
-    uncompressedBytes: sizes.uncompressedBytes, compressedBytes: sizes.compressedBytes, files: [describeFile(directory, name)],
+    schemaVersion: 1, instance: "alpha", home, createdAt: AT.toISOString(), codec: "gzip",
+    uncompressedBytes: 0, compressedBytes: 0, files: [describeFile(directory, name)],
   });
   return directory;
 }
@@ -47,7 +45,7 @@ const NEWER: Record<string, string> = {
 
 describe("restoring over a home", () => {
   it("restores an older snapshot and leaves alone everything it never held", async () => {
-    const older = await olderSnapshot(makeHome(root, "alpha"));
+    const older = olderSnapshot(makeHome(root, "alpha"));
     const target = path.join(root, "target");
     writeFiles(target, { ...NEWER, "knowledge/newer.md": "replaced away\n" });
 

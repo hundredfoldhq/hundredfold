@@ -3,10 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runBackup } from "../../cli/backup.js";
+import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { INSTANCE_DIRECTORY_SCHEMA_VERSION } from "../../instances/directory.js";
 import { readManifest } from "../manifest.js";
 import { resolveBackupTargets } from "../targets.js";
 import { makeHome } from "./fixture.js";
+import { writeFiles } from "./home-fixture.js";
 
 let root: string;
 let logged: string[];
@@ -66,6 +68,18 @@ describe("backup run with nothing registered", () => {
     expect(logged.join("\n")).toContain(path.join(root, ".hundredfold"));
   });
 
+  it.skipIf(!POSIX_MODES_SUPPORTED || process.getuid?.() === 0)("names a file it could not read, exits non-zero, and keeps the snapshot", async () => {
+    const home = makeHome(root, ".hundredfold");
+    writeFiles(home, { "app-data/tracker/key": "x" });
+    fs.chmodSync(path.join(home, "app-data", "tracker", "key"), 0o000);
+
+    await run();
+
+    expect(process.exitCode).toBe(1);
+    expect(logged.join("\n")).toMatch(/^INCOMPLETE {2}hundredfold {2}[\d.]+ MB\n {4}could not be saved: app-data\/tracker\/key \(permission denied\)/);
+    expect(readManifest(path.join(root, "backups", "hundredfold", new Date().toISOString().slice(0, 10))).couldNotSave).toEqual(["app-data/tracker/key"]);
+  });
+
   it("says the same in --json", async () => {
     await run(true);
 
@@ -113,5 +127,13 @@ describe("homes saved whether or not they are registered", () => {
     expect(resolve().map((target) => target.home)).toEqual([listed, other, standard]);
     expect(names).toEqual(["hundredfold", expect.stringMatching(/^other-[0-9a-f]{8}$/), expect.stringMatching(/^hundredfold-[0-9a-f]{8}$/)]);
     expect(resolve().map((target) => target.name)).toEqual(names);
+  });
+
+  // Its snapshots are still in the folder of its name, and retention would treat the two homes as one.
+  it("does not take the name of an instance whose home is not there right now", () => {
+    const standard = makeHome(root, ".hundredfold");
+    register({ hundredfold: path.join(root, "unmounted", "home") });
+
+    expect(resolveBackupTargets({ always: [standard] })).toEqual([{ name: expect.stringMatching(/^hundredfold-[0-9a-f]{8}$/) as string, home: standard }]);
   });
 });

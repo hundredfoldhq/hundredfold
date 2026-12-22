@@ -1,88 +1,76 @@
 import fs from "node:fs";
 import path from "node:path";
-import { BULK_NAMES, SAVED, type SavedEntry } from "./coverage.js";
-import { backupSqliteDatabase } from "./sqlite-backup.js";
-
-const SQLITE_HEADER = Buffer.from("SQLite format 3\0", "latin1");
-/** What SQLite writes beside a database: meaningless, or harmful, without the exact file it belongs to. */
-export const SQLITE_SIDECARS = ["-wal", "-shm", "-journal"] as const;
-
-function isSqliteDatabase(file: string): boolean {
-  const head = Buffer.alloc(SQLITE_HEADER.length);
-  let descriptor: number | undefined;
-  try {
-    descriptor = fs.openSync(file, "r");
-    return fs.readSync(descriptor, head, 0, head.length, 0) === head.length && head.equals(SQLITE_HEADER);
-  } catch (error) {
-    // Gone since it was listed: tar will not find it either.
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  } finally {
-    if (descriptor !== undefined) fs.closeSync(descriptor);
-  }
-}
-
-function list(directory: string): fs.Dirent[] {
-  try {
-    return fs.readdirSync(directory, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-}
-
-function walk(home: string, relative: string, rule: SavedEntry, skipped: ReadonlySet<string>, found: string[]): void {
-  for (const entry of list(path.join(home, relative))) {
-    const child = `${relative}/${entry.name}`;
-    if (skipped.has(child) || (rule.skipsBulk && BULK_NAMES.includes(entry.name))) continue;
-    if (entry.isDirectory()) walk(home, child, rule, skipped, found);
-    else if (entry.isFile() && isSqliteDatabase(path.join(home, child))) found.push(child);
-  }
-}
-
-/** The SQLite databases under the entries that can hold one in use. Links are not followed: tar does not either. */
-export function findDatabases(home: string, paths: readonly string[], skipped: ReadonlySet<string>): string[] {
-  const found: string[] = [];
-  for (const entry of paths) {
-    const rule = Object.hasOwn(SAVED, entry) ? SAVED[entry] : undefined;
-    if (!rule?.liveDatabases || !fs.lstatSync(path.join(home, entry)).isDirectory()) continue;
-    const without = (rule.without ?? []).map((name) => `${entry}/${name}`);
-    walk(home, entry, rule, new Set([...skipped, ...without]), found);
-  }
-  return found;
-}
+import { errorCode, held, isGone, onDisk, reasonOf, shown, type HeldPath } from "./names.js";
+import { backupSqliteDatabase, LOCKED_LIMIT_MS } from "./sqlite-backup.js";
+import type { Entry, FoundDatabase, Gap } from "./survey.js";
 
 /** SQLite's own refusal to read what starts like a database: cut short or damaged, so not one in use. */
 const DAMAGED = /^SQLITE_(NOTADB|CORRUPT)/;
+/** It cannot open one in WAL mode in a folder where it may not create the files that go beside it. */
+const CANNOT_OPEN = /^SQLITE_(CANTOPEN|READONLY)/;
 
 export interface CopiedDatabases {
-  copied: string[];
-  /** Damaged ones, left for tar to take byte for byte. */
+  /** Every database the snapshot holds. */
+  saved: string[];
+  /** Damaged ones, saved byte for byte. */
   unreadable: string[];
+  gaps: Gap[];
+}
+
+const sizeOf = (home: string, { path: relative }: Entry): number => fs.lstatSync(onDisk(home, relative), { throwIfNoEntry: false })?.size ?? 0;
+
+const leaveOut = (entries: Entry[]): void => { for (const entry of entries) entry.leftOut = true; };
+
+function textPath(home: string, relative: HeldPath): string {
+  if (held(shown(relative)) !== relative) throw new Error("SQLite cannot open a name that is not UTF-8");
+  return path.join(home, shown(relative));
+}
+
+/** Where a copy failed: whether the file itself can be taken as it stands, with or without what is beside it. */
+function asPlainFile(home: string, { sidecars }: FoundDatabase, error: unknown): "damaged" | "at rest" | undefined {
+  if (DAMAGED.test(errorCode(error))) return "damaged";
+  // Nothing beside it is waiting to be written into it, so the file is all of the database.
+  if (CANNOT_OPEN.test(errorCode(error)) && sidecars.every((entry) => entry.path.endsWith("-shm") || sizeOf(home, entry) === 0)) return "at rest";
+  return undefined;
 }
 
 /**
- * A consistent copy of each database at the same relative path under `staging`,
- * with the source's mode. One removed since it was listed is passed over.
+ * Makes a consistent copy of each database under `staging` and has it archived in place of the file. A live file and its
+ * write-ahead log are never archived as they stand: a database that cannot be copied is left out and named.
  */
-export async function copyDatabases(home: string, databases: readonly string[], staging: string): Promise<CopiedDatabases> {
-  const result: CopiedDatabases = { copied: [], unreadable: [] };
-  for (const relative of databases) {
-    const source = path.join(home, relative);
-    const copy = path.join(staging, relative);
+export async function copyDatabases(
+  home: string, databases: readonly FoundDatabase[], staging: string, lockedLimitMs: number = LOCKED_LIMIT_MS,
+): Promise<CopiedDatabases> {
+  // One wait for all of them: a browser profile alone can hold a dozen locked for good.
+  const giveUpAt = Date.now() + lockedLimitMs;
+  const result: CopiedDatabases = { saved: [], unreadable: [], gaps: [] };
+  for (const [index, database] of databases.entries()) {
+    const { entry, sidecars } = database;
+    const name = shown(entry.path);
+    const copy = path.join(staging, String(index));
+    let taken: "copied" | "damaged" | "at rest" | undefined = "copied";
     try {
-      await backupSqliteDatabase(source, copy);
+      await backupSqliteDatabase(textPath(home, entry.path), copy, undefined, giveUpAt);
+      entry.copy = copy;
     } catch (error) {
       fs.rmSync(copy, { force: true });
-      if (!fs.existsSync(source)) continue;
-      if (DAMAGED.test((error as { code?: string }).code ?? "")) {
-        result.unreadable.push(relative);
-        continue;
-      }
-      throw new Error(`could not copy the database ${relative}: ${error instanceof Error ? error.message : String(error)}`);
+      taken = asPlainFile(home, database, error);
+      if (!taken && !removed(home, entry)) result.gaps.push({ path: name, reason: reasonOf(error) });
     }
-    try { fs.chmodSync(copy, fs.statSync(source).mode & 0o777); } catch { /* Windows has no POSIX modes */ }
-    result.copied.push(relative);
+    // What is beside a damaged one may be what repairs it.
+    if (taken !== "damaged") leaveOut(sidecars);
+    else result.unreadable.push(name);
+    if (taken) result.saved.push(name);
+    else entry.leftOut = true;
   }
   return result;
+}
+
+function removed(home: string, entry: Entry): boolean {
+  try {
+    fs.lstatSync(onDisk(home, entry.path));
+    return false;
+  } catch (error) {
+    return isGone(error);
+  }
 }
