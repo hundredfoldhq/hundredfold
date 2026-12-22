@@ -561,9 +561,11 @@ Each account (and each non-Claude engine) keeps its own conversation thread.
   as the current message. A Claude session id from one profile is never
   resumed under another: if another account's slot names the thread being
   left, the slot is dropped and the run is a fresh one.
-- **A thread the engine cannot resume** (it was deleted, or the login refuses
-  it as another account's): the slot is dropped and the same link runs once
-  more as a fresh run, and the chat says a new conversation was started.
+- **A thread the engine says it cannot resume** (it no longer has it, or the
+  login refuses it as another account's): the slot is dropped and the same link
+  runs once more as a fresh run, and the chat says a new conversation was
+  started. The history stays owed until a run that carried it has a thread. An
+  engine command (`/compact` and the like) is not run again.
 - **Back on the session's own target**: its thread resumes with the messages
   exchanged elsewhere prepended, as today.
 

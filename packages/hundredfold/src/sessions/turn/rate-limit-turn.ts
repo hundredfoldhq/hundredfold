@@ -5,6 +5,7 @@ import type { EngineName } from "../../shared/models.js";
 import { getSession, insertMessage, type UpdateSessionFields } from "../registry.js";
 import { accountingOf } from "./accounting.js";
 import { notifyOperatorChannel, notifyRateLimited, notifyRateLimitResumed } from "../callbacks.js";
+import { logger } from "../../shared/logger.js";
 import { handleRateLimit, type RateLimitHandlerHooks, type RateLimitInfo } from "../rate-limit-handler.js";
 import { remoteScopeFor } from "../session-cwd.js";
 import { accountOverride, sessionRemoteTarget } from "../session-account.js";
@@ -179,6 +180,14 @@ async function announceFallback(
   }
 }
 
+/** Say that a link's conversation could not be resumed. The session is already on the link, so a notice that fails to post must not stop it running. */
+async function announceThreadLost(args: RateLimitTurnArgs, lost: { engine: EngineName; otherAccount: boolean }): Promise<void> {
+  const text = lostConversationNotice(lost.engine, lost.otherAccount ? "other-account" : "gone");
+  await args.surface.notice(text, { kind: LOST_CONVERSATION_NOTICE_KIND }).catch((err: unknown) => {
+    logger.warn(`Session ${args.input.session.id}: could not post the lost-conversation notice: ${err instanceof Error ? err.message : String(err)}`);
+  });
+}
+
 async function announceWaiting(
   args: RateLimitTurnArgs, resumeAt: Date | null, why: { reason?: string; hop?: FallbackHop; exhausted?: ChainExhausted; signedOut?: string[] } = {},
 ): Promise<void> {
@@ -311,7 +320,7 @@ function rateLimitHooks(args: RateLimitTurnArgs): RateLimitHandlerHooks {
       return announceFallback(args, resumeAt, substitute, { model, hop });
     },
     onFallbackStream: link.delta,
-    onFallbackThreadLost: ({ engine, otherAccount }) => surface.notice(lostConversationNotice(engine, otherAccount ? "other-account" : "gone"), { kind: LOST_CONVERSATION_NOTICE_KIND }),
+    onFallbackThreadLost: (lost) => announceThreadLost(args, lost),
     // A hop that did not serve the turn still asked for its notices, once each.
     onFallbackFailed: (failed) => postEngineNotices(surface, args.input.session.id, failed.notices),
     onFallbackComplete: (result, ran) => settleFallbackAnswer(args, result, ran, link.read(result, ran.carriedLeftBackgroundTaskIds)),

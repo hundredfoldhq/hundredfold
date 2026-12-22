@@ -10,7 +10,7 @@ import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employ
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
-import { withoutCatchUpMarkers } from "./sync-markers.js";
+import { LOST_CONVERSATION_META_KEY, withoutCatchUpMarkers } from "./sync-markers.js";
 import { isClaudeAccount } from "../shared/engine-account.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
 import { legacyThreadRef, threadSlot, withLegacySlotMoved, withoutAccountOverride } from "./session-account.js";
@@ -1413,13 +1413,17 @@ function retireSlot(refs: EngineSessionRefs, slot: string, model: string | undef
   else delete refs[slot];
 }
 
-/** The fields that drop conversation `id`, which the engine cannot resume, from the slot `engine` is on now; the slot's model stays. */
+/**
+ * The fields that drop conversation `id`, which the engine cannot resume, from the slot `engine` is on now; the slot's
+ * model stays. The conversation is marked lost, so the history stays owed to the next one until a turn has carried it.
+ */
 export function withoutEngineThread(session: Session, engine: string, id: string): UpdateSessionFields {
   const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
   if (engine === 'claude') rekeyLegacyClaudeSlot(session, refs);
   const slot = threadSlot(session, engine);
   if (refs[slot]?.id === id) retireSlot(refs, slot, refs[slot].model);
-  return { engineSessions: refs, ...(session.engine === engine && session.engineSessionId === id ? { engineSessionId: null } : {}) };
+  const transportMeta = { ...metaOf(session), [LOST_CONVERSATION_META_KEY]: engine } as UpdateSessionFields['transportMeta'];
+  return { engineSessions: refs, transportMeta, ...(session.engine === engine && session.engineSessionId === id ? { engineSessionId: null } : {}) };
 }
 
 /** The slots after the switch: the left conversation parked or retired, and the target's own ref (with its model/effort) in place. */
