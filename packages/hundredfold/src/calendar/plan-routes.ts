@@ -10,8 +10,7 @@ import type { CalendarCaller } from "./caller.js";
 import { commitChangeSet } from "./changes.js";
 import { quickFixes, type FixKind } from "./fixes.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
-import { expandBusy } from "./placer/place.js";
-import { deleteBusy, listBusy, readBlock, readBusy, updateBlock, writeBusy, type BusyBlock } from "./placement-store.js";
+import { deleteBusy, listBusy, readBlock, readBusy, updateBlock } from "./placement-store.js";
 import { readDateOnly } from "./precision.js";
 import { deferReply } from "./privacy/calendar-replies.js";
 import {
@@ -20,7 +19,7 @@ import {
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone } from "./store.js";
-import { addDays, readDateInput, zoneOf } from "./time.js";
+import { readDateInput } from "./time.js";
 import { readScheduleFields, scheduleOwnerOf, scheduleView } from "./todo-schedule.js";
 
 /** Re-plan from now, lighten a day, and the quick fixes of a deadline at risk (FR-033, FR-035, FR-036). */
@@ -150,29 +149,12 @@ function unpinBlock({ db, body, owner, caller, r }: FixWrite): void {
   commitChangeSet(db, owner, authorOf(caller, owner, "Quick fix"), (set) => updateBlock(db, set, block, { ...block, pinned: false }));
 }
 
-/** Whether an occurrence of the repeat starts on `date`, in the owner's zone. */
-function startsOn(block: BusyBlock, date: string, zone: string): boolean {
-  const local = zoneOf(zone);
-  const day = { start: local.at(date, 0), end: local.at(addDays(date, 1), 0) };
-  return expandBusy([block], local, day).some((occurrence) => occurrence.date === date);
-}
-
-/** A one-off block is removed. A repeating one has only the day named left out of it, and goes on. */
-function freeBusyTime({ db, body, owner, caller, r }: FixWrite): void {
+function removeBusyTime({ db, body, owner, caller }: FixWrite): void {
   const busy = readBusy(db, readText(body.busyId, "busyId", 64));
   if (!busy || busy.owner !== owner) throw missing("busy block on this calendar");
   // A fixed event is never offered, so one named here is a request for what no fix does.
   if (busy.kind === "event") throw new CalendarError(409, "calendar_fix_not_offered", "A fixed event is not freed by a quick fix: delete it from the calendar if it is not wanted");
-  const date = body.date === undefined ? undefined : readDay(body.date, "date");
-  const author = authorOf(caller, owner, "Quick fix");
-  const zone = ownerTimeZone(db, owner, r.deps.getConfig());
-  // A fix read before the block was changed says something else than it would now do.
-  if (Boolean(busy.repeat) !== (date !== undefined) || (date !== undefined && !startsOn(busy, date, zone))) {
-    throw new CalendarError(409, "calendar_fix_not_offered", "That busy time has changed since the fix was offered: read the quick fixes again");
-  }
-  if (!busy.repeat) return void commitChangeSet(db, owner, author, (set) => deleteBusy(db, set, busy));
-  const repeat = { ...busy.repeat, except: [...(busy.repeat.except ?? []), date!].sort() };
-  commitChangeSet(db, owner, author, (set) => writeBusy(db, set, { ...busy, repeat }));
+  commitChangeSet(db, owner, authorOf(caller, owner, "Quick fix"), (set) => deleteBusy(db, set, busy));
 }
 
 const FIXES: Record<FixKind, (write: FixWrite) => void> = {
@@ -180,7 +162,7 @@ const FIXES: Record<FixKind, (write: FixWrite) => void> = {
   make_hard: (write) => editSchedule(write, { deadlineKind: "hard" }),
   shorten_estimate: (write) => editSchedule(write, { estimateMin: readInteger(write.body.estimateMin, "estimateMin", 1, 1_000_000) }),
   raise_priority: (write) => editTodo(write, { priority: readInteger(write.body.priority, "priority", 0, 3) }),
-  free_block: (write) => (write.body.busyId === undefined ? unpinBlock(write) : freeBusyTime(write)),
+  free_block: (write) => (write.body.busyId === undefined ? unpinBlock(write) : removeBusyTime(write)),
 };
 
 /** A fix is its person's choice: it changes what they set, so a session does not make it. */
@@ -193,7 +175,7 @@ async function applyFix(r: CalendarRequest): Promise<void> {
   const db = initDb();
   const todo = namedTodo(r, caller, db);
   if (!todo) return;
-  onlyFields(body, ["kind", "dueAt", "dateOnly", "estimateMin", "priority", "blockId", "busyId", "date"]);
+  onlyFields(body, ["kind", "dueAt", "dateOnly", "estimateMin", "priority", "blockId", "busyId"]);
   const kind = body.kind as FixKind;
   if (!Object.hasOwn(FIXES, kind as string)) throw invalid(`kind must be one of ${Object.keys(FIXES).join(", ")}`);
   FIXES[kind]({ r, db, caller, body, ...todo });

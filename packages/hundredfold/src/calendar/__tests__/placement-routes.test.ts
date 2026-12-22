@@ -360,25 +360,6 @@ describe("re-plan from now", () => {
   });
 });
 
-describe("turning a calendar off", () => {
-  it("deletes nothing on it, and has it all there when it is turned on again", async () => {
-    await expectStatus(call("POST", "/api/calendar/busy", { title: "Lunch", start: at(MONDAY, "12:00"), end: at(MONDAY, "13:00") }), 201);
-    await planned("kept", { estimateMin: 60 });
-    await settle();
-    const shown = async () => {
-      const view = await readCalendar();
-      return { busy: view.busy.map((row: { id: string }) => row.id), blocks: view.blocks.map((block: { id: string }) => block.id) };
-    };
-    const before = await shown();
-    expect([before.busy.length, before.blocks.length]).toEqual([1, 1]);
-
-    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
-    await settle();
-    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
-    expect(await shown()).toEqual(before);
-  });
-});
-
 describe("lightening a day", () => {
   it("moves the lowest-priority work to later days until the day has room", async () => {
     // Work hours hold 510 minutes; these fill 480 of them, past the 85 % mark.

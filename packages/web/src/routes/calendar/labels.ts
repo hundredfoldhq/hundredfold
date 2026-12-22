@@ -126,7 +126,7 @@ export function fixLabel(fix: FixWire, zone: string): string {
   if (fix.kind === "make_hard") return "Make the deadline hard"
   if (fix.kind === "shorten_estimate") return `Shorten estimate to ${formatMinutes(fix.estimateMin!)}`
   if (fix.kind === "raise_priority") return "Raise priority"
-  if (fix.busyId) return `Free “${fix.title ?? UNTITLED}”${fix.date ? ` on ${weekdayShort(fix.date)} ${dayMonth(fix.date)} only` : ""}`
+  if (fix.busyId) return `Free “${fix.title ?? UNTITLED}”`
   return "Unpin a work block"
 }
 

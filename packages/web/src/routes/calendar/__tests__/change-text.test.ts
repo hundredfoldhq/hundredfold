@@ -16,8 +16,6 @@ describe("a change in words", () => {
     ["an added block", { before: null, after: block }, { title: "Write the plan", to: "Added · Fri 6 Mar, 08:00–09:00" }],
     ["a removed block", { before: block, after: null }, { title: "Write the plan", from: "Fri 6 Mar, 08:00–09:00", to: "Removed" }],
     ["renamed busy time", { entity: "busy", before: busy, after: { ...busy, title: "Plumber", bufferAfterMin: 15 } }, { title: "Plumber", to: "Was “Roofer” · Buffers changed" }],
-    ["a day freed of repeating busy time", { entity: "busy", before: { ...busy, repeat: { freq: "weekly", interval: 1 } }, after: { ...busy, repeat: { freq: "weekly", interval: 1, except: ["2026-03-13"] } } }, { title: "Roofer", to: "Freed Fri 13 Mar" }],
-    ["a freed day given back", { entity: "busy", before: { ...busy, repeat: { freq: "weekly", interval: 1, except: ["2026-03-13"] } }, after: { ...busy, repeat: { freq: "weekly", interval: 1 } } }, { title: "Roofer", to: "Restored Fri 13 Mar" }],
     ["a note added to a Block time", { entity: "busy", before: { ...busy, kind: "block", title: null, note: null }, after: { ...busy, kind: "block", title: null, note: "deep work" } }, { title: "Block time", to: "Note added" }],
     ["a note changed", { entity: "busy", before: { ...busy, note: "a" }, after: { ...busy, note: "b" } }, { title: "Roofer", to: "Note changed" }],
     ["a note cleared", { entity: "busy", before: { ...busy, note: "a" }, after: { ...busy, note: null } }, { title: "Roofer", to: "Note removed" }],

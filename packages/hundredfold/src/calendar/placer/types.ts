@@ -42,8 +42,6 @@ export interface BufferOverride {
 }
 
 export interface PlacerRepeat {
-  /** Days, in the owner's zone, on which the occurrence that would start is left out. */
-  except?: LocalDate[]
   freq: "daily" | "weekly" | "monthly"
   interval: number
   /** Weekly: weekday keys. Monthly: days of the month. Absent = the start's own. */

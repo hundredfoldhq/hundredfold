@@ -61,23 +61,12 @@ function noteText(was: BusyWire, is: BusyWire): string | false {
   return before === null ? "Note added" : after === null ? "Note removed" : "Note changed"
 }
 
-/** A repeat that only lost or got back days says which; anything else about it says that it changed. */
-function repeatText(was: BusyWire, is: BusyWire): string | false {
-  const [before, after] = [was.repeat, is.repeat]
-  if (!differs(before, after)) return false
-  if (!before || !after || differs({ ...before, except: undefined }, { ...after, except: undefined })) return "Repeat changed"
-  const lost = (after.except ?? []).filter((day) => !before.except?.includes(day))
-  const back = (before.except ?? []).filter((day) => !after.except?.includes(day))
-  const days = (named: string[]) => named.map(dayText).join(", ")
-  return [lost.length && `Freed ${days(lost)}`, back.length && `Restored ${days(back)}`].filter(Boolean).join(" · ")
-}
-
 function busyParts(was: BusyWire, is: BusyWire): string[] {
   const buffers = ({ bufferBeforeMin, bufferAfterMin }: BusyWire) => [bufferBeforeMin, bufferAfterMin]
   return [
     was.title !== is.title && `Was “${busyName(was)}”`,
     noteText(was, is),
-    repeatText(was, is),
+    differs(was.repeat, is.repeat) && "Repeat changed",
     differs(buffers(was), buffers(is)) && "Buffers changed",
   ].filter((part): part is string => part !== false)
 }

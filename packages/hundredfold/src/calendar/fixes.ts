@@ -1,5 +1,5 @@
-import { expandBusy, place } from "./placer/place.js";
-import type { DeadlineState, DeadlineStatus, PlacerBusyBlock, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import { place } from "./placer/place.js";
+import type { DeadlineState, DeadlineStatus, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { addDays, formatClock, formatDay, formatDuration, GRID_MIN, toInstant, toMin, weekdayOf, zoneOf } from "./time.js";
 
 /**
@@ -20,8 +20,6 @@ export interface Fix {
   blockId?: string;
   busyId?: string;
   title?: string;
-  /** `free_block` of a repeating busy block: the one day left out of it. Without it the block is removed. */
-  date?: string;
   /** Where the fix leaves the deadline. */
   state: DeadlineState;
   shortfallMin: number;
@@ -46,8 +44,6 @@ const HIGHEST_PRIORITY = 3;
 /** How far out a later deadline is looked for, and how many blocks are tried. */
 const MAX_LATER_DAYS = 60;
 const MAX_BLOCKS_TRIED = 5;
-/** Days of one repeating block tried: enough to get past a weekend of them. */
-const MAX_DAYS_TRIED = 5;
 
 interface Search extends FixInput {
   todo: PlacerTodo;
@@ -154,42 +150,21 @@ function unpinBlocks(search: Search): Fix[] {
   }).filter((fix) => fix !== undefined);
 }
 
-/** One way of giving a busy block's time back, and the busy time it leaves. */
-interface Freeing {
-  date?: string;
-  busy: PlacerBusyBlock[];
-}
-
-/** Removing a one-off block, or leaving out of a repeating one each of the first days it is in the way. */
-function freeings(search: Search, block: PlacerBusyBlock): Freeing[] {
-  const { snapshot, now, status } = search;
-  const others = snapshot.busy.filter((other) => other.id !== block.id);
-  if (!block.repeat) return beforeDue(search, block.start, block.end) ? [{ busy: others }] : [];
-  const repeat = block.repeat;
-  const window = { start: toMin(now), end: toMin(status.dueAt) };
-  return expandBusy([block], zoneOf(snapshot.timeZone), window).slice(0, MAX_DAYS_TRIED).map(({ date }) => ({
-    date, busy: [...others, { ...block, repeat: { ...repeat, except: [...(repeat.except ?? []), date!] } }],
-  }));
-}
-
 /**
- * Time off is not offered, which its owner took on purpose, nor a Fixed event, which is somebody else's time and not the
- * owner's to give back (plan call C68). An Unavailable and a Block time may be. A repeating one gives back one day of it,
- * the first that helps, and goes on as it was on every other.
+ * A repeating block is not offered, since removing it would remove every occurrence and not only the one in the way;
+ * nor is time off, which its owner took on purpose, nor a Fixed event, which is somebody else's time and not the
+ * owner's to give back (plan call C68). An Unavailable and a Block time may be.
  */
 function freeBusy(search: Search): Fix[] {
   const { snapshot, busyTitles } = search;
   const events = new Set(busyTitles.filter((named) => named.kind === "event").map((named) => named.id));
-  const inTheWay = snapshot.busy.filter((block) => !block.allDay && !events.has(block.id))
-    .map((block) => ({ block, ways: freeings(search, block) })).filter(({ ways }) => ways.length > 0);
-  return inTheWay.slice(0, MAX_BLOCKS_TRIED).flatMap(({ block, ways }) => {
-    const title = busyTitles.find((named) => named.id === block.id)?.title ?? undefined;
-    for (const { date, busy } of ways) {
-      const fix = checked(search, { kind: "free_block", busyId: block.id, title, ...(date ? { date } : {}) }, { ...snapshot, busy });
-      if (fix) return [fix];
-    }
-    return [];
-  });
+  const inTheWay = snapshot.busy.filter((busy) =>
+    !busy.repeat && !busy.allDay && !events.has(busy.id) && beforeDue(search, busy.start, busy.end));
+  return inTheWay.slice(0, MAX_BLOCKS_TRIED).map((busy) => {
+    const title = busyTitles.find((named) => named.id === busy.id)?.title ?? undefined;
+    const changed = { ...snapshot, busy: snapshot.busy.filter((other) => other.id !== busy.id) };
+    return checked(search, { kind: "free_block", busyId: busy.id, title }, changed);
+  }).filter((fix) => fix !== undefined);
 }
 
 const best = (fixes: Fix[]): Fix[] =>
@@ -221,6 +196,5 @@ export function fixText(fix: Fix, zoneName: string): string {
   if (fix.kind === "make_hard") return "make the deadline hard, so work may go outside the schedule";
   if (fix.kind === "shorten_estimate") return `shorten the estimate to ${formatDuration(fix.estimateMin!)}`;
   if (fix.kind === "raise_priority") return "raise the priority";
-  if (!fix.busyId) return "unpin a work block";
-  return `free “${fix.title ?? "Busy"}”${fix.date ? ` on ${formatDay(fix.date)} only` : ""}`;
+  return fix.busyId ? `free “${fix.title ?? "Busy"}”` : "unpin a work block";
 }
