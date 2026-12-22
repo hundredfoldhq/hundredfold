@@ -113,7 +113,7 @@ function startModel(args: RerouteArgs, own: ResolvedFallbackLink, link: Resolved
   if (link.engine !== args.engine) return undefined;
   if (!swapsAccount(own, link)) return link.model;
   // A new session is refused a model its engine does not list, so a map naming one is passed over.
-  const mapped = accountSwapPin(fallbackModelMapOf(args.config, originalAccountOf(args, own)), link.model);
+  const mapped = accountSwapPin(args.registry, fallbackModelMapOf(args.config, originalAccountOf(args, own)), link.model);
   const listed = args.registry[link.engine]?.models ?? [];
   if (mapped === link.model || listed.length === 0 || listed.some((model) => model.id === mapped)) return mapped;
   logger.warn(`fallbackModelMap turns ${link.model} into ${mapped}, which ${link.engine} does not list; the new session starts on ${link.model}`);

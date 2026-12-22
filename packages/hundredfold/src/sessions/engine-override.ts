@@ -81,8 +81,9 @@ type EngineConfig = { bin?: string; model?: string; effortLevel?: string; childE
 function derivedSubstituteModel(config: HundredfoldConfig, session: Session, substitute: string, accounts: AccountSwap | undefined): string | undefined {
   const own = sessionAtOwnTarget(session);
   const from = substitute === own.engine ? own : session;
-  if (accounts && from.engine === substitute) return accountSwapPin(accounts.fallbackModelMap, from.model);
-  const mapped = resolveSubstituteModel(config, getModelRegistry(config), { from: from.engine, to: substitute, model: from.model });
+  const registry = getModelRegistry(config);
+  if (accounts && from.engine === substitute) return accountSwapPin(registry, accounts.fallbackModelMap, from.model);
+  const mapped = resolveSubstituteModel(config, registry, { from: from.engine, to: substitute, model: from.model });
   return mapped ?? (substitute === own.engine ? own.model ?? undefined : undefined);
 }
 

@@ -87,15 +87,15 @@ function accountName(config: HundredfoldConfig, account: string): string {
 }
 
 /** Another Claude account standing in keeps the engine, and the pin through `map` (`ownSwapMap`). */
-function accountTarget(config: HundredfoldConfig, session: Session, map: Record<string, string> | undefined, account: string): SessionFallbackTarget {
-  const model = accountSwapPin(map, session.model);
+function accountTarget(config: HundredfoldConfig, registry: ModelRegistry, session: Session, map: Record<string, string> | undefined, account: string): SessionFallbackTarget {
+  const model = accountSwapPin(registry, map, session.model);
   const name = accountName(config, account);
   return { engine: "claude", account, ...(model ? { model } : {}), label: model ? `${name} · ${model}` : name };
 }
 
 /** A link the chain names, as the view shows the target: a Claude account swap or an engine standing in, with the model the link names when it names one. */
 function linkTarget(config: HundredfoldConfig, registry: ModelRegistry, own: Session, swap: { map: Record<string, string> | undefined } | undefined, link: ResolvedFallbackLink): SessionFallbackTarget {
-  const base = swap && link.engine === "claude" ? accountTarget(config, own, swap.map, link.account) : engineTarget(config, registry, own, link.engine);
+  const base = swap && link.engine === "claude" ? accountTarget(config, registry, own, swap.map, link.account) : engineTarget(config, registry, own, link.engine);
   // A model the entry wrote is the target's; one it inherits from the session is derived as a swap derives it.
   if (!linkModelWritten(link) || !link.model) return base;
   const prefix = base.account ? `${accountName(config, base.account)} · ` : "";
