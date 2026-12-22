@@ -10,19 +10,35 @@ interface Connector {
   id: string;             // Connector instance id and registry key
   start(): Promise<void>;
   stop(): Promise<void>;
-  sendMessage(sourceRef: string, text: string): Promise<void>;
-  addReaction(sourceRef: string, emoji: string): Promise<void>;
-  removeReaction(sourceRef: string, emoji: string): Promise<void>;
-  editMessage(sourceRef: string, text: string): Promise<void>;
+  getCapabilities(): ConnectorCapabilities;   // threading, message edits, reactions, attachments
+  getHealth(): ConnectorHealth;
+  reconstructTarget(replyContext: ReplyContext): Target;
+  // A send resolves when delivered, with the platform's message id if it has one, and rejects if it did not land
+  sendMessage(target: Target, text: string): Promise<string | undefined>;
+  replyMessage(target: Target, text: string): Promise<string | undefined>;
+  addReaction(target: Target, emoji: string): Promise<void>;
+  removeReaction(target: Target, emoji: string): Promise<void>;
+  editMessage(target: Target, text: string): Promise<void>;
+  setTypingStatus?(channelId: string, threadTs: string | undefined, status: string): Promise<void>;
   onMessage(handler: (msg: IncomingMessage) => void): void;
+  getEmployee?(): string | undefined;   // The agent this connector instance is bound to
 }
 
 interface IncomingMessage {
-  sourceRef: string;     // Unique identifier for routing
-  text: string;          // Message content
-  userId: string;        // Platform user ID
-  userName: string;      // Display name
   connector: string;     // Connector instance id
+  source: string;        // Platform, such as slack
+  sessionKey: string;    // Which conversation, and so which session, it belongs to
+  replyContext: ReplyContext;   // What a reply needs to find its way back
+  messageId?: string;
+  channel: string;
+  thread?: string;
+  user: string;          // Username where the platform sends one; on Slack the user ID, on WhatsApp the number
+  userId: string;        // Platform user ID
+  text: string;
+  typedText?: string;    // The part of `text` the sender wrote, without what the connector quotes or describes
+  attachments: Attachment[];
+  raw: unknown;          // The platform's own event
+  transportMeta?: JsonObject;
 }
 ```
 

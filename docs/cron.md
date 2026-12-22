@@ -82,7 +82,8 @@ The warning about slow runs is sent only when `alertThresholdMs` is set.
 **Board walk** runs every hour and starts work that is ready. See [Auto-Dispatch](auto-dispatch.md). To stop it, turn the job off.
 If you delete it, it does not come back.
 
-Turning on the calendar adds the calendar's hourly job. See [The scheduler](calendar-scheduler.md).
+**Calendar scheduler** is listed from the start, switched off. It switches on the first time somebody turns on their calendar. See
+[The scheduler](calendar-scheduler.md).
 
 ## Limits
 
