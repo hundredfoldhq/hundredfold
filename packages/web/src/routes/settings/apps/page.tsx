@@ -91,13 +91,13 @@ function useWebhooksScreen() {
   useEffect(() => { leaving.current = false }, [webhooksOf])
   return {
     webhooksOf,
-    openWebhooks: (id: string) => navigate({ pathname, search: `?${new URLSearchParams({ webhooks: id })}` }, { state: { fromAppList: true } }),
+    openWebhooks: (id: string) => void navigate({ pathname, search: `?${new URLSearchParams({ webhooks: id })}` }, { state: { fromAppList: true } }),
     closeWebhooks: () => {
       if (leaving.current) return
       leaving.current = true
       // Leaving the way we came keeps Back from reopening the screen; a link has no list behind it.
-      if (pushedByList()) navigate(-1)
-      else navigate({ pathname }, { replace: true })
+      if (pushedByList()) void navigate(-1)
+      else void navigate({ pathname }, { replace: true })
     },
   }
 }

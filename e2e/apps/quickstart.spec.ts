@@ -3,7 +3,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { DESKTOP, PHONE, agentContext, api, cli, configText, editApp, enable, instanceHome, open, run, sandbox, shot, writeAppFile } from './gateway'
+import { DESKTOP, PHONE, agentContext, api, cli, configText, editApp, instanceHome, open, run, sandbox, shot, writeAppFile } from './gateway'
 
 /**
  * The quickstart of specs/022-custom-apps (steps 3 to 16) and the spec's measured success criteria, against the example
