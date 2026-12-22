@@ -41,11 +41,11 @@ class Hundredfold < Formula
       # its addon inside the Database constructor, so a bare
       # require('better-sqlite3') passes even with no addon that works -- which
       # is exactly how a broken install shipped undetected.
-      system "node", "-e", "new (require('better-sqlite3'))(':memory:').close()"
+      system Formula["node@22"].opt_bin/"node", "-e", "new (require('better-sqlite3'))(':memory:').close()"
 
       # Likewise require('node-pty') passes while spawn-helper is not executable.
       # Only a real spawn posix_spawns the helper binary.
-      system "node", "-e", <<~JS
+      system Formula["node@22"].opt_bin/"node", "-e", <<~JS
         const pty = require('node-pty');
         pty.spawn('/bin/echo', ['ok'], {}).kill();
       JS
