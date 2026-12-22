@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useRef, useState } from "react"
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ searchGlobal: vi.fn() }))
 
@@ -70,6 +70,7 @@ describe("picking a quick open result when the dialog hands focus back to the ch
     mocks.searchGlobal.mockReset()
     mocks.searchGlobal.mockResolvedValue(searchResponse({ results: rows }))
   })
+  afterEach(() => vi.unstubAllGlobals())
 
   it("ends on the picked chat after Enter, not back on the old one", async () => {
     const composer = await openFromTheComposer()
@@ -83,10 +84,26 @@ describe("picking a quick open result when the dialog hands focus back to the ch
   })
 
   it("ends on the picked chat after a click on its row", async () => {
-    await openFromTheComposer()
+    const composer = await openFromTheComposer()
     fireEvent.click(screen.getByTestId("search-row-session:picked-chat"))
 
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(sessionPath("picked-chat")))
+    await waitFor(() => expect(document.activeElement).toBe(composer))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(screen.getByTestId("location").textContent).toBe(sessionPath("picked-chat"))
+  })
+
+  /* A busy page draws late. The return of focus waits on a frame (two after a scripted click, which React Aria reads
+   * as virtual), so the pick has to wait for those frames however long they take, not for a time that passes anyway. */
+  it.each([
+    ["Enter", () => fireEvent.keyDown(searchField(), { key: "Enter" })],
+    ["a click", () => fireEvent.click(screen.getByTestId("search-row-session:picked-chat"))],
+  ])("waits for a late return of focus after %s", async (_name, pick) => {
+    const composer = await openFromTheComposer()
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => window.setTimeout(() => draw(performance.now()), 200))
+    pick()
+
+    await waitFor(() => expect(document.activeElement).toBe(composer))
     await new Promise(resolve => setTimeout(resolve, 300))
     expect(screen.getByTestId("location").textContent).toBe(sessionPath("picked-chat"))
   })

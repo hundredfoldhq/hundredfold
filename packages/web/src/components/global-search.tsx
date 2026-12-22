@@ -75,7 +75,8 @@ function VerbNote({ verb }: { verb: Verb }) {
   )
 }
 
-/** The longest a pick waits for the dialog's focus to come back before it navigates regardless. */
+/** The longest a pick waits for the dialog's focus to come back, once its frames have been drawn, before it navigates
+ *  regardless. */
 const FOCUS_RETURN_WAIT_MS = 150
 
 /** Runs `run` once the dialog's return of focus has happened, if one is coming. React Aria hands focus back to what had
@@ -89,10 +90,12 @@ function afterFocusReturn(run: () => void, returnExpected: boolean): void {
   }
   let ran = false
   let focusTimer: ReturnType<typeof setTimeout> | undefined
+  let waitTimer: ReturnType<typeof setTimeout> | undefined
   const finish = () => {
     if (ran) return
     ran = true
-    clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    clearTimeout(waitTimer)
     clearTimeout(focusTimer)
     document.removeEventListener("focusin", onFocusIn, true)
     run()
@@ -101,8 +104,12 @@ function afterFocusReturn(run: () => void, returnExpected: boolean): void {
   const onFocusIn = () => {
     if (focusTimer === undefined) focusTimer = setTimeout(finish, 0)
   }
-  const timer = setTimeout(finish, FOCUS_RETURN_WAIT_MS)
   document.addEventListener("focusin", onFocusIn, true)
+  // The return takes a frame, or two for a press React Aria reads as virtual (a screen reader's, a scripted one), so
+  // the wait starts after them: timed from the close, it runs out before a busy page has drawn, and the pick is undone.
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => { waitTimer = setTimeout(finish, FOCUS_RETURN_WAIT_MS) })
+  })
 }
 
 export function GlobalSearch({ initialOpen = false, initialMode, initialScope, initialQuery, onClosed }: GlobalSearchProps) {
