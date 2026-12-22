@@ -272,6 +272,26 @@ export const CHAT_SCREENS = [
     },
   },
   {
+    // A phone's new chat whose remembered selection has an effort level: the line above the composer names the
+    // model and the effort together, before anything is sent.
+    name: 'chat-new-effort',
+    viewports: ['narrow'],
+    title: 'New chat, model and effort on the context line, phone',
+    url: () => '/',
+    ready: 'Delegation flow',
+    setup: async (page) => {
+      await page.addInitScript(() => {
+        localStorage.setItem('hundredfold-chat-new-session-selector', JSON.stringify({ engine: 'claude', model: 'sonnet', effortLevel: 'high' }))
+      })
+    },
+    prepare: async (page) => {
+      await page.getByRole('button', { name: 'New chat' }).first().click()
+      await page.getByText('Who do you want to talk to?').waitFor({ timeout: 10_000 })
+      await page.getByRole('button', { name: /Model and fallback/ }).waitFor({ timeout: 10_000 })
+      await page.waitForTimeout(500)
+    },
+  },
+  {
     // The same on a short viewport (a phone with its keyboard up, or turned on its side): the first rows
     // have to stay reachable by scrolling.
     name: 'chat-new-short',
