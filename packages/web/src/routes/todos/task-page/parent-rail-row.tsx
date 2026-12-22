@@ -135,6 +135,9 @@ function useParentSearch(itemId: string, query: string): Search {
   return state
 }
 
+/** A refusal lands under the list, which in a popover short of room is out of sight: the popover scrolls to it. */
+const bringIntoView = (el: HTMLElement | null): void => { el?.scrollIntoView?.({ block: "nearest" }) }
+
 /**
  * The search and the list of Todos that can be a parent. The rail's Parent row and the repeating Todo editor's "Sub-Todo of" field
  * both use it: `itemId` is the Todo being moved ("" for none), `detachLabel` is what taking it off is called, and `depthCap`, when
@@ -182,7 +185,7 @@ export function ParentPicker({ itemId, parentId, below, pending, error, sheet, o
       {failed && <PickerNote>Couldn't search Todos. Try again.</PickerNote>}
       {itemId !== "" && below.size > 0 && <PickerNote>Its sub-tasks move with it.</PickerNote>}
       {error && (
-        <div role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+        <div ref={bringIntoView} role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
           {error}
         </div>
       )}

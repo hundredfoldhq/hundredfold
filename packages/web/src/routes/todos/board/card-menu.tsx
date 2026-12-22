@@ -200,7 +200,8 @@ function endsClosingPress(closed: ClosedPicker | null, trigger: HTMLElement): bo
 /** Closing the menu: from a circle's or the chip's picker focus goes back to it; from a card, to the card's title. */
 function closeMenu(target: MenuTarget | null, latest: LatestOptions) {
   if (!target) return
-  if (target.trigger?.isConnected) target.trigger.focus()
+  // Without `preventScroll`, the scroll that closes a picker is undone by the focus going back to its control.
+  if (target.trigger?.isConnected) target.trigger.focus({ preventScroll: true })
   else if (target.point.keyboard) focusCardSoon(target.item.id, latest.current.scope, latest.current.anchors)
 }
 

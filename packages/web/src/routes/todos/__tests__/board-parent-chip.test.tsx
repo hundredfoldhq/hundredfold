@@ -2,7 +2,7 @@ import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { WorkItemCompactWire, WorkItemListWire, WorkItemStatusWire } from "@/lib/api"
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
@@ -25,6 +25,7 @@ vi.mock("@/hooks/use-principal", async (importActual) => {
   }
 })
 
+const { ApiError } = await import("@/lib/api")
 const listWorkItems = vi.fn()
 const reparentWorkItem = vi.fn()
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -127,6 +128,63 @@ describe("a board card's parent chip", () => {
     fireEvent.keyDown(document, { key: "Escape" })
     expect(screen.queryByTestId("parent-picker")).toBeNull()
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it("keeps the press to itself, so it does not lift the card", () => {
+    const lift = vi.fn()
+    render(
+      <AssignTriggersContext.Provider value>
+        <QueryClientProvider client={new QueryClient()}>
+          <BoardCard item={ALL[1]} byName={new Map()} expanded={false} onToggleTree={() => {}} onOpen={() => {}} onOpenChild={() => {}} onLiftPointerDown={lift} flat parentChipId="TSK-1" />
+        </QueryClientProvider>
+      </AssignTriggersContext.Provider>,
+    )
+    fireEvent.pointerDown(screen.getByTestId("board-parent-TSK-2"))
+    expect(lift).not.toHaveBeenCalled()
+    fireEvent.pointerDown(screen.getByTestId("board-card-TSK-2"))
+    expect(lift).toHaveBeenCalledTimes(1)
+  })
+
+  it("brings a refusal into view in the picker", async () => {
+    const scrolled: Element[] = []
+    const original = Element.prototype.scrollIntoView
+    onTestFinished(() => { Element.prototype.scrollIntoView = original })
+    Element.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this) }
+    reparentWorkItem.mockRejectedValue(new ApiError(400, "TSK-2 cannot become a sub-task of TSK-3"))
+    fireEvent.click(await chip())
+
+    fireEvent.click(await screen.findByTestId("parent-result-TSK-3"))
+    const alert = await screen.findByTestId("rail-parent-error")
+    expect(scrolled).toContain(alert)
+  })
+
+  it("gives focus back without scrolling, so the scroll that closes the picker is kept", async () => {
+    const trigger = await chip()
+    fireEvent.click(trigger)
+    await screen.findByTestId("parent-picker")
+    const focus = vi.spyOn(trigger, "focus")
+
+    fireEvent.scroll(screen.getByTestId("todo-board-scroll"))
+
+    expect(screen.queryByTestId("parent-picker")).toBeNull()
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it("anchors a chip low in the window higher, with room for the list", async () => {
+    const trigger = await chip()
+    trigger.getBoundingClientRect = () => ({ left: 40, top: window.innerHeight - 30, bottom: window.innerHeight - 10 }) as DOMRect
+    fireEvent.click(trigger)
+
+    const anchor = (await screen.findByTestId("parent-picker")).parentElement!
+    expect(anchor.style.top).toBe(`${window.innerHeight - 410}px`)
+  })
+
+  it("puts focus on the card after a keyboard move, as the chip leaves it", async () => {
+    const trigger = await chip()
+    fireEvent.click(trigger) // detail 0: the keyboard's click
+    fireEvent.click(await screen.findByTestId("parent-detach"))
+
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("board-card-open-TSK-2")))
   })
 
   it("only names the parent for a board member, who cannot move Todos", () => {
