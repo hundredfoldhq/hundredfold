@@ -70,7 +70,10 @@ export const TODOS_SCREENS = [
     prepare: async (page) => {
       await page.getByTestId('show-sub-todos').locator('visible=true').first().click()
       await page.locator('[data-testid^="board-parent-"]').filter({ visible: true }).first().click()
-      await page.locator('[data-testid="parent-picker"], [data-testid="rail-parent"]').locator('visible=true').first().waitFor({ state: 'visible', timeout: 10_000 })
+      await Promise.any([
+        page.getByTestId('parent-picker').waitFor({ state: 'visible', timeout: 10_000 }),
+        page.waitForURL(/\/todos\/[A-Z]+-\d+/, { timeout: 10_000 }),
+      ])
       await page.mouse.move(0, 0)
       await page.waitForTimeout(800)
     },
