@@ -5542,7 +5542,7 @@ export async function handleApiRequest(
       // Write updated config, then refresh the in-memory copy synchronously so
       // GET /api/onboarding reflects onboarded:true immediately (not after the
       // debounced file-watcher fires ~1s later).
-      const revision = configRevisionOf(saveConfigAtomic(updated, { lineWidth: -1 }));
+      const revision = configRevisionOf(saveConfigAtomic(updated));
       context.reloadConfig?.();
       logger.info(`Onboarding: company configured=${companyName !== undefined}, portal name="${portalName}", operator="${operatorName}", language="${language}"`);
 

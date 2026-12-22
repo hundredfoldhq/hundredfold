@@ -1,0 +1,252 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import yaml from "js-yaml";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rewriteConfigText } from "../config-splice.js";
+import { expectPosixMode } from "../test-support/posix-mode.js";
+
+const CONFIG = `# My gateway
+gateway:   # where it listens
+  port: 7777
+  host: '127.0.0.1'   # this machine only
+
+engines:
+  default: claude
+  claude:
+    bin: claude
+    model: opus # the big one
+    fallback:
+      # first choice
+      - codex
+      - grok   # then this
+connectors: {}
+portal:
+  companyName: "Acme"
+# the end
+`;
+
+/** `CONFIG` as a save of it with `change` applied leaves it. */
+function saved(change: (config: any) => void, text = CONFIG): string {
+  const wanted = yaml.load(text) as any;
+  change(wanted);
+  return rewriteConfigText(text, wanted);
+}
+
+/** The expected text: `CONFIG` with one passage replaced, so that everything else must be byte for byte. */
+const edited = (from: string, to: string, text = CONFIG): string => {
+  expect(text).toContain(from);
+  return text.replace(from, () => to);
+};
+
+describe("rewriteConfigText", () => {
+  it("returns the text itself when nothing changed", () => {
+    expect(saved(() => {})).toBe(CONFIG);
+  });
+
+  it("changes only the value that changed, keeping its quoting and the comment beside it", () => {
+    expect(saved((c) => { c.gateway.port = 8000; })).toBe(edited("port: 7777", "port: 8000"));
+    expect(saved((c) => { c.gateway.host = "0.0.0.0"; })).toBe(edited("'127.0.0.1'", "'0.0.0.0'"));
+    expect(saved((c) => { c.portal.companyName = "Ac\"me"; })).toBe(edited('"Acme"', '"Ac\\"me"'));
+    expect(saved((c) => { c.engines.claude.model = "sonnet"; })).toBe(edited("model: opus", "model: sonnet"));
+  });
+
+  it("adds a key after its siblings, at their indentation", () => {
+    expect(saved((c) => { c.engines.claude.effortLevel = "high"; }))
+      .toBe(edited("      - grok   # then this\n", "      - grok   # then this\n    effortLevel: high\n"));
+    expect(saved((c) => { c.logging = { level: "debug" }; }))
+      .toBe(edited("# the end\n", "logging:\n  level: debug\n# the end\n").replace('logging:\n  level: debug\n# the end\n', 'logging:\n  level: debug\n# the end\n'));
+  });
+
+  it("fills an empty `{}` with a block", () => {
+    expect(saved((c) => { c.connectors = { slack: { botToken: "xoxb-fake" } }; }))
+      .toBe(edited("connectors: {}", "connectors:\n  slack:\n    botToken: xoxb-fake"));
+  });
+
+  it("removes a key with its line, leaving the comments around it", () => {
+    expect(saved((c) => { delete c.gateway.host; })).toBe(edited("  host: '127.0.0.1'   # this machine only\n", ""));
+    expect(saved((c) => { delete c.engines.claude.fallback; }))
+      .toBe(edited("    fallback:\n      # first choice\n      - codex\n      - grok   # then this\n", ""));
+  });
+
+  it("leaves the comments of a mapping that was emptied", () => {
+    const text = "mcp:\n  # the only server\n  custom: {}\nlogging: {}\n";
+    expect(saved((c) => { c.mcp = {}; }, text)).toBe("mcp: {}\n  # the only server\nlogging: {}\n");
+  });
+
+  it("changes a list entry by entry, each keeping its own comments", () => {
+    expect(saved((c) => { c.engines.claude.fallback = ["codex", "hermes"]; }))
+      .toBe(edited("- grok   # then this", "- hermes   # then this"));
+    expect(saved((c) => { c.engines.claude.fallback.push("pi"); }))
+      .toBe(edited("      - grok   # then this\n", "      - grok   # then this\n      - pi\n"));
+    expect(saved((c) => { c.engines.claude.fallback.reverse(); }))
+      // The comment above the first entry heads the list and stays; an entry's own travel with it.
+      .toBe(edited("      - codex\n      - grok   # then this\n", "      - grok   # then this\n      - codex\n"));
+    expect(saved((c) => { c.engines.claude.fallback = ["grok"]; }))
+      .toBe(edited("      - codex\n", ""));
+    expect(saved((c) => { c.engines.claude.fallback = []; }))
+      .toBe(edited("fallback:\n      # first choice\n      - codex\n      - grok   # then this\n", "fallback: []\n      # first choice\n"));
+  });
+
+  const INSTANCES = `connectors:
+  instances:
+    - id: one
+      type: discord
+      botToken: fake-one   # the first bot
+    # the second
+    - id: two
+      type: slack
+      botToken: fake-two
+    - { id: three, type: telegram, botToken: "fake-three" }
+`;
+
+  it("removes, renames and edits entries of a list of mappings by their ids", () => {
+    expect(saved((c) => { c.connectors.instances.splice(0, 1); c.connectors.instances[0].type = "discord"; }, INSTANCES))
+      .toBe(edited("    - id: one\n      type: discord\n      botToken: fake-one   # the first bot\n", "", INSTANCES).replace("type: slack", "type: discord"));
+    expect(saved((c) => { c.connectors.instances[2].id = "four"; }, INSTANCES)).toBe(edited("id: three", "id: four", INSTANCES));
+    expect(saved((c) => { c.connectors.instances.reverse(); }, INSTANCES)).toContain("    # the second\n    - id: two\n      type: slack");
+    expect(saved((c) => { delete c.connectors.instances[0].id; }, INSTANCES))
+      .toBe(edited("- id: one\n      type", "- type", INSTANCES));
+    expect(saved((c) => { c.connectors.instances[2].employee = "vox"; }, INSTANCES))
+      .toBe(edited('botToken: "fake-three" }', 'botToken: "fake-three", employee: vox }', INSTANCES));
+    expect(saved((c) => { delete c.connectors.instances[2].type; }, INSTANCES))
+      .toBe(edited("type: telegram, ", "", INSTANCES));
+  });
+
+  it("writes a multi-line string as a block, and keeps one it did not change", () => {
+    const text = "voice:\n  stylePrompt: |\n    Speak plainly.\n    Be brief.\n  cues:\n    volume: 0.5\n";
+    expect(saved((c) => { c.voice.cues.volume = 1; }, text)).toBe(edited("volume: 0.5", "volume: 1", text));
+    const out = saved((c) => { c.voice.stylePrompt = "Speak slowly.\nPause.\n"; }, text);
+    expect(out).toBe("voice:\n  stylePrompt: |\n    Speak slowly.\n    Pause.\n  cues:\n    volume: 0.5\n");
+  });
+
+  const ANCHORS = `defaults: &engine
+  bin: claude   # shared
+  model: opus
+engines:
+  claude: *engine
+  codex:
+    <<: *engine
+    bin: codex
+`;
+
+  it("keeps anchors, and writes an alias out only where it has to differ", () => {
+    expect(saved((c) => { c.engines.codex.bin = "codex2"; }, ANCHORS)).toBe(edited("bin: codex", "bin: codex2", ANCHORS));
+    // Changing what one user of the anchor holds must not change the anchor or the others.
+    const own = saved((c) => { c.engines.codex.model = "gpt"; }, ANCHORS);
+    expect(own).toBe(edited("    bin: codex\n", "    bin: codex\n    model: gpt\n", ANCHORS));
+    const split = saved((c) => { c.engines.claude = { bin: "claude", model: "haiku" }; }, ANCHORS);
+    expect(split).toContain("  claude:\n    bin: claude\n    model: haiku\n");
+    expect(split).toContain("defaults: &engine\n  bin: claude   # shared\n  model: opus\n");
+  });
+
+  it("keeps what an alias holds when its anchor is removed or changed", () => {
+    for (const change of [
+      (c: any) => { delete c.defaults; },
+      (c: any) => { c.defaults.model = "sonnet"; },
+      (c: any) => { c.defaults = "gone"; },
+    ]) {
+      const before = yaml.load(ANCHORS) as any;
+      const wanted = structuredClone(before);
+      // Break the sharing that the loader made, then change the anchored mapping alone.
+      wanted.engines = JSON.parse(JSON.stringify(before.engines));
+      wanted.defaults = { ...before.defaults };
+      change(wanted);
+      expect(yaml.load(rewriteConfigText(ANCHORS, wanted))).toEqual(wanted);
+    }
+  });
+
+  it("keeps Windows line endings, a byte order mark and a missing final newline", () => {
+    const windows = `\uFEFF${CONFIG.replaceAll("\n", "\r\n")}`;
+    expect(saved((c) => { c.gateway.port = 1; }, windows)).toBe(windows.replace("port: 7777", "port: 1"));
+    expect(saved((c) => { c.b = 2; }, "a: 1")).toBe("a: 1\nb: 2");
+  });
+
+  it("writes after the comments of a file that holds nothing else", () => {
+    expect(rewriteConfigText("# empty\n", { a: 1 })).toBe("# empty\na: 1\n");
+  });
+
+  it("refuses a file that does not parse, and one that is not a mapping", () => {
+    expect(() => rewriteConfigText("a: [1,\n", { a: 1 })).toThrow(/not valid YAML, so it was not overwritten/);
+    expect(() => rewriteConfigText("a: 1\na: 2\n", { a: 3 })).toThrow(/not valid YAML/);
+    expect(() => rewriteConfigText("- a\n", { a: 1 })).toThrow(/not a mapping/);
+  });
+});
+
+describe("config.yaml on disk", () => {
+  let home: string;
+  let file: string;
+  const previousHome = process.env.HUNDREDFOLD_HOME;
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-config-rewrite-"));
+    file = path.join(home, "config.yaml");
+    process.env.HUNDREDFOLD_HOME = home;
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    if (previousHome === undefined) delete process.env.HUNDREDFOLD_HOME;
+    else process.env.HUNDREDFOLD_HOME = previousHome;
+    vi.restoreAllMocks();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("never overwrites a file that no longer parses", async () => {
+    const { saveConfigAtomic } = await import("../config.js");
+    const { patchConfigFile } = await import("../config-document.js");
+    fs.writeFileSync(file, "gateway: [\n");
+
+    expect(() => saveConfigAtomic({ gateway: { port: 1 } })).toThrow(/not overwritten/);
+    expect(() => patchConfigFile(file, [{ path: ["gateway", "port"], value: 1 }])).toThrow(/not valid YAML/);
+    expect(fs.readFileSync(file, "utf8")).toBe("gateway: [\n");
+    expect(fs.readdirSync(home)).toEqual(["config.yaml"]);
+  });
+
+  it("does not write what a save only got from loading the file", async () => {
+    const { saveConfigAtomic, loadConfig } = await import("../config.js");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const text = "# no logging, no connectors\nengines:\n  claude:\n    bin: claude\nsessions:\n  rateLimitStrategy: fallback # legacy\n";
+    fs.writeFileSync(file, text);
+
+    const loaded = loadConfig();
+    expect(loaded.logging).toEqual({});
+    expect(loaded.engines.claude.fallback).toEqual(["codex"]);
+    expect(saveConfigAtomic(loaded)).toBe(text);
+    expect(fs.readFileSync(file, "utf8")).toBe(text);
+  });
+
+  it("keeps the file's mode, and gives a new one to its owner alone", async () => {
+    const { saveConfigAtomic } = await import("../config.js");
+    saveConfigAtomic({ a: 1 });
+    expectPosixMode(file, 0o600);
+    fs.chmodSync(file, 0o640);
+    saveConfigAtomic({ a: 2 });
+    expectPosixMode(file, 0o640);
+  });
+
+  it.skipIf(process.platform === "win32")("writes through a symlink, relative or not yet pointing anywhere", async () => {
+    const { saveConfigAtomic } = await import("../config.js");
+    const { patchConfigFile } = await import("../config-document.js");
+    fs.mkdirSync(path.join(home, "dotfiles"));
+    const real = path.join(home, "dotfiles", "hf.yaml");
+    fs.symlinkSync(path.join("dotfiles", "hf.yaml"), file);
+
+    saveConfigAtomic({ a: 1 });
+    fs.writeFileSync(real, "# mine\na: 1\n");
+    saveConfigAtomic({ a: 2 });
+    patchConfigFile(file, [{ path: ["b"], value: 3 }]);
+
+    expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(real, "utf8")).toBe("# mine\na: 2\nb: 3\n");
+  });
+
+  it("patches one key without moving anything else", async () => {
+    const { patchConfigFile } = await import("../config-document.js");
+    fs.writeFileSync(file, "hooks:\n- name: a   # first\n  enabled: true\ncalendar:\n# runs:\n");
+
+    patchConfigFile(file, [{ path: ["hooks", 0, "enabled"], value: false }, { path: ["calendar", "runs", "concurrency"], value: 3 }]);
+
+    expect(fs.readFileSync(file, "utf8")).toBe("hooks:\n- name: a   # first\n  enabled: false\ncalendar:\n  runs:\n    concurrency: 3\n# runs:\n");
+  });
+});

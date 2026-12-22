@@ -127,9 +127,11 @@ export function SettingsInput({
   ariaLabel,
   onBlur,
   onEnter,
+  autoComplete,
 }: {
   value: string
   onChange: (v: string) => void
+  autoComplete?: string
   type?: string
   placeholder?: string
   disabled?: boolean
@@ -143,6 +145,7 @@ export function SettingsInput({
     <Input
       id={fieldId}
       type={type}
+      autoComplete={autoComplete}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onBlur={onBlur}

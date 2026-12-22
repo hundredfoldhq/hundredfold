@@ -11,6 +11,12 @@ import { isDeepStrictEqual } from "node:util";
 
 const REDACTED_SECRET = "***";
 
+/**
+ * Any run of asterisks is the sentinel, whole or not. A page that lets the mask be edited sends
+ * `**` after one Backspace, and no real secret is made of asterisks alone, so none is ever written.
+ */
+const isMask = (value: unknown): boolean => typeof value === "string" && /^\*+$/.test(value);
+
 export function isSensitiveConfigKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, "");
   return (
@@ -64,13 +70,26 @@ export function sanitizeConfigForApi<T>(value: T, key = ""): T {
  */
 export function configDocumentForApi(config: object, savableKeys: string[]): Record<string, unknown> {
   const savable = Object.entries(config).filter(([key]) => savableKeys.includes(key));
-  return sanitizeConfigForApi(Object.fromEntries(savable));
+  return asServed(Object.fromEntries(savable)) as Record<string, unknown>;
 }
 
 /** A YAML mapping, as opposed to a scalar or a list. */
 function isMapping(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
+
+/**
+ * Every mapping without the keys that hold nothing (`guildId:` waiting to be filled in). Sent back,
+ * a null is a request to delete, so serving one would have the next save take the line out.
+ */
+function withoutEmptyKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutEmptyKeys);
+  if (!isMapping(value) || value instanceof Date) return value;
+  return Object.fromEntries(Object.entries(value).filter(([, child]) => child !== null).map(([key, child]) => [key, withoutEmptyKeys(child)]));
+}
+
+/** What a stored value looks like to whoever reads the config: the form a save is compared with. */
+const asServed = (value: unknown): unknown => sanitizeConfigForApi(withoutEmptyKeys(value));
 
 /** A save this merge will not write, because an entry could be given a secret that is not its own. */
 export class ConfigRefusal extends Error {
@@ -87,14 +106,14 @@ export class ConfigRefusal extends Error {
 function holdsMask(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(holdsMask);
   if (!isMapping(value)) return false;
-  return Object.entries(value).some(([key, child]) => (isSensitiveConfigKey(key) && child === REDACTED_SECRET) || holdsMask(child));
+  return Object.entries(value).some(([key, child]) => (isSensitiveConfigKey(key) && isMask(child)) || holdsMask(child));
 }
 
 /** The secrets of `stored` that the sentinels in `item` stand for, or null if it lacks any of them. */
 function maskedSecretsFrom(stored: Record<string, unknown>, item: Record<string, unknown>): Record<string, unknown> | null {
   const secrets: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(item)) {
-    if (isSensitiveConfigKey(key) && value === REDACTED_SECRET) {
+    if (isSensitiveConfigKey(key) && isMask(value)) {
       if (stored[key] === undefined) return null;
       secrets[key] = stored[key];
     } else if (holdsMask(value)) {
@@ -165,7 +184,7 @@ function asRead(entry: Entry): unknown {
  */
 function mergeAlike(entry: Entry, item: Record<string, unknown>, stored: Record<string, unknown>[], sent: Entry[]): unknown {
   const untouched = sent.length === stored.length
-    && sent.every((other, at) => isDeepStrictEqual(asRead(other), sanitizeConfigForApi(stored[at])));
+    && sent.every((other, at) => isDeepStrictEqual(withoutEmptyKeys(asRead(other)), asServed(stored[at])));
   if (untouched) return deepMerge(stored[sent.indexOf(entry)]!, item);
   if (!holdsMask(item)) return item.id === undefined ? item : deepMerge({}, item);
   const [secrets, ...others] = stored.map((candidate) => maskedSecretsFrom(candidate, item));
@@ -264,7 +283,7 @@ export function deepMerge(target: Record<string, unknown>, source: Record<string
     const sv = source[key];
     const tv = target[key];
     // A sanitized secret keeps the stored value; an explicit null clears the field.
-    if (isSensitiveConfigKey(key) && sv === REDACTED_SECRET) continue;
+    if (isSensitiveConfigKey(key) && isMask(sv)) continue;
     if (sv === null) delete result[key];
     else if (REPLACED_NOT_MERGED_KEYS.has(key)) result[key] = sv;
     else if (Array.isArray(sv)) result[key] = mergeArrayItems(sv, tv);

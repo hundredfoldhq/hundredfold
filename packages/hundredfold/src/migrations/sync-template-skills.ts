@@ -8,6 +8,7 @@ import {
 } from "../shared/template-materialization.js"
 import { matchesReceiptlessRetiredSkill, receiptlessRetiredSkillNames } from "./receiptless-retired-skills.js"
 import { stampVersionInYaml } from "./version-marker.js"
+import { writeConfigFile } from "../shared/config-document.js"
 import { LEGACY_RECEIPT_FILE, RECEIPT_FILE } from "./receipt-names.js"
 
 /** The names Hundredfold shipped the last time it synced. The template alone says which
@@ -31,7 +32,8 @@ interface PlannedWrite {
 interface PlannedFile {
   destination: string
   text: string
-  mode?: number
+  /** config.yaml is written by its own writer, which keeps its mode and follows a symlink. */
+  isConfig?: boolean
 }
 
 type BackupWriter = ReturnType<typeof backupWriter>
@@ -288,13 +290,14 @@ function plannedVersionStamp(home: string, packageVersion: string): PlannedFile 
   const result = stampVersionInYaml(raw, packageVersion)
   if (!result.ok) throw new Error(result.reason)
   if (result.text === raw) return null
-  return { destination, text: result.text, mode: fs.statSync(destination).mode & 0o777 }
+  return { destination, text: result.text, isConfig: true }
 }
 
 /** config.yaml is hot-reloaded by a running gateway, so both land by rename. */
 function writePlannedFile(file: PlannedFile, backup: BackupWriter): void {
   backup.capture(file.destination)
+  if (file.isConfig) return writeConfigFile(file.destination, file.text)
   const temp = `${file.destination}.sync-${process.pid}.tmp`
-  fs.writeFileSync(temp, file.text, file.mode === undefined ? {} : { mode: file.mode })
+  fs.writeFileSync(temp, file.text)
   fs.renameSync(temp, file.destination)
 }

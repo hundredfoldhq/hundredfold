@@ -77,7 +77,6 @@ export interface HundredfoldConfig {
   gateway: {
     port: number;
     host: string;
-    streaming?: boolean;
     /** Expose the editable Notes feature. Defaults to false while the implementation stays dormant. */
     notesEnabled?: boolean;
     /** Opt-in unsafe local convenience: allow POST /api/files to write a custom managed path. Default false. */

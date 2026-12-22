@@ -78,11 +78,9 @@ export function showModelOverride<T extends ModelsConfigShape>(config: T, engine
   return next
 }
 
+/** Drop an engine's overrides. The block is nulled, not deleted: the gateway keeps what a save leaves out. */
 export function resetEngineModelOverrides<T extends ModelsConfigShape>(config: T, engine: string): T {
   const next = cloneConfig(config)
-  if (next.models) {
-    delete next.models[engine]
-    if (Object.keys(next.models).length === 0) delete next.models
-  }
+  if (next.models?.[engine]) (next.models as Record<string, EngineModelsConfig | null>)[engine] = null
   return next
 }

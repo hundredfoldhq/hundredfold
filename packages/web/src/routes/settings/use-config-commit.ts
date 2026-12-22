@@ -100,6 +100,8 @@ function send<T extends { revision: string }>(
         options.onConflict(failure.conflict)
       }
       for (const subject of subjects) queue.failures.set(subject, failure.state)
+      // A conflict on a Branding save drops the queued document too, which then has a failure of its own.
+      if (queue.documentUnsaved && !queue.failures.has("document")) queue.failures.set("document", failure.state)
       setSaveState(failure.state)
       onFailed?.(err)
     })
@@ -134,7 +136,9 @@ function drain(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: S
   const blocker = options.blocker(next)
   if (blocker) {
     queue.documentUnsaved = true
-    setSaveState({ phase: "failed", message: blocker })
+    const refused = { phase: "failed", message: blocker } as const
+    queue.failures.set("document", refused)
+    setSaveState(refused)
     return
   }
   const { document, written } = options.outgoing(next)
@@ -145,9 +149,16 @@ function drain(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: S
   send({ subjects: ["document"], request: api.updateConfig(document, revision), onSaved }, queue, options, setSaveState)
 }
 
-/** Drain for a new edit. With the wire idle, what failed before it has had its time on screen. */
+/**
+ * Drain for a new edit. With the wire idle, what failed before it has had its time on screen, except a
+ * document that never landed: a Branding save going through afterwards does not save it.
+ */
 function drainForEdit(queue: CommitQueue, options: ConfigCommitOptions, setSaveState: SetSaveState): void {
-  if (!queue.sending) queue.failures.clear()
+  if (!queue.sending) {
+    const unsaved = queue.documentUnsaved ? queue.failures.get("document") : undefined
+    queue.failures.clear()
+    if (unsaved) queue.failures.set("document", unsaved)
+  }
   drain(queue, options, setSaveState)
 }
 

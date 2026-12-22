@@ -101,7 +101,7 @@ import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/fe
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
-import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
+import { browserOffNotice, cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
@@ -815,6 +815,8 @@ export async function startGateway(
   // Build employee registry
   let employeeRegistry = orgRegistry(config);
   logger.info(`Loaded ${employeeRegistry.size} agent(s) from org directory`);
+  const browserOff = browserOffNotice(config.mcp, employeeRegistry.values());
+  if (browserOff) logger.warn(browserOff);
   const sessionManager = new SessionManager(config, engines, bootId);
 
   // Start connectors — one normalized list covers both config forms.
