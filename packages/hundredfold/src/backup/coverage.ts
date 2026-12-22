@@ -59,6 +59,7 @@ export const SKIPPED: Readonly<Record<string, string>> = {
   ".agents": "skill links, rebuilt at start",
   "gateway.json": "the running gateway's port and token, written at start",
   "gateway.pid": "the running gateway's process id",
+  "launch.json": "the mark of the last launch on this computer, replaced at every start",
   "hook-relay.mjs": "rewritten at start",
   "pairing-codes.json": "short-lived pairing codes",
   "auth-devices.json": "paired devices: restoring it would let a revoked device back in",

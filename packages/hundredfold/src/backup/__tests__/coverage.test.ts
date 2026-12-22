@@ -66,6 +66,7 @@ const NOT_SAVED: Record<string, string> = {
   "auth-devices.json": "[]\n",
   ".whatsapp-auth/creds.json": "{}\n",
   "gateway.pid": "1\n",
+  "launch.json": "{}\n",
   "pair-challenge-abc": "x\n",
 };
 
