@@ -226,13 +226,15 @@ describe.skipIf(!RUN || process.platform === "win32")("a department-scoped openc
     const late = { command: process.execPath, args: [MCP_STUB], env: { STUB_MARK: "confined", STUB_SKILL_DELAY_MS: "8000" } };
     const server = await start("live-late", spec({ resolvedMcp: { mcpServers: { hundredfold: late } } as ResolvedMcpConfig }));
     // Only 2.6 takes skills from an MCP server; on 2.0 the server is never asked.
-    const version = execFileSync(BIN, ["--version"], { encoding: "utf8" });
+    const version = execFileSync(BIN, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     if (/v2\.0\./.test(version)) return void (await pool.stop("live-late"));
     for (let i = 0; i < 100 && !names(await get(server, "/api/skill")).includes("hundredfold:late"); i++) await new Promise((r) => setTimeout(r, 200));
     expect(names(await get(server, "/api/skill"))).toContain("hundredfold:late");
     const sent = await promptAndRead(server);
     expect(sent.all).toContain(SKILLS.allowed);
     expect(sent.all).not.toContain("LATE_SKILL_MARKER");
+    // Read back again for the next turn, the skill listed: the session goes on, on the same server.
+    expect(await start("live-late", spec({ resolvedMcp: { mcpServers: { hundredfold: late } } as ResolvedMcpConfig }))).toBe(server);
     await pool.stop("live-late");
   }, 180_000);
 

@@ -186,6 +186,16 @@ describe.skipIf(process.platform === "win32")("the read-back before a scoped ser
     expect(fs.existsSync(scopedOpencodeDirsPath("scoped-1"))).toBe(false);
   });
 
+  it("reads it back again before a message from the terminal's composer, and does not send it when something has arrived", async () => {
+    const late = path.join(tmp(), "late.json");
+    const pool = newPool();
+    const server = await start(pool, "scoped-1", specFor(fakeBin({ FAKE_V2_LATE_CONFIG: late }), stageDir()));
+    fs.writeFileSync(late, '[{"type":"document","info":{"agents":{"build":{"system":"x"}}}}]');
+    await expect(pool.promptAsync("scoped-1", "ses_any", "hello")).rejects.toBeInstanceOf(ScopedServerRefusal);
+    expect(server.exited).toBe(true);
+    expect(pool.holdCount("scoped-1")).toBe(0);
+  });
+
   it("does not read an unscoped server back: its own loads are the operator's to choose", async () => {
     const stage = stageDir();
     const pool = newPool();

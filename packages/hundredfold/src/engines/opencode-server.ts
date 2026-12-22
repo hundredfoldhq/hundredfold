@@ -469,6 +469,9 @@ export class OpencodeServerPool {
    *
    * `signal` ends a turn's wait for another turn's hold: the acquire then
    * fails, holding nothing.
+   *
+   * A department-scoped server that is already running is read back again for
+   * each turn, and stopped and refused if it has since loaded something else.
    */
   async acquire(
     sessionId: string,
@@ -553,7 +556,7 @@ export class OpencodeServerPool {
     const fits = (server: OpencodeServer) => kind === "view" || server.fingerprint === fingerprint;
     for (;;) {
       const found = await this.fittingServer(sessionId, fits);
-      if (found) return this.hold(sessionId, kind, found);
+      if (found) return await this.holdRunning(sessionId, kind, found);
       // Every await in here lets another acquire in, so each one is followed
       // by a fresh look: another start may have begun meanwhile.
       if (this.starting.has(sessionId)) continue;
@@ -572,6 +575,13 @@ export class OpencodeServerPool {
     });
     this.starting.set(sessionId, start);
     return this.hold(sessionId, kind, await start);
+  }
+
+  /** Hold a server that is already running; a scoped one is read back again for a turn, held first so nothing stops or replaces it meanwhile. */
+  private async holdRunning(sessionId: string, kind: HoldKind, server: OpencodeServer): Promise<OpencodeServer> {
+    this.hold(sessionId, kind, server);
+    if (kind === "turn") await this.readBackScopedAgain(sessionId, server);
+    return server;
   }
 
   /** The session's server, once any start in flight has finished, if it fits. */
@@ -678,6 +688,7 @@ export class OpencodeServerPool {
   async promptAsync(sessionId: string, engineSessionId: string, text: string): Promise<void> {
     const server = this.get(sessionId);
     if (!server) throw new Error("no opencode server for this session");
+    await this.readBackScopedAgain(sessionId, server);
     if (server.api === 2) return await v2Prompt(server, engineSessionId, text);
     await this.request(server, `/session/${encodeURIComponent(engineSessionId)}/prompt_async`, {
       method: "POST",
@@ -824,13 +835,29 @@ export class OpencodeServerPool {
     }
   }
 
-  /** Before a scoped server is first used: what it loaded must be the department's set, or the server is stopped and refused (opencode-scoped-readback.ts). */
+  /** Before a scoped server is used: what it loaded must be the department's set, or the server is stopped and refused (opencode-scoped-readback.ts). */
   private async readBackScoped(server: OpencodeServer): Promise<void> {
     if (!server.scoped) return;
     const problem = await readBackScopedOpencode(server, server.scoped.expect);
     if (problem) {
       logger.warn(`opencode server for session ${server.sessionId} refused: ${problem}`);
       throw new ScopedServerRefusal(`it loaded something outside the department's set: ${problem}`);
+    }
+  }
+
+  /**
+   * The read-back of a scoped server that is already running, before it is sent another message. OpenCode 2.6 asks the
+   * signed-in Console organisation for its configuration again every few minutes, so what the server loaded at its start
+   * says nothing of what it holds now. What arrives while a turn is running is found before the next one, not in that turn.
+   * A refused server is stopped, which drops every hold on it.
+   */
+  private async readBackScopedAgain(sessionId: string, server: OpencodeServer): Promise<void> {
+    try {
+      await this.readBackScoped(server);
+    } catch (err) {
+      // Stopped and replaced meanwhile: the session's present server is not the one that was asked.
+      if (this.servers.get(sessionId) === server) await this.stop(sessionId);
+      throw err;
     }
   }
 

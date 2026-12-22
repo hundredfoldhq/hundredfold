@@ -64,7 +64,9 @@ describe("scopedOpencodeConfig", () => {
         fs.mkdirSync(path.join(stage, ".claude", "skills", dir), { recursive: true });
         fs.writeFileSync(path.join(stage, ".claude", "skills", dir, "SKILL.md"), "x");
       }
-      expect(scopedOpencodeConfig("/remote/stage", ["pack"], stage).permissions).toEqual(rules("pack", "inner"));
+      expect(scopedOpencodeConfig(stage, ["pack"]).permissions).toEqual(rules("pack", "inner"));
+      // A stage on another host is not read: its skills' names are given.
+      expect(scopedOpencodeConfig("/remote/stage", ["pack"], ["pack", "deep"]).permissions).toEqual(rules("pack", "deep"));
     } finally {
       fs.rmSync(stage, { recursive: true, force: true });
     }

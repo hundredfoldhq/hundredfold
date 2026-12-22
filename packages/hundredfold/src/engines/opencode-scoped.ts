@@ -18,8 +18,8 @@ import { scopedOpencodePlatformProblem } from "../shared/scoped-engines.js";
  *    never by discovery (`scopedOpencodeConfig`);
  *  - starts with discovery switched off, a config home that holds nothing of the operator's opencode
  *    configuration, and an empty opencode home (`scopedOpencodeEnv`, `ensureScopedOpencodeDirs`);
- *  - is read back before its first prompt, and refused if it loaded anything outside the department's
- *    set (opencode-scoped-readback.ts).
+ *  - is read back before each message it is sent, and refused if it loaded anything outside the
+ *    department's set (opencode-scoped-readback.ts).
  *
  * The switches are an environment of the loader's own, not a boundary Hundredfold owns, which is why the
  * read-back exists; what it cannot read rests on the version floor below.
@@ -86,15 +86,16 @@ function skillNamesUnder(dir: string, depth = 4): string[] {
 
 /**
  * The stage directory's `CLAUDE.md` and skills folder, named for `instructions` and `skills` in the staged config, and
- * the rules that keep every other skill from the model. The read-back runs once, before the first prompt, and 2.6 takes
- * skills that arrive later (from an MCP server, or the signed-in organisation); a rule holds whenever they arrive.
- * `localStageDir` is where the stage's files can be read from here, for a stage that is on another host.
+ * the rules that keep every other skill from the model. The read-back runs between messages, and 2.6 takes skills whenever
+ * they arrive (from an MCP server, or the signed-in organisation); a rule holds in the middle of a turn too.
+ * `stagedSkills` is every skill name the stage holds, for a stage on another host; one here is read.
  */
-export function scopedOpencodeConfig(realStageDir: string, allowedSkills: readonly string[], localStageDir: string = realStageDir): ScopedOpencodeConfig {
-  const names = new Set([
-    ...SCOPED_OPENCODE_BUILTIN_SKILLS,
-    ...allowedSkills.flatMap((name) => [name, ...skillNamesUnder(path.join(localStageDir, ".claude", "skills", name))]),
-  ]);
+export function scopedOpencodeConfig(
+  realStageDir: string,
+  allowedSkills: readonly string[],
+  stagedSkills: readonly string[] = allowedSkills.flatMap((name) => skillNamesUnder(path.join(realStageDir, ".claude", "skills", name))),
+): ScopedOpencodeConfig {
+  const names = new Set([...SCOPED_OPENCODE_BUILTIN_SKILLS, ...allowedSkills, ...stagedSkills]);
   return {
     instructions: [path.join(realStageDir, "CLAUDE.md")],
     ...(allowedSkills.length > 0 ? { skills: [path.join(realStageDir, ".claude", "skills")] } : {}),

@@ -162,6 +162,42 @@ describe.skipIf(process.platform === "win32")("a department-scoped opencode turn
     expect(pool.hasServer("scoped-1")).toBe(false);
   });
 
+  it("is refused on a server it already ran on, before the message is posted, once a signed-in organisation's configuration has arrived", async () => {
+    const late = path.join(tmp(), "late.json");
+    const { bin, log } = fakeBin({ FAKE_V2_LATE_CONFIG: late });
+    const { engine, pool } = engineOn();
+    const first = await engine.run(turn(bin));
+    expect(first.error).toBeUndefined();
+    const server = pool.get("scoped-1")!;
+
+    // The whole of what 2.6 lists for an organisation that has only instructions.
+    fs.writeFileSync(late, JSON.stringify([{ type: "document", info: {} }]));
+    const second = await engine.run(turn(bin, { prompt: "and again", resumeSessionId: first.sessionId }));
+    expect(second.error).toMatch(/cannot start a turn: .*outside the department's set: it loaded configuration from \{"type":"document","info":\{\}\}/);
+    expect(server.exited).toBe(true);
+    expect(pool.hasServer("scoped-1")).toBe(false);
+    expect(verbs(log)).not.toContain("run");
+    expect(verbs(log).filter((verb) => verb === "serve")).toHaveLength(1);
+
+    // Its hold went with the server: once the organisation is gone the next turn runs, on a server of its own.
+    fs.rmSync(late);
+    const third = await engine.run(turn(bin, { prompt: "once more" }));
+    expect(third.error).toBeUndefined();
+    expect(third.result).toContain("once more");
+  });
+
+  it("keeps running when an MCP server the department has offers a skill after the first turn", async () => {
+    const late = path.join(tmp(), "late.json");
+    const { bin } = fakeBin({ FAKE_V2_LATE_SKILLS: late });
+    const { engine, pool } = engineOn();
+    const first = await engine.run(turn(bin));
+    const server = pool.get("scoped-1");
+    fs.writeFileSync(late, JSON.stringify([{ id: "hundredfold:late", path: "skill://late/SKILL.md" }]));
+    const second = await engine.run(turn(bin, { prompt: "and again", resumeSessionId: first.sessionId }));
+    expect(second.error).toBeUndefined();
+    expect(pool.get("scoped-1")).toBe(server);
+  });
+
   it("is refused, not run plain, when its server would not start at all", async () => {
     const { bin, log } = fakeBin({ FAKE_V2_SERVE_FAIL: "1" });
     const result = await engineOn().engine.run(turn(bin));

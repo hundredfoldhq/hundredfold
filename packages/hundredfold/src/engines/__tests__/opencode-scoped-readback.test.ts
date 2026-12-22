@@ -67,11 +67,16 @@ describe("scopedReadbackViolations", () => {
   it("accepts the built-ins as 2.6 names them, and nothing else under that scheme", () => {
     const builtin = (id: string, at = id) => ({ id, path: `skill://${at}/SKILL.md` });
     expect(violations({ skills: [builtin("opencode"), builtin("report"), builtin("browser")] })).toEqual([]);
-    const out = violations({ skills: [builtin("deploy"), builtin("report", "elsewhere"), { id: "opencode", path: "skill://opencode/OTHER.md" }, builtin("crm:browser")] });
+    const out = violations({ skills: [builtin("deploy"), builtin("report", "elsewhere"), { id: "opencode", path: "skill://opencode/OTHER.md" }, builtin("wiki:browser")] });
     expect(out).toHaveLength(4);
-    expect(out[3]).toContain('the skill "crm:browser" from skill://crm:browser/SKILL.md, which the department does not list');
+    expect(out[3]).toContain('the skill "wiki:browser" from skill://wiki:browser/SKILL.md, which the department does not list');
     expect(out[0]).toContain('built-in skill "deploy"');
     expect(out[1]).toContain("skill://elsewhere/SKILL.md, which the department does not list");
+  });
+
+  it("lets a skill of an MCP server the department has stand, since the staged rules deny it, but not a file that only takes such a name", () => {
+    expect(violations({ skills: [{ id: "crm:late", path: "skill://late/SKILL.md" }] })).toEqual([]);
+    expect(violations({ skills: [{ id: "crm:late", path: "/home/u/.claude/skills/late/SKILL.md" }, { id: "crm", path: "skill://crm-notes/SKILL.md" }] })).toHaveLength(2);
   });
 
   it("names a skill whose folder in the stage is a link to somewhere else", () => {

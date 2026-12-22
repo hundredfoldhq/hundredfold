@@ -8,16 +8,18 @@ import { SCOPED_OPENCODE_BUILTIN_SKILLS } from "./opencode-scoped.js";
 /**
  * The read-back of a department-scoped opencode server (the analogue of the held sessions' read-back in
  * opencode-held.ts). A switch in the loader's environment and a config file are not a boundary Hundredfold owns, so before
- * a scoped server is first used the gateway asks it what it loaded and refuses it, failing closed, when anything is outside
+ * each message to a scoped server the gateway asks it what it loaded and refuses it, failing closed, when anything is outside
  * the department's set. An answer that cannot be read is a refusal too.
  *
  * Read back (routes of OpenCode 2.0.32 and 2.6.6):
  *  - `GET /api/mcp`: the MCP servers it knows, which must all be in the staged set;
- *  - `GET /api/skill`: every skill, which must be one of the department's staged skills (by folder and by path) or one of
- *    those built into the binary;
+ *  - `GET /api/skill`: every skill, which must be one of the department's staged skills (by folder and by path), one of
+ *    those built into the binary, or one an MCP server of the staged set offers (2.6 takes those whenever the server
+ *    answers; the staged rules deny them to the model, see `scopedOpencodeConfig`);
  *  - `GET /api/config`: every configuration source it loaded (a document or a folder), which must be the staged file, the
  *    session's empty config folder or Hundredfold's inline deny rules, so nothing from the system folder, the operator's
- *    config home or any ancestor of the stage directory loaded;
+ *    config home, any ancestor of the stage directory or (2.6) the signed-in Console organisation loaded. An organisation
+ *    is listed as a document with no path, an empty one too, so its instructions, which no route reports, are seen by it;
  *  - `GET /api/plugin`: every plugin that is not built in, which must be one Hundredfold staged.
  *
  * Not readable (the server has no route for it): the instruction files it put in the model's prompt. They rest on the
@@ -90,9 +92,13 @@ function stagedSkillFolder(skillsDir: string, file: string, resolve: (file: stri
   return path.relative(skillsDir, file).split(path.sep)[0];
 }
 
+/** A skill offered by an MCP server the department has: `server:name`, at a URI of the server's and not at a file. */
+const isAllowedMcpSkill = (file: string, id: string, expect: ScopedReadbackExpectation): boolean => file.startsWith("skill://") && expect.mcp.some((server) => id.startsWith(`${server}:`));
+
 function skillViolation(entry: Record<string, unknown>, expect: ScopedReadbackExpectation): string | undefined {
   const id = str(entry.id) ?? str(entry.name) ?? "(unnamed)";
   const file = str(entry.path) ?? "";
+  if (isAllowedMcpSkill(file, id, expect)) return undefined;
   if (isBuiltinSkillPath(file, id)) {
     return SCOPED_OPENCODE_BUILTIN_SKILLS.includes(id) ? undefined : `it loaded the built-in skill "${id}", which is not one of opencode's own`;
   }
