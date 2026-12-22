@@ -33,7 +33,8 @@ Starts the gateway in this terminal and opens the app. If it is already running,
 
 | Option | What it does |
 |---|---|
-| `--daemon` | Run in the background |
+| `--daemon` | Run in the background. The command returns once the app answers |
+| `--no-wait` | With `--daemon`, return at once instead |
 | `-p, --port <port>` | Use this port for now, without saving it |
 | `--take-port` | Stop whatever is using the port, even another instance |
 
@@ -102,6 +103,11 @@ See [Backups](backups.md).
 
 All of them take `--json`.
 
+### `hundredfold create <name>`
+
+Makes another instance, starts it and adds it to the list. `-p, --port <port>` sets its port. Without it, the instance gets the first
+free port from 7777 up.
+
 ### `hundredfold list`
 
 Lists the instances on this machine, with their ports and whether they are running.
@@ -114,7 +120,7 @@ Takes an instance off the list. `--force` also **deletes its home**, without ask
 
 Stops an instance and **deletes it with all its data**, after you type its name. Without a name, it lets you choose.
 
-See [Several instances](instances.md) for all three.
+See [Several instances](instances.md) for all four.
 
 ### `hundredfold migrate`
 
