@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { createHomeArchive } from "../archive.js";
 import { resolveArchiveCodec } from "../codec.js";
-import { describeFile, writeManifest } from "../manifest.js";
+import { describeFile, readManifest, writeManifest } from "../manifest.js";
 import { restoreSnapshot } from "../restore.js";
 import { createSnapshot } from "../snapshot.js";
 import { makeHome } from "./fixture.js";
@@ -83,6 +83,16 @@ describe("restoring over a home", () => {
     await restoreSnapshot({ snapshot: taken, home, force: true });
 
     for (const suffix of ["-wal", "-shm", "-journal"]) expect(fs.existsSync(file + suffix), suffix).toBe(false);
+  });
+
+  it("refuses a database path that leaves the home, before removing anything", async () => {
+    const home = makeHome(root, "alpha");
+    const taken = await snapshot(home);
+    const manifest = readManifest(taken);
+    writeManifest(taken, { ...manifest, schemaVersion: 2, databases: ["../outside.db"] });
+
+    await expect(restoreSnapshot({ snapshot: taken, home, force: true })).rejects.toThrow("outside the home");
+    expect(read(path.join(home, "config.yaml"))).toBe("port: 7901\n");
   });
 
   it.skipIf(!POSIX_MODES_SUPPORTED)("writes through a folder that has been moved away and linked", async () => {

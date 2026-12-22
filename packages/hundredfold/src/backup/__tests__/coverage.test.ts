@@ -151,6 +151,7 @@ describe("databases outside the registry", () => {
     try {
       const { report, restored } = await roundTrip(home);
 
+      expect(readManifest(report.path)).toMatchObject({ schemaVersion: 2 });
       expect(readManifest(report.path).databases?.sort()).toEqual(names);
       for (const name of names) {
         expect(fs.existsSync(path.join(restored, `${name}-wal`)), name).toBe(false);

@@ -55,8 +55,8 @@ function archiveArgv(root: string, content: ArchiveContent): string[] {
 }
 
 /** tar's messages in English, so they can be read, without changing how it reads file names. */
-function tarEnvironment(): NodeJS.ProcessEnv {
-  const { LC_ALL, ...rest } = process.env;
+function tarEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const { LC_ALL, ...rest } = env;
   return { ...rest, ...(LC_ALL ? { LC_CTYPE: LC_ALL } : {}), LC_MESSAGES: "C", LANGUAGE: "" };
 }
 
@@ -259,7 +259,7 @@ export async function createHomeArchive(
  * rather than replace the link.
  */
 function extractArgv(home: string): string[] {
-  const gnu = spawnSync(resolveBin("tar"), ["--version"], { encoding: "utf8" }).stdout?.includes("GNU tar");
+  const gnu = spawnSync(resolveBin("tar"), ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).stdout?.includes("GNU tar");
   return ["-x", "-p", ...(gnu ? ["--keep-directory-symlink"] : []), "-f", "-", "-C", home];
 }
 

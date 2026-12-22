@@ -53,17 +53,23 @@ function assertHomeIsWritable(home: string, force: boolean): void {
  * sidecars found beside it, which belong to the file being written over.
  */
 function clearForRestore(home: string, databases: readonly string[]): void {
+  const targets = databases.map((database) => databaseWithin(home, database));
   for (const [entry, rule] of Object.entries(SAVED)) {
     if (rule.replacedOnRestore) fs.rmSync(path.join(home, entry), { recursive: true, force: true });
   }
   for (const name of REGISTRY_FILES) {
     fs.rmSync(path.join(home, "sessions", name), { force: true });
   }
-  for (const database of databases) {
-    const target = path.resolve(home, database);
-    if (!target.startsWith(`${path.resolve(home)}${path.sep}`)) throw new Error(`the snapshot names a database outside the home: ${database}`);
+  for (const target of targets) {
     for (const suffix of SQLITE_SIDECARS) fs.rmSync(target + suffix, { force: true });
   }
+}
+
+/** Checked before anything is removed: the manifest is not covered by its own checksums. */
+function databaseWithin(home: string, database: string): string {
+  const target = path.resolve(home, database);
+  if (!target.startsWith(`${path.resolve(home)}${path.sep}`)) throw new Error(`the snapshot names a database outside the home: ${database}`);
+  return target;
 }
 
 /**

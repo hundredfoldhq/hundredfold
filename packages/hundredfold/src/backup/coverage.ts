@@ -79,7 +79,7 @@ const PAIRING_CHALLENGE_PREFIX = "pair-challenge-";
 export const BULK_NAMES: readonly string[] = ["node_modules", "tmp", ".git", ".venv", "__pycache__"];
 
 /** `sessions/` holds the registry, copied on its own, and one folder per session that has engine files. */
-const SESSION_FILES = /^(registry\.db(-wal|-shm|\.version)?|restart-interrupted\.jsonl|backups)$/;
+const SESSION_FILES = /^(registry\.db(-wal|-shm|-journal|\.version)?|restart-interrupted\.jsonl|backups)$/;
 /** The only engine conversation kept inside the home. */
 const SESSION_SAVED = "pi-session";
 

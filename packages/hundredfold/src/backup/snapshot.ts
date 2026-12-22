@@ -76,7 +76,7 @@ async function writeSnapshotInto(
   }
 
   const manifest: BackupManifest = {
-    schemaVersion: 1,
+    schemaVersion: databases.length > 0 ? 2 : 1,
     instance: target.name,
     home: target.home,
     createdAt: createdAt.toISOString(),

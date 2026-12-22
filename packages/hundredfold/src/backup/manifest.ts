@@ -12,7 +12,8 @@ export interface BackupManifestFile {
 }
 
 export interface BackupManifest {
-  schemaVersion: 1;
+  /** 2 when there are databases beside the home archive, so a build that would skip them refuses instead. */
+  schemaVersion: 1 | 2;
   instance: string;
   home: string;
   createdAt: string;
@@ -54,7 +55,7 @@ export function writeManifest(directory: string, manifest: BackupManifest): void
 
 export function readManifest(directory: string): BackupManifest {
   const parsed = JSON.parse(fs.readFileSync(path.join(directory, MANIFEST_FILE), "utf8")) as BackupManifest;
-  if (parsed.schemaVersion !== 1) throw new Error(`unsupported backup manifest version ${String(parsed.schemaVersion)}`);
+  if (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2) throw new Error(`unsupported backup manifest version ${String(parsed.schemaVersion)}`);
   if (!Array.isArray(parsed.files) || parsed.files.length === 0) throw new Error("backup manifest records no files");
   return parsed;
 }
