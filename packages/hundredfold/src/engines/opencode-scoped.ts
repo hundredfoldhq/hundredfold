@@ -25,11 +25,11 @@ import { scopedOpencodePlatformProblem } from "../shared/scoped-engines.js";
  * read-back exists; what it cannot read rests on the version floor below.
  */
 
-/** The OpenCode 2 release the confinement was verified on: its loader's discovery rules and switches. */
+/** The oldest OpenCode 2 release the confinement was verified on: its loader's discovery rules and switches. Also checked on 2.6.6. */
 export const SCOPED_OPENCODE_MIN_VERSION = "2.0.32";
 
-/** The skills OpenCode 2.0.32 ships inside itself (their path starts with `/builtin/`). They are not the company's. */
-export const SCOPED_OPENCODE_BUILTIN_SKILLS: readonly string[] = ["opencode", "report"];
+/** The skills OpenCode ships inside itself: two on 2.0.32, and `browser` as well on 2.6.6. They are not the company's. */
+export const SCOPED_OPENCODE_BUILTIN_SKILLS: readonly string[] = ["opencode", "report", "browser"];
 
 /** Why a binary of this version may not serve a department-scoped session, or undefined when it may. */
 export function scopedOpencodeVersionProblem(version: string | undefined): string | undefined {

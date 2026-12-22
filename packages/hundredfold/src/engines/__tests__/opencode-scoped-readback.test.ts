@@ -64,6 +64,15 @@ describe("scopedReadbackViolations", () => {
     expect(out.join("\n")).toContain('"escape"');
   });
 
+  it("accepts the built-ins as 2.6 names them, and nothing else under that scheme", () => {
+    const builtin = (id: string, at = id) => ({ id, path: `skill://${at}/SKILL.md` });
+    expect(violations({ skills: [builtin("opencode"), builtin("report"), builtin("browser")] })).toEqual([]);
+    const out = violations({ skills: [builtin("deploy"), builtin("report", "elsewhere"), { id: "opencode", path: "skill://opencode/OTHER.md" }] });
+    expect(out).toHaveLength(3);
+    expect(out[0]).toContain('built-in skill "deploy"');
+    expect(out[1]).toContain("skill://elsewhere/SKILL.md, which the department does not list");
+  });
+
   it("names a skill whose folder in the stage is a link to somewhere else", () => {
     const stage = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "readback-link-")));
     try {

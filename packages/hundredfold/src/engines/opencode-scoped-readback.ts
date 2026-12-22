@@ -14,7 +14,7 @@ import { SCOPED_OPENCODE_BUILTIN_SKILLS } from "./opencode-scoped.js";
  * Read back (OpenCode 2.0.32 routes):
  *  - `GET /api/mcp`: the MCP servers it knows, which must all be in the staged set;
  *  - `GET /api/skill`: every skill, which must be one of the department's staged skills (by folder and by path) or one of
- *    the two built into the binary;
+ *    those built into the binary;
  *  - `GET /api/config`: every configuration source it loaded (a document or a folder), which must be the staged file, the
  *    session's empty config folder or Hundredfold's inline deny rules, so nothing from the system folder, the operator's
  *    config home or any ancestor of the stage directory loaded;
@@ -53,7 +53,8 @@ export interface ScopedReadback {
   plugins: unknown;
 }
 
-const BUILTIN_SKILL_PATH = "/builtin/";
+/** Where a built-in skill says it is: under `/builtin/` on 2.0.32, and at `skill://<id>/SKILL.md` on 2.6.6. */
+const isBuiltinSkillPath = (file: string, id: string): boolean => file.startsWith("/builtin/") || file === `skill://${id}/SKILL.md`;
 
 function entries(body: unknown): Array<Record<string, unknown>> | undefined {
   return Array.isArray(body) ? body.map((entry) => record(entry) ?? {}) : undefined;
@@ -91,8 +92,8 @@ function stagedSkillFolder(skillsDir: string, file: string, resolve: (file: stri
 function skillViolation(entry: Record<string, unknown>, expect: ScopedReadbackExpectation): string | undefined {
   const id = str(entry.id) ?? str(entry.name) ?? "(unnamed)";
   const file = str(entry.path) ?? "";
-  if (file.startsWith(BUILTIN_SKILL_PATH)) {
-    return SCOPED_OPENCODE_BUILTIN_SKILLS.includes(id) ? undefined : `it loaded the built-in skill "${id}", which is not one of opencode's two`;
+  if (isBuiltinSkillPath(file, id)) {
+    return SCOPED_OPENCODE_BUILTIN_SKILLS.includes(id) ? undefined : `it loaded the built-in skill "${id}", which is not one of opencode's own`;
   }
   const folder = stagedSkillFolder(expect.skillsDir, file, expect.resolvePath);
   return folder !== undefined && expect.skills.includes(folder) ? undefined : `it loaded the skill "${id}" from ${file || "an unknown place"}, which the department does not list`;

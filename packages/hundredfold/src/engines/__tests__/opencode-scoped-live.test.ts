@@ -9,7 +9,7 @@ import type { ResolvedMcpConfig } from "../../shared/types.js";
 import type { OpencodeAccountStaging } from "../opencode-accounts.js";
 import { OpencodeServerPool, ScopedServerRefusal, type OpencodeServer, type OpencodeServerSpec } from "../opencode-server.js";
 import { PtyLifecycleManager } from "../pty-lifecycle.js";
-import { removeScopedOpencodeDirs } from "../opencode-scoped.js";
+import { removeScopedOpencodeDirs, SCOPED_OPENCODE_BUILTIN_SKILLS } from "../opencode-scoped.js";
 import { confinedScopedMcp } from "../opencode-scoped-session.js";
 import { record } from "../opencode-v2-events.js";
 import { v2Request } from "../opencode-v2-api.js";
@@ -198,8 +198,9 @@ describe.skipIf(!RUN || process.platform === "win32")("a department-scoped openc
     const farm = server.scoped!.dirs.configHome;
     note(`scoped server, read back: skills=${JSON.stringify(skills)} mcp=${JSON.stringify(mcpNames)}`);
     note(`scoped server, config sources: ${JSON.stringify(rawConfig).replaceAll(root, "<root>").replaceAll(path.dirname(farm), "<session dir>")}`);
-    // API: skills are the department's and opencode's two built-ins.
-    expect([...skills].sort()).toEqual([SKILLS.allowed, "opencode", "report"].sort());
+    // API: skills are the department's and opencode's built-ins (two on 2.0.32, three on 2.6.6).
+    expect(skills).toEqual(expect.arrayContaining([SKILLS.allowed, "opencode", "report"]));
+    expect(skills.filter((name) => name !== SKILLS.allowed && !SCOPED_OPENCODE_BUILTIN_SKILLS.includes(name!))).toEqual([]);
     // API: MCP is the confined set (the company server in the spec was dropped, so was every discovered one).
     expect(mcpNames).toEqual(["hundredfold"]);
     // API: configuration sources are the staged file and the empty config folder, nothing above the stage, in the config home or the system folder.
