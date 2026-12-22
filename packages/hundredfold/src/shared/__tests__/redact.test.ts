@@ -765,6 +765,7 @@ describe("an option and its value as separate items of a list", () => {
     "and nothing where the option has no value": [
       '["x","--password"]', '["x","--password"],"keep"', '["x","--password","","keep"]', '["x","--password","--host","keep"]', '["x","--password","--host=keep"]',
       '["x","--password","-v","keep"]', "['x', '--password', '--host', 'keep']", '["--password-file","keep"]', '["--max-tokens","keep"]', '"--password" "keep"',
+      '{"flag":"--password","keep":"keep"}', '{"flag": "--password", "keep" : "keep"}', "{'flag': '--password', 'keep': 'keep'}",
       '@click.option("--password", "keep", help="keep")', '["--password",5,"keep"]', '["--password",["keep"]]',
     ].flatMap((list): Array<[string, string]> => [[list, list], [encoded({ cmd: list }, 0), encoded({ cmd: list }, 0)]]),
   };
@@ -812,6 +813,12 @@ describe("what stands around a quoted value inside another string", () => {
       const wraps = [(value: string) => encoded({ out: text(value), k: "keep" }, 0), (value: string) => encoded({ out: text(value), k: "keep" }, 1), (value: string) => `{'out': ${printed(text(value))}, 'k': 'keep'}`];
       return wraps.map((wrap) => [wrap("two fixture-leak"), wrap("[REDACTED]")]);
     })),
+    "takes a value of several lines whole": ['export API_TOKEN="V" && run keep', 'x --password="V" keep', 'run -e "API_TOKEN=V" keep'].flatMap((command) =>
+      ["-----a\nfixture-leak z", "one\ntwo\nfixture-leak"].map((value): [string, string] => {
+        const out = (shown: string) => `{'out': ${printed(shown)}, 'k': 'keep'}`;
+        // An option's plain value goes with its quotes.
+        return [out(command.replace("V", value)), out(command.replace("V", "[REDACTED]").replace('--password="[REDACTED]"', "--password=[REDACTED]"))];
+      })),
     "does not take an unclosed value into the next record": [
       [`{'out': ${printed(JSON.stringify({ out: `${JSON.stringify({ cmd: 'API_TOKEN="fixture-leak and' })}\n${JSON.stringify({ k: 'keep "x"' })}` }))}}`,
         `{'out': ${printed(JSON.stringify({ out: `${JSON.stringify({ cmd: "API_TOKEN=[REDACTED] and" })}\n${JSON.stringify({ k: 'keep "x"' })}` }))}}`],

@@ -242,8 +242,8 @@ function innermostLevel(around: readonly string[]): number {
 /** Whether `token` is a line break of a string further out than the one that the run `opening` started is in, so the run cannot go past it. */
 function endsOuterLine(text: string, token: Quote, opening: Quote, around: readonly string[]): boolean {
   if (!isWrittenBreak(text, token)) return false;
-  // A `"` is escaped once deeper than the string it stands in.
-  const holder = opening.quote === '"' ? (quoteLevel(opening.backslashes, around) - 1) / 2 : innermostLevel(around);
+  // A `"` is escaped once deeper than the string it stands in. One not escaped stands in the printed string itself, or in none.
+  const holder = opening.quote === '"' ? Math.floor((quoteLevel(opening.backslashes, around) - 1) / 2) : innermostLevel(around);
   return breakLevel(token.backslashes, around) < holder;
 }
 
@@ -677,6 +677,8 @@ const SPLICED_OPTION_ITEM = new RegExp(`('\\\\+''|'\\\\*"'\\\\*"')${SECRET_OPTIO
 const OPTION_ITEM = /^(?:--[a-z][\w-]*(?:=.*)?|-[a-z]{1,3})$/i;
 /** A call that names the option as its first argument defines or looks it up: `option("--token", "help text")`. */
 const BEFORE_DEFINED_OPTION = /\w\(\s{0,4}\\*$/;
+/** What follows an item that is the key of the next pair, no value: `{"flag": "--token", "about": "..."}`. */
+const AFTER_KEY = /^[\\"']+\s*:/;
 
 /** The item after every such option, in a list written in JSON or in code. */
 function optionItemSpans(text: string, outer: readonly string[]): Span[] {
@@ -687,7 +689,7 @@ function optionItemSpans(text: string, outer: readonly string[]): Span[] {
     for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
       const from = m.index + m[0].length;
       const to = BEFORE_DEFINED_OPTION.test(text.slice(Math.max(0, m.index - 16), m.index)) ? from : valueEnd(m, from);
-      const hasValue = to > from && !OPTION_ITEM.test(text.slice(from, Math.min(to, from + 100)));
+      const hasValue = to > from && !OPTION_ITEM.test(text.slice(from, Math.min(to, from + 100))) && !AFTER_KEY.test(text.slice(to, to + 32));
       if (hasValue) spans.push([from, to]);
       // An item that is no value can be a secret's option itself, so it is read again from its quote.
       pattern.lastIndex = hasValue ? to : from - (m[3] ?? m[1]).length;
