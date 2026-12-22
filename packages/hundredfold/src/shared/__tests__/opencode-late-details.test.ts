@@ -15,6 +15,7 @@ type Answer = () => OpencodeDiscovery | Promise<OpencodeDiscovery>;
 const discoveries: Answer[] = [];
 /** What a run answers once the test's own answers are used up: nothing. */
 const NOTHING: Answer = () => ({ models: [], detailed: false });
+vi.mock("../opencode-default-model.js", () => ({ readOpencodeDefaultModel: async () => undefined }));
 vi.mock("../opencode-discovery.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../opencode-discovery.js")>()),
   discoverOpencodeModels: vi.fn(async () => (discoveries.shift() ?? NOTHING)()),
