@@ -182,6 +182,22 @@ describe("quick fixes", () => {
     expect(spans(await blocksOf(id))).toEqual(["04 11:00-17:00"]);
   });
 
+  it.each<[string, Record<string, unknown>]>([
+    ["repeats", { repeat: { freq: "weekly" } }],
+    ["lasts whole days", { allDay: true, start: MONDAY, end: MONDAY }],
+  ])("leaves alone a block that %s by the time its fix is applied", async (_change, patch) => {
+    const { busy } = await expectStatus(call("POST", "/api/calendar/busy", { title: "Lunch", start: at(MONDAY, "12:00"), end: at(MONDAY, "14:00") }), 201);
+    const id = await planned("squeezed", { estimateMin: 480 }, { dueAt: at(MONDAY, "17:30") });
+    const offered = (await fixesOf(id)).fixes.find((fix: { busyId?: string }) => fix.busyId === busy.id);
+    expect(offered).toMatchObject({ kind: "free_block" });
+    await expectStatus(call("PATCH", `/api/calendar/busy/${busy.id}`, patch), 200);
+    const before = db.prepare("SELECT * FROM calendar_busy_blocks WHERE id = ?").get(busy.id);
+
+    const refused = await call("POST", `/api/work-items/${id}/deadline-fixes`, { kind: "free_block", busyId: busy.id });
+    expect(refused).toMatchObject({ status: 409, body: { code: "calendar_fix_not_offered", error: expect.stringContaining("left alone") } });
+    expect(db.prepare("SELECT * FROM calendar_busy_blocks WHERE id = ?").get(busy.id)).toEqual(before);
+  });
+
   it("moves a deadline to a whole day the start time falls on, and not to one before it", async () => {
     const id = await planned("same day", { estimateMin: 60 }, { startAt: at("2027-01-05", "09:00"), dueAt: at("2027-01-07", "17:00") });
     const move = (dueAt: string) => call("POST", `/api/work-items/${id}/deadline-fixes`, { kind: "move_deadline", dueAt });

@@ -251,6 +251,15 @@ const inSandboxDb = (write) => {
   try { return write(db) } finally { db.close() }
 }
 
+/** A member's runs wait for the check of their engine's version, which a stand-in engine cannot sit: it is recorded as passed. */
+async function passEngineCheck() {
+  process.env.HUNDREDFOLD_HOME = home
+  const built = (file) => import(pathToFileURL(path.join(repo, 'packages/hundredfold/dist/src', file)).href)
+  const [{ readEngineVersion }, { writeGate }] = await Promise.all([built('engines/engine-version.js'), built('sessions/held/version-gate.js')])
+  const { engines } = requireFrom('js-yaml').load(fs.readFileSync(path.join(home, 'config.yaml'), 'utf8'))
+  writeGate('claude', readEngineVersion('claude', engines.claude.bin), 'passed')
+}
+
 /** A session to act as the sandbox's employee with. */
 const employeeSession = () => inSandboxDb((db) => {
   const { id } = db.prepare("SELECT id FROM sessions WHERE title LIKE '%Design pass'").get()
@@ -431,6 +440,7 @@ async function seedWorld() {
   const blocks = await todaysBlocks(call, ids)
   await until('the plan', async () => (await calendarOf(call)).blocks.some((block) => block.source === 'placer'))
   const runs = { ...pastRuns(ids), applied: await appliedRun(call, ids) }
+  await passEngineCheck()
   const people = await members(call, baseUrl)
   const shared = await memberStates(call, baseUrl, people)
   const all = await onPrivateBoards(call, boards, people)

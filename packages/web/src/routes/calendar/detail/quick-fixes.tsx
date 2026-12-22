@@ -32,7 +32,11 @@ function useFixes(todoId: string) {
       qc.setQueryData(fixesKey(todoId), now)
       setResult(`Applied. Now: ${now.deadlineState ? DEADLINE_STATE[now.deadlineState] : "no deadline"}`)
     },
-    onError: (cause) => setResult(writeError(cause)),
+    onError: (cause) => {
+      setResult(writeError(cause))
+      // Refused: what the list offers may no longer be so. The Todo's own refresh below does not reach it.
+      void qc.invalidateQueries({ queryKey: fixesKey(todoId) })
+    },
     onSettled: () => invalidateTodoCaches(qc, todoId),
   })
   return { read, apply, result }

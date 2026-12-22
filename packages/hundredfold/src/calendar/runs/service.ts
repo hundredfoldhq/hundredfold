@@ -664,6 +664,8 @@ export class CalendarRuns {
     const run = this.openRun(sessionId);
     const db = initDb();
     const config = this.options.config();
+    // Turned off while the run was going: nothing on it is planned or moved.
+    if (!isPlaced(db, run.owner, config)) throw new CalendarError(409, "calendar_not_enabled", "The calendar has been turned off, so nothing was changed");
     const repair = this.options.repair();
     repair.flush(run.owner);
     const before = fingerprintOf(db, run.owner, config).fingerprint;

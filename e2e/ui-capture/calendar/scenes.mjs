@@ -80,7 +80,7 @@ const openDeadlines = async (page) => {
   await page.getByRole('button', { name: /^Show fewer deadlines/ }).first().waitFor()
   await settle(page)
 }
-const phoneWeek = (page) => phoneView(page, 'Week')
+const phoneAgenda = (page) => phoneView(page, 'Agenda')
 /** The line a repeat that starts Reading helper at half past nine draws on a day to come. */
 const startLine = (page) => page.getByRole('button', { name: /^Tidy the reading list, .*starts (Reading helper|at) .*09:30/ }).first().waitFor()
 const deadlineDay = async (page) => { await calendar(page); await goToDay(page, workday(2)); await page.getByRole('button', { name: /due.*Show the list$/ }).waitFor(); await settle(page) }
@@ -104,11 +104,11 @@ const VIEWS = [
   scene('tab-day', 'Day', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, 'Day'); await settle(page) } }),
   scene('tab-next-week', 'The week after', { at: ['desktop'], open: async (page) => { await calendar(page); await step(page, 'Next week'); await page.waitForTimeout(800); await settle(page) } }),
   scene('tab-lists', 'The lists beside the grid', { at: ['desktop'], open: async (page) => { await calendar(page); await toList(page, 'At risk') } }),
-  scene('phone-week', 'Phone: the whole week', { at: ['phone'], open: phoneWeek }),
+  scene('phone-agenda', 'Phone: the days to come as a list', { at: ['phone'], open: phoneAgenda }),
   // A repeat that starts an employee is a line on its day: with its Todo or without one yet, in the week, the month and on a phone.
   scene('starts-week', 'Week: a repeat that starts an agent is a line', { at: ['desktop'], time: '17:30', open: async (page) => { await calendar(page); await startLine(page); await settle(page) } }),
   scene('starts-month', 'Month: the same line', { at: ['desktop'], open: async (page) => { await calendar(page); await pickView(page, 'Month'); await page.getByTestId('month-grid').waitFor(); await page.getByTestId('month-line-work').filter({ hasText: 'Tidy the reading list' }).first().waitFor(); await settle(page) } }),
-  scene('starts-phone', 'Phone: the same line in the week\'s list', { at: ['phone'], open: async (page) => { await phoneWeek(page); await startLine(page); await settle(page) } }),
+  scene('starts-phone', 'Phone: the same line in the Agenda', { at: ['phone'], open: async (page) => { await phoneAgenda(page); await startLine(page); await settle(page) } }),
   scene('starts-phone-month', 'Phone: the month, and the day picked in it', { at: ['phone'], open: async (page) => { await phoneView(page, 'Month'); await page.getByTestId('small-month').waitFor() } }),
   scene('tab-week-deadlines', 'Week: the rest of a day\'s deadlines opened', { at: ['desktop'], open: async (page) => { await calendar(page); await openDeadlines(page) } }),
   scene('phone-deadlines', 'Phone: a day with more deadlines than it shows', { at: ['phone'], time: '17:30', open: deadlineDay }),
@@ -120,7 +120,7 @@ const VIEWS = [
   scene('phone-unscheduled', 'Phone: Unscheduled', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'Unscheduled') } }),
   scene('phone-repeating', 'Phone: Repeating', { at: ['phone'], root: DIALOG, open: async (page) => { await calendar(page); await toList(page, 'Repeating') } }),
   scene('rail', 'The rail: search at its head, and Calendar', { at: ['desktop'], url: '/', root: 'nav[aria-label=Primary]', floats: ['nav[aria-label=Primary] *'], open: async (page) => { await sidebar(page); await page.getByRole('button', { name: 'Search or run a command' }).hover(); await page.waitForTimeout(400) } }),
-  scene('search', 'Finding the calendar by search', { at: ['desktop'], url: '/', root: DIALOG, open: async (page) => { await page.getByRole('button', { name: 'Search or run a command' }).click(); await inDialog(page).waitFor(); await page.keyboard.type('calendar'); await inDialog(page).getByText('Calendar', { exact: true }).first().waitFor(); await page.waitForTimeout(600) } }),
+  scene('search', 'Finding the calendar by search', { at: ['desktop'], url: '/', root: DIALOG, open: async (page) => { await page.getByRole('button', { name: 'Search or run a command' }).click(); await inDialog(page).waitFor(); await inDialog(page).getByTestId('search-scope-pill').click(); await page.keyboard.type('calendar'); await inDialog(page).getByText('Calendar', { exact: true }).first().waitFor(); await page.waitForTimeout(600) } }),
   scene('sidebar', 'The sidebar beside the chat', { at: ['desktop'], url: '/', open: sidebar, root: 'aside[aria-label=Calendar]' }),
   scene('sidebar-lists', 'The sidebar: its lists', { at: ['desktop'], url: '/', root: 'aside[aria-label=Calendar]', open: async (page) => { await sidebar(page); for (const name of ['At risk', 'Unscheduled']) await page.getByRole('complementary', { name: 'Calendar' }).getByRole('button', { name: new RegExp(`^${name}`) }).click(); await page.waitForTimeout(500); await settle(page) } }),
 ]
@@ -424,6 +424,11 @@ const spending = answering('**/api/calendar/config*', (body) => ({
 
 const SETTINGS = [
   settings('settings', 'Settings → Calendar', section('Google Calendar'), { shows: 'Connected' }),
+  settings('settings-turn-off', 'Turning a calendar off: what stops', async (page) => {
+    await page.getByRole('button', { name: 'Turn calendar off' }).click()
+    await inDialog(page).waitFor()
+    await settle(page)
+  }, { root: DIALOG, shows: 'Nothing is deleted' }),
   settings('settings-rules', 'Events that become Todos', section('Events that become Todos')),
   settings('settings-time', 'Working time', section('Working time')),
   settings('settings-plan', 'Planning', section('Planning')),
