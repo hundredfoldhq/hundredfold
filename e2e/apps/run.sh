@@ -10,10 +10,10 @@
 #   HUNDREDFOLD_VERIFY_ARTIFACTS  where screenshots go
 set -euo pipefail
 
-# Nothing of the caller's own instance may reach the throwaway one.
-for name in $(compgen -e | grep -E '^(HUNDREDFOLD_(HOME|PORT|HOST|INSTANCE|GATEWAY_URL|GATEWAY_TOKEN|SESSION_ID|SESSION_CAPABILITY)$|JINN_|MARID_|CLAUDE)' || true); do unset "$name"; done
-
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+# Nothing of the caller's own instance may reach the throwaway one, nor an older build's names for it.
+for name in $(compgen -e | grep -E '^(HUNDREDFOLD_(HOME|PORT|HOST|INSTANCE|GATEWAY_URL|GATEWAY_TOKEN|SESSION_ID|SESSION_CAPABILITY)$|CLAUDE)' || true); do unset "$name"; done
+eval "$(node "$REPO/scripts/legacy-names.mjs" unset HOME PORT HOST INSTANCE GATEWAY_URL GATEWAY_TOKEN SESSION_ID SESSION_CAPABILITY)"
 PORT="${HUNDREDFOLD_APPS_PORT:-8431}"
 AUTH="${HUNDREDFOLD_APPS_AUTH:-on}"
 HELPER="$REPO/scripts/hundredfold-sandbox.sh"

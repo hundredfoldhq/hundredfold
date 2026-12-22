@@ -95,6 +95,15 @@ function chainTo(metafile: Metafile, target: string, entryKey: string): string[]
   return through ?? pathTo(metafile, target, entryKey) ?? [entryKey, target];
 }
 
+/** A chain through another file may not be the only way in: whether the entry's own import was cut cannot be told, so
+ *  it is named as well. */
+function alsoImported(metafile: Metafile, chain: string[]): string {
+  const entry = chain[0]!;
+  const target = chain[chain.length - 1]!;
+  if (chain.length === 2 || !metafile.inputs[entry]?.imports.some((edge) => edge.path === target)) return "";
+  return ` (${entry} imports it directly too: only its gateway code may use it there)`;
+}
+
 function reasonFor(specifier: string): string {
   if (specifier.startsWith(REMOVED_PREFIX)) return `reads \`${specifier.slice(REMOVED_PREFIX.length)}\`, which runs in the gateway and is not in the page`;
   if (SERVER_FILE.test(specifier)) return "is a gateway-only file";
@@ -119,7 +128,9 @@ function inputProblem(dir: string, input: string): string | null {
 function checkBrowserInputs(metafile: Metafile, dir: string, entryName: string): void {
   for (const input of contributing(metafile)) {
     const problem = NAMESPACED_INPUT.test(input) ? null : inputProblem(dir, input);
-    if (problem) throw new AppLoadError(`${chainTo(metafile, input, entryName).join(" imports ")}, which ${problem}`);
+    if (!problem) continue;
+    const chain = chainTo(metafile, input, entryName);
+    throw new AppLoadError(`${chain.join(" imports ")}, which ${problem}${alsoImported(metafile, chain)}`);
   }
 }
 
@@ -150,7 +161,7 @@ function checkBrowserOutput(browser: { code: string; metafile: Metafile }, dir: 
   if (stray) {
     const chain = chainTo(browser.metafile, stray.path, entryName);
     if (stray.path.startsWith(REMOVED_PREFIX)) throw new AppLoadError(`${chain.slice(0, -1).join(" imports ")} ${reasonFor(stray.path)}`);
-    throw new AppLoadError(`${chain.join(" imports ")}, which ${reasonFor(stray.path)}`);
+    throw new AppLoadError(`${chain.join(" imports ")}, which ${reasonFor(stray.path)}${alsoImported(browser.metafile, chain)}`);
   }
   checkBrowserInputs(browser.metafile, dir, entryName);
   checkComputedLoads(browser.code, entryName);
