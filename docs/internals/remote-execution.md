@@ -897,8 +897,9 @@ and keep the copies from step 4 for diagnosis.
 - **No status-line readings**, since the recorder would write where the gateway
   cannot read. The account's own usage reading over SSH (above) stands in for
   them; a host asleep since boot has none.
-- **Attachments are refused** on remote turns: the paths are local to the
-  gateway and would name nothing on the other machine.
+- **Attachments are renamed for the host.** A file under the instance home is
+  named as the session's staged home sees it; one the mount cannot reach is
+  copied into `uploads/` first (`shared/remote-attachments.ts`).
 - **The write guardrail is defence in depth, not a sandbox.** The `PreToolUse`
   policy refuses writes to an instance-home-shaped path outside the verified
   mount, and understands `/`, `~/` and `$HOME/` targets. It cannot see a path
