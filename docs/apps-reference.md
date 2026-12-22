@@ -99,7 +99,7 @@ The host fills the second argument; a caller never sends it.
 | `settings` | The app's settings, read live |
 | `log(...values)` | A line in the gateway log, `logs/gateway.log` in the instance home. A plain function, with no levels |
 | `storage` | A private key/value store: `get`, `set`, `delete`; values are JSON, each at most 256 KB |
-| `host` | [The gateway's verbs](#the-gateways-verbs) |
+| `host` | [The gateway's verbs](#gateway-verbs) |
 | `timers` | [Timers](#timers) |
 | `sessions` | [Sessions](#side-sessions-and-messages) |
 | `server` | This app's other functions, called with the same caller |
@@ -192,7 +192,7 @@ A message is never taken for the operator's own words: the agent and the chat ar
 
 **The callback is called at least once.** A result waits while the app cannot run, and a callback that a restart or a stopped worker interrupted is called again with the same `sessionId`, so make its effects safe to repeat. A callback that throws is not called again, and the error shows on the app's row. An app that is turned off gets no result, then or later. A side session that is stopped, reset, deleted, or cut off with nothing to resume it has failed, and the callback gets `ok: false`. Deleting the app's data with `purge` also drops the callbacks of side sessions still running for it.
 
-## The gateway's verbs
+## Gateway verbs
 
 In gateway code, `ctx.host` acts on the instance. Every verb is a promise.
 

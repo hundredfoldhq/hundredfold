@@ -198,7 +198,7 @@ In the file only.
 
 ## Tools
 
-In the file only. More: [Extra MCP servers](mcp-servers.md) and [Built-in tools](mcp.md).
+In the file only. More: [Extra tools for agents](mcp-servers.md) and [Company tools](mcp.md).
 
 | Key | Type | Default | What it does |
 |---|---|---|---|

@@ -191,6 +191,6 @@ remove the folder yourself.
 ## Related
 
 - [App reference](apps-reference.md)
-- [Search and commands](search.md)
+- [Search and the command palette](search.md)
 - [Skills](skills.md)
 - [Security](security.md)

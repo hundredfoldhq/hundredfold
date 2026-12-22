@@ -124,5 +124,5 @@ your scheduled backup command too.
 ## Related
 
 - [Block time and days off](calendar-time-off.md)
-- [Who can see your events](calendar-privacy.md)
+- [Calendar privacy](calendar-privacy.md)
 - [Backups](backups.md)

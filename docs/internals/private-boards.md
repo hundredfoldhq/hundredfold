@@ -11,7 +11,7 @@ alone. This page says what the gateway enforces about a private board, and what 
 - An agent of its department, or one its owner added. A personal board's department is its
   person's own [agents](#a-persons-own-agents); agents lent to it before that stay on it
   and keep exactly the rights they had, and no new one is lent. Such an agent [can read your
-  calendar](../calendar.md#your-agents), with the titles of your Google events.
+  calendar](calendar.md#your-agents), with the titles of your Google events.
 - A session, through its agent, or through the person it acts for. A session a person starts
   acts for them, a spawned or delegated one for whoever its parent acts for, a dispatched one for
   the Todo's person on that board only. Cron, hook and board-walk sessions act for nobody.
@@ -227,7 +227,7 @@ runs the machine.
 
 **Reading.** Someone who is not on a board finds nothing of its Todos in lists, searches, trees,
 feeds, live updates or the logs of runs, and every route about one of its Todos answers as for a
-Todo that does not exist. On a [calendar](../calendar.md#privacy) its time shows as busy. Agent
+Todo that does not exist. On a [calendar](calendar.md#privacy) its time shows as busy. Agent
 sessions on the board leave private boards out of their lists and searches unless they ask for one.
 
 **Giving work to someone on a board you are not on.** Assigning a Todo to an agent moves it to that agent's
@@ -242,7 +242,7 @@ included. They never name a Todo, a session or a board, or show any text.
 read only by members (and by itself): its transcript, files, queue, waits and the sockets that
 stream it, and it is left out of session lists and searches for everyone else.
 A scheduler run on a member's calendar is stricter: only that member reads it, whatever boards it
-touched. See [Who can open a run](../calendar.md#privacy).
+touched. See [Who can open a run](calendar.md#privacy).
 
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
 delegation in it, unless it is the session it reports to or one of its own children.
@@ -264,7 +264,7 @@ notes and reasons as private words. All of that is gone: after reading anything,
 and what it writes is read as written by whoever reads that place. Agents are still told to keep what they read private
 (the notice that opens a result carrying a private board's content), and that is an instruction, not a check.
 Private words made before then are still kept apart and are shown only to people who can read every board they came from
-([private words](../calendar.md#private-words)).
+([private words](calendar.md#private-words)).
 
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,
@@ -319,7 +319,7 @@ These are bound by the session's instructions only:
 - **The host files API, custom apps and the gateway log.** The gateway does not sort files by board. An
   app keeps what it is given, and log lines can name Todos.
 - **Anything already synced out.** A work block [synced to an external
-  calendar](../calendar.md#what-is-read-and-written) carries its Todo's title there, and whoever that
+  calendar](calendar.md#what-is-read-and-written) carries its Todo's title there, and whoever that
   calendar is shared with reads it.
 
 **The instance owner can read the database.** Privacy here is between users of the app, not against

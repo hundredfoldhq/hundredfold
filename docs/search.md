@@ -62,5 +62,5 @@ Some commands have no shortcut and are only here:
 ## Related
 
 - [Keyboard shortcuts](keyboard-shortcuts.md)
-- [Filter the Todo board](todo-board-filters.md)
+- [Board filters](todo-board-filters.md)
 - [Chats](chats.md)

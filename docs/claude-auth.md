@@ -80,5 +80,4 @@ Each one has its own sign-in and its own row under **Logins**.
 - [Engine sign-ins](engine-logins.md)
 - [Accounts](accounts.md)
 - [Alerts](alerts.md)
-
-For contributors: [how it works](internals/claude-auth.md)
+- For contributors: [how it works](internals/claude-auth.md)

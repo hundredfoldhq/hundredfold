@@ -49,4 +49,4 @@ has finished.
 
 - [Cron jobs](cron.md)
 - [Delegation](delegation.md)
-- [Chat statuses](session-statuses.md)
+- [What the chat dots mean](session-statuses.md)

@@ -75,15 +75,20 @@ Two consequences shape everything below:
    login moves the expiry, which re-arms the warning for the next one. This is
    part of the all-engines login watch: see [`engine-logins.md`](engine-logins.md).
 6. **Read each account's limits without touching its login.** The Engines page
-   reads every Claude account with its own access token: the default account's
-   as before, a named profile's from its own Keychain item or
-   `.credentials.json` (never `$CLAUDE_CODE_OAUTH_TOKEN`), and a remote login's
-   over SSH, where only the access token and its expiry leave the host. The
-   token is used in memory for the one usage call. The gateway never refreshes
-   a token, because refreshing rotates the refresh token under Claude Code; an
-   expired one just means no live reading until a session on that account
-   refreshes it. The signed-in check before a turn stays existence-only.
-7. **Read the catalog honestly.** Model discovery returning 0 models no longer
+   asks the Claude CLI for every account's usage: `claude` is started with a
+   stream-json `get_usage` request (or, for a release that predates it,
+   `claude -p "/usage"`), under the account's own `CLAUDE_CONFIG_DIR` for a named
+   profile (never `$CLAUDE_CODE_OAUTH_TOKEN`), and over SSH on the host for a
+   remote login. Neither starts a model turn or costs anything. The CLI holds
+   the login and talks to Anthropic; the gateway never reads an access token,
+   never has one in memory, and sends none anywhere, and never refreshes one
+   itself (the CLI it starts refreshes its own login when it needs to). A CLI that is missing, signed out or answers in an
+   unrecognised form means no live reading, not a guessed one. A reading is
+   kept for a minute. The signed-in check before a turn stays existence-only.
+7. **Read the catalog honestly.** The model catalogue is the CLI's own: a
+   stream-json `initialize` request, which names each model and its effort
+   levels and also costs nothing. A CLI that cannot answer leaves the offline
+   aliases. Model discovery returning 0 models no longer
    says "run `claude login`" unless logging in is the fix; an expired access
    token is logged at info as what it is, and the last discovered catalog is
    kept rather than replaced with offline aliases.
@@ -166,7 +171,7 @@ What is known about it:
   parked sessions.
 - Only a fresh login (a new pair, a new `profileFetchedAt`) recovers.
 - Nothing else on the host reads or refreshes that file; the gateway's own
-  readers use the access token only. Remote agents log in on their own host.
+  readers do not read the token at all (they ask the CLI). Remote agents log in on their own host.
 
 What is not known is *why* the refresh token was refused. Claude Code does not
 log the refresh response by default. The two candidates are a rotation race —

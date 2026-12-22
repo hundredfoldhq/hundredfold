@@ -29,9 +29,9 @@ Work that was running when you restarted carries on by itself. To leave it stopp
 
 ## What an upgrade changes
 
-When the new version starts, it updates the skills that come with Hundredfold. If you had edited one of them, your edit is
-replaced, and a copy goes to `.migration-backups` in your home. To change what a shipped skill does, write
-[a skill of your own](skills.md) with a different name.
+It updates the [skills that come with Hundredfold](skills.md#skills-that-come-with-hundredfold). If you had edited one, your edit is
+replaced, as it is at every restart, and a copy goes to `.migration-backups` in your home. To change what a shipped skill does, write a
+skill of your own with a different name.
 
 It leaves these as they are: skills you wrote, your agents, `CLAUDE.md`, `docs`, `knowledge`, `board-walk.md`, and the settings in
 `config.yaml`.

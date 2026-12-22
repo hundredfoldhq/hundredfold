@@ -29,9 +29,6 @@ function normaliseBase(value: string): string {
  * built; links to them from published pages point at the file on GitHub.
  */
 const EXCLUDED_DOC_DIRS = ['plans', 'qa', 'superpowers', 'design', 'adr', 'research', 'internals']
-const EXCLUDED_DOC_FILES = [
-  'codename-compatibility.md', // how a fork survives a change of codename
-]
 
 function listExcluded(): string[] {
   const excluded: string[] = []
@@ -40,7 +37,6 @@ function listExcluded(): string[] {
     excluded.push(entry.isDirectory() ? `${entry.name}/**` : entry.name)
   }
   for (const dir of EXCLUDED_DOC_DIRS) excluded.push(`docs/${dir}/**`)
-  for (const file of EXCLUDED_DOC_FILES) excluded.push(`docs/${file}`)
   // Everything under site/ except the landing page.
   excluded.push('site/node_modules/**', 'site/public/**', 'site/README.md')
   return excluded
@@ -48,7 +44,7 @@ function listExcluded(): string[] {
 
 const publishedPages = new Set<string>(['site/index.md'])
 for (const file of fs.readdirSync(path.join(repoRoot, 'docs'))) {
-  if (file.endsWith('.md') && !EXCLUDED_DOC_FILES.includes(file)) publishedPages.add(`docs/${file}`)
+  if (file.endsWith('.md')) publishedPages.add(`docs/${file}`)
 }
 
 const srcRoot = repoRoot
@@ -199,8 +195,8 @@ export default defineConfig({
         text: 'Your agents',
         collapsed: false,
         items: [
-          { text: 'Agents and the org', link: '/agents' },
-          { text: 'How agents hand work over', link: '/delegation' },
+          { text: 'Agents', link: '/agents' },
+          { text: 'Delegation', link: '/delegation' },
           { text: 'Departments', link: '/departments' },
           { text: 'Skills', link: '/skills' },
           { text: 'Notes', link: '/notes' },
@@ -211,10 +207,10 @@ export default defineConfig({
         text: 'Todos',
         collapsed: false,
         items: [
-          { text: 'The Todo board', link: '/todos' },
-          { text: 'Inside a Todo', link: '/todo-page' },
-          { text: 'Needs you, decisions and reviews', link: '/needs-you' },
-          { text: 'Filter the board', link: '/todo-board-filters' },
+          { text: 'Todos', link: '/todos' },
+          { text: 'The Todo page', link: '/todo-page' },
+          { text: 'What needs you', link: '/needs-you' },
+          { text: 'Board filters', link: '/todo-board-filters' },
           { text: 'Auto-Dispatch', link: '/auto-dispatch' },
           { text: 'Board hooks', link: '/board-hooks' },
           { text: 'Stalled work', link: '/stalled-work' },
@@ -224,7 +220,7 @@ export default defineConfig({
         text: 'Calendar',
         collapsed: true,
         items: [
-          { text: 'Turn it on and find your way', link: '/calendar' },
+          { text: 'Turn it on and look around', link: '/calendar' },
           { text: 'Plan your week', link: '/calendar-planning' },
           { text: 'Deadlines', link: '/calendar-deadlines' },
           { text: 'Repeating Todos', link: '/calendar-repeating' },
@@ -234,7 +230,7 @@ export default defineConfig({
           { text: 'Google Calendar', link: '/calendar-google' },
           { text: 'Notifications', link: '/calendar-notifications' },
           { text: 'Settings', link: '/calendar-settings' },
-          { text: 'Sharing and privacy', link: '/calendar-privacy' },
+          { text: 'Privacy', link: '/calendar-privacy' },
         ],
       },
       {
@@ -242,31 +238,31 @@ export default defineConfig({
         collapsed: true,
         items: [
           { text: 'Chats', link: '/chats' },
-          { text: 'Panes and tabs', link: '/workspace' },
-          { text: 'Search and commands', link: '/search' },
+          { text: 'The workspace', link: '/workspace' },
+          { text: 'Search and the command palette', link: '/search' },
           { text: 'Keyboard shortcuts', link: '/keyboard-shortcuts' },
-          { text: 'Open files', link: '/files' },
+          { text: 'View files', link: '/files' },
           { text: 'The CLI view', link: '/cli-terminal' },
           { text: 'Terminals', link: '/terminals' },
-          { text: 'Thinking and tool detail', link: '/chat-tool-detail' },
-          { text: 'Chat statuses', link: '/session-statuses' },
-          { text: 'Appearance and language', link: '/appearance' },
+          { text: 'Tool calls and thinking', link: '/chat-tool-detail' },
+          { text: 'What the chat dots mean', link: '/session-statuses' },
+          { text: 'Appearance and branding', link: '/appearance' },
         ],
       },
       {
         text: 'Voice',
         collapsed: true,
         items: [
-          { text: 'Talk to a chat', link: '/voice' },
-          { text: 'Set up voice', link: '/voice-setup' },
-          { text: 'Read aloud', link: '/read-aloud' },
+          { text: 'Voice mode', link: '/voice' },
+          { text: 'Set up voice mode', link: '/voice-setup' },
+          { text: 'Read messages aloud', link: '/read-aloud' },
         ],
       },
       {
         text: 'Custom apps',
         collapsed: false,
         items: [
-          { text: 'Build an app', link: '/apps' },
+          { text: 'Custom apps', link: '/apps' },
           { text: 'App reference', link: '/apps-reference' },
         ],
       },
@@ -275,17 +271,17 @@ export default defineConfig({
         collapsed: true,
         items: [
           { text: 'Engines', link: '/engines' },
-          { text: 'Several accounts', link: '/accounts' },
-          { text: 'Sign-ins and alerts', link: '/engine-logins' },
+          { text: 'Accounts', link: '/accounts' },
+          { text: 'Engine sign-ins', link: '/engine-logins' },
           { text: 'Claude sign-in on a server', link: '/claude-auth' },
           { text: 'Usage limits', link: '/usage-limits' },
           { text: 'Fallback chains', link: '/fallback-chains' },
           { text: 'Fallback for one chat', link: '/session-fallback-mode' },
           { text: 'Account boost', link: '/account-boost' },
-          { text: 'Auto-compaction', link: '/auto-compaction' },
+          { text: 'Compacting long chats', link: '/auto-compaction' },
           { text: 'Engine subagents', link: '/native-subagents' },
           { text: 'opencode', link: '/engines-opencode' },
-          { text: 'Upgrade opencode to 2', link: '/opencode-2-upgrade' },
+          { text: 'Upgrade to OpenCode 2', link: '/opencode-2-upgrade' },
           { text: 'Muse Code', link: '/engines-musecode' },
           { text: 'Hermes', link: '/engines-hermes' },
         ],
@@ -316,8 +312,8 @@ export default defineConfig({
           { text: 'Discord', link: '/connector-discord' },
           { text: 'Telegram', link: '/connector-telegram' },
           { text: 'WhatsApp', link: '/connector-whatsapp' },
-          { text: 'The company toolset', link: '/mcp' },
-          { text: 'Extra MCP servers', link: '/mcp-servers' },
+          { text: 'Company tools', link: '/mcp' },
+          { text: 'Extra tools for agents', link: '/mcp-servers' },
           { text: 'Use Hundredfold from Claude', link: '/remote-mcp' },
         ],
       },
@@ -325,9 +321,9 @@ export default defineConfig({
         text: 'People and access',
         collapsed: true,
         items: [
-          { text: 'People and shared boards', link: '/people' },
-          { text: 'Private and personal boards', link: '/private-boards' },
-          { text: 'Sign-in and devices', link: '/sign-in' },
+          { text: 'People', link: '/people' },
+          { text: 'Private boards', link: '/private-boards' },
+          { text: 'Sign-in', link: '/sign-in' },
           { text: 'Security', link: '/security' },
         ],
       },
@@ -335,7 +331,7 @@ export default defineConfig({
         text: 'Running it',
         collapsed: true,
         items: [
-          { text: 'Remote machines', link: '/remote-execution' },
+          { text: 'Run an agent on another machine', link: '/remote-execution' },
           { text: 'Desktop and phone apps', link: '/desktop-and-mobile' },
           { text: 'Behind a proxy or tunnel', link: '/behind-a-proxy' },
           { text: 'Several instances', link: '/instances' },

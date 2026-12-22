@@ -106,7 +106,7 @@ password store.
 
 ## Related
 
-- [Sign in and pair devices](sign-in.md)
-- [Behind a proxy](behind-a-proxy.md)
+- [Sign-in](sign-in.md)
+- [Behind a proxy or tunnel](behind-a-proxy.md)
 - [Voice mode](voice.md)
 - [Calendar notifications](calendar-notifications.md)

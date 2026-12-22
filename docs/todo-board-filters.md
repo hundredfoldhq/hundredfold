@@ -57,5 +57,5 @@ On a department's board, **Department** is already set. Ticking a second one tak
 ## Related
 
 - [Todos](todos.md)
-- [Search](search.md)
+- [Search and the command palette](search.md)
 - For contributors: [how it works](internals/todo-board-filters.md)

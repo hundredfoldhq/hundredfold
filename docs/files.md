@@ -45,4 +45,4 @@ Downloads.
 
 - [Chats](chats.md)
 - [The Todo page](todo-page.md)
-- [Work on another machine](remote-execution.md)
+- [Run an agent on another machine](remote-execution.md)

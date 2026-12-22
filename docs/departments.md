@@ -38,7 +38,8 @@ To change the level, open **Organization**, click the department's box, choose a
 The change is refused, with a list, if it would leave a Todo with an agent that may no longer hold it. Assign those Todos to somebody else
 first.
 
-Agents in a scoped or dedicated department must run on Claude.
+Agents in a scoped or dedicated department must run on Claude Code or opencode. opencode has [conditions](engines-opencode.md#limits):
+version 2.0.32 or later, in server mode.
 
 ## What a closed department can't reach
 
@@ -118,5 +119,5 @@ readable and keep their ids. To see it again, choose **Show archived** in the bo
 
 - [Agents](agents.md)
 - [Private boards](private-boards.md)
-- [Remote execution](remote-execution.md)
-- [Instances](instances.md)
+- [Run an agent on another machine](remote-execution.md)
+- [Several instances](instances.md)

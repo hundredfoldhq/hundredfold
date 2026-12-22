@@ -100,5 +100,4 @@ A chat that stopped at a [usage limit](usage-limits.md) is different. It carries
 - [Accounts](accounts.md)
 - [Alerts](alerts.md)
 - [Usage limits](usage-limits.md)
-
-For contributors: [how it works](internals/engine-logins.md)
+- For contributors: [how it works](internals/engine-logins.md)

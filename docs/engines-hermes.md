@@ -65,5 +65,4 @@ The model list comes from Hermes itself.
 - [Engines](engines.md)
 - [Engine sign-ins](engine-logins.md)
 - [Fallback chains](fallback-chains.md)
-
-For contributors: [how it works](internals/engines-hermes.md)
+- For contributors: [how it works](internals/engines-hermes.md)

@@ -27,7 +27,7 @@ One engine is enough to start. With more than one, you can give each agent the e
 - **Several accounts** work for Claude Code and opencode only. See [Accounts](accounts.md).
 - **Your own [MCP servers](mcp-servers.md)** reach Claude Code, Codex, opencode, Muse Code and Hermes. Grok, Antigravity and Pi
   get the company tools only.
-- **Agents in a [scoped department](departments.md)** run on Claude Code only.
+- **Agents in a [scoped department](departments.md)** run on Claude Code or opencode only.
 
 ## Install an engine
 

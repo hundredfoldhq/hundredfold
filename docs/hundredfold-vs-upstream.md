@@ -1,8 +1,7 @@
 # Compared with upstream
 
-Hundredfold is a fork of [Jinn](https://github.com/hristo2612/jinn) by hristo2612 and contributors, released under the MIT licence.
-Much of the code comes from there: the gateway, the org, Todos, the dashboard and most of the engine adapters. The credit is in
-[NOTICE](../NOTICE).
+Hundredfold is a fork of an MIT-licensed project, which this page calls upstream. [NOTICE](../NOTICE) names it and gives the credit.
+Much of the code comes from there: the gateway, the org, Todos, the dashboard and most of the engine adapters.
 
 Upstream marked itself as not maintained on 13 November 2026. Hundredfold is developed separately and has its own releases. This
 page compares it with upstream's last version, 0.33.4.

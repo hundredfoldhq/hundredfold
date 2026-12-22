@@ -744,8 +744,9 @@ A Todo on your personal board is given to one of your own agents, and to nobody 
 An owner account can make agents of its own, which read what you read, your calendar and its Google titles included, and
 nothing more (`/api/personal-employees`; the [screen for it](#your-agents) is on your personal board). Reading your own board does not stop one from
 passing on what it read of yours, in its own words, to a colleague or on a Todo others read, and what it says marks nobody: the
-[limits above](#after-an-agent-has-read-something-private) still apply to anything it read on a private board shared with others,
-and a shared note, a skill, a label, a sprint, a connector, a hook, a cron job or a setting is never its to write.
+[limits below](#after-an-agent-has-read-something-private) still apply to anything it read on a private board shared with others.
+Its instructions tell it not to write what it read into a shared note, a skill, a label or any other place everyone reads; the
+gateway does not refuse such a write.
 
 **How much it tells others is bound by its instructions only.** Nothing can tell whether a sentence to a colleague holds
 something you would rather keep, what it has said cannot be called back, and the colleague's chat is read by whoever reads that

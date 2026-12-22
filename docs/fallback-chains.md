@@ -161,7 +161,7 @@ Do this on every machine where opencode runs for your agents.
 
 - Usage limits, spent quota or credit, and a provider that keeps refusing move a chat. A network error does not.
 - Background commands that the agent left running stop when its chat moves. The agent is told which ones.
-- An agent in a [scoped department](departments.md) falls back only to other Claude accounts.
+- An agent in a [scoped department](departments.md) falls back only to Claude accounts and opencode.
 - An agent on [another machine](remote-execution.md) falls back only to engines and accounts on that machine.
 
 ## Related

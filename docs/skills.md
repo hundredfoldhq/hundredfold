@@ -97,5 +97,5 @@ Agents in a [closed department](departments.md) get only the skills you list for
 
 - [Agents](agents.md)
 - [Notes](notes.md)
-- [Upgrading](upgrading.md)
+- [Upgrade](upgrading.md)
 - [Command line](cli.md)

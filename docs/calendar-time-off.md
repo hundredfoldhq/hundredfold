@@ -61,4 +61,4 @@ To start later or stop earlier on one day, add a Block time over those hours. To
 
 - [Calendar settings](calendar-settings.md)
 - [Google Calendar](calendar-google.md)
-- [Who can see your blocked time](calendar-privacy.md)
+- [Calendar privacy](calendar-privacy.md)

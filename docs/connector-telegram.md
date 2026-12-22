@@ -92,5 +92,5 @@ This signs in the gateway's own Claude and Codex, not the extra [accounts](accou
 
 - [Connectors](connectors.md)
 - [Alerts](alerts.md)
-- [Set up voice](voice-setup.md)
+- [Set up voice mode](voice-setup.md)
 - [Engine sign-ins](engine-logins.md)

@@ -17,7 +17,7 @@ read the reason.
 ## When a chat is waiting
 
 A waiting chat has not failed, and it is not waiting for you. An agent that needs your answer finishes its reply first, and
-shows up in [Needs you](needs-you.md) if it asked for a decision.
+shows up in [Attention](needs-you.md) if it asked for a decision.
 
 A chat waits for one of two things:
 

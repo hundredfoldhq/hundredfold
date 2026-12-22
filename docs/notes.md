@@ -59,4 +59,4 @@ editor, and [backups](backups.md) include them.
 
 - [Skills](skills.md)
 - [Agents](agents.md)
-- [Search](search.md)
+- [Search and the command palette](search.md)

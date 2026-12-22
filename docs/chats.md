@@ -122,7 +122,7 @@ These are under **Settings > Sessions**.
 ## Related
 
 - [The workspace](workspace.md)
-- [What the status dots mean](session-statuses.md)
+- [What the chat dots mean](session-statuses.md)
 - [Tool calls and thinking](chat-tool-detail.md)
 - [Voice mode](voice.md)
-- [Search](search.md)
+- [Search and the command palette](search.md)

@@ -83,4 +83,4 @@ You can still move or delete the block. Typing a new title replaces the private 
 
 - [Agents and your calendar](calendar-agents.md)
 - [Private boards](private-boards.md)
-- [People and access](people.md)
+- [People](people.md)

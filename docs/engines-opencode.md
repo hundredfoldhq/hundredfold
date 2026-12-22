@@ -145,7 +145,9 @@ These keys go under `engines.opencode`, beside the [common ones](engines.md#sett
 - There is no CLI view without server mode.
 - opencode plugins that switch models on a limit get in the way of [fallback chains](fallback-chains.md).
   `hundredfold doctor` finds them.
-- Agents in a [scoped department](departments.md) can't use opencode.
+- Agents in a [scoped department](departments.md) need server mode and OpenCode 2.0.32 or later. The gateway can't run them on
+  Windows. They don't get provider keys from the gateway's environment, so declare the provider as an [account](accounts.md) or sign
+  in to it with opencode.
 
 ## Related
 
@@ -153,5 +155,4 @@ These keys go under `engines.opencode`, beside the [common ones](engines.md#sett
 - [Accounts](accounts.md)
 - [Usage limits](usage-limits.md)
 - [Fallback chains](fallback-chains.md)
-
-For contributors: [how it works](internals/engines-opencode.md)
+- For contributors: [how it works](internals/engines-opencode.md)

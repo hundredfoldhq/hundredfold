@@ -92,6 +92,5 @@ Restore the `data` backup only if 1.x doesn't start without it. It puts every op
 
 - [opencode](engines-opencode.md)
 - [Fallback chains](fallback-chains.md)
-- [Remote execution](remote-execution.md)
-
-For contributors: [how it works](internals/opencode-2-upgrade.md)
+- [Run an agent on another machine](remote-execution.md)
+- For contributors: [how it works](internals/opencode-2-upgrade.md)

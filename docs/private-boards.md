@@ -4,7 +4,7 @@ A private board is a Todo board that only the people and agents on it can read. 
 also has a personal board, which is always private and theirs alone.
 
 Privacy here is between people who use the app, and it guides what agents see. It does not hide anything from whoever runs the
-machine. Read [What it can't stop](#what-it-cant-stop) before you rely on it.
+machine. Read [What it does not stop](#what-it-does-not-stop) before you rely on it.
 
 ## Use your personal board
 
@@ -97,7 +97,7 @@ was said.
 An instance owner can still get in on purpose, by making a reset link for the person and signing in as them. Deleting somebody's
 account hands their private boards, but not their personal board, to the operator if nobody else owns them.
 
-## What it can't stop
+## What it does not stop
 
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.

@@ -125,8 +125,8 @@ Without `trustedProxies`:
 
 ## Related
 
-- [Sign-in and pairing](sign-in.md)
+- [Sign-in](sign-in.md)
 - [Security](security.md)
 - [People](people.md)
-- [Remote MCP connector](remote-mcp.md)
+- [Use Hundredfold from Claude](remote-mcp.md)
 - For contributors: [how it works](internals/behind-a-proxy.md)

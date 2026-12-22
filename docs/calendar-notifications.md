@@ -53,4 +53,4 @@ If you sign out, or turn the notices off on another device, the phone stops show
 
 - [Calendar settings](calendar-settings.md)
 - [Alerts](alerts.md)
-- [Desktop and mobile apps](desktop-and-mobile.md)
+- [Desktop and phone apps](desktop-and-mobile.md)

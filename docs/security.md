@@ -60,7 +60,7 @@ something its agents mustn't see. See [Departments](departments.md).
 ## Private boards
 
 A private board hides its Todos from other people in the app, and from agents that aren't on it. It does not hide them from whoever runs the machine, or
-from an agent that reads files with its shell. See [What it can't stop](private-boards.md#what-it-cant-stop).
+from an agent that reads files with its shell. See [What it does not stop](private-boards.md#what-it-does-not-stop).
 
 The agents of a board member are the exception to most of this page. They have no shell, files or browser. See
 [Let a board member have agents](private-boards.md#let-a-board-member-have-agents).
@@ -136,4 +136,4 @@ them. A connector sends its messages through Slack, Discord, Telegram or WhatsAp
 - [Sign-in](sign-in.md)
 - [People](people.md)
 - [Private boards](private-boards.md)
-- [Docker](docker.md)
+- [Run it in Docker](docker.md)

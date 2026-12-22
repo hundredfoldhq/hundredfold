@@ -38,7 +38,7 @@ For Codex and Muse Code, the figures are for the sign-in on the gateway's machin
 | **Stale** or **Out of date** | Older figures, because a new reading failed or none has come in |
 | **At limit** | Used up. Chats on it wait or fall back until the reset |
 | **Host asleep** | The account is on a machine that didn't answer. These are its last figures |
-| **No live reading** | The account hasn't been used lately. Its next chat brings the figures back |
+| **No live reading** | The gateway couldn't read this account, or hasn't yet. Check that Claude Code is [signed in](engine-logins.md) there |
 | **Usage unavailable** | The provider refused or didn't answer. The card says why |
 | **Not metered** | This engine reports no limits |
 

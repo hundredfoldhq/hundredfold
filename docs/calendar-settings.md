@@ -126,5 +126,5 @@ move them. You see exactly what will move before anything does.
 ## Related
 
 - [The scheduler](calendar-scheduler.md)
-- [People and access](people.md)
+- [People](people.md)
 - [Configuration](configuration.md)

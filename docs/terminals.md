@@ -74,6 +74,6 @@ All under `terminal` in `config.yaml`.
 ## Related
 
 - [The CLI view](cli-terminal.md), for an engine's own terminal
-- [Work on another machine](remote-execution.md)
+- [Run an agent on another machine](remote-execution.md)
 - [Security](security.md)
 - For contributors: [how it works](internals/terminals.md)

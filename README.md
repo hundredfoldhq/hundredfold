@@ -16,7 +16,7 @@
 </p>
 
 <div align="center">
-  <img src="assets/chat.png" alt="A chat with the main assistant, with a checklist, a code block and a linked Todo" width="880" />
+  <img src="assets/docs/workspace-split-panes.png" alt="Two chats side by side, with the chat list and the team on the left" width="880" />
 </div>
 
 ## Quickstart
@@ -36,9 +36,9 @@ account, so read [Security](docs/security.md) before you connect anything import
 ## What it does
 
 - **Agents with roles.** Give each agent a name, a job, an engine and a manager. Managers split work up and hand it down, and the
-  results come back. [Agents and the org](docs/agents.md)
+  results come back. [Agents](docs/agents.md)
 - **A Todo board that keeps track.** Work has an owner, a status, a discussion and a history that outlives any chat. Agents ask you
-  for decisions, and finished work waits for your review. [The Todo board](docs/todos.md)
+  for decisions, and finished work waits for your review. [Todos](docs/todos.md)
 - **A calendar that plans the work.** It fits Todos into your week around your meetings, and warns you when a deadline is at risk.
   [Calendar](docs/calendar.md)
 - **Your own apps.** Add a page to the dashboard with live data, timers and webhooks. One folder, no build step, and an agent can
@@ -47,7 +47,7 @@ account, so read [Security](docs/security.md) before you connect anything import
   [Engines](docs/engines.md)
 - **Work that carries on past a limit.** When an account or engine runs out, a chat moves to the next one on your list.
   [Fallback chains](docs/fallback-chains.md)
-- **A real workspace.** Split panes, tabs, terminals, search and hands-free voice. [Panes and tabs](docs/workspace.md),
+- **A real workspace.** Split panes, tabs, terminals, search and hands-free voice. [The workspace](docs/workspace.md),
   [Voice](docs/voice.md)
 - **Work that starts itself.** [Auto-Dispatch](docs/auto-dispatch.md), [cron jobs](docs/cron.md) and
   [board hooks](docs/board-hooks.md).
@@ -55,7 +55,7 @@ account, so read [Security](docs/security.md) before you connect anything import
   Telegram or WhatsApp. [Connectors](docs/connectors.md)
 
 <div align="center">
-  <img src="assets/todos.png" alt="The Todo board, with Todos in each column" width="880" />
+  <img src="assets/docs/todos-board.png" alt="The Todo board, with Todos in each column" width="880" />
 </div>
 
 Hundredfold is in beta. It works today and changes quickly, so read [Upgrade](docs/upgrading.md) before you move to a new version.

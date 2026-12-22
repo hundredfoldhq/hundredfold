@@ -127,4 +127,4 @@ To narrow the board by any of these, see [Board filters](todo-board-filters.md).
 - [The Todo page](todo-page.md)
 - [Delegation](delegation.md)
 - [Auto-Dispatch](auto-dispatch.md)
-- [Put Todos in your calendar](calendar.md)
+- [Calendar](calendar.md)

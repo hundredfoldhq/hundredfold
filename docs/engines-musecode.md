@@ -76,5 +76,4 @@ cliFlags: ["-c", "run.reminder_roster=[]"]
 - [Engines](engines.md)
 - [Usage limits](usage-limits.md)
 - [Fallback chains](fallback-chains.md)
-
-For contributors: [how it works](internals/engines-musecode.md)
+- For contributors: [how it works](internals/engines-musecode.md)

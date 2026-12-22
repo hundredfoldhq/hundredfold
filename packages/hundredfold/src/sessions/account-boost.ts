@@ -12,7 +12,7 @@ import { isRemoteTarget } from "../shared/remote-target.js";
 import type { Employee, HundredfoldConfig, ModelRegistry } from "../shared/types.js";
 
 /**
- * The temporary account boost, applied where a session starts (docs/fallback-chains.md, "Account boost").
+ * The temporary account boost, applied where a session starts (docs/internals/fallback-chains.md, "Account boost").
  *
  * While a boost is on, a new session starts on the boosted Claude account instead of where its chains and its
  * agent would put it, and the configured routing is left exactly as it was: nothing here writes config or an

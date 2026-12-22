@@ -116,5 +116,5 @@ Two things to watch:
 ## Related
 
 - [People](people.md)
-- [Behind a tunnel or proxy](behind-a-proxy.md)
+- [Behind a proxy or tunnel](behind-a-proxy.md)
 - [Security](security.md)

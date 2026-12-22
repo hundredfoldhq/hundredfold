@@ -106,6 +106,6 @@ policy for exactly these two paths, which hold nothing secret: `/.well-known/oau
 ## Related
 
 - [Company tools](mcp.md)
-- [Behind a tunnel or proxy](behind-a-proxy.md)
+- [Behind a proxy or tunnel](behind-a-proxy.md)
 - [Security](security.md)
 - For contributors: [how it works](internals/remote-mcp.md)

@@ -45,5 +45,5 @@ engines:
 
 - [Chats](chats.md)
 - [The CLI view](cli-terminal.md)
-- [What the status dots mean](session-statuses.md)
+- [What the chat dots mean](session-statuses.md)
 - For contributors: [how it works](internals/chat-tool-detail.md)
