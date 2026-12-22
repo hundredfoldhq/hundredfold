@@ -5,6 +5,7 @@ import path from "node:path";
 import { LEGACY_NAMES, NAMES, currentInstanceName, isDefaultInstanceName, sameInstanceName, type Names } from "../shared/codename.js";
 import { readEnv } from "../shared/codename-env.js";
 import { PRODUCT_NAME } from "../shared/brand.js";
+import { isPort, withCurrentPort } from "./current-port.js";
 
 export const INSTANCE_DIRECTORY_SCHEMA_VERSION = 2 as const;
 
@@ -116,9 +117,8 @@ function normalizeInstance(value: unknown): Instance {
   const home = optionalString(raw.home, "home");
   const createdAt = optionalString(raw.createdAt, "createdAt");
   if (!name || !home || !createdAt) invalid("name, home, and createdAt are required");
-  if (!Number.isSafeInteger(raw.port) || (raw.port as number) < 1 || (raw.port as number) > 65_535) {
-    invalid("port must be an integer between 1 and 65535");
-  }
+  const port = raw.port;
+  if (!isPort(port)) return invalid("port must be an integer between 1 and 65535");
   if (!path.isAbsolute(home) && !path.win32.isAbsolute(home)) invalid("home must be absolute");
   const id = optionalString(raw.id, "id") ?? crypto.randomUUID();
   const displayName = optionalString(raw.displayName, "displayName");
@@ -131,7 +131,7 @@ function normalizeInstance(value: unknown): Instance {
     id,
     name,
     ...(displayName ? { displayName } : {}),
-    port: raw.port as number,
+    port,
     home,
     createdAt,
     kind: normalizedKind,
@@ -176,6 +176,10 @@ function writeDirectory(registryPath: string, instances: Instance[]): void {
   }
 }
 
+/**
+ * The registered instances, each on the port its home says it uses. The stored port is a copy that
+ * nothing updates when `gateway.port` changes, so it is checked, and corrected in the file, here.
+ */
 export function loadInstances(options: DirectoryOptions = {}): Instance[] {
   const registryPath = options.registryPath ?? resolveInstancesRegistryPath();
   const legacyRegistryPath = options.legacyRegistryPath ?? resolveLegacyInstancesRegistryPath();
@@ -199,8 +203,10 @@ export function loadInstances(options: DirectoryOptions = {}): Instance[] {
     if (source === registryPath) throw error;
     parsed = { instances: [], needsWrite: true };
   }
-  if (source !== registryPath || parsed.needsWrite) writeDirectory(registryPath, parsed.instances);
-  return parsed.instances;
+  const instances = parsed.instances.map(withCurrentPort);
+  const moved = instances.some((instance, index) => instance !== parsed.instances[index]);
+  if (source !== registryPath || parsed.needsWrite || moved) writeDirectory(registryPath, instances);
+  return instances;
 }
 
 export function saveInstances(instances: InstanceInput[], options: Pick<DirectoryOptions, "registryPath"> = {}): void {
@@ -222,7 +228,7 @@ export function ensureDefaultInstance(): void {
   saveInstances([{
     name: NAMES.codename,
     displayName: PRODUCT_NAME,
-    port: 7777,
+    port: 7777, // where a home that records no port starts; loadInstances corrects it for one that does
     home: path.join(os.homedir(), `.${NAMES.codename}`),
     createdAt: new Date().toISOString(),
     kind: "workspace",

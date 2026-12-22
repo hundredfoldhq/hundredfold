@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createInstance } from "../instances/create.js";
-import { loadInstances } from "./instances.js";
+import { ensureDefaultInstance, loadInstances } from "./instances.js";
 import { isDefaultInstanceName } from "../shared/codename.js";
 
 const GREEN = "\x1b[32m";
@@ -15,8 +15,10 @@ export function instanceHomeIsPopulated(home: string): boolean {
 
 export async function runCreate(name: string, port?: number): Promise<void> {
   try {
-    const current = loadInstances().find((instance) => instance.home === process.env.HUNDREDFOLD_HOME)
-      ?? loadInstances().find((instance) => isDefaultInstanceName(instance.name));
+    ensureDefaultInstance();
+    const instances = loadInstances();
+    const current = instances.find((instance) => instance.home === process.env.HUNDREDFOLD_HOME)
+      ?? instances.find((instance) => isDefaultInstanceName(instance.name));
     const result = await createInstance({ name, port, currentPort: current?.port ?? 7777 }, {
       cliEntry: process.argv[1],
     });
