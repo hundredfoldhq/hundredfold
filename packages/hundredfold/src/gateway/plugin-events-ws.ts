@@ -73,8 +73,11 @@ export interface PluginEventsChannel {
    * The enable gate is the one the rest of the plugin API uses, and it answers a
    * disabled plugin and an unknown id identically: the socket is destroyed,
    * which is what an unmatched upgrade path already gets.
+   *
+   * `stillAdmitted` is the gateway's answer, asked once the plugin has loaded,
+   * on whether the gate would still have let this socket through.
    */
-  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, id: string): void;
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, id: string, stillAdmitted?: () => boolean): void;
 }
 
 /** One gateway's events channel. Owned per gateway rather than per module so an
@@ -83,10 +86,10 @@ export function createPluginEventsChannel(getConfig: () => Pick<HundredfoldConfi
   const wss = new WebSocketServer({ noServer: true });
   return {
     wss,
-    handleUpgrade(req, socket, head, id) {
+    handleUpgrade(req, socket, head, id, stillAdmitted = () => true) {
       void (async () => {
         const plugin = isPluginEnabled(id, getConfig()) ? await loadPlugin(id) : null;
-        if (plugin?.status !== "loaded") {
+        if (plugin?.status !== "loaded" || !stillAdmitted()) {
           socket.destroy();
           return;
         }

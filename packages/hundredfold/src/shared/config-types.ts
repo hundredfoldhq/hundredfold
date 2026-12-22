@@ -66,7 +66,7 @@ export interface HundredfoldConfig {
     allowFileCustomPaths?: boolean;
     /** Opt-in unsafe local convenience: allow POST /api/files {open:true} to open uploaded files. Default false. */
     allowFileOpen?: boolean;
-    /** Require token/cookie auth even on loopback. Network binds require auth by default. */
+    /** Require token/cookie sign-in. On by default on every host; only an explicit `false` on a loopback host turns it off. */
     authRequired?: boolean;
     /**
      * IP addresses or CIDR ranges (IPv4 and IPv6) of the reverse proxies and tunnels in front of the gateway.
@@ -79,7 +79,7 @@ export interface HundredfoldConfig {
      * real client address. When set it is used instead of `X-Forwarded-For`. Ignored for an untrusted peer.
      */
     clientIpHeader?: string;
-    /** Disable gateway auth. Refused on network binds unless insecureAllowUnauthenticatedNetwork is true. */
+    /** Turn sign-in off. Refused on network binds unless insecureAllowUnauthenticatedNetwork is true. */
     authDisabled?: boolean;
     /** Explicit escape hatch for unauthenticated 0.0.0.0/LAN/Tailscale binds. */
     insecureAllowUnauthenticatedNetwork?: boolean;

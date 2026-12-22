@@ -1131,8 +1131,8 @@ const FORWARDED_REQUEST_HEADERS = new Set([
 
 export const PROXIED_OPERATOR_AUTH_ERROR =
   "operator authentication failed: this request reached the gateway through a proxy " +
-  "(forwarded headers present) but the gateway has no auth configured, so it cannot be trusted as the operator. " +
-  "Enable gateway auth (gateway.authRequired: true) and pair your device; same-origin operator trust does not apply to proxied requests.";
+  "(forwarded headers present) but sign-in is turned off, so it cannot be trusted as the operator. " +
+  "Turn sign-in on (remove gateway.authDisabled or gateway.authRequired: false) and pair your device; same-origin operator trust does not apply to proxied requests.";
 
 function isLoopbackAuthorityHost(hostname: string): boolean {
   return isLoopback(hostname)

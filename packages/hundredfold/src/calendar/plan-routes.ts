@@ -8,7 +8,7 @@ import { deferDay, releaseUnfinished } from "./actions.js";
 import { isPlaced } from "./apply.js";
 import type { CalendarCaller } from "./caller.js";
 import { commitChangeSet } from "./changes.js";
-import { quickFixes, type FixKind } from "./fixes.js";
+import { keptBusy, quickFixes, type FixKind } from "./fixes.js";
 import { onlyFields, readDay, readInteger, readReason, readText, type Body } from "./input.js";
 import { deleteBusy, listBusy, readBlock, readBusy, updateBlock } from "./placement-store.js";
 import { readDateOnly } from "./precision.js";
@@ -152,8 +152,9 @@ function unpinBlock({ db, body, owner, caller, r }: FixWrite): void {
 function removeBusyTime({ db, body, owner, caller }: FixWrite): void {
   const busy = readBusy(db, readText(body.busyId, "busyId", 64));
   if (!busy || busy.owner !== owner) throw missing("busy block on this calendar");
-  // A fixed event is never offered, so one named here is a request for what no fix does.
-  if (busy.kind === "event") throw new CalendarError(409, "calendar_fix_not_offered", "A fixed event is not freed by a quick fix: delete it from the calendar if it is not wanted");
+  // What is never offered is refused: the block may also have changed since the fix was read.
+  const kept = keptBusy(busy, busy.kind);
+  if (kept) throw new CalendarError(409, "calendar_fix_not_offered", kept);
   commitChangeSet(db, owner, authorOf(caller, owner, "Quick fix"), (set) => deleteBusy(db, set, busy));
 }
 
