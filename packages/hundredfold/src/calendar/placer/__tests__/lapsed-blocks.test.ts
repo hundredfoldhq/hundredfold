@@ -81,3 +81,52 @@ describe("a block that ended without being worked", () => {
     expect([again.adds, again.moves, again.removes]).toEqual([[], [], []])
   })
 })
+
+/** Who last placed a block does not matter: a scheduler run that moves one makes it the run's (`source: "run"`), and it may lapse as any other. */
+describe("a block a scheduler run placed that ended without being worked", () => {
+  const lapsed = (id: string, day: number, from: string, to: string, parts: Parameters<typeof block>[4] = {}) =>
+    block(id, "short", at(day, from), at(day, to), { source: "run", ...parts })
+  const short = todo("short", { estimateMin: 20, noChunks: true, scheduleId: "any" })
+
+  it.each(["repair", "replan"] as const)("%s gives its place to the work placed again", (mode) => {
+    const { result, plan } = run(snapshot({ todos: [short], blocks: [lapsed("b1", 4, "09:00", "09:20")] }), mode, at(4, "10:00"))
+    expect(result.adds).toEqual([])
+    expect(result.moves.map((move) => move.blockId)).toEqual(["b1"])
+    expect(result.moves[0]!.reason).toMatch(/^Ended without being worked; /)
+    expect(timesOf(plan, "short")).toEqual(["4 10:00-10:20"])
+  })
+
+  it.each(["placer", "run", "person"] as const)("goes on the next pass when a block of the %s already holds the work", (source) => {
+    const live = block("live", "short", at(5, "14:00"), at(5, "14:20"), { source, pinned: source === "person" })
+    const old = [lapsed("b1", 4, "09:00", "09:20"), lapsed("b2", 4, "11:00", "11:20"), lapsed("b3", 5, "09:00", "09:20"), lapsed("b4", 5, "10:00", "10:20")]
+    const { result, plan } = run(snapshot({ todos: [short], blocks: [...old, live] }), "repair", at(5, "12:00"))
+    expect([result.adds, result.moves]).toEqual([[], []])
+    expect(result.removes.map((gone) => [gone.blockId, gone.reason])).toEqual(old.map(({ id }) => [id, "Ended without being worked"]))
+    expect(timesOf(plan, "short")).toEqual(["5 14:00-14:20"])
+  })
+
+  it.each([
+    ["pinned", { pinned: true }],
+    ["a person's", { source: "person" }],
+    ["a fixed time's", { source: "fixed", pinned: true }],
+    ["Google's", { source: "google", pinned: true }],
+    ["partly worked", { doneMin: 5 }],
+    ["put back once it was over", { record: true }],
+  ] as const)("does not take one that is %s with it", (_name, parts) => {
+    // A block of a fixed time is history while the Todo has a fixed time, whose own block then holds the work.
+    const fixed = "source" in parts && parts.source === "fixed" ? { start: at(5, "14:00"), durationMin: 20 } : null
+    const held = lapsed("held", 4, "09:00", "09:20", parts)
+    for (const blocks of [[held], [held, block("live", "short", at(5, "14:00"), at(5, "14:20"))]]) {
+      const { plan } = run(snapshot({ todos: [{ ...short, fixed }], blocks }), "repair", at(5, "12:00"))
+      expect(plan.blocks.find((other) => other.id === "held")).toEqual(held)
+    }
+  })
+
+  it("stays while some of the work has no time, and when no work is left", () => {
+    const avoid = [{ start: "1970-01-01T00:00:00.000Z", end: at(4, "00:00") }, { start: at(4, "13:00"), end: "2200-01-01T00:00:00.000Z" }]
+    const noRoom = snapshot({ todos: [{ ...short, avoid }], blocks: [lapsed("b1", 4, "12:00", "12:20")] })
+    expect(timesOf(run(noRoom, "repair", at(4, "16:00")).plan, "short")).toEqual(["4 12:00-12:20"])
+    const worked = snapshot({ todos: [{ ...short, progressMin: 20 }], blocks: [lapsed("b1", 4, "12:00", "12:20")] })
+    expect(timesOf(run(worked, "repair", at(4, "16:00")).plan, "short")).toEqual(["4 12:00-12:20"])
+  })
+})

@@ -29,6 +29,13 @@ const changes = (entity: string) =>
   db.prepare("SELECT actor, source, before, after, reason FROM calendar_changes WHERE entity = ? ORDER BY rowid").all(entity) as
     Array<{ actor: string; source: string; before: string | null; after: string | null; reason: string | null }>;
 
+/** A block a scheduler run placed, as it is stored. */
+const storeRunBlock = (id: string, todoId: string, start: string, end: string) =>
+  db.prepare(
+    `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason, version, created_at, updated_at)
+     SELECT ?, todo_id, owner, ?, ?, 'run', 0, 0, NULL, reason, 1, created_at, updated_at FROM calendar_work_blocks WHERE todo_id = ? LIMIT 1`,
+  ).run(id, start, end, todoId);
+
 async function toolCaller(employee = "route-worker") {
   const identity = await import("../../mcp/identity.js");
   const session = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee } as never);
@@ -50,6 +57,18 @@ describe("repair with no session", () => {
       ["deadlineState", "doneMin", "end", "estimateKind", "estimateMin", "id", "pinned", "private", "reason", "source", "start", "title", "todoId"],
     );
     expect(block!.reason).toContain("Work hours");
+  });
+
+  it("clears the lapsed blocks of a scheduler run already stored beside the block that holds the work", async () => {
+    const id = await planned("short", { estimateMin: 20 });
+    await settle();
+    const [live] = await blocksOf(id);
+    for (const [index, from] of ["06:00", "06:30", "07:00", "07:30"].entries()) {
+      storeRunBlock(`wbk_run${index}`, id, at(MONDAY, from), at(MONDAY, from.replace(/0$/, "5")));
+    }
+    expect(stored()).toHaveLength(5);
+    repair.run("@operator");
+    expect(stored()).toEqual([{ todoId: id, start: live!.start, end: live!.end }]);
   });
 
   it("clears days marked off, without anybody reading the calendar (SC-002)", async () => {
@@ -420,6 +439,18 @@ describe("lightening a day", () => {
     await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200);
     await settle();
     expect(spans(await blocksOf(todo))).toEqual(["05 09:00-11:15"]);
+  });
+
+  it("moves work whose earlier block has lapsed since the calendar was last placed", async () => {
+    const todo = await planned("slid", { estimateMin: 480 });
+    await settle();
+    expect(spans(await blocksOf(todo))).toEqual(["04 09:00-17:00"]);
+    storeRunBlock("wbk_lapsed", todo, at(MONDAY, "07:00"), at(MONDAY, "07:20"));
+
+    const reply = await expectStatus(call("POST", `/api/calendar/day-load/${MONDAY}/defer`, {}), 200);
+    expect(reply.moved.map((move: { todoId: string }) => move.todoId)).toEqual([todo]);
+    await settle();
+    expect(spans(stored())).toEqual(["05 09:00-17:00"]);
   });
 
   it("records the caller's reason on each change, and its own only when none is given", async () => {

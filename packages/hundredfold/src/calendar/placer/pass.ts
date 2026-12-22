@@ -23,6 +23,7 @@ export interface PlanBlock extends Span {
   source: BlockSource
   pinned: boolean
   doneMin: number
+  record?: true
   /** Why this pass placed or changed it; null for a block left as it was. */
   reason: string | null
 }
@@ -82,8 +83,8 @@ export function plannedMin(calendar: Calendar, blocks: readonly PlanBlock[]): nu
 }
 
 function toPlanBlock(block: PlacerBlock): PlanBlock {
-  const { id, todoId, source, pinned, doneMin } = block
-  return { id, todoId, source, pinned, doneMin, start: toMin(block.start), end: toMin(block.end), reason: null }
+  const { id, todoId, source, pinned, doneMin, record } = block
+  return { id, todoId, source, pinned, doneMin, record, start: toMin(block.start), end: toMin(block.end), reason: null }
 }
 
 function keep(state: State, block: PlanBlock): void {
@@ -448,14 +449,22 @@ function keepPreviewTime(state: State, job: Job, work: Workload): void {
 const LAPSED = "Ended without being worked"
 
 /**
- * A placed block that ended with none of it marked done has not been worked, and its time counts for nothing (FR-031). When the
- * pass places that work again it takes the block's place: the lapsed block goes, so one Todo does not keep a block for every time
- * its work slid by. With no room to place the work again the block stays, as the record of where it was meant to happen.
+ * A block the placer or a scheduler run placed that ended with none of it marked done: it was not worked, and holds nothing (FR-031).
+ * One somebody put back after it was over is a record they asked for.
+ */
+function isLapsed(block: PlanBlock, now: number): boolean {
+  if (block.id === null || block.pinned || block.record || block.doneMin > 0) return false
+  return (block.source === "placer" || block.source === "run") && block.end <= now
+}
+
+/**
+ * A lapsed block goes once its work has another place, whether this pass gives it one or a block still ahead holds it already: one
+ * Todo does not keep a block for every time its work slid by. With no room to place the work again the block stays, as the record of
+ * where it was meant to happen.
  */
 function releaseLapsed(state: State, job: Job): void {
-  const { now } = state.calendar
   ownBlocks(state, job)
-    .filter((block) => block.id !== null && block.source === "placer" && !block.pinned && block.doneMin === 0 && block.end <= now)
+    .filter((block) => isLapsed(block, state.calendar.now))
     .forEach((block) => drop(state, block, LAPSED))
 }
 
@@ -463,7 +472,11 @@ function fillJob(state: State, job: Job, work: Workload, left: Map<string, numbe
   if (!job.schedulable && !job.sprintWait) return
   const own = ownBlocks(state, job)
   const need = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, own)))
-  if (need === 0) return
+  if (need === 0) {
+    // All the work left is planned already. With no work left, a lapsed block has had nothing take its place.
+    if (job.schedulable && job.need > 0) releaseLapsed(state, job)
+    return
+  }
   // Told as work with no time, so its Todo can say why; nothing is placed.
   if (job.sprintWait) return void left.set(job.todo.id, need)
   const filling: Filling = { job, left: need, used: dayUse(state.calendar, own) }
