@@ -301,4 +301,72 @@ describe('typing into a connector field', () => {
     await waitFor(() => expect(said).toHaveBeenCalledWith('Not reloaded: the last change was not saved'))
     expect(apiMocks.reloadConnectors).not.toHaveBeenCalled()
   })
+
+  const ANYONE = 'Empty: anyone can message this bot.'
+  const DISCORD = 'Empty: anyone can message this bot, unless Guild ID or Channel ID limits it.'
+  const SELF = 'Empty: only your own note-to-self chat can message this bot.'
+  /** Every allow list on the page, in order: the four top-level rows, then one instance of each app that has one. */
+  const LISTS = [
+    { list: 'Slack', note: ANYONE, stored: 'U1' },
+    { list: 'Discord', note: DISCORD, stored: 'D1' },
+    { list: 'Telegram', note: ANYONE, stored: '111' },
+    { list: 'WhatsApp', note: SELF, stored: 'W1' },
+    { list: 'Discord instance', note: DISCORD, stored: 'D2' },
+    { list: 'Telegram instance', note: ANYONE, stored: '222' },
+    { list: 'WhatsApp instance', note: SELF, stored: 'W2' },
+  ]
+  const allowLists = () => screen.getAllByRole('textbox', { name: /^(Allowed Users|Allow From.*)$/ }) as HTMLInputElement[]
+  /** The line under a field, if there is one. */
+  const under = (field: HTMLElement) => field.parentElement!.querySelector('p')?.textContent
+
+  function serveLists(filled: boolean) {
+    const list = <T,>(entry: T) => (filled ? { allowFrom: [entry] } : {})
+    apiMocks.getConfig.mockResolvedValue({
+      config: {
+        connectors: {
+          slack: list('U1'), discord: list('D1'), telegram: list(111), whatsapp: list('W1'),
+          instances: [
+            { id: 'dc', type: 'discord', ...list('D2') },
+            { id: 'tg', type: 'telegram', ...list(222) },
+            { id: 'wa', type: 'whatsapp', ...list('W2') },
+          ],
+        },
+      },
+      revision: 'rev-1',
+    })
+  }
+
+  it('says what an empty allow list means, for each app, before anything is typed', async () => {
+    serveLists(false)
+    await open()
+
+    expect(allowLists().map(under)).toEqual(LISTS.map((l) => l.note))
+  })
+
+  it('says it again as soon as a list is cleared', async () => {
+    serveLists(true)
+    const { user } = await open()
+    expect(allowLists().map(under)).toEqual(LISTS.map(() => undefined))
+
+    for (const [index, { note }] of LISTS.entries()) {
+      await user.clear(allowLists()[index]!)
+      expect(under(allowLists()[index]!)).toBe(note)
+    }
+  })
+
+  it.each([['whitespace', '   '], ['commas', ' , ,']])('does not save %s as an empty list', async (_what, keys) => {
+    serveLists(true)
+    const { user } = await open()
+
+    for (const [index, { stored }] of LISTS.entries()) {
+      await user.clear(allowLists()[index]!)
+      await user.type(allowLists()[index]!, keys)
+      await user.tab()
+      expect(under(allowLists()[index]!), stored).toMatch(/^Not saved/)
+    }
+    await pastTheDebounce()
+
+    // Clearing on the way there is a draft too, so nothing at all was written.
+    expect(apiMocks.updateConfig).not.toHaveBeenCalled()
+  })
 })

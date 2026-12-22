@@ -1,8 +1,8 @@
-import { DraftInput, listText, parseList } from "./draft-input"
+import { DraftInput, EMPTY_ALLOW_LIST, listText, parseList } from "./draft-input"
 
 /** The IDs in `text`, or null when it holds something that is not one. */
 function parse(text: string): number[] | null {
-  if (!text.trim()) return []
+  if (text === "") return []
   const entries = parseList(text)
   const isId = (entry: string) => /^[1-9]\d*$/.test(entry) && Number.isSafeInteger(Number(entry))
   return entries.length > 0 && entries.every(isId) ? entries.map(Number) : null
@@ -19,6 +19,7 @@ export function TelegramUserIdsInput({ value, onCommit }: { value: number[] | st
       refusal={(text) => (parse(text) === null ? "Not saved: user IDs are numbers, separated by commas." : null)}
       onCommit={(text) => onCommit(parse(text)!)}
       placeholder="Telegram user IDs, comma-separated (optional)"
+      emptyNote={EMPTY_ALLOW_LIST.anyone}
     />
   )
 }

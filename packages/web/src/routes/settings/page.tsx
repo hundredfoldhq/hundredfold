@@ -44,7 +44,7 @@ import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
 import { useConfigCommit } from "./use-config-commit"
 import { useWhatsAppStates, WhatsAppStatus } from "./whatsapp-state"
-import { DraftInput, listText, parseList } from "./draft-input"
+import { DraftInput, EMPTY_ALLOW_LIST, ListInput } from "./draft-input"
 import { useInstanceIdentity } from "./use-instance-identity"
 import { TelegramUserIdsInput } from "./telegram-user-ids-input"
 import {
@@ -853,10 +853,11 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allowed Users">
-                  <DraftInput
-                    value={listText(config.connectors?.slack?.allowFrom)}
-                    onCommit={(v) => updateConfig(["connectors", "slack", "allowFrom"], parseList(v))}
+                  <ListInput
+                    value={config.connectors?.slack?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "slack", "allowFrom"], v)}
                     placeholder="U123, U456"
+                    emptyNote={EMPTY_ALLOW_LIST.anyone}
                   />
                 </FieldRow>
                 <FieldRow label="Ignore Old Messages on Boot">
@@ -881,10 +882,11 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <DraftInput
-                    value={listText(config.connectors?.discord?.allowFrom)}
-                    onCommit={(v) => updateConfig(["connectors", "discord", "allowFrom"], parseList(v))}
+                  <ListInput
+                    value={config.connectors?.discord?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "discord", "allowFrom"], v)}
                     placeholder="User IDs, comma-separated (optional)"
+                    emptyNote={EMPTY_ALLOW_LIST.discord}
                   />
                 </FieldRow>
                 <FieldRow label="Guild ID">
@@ -949,10 +951,11 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
                 <FieldRow label="Allow From">
-                  <DraftInput
-                    value={listText(config.connectors?.whatsapp?.allowFrom)}
-                    onCommit={(v) => updateConfig(["connectors", "whatsapp", "allowFrom"], parseList(v))}
+                  <ListInput
+                    value={config.connectors?.whatsapp?.allowFrom}
+                    onCommit={(v) => updateConfig(["connectors", "whatsapp", "allowFrom"], v)}
                     placeholder="447700900000@s.whatsapp.net, ... (optional)"
+                    emptyNote={EMPTY_ALLOW_LIST.selfOnly}
                   />
                 </FieldRow>
 
@@ -1112,10 +1115,11 @@ export default function SettingsPage() {
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <DraftInput
-                            value={listText(instance.allowFrom)}
-                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: parseList(v) })}
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
                             placeholder="User IDs, comma-separated (optional)"
+                            emptyNote={EMPTY_ALLOW_LIST.discord}
                           />
                         </FieldRow>
                       </>
@@ -1184,10 +1188,11 @@ export default function SettingsPage() {
                           />
                         </FieldRow>
                         <FieldRow label="Allow From">
-                          <DraftInput
-                            value={listText(instance.allowFrom)}
-                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: parseList(v) })}
+                          <ListInput
+                            value={instance.allowFrom}
+                            onCommit={(v) => patchInstance(instanceKey, { allowFrom: v })}
                             placeholder="Phone JIDs, comma-separated"
+                            emptyNote={EMPTY_ALLOW_LIST.selfOnly}
                           />
                         </FieldRow>
                         {instance.id && <WhatsAppStatus id={instance.id} state={whatsAppStates[instance.id]} />}

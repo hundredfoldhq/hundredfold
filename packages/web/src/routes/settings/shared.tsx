@@ -107,6 +107,11 @@ export function FieldRow({
   )
 }
 
+/** A quiet line under a field, saying what its value means. */
+export function FieldNote({ children }: { children: React.ReactNode }) {
+  return <p className="pt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{children}</p>
+}
+
 /** Why what was typed in a field has not been saved, under that field. */
 export function FieldRefusal({ children }: { children: React.ReactNode }) {
   return <p role="alert" className="pt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{children}</p>
