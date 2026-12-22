@@ -1024,17 +1024,16 @@ lists the ten places that assume one account.
   Departments play no part: two departments sharing an account share its limits.
 - **FR-071**: **Reading each local account.** For every local Claude account, the gateway MUST
   read live limits the way it reads the default one today:
-  - the OAuth usage API, with that account's own token: the Keychain entry
-    `Claude Code-credentials-<key>` on macOS, or `<profile>/.credentials.json` elsewhere. The
-    token is used only in-process for that call. It is never logged, written to disk, put in a
-    child environment or sent anywhere else. The signed-in check (FR-054) stays existence-only.
-    A named account's read MUST skip `$CLAUDE_CODE_OAUTH_TOKEN`, which the reader checks first
-    (`packages/hundredfold/src/shared/claude-models.ts:290`); otherwise every named account would show
-    the default account's usage whenever that variable is set;
-  - **no token refresh.** The gateway MUST NOT refresh a token itself. Refreshing rotates the
-    refresh token underneath Claude Code. An expired access token
-    (`packages/hundredfold/src/shared/claude-models.ts:244`) means no live reading until a session on
-    that account refreshes it;
+  - the account's usage, asked of the Claude CLI under that profile's own `CLAUDE_CONFIG_DIR`
+    (a stream-json `get_usage` request, or `claude -p "/usage"` for a release that predates it).
+    The gateway MUST NOT read the account's token, hold it, or send it to Anthropic: the CLI
+    holds the login and makes the request. The child's environment drops the inherited
+    `CLAUDE_CODE_*` variables, `$CLAUDE_CODE_OAUTH_TOKEN` among them, which are the default
+    account's; otherwise every named account would show the default account's usage whenever that
+    variable is set. The signed-in check (FR-054) stays existence-only. A missing CLI, a signed-out
+    account or an answer that is not recognised is "no live reading", never a guess;
+  - **no token handling.** The gateway never touches a token, so it cannot refresh one, which
+    would rotate the refresh token underneath Claude Code;
   - the plan, from `claude auth status` run with `CLAUDE_CONFIG_DIR` set to the profile;
   - the status-line snapshots, filtered to sessions on that account, as the fallback;
   - the reset time used by the rate-limit backoff
@@ -1044,20 +1043,13 @@ lists the ten places that assume one account.
 - **FR-072**: **Remote accounts report their usage** (D8). Remote sessions write no status line
   to the gateway today (`packages/hundredfold/src/engines/remote-stage.ts:1378`), so the gateway MUST
   read each remote account itself, on the same refresh as the local ones:
-  - **The token.** Over SSH, from the account's `.credentials.json`: the
-    `remoteClaudeConfigDir` (or `remote.claudeConfigDir`), or `~/.claude` when neither is set.
-    That is the file the existing remote sign-in check looks for
-    (`packages/hundredfold/src/engines/remote-stage.ts:665`). **Only the access token and its expiry
-    leave the host:** a small script run with the host's own Node (`facts.nodeBin`) parses the
-    file there and prints those two fields, so the refresh token never crosses the network. The
-    path is passed quoted, not interpolated. The access token is held in memory for the one
-    usage call. It is never stored, so it cannot go stale when Claude Code rotates it, and it
-    is never refreshed (FR-071).
-  - **A macOS remote host** keeps its login in its Keychain. The same script reads it there with
-    `security find-generic-password -w` under the service name Claude Code uses for that path:
-    `Claude Code-credentials`, plus `-<first 8 hex of sha256 of the remote CLAUDE_CONFIG_DIR>`
-    when one is set (the rule in data-model.md, applied to the remote path). It prints only the
-    two fields. If the Keychain is locked, the account shows "no live reading".
+  - **The usage**, from the host's own Claude CLI over SSH, under the account's
+    `remoteClaudeConfigDir` (or `remote.claudeConfigDir`) as `CLAUDE_CONFIG_DIR`, or the host's
+    default when neither is set: the same `get_usage` request (or `/usage` text) as a local account,
+    run on the host in a scratch directory. The CLI holds the login and makes the request; no token
+    is read on the host, crosses the network or reaches the gateway. A host whose CLI is missing,
+    signed out or unrecognised shows "no live reading". On a macOS host the CLI reads its own
+    Keychain item, so nothing here depends on where the login is stored.
   - **The plan**, from `claude auth status` run over SSH with the account's
     `CLAUDE_CONFIG_DIR`.
   - **Only when the host is awake.** A host that is asleep or unreachable is not woken for

@@ -210,7 +210,7 @@ export class EngineLimitsFeed {
 
   private async readEngine(config: HundredfoldConfig, name: string, fresh: boolean): Promise<EngineValue> {
     const usage = this.sources.usage(config, [name], { fresh });
-    const snapshot = await this.sources.engine(config, name, usage);
+    const snapshot = await this.sources.engine(config, name, usage, { fresh });
     return { snapshot, usage: await usage, held: new Set() };
   }
 

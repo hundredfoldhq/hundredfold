@@ -44,7 +44,7 @@ Run that from a real terminal. `docker compose exec` allocates a TTY by default,
 
 Model discovery caches its result, so a `Claude model discovery returned 0 models` warning can linger in the log after a successful login. `docker compose restart` re-runs discovery and reports the real count.
 
-Do not try to pass a token via `CLAUDE_CODE_OAUTH_TOKEN`. `buildEngineChildEnv` strips every `CLAUDE_CODE_*` key when spawning the engine (`packages/hundredfold/src/shared/child-env.ts`), so it never reaches the CLI. That env var is read by the gateway for model discovery, not by the spawned session.
+Do not try to pass a token via `CLAUDE_CODE_OAUTH_TOKEN`. `buildEngineChildEnv` strips every `CLAUDE_CODE_*` key when spawning the engine (`packages/hundredfold/src/shared/child-env.ts`), so it never reaches the CLI. The gateway's own model and usage reads run the CLI with the environment it was started in, so a token set there serves those; the gateway itself never reads it.
 
 ## Mounts
 
@@ -171,6 +171,6 @@ After upgrading, run `hundredfold migrate` as you would on a host install.
 docker compose exec hundredfold node -e 'console.log(require(process.env.CLAUDE_CONFIG_DIR+"/.claude.json").bypassPermissionsModeAccepted)'
 ```
 
-**Model discovery returns 0 models.** Authentication, not the container. `readClaudeOAuthToken()` in `packages/hundredfold/src/shared/claude-models.ts` is the single reader for the whole codebase; on Linux it expects `~/.claude/.credentials.json`. Re-run `docker compose exec hundredfold claude` and `/login`.
+**Model discovery returns 0 models, or the CLI reports no account.** Authentication, not the container. The gateway asks the `claude` CLI for its models (`packages/hundredfold/src/shared/claude-models.ts`), and on Linux the CLI expects `~/.claude/.credentials.json`. Re-run `docker compose exec hundredfold claude` and `/login`.
 
 **Agent can't see a project.** It isn't mounted, or the agent's working directory still points at a host path. Check `docker compose exec hundredfold ls /work`.
