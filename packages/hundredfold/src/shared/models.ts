@@ -408,7 +408,7 @@ export async function refreshOpencodeModels(
     // The binary's generation decides which account models the registry lists (a 1.x binary cannot serve the ones off the main endpoint). Only read when an account could be affected, and left unknown when the binary cannot say.
     const version = bin && cloneProviders.length > 0 ? await localOpencodeVersion(bin) : undefined;
     setOpencodeLocalApi(version === undefined ? undefined : opencodeApiOf(version));
-    await refreshOpencodeCatalogue(bin, invalidateModelRegistry, opts.secondLook, opts.env, cloneProviders, !config.engines.opencode?.model);
+    await refreshOpencodeCatalogue(bin, invalidateModelRegistry, { ...opts, cloneProviders, readDefault: !config.engines.opencode?.model });
   } finally {
     end();
   }

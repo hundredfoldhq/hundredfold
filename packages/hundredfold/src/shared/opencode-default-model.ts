@@ -105,12 +105,11 @@ function v2Default(bin: string, env: NodeJS.ProcessEnv, timeoutMs: number): Prom
 }
 
 /** What `bin` uses when no model is named, as `provider/model`, or undefined
- *  when it cannot say. Never rejects. `env` is the child's whole environment;
- *  absent, it inherits the gateway's. */
-export async function readOpencodeDefaultModel(bin: string, env?: Record<string, string>, timeoutMs = DEFAULT_MODEL_TIMEOUT_MS): Promise<string | undefined> {
+ *  when it cannot say. Never rejects. `env` is the child's whole environment. */
+export async function readOpencodeDefaultModel(bin: string, env: NodeJS.ProcessEnv = process.env, timeoutMs = DEFAULT_MODEL_TIMEOUT_MS): Promise<string | undefined> {
   try {
     const v2 = (await localOpencodeVersion(bin))?.startsWith("2.");
-    const model = await (v2 ? v2Default : v1Default)(bin, env ?? process.env, timeoutMs);
+    const model = await (v2 ? v2Default : v1Default)(bin, env, timeoutMs);
     logger.info(`opencode default model: ${model ?? "none stated"}`);
     return model;
   } catch (err) {

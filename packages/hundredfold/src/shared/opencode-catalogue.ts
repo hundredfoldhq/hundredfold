@@ -60,8 +60,17 @@ interface Landing {
   readDefault: boolean;
 }
 
-function newLanding(o: { refresh: number; bin: string; changed: () => void; secondLook: boolean; env?: Record<string, string>; cloneProviders: readonly string[]; readDefault: boolean }): Landing {
-  return { refresh: o.refresh, bin: o.bin, changed: o.changed, secondLook: o.secondLook, clones: newCloneSink(o.cloneProviders), readDefault: o.readDefault, ...(o.env ? { env: o.env } : {}) };
+/** What a caller may ask of a refresh; see {@link refreshOpencodeCatalogue}. */
+interface RefreshOptions {
+  secondLook?: boolean;
+  env?: Record<string, string>;
+  cloneProviders?: readonly string[];
+  readDefault?: boolean;
+}
+
+function newLanding(refresh: number, bin: string, changed: () => void, opts: RefreshOptions): Landing {
+  const { secondLook = false, env, cloneProviders = [], readDefault = false } = opts;
+  return { refresh, bin, changed, secondLook, clones: newCloneSink(cloneProviders), readDefault, ...(env ? { env } : {}) };
 }
 
 /** The local opencode binary's API (1 or 2) as the last refresh read it; undefined when there is no binary or it could not say. */
@@ -159,21 +168,18 @@ export function beginOpencodeRefresh(bin: string | null): () => void {
 export async function refreshOpencodeCatalogue(
   bin: string | null,
   changed: () => void,
-  secondLook = false,
-  env?: Record<string, string>,
-  cloneProviders: readonly string[] = [],
-  readDefault = false,
+  opts: RefreshOptions = {},
 ): Promise<void> {
   generation += 1;
   const end = beginOpencodeRefresh(bin);
-  const at = newLanding({ refresh: generation, bin: bin ?? "", changed, secondLook, env, cloneProviders, readDefault });
+  const at = newLanding(generation, bin ?? "", changed, opts);
   if (bin === null) {
     priced = null;
     defaultModel = undefined;
     return land(at, null, false);
   }
   try {
-    const discovery = await discoverOpencodeModels(bin, { env, clones: at.clones });
+    const discovery = await discoverOpencodeModels(bin, { env: at.env, clones: at.clones });
     logger.info(`opencode model discovery: ${discovery.models.length} model(s)`);
     const { details } = discovery;
     // With no default known yet the list waits for one: a reader of the list alone would take its first entry, and the
