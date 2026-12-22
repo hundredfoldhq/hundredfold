@@ -157,7 +157,7 @@ export default defineConfig({
   lastUpdated: false,
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
-    ['meta', { name: 'theme-color', content: '#0B1422' }],
+    ['meta', { name: 'theme-color', content: '#0A1233' }],
   ],
   markdown: {
     config: (md) => {

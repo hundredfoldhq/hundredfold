@@ -1,0 +1,107 @@
+<script setup lang="ts">
+import { withBase } from 'vitepress'
+import CityClip from './CityClip.vue'
+import CityFloor from './CityFloor.vue'
+import CityStart from './CityStart.vue'
+import { board, calendar, decide, directory, engines, night, phones, plaques, room, screenshot, team, workspace, type Box } from './city'
+
+const at = ([x, y, w, h]: Box) => ({ '--x': x, '--y': y, '--w': w, '--h': h })
+const REPO = 'https://github.com/hundredfoldhq/hundredfold'
+</script>
+
+<template>
+  <div class="city">
+    <header class="sky-nav">
+      <a class="mark" :href="withBase('/')"><img :src="withBase('/logo.svg')" alt="" width="40" height="40" />Hundredfold</a>
+      <nav aria-label="Main">
+        <a href="#lobby">Features</a>
+        <a :href="withBase('/introduction')">Docs</a>
+        <a :href="REPO">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <CityFloor id="hero" :height="1537" eager>
+        <div class="at hero-text" :style="at([330, 90, 780, 380])">
+          <h1 id="hero-title">Run your AI agents as&nbsp;a&nbsp;company.</h1>
+          <p>Named agents, one shared board, and work that carries on without you. Hundredfold runs the agent tools you already use.</p>
+          <CityStart />
+        </div>
+        <div class="at window clip-wide" :style="at([336, 696, 750, 469])"><CityClip /></div>
+        <p class="at sill" :style="at([0, 1039, 305, 164])">Talk on one&nbsp;side.</p>
+        <p class="at sill" :style="at([1115, 1039, 325, 164])">Your app changes on&nbsp;the&nbsp;other.</p>
+        <div class="at wall centred apps" :style="at([240, 1254, 960, 236])">
+          <h2 id="apps">Build your own apps, then talk to them.</h2>
+          <div class="clip-narrow"><CityClip part="chat" /><CityClip part="app" /></div>
+          <p>Ask an agent for a small app and it opens inside your dashboard. You and your agents share the same live data, so when you ask for a change out loud, you see it happen. Apps and voice are off until you turn them on.</p>
+          <p class="links"><a :href="withBase('/apps')">Custom apps</a><a :href="withBase('/voice')">Voice mode</a></p>
+          <p class="small">The speech in this clip is scripted. The change in the app is real.</p>
+        </div>
+      </CityFloor>
+
+      <CityFloor id="board" :height="board.height" :floor="board" />
+      <CityFloor id="decide" :height="decide.height" :floor="decide" />
+      <CityFloor id="team" :height="team.height" :floor="team" />
+      <CityFloor id="calendar" :height="calendar.height" :floor="calendar" />
+
+      <CityFloor id="engines" :height="engines.height" :floor="engines">
+        <template #wall><p>Claude and opencode can each use several accounts.</p></template>
+        <ul class="plaques" aria-label="Engines">
+          <li v-for="[x, name] in plaques" :key="name" class="at" :style="at([x - 60, 954, 120, 30])">{{ name }}</li>
+        </ul>
+      </CityFloor>
+
+      <CityFloor id="workspace" :height="workspace.height" :floor="workspace" />
+
+      <CityFloor id="reach" :height="1184">
+        <div class="at wall centred" :style="at([200, 106, 1040, 172])">
+          <h2 id="reach-title">Not tied to your desk.</h2>
+          <p>Open the dashboard on your phone, or talk to your agents from Slack, Discord, Telegram or WhatsApp. Agents can also work on your other machines, over SSH.</p>
+          <p class="links"><a :href="withBase('/connectors')">Connectors</a><a :href="withBase('/remote-execution')">Other machines</a><a :href="withBase('/desktop-and-mobile')">Desktop and phone apps</a></p>
+        </div>
+        <div class="phones">
+          <a v-for="p in phones" :key="p.file" class="at window" :style="at(p.box)" :href="screenshot(p.file)" target="_blank" rel="noopener">
+            <img :src="screenshot(p.file)" :alt="`${p.alt} Opens the full picture.`" loading="lazy" decoding="async" width="780" height="1688" />
+          </a>
+        </div>
+      </CityFloor>
+
+      <CityFloor id="night" :height="1024">
+        <div class="at wall centred" :style="at([252, 67, 936, 158])">
+          <h2 id="night-title">Some work shouldn’t wait for you to start it.</h2>
+          <p>Leave the night shift running, and come back to finished work and a short list of questions.</p>
+        </div>
+        <div v-for="n in night" :key="n.title" class="at wall duty" :style="at([n.x, 612, 308, 240])">
+          <img class="room" :src="room(n.room)" alt="" loading="lazy" decoding="async" />
+          <h3>{{ n.title }}</h3>
+          <p>{{ n.body }}</p>
+          <p class="links"><a :href="withBase(n.link[1])">{{ n.link[0] }}</a></p>
+        </div>
+      </CityFloor>
+
+      <CityFloor id="lobby" :height="1024">
+        <div class="at directory" :style="at([330, 122, 780, 560])">
+          <h2 id="lobby-title">What’s in the building</h2>
+          <div class="directory-groups">
+            <section v-for="g in directory" :key="g.title">
+              <h3>{{ g.title }}</h3>
+              <ul><li v-for="[text, page] in g.links" :key="page"><a :href="withBase(page)">{{ text }}</a></li></ul>
+            </section>
+          </div>
+        </div>
+      </CityFloor>
+
+      <CityFloor id="ground" :height="1280">
+        <div class="at lit" :style="at([374, 206, 692, 202])">
+          <h2 id="ground-title">It runs on your machine, and it’s open source.</h2>
+          <p>Your agents, Todos and chats are kept in one folder on your own computer. Hundredfold is free, MIT licensed and in beta. Agents can run commands and change files without asking, so <a :href="withBase('/security')">read about security</a> first.</p>
+        </div>
+        <div class="at deep" :style="at([389, 462, 662, 252])"><CityStart /></div>
+        <footer class="at" :style="at([240, 1096, 960, 150])">
+          <p class="links"><a :href="withBase('/install')">Install</a><a :href="withBase('/introduction')">Docs</a><a :href="REPO">GitHub</a><a :href="withBase('/security')">Security</a><a :href="withBase('/hundredfold-vs-upstream')">Compared with Jinn</a></p>
+          <p>Hundredfold is a fork of Jinn, an MIT-licensed project, and most of the code is its authors’. <a :href="`${REPO}/blob/main/NOTICE`">See the credit</a>.</p>
+        </footer>
+      </CityFloor>
+    </main>
+  </div>
+</template>
