@@ -59,7 +59,7 @@ beforeEach(() => { initDb().exec("DELETE FROM held_engine_checks"); writeGate("c
 afterEach(() => { for (const id of made.splice(0)) { deleteSession(id); removeHeldFolders(id); } });
 
 describe("a turn on a family alias, which the CLI moves to newer models (the owners ticked concrete ones)", () => {
-  const cliSays = (sonnet: string) => setDiscoveredClaudeModelsForTest({ models: [], aliasTargets: { sonnet } });
+  const cliSays = (sonnet: string, haiku?: string) => setDiscoveredClaudeModelsForTest({ models: [], aliasTargets: { sonnet, ...(haiku ? { haiku } : {}) } });
   afterEach(() => setDiscoveredClaudeModelsForTest(null));
 
   /** The model the engine was handed for a turn on `model`, or why the turn did not run. */
@@ -79,6 +79,22 @@ describe("a turn on a family alias, which the CLI moves to newer models (the own
   it("runs what the CLI says the alias is when that was ticked", async () => {
     cliSays("claude-sonnet-4-6");
     expect(await handed(["claude-sonnet-4-6"], "sonnet")).toBe("claude-sonnet-4-6");
+  });
+
+  it.each(["claude-haiku-4-5-20251001", "claude-haiku-4-5[1m]"])("reads what the CLI says when it writes it as %s", async (said) => {
+    cliSays("claude-sonnet-5-6", said);
+    expect(await handed(["claude-haiku-4-5"], "haiku")).toBe("claude-haiku-4-5");
+    // The CLI's answer comes before the price table's, when both were ticked.
+    expect(await handed(["claude-haiku-5-5", "claude-haiku-4-5"], "haiku")).toBe("claude-haiku-4-5");
+  });
+
+  it("leaves the model of a scheduler run with no agent as the operator set it", async () => {
+    cliSays("claude-sonnet-5-6");
+    const person = allowed({ models: ["claude-sonnet-5-5"] });
+    const engine = answers();
+    await timedEngine(engine).run({ ...opts(chat(person, "calendar-run")), model: "sonnet" });
+    await timedEngine(engine).run({ ...opts(chat(person, "calendar-run", "some-employee")), model: "sonnet" });
+    expect(engine.run.mock.calls.map((call) => (call[0] as EngineRunOpts).model)).toEqual(["sonnet", "claude-sonnet-5-5"]);
   });
 
   it("refuses an alias that stands for nothing ticked", async () => {

@@ -192,10 +192,16 @@ export function mayChoose(allowance: MemberAllowance | undefined, engine: string
 
 const isClaudeAlias = (model: string): boolean => (CLAUDE_ALIAS_IDS as readonly string[]).includes(model);
 
+/** What the CLI says a family alias runs, in the price table's spelling: the CLI may write it dated or with its context size. */
+function saidAliasTarget(alias: string): string | undefined {
+  const said = claudeAliasTarget(alias);
+  return said === undefined ? undefined : bareModelId(said);
+}
+
 /** A family alias as the concrete model it runs: what the CLI says, else what the price table took it to run. */
 function concreteModel(model: string): string {
   const bare = bareModelId(model);
-  return (isClaudeAlias(bare) ? claudeAliasTarget(bare) : undefined) ?? pricedAliasTarget(bare) ?? bare;
+  return (isClaudeAlias(bare) ? saidAliasTarget(bare) : undefined) ?? pricedAliasTarget(bare) ?? bare;
 }
 
 /** Two spellings of one model (a dated name, an alias) are one. An opencode id (`provider/model`) is one spelling only. */
@@ -217,7 +223,9 @@ export function grantedModel(ticked: readonly string[], model: string): string |
   const given = (one: string) => ticked.some((have) => sameModel(have, one));
   if (!isClaudeAlias(bare)) return given(model) ? model : undefined;
   if (ticked.includes(bare)) return model;
-  return [claudeAliasTarget(bare), pricedAliasTarget(bare)].find((target) => target !== undefined && ticked.includes(target));
+  // The tick is what runs, as the owner spelled it.
+  const tickOf = (target: string | undefined) => (target === undefined ? undefined : ticked.find((have) => bareModelId(have) === target));
+  return tickOf(saidAliasTarget(bare)) ?? tickOf(pricedAliasTarget(bare));
 }
 
 /**
