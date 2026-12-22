@@ -17,8 +17,8 @@ your instance's home folder, including its secrets.
 - The agent's engine, installed and signed in on the host. For opencode that is `opencode auth login`; for Muse Code,
   `muse login`; for Pi, its providers in `~/.pi/agent/models.json`.
 - Node.js.
-- Hundredfold, at exactly the gateway's version: `npm install -g hundredfold@<version>`. Never start it there. If the versions
-  differ, the chat fails and tells you the command to run.
+- Hundredfold, at exactly the gateway's version and [installed](install.md) the same way. Don't set it up or start it there. If the
+  versions differ, the chat fails and says which version it needs.
 - SSH from the gateway with a key and no password prompt. Connect once by hand first, so the gateway knows the host's key.
 - `sshfs`, and SSH from the host back to the gateway, for the mount below.
 
