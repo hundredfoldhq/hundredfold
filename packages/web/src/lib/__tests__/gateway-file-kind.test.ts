@@ -17,7 +17,29 @@ describe('the kind of an HTML file', () => {
     expect(gatewayFileKind('text/markdown', 'a.md')).toBe('markdown')
     expect(gatewayFileKind('image/svg+xml', 'a.svg')).toBe('image')
     expect(gatewayFileKind('image/png', 'page.html')).toBe('image')
-    expect(gatewayFileKind('application/pdf', 'a.pdf')).toBe('file')
+    expect(gatewayFileKind('application/zip', 'a.zip')).toBe('file')
     expect(gatewayFileKind('application/octet-stream', 'a.bin')).toBe('file')
+  })
+})
+
+describe('the kind of a PDF', () => {
+  it('is pdf by either type it goes by, and by its name when the type says nothing', () => {
+    expect(gatewayFileKind('application/pdf', 'report')).toBe('pdf')
+    expect(gatewayFileKind('application/pdf; charset=binary', 'report')).toBe('pdf')
+    expect(gatewayFileKind('application/x-pdf', 'report')).toBe('pdf')
+    expect(gatewayFileKind('', 'report.pdf')).toBe('pdf')
+    expect(gatewayFileKind('application/octet-stream', 'REPORT.PDF')).toBe('pdf')
+    expect(gatewayFileKind(null, 'report.pdf')).toBe('pdf')
+  })
+
+  it('goes by the type when the type says something else: a .pdf served as a picture is a picture', () => {
+    expect(gatewayFileKind('image/png', 'scan.pdf')).toBe('image')
+    expect(gatewayFileKind('text/plain', 'notes.pdf')).toBe('text')
+    expect(gatewayFileKind('application/zip', 'bundle.pdf')).toBe('file')
+  })
+
+  it('is not a PDF by a name that only ends in the letters', () => {
+    expect(gatewayFileKind('', 'pdf')).toBe('file')
+    expect(gatewayFileKind('application/octet-stream', 'report.pdf.exe')).toBe('file')
   })
 })

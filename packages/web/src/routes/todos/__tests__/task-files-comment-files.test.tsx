@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemAttachmentWire } from "@/lib/api"
+import { preloadDialogPopup } from "@/components/ui/dialog"
 import { AttachmentsSection, currentFileCount } from "../task-page/attachments"
 
 /* The Files tab lists every file of the Todo: those on the Todo itself and those its comments carry. A comment file
@@ -46,7 +47,7 @@ afterEach(() => {
 })
 
 describe("the Files tab with comment files", () => {
-  it("lists files that are all on comments: images as tiles, the rest as openable chips", () => {
+  it("lists files that are all on comments: each on its own card, a picture as its preview and any other file as an openable link", () => {
     show([shot, notes])
     expect(screen.queryByTestId("attachment-strip")).toBeNull()
     const group = screen.getByTestId("attachment-comment-files")
@@ -67,7 +68,7 @@ describe("the Files tab with comment files", () => {
 
   it("names a comment file as such even where the page offers no way to reach the comment", () => {
     show([notes])
-    expect(within(screen.getByTestId("attachment-comment-file-wia_000000000002")).getByText("From a comment")).toBeTruthy()
+    expect(within(screen.getByTestId("attachment-row-wia_000000000002")).getByText("From a comment")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /Go to the comment/ })).toBeNull()
   })
 
@@ -84,9 +85,11 @@ describe("the Files tab with comment files", () => {
     expect(onOpenComment).toHaveBeenCalledWith(COMMENT)
   })
 
-  it("removes a comment file as it removes a Todo's own file", () => {
+  it("removes a comment file as it removes a Todo's own file", async () => {
+    await preloadDialogPopup()
     const onRemove = show([own, notes])
     fireEvent.click(screen.getByTestId("attachment-remove-wia_000000000002"))
+    fireEvent.click(await screen.findByTestId("attachment-remove-confirm"))
     expect(onRemove).toHaveBeenCalledWith(notes)
   })
 
