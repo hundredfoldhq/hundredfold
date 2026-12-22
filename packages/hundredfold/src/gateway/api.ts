@@ -121,7 +121,9 @@ import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import { configDocumentForApi, deepMerge } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
 import {
-  CONFIG_CONFLICT_BODY,
+  configConflictBody,
+  configRevisionOf,
+  readConfigSnapshot,
   setConfigRevisionHeaders,
   currentConfigRevision,
   isStaleConfigRevision,
@@ -5270,10 +5272,11 @@ export async function handleApiRequest(
 
     // GET /api/config
     if (method === "GET" && pathname === "/api/config") {
-      // The revision comes off the FILE, not off this in-memory config: the file is
-      // what a PUT deep-merges into, so the file is what a conflict is about.
-      setConfigRevisionHeaders(res, currentConfigRevision());
-      return json(res, configDocumentForApi(context.getConfig(), CONFIG_TOP_LEVEL_KEYS));
+      // Body and revision come off the FILE: it is what a PUT deep-merges into, so it
+      // is what a conflict is about, and the in-memory config can be behind it.
+      const { config, revision } = readConfigSnapshot(context.getConfig);
+      setConfigRevisionHeaders(res, revision);
+      return json(res, configDocumentForApi(config, CONFIG_TOP_LEVEL_KEYS));
     }
 
     // PUT /api/config
@@ -5294,7 +5297,7 @@ export async function handleApiRequest(
       // the file is about to overwrite an edit it never saw. A caller that sends no
       // revision is untouched — see isStaleConfigRevision for why that is deliberate.
       if (isStaleConfigRevision(req.headers, currentConfigRevision())) {
-        return json(res, { ...CONFIG_CONFLICT_BODY }, 409);
+        return json(res, configConflictBody(req.headers), 409);
       }
       // GET /api/config serves the EFFECTIVE binding, so the Settings page echoes
       // HUNDREDFOLD_HOST/HUNDREDFOLD_PORT back with every unrelated edit; saveConfigAtomic drops those.
@@ -5328,11 +5331,12 @@ export async function handleApiRequest(
       // A value the shape validator would reject must not reach the file: loadConfig() then throws and the gateway cannot restart.
       const problems = validateConfigShape(merged, { tolerateDuplicates: unchangedDuplicates(existing) });
       if (problems.length > 0) return badRequest(res, `Invalid config: ${problems.join("; ")}`);
-      saveConfigAtomic(merged);
+      // Of what was written, not of a re-read: an edit landing since is one this page never saw.
+      const revision = configRevisionOf(saveConfigAtomic(merged));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)
       invalidateModelRegistry(); // models/engines may have changed — rebuild on next read
       logger.info("Config updated via API");
-      setConfigRevisionHeaders(res, currentConfigRevision());
+      setConfigRevisionHeaders(res, revision);
       return json(res, { status: "ok" });
     }
 

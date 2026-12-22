@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { parseConfig } from "../shared/config.js";
 import { CONFIG_PATH } from "../shared/paths.js";
+import type { HundredfoldConfig } from "../shared/types.js";
 import { wireHeader, wireHeaderDisplay, wireHeaderDisplayAliases } from "../shared/wire-names.js";
 
 /**
@@ -28,6 +30,21 @@ export function setConfigRevisionHeaders(res: { setHeader(name: string, value: s
   for (const name of CONFIG_REVISION_RESPONSE_HEADERS) res.setHeader(name, revision);
 }
 
+/** The revision of one version of config.yaml's text. */
+export function configRevisionOf(text: Buffer | string): string {
+  return crypto.createHash("sha256").update(text).digest("hex");
+}
+
+/** config.yaml's bytes, or undefined when there is no file yet. */
+function readConfigBytes(configPath: string): Buffer | undefined {
+  try {
+    return fs.readFileSync(configPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
 /**
  * A revision for config.yaml as it is on disk right now. Hashing the bytes rather
  * than reading an mtime keeps it honest across a rename-based atomic write, whose
@@ -38,11 +55,32 @@ export function setConfigRevisionHeaders(res: { setHeader(name: string, value: s
  * the file. It stops being empty the moment the file exists.
  */
 export function currentConfigRevision(configPath: string = CONFIG_PATH): string {
+  const bytes = readConfigBytes(configPath);
+  return bytes ? configRevisionOf(bytes) : "";
+}
+
+/** Marks the revision of a file that would not load. It equals no file's revision, so a save carrying it is refused. */
+const UNLOADABLE_PREFIX = "unloadable-";
+
+/**
+ * A config and its revision, both from ONE read of config.yaml. The in-memory config
+ * trails a hand edit until the file watcher reloads it, so pairing it with the file's
+ * revision would let a page save the old values over the edit.
+ *
+ * `lastLoaded` stands in when there is no document to serve: no file yet, or one that
+ * does not load.
+ */
+export function readConfigSnapshot(
+  lastLoaded: () => HundredfoldConfig,
+  configPath: string = CONFIG_PATH,
+): { config: HundredfoldConfig; revision: string } {
+  const bytes = readConfigBytes(configPath);
+  if (!bytes) return { config: lastLoaded(), revision: "" };
+  const revision = configRevisionOf(bytes);
   try {
-    return crypto.createHash("sha256").update(fs.readFileSync(configPath)).digest("hex");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return "";
-    throw err;
+    return { config: parseConfig(bytes.toString("utf-8")), revision };
+  } catch {
+    return { config: lastLoaded(), revision: `${UNLOADABLE_PREFIX}${revision}` };
   }
 }
 
@@ -64,8 +102,18 @@ export function isStaleConfigRevision(
 }
 
 /** What the operator is told when their save would have overwritten a hand edit. */
-export const CONFIG_CONFLICT_BODY = {
-  error: "config.yaml changed on disk after this page loaded it — saving now would overwrite that change",
-  code: "CONFIG_CONFLICT",
-  remedy: "Reload the config to pick up the change on disk, then reapply your edit and save again.",
-} as const;
+export function configConflictBody(headers: Record<string, string | string[] | undefined>) {
+  const code = "CONFIG_CONFLICT";
+  if (String(headers[REQUEST_HEADER_KEY]).startsWith(UNLOADABLE_PREFIX)) {
+    return {
+      error: "config.yaml did not load when this page read it — saving now could overwrite what is in the file",
+      code,
+      remedy: "Fix config.yaml if it is still invalid (the gateway log says why), reload the config, then reapply your edit and save again.",
+    };
+  }
+  return {
+    error: "config.yaml changed on disk after this page loaded it — saving now would overwrite that change",
+    code,
+    remedy: "Reload the config to pick up the change on disk, then reapply your edit and save again.",
+  };
+}
