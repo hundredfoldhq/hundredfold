@@ -590,6 +590,11 @@ describe("formats still stored in clear", () => {
   });
 });
 
+/** Text as a single-quoted string is printed in source code or by a dict. */
+function printed(text: string): string {
+  return `'${text.replaceAll("\\", "\\\\").replaceAll("'", "\\'").replaceAll("\n", "\\n")}'`;
+}
+
 /** A command as a single-quoted shell argument. */
 function shellQuoted(command: string): string {
   return `'${command.replaceAll("'", "'\\''")}'`;
@@ -655,6 +660,13 @@ describe("more formats still stored in clear", () => {
       [encoded({ password: "a fixture-leak", out: "my dir/a.yml:3:password: fixture-leak", k: "keep" }, 0), encoded({ password: "[REDACTED]", out: "my dir/a.yml:3:password: [REDACTED]", k: "keep" }, 0)],
       [encoded({ out: "a: 1\nauthor: keep\ntokens: 5\npasswords are keep" }, 0), encoded({ out: "a: 1\nauthor: keep\ntokens: 5\npasswords are keep" }, 0)],
     ],
+    "a line inside a string that a dict prints": ["", "+", "- ", "a.yml:3:", "a.yml:3:5:"].flatMap((prefix) => [`${prefix}password: V\nb: keep`, `a: 1\n${prefix}password: V\nb: keep`].flatMap((text): Array<[string, string]> => {
+      const inDict = (value: string) => `{'out': ${printed(text.replace("V", value))}, 'k': 'keep'}`;
+      const inJson = (value: string) => `{'out': ${printed(JSON.stringify({ out: text.replace("V", value), k: "keep" }))}, 'k': 'keep'}`;
+      // The dict's own first line is no JSON pair's value, so nothing says that a line starts there.
+      return [...(text.startsWith("a: 1") ? [[inDict("fixture-leak\\"), inDict("[REDACTED]\\")], [inDict("two fixture-leak"), inDict("[REDACTED]")]] as Array<[string, string]> : []), [inJson("two fixture-leak"), inJson("[REDACTED]")]];
+    })),
+    "a quoted value that ends its line inside a JSON string": [0, 1].map((depth) => [encoded({ cmd: "API_TOKEN='two fixture-leak'\nkeep: x" }, depth), encoded({ cmd: "API_TOKEN='[REDACTED]'\nkeep: x" }, depth)]),
     "an apostrophe spliced into a shell value inside JSON": [0, 1].map((depth) => [encoded({ cmd: spliced }, depth), encoded({ cmd: "PASSWORD=[REDACTED] keep" }, depth)]),
     "a dict inside a single-quoted shell string": [
       [`sh -c ${shellQuoted(dict)} keep`, `sh -c ${shellQuoted(dict.replace("a fixture-leak", "[REDACTED]"))} keep`],
@@ -666,6 +678,16 @@ describe("more formats still stored in clear", () => {
     "an escaped quote in what a dict prints": [
       [`{'out': '{"password":"ab\\\\" fixture-leak","id":"keep"}'}`, `{'out': '{"password":"[REDACTED]","id":"keep"}'}`],
       [`{'out': 'run -e "SECRET_KEY=)\\\\"]fixture-leak" keep'}`, `{'out': 'run -e "SECRET_KEY=[REDACTED]" keep'}`],
+      // Quotes that the printed string escapes, straight and after a stray apostrophe, and in JSON.
+      ...["", "it's ok\n", 'say "b"\n'].flatMap((before) => ["x --token='V' keep", "API_TOKEN='V' keep", "x --token 'V'\nkeep", "API_TOKEN='V'\nkeep"].map((command): [string, string] => {
+        const out = (value: string) => `{'out': ${printed(before + command.replace("V", value))}, 'k': 'keep'}`;
+        return [out("two fixture-leak"), out("[REDACTED]")];
+      })),
+      [`{'out': ${printed(JSON.stringify({ out: '["-e","A_KEY=fixture-leak\\\\","-e","B_KEY=two fixture-leak","keep"]' }))}}`, `{'out': ${printed(JSON.stringify({ out: '["-e","A_KEY=[REDACTED]\\\\","-e","B_KEY=[REDACTED]","keep"]' }))}}`],
+      ...["x --token=V keep", "DB_PASSWORD=V\nkeep"].map((command): [string, string] => {
+        const out = (value: string) => `{'out': ${printed(JSON.stringify({ out: `it's ok\n${command.replace("V", `"${value}"`)}`, k: "keep" }))}}`;
+        return [out("two fixture-leak"), out("[REDACTED]")];
+      }),
       [`{'out': '{"password":"fixture-leak\\\\\\\\", "id":"keep"}'}`, `{'out': '{"password":"[REDACTED]", "id":"keep"}'}`],
     ],
   };
@@ -700,7 +722,7 @@ describe("more formats still stored in clear", () => {
   });
 
   it("stays linear on one long run of each", () => {
-    const units = ['["TOKEN=a b",', '"A=b","TOKEN=a b",', '- "TOKEN=a b"\\n', "+password: a ", "\\npassword: a", '\\npassword: \\"a ', '"a":"password: b",', "a:1:2:", "{ token: 'a ", ",", ", ", "'\\''token'\\'': '\\''a", "'\"'\"'", "--token \\\"a ", "--password ", "\\\\n", "+ ", "- "];
+    const units = ['["TOKEN=a b",', '"A=b","TOKEN=a b",', '- "TOKEN=a b"\\n', "+password: a ", "\\npassword: a", '\\npassword: \\"a ', '"a":"password: b",', "a:1:2:", "{ token: 'a ", ",", ", ", "'\\''token'\\'': '\\''a", "'\"'\"'", "--token \\\"a ", "--password ", "--password=\\n", ";'\\''--password=", "\\\\n", "+ ", "- "];
     for (const unit of units) {
       for (const text of [unit.repeat(Math.ceil(60_000 / unit.length)), `${unit}\n`.repeat(Math.ceil(60_000 / unit.length))]) {
         const started = Date.now();
