@@ -58,7 +58,8 @@ that fits best and says why in a comment. The Todo then moves to **In progress**
 ### Later
 
 - **At a time:** right-click the card and choose **Dispatch later**, then one of the suggested times or **Pick date & time…**.
-- **When it is ready:** do nothing. [Auto-Dispatch](auto-dispatch.md) looks at the board every hour and starts work it judges ready.
+- **When it is ready:** do nothing. [Auto-Dispatch](auto-dispatch.md) looks at the board every hour, and starts work that
+  is ready when you have usage to spare.
 - **Not before a date:** set a start date in the Todo's **Schedule** section. Until then **Dispatch** is refused and
   Auto-Dispatch leaves it alone.
 
