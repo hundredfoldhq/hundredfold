@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronRight, Copy, Minimize2, X } from "@/components/ui/icon"
-import { api } from "@/lib/api"
+import { followLogs, type LogStreamState } from "@/lib/follow-logs"
+import { useFollowScroll } from "@/components/use-follow-scroll"
 import { parseLogLine } from "@/components/activity/log-browser"
 import type { ParsedLogEntry } from "@/components/activity/log-browser"
 import { copyText } from "@/platform"
@@ -8,6 +9,8 @@ import { copyText } from "@/platform"
 /* ── Constants ────────────────────────────────────────────────── */
 
 const WIDGET_EVENT = "open-live-stream"
+/** How many lines the panel holds; older ones drop off the top. */
+const MAX_ENTRIES = 1000
 
 /** Each level's soft tint, its short label and the word the label stands for (its title). */
 const LEVEL_STYLE: Record<string, { tone: string; label: string; word: string }> = {
@@ -48,7 +51,7 @@ function LogRow({ entry }: { entry: ParsedLogEntry }) {
   const isLong = entry.message.length > 100
 
   return (
-    <div className="border-b border-[var(--separator)]">
+    <div data-row={entry.id} className="border-b border-[var(--separator)]">
       <button
         onClick={() => isLong && setOpen((o) => !o)}
         className={`flex items-center w-full min-h-8 px-3 py-1 gap-2 border-none bg-transparent text-left ${isLong ? "cursor-pointer hover:bg-[var(--fill-tertiary)]" : "cursor-default"}`}
@@ -101,61 +104,63 @@ function LogRow({ entry }: { entry: ParsedLogEntry }) {
 
 /* ── Live dot ─────────────────────────────────────────────────── */
 
-/** The stream is live: a pulsing dot, named so it is not colour alone. */
-function LiveDot() {
-  return (
-    <span role="img" aria-label="Live" title="Live" className="w-2 h-2 rounded-full bg-[var(--system-green)] shrink-0 motion-safe:animate-pulse" />
-  )
+const DOT: Record<LogStreamState, { label: string; tone: string }> = {
+  live: { label: "Live", tone: "bg-[var(--system-green)] motion-safe:animate-pulse" },
+  reconnecting: { label: "Reconnecting", tone: "bg-[var(--system-orange)]" },
+  stopped: { label: "Not connected", tone: "bg-[var(--text-tertiary)]" },
+}
+
+/** How the stream is: a dot, named so it is not colour alone. */
+function StreamDot({ stream }: { stream: LogStreamState }) {
+  const { label, tone } = DOT[stream]
+  return <span role="img" aria-label={label} title={label} className={`w-2 h-2 rounded-full shrink-0 ${tone}`} />
+}
+
+/** The lines of the gateway's log as they are written, for as long as the panel is open. */
+function useLogStream(open: boolean) {
+  const [entries, setEntries] = useState<ParsedLogEntry[]>([])
+  const [stream, setStream] = useState<LogStreamState>("reconnecting")
+  const [error, setError] = useState<string | null>(null)
+  const nextId = useRef(0)
+
+  useEffect(() => {
+    if (!open) return
+    const stop = followLogs({
+      onLines: (lines) => {
+        const parsed = lines.map((line) => parseLogLine(line, nextId.current++))
+        setEntries((held) => [...held, ...parsed].slice(-MAX_ENTRIES))
+      },
+      onState: (next) => {
+        setStream(next)
+        if (next === "live") setError(null)
+      },
+      onRefused: setError,
+    })
+    return () => {
+      stop()
+      setEntries([])
+      setStream("reconnecting")
+      setError(null)
+    }
+  }, [open])
+
+  return { entries, stream, error }
 }
 
 /* ── Component ────────────────────────────────────────────────── */
 
 export function LiveStreamWidget() {
   const [state, setState] = useState<WidgetState>("hidden")
-  const [entries, setEntries] = useState<ParsedLogEntry[]>([])
-  const [autoScroll, setAutoScroll] = useState(true)
   const [copied, setCopied] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const scrollRef = useRef<HTMLDivElement>(null)
-
-  /* ── Auto-scroll ──────────────────────────────────────────── */
-
-  useEffect(() => {
-    if (autoScroll && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [entries, autoScroll])
-
-  const handleScroll = useCallback(() => {
-    if (!scrollRef.current) return
-    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current
-    const atBottom = scrollHeight - scrollTop - clientHeight < 40
-    if (!atBottom) setAutoScroll(false)
-    else setAutoScroll(true)
-  }, [])
-
-  /* ── Fetch initial logs when expanded ─────────────────────── */
-
-  useEffect(() => {
-    if (state !== "expanded") return
-    api
-      .getLogs(50)
-      .then((data) => {
-        const parsed = (data.lines ?? []).map(parseLogLine)
-        setEntries(parsed)
-        setError(null)
-      })
-      .catch((err) => {
-        setError(err instanceof Error ? err.message : "Failed to load logs")
-      })
-  }, [state])
+  const { entries, stream, error } = useLogStream(state !== "hidden")
+  const scroll = useFollowScroll(entries, state === "expanded")
 
   /* ── Actions ──────────────────────────────────────────────── */
 
   const handleClose = useCallback(() => {
     setState("hidden")
-  }, [])
+    scroll.follow()
+  }, [scroll])
 
   const handleCopy = useCallback(async () => {
     const text = entries.map(formatCopyLine).join("\n")
@@ -186,7 +191,7 @@ export function LiveStreamWidget() {
         onClick={() => setState("expanded")}
         className="focus-outline flex min-h-11 items-center fixed bottom-5 right-5 z-50 px-4 py-2 rounded-full bg-overlay shadow-overlay cursor-pointer gap-2"
       >
-        <LiveDot />
+        <StreamDot stream={stream} />
         <span className="text-[length:var(--text-caption1)] text-[var(--text-secondary)] font-[var(--weight-medium)]">
           Live Stream
         </span>
@@ -207,7 +212,7 @@ export function LiveStreamWidget() {
     >
       {/* Header */}
       <div className="flex items-center shrink-0 px-4 py-2 border-b border-[var(--separator)] gap-2">
-        <LiveDot />
+        <StreamDot stream={stream} />
         <span className="text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
           Live Stream
         </span>
@@ -254,9 +259,10 @@ export function LiveStreamWidget() {
 
       {/* Log area */}
       <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
+        ref={scroll.ref}
+        onScroll={scroll.onScroll}
+        data-testid="live-stream-log"
+        className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [overflow-anchor:none]"
       >
         {entries.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-[var(--text-secondary)] gap-[var(--space-2)] p-[var(--space-4)]">
@@ -289,9 +295,9 @@ export function LiveStreamWidget() {
 
       {/* Footer */}
       <div className="flex items-center shrink-0 px-4 py-2 border-t border-[var(--separator)] gap-2">
-        {!autoScroll && entries.length > 0 && (
+        {!scroll.following && entries.length > 0 && (
           <button
-            onClick={() => setAutoScroll(true)}
+            onClick={scroll.follow}
             className="focus-outline px-3 py-1 rounded-[var(--radius-sm)] border-none cursor-pointer text-[length:var(--text-caption2)] font-[var(--weight-medium)] bg-surface-secondary text-[var(--text-secondary)] hover:bg-surface-tertiary"
           >
             Scroll to bottom
