@@ -75,13 +75,14 @@ export async function confirmClaudeLogin(config: HundredfoldConfig): Promise<voi
 }
 
 /** Re-discover every engine's models, announce it, then warn about fallback links the new catalogs leave unserved. Never rejects. */
-async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit): Promise<void> {
+async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit, opencodeAfter?: Promise<void>): Promise<void> {
+  const opencode = () => refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config) });
   await Promise.all([
     refreshClaudeModels(config).then(() => confirmClaudeLogin(config)),
     refreshCodexModels(config),
     refreshAntigravityModels(config),
     refreshPiModels(config),
-    refreshOpencodeModels(config, { secondLook: true, env: opencodeDiscoveryEnv(config) }),
+    opencodeAfter ? opencodeAfter.then(opencode) : opencode(),
     refreshGrokModels(config),
     refreshMusecodeModels(config),
     refreshHermesModels(config),
@@ -91,10 +92,11 @@ async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit): 
   });
 }
 
-export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emit: GatewayEmit): BackgroundRefreshes {
+/** `opencodeAfter`: what the first opencode discovery waits for (engines/opencode-support-install.ts). */
+export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emit: GatewayEmit, opencodeAfter?: Promise<void>): BackgroundRefreshes {
   // Fire-and-forget: the registry serves known/synthesized fallbacks until the
   // snapshots land, then the web UI invalidates its cache via engines:updated.
-  const refreshModels = (): void => { void discoverAllModels(getConfig(), emit); };
+  const refreshModels = (after?: Promise<void>): void => { void discoverAllModels(getConfig(), emit, after); };
 
   // Reading a limit already writes a fully-spent quota window through to the
   // health store, so this needs no persistence of its own — it only makes the
@@ -117,13 +119,13 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   // A slow first `opencode models --verbose` lands its details after the refresh announced the plain list.
   const stopLateDetails = onLateOpencodeDetails(() => emit("engines:updated", {}));
 
-  refreshModels();
+  refreshModels(opencodeAfter);
   refreshEngineHealth();
   const timers = [
-    setInterval(refreshModels, MODEL_REFRESH_INTERVAL_MS),
+    setInterval(() => refreshModels(), MODEL_REFRESH_INTERVAL_MS),
     setInterval(refreshEngineHealth, ENGINE_HEALTH_REFRESH_INTERVAL_MS),
   ];
   for (const timer of timers) timer.unref?.();
 
-  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); } };
+  return { refreshModels: () => refreshModels(), stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); } };
 }

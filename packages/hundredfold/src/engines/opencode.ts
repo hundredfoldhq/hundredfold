@@ -34,6 +34,7 @@ import { describeOpencodeLaunch } from "./opencode-protocol.js";
 import { opencodeApiOf } from "./opencode-version.js";
 import { withKnownEffort, type ModelEffortLevels } from "./opencode-variant.js";
 import { localOpencodeVersion } from "../shared/opencode-bin-version.js";
+import { SUPPORT_INSTALL_NOTICE, type OpencodeSupportInstall } from "./opencode-support-install.js";
 import { accountsOnceStaged, awaitsAccountModels, mayBeUnserved, unservedTurnResult } from "./opencode-model-served.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 
@@ -90,6 +91,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   /** Turns waiting for their account's models before anything is launched (`accountsOnceStaged`): live, and stoppable. */
   private stagingWaits = new Map<string, StagingWait>();
   private serverTurnEndListeners: Array<(sessionId: string) => void> = [];
+  private readonly support: Pick<OpencodeSupportInstall, "pending" | "wait"> | undefined;
   private remoteKills = new RemoteKills("opencode");
 
   /** Live readers rather than captured values: config.yaml hot-reloads, and a
@@ -127,7 +129,10 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     /** The effort levels (variants) the model registry lists for a model. */
     effortLevels?: () => ModelEffortLevels;
     servers?: OpencodeServerPool;
+    /** The install opencode 1.x waits for before a first turn; absent: turns do not look. */
+    support?: Pick<OpencodeSupportInstall, "pending" | "wait">;
   } = {}) {
+    this.support = opts.support;
     this.readRemoteConfig = opts.remote ?? (() => undefined);
     this.readGatewayPort = opts.gatewayPort ?? (() => 0);
     this.readMode = opts.mode ?? (() => "run");
@@ -199,7 +204,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
   private stopStagingWait(sessionId: string, reason: string): boolean {
     const waiting = this.stagingWaits.get(sessionId);
     if (!waiting) return false;
-    logger.info(`Interrupting opencode turn for session ${sessionId} while it waits for model discovery`);
+    logger.info(`Interrupting opencode turn for session ${sessionId} while it waits to start`);
     waiting.interrupted ??= reason;
     waiting.abort.abort();
     return true;
@@ -350,10 +355,36 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     // From here on `effortLevel` is the variant to send, or nothing.
     const opts = withKnownEffort(requested, this.readEffortLevels());
     const onStream = opts.onStream || null;
+    if (this.waitsForSupport(opts)) {
+      const stopped = await this.awaitSupport(opts, trackingId, onStream);
+      if (stopped) return stopped;
+    }
     // A model this host's opencode cannot serve fails here, with the reason, rather than inside opencode with none.
     // Only a model an account's 1.x block leaves out waits on the binary; any other turn starts without yielding.
     if (mayBeUnserved(opts, accounts)) return await this.runIfServed(opts, trackingId, onStream, accounts);
     return await this.dispatch(opts, trackingId, onStream, accounts);
+  }
+
+  /**
+   * A local turn that would sit in opencode's first-use install waits for the gateway's instead, saying so: a server's
+   * bootstrap budget is shorter than the install can be. The result that ends the turn, or undefined to go on. A held
+   * or department-scoped server has config folders of its own.
+   */
+  private async awaitSupport(opts: EngineRunOpts, trackingId: string, onStream: ((delta: StreamDelta) => void) | null): Promise<EngineResult | undefined> {
+    const waiting: StagingWait = { abort: new AbortController() };
+    this.stagingWaits.set(trackingId, waiting);
+    try {
+      await this.support!.wait(opts.bin, { signal: waiting.abort.signal, onWaiting: () => onStream?.({ type: "status", content: SUPPORT_INSTALL_NOTICE }) });
+    } catch (err) {
+      logger.warn(`opencode turn for session ${trackingId} did not wait for the plugin support install: ${String(err)}`);
+    } finally {
+      if (this.stagingWaits.get(trackingId) === waiting) this.stagingWaits.delete(trackingId);
+    }
+    return waiting.interrupted ? interruptedBeforePost(opts, waiting.interrupted) : undefined;
+  }
+
+  private waitsForSupport(opts: EngineRunOpts): boolean {
+    return !isRemoteTarget(opts) && !opts.held && !scopedOpencodeSpecFor(opts.sessionId) && (this.support?.pending() ?? false);
   }
 
   /** A turn on a model a 1.x binary would leave out: asks the host's binary first, and fails the turn with the reason when it is 1.x. */
