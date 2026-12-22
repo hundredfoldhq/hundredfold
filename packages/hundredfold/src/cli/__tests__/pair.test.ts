@@ -196,7 +196,8 @@ describe("pair CLI helpers", () => {
     }, 7777);
 
     expect(text).toContain("ABCD-EFGH-JKLM");
-    expect(text).toContain("Open Hundredfold on the other device");
+    // The first browser is usually the one on this computer, so its address comes first.
+    expect(text).toMatch(/On this computer, open http:\/\/127\.0\.0\.1:7777\n.*On another device/);
     expect(text).toContain("5 minutes");
     expect(text).not.toContain("gateway-token");
   });

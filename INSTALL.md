@@ -28,7 +28,7 @@ npm view hundredfold version   # decides step 2
 
 - **Node is missing or older than 22:** install Node 24 the way the user already manages Node (nvm, fnm, Homebrew), or ask them.
 - **On Linux,** one dependency is compiled during the install, so `python3`, `make` and `g++` must be there. On Debian and Ubuntu: `sudo apt-get install -y python3 make g++`. On macOS the install needs no compiler.
-- **At least one engine must be installed and signed in:** `claude`, `codex`, `opencode`, `grok`, `hermes`, `muse`, `agy` or `pi`. If you are one of these, you are already signed in and this is done.
+- **At least one engine must be installed and signed in:** `claude`, `codex`, `opencode`, `grok`, `hermes`, `muse`, `agy` or `pi`. If you are one of these, you are signed in and this is done.
 
 ## 2. Install the `hundredfold` command
 
@@ -67,7 +67,7 @@ Check it: `hundredfold --version` prints a version.
 hundredfold setup
 ```
 
-This creates `~/.hundredfold` and lists the engines it found. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, go back to step 1. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
+This creates `~/.hundredfold`, lists the engines it found and warns about Claude Code or Codex when it is signed out. It asks questions only in an interactive terminal; the user can choose the names in the dashboard later. If it reports no engine, go back to step 1. If the engine they want is signed out, ask them to run the sign-in command it prints. If it says port 7777 is in use, run `hundredfold setup --port <free port>` and use that port from here on.
 
 ## 4. Start it
 
@@ -101,5 +101,5 @@ If the gateway is on a remote machine, they can reach it from their own with `ss
 | `better-sqlite3 was never built`, or `Failed to load native module: pty.node` | `npm rebuild -g --allow-scripts=better-sqlite3,node-pty better-sqlite3 node-pty` |
 | `hundredfold: command not found` | npm's global `bin` folder is not on `PATH`: add `$(npm prefix -g)/bin`. If it is, you installed the `0.0.0` placeholder: build from source. |
 | Port already in use | `hundredfold setup --port <free port>`, then start again. |
-| The first chat fails or never answers | That engine is signed out, or the chosen model is not available. Have the user sign in, or pick another model in the chat. |
+| The first chat fails or never answers | The engine is signed out, or the chosen model is not available. Have the user sign in, or pick another model in the chat. |
 | Anything else | `hundredfold status`, and the log in `~/.hundredfold/logs/gateway.log`. |

@@ -1,10 +1,13 @@
+import { execFile } from "node:child_process";
+import { claudeSignedOut } from "../engines/claude-sign-in.js";
 import { ENGINE_NAMES, engineBinaries, engineInstallHint, type EngineName } from "../shared/models.js";
+import { spawnableCommand } from "../shared/windows-spawn.js";
 import type { SetupReport } from "./setup-port.js";
 
 /** How to sign in to each engine's CLI. A CLI that answers `--version` may still be signed out. */
 const SIGN_IN: Record<EngineName, string> = {
-  claude: "run `claude` once and use /login",
-  codex: "run `codex` once and sign in",
+  claude: "run `claude auth login`",
+  codex: "run `codex login`",
   antigravity: "run `agy` once and sign in",
   grok: "run `grok` once, or set XAI_API_KEY",
   pi: "sign in with the Pi CLI, or configure a local model for it",
@@ -18,24 +21,47 @@ export interface EngineProbe {
   whichBin(bin: string): string | null;
   /** What `<bin> --version` prints, or null when it fails. */
   version(bin: string): string | null;
+  /** Whether the engine's CLI says it is signed in; undefined for one that cannot be asked. */
+  signedIn(name: EngineName, bin: string): Promise<boolean | undefined>;
 }
 
 /** Look for every engine Hundredfold can run, say what was found, and return the installed ones. */
-export function reportEngines(probe: EngineProbe, report: SetupReport): EngineName[] {
+export async function reportEngines(probe: EngineProbe, report: SetupReport): Promise<EngineName[]> {
   const bins = engineBinaries();
   const installed: EngineName[] = [];
+  const unsure: EngineName[] = [];
   for (const name of ENGINE_NAMES) {
     const found = probe.whichBin(bins[name]);
     if (!found) continue;
     installed.push(name);
     const version = probe.version(found);
-    if (version) report.ok(`${name}: ${version.split("\n")[0]} (${found})`);
-    else report.warn(`${name}: found at ${found}, but \`${bins[name]} --version\` failed`);
+    if (!version) report.warn(`${name}: found at ${found}, but \`${bins[name]} --version\` failed`);
+    else report.ok(`${name}: ${version.split("\n")[0]} (${found})`);
+    const signedIn = await probe.signedIn(name, found);
+    if (signedIn === false) report.warn(`${name}: installed but not signed in, so its first message will fail. To sign in, ${SIGN_IN[name]}`);
+    else if (signedIn === undefined) unsure.push(name);
   }
   const missing = ENGINE_NAMES.filter((name) => !installed.includes(name));
   if (installed.length === 0) reportNoEngine(missing, report);
-  else reportSignIn(installed, missing, report);
+  else if (missing.length > 0) report.info(`Also supported, not installed: ${missing.join(", ")}`);
+  if (unsure.length > 0) reportUnsure(unsure, report);
   return installed;
+}
+
+/** Ask the CLIs that can answer. The answer comes from the CLI itself: setup never opens a credentials file. */
+export async function engineSignedIn(name: EngineName, bin: string): Promise<boolean | undefined> {
+  if (name === "claude") return !(await claudeSignedOut(bin));
+  if (name === "codex") return !(await codexSignedOut(bin));
+  return undefined;
+}
+
+function codexSignedOut(bin: string): Promise<boolean> {
+  const status = spawnableCommand(bin, ["login", "status"]);
+  return new Promise((resolve) => {
+    execFile(status.command, status.args, { timeout: 5_000, windowsHide: true, ...status.options }, (_err, stdout, stderr) => {
+      resolve(/^not logged in/im.test(`${stdout}\n${stderr}`));
+    });
+  });
 }
 
 function reportNoEngine(missing: EngineName[], report: SetupReport): void {
@@ -43,10 +69,9 @@ function reportNoEngine(missing: EngineName[], report: SetupReport): void {
   for (const name of missing) report.info(`${name}: ${engineInstallHint(name)}`);
 }
 
-function reportSignIn(installed: EngineName[], missing: EngineName[], report: SetupReport): void {
-  if (missing.length > 0) report.info(`Also supported, not installed: ${missing.join(", ")}`);
-  report.warn("Installed does not mean signed in, and an engine that is signed out fails on its first message. If you have not used it yet:");
-  for (const name of installed) report.info(`${name}: ${SIGN_IN[name]}`);
+function reportUnsure(names: EngineName[], report: SetupReport): void {
+  report.info("Setup cannot tell whether these are signed in, and one that is not fails on its first message. If you have not used it yet:");
+  for (const name of names) report.info(`${name}: ${SIGN_IN[name]}`);
 }
 
 /** The engine a new home starts on: Claude when it is installed or nothing is, else the first one that is. */

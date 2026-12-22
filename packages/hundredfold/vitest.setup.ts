@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll } from 'vitest';
+import { afterAll, vi } from 'vitest';
 import { LEGACY_ENV_PREFIXES } from './src/shared/legacy/names.js';
 import {
   assertIsolatedClaudeConfigDir,
@@ -96,3 +96,10 @@ for (const name of LEAKY_ENV_VARS) {
  * fork-claude-projectdir.test.ts fails that way. assertIsolatedTestHome above is the
  * stronger check regardless: it refuses the production home AND every non-temp one.
  */
+
+// Before it opens Claude Code the engine asks the installed CLI whether it is signed in. A suite must not run the
+// developer's own `claude`, or depend on whether they are signed in. claude-sign-in.test.ts unmocks this.
+vi.mock('./src/engines/claude-sign-in.js', () => ({
+  claudeSignedOut: async () => false,
+  assertClaudeSignedIn: async () => {},
+}));

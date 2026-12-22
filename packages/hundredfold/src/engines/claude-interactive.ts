@@ -62,6 +62,7 @@ import {
 import { RemoteProfileNotReadyError } from "../shared/remote-profile-error.js";
 import { CallsInMessage } from "./claude-calls-in-message.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { assertClaudeSignedIn } from "./claude-sign-in.js";
 import { applyHeldClaudeEnv, assertHeldClaudeTurn, ensureHeldFolderTrust, heldRequestCheck } from "./claude-held.js";
 import { beginHandover, currentProcessToken, endHandover, TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
@@ -3816,6 +3817,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // turn here, with its size, instead of as a process that died at birth.
     if (argumentLimitApplies(false)) assertArgumentsFit("Claude Code", args, (index) => describeInteractiveArgument(args, index));
     assertClaudeProfileDirExists(opts.claudeProfile);
+    const bin = resolveBin("claude", opts.bin);
+    await assertClaudeSignedIn(bin, this.buildPtyEnv(hundredfoldSessionId, { claudeProfile: opts.claudeProfile, held: !!opts.held }));
     const confined = waitsForTools(opts);
     const { proxy, port } = await this.startProxy(hundredfoldSessionId, opts.held, confined);
     // Where the gateway cannot see the requests, a held turn does not start.
@@ -3830,7 +3833,6 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     const env = this.buildPtyEnv(hundredfoldSessionId, { proxyPort: port || undefined, claudeProfile: opts.claudeProfile, held: !!opts.held });
     if (opts.held) ensureHeldFolderTrust(opts.claudeProfile, opts.cwd);
     else ensureClaudeProfileTrust(opts.claudeProfile, opts.cwd || HUNDREDFOLD_HOME);
-    const bin = resolveBin("claude", opts.bin);
     const geom = this.lastGeom.get(hundredfoldSessionId);
     // The prompt is in argv and Claude Code does not wait for an MCP server before it sends it. A session with other
     // tools catches up (tool search); one confined to the gateway's is held at its UserPromptSubmit hook until it has them.

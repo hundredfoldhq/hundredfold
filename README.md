@@ -81,7 +81,7 @@ npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
 
 # 2. Install + sign in to at least one engine (example: Claude Code)
 npm install -g @anthropic-ai/claude-code
-claude            # run once, use /login, then quit
+claude auth login
 
 # 3. Set up ~/.hundredfold (probes your engines, writes config, seeds your company)
 hundredfold setup
@@ -92,7 +92,7 @@ hundredfold start
 
 Open **[http://localhost:7777](http://localhost:7777)** and send your first message.
 
-> **`--version` ≠ signed in.** Hundredfold drives the official engine CLIs, so authenticate each one *before* `hundredfold start` (run `claude` → `/login`, run `codex` to sign in, and so on). Without this, sessions can't reach the models - the most common fresh-install gotcha.
+> **`--version` ≠ signed in.** Hundredfold drives the official engine CLIs, so authenticate each one *before* `hundredfold start` (`claude auth login`, `codex login`, and so on). `hundredfold setup` warns when Claude Code or Codex is signed out; the others it cannot check.
 
 ### Docker
 

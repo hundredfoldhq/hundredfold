@@ -43,7 +43,7 @@ npm install -g --allow-scripts=better-sqlite3,node-pty hundredfold
 
 # 2. Install + sign in to at least one engine (example: Claude Code)
 npm install -g @anthropic-ai/claude-code
-claude            # run once, use /login, then quit
+claude auth login
 
 # 3. Set up ~/.hundredfold (probes your engines, writes config, seeds your company)
 hundredfold setup

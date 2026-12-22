@@ -24,7 +24,7 @@ import {
 } from "../shared/paths.js";
 import { initDb } from "../shared/db.js";
 import { getPackageVersion } from "../shared/version.js";
-import { defaultSetupEngine, reportEngines, retargetStockAgent } from "./setup-engines.js";
+import { defaultSetupEngine, engineSignedIn, reportEngines, retargetStockAgent } from "./setup-engines.js";
 import { deriveTodoIdPrefix } from "../work-items/id.js";
 import {
   deriveTemplateMaterializationInputs,
@@ -371,7 +371,7 @@ export async function runSetup(opts?: { force?: boolean; port?: number }): Promi
   }
 
   // 2. Look for engine CLIs. Without one the gateway starts but cannot run a session.
-  const engines = reportEngines({ whichBin, version: runVersion }, { ok, warn, info });
+  const engines = await reportEngines({ whichBin, version: runVersion, signedIn: engineSignedIn }, { ok, warn, info });
 
   // 5. Interactive setup (only when stdin is a TTY and config doesn't exist yet)
   const isFreshSetup = !fs.existsSync(CONFIG_PATH);
