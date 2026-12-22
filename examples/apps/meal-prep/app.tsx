@@ -51,7 +51,8 @@ export const server = {
   async addStep(input: AddStepInput, ctx: AppServerContext): Promise<Item<Step>> {
     if (!input.title?.trim()) throw new Error('title is required')
     if (!Number.isInteger(input.minutes) || input.minutes < 1 || input.minutes > 600) throw new Error('minutes must be 1..600')
-    if (cookSession.get().startedAt === null) {
+    // A cooking session is over once every step is done: the next step starts a new one, and whoever adds it is told.
+    if (steps.all().every((s) => s.status === 'done')) {
       await cookSession.set({ startedAt: Date.now(), startedBy: ctx.caller.kind === 'cli' ? ctx.caller.sessionId ?? null : null })
     }
     return steps.push({

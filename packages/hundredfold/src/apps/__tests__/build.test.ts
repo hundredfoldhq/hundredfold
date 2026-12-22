@@ -241,6 +241,15 @@ describe("what the page may import", () => {
     expect(error).toBe("app.tsx imports ui/Row.tsx imports helpers.ts imports printer.server.ts, which is a gateway-only file");
   });
 
+  it("names the file that carries a .server file to the page when the entry imports it too, for gateway code", async () => {
+    const error = await builtError({
+      "app.tsx": `import { print } from "./printer.server"\nimport { Row } from "./ui/Row"\nexport const server = { async label() { return print() } }\nexport default function Page() { return <Row /> }`,
+      "ui/Row.tsx": `import { print } from "../printer.server"\nexport function Row() { return <div>{print()}</div> }`,
+      "printer.server.ts": `export function print() { return "${SECRET}" }`,
+    });
+    expect(error).toBe("app.tsx imports ui/Row.tsx imports printer.server.ts, which is a gateway-only file");
+  });
+
   it("refuses a .server file reached by dynamic import()", async () => {
     const error = await builtError({
       "app.tsx": `export default function Page() { return <button onClick={() => import("./printer.server")}>x</button> }`,

@@ -69,8 +69,8 @@ function contributing(metafile: Metafile): Set<string> {
   return files;
 }
 
-/** The shortest chain of contributing inputs from the entry to `target`. */
-function chainTo(metafile: Metafile, target: string, entryKey: string): string[] {
+/** The shortest chain of contributing inputs from the entry to `target`, not taking the `skip` edge out of the entry. */
+function pathTo(metafile: Metafile, target: string, entryKey: string, skip?: string): string[] | null {
   const live = contributing(metafile);
   const queue: string[][] = [[entryKey]];
   const seen = new Set<string>([entryKey]);
@@ -78,13 +78,21 @@ function chainTo(metafile: Metafile, target: string, entryKey: string): string[]
     const chain = queue.shift()!;
     const node = chain[chain.length - 1]!;
     for (const edge of metafile.inputs[node]?.imports ?? []) {
+      if (node === entryKey && edge.path === skip) continue;
       if (edge.path === target) return [...chain, target];
       if (seen.has(edge.path) || !live.has(edge.path)) continue;
       seen.add(edge.path);
       queue.push([...chain, edge.path]);
     }
   }
-  return [entryKey, target];
+  return null;
+}
+
+/** The chain to name in an error. The entry's own import of a `.server` file is usually for gateway code, which the
+ *  page's build has cut, and the metafile still lists it: a way through another file is the one that reaches the page. */
+function chainTo(metafile: Metafile, target: string, entryKey: string): string[] {
+  const through = SERVER_FILE.test(target) ? pathTo(metafile, target, entryKey, target) : null;
+  return through ?? pathTo(metafile, target, entryKey) ?? [entryKey, target];
 }
 
 function reasonFor(specifier: string): string {
