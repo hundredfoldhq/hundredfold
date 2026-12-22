@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { CornerDownRight, UserRound } from "@/components/ui/icon"
@@ -51,6 +51,8 @@ export interface SeriesRailProps {
   sheet: boolean
   /** Saves this one and starts another at a later time. */
   onAnother: () => void
+  /** Told whether a row's picker is open, as the editor's own Save is not the one to press while it is. */
+  onPickerOpen?: (open: boolean) => void
 }
 
 type Rows = (id: string) => RowState
@@ -59,9 +61,10 @@ type Typing = (id: string, label: string) => (typed: Typed<Partial<SeriesForm>> 
 interface GroupProps extends SeriesRailProps { row: Rows; pick: (patch: Partial<SeriesForm>) => void; typing: Typing }
 
 /** One picker is open at a time. Choosing closes it and gives its row the focus back, or the dialog would give it to the title. */
-function useRows({ sheet: mobile, form, change }: SeriesRailProps): Pick<GroupProps, "row" | "pick" | "typing"> & { rail: React.RefObject<HTMLElement | null> } {
+function useRows({ sheet: mobile, form, change, onPickerOpen }: SeriesRailProps): Pick<GroupProps, "row" | "pick" | "typing"> & { rail: React.RefObject<HTMLElement | null> } {
   const rail = useRef<HTMLElement>(null)
   const [open, setOpen] = useState<string | null>(null)
+  useEffect(() => { onPickerOpen?.(open !== null) }, [open, onPickerOpen])
   const shut = () => {
     rail.current?.querySelector<HTMLElement>('[aria-haspopup][aria-expanded="true"]')?.focus({ preventScroll: true })
     setOpen(null)

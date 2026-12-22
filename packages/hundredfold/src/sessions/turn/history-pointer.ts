@@ -1,5 +1,6 @@
 import type { Session } from "../../shared/types.js";
 import { sessionScopeDepartment } from "../session-scope.js";
+import { POINTER_NEW_INTRO, POINTER_RETURN_INTRO } from "./catch-up-framing.js";
 
 /**
  * The prompt for the first turn after a deliberate switch of engine or Claude profile
@@ -31,9 +32,9 @@ function awaySince(session: Session): string | undefined {
 function pointerIntro(session: Session): string {
   const since = session.engineSessionId ? awaySince(session) : undefined;
   return session.engineSessionId
-    ? "This session was switched back to this conversation"
+    ? POINTER_RETURN_INTRO
       + `${since ? `, which has been away since ${since}` : ""}. It has everything up to then; what happened meanwhile is not repeated here:`
-    : "This session was switched to another engine or Claude profile, so this conversation starts without the earlier history. It is not repeated here:";
+    : `${POINTER_NEW_INTRO} It is not repeated here:`;
 }
 
 export function historyPointerPrompt(session: Session, prompt: string): string {

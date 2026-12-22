@@ -123,8 +123,19 @@ describe("scopedRemoteDepartment and the helpers around it", () => {
     expect(scopedRemoteDepartment({ remoteHost: "build-box", remoteCwd: "/srv/root/work" }, remote, facts, "pi")).toBeUndefined();
   });
 
-  it("refuses a scoped target on an engine other than Claude", () => {
-    expect(() => scopedRemoteDepartment(target, remote, facts, "pi")).toThrow(/department-scoped remote session on pi/);
+  it("accepts a scoped target on claude or opencode, held to the same stage directory and work-area checks", () => {
+    for (const engine of ["claude", "opencode"] as const) {
+      expect(scopedRemoteDepartment(target, remote, facts, engine), engine).toBe("side-project");
+      expect(() => scopedRemoteDepartment({ ...target, remoteCwd: "/srv/root/work" }, remote, facts, engine), engine).toThrow(/runs in its department's stage directory/);
+      expect(() => scopedRemoteDepartment({ ...target, remoteWorkArea: STAGE }, remote, facts, engine), engine).toThrow(/overlaps/);
+      expect(() => scopedRemoteDepartment(target, remote, undefined, engine), engine).toThrow(/stage root is not known/);
+    }
+  });
+
+  it("refuses a scoped target on any other engine, naming the engines a scoped session may use", () => {
+    for (const engine of ["pi", "musecode"] as const) {
+      expect(() => scopedRemoteDepartment(target, remote, facts, engine), engine).toThrow(new RegExp(`department-scoped remote session on ${engine}: .*only on the claude or opencode engine`));
+    }
   });
 
   it("refuses a scoped target whose remoteCwd is not the stage directory", () => {

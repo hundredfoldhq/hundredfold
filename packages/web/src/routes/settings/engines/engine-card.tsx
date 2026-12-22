@@ -5,7 +5,7 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { ModelMapEditor } from "./model-map-editor"
 import type { ModelMapPair, ServedModels } from "./model-map-model"
 import { OpencodeFallbackNotice } from "./opencode-fallback-notice"
-import { AccountBoostControl } from "./account-boost"
+import { AccountBoostControl } from "@/components/account-boost"
 
 const TONE_COLOR: Record<EngineHealthTone, string> = {
   healthy: "var(--system-green)",

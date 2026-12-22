@@ -1,4 +1,5 @@
 import { getMessages } from "./registry.js";
+import { HANDOFF_INTRO, RESUMED_INTRO } from "./turn/catch-up-framing.js";
 import { catchUpPrompt, currentMessageSection, syncTranscript, syncTranscriptLine, withoutCurrentMessage } from "./turn/sync-transcript.js";
 
 /**
@@ -11,10 +12,6 @@ import { catchUpPrompt, currentMessageSection, syncTranscript, syncTranscriptLin
  */
 
 const HANDOFF_MESSAGES = 12;
-const HANDOFF_INTRO = "Continue this conversation and respond to the current message.";
-const RESUMED_INTRO = "This session moved between engines or accounts after usage limits, so this conversation missed some of what was said. "
-  + "Sync your context with this transcript (most recent last), then respond to the current message.";
-
 /**
  * The prompt for an engine with no thread of its own to resume: the last twelve
  * messages, then the current one. The current message is stated, not looked for

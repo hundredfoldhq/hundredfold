@@ -130,7 +130,7 @@ try {
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
 
-  // Typed in a picker and not set there: Save has it all the same, and what it cannot use stops it.
+  // Typed in a picker and not set there: leaving the picker takes it, Save has it, and what it cannot use stops it.
   const newRepeat = async (on, title) => {
     await on.goto(`${baseUrl}/calendar`, { waitUntil: 'networkidle' })
     await on.getByRole('button', { name: 'Add to the calendar' }).click()
@@ -149,12 +149,15 @@ try {
     const save = form.getByRole('button', { name: 'Save', exact: true })
     await form.getByTestId(row).click()
     await form.getByTestId(field).fill(wrong)
+    // Save is out of reach while a picker is open: a press outside closes it, taking what was typed, and Save is the next.
+    await form.getByLabel('Title').click()
     await save.click()
     await form.getByRole('alert').waitFor()
     if (field === 'series-fixed-time') await shot(page, 'editor-cannot-use')
     check(`${title}, one it cannot use`, { row: await form.getByTestId(row).getAttribute('aria-label'), saved: Boolean(await titled(title)) }, { row: `${{ fixed: 'Fixed time', preferred: 'Preferred time', chunk: 'Min chunk' }[title.slice(6)]}, Can't use “${wrong}”`, saved: false })
     await form.getByTestId(row).click()
     await form.getByTestId(field).fill(text)
+    await form.getByLabel('Title').click()
     await save.click()
     await form.waitFor({ state: 'detached' })
     check(title, read(await titled(title)), { value: text === '45m' ? 45 : text })

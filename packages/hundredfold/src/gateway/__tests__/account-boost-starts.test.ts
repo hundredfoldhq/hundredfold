@@ -1,8 +1,12 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { call, context, home, startRouteHarness, stopRouteHarness } from "./todo-route-harness.js";
 import type { Employee, HundredfoldConfig } from "../../shared/types.js";
+import { eventually } from "../../sessions/__tests__/helpers/turn-parity-harness.js";
+import { refreshDepartments } from "../department-registry.js";
+import { setDepartmentScopeResolver } from "../../work-items/department-scope.js";
 
 /**
  * Every way a session starts through the API lands on the boosted account while a boost is on, and routes as it always did
@@ -11,17 +15,33 @@ import type { Employee, HundredfoldConfig } from "../../shared/types.js";
  * `sessions/__tests__/account-boost-routed.test.ts`.
  */
 
-const SPARE_DIR = "/srv/operator/.claude-spare";
+// A real folder with a sign-in file: a scoped turn checks its profile exists and is signed in before it runs.
+const SPARE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "boost-starts-spare-"));
+fs.writeFileSync(path.join(SPARE_DIR, ".credentials.json"), "{\"claudeAiOauth\":{}}\n");
 const HOUR = 3_600_000;
 const BOOST_FILE = path.join(home, "state", "account-boost.json");
 
 fs.writeFileSync(path.join(home, "org", "claude-worker.yaml"),
   "name: claude-worker\ndisplayName: Claude Worker\ndepartment: platform\nrank: employee\nengine: claude\nmodel: opus\npersona: test\n");
 
+// A scoped department: its own folder under `org/`, with the file that confines it and the agents that belong to it.
+fs.mkdirSync(path.join(home, "org", "lab"), { recursive: true });
+fs.writeFileSync(path.join(home, "org", "lab", "department.yaml"), "scope: scoped\nmcp: [dept-docs]\n");
+fs.writeFileSync(path.join(home, "org", "lab", "lab-claude.yaml"),
+  "name: lab-claude\ndisplayName: Lab Claude\ndepartment: lab\nrank: employee\nengine: claude\nmodel: opus\npersona: test\n");
+fs.writeFileSync(path.join(home, "org", "lab", "lab-opencode.yaml"),
+  "name: lab-opencode\ndisplayName: Lab Opencode\ndepartment: lab\nrank: employee\nengine: opencode\nmodel: opencode-go/glm-5\npersona: test\n");
+// A scoped Claude turn asks the CLI its version before it runs (claudeMdExcludes).
+const CLAUDE_STUB = path.join(home, "claude-stub");
+fs.writeFileSync(CLAUDE_STUB, '#!/bin/sh\necho "2.1.300 (Claude Code)"\n', { mode: 0o755 });
+
 const harnessConfig = context.getConfig;
 function config(): HundredfoldConfig {
   const base = JSON.parse(JSON.stringify(harnessConfig())) as HundredfoldConfig;
-  Object.assign(base.engines.claude as unknown as Record<string, unknown>, { accounts: { spare: { configDir: SPARE_DIR } } });
+  Object.assign(base.engines.claude as unknown as Record<string, unknown>, { bin: CLAUDE_STUB, accounts: { spare: { configDir: SPARE_DIR } } });
+  Object.assign(base.engines as unknown as Record<string, unknown>, { opencode: { bin: process.execPath, mode: "server", model: "opencode-go/glm-5" } });
+  Object.assign(base.models as unknown as Record<string, unknown>, { opencode: { default: "opencode-go/glm-5", models: [{ id: "opencode-go/glm-5" }] } });
+  Object.assign(base.mcp as unknown as Record<string, unknown>, { custom: { "dept-docs": { command: "docs-server" }, "company-only": { command: "company-server" } } });
   Object.assign(base.engines.codex as unknown as Record<string, unknown>, { fallbackModelMap: { "gpt-5.6-sol": "sonnet" } });
   return base;
 }
@@ -42,7 +62,10 @@ beforeAll(async () => {
   spareKey = `claude:${(await import("../../shared/claude-profile.js")).claudeProfileFromDir(SPARE_DIR).key}`;
   (context as unknown as { getConfig: () => HundredfoldConfig }).getConfig = config;
 }, 60_000);
-afterAll(stopRouteHarness);
+afterAll(async () => {
+  await stopRouteHarness();
+  fs.rmSync(SPARE_DIR, { recursive: true, force: true });
+});
 beforeEach(() => fs.rmSync(BOOST_FILE, { force: true }));
 
 const pickOf = (id: string) => (registry.getSession(id)!.transportMeta as { accountPick?: { picked: string; reason: string } } | null)?.accountPick;
@@ -147,5 +170,45 @@ describe("sessions that already exist", () => {
     boost();
     expect(registry.getSession(before)).toMatchObject({ engine: "codex", claudeConfigDir: null });
     expect(pickOf(before)).toBeUndefined();
+  });
+});
+
+describe("an agent confined to a department", () => {
+  beforeAll(() => refreshDepartments());
+  afterAll(() => setDepartmentScopeResolver(null));
+
+  it("is pinned to the boosted account like any other agent already on Claude", async () => {
+    boost();
+    const { body } = await call("POST", "/api/sessions", { prompt: "hello", employee: "lab-claude" });
+    expect(registry.getSession(body.id)).toMatchObject({ engine: "claude", model: "opus", claudeConfigDir: SPARE_DIR });
+    expect(pickOf(body.id)).toMatchObject({ picked: spareKey, reason: "boost" });
+  });
+
+  // A scoped opencode agent cannot start on a Windows gateway, and the claude stub is a shell script.
+  it.skipIf(process.platform === "win32")("moves one on opencode to Claude, where it stays scoped: its department, the stage directory, its MCP set only", async () => {
+    const manager = context.sessionManager as unknown as { getEngine: (name: string) => unknown };
+    const original = manager.getEngine;
+    const runs: Array<{ cwd: string; resolvedMcp?: { mcpServers?: Record<string, unknown> } }> = [];
+    manager.getEngine = () => ({ name: "claude", run: async (opts: (typeof runs)[number]) => (runs.push(opts), new Promise(() => {})), isAlive: () => false, kill: () => {}, killAll: () => {} });
+    try {
+      boost();
+      const { body } = await call("POST", "/api/sessions", { prompt: "hello", employee: "lab-opencode" });
+      expect(registry.getSession(body.id)).toMatchObject({ engine: "claude", claudeConfigDir: SPARE_DIR, scopeDepartment: "lab" });
+      expect(pickOf(body.id)).toMatchObject({ picked: spareKey, reason: "boost" });
+      await eventually(() => runs.length > 0);
+      const { departmentStageDir } = await import("../department-scope/paths.js");
+      expect(runs[0]!.cwd).toBe(departmentStageDir("lab"));
+      const servers = Object.keys(runs[0]!.resolvedMcp?.mcpServers ?? {});
+      expect(servers).toContain("dept-docs");
+      expect(servers).not.toContain("company-only");
+    } finally {
+      manager.getEngine = original;
+    }
+  });
+
+  it("starts as it did with no boost once the boost is off", async () => {
+    const { body } = await call("POST", "/api/sessions", { prompt: "hello", employee: "lab-claude" });
+    expect(registry.getSession(body.id)).toMatchObject({ engine: "claude", claudeConfigDir: null });
+    expect(pickOf(body.id)).toBeUndefined();
   });
 });

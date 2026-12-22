@@ -1,6 +1,7 @@
 import { logger } from "../../shared/logger.js";
 import { LOST_CONVERSATION_NOTICE_KIND } from "../sync-markers.js";
-import { detectRateLimit, isDeadSessionError, rateLimitEngineLabel, wasCharged, type RateLimitDetection } from "../../shared/rateLimit.js";
+import { lostConversationNotice } from "./lost-conversation-notice.js";
+import { detectRateLimit, isDeadSessionError, wasCharged, type RateLimitDetection } from "../../shared/rateLimit.js";
 import { observeClaudeTurnOutcome } from "../claude-auth-watch.js";
 import { observeEngineLoginOutcome } from "../login-watch.js";
 import type { EngineResult, Session } from "../../shared/types.js";
@@ -267,21 +268,6 @@ async function startAfresh(run: TurnRun, why: "gone" | "other-account"): Promise
     // with it: the plan's own is gone.
     ...withLeftBackgroundNote(session, resolveTurnPrompt(session, run.plan.engineName, run.input.prompt, false)),
   };
-}
-
-/**
- * What the chat says when the engine's own conversation could not be resumed and a new one was started in its place:
- * because the engine no longer has it (`gone`), or because it was started on another account than the one the
- * session's profile signs in as now (`other-account`), which the engine will not resume without copying its history there.
- */
-export function lostConversationNotice(engineName: string, why: "gone" | "other-account" = "gone"): string {
-  const label = rateLimitEngineLabel(engineName);
-  const cause = why === "other-account"
-    ? `The ${label} conversation this chat was running was started on another account than the one this session now signs in as, so it could not be resumed. `
-    : `${label} no longer has the conversation this chat was running, so it could not be resumed. `;
-  return `⚠️ ${cause}`
-    + "A new one was started and given the most recent messages from this chat; anything older is not in its memory. "
-    + "Everything said here so far is still on this page.";
 }
 
 /**

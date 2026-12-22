@@ -89,7 +89,10 @@ describe("set_todo", () => {
     const id = await createTodo({ title: "Walk the dog" });
     const set = await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 30, autoSchedule: true, preferredTime: "12:30" } });
     expect(set).toContain("preferred time around 12:30, give or take 1 hour");
-    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredFlexMin: 1440 } })).toContain("preferred time around 12:30, any time that day");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredFlexMin: 1440 } })).toContain("preferred time any time that day");
+    const any = await agent.calendar({ op: "set_todo", todoId: await createTodo({ title: "Stretch" }), args: { estimateMin: 30, autoSchedule: true, preferredFlexMin: 1440 } });
+    expect(any).toContain("preferred time any time that day");
+    expect(any).not.toContain("around");
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
       .toMatch(/fixed at \S+ for 30m(?!.*preferred time)/);
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", preferredFlexMin: 30 } }))

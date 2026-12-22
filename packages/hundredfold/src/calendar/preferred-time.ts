@@ -14,6 +14,11 @@ import { GRID_MIN } from "./time.js";
 export const FLEX_CHOICES = [30, 60, 120, 1440] as const;
 export const ANY_TIME_FLEX = 1440;
 export const DEFAULT_FLEX_MIN = 60;
+/**
+ * Any time that day has no time of day. The row keeps one beside every flex (it is NOT NULL, and a preferred time and how far it
+ * may move go together), so a preference given with none holds this neutral clock, which nothing reads or shows.
+ */
+export const ANY_TIME_CLOCK = "00:00";
 
 export type PreferredFlexMin = (typeof FLEX_CHOICES)[number];
 

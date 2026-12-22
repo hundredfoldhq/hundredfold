@@ -432,7 +432,28 @@ describe("the preferred time", () => {
     cleanup()
     getTodoSchedule.mockResolvedValue({ ...view, preferredTime: "07:00", preferredFlexMin: 1440 })
     renderGroup()
-    expect((await screen.findByTestId("rail-schedule-preferred")).textContent).toBe("Preferred timearound 07:00, any time that day")
+    expect((await screen.findByTestId("rail-schedule-preferred")).textContent).toBe("Preferred timeAny time that day")
+  })
+
+  it("takes any time that day with no time of day: no time field, Save is open and sends the neutral clock", async () => {
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-schedule-preferred"))
+    expect(screen.getByTestId("schedule-preferred-save").getAttribute("aria-disabled")).toBe("true")
+    fireEvent.click(screen.getByTestId("schedule-preferred-flex-1440"))
+    expect(screen.queryByTestId("schedule-preferred-time")).toBeNull()
+    expect(screen.getByTestId("schedule-preferred-save").getAttribute("aria-disabled")).not.toBe("true")
+    fireEvent.click(screen.getByTestId("schedule-preferred-save"))
+    await waitFor(() => expect(patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { preferredTime: "00:00", preferredFlexMin: 1440, expectedVersion: 3 }))
+  })
+
+  it("opens a saved any time with none shown, and asks for a time again once it is moved to an hour", async () => {
+    getTodoSchedule.mockResolvedValue({ ...view, preferredTime: "00:00", preferredFlexMin: 1440 })
+    renderGroup()
+    fireEvent.click(await screen.findByTestId("rail-schedule-preferred"))
+    expect(screen.queryByTestId("schedule-preferred-time")).toBeNull()
+    fireEvent.click(screen.getByTestId("schedule-preferred-flex-60"))
+    expect((screen.getByTestId("schedule-preferred-time") as HTMLInputElement).value).toBe("")
+    expect(screen.getByTestId("schedule-preferred-save").getAttribute("aria-disabled")).toBe("true")
   })
 
   it("is saved with the time and how far it may move, an hour unless another is chosen", async () => {

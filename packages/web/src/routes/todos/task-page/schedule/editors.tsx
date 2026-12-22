@@ -5,7 +5,7 @@ import type { SchedulePatchWire, TodoScheduleWire } from "@/lib/todo-schedule-ap
 import { DateField } from "../../pickers/date-field"
 import { PickerNote, PickerRow } from "../../pickers/picker-shell"
 import { TimeField } from "../../pickers/time-field"
-import { DEFAULT_FLEX, FLEX_CHOICES } from "@/lib/preferred-time"
+import { ANY_TIME_CLOCK, ANY_TIME_FLEX, DEFAULT_FLEX, FLEX_CHOICES, isAnyTime } from "@/lib/preferred-time"
 import { formatMinutes, parseMinutes } from "./duration"
 import type { ScheduleField } from "./fields"
 
@@ -128,23 +128,33 @@ export function FixedTimeEditor({ view, zone, sheet, onPick }: EditorProps & { v
 export const timeProblem = (time: string): string | undefined =>
   (/^\d{2}:\d{2}$/.test(time) && Number(time.slice(3)) % 5 === 0 ? undefined : "Choose a time, in steps of 5 minutes.")
 
+/** Any time that day has no time of day to give: it is held with a clock that is never read or shown. */
+const ANY_TIME_PATCH: SchedulePatchWire = { preferredTime: ANY_TIME_CLOCK, preferredFlexMin: ANY_TIME_FLEX }
+
 /** Emptied, the field is a repeat's or a Todo's with no preferred time. */
 function typedPreferred(time: string, preferredFlexMin: number): Typed {
+  if (isAnyTime(preferredFlexMin)) return { patch: ANY_TIME_PATCH }
   if (time === "") return { patch: { preferredTime: null } }
   const problem = timeProblem(time)
   return problem ? { text: time, problem } : { patch: { preferredTime: time, preferredFlexMin } }
 }
 
-/** A time of day, and how far the block may start from it: the calendar aims at it and may move from it. */
+/**
+ * A time of day, and how far the block may start from it: the calendar aims at it and may move from it. Any time that day has no
+ * time of day, so choosing it takes the time field away and saves with none.
+ */
 export function PreferredTimeEditor({ view, zone, sheet, onPick, onTyped }: EditorProps & { view: Pick<TodoScheduleWire, "preferredTime" | "preferredFlexMin" | "fixedStart">; zone: string }) {
-  const [time, setTime] = useState(view.preferredTime ?? "")
   const [flex, setFlex] = useState(view.preferredFlexMin ?? DEFAULT_FLEX)
-  const problem = timeProblem(time)
+  // What an any-time preference holds as its time is not one to show when it is moved to a time of day.
+  const [time, setTime] = useState(isAnyTime(view.preferredFlexMin) ? "" : view.preferredTime ?? "")
+  const any = isAnyTime(flex)
+  const problem = any ? undefined : timeProblem(time)
   const aim = (next: string) => { setTime(next); onTyped?.(typedPreferred(next, flex)) }
-  const spread = (next: number) => { setFlex(next); onTyped?.(typedPreferred(time, next)) }
+  // Moving off any time with no time of day yet is not a time to clear: nothing is typed until one is. A field emptied by hand is.
+  const spread = (next: number) => { setFlex(next); onTyped?.(isAnyTime(flex) && time === "" && !isAnyTime(next) ? undefined : typedPreferred(time, next)) }
   return (
     <>
-      <FixedRow label="Around"><TimeField value={time} onChange={aim} data-testid="schedule-preferred-time" className={inputClass(sheet)} /></FixedRow>
+      {!any && <FixedRow label="Around"><TimeField value={time} onChange={aim} data-testid="schedule-preferred-time" className={inputClass(sheet)} /></FixedRow>}
       <fieldset className="px-1.5 py-1">
         <legend className="mb-1 text-[12.5px] font-medium text-[var(--text-secondary)]">It may move by</legend>
         {FLEX_CHOICES.map((choice) => (
@@ -164,7 +174,7 @@ export function PreferredTimeEditor({ view, zone, sheet, onPick, onTyped }: Edit
         sheet={sheet}
         label="Save preferred time"
         disabled={problem !== undefined}
-        onSelect={() => onPick({ preferredTime: time, preferredFlexMin: flex })}
+        onSelect={() => onPick(any ? ANY_TIME_PATCH : { preferredTime: time, preferredFlexMin: flex })}
         testId="schedule-preferred-save"
       />
       {view.preferredTime && (

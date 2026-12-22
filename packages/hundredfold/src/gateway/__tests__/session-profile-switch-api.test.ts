@@ -208,7 +208,7 @@ describe("PATCH /api/sessions/:id with a profile", () => {
 
     const refused = await patch(s.id, { engine: "codex" });
     expect(refused.status).toBe(400);
-    expect(refused.body.error).toMatch(/run only on the claude engine/);
+    expect(refused.body.error).toMatch(/run only on the claude or opencode engine/);
     expect(registry.getSession(s.id)!.engine).toBe("claude");
   });
 

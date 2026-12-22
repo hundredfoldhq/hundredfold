@@ -1,5 +1,6 @@
 import { RefreshCw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { AccountBoostBanner } from "@/components/account-boost"
 import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
@@ -40,6 +41,8 @@ export default function LimitsPage() {
               {data ? `Couldn’t refresh — showing last-known values. (${error})` : error}
             </div>
           )}
+
+          <AccountBoostBanner />
 
           {phase === "loading" ? (
             <div className="grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3">

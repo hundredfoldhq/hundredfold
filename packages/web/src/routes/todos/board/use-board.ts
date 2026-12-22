@@ -77,13 +77,13 @@ export function useBoardQueryInputs(filters: TodoFilters): BoardQueryInputs {
   return { personValues: usePersonValues(fieldOf(filters, "person")?.values), zone: useTimeZone() }
 }
 
-/** The field filters a board's query sends. A department board IS its department, and a sub-board's Todos are the root's
- *  whatever each one's own department is, so neither sends a department filter, even when one is held in the filters. */
+/** The field filters a board's query sends. A department board IS its department, so it sends no department filter,
+ *  even when one is held from the Everything board: narrowed to another department it could only be empty. */
 export function boardMatch(board: BoardId, filters: TodoFilters, personValues: readonly string[] | undefined): ListFieldMatch[] {
   const match: ListFieldMatch[] = []
   for (const field of FILTER_FIELDS) {
     const entry = fieldOf(filters, field)
-    if (!entry || (field === "department" && board.kind !== "everything")) continue
+    if (!entry || (field === "department" && board.kind === "department")) continue
     // "Me" with one owner account is both of the operator's identities, for "is" and "is not" alike.
     const values = field === "person" ? personValues ?? entry.values : entry.values
     match.push({ field: WIRE_FIELD[field], values, ...(entry.not ? { not: true } : {}) })

@@ -7,7 +7,7 @@ import type { FallbackLinkHealth, FallbackSkipReason } from "@hundredfold/fallba
 export const SKIP_REASON_TEXT: Record<FallbackSkipReason, string> = {
   tried: "Already tried in this run",
   "not-installed": "This engine is not installed",
-  scoped: "A department-scoped session runs on Claude accounts only",
+  scoped: "A department-scoped session runs only on Claude accounts and opencode (in server mode, not on a Windows gateway)",
   remote: "Cannot run on the session's host",
   exhausted: "At its limit; tried only when nothing else is left",
   "signed-out": "Its provider rejected the key; skipped until the key changes",

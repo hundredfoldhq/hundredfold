@@ -1,7 +1,7 @@
 import { authFetch } from "@/lib/auth"
 import { cleanFileName, type GatewayFileRef } from "@/lib/gateway-file"
 import { gatewayFileKind, TEXT_LIMIT_BYTES, type GatewayFileKind } from "@/lib/gateway-file-kind"
-import { canSaveFiles } from "@/lib/save-gateway-file"
+import { canSaveFiles, shellSavesFiles } from "@/lib/save-gateway-file"
 import { NATIVE_MAX_RESPONSE_BYTES, nativeBridge } from "@/platform/native-bridge"
 
 /** A file's bytes past this are not held in memory for a Save: the save fetches them when asked. */
@@ -53,9 +53,12 @@ function isMedia(kind: GatewayFileKind): boolean {
   return kind === "image" || kind === "video" || kind === "audio"
 }
 
-/** Whether a file card's bytes are worth reading: only to hold them for a Save, so not where nothing can save them. */
+/**
+ * Whether a file card's bytes are worth reading: only to hold them for a Save, so not where nothing can save them, nor
+ * in the desktop shell, whose Save fetches the file itself and streams it to disk (so a file of any size can be saved).
+ */
 function holds(size: number | null): boolean {
-  return size !== null && size <= holdLimit() && canSaveFiles()
+  return size !== null && size <= holdLimit() && canSaveFiles() && !shellSavesFiles()
 }
 
 function settledByHeaders(kind: GatewayFileKind, size: number | null): boolean {

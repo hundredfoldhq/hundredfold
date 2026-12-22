@@ -218,5 +218,7 @@ describe("a held opencode session's server", () => {
     expect(ordinaryInfo.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBeNull();
     for (const name of ["HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"]) expect(heldInfo.env[name]).toContain(id);
     expect(heldInfo.env.OPENCODE_DISABLE_PROJECT_CONFIG).toBe("1");
+    // The gateway's own staged file reaches the held server: its tools are declared there.
+    expect(heldInfo.config.mcp).toBeDefined();
   });
 });
