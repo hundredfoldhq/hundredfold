@@ -14,6 +14,7 @@ import { CardTree } from "./card-tree"
 import { hasStopLead, StopCauseLead, stopLeadKey } from "./stop-cause"
 import { KeepToggle } from "./keep-control"
 import { MoveToMenu } from "./move-menu"
+import { closeGateCounts } from "@/lib/legal-targets"
 import { useMember } from "@/hooks/use-principal"
 import { DecisionStatusRow } from "@/components/decisions/decision-status"
 import { MovedLabel } from "../moved-label"
@@ -256,7 +257,7 @@ export const BoardCard = memo(function BoardCard({
           {/* The label gives way before the name: it shortens to an ellipsis, the chip keeps its width. */}
           {item.movedToAnotherBoard && <MovedLabel testId={`board-moved-${item.id}`} className="min-w-0 shrink" />}
           <AssigneeCircles assignee={item.assignee} humanAssignee={item.humanAssignee} byName={byName} assignId={assignTriggers && !ghost && canAssignFromBoard(item) && circleHasChoice(item, byName, member) ? item.id : undefined} personOwned={item.personalBoard === true} />
-          {onMove && !ghost && <MoveToMenu item={item} openChildren={rollup ? rollup.total - rollup.closed : 0} onMove={onMove} onViewAsBoard={rollup ? onViewAsBoard : undefined} />}
+          {onMove && !ghost && <MoveToMenu item={item} held={tree && closeGateCounts(tree.root)} onMove={onMove} onViewAsBoard={rollup ? onViewAsBoard : undefined} />}
         </span>
       </div>
 

@@ -24,6 +24,8 @@ import { StatusPopover } from "./status-popover"
 import type { AssignSlot } from "../assignee-circles"
 import { canAssignFromBoard } from "./assign-triggers"
 import { heldByNoCompanyEmployee, mayGive } from "../own-employees"
+import { useCardCloseGate } from "../pickers/close-gate"
+import type { CloseGateCounts } from "@/lib/legal-targets"
 import { useViewer } from "../attribution"
 import { DispatchLaterDialog, DispatchLaterItems, type CardDispatchLater } from "./dispatch-later-menu"
 
@@ -79,7 +81,8 @@ export interface BoardCardMenuOptions {
   enabled: boolean
   /** A member's menu on their own personal board: a card there offers Open, Start and the Employee choice, and a card anywhere else offers no menu. */
   ownOnly?: boolean
-  openChildrenOf: (id: string) => number
+  /** The close gate's counts, where this surface holds the card's tree. Undefined = the menu reads the Todo's own when it opens. */
+  closeGateOf: (id: string) => CloseGateCounts | undefined
   onOpen: (id: string, item: WorkItemCompactWire) => void
   /** The element holding this board's cards, where a card is looked up to put focus back on it. Absent = the page. */
   scope?: () => ParentNode | null
@@ -336,7 +339,8 @@ function BoardCardMenu({ target, options, onClose, onSheet, onPickTime }: { targ
   const { item } = target
   const { sprints, onKeep, onOpen, onMove, onViewAsBoard, dispatch, assign } = options
   // The current column is where the card already is: only the others are moves.
-  const moves = moveRows(item, options.openChildrenOf(item.id)).filter((row) => row.status !== item.status)
+  const gate = useCardCloseGate(item.id, options.closeGateOf(item.id))
+  const moves = moveRows(item, gate).filter((row) => row.status !== item.status)
   return (
     <PointMenu point={target.point} onOpenChange={(open) => { if (!open) onClose() }}>
       <ContextMenuContent aria-label={`${item.id} actions`} className={MENU_CLASS} data-testid="board-card-menu">
